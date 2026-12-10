@@ -4,6 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use atm_common::ProjectEntry;
+use atm_common::workspace_record::{AddedProject, ListedProject, Registration, RemovedProject};
 use atm_common::{Claim, Error, Result};
 use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
@@ -16,11 +18,14 @@ use atm_lib::review_requests::{
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
 use atm_lib::stats::{ProjectStats, StatsQuery};
 use atm_lib::timeline::{Bucket, Timeline, Window};
-use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
+use atm_lib::workspaces::{
+    KnownProject, NewWorkspace, ProjectListEntry, SearchResults, WorkspaceChange, WorkspaceEdit,
+    WorkspaceList, WorkspaceOverview,
+};
 use atm_lib::worktrees::WorktreeCopy;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::Projects;
 use super::source::{
@@ -233,8 +238,8 @@ impl Default for FakeProject {
 #[derive(Clone, Default)]
 pub(super) struct FakeWorkspace {
     pub stamp: Value,
-    pub projects: Vec<Value>,
-    pub search: Map<String, Value>,
+    pub projects: Vec<ProjectListEntry>,
+    pub search: SearchResults,
     /// Its projects by ID; any other is `NotFound("unknown project")`
     pub members: Vec<(String, Result<FakeProject>)>,
 }
@@ -242,7 +247,7 @@ pub(super) struct FakeWorkspace {
 /// A fake atm-lib: its workspaces by ID (`default` among them), and the calls made of it.
 #[derive(Clone, Default)]
 pub(super) struct Fake {
-    pub summary: Value,
+    pub summary: WorkspaceList,
     pub workspaces: Vec<(String, FakeWorkspace)>,
     pub calls: Calls,
     /// What every workspaces' change answers instead of its own answer (ATM-841): atm-lib's refusal
@@ -257,12 +262,19 @@ impl Fake {
     pub fn with(project: FakeProject) -> Self {
         let workspace = |id: &str| FakeWorkspace {
             stamp: json!([id]),
-            projects: vec![json!({"id": "p1", "in": id})],
+            projects: vec![listed("p1", &format!("/{id}/p1"), false)],
             members: vec![("p1".into(), Ok(project.clone()))],
             ..FakeWorkspace::default()
         };
         Self {
-            summary: json!({"workspaces": [{"id": "default", "projects": 1}], "recent": "default"}),
+            summary: WorkspaceList {
+                workspaces: vec![WorkspaceOverview {
+                    id: "default".into(),
+                    projects: 1,
+                    look: atm_common::WorkspaceLook::default(),
+                }],
+                recent: "default".into(),
+            },
             workspaces: vec![
                 ("default".into(), workspace("default")),
                 ("work".into(), workspace("work")),
@@ -285,6 +297,25 @@ impl Fake {
     }
 }
 
+/// A project of a workspace's list, `id` in the folder `path`, called by its ID upper-cased; a missing one has no
+/// summary.
+pub(super) fn listed(id: &str, path: &str, missing: bool) -> ProjectListEntry {
+    ProjectListEntry {
+        id: Some(id.into()),
+        name: Some(id.to_uppercase()),
+        path: path.into(),
+        missing,
+        summary: None,
+        worktrees: Vec::new(),
+        logo: None,
+    }
+}
+
+/// An entry for the project `id`, in the folder `/<id>`.
+fn entry(id: &str) -> ProjectEntry {
+    ProjectEntry::from_value(json!({"id": id, "path": format!("/{id}")})).expect("a path")
+}
+
 /// `fake` as a route gets it, its calls recorded from here on.
 pub(super) fn bound(fake: FakeProject) -> (Box<dyn ProjectSource>, Calls) {
     let calls = Calls::default();
@@ -304,7 +335,7 @@ struct RecordingFake<T> {
 }
 
 impl Source for Fake {
-    fn summary(&self) -> Value {
+    fn summary(&self) -> WorkspaceList {
         self.summary.clone()
     }
 
@@ -339,15 +370,28 @@ impl Source for Fake {
 }
 
 impl WorkspaceChanges for Fake {
-    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value> {
+    fn create_workspace(&self, new: &NewWorkspace) -> Result<WorkspaceEdit> {
         self.calls.note(Call::CreateWorkspace(new.clone()));
-        self.or_refused(json!({"workspace": new.id, "created": true}))
+        self.or_refused(WorkspaceEdit {
+            workspace: new.id.clone(),
+            created: true,
+            look: atm_common::WorkspaceLook::default(),
+            order: None,
+        })
     }
 
-    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
+    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<WorkspaceEdit> {
         self.calls
             .note(Call::ChangeWorkspace(id.into(), change.clone()));
-        self.or_refused(json!({"workspace": id, "name": "Changed"}))
+        self.or_refused(WorkspaceEdit {
+            workspace: id.into(),
+            created: false,
+            look: atm_common::WorkspaceLook {
+                name: Some("Changed".into()),
+                ..atm_common::WorkspaceLook::default()
+            },
+            order: None,
+        })
     }
 
     fn delete_workspace(&self, id: &str) -> Result<()> {
@@ -355,23 +399,29 @@ impl WorkspaceChanges for Fake {
         self.or_refused(())
     }
 
-    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value> {
+    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<AddedProject> {
         self.calls
             .note(Call::AddKnownProject(id.into(), known.clone()));
         let result = if self.already_there {
-            "unchanged"
+            Registration::Unchanged
         } else {
-            "added"
+            Registration::Added
         };
-        self.or_refused(
-            json!({"result": result, "project": {"id": known.project}, "damaged": null}),
-        )
+        self.or_refused(AddedProject {
+            result,
+            project: Some(entry(&known.project)),
+            damaged: None,
+            set_up: None,
+        })
     }
 
-    fn remove_project(&self, id: &str, project: &str) -> Result<Value> {
+    fn remove_project(&self, id: &str, project: &str) -> Result<RemovedProject> {
         self.calls
             .note(Call::RemoveProject(id.into(), project.into()));
-        self.or_refused(json!({"removed": {"id": project}, "damaged": null}))
+        self.or_refused(RemovedProject {
+            removed: entry(project),
+            damaged: None,
+        })
     }
 }
 
@@ -390,16 +440,26 @@ impl WorkspaceSource for RecordingFake<FakeWorkspace> {
         }
     }
 
-    fn search(&self, query: &str) -> Map<String, Value> {
+    fn search(&self, query: &str) -> SearchResults {
         self.calls
             .note(Call::Searched(self.id.clone(), query.into()));
         self.fake.search.clone()
     }
 
     /// Its listing's projects, as entries
-    fn members(&self) -> Vec<Value> {
+    fn members(&self) -> Vec<ListedProject> {
         self.calls.note(Call::Members(self.id.clone()));
-        self.fake.projects.clone()
+        self.fake
+            .projects
+            .iter()
+            .map(|p| ListedProject {
+                entry: ProjectEntry::from_value(
+                    json!({"id": p.id, "name": p.name, "path": p.path}),
+                )
+                .expect("a path"),
+                missing: p.missing,
+            })
+            .collect()
     }
 
     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {

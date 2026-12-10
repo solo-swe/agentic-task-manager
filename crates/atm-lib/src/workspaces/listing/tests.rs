@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::super::test_support::{a_project_with, listing_in_default};
+use super::super::test_support::{a_project, a_project_with, listing_in_default};
 use super::super::{SEARCH_QUERY_CAP, Workspaces};
 use super::par_map;
 use crate::test_dir::TestDir;
@@ -44,14 +44,15 @@ fn a_missing_project_is_listed_as_missing_and_never_searched() {
     let workspace = Workspaces::at(home.path()).default_workspace();
     let projects = workspace.listing().projects();
     assert_eq!(projects.len(), 1);
+    // Served whole, in its order, with nothing but its entry's
     assert_eq!(
-        (
-            &projects[0]["missing"],
-            &projects[0]["worktrees"],
-            &projects[0]["logo"]
-        ),
-        (&json!(true), &json!([]), &Value::Null)
+        json!(projects[0]).to_string(),
+        format!(
+            r#"{{"id":"gone","name":"Gone","path":{},"missing":true,"summary":null,"worktrees":[],"logo":null}}"#,
+            json!(nowhere.to_string_lossy())
+        )
     );
+    assert_eq!(projects[0].shown_name(), "Gone");
     assert!(workspace.search("anything").is_empty());
     assert!(workspace.find("gone").is_some() && workspace.find("x").is_none());
     assert!(workspace.members()[0].missing);
@@ -80,26 +81,28 @@ fn a_listing_of_several_projects_read_side_by_side_keeps_each_ones_parts_with_it
     let workspace = Workspaces::at(home.path()).default_workspace();
     let listing = workspace.listing();
     let projects = listing.projects();
-    let seen: Vec<(Value, Value, Value)> = projects
+    let seen: Vec<(&str, bool, Option<usize>)> = projects
         .iter()
         .map(|p| {
             (
-                p["id"].clone(),
-                p["missing"].clone(),
-                p["summary"]["total"].clone(),
+                p.id.as_deref().unwrap(),
+                p.missing,
+                p.summary.as_ref().map(|s| s.total),
             )
         })
         .collect();
     assert_eq!(
         seen,
         vec![
-            (json!("p0"), json!(false), json!(1)),
-            (json!("p1"), json!(false), json!(2)),
-            (json!("p2"), json!(true), Value::Null),
-            (json!("p3"), json!(false), json!(4)),
-            (json!("p4"), json!(false), json!(5)),
+            ("p0", false, Some(1)),
+            ("p1", false, Some(2)),
+            ("p2", true, None),
+            ("p3", false, Some(4)),
+            ("p4", false, Some(5)),
         ]
     );
+    // Without a short name, shown by its name
+    assert_eq!(projects[0].shown_name(), "P0");
     // Asked again with nothing changed: the same list and stamp, from the summaries kept
     let again = workspace.listing();
     assert_eq!((again.projects(), &again.stamp), (projects, &listing.stamp));
@@ -114,20 +117,55 @@ fn a_projects_summary_is_worked_out_again_once_its_task_data_changed() {
         &json!([{"id": "app", "name": "App", "path": folder.to_string_lossy()}]),
     );
     let workspace = Workspaces::at(home.path()).default_workspace();
-    assert_eq!(
-        workspace.listing().projects()[0]["summary"]["total"],
-        json!(1)
-    );
+    let total = || {
+        workspace.listing().projects()[0]
+            .summary
+            .as_ref()
+            .unwrap()
+            .total
+    };
+    assert_eq!(total(), 1);
     let tasks = json!([{"id": "T-1", "name": "One"}, {"id": "T-2", "name": "Two"}]);
     std::fs::write(
         folder.join(atm_common::TASK_DIR).join("tasks.json"),
         json!({"meta": {"id": "app-id", "project": "app"}, "tasks": tasks}).to_string(),
     )
     .unwrap();
-    assert_eq!(
-        workspace.listing().projects()[0]["summary"]["total"],
-        json!(2)
+    assert_eq!(total(), 2);
+}
+
+#[test]
+fn a_project_is_shown_by_its_short_name_else_its_name_else_its_id() {
+    let home = TestDir::new();
+    let folder = a_project(home.path(), "app");
+    let with_key = |key: &str| {
+        std::fs::write(
+            folder.join(atm_common::TASK_DIR).join("tasks.json"),
+            json!({"meta": {"id": "app-id", "project": "app", "key": key}, "tasks": []})
+                .to_string(),
+        )
+        .unwrap();
+    };
+    listing_in_default(
+        home.path(),
+        &json!([
+            {"id": "app", "name": "App", "path": folder.to_string_lossy()},
+            {"id": "nameless", "path": home.path().join("nowhere").to_string_lossy()}
+        ]),
     );
+    let workspace = Workspaces::at(home.path()).default_workspace();
+    let shown = || -> Vec<String> {
+        let projects = workspace.listing().projects();
+        projects
+            .iter()
+            .map(|p| p.shown_name().to_string())
+            .collect()
+    };
+    with_key("APP");
+    assert_eq!(shown(), ["APP", "nameless"]);
+    // An empty short name is none
+    with_key("");
+    assert_eq!(shown(), ["App", "nameless"]);
 }
 
 #[test]
@@ -144,20 +182,17 @@ fn a_workspace_search_finds_each_projects_tasks_and_ignores_a_blank_query() {
         .add_project(Some(&folder.to_string_lossy()), home.path())
         .unwrap();
     assert_eq!(
-        Value::Object(workspace.search("CONFIG")),
+        json!(workspace.search("CONFIG")),
         json!({"one-id": ["T-1"]})
     );
     assert!(workspace.search("   ").is_empty());
     assert!(workspace.search("nothing-matches").is_empty());
     // Past the query's cap, the rest doesn't count
     let long = format!("config{}", " ".repeat(SEARCH_QUERY_CAP)) + "nothing-matches";
-    assert_eq!(
-        Value::Object(workspace.search(&long)),
-        json!({"one-id": ["T-1"]})
-    );
+    assert_eq!(json!(workspace.search(&long)), json!({"one-id": ["T-1"]}));
     // The project's name counts as part of every task's text
     assert_eq!(
-        Value::Object(workspace.search("one other")),
+        json!(workspace.search("one other")),
         json!({"one-id": ["T-2"]})
     );
 }

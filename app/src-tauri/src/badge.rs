@@ -10,7 +10,8 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use serde_json::Value;
+use atm_lib::summary::NeedsYouCounts;
+use atm_lib::workspaces::ProjectListEntry;
 use tauri::{Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_notification::NotificationExt;
 
@@ -33,27 +34,26 @@ pub struct ProjectNeed {
 /// user, and work done together, and code reviews waiting on them (ATM-606: a task in review through one of those is
 /// counted once, by atm-lib), as the dashboard counts them (`needsYou`); a missing project has none.
 #[must_use]
-pub fn waiting_of(projects: &[Value]) -> Vec<ProjectNeed> {
-    let count = |n: &Value, key: &str| n.get(key).and_then(Value::as_u64).unwrap_or(0);
+pub fn waiting_of(projects: &[ProjectListEntry]) -> Vec<ProjectNeed> {
     projects
         .iter()
         .filter_map(|p| {
-            let n = p.get("summary")?.get("needs_you")?;
-            let total = count(n, "review")
-                + count(n, "blocked_on_user")
-                + count(n, "together")
-                + count(n, "code_reviews");
-            Some(ProjectNeed {
-                id: p.get("id")?.as_str()?.to_owned(),
-                name: p
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                count: u32::try_from(total).unwrap_or(u32::MAX),
-            })
+            Some(need(
+                p.id.as_deref()?,
+                p.name.as_deref().unwrap_or_default(),
+                &p.summary.as_ref()?.needs_you,
+            ))
         })
         .collect()
+}
+
+/// Project `id`'s need, called `name`: what `counts` add up to, at most what a `u32` holds.
+fn need(id: &str, name: &str, counts: &NeedsYouCounts) -> ProjectNeed {
+    ProjectNeed {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        count: u32::try_from(counts.total()).unwrap_or(u32::MAX),
+    }
 }
 
 /// What a notification says of a project whose `count` went up.
@@ -251,72 +251,46 @@ pub async fn needs_you<R: Runtime>(
 mod tests {
     use super::*;
 
-    fn listed(id: &str, name: &str, needs_you: Option<Value>) -> Value {
-        serde_json::json!({"id": id, "name": name, "summary": needs_you.map(|n| serde_json::json!({"needs_you": n}))})
+    fn counts(review: usize, code_reviews: usize) -> NeedsYouCounts {
+        NeedsYouCounts {
+            review,
+            blocked_on_user: 1,
+            together: 1,
+            code_reviews,
+        }
     }
 
+    /// A project's need is its counts added up (atm-lib's `NeedsYouCounts::total`), more than a `u32` holds its
+    /// largest
     #[test]
-    fn the_counts_are_the_dashboards() {
-        let projects = [
-            listed(
-                "a",
-                "Alpha",
-                // Code reviews waiting on the user count too (ATM-606)
-                Some(
-                    serde_json::json!({"review": 2, "blocked_on_user": 1, "together": 1, "code_reviews": 2}),
-                ),
-            ),
-            listed(
-                "b",
-                "Beta",
-                Some(serde_json::json!({"review": 0, "blocked_on_user": 0})),
-            ),
-            // A missing project: no summary
-            listed("c", "Gone", None),
-        ];
+    fn a_projects_need_is_its_counts_added_up() {
         assert_eq!(
-            waiting_of(&projects),
-            vec![
-                ProjectNeed {
-                    id: "a".into(),
-                    name: "Alpha".into(),
-                    count: 6
-                },
-                ProjectNeed {
-                    id: "b".into(),
-                    name: "Beta".into(),
-                    count: 0
-                },
-            ]
+            need("a", "Alpha", &counts(2, 2)),
+            ProjectNeed {
+                id: "a".into(),
+                name: "Alpha".into(),
+                count: 6
+            }
         );
+        assert_eq!(need("b", "", &counts(usize::MAX - 2, 0)).count, u32::MAX);
     }
 
-    /// A listing as atm may hand it: no projects; an entry without an ID or with one that isn't text (skipped); a
-    /// count missing or not a number (none); no name (an empty one); more than a `u32` holds (its largest)
+    /// No projects need nothing; a missing project (no summary) and one without an ID are left out
     #[test]
-    fn a_listing_of_any_shape_counts_what_it_can() {
+    fn a_listing_without_summaries_needs_nothing() {
         assert_eq!(waiting_of(&[]), Vec::new());
-        let projects = [
-            serde_json::json!({"name": "No ID", "summary": {"needs_you": {"review": 1}}}),
-            serde_json::json!({"id": 7, "summary": {"needs_you": {"review": 1}}}),
-            serde_json::json!({"id": "a", "summary": {"needs_you": {"review": "2", "together": 3}}}),
-            serde_json::json!({"id": "b", "summary": {"needs_you": {"blocked_on_user": u64::MAX}}}),
-            serde_json::json!({"id": "c", "summary": {}}),
-        ];
+        let entry = |id: Option<&str>, missing| ProjectListEntry {
+            id: id.map(String::from),
+            name: Some("Gone".into()),
+            path: "/gone".into(),
+            missing,
+            summary: None,
+            worktrees: Vec::new(),
+            logo: None,
+        };
         assert_eq!(
-            waiting_of(&projects),
-            vec![
-                ProjectNeed {
-                    id: "a".into(),
-                    name: String::new(),
-                    count: 3
-                },
-                ProjectNeed {
-                    id: "b".into(),
-                    name: String::new(),
-                    count: u32::MAX
-                },
-            ]
+            waiting_of(&[entry(Some("c"), true), entry(None, false)]),
+            Vec::new()
         );
     }
 

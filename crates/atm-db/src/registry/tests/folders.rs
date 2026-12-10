@@ -433,7 +433,7 @@ fn a_workspaces_look_is_set_cleared_and_checked() {
         .edit_look(Some("Work"), Some("briefcase"), Some("blue"))
         .unwrap();
     assert_eq!(
-        Value::Object(look),
+        json!(look),
         json!({"name": "Work", "icon": "briefcase", "color": "blue"})
     );
     // One field changed, the others kept; its projects kept too
@@ -441,13 +441,13 @@ fn a_workspaces_look_is_set_cleared_and_checked() {
     work.add_project(Some(&project), home).unwrap();
     work.edit_look(None, Some("flask-conical"), None).unwrap();
     assert_eq!(
-        Value::Object(work.look()),
+        json!(work.look()),
         json!({"name": "Work", "icon": "flask-conical", "color": "blue"})
     );
     assert_eq!(work.entries().len(), 1);
     // Empty clears
     work.edit_look(Some(""), None, Some("")).unwrap();
-    assert_eq!(Value::Object(work.look()), json!({"icon": "flask-conical"}));
+    assert_eq!(json!(work.look()), json!({"icon": "flask-conical"}));
     work.edit_look(None, Some("heart"), None).unwrap();
     // Refused, nothing written (ATM-885): only the workspace icons, Lucide's names; an emoji is none
     for icon in [
@@ -480,13 +480,13 @@ fn a_workspaces_look_is_set_cleared_and_checked() {
             "{name:?}"
         );
     }
-    assert_eq!(Value::Object(work.look()), json!({"icon": "heart"}));
+    assert_eq!(json!(work.look()), json!({"icon": "heart"}));
     // An emoji kept from before ATM-885 isn't given: the workspace shows its initial
     let file = home.join(WORKSPACES_DIR).join("work.json");
     let mut kept: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     kept["icon"] = json!("💼");
     std::fs::write(&file, kept.to_string()).unwrap();
-    assert_eq!(Value::Object(work.look()), json!({}));
+    assert_eq!(json!(work.look()), json!({}));
     // Clearing it still clears it
     work.edit_look(None, Some(""), None).unwrap();
     let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
@@ -495,7 +495,10 @@ fn a_workspaces_look_is_set_cleared_and_checked() {
     FileRegistry::at(home)
         .edit_look(Some("Everything"), None, None)
         .unwrap();
-    assert_eq!(FileRegistry::at(home).look()["name"], json!("Everything"));
+    assert_eq!(
+        FileRegistry::at(home).look().name.as_deref(),
+        Some("Everything")
+    );
     assert!(matches!(
         FileRegistry::workspace(home, "unknown").edit_look(Some("x"), None, None),
         Err(Error::NotFound(_))
@@ -562,14 +565,13 @@ fn workspaces_are_moved_and_the_order_follows_renames_and_deletes() {
 fn what_was_opened_last_is_written_and_read_back_and_is_empty_without_a_readable_file() {
     let dir = crate::test_dir::TestDir::new();
     let home = dir.path().join("state");
-    assert_eq!(read_recent(&home), Map::new());
-    let Value::Object(recent) = json!({"workspace": "work", "projects": {"work": "one"}}) else {
-        unreachable!("an object")
-    };
+    assert_eq!(read_recent(&home), RecentRecord::default());
+    let recent =
+        RecentRecord::from_value(json!({"workspace": "work", "projects": {"work": "one"}}));
     write_recent(&home, &recent).unwrap();
     assert_eq!(read_recent(&home), recent);
     for text in ["[1]", "{not json"] {
         std::fs::write(home.join(RECENT_FILE), text).unwrap();
-        assert_eq!(read_recent(&home), Map::new(), "{text}");
+        assert_eq!(read_recent(&home), RecentRecord::default(), "{text}");
     }
 }

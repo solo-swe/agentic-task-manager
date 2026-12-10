@@ -45,6 +45,28 @@ impl LookField {
     }
 }
 
+/// How a workspace looks (ATM-839), each part only when it has one; served flattened into what names the workspace.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct WorkspaceLook {
+    /// What it is called, when that isn't its ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// One of the workspace icons, a Lucide name (ATM-885).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// One of the workspace colors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+impl WorkspaceLook {
+    /// Whether it has none of them: the workspace shows its ID and initial.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none() && self.icon.is_none() && self.color.is_none()
+    }
+}
+
 /// A workspace's stored list of projects and look.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkspaceRecord {
@@ -150,30 +172,32 @@ impl WorkspaceRecord {
         gone
     }
 
-    /// How it looks, each of its name, icon and color only when set: `{name, icon, color}`. An icon that isn't one of
-    /// the workspace icons (an emoji from before ATM-885) isn't given: the workspace shows its initial.
+    /// How it looks. An icon that isn't one of the workspace icons (an emoji from before ATM-885) isn't given: the
+    /// workspace shows its initial.
     #[must_use]
-    pub fn look(&self) -> Map<String, Value> {
+    pub fn look(&self) -> WorkspaceLook {
         Self::look_in(&self.fields)
     }
 
     /// The look a stored value gives, whatever else it holds (see [`WorkspaceRecord::listed_in`]).
     #[must_use]
-    pub fn look_of(value: &Value) -> Map<String, Value> {
+    pub fn look_of(value: &Value) -> WorkspaceLook {
         value.as_object().map(Self::look_in).unwrap_or_default()
     }
 
-    fn look_in(fields: &Map<String, Value>) -> Map<String, Value> {
-        LookField::ALL
-            .into_iter()
-            .filter_map(|field| {
-                fields
-                    .get(field.name())
-                    .and_then(Value::as_str)
-                    .filter(|v| field != LookField::Icon || is_workspace_icon(v))
-                    .map(|v| (field.name().to_string(), json!(v)))
-            })
-            .collect()
+    fn look_in(fields: &Map<String, Value>) -> WorkspaceLook {
+        let text = |field: LookField| {
+            fields
+                .get(field.name())
+                .and_then(Value::as_str)
+                .filter(|v| field != LookField::Icon || is_workspace_icon(v))
+                .map(String::from)
+        };
+        WorkspaceLook {
+            name: text(LookField::Name),
+            icon: text(LookField::Icon),
+            color: text(LookField::Color),
+        }
     }
 
     /// `field` of its look is `value`. Whether a name, an icon or a color may be used is the workspaces' rules' to

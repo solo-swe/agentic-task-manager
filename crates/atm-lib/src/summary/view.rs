@@ -88,6 +88,15 @@ pub struct NeedsYouCounts {
     pub code_reviews: usize,
 }
 
+impl NeedsYouCounts {
+    /// Everything that needs the user, as the dashboard counts it (`needsYou`): a task in review through a code review
+    /// is counted once already (ATM-606).
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.review + self.blocked_on_user + self.together + self.code_reviews
+    }
+}
+
 /// A code review waiting on the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewForYou {

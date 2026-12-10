@@ -100,7 +100,7 @@ Left, roughly in the order I would take it:
 4. **The big views:** the project summary (`summary.rs`), the stats (`stats.rs`, `stats/*`), the task snapshot
    (`snapshot.rs`), the timeline (`timeline.rs`: `events_in`, `across`, `lines` work on JSON), `foreign.rs`'s lookups
    (`Lookup::view` returns `Value`), `workspaces.rs` (`summary`), `workspaces/listing.rs`, `workspaces/look.rs`,
-   `leases.rs`, `work.rs`, `shown.rs`, `query.rs`, `review_pages/*`, `code/repository.rs`, `code/pull_requests.rs`.
+   `workspaces/member.rs` (`tasks`, `others_version`, `reviews`), `workspaces/membership.rs`, `leases.rs`, `work.rs`, `shown.rs`, `query.rs`, `review_pages/*`, `code/repository.rs`, `code/pull_requests.rs`.
    `crates/atm-common/schema/api.schema.json` describes these shapes and is the source for the structs.
    Done of it so far: `code/repository.rs` (`set_repository` gives `RepositoryMove`), `code/pull_requests.rs`
    (`record_merge` gives `MergeRecord`, its pending releases `PendingRelease`s served as the same map); a task's
@@ -138,7 +138,7 @@ Left, roughly in the order I would take it:
    `NamedTask`, `FinishedTask`, `TaskForYou` (a `UserNeedReason`), `NeedsYouCounts`, `ReviewForYou`, `GitLine`
    (`PullRequestLine`), the `Board` of `BoardColumn`s of `BoardCard`s, each card's column facts a flattened
    `CardFacts`, `CardStats` and `InboxBadge`; a task's `key` is last and only with task keys, as before. A test pins
-   the served order. The workspace listing still caches the summary as JSON (it is typed with the listing).
+   the served order.
    The status report is typed: `status::status_report` gives `StatusReport { report: ProjectStatus, has_sprints }`
    (`status/view.rs`): `SprintStatus`, `Tally` (counts in the order the values come, served as an object),
    `WorkInProgress`, `DependentTask`, `BlockedTask` and `TaskInReview` (another worktree's flattening an
@@ -147,6 +147,17 @@ Left, roughly in the order I would take it:
    the status change's `hint`, the snapshot, the migration and `atm db check` read them by field. The CLI prints
    `--json` as a `StatusOutput` flattening the report with what it adds (the key warning, the forecast, the inbox's
    counts) and makes the text from the typed report; atm-cli now depends on serde. Tests pin the order.
+   The workspaces are typed: `Workspaces::summary` gives a `WorkspaceList` of `WorkspaceOverview { id, projects,
+   look }`; `edit`, `create_with` and `change` give a `WorkspaceEdit { workspace, created (only when true), look,
+   order? }`; `Listing::projects` gives `ProjectListEntry`s (the summary a `ProjectSummary`, cached typed, the
+   worktrees `WorkingCopy`s; `shown_name` is the short name, else the name, else the ID, which atm-api's and the
+   app's All projects timelines used to work out each on JSON); `search` gives `SearchResults` (by project in the
+   workspace's order, served as an object). atm-api's `Source` gives these, and the members, added and removed
+   projects as atm-common's `ListedProject`, `AddedProject` and `RemovedProject` (the 201 for an addition reads
+   `Registration::Added`); atm-api now depends on serde. The app's badge counts with `NeedsYouCounts::total`.
+5. ~~**atm-db's registry**~~ Done: a workspace's look is atm-common's `WorkspaceLook` (`look`, `edit_look`,
+   `WorkspaceRecord::look`), the last opened atm-common's `RecentRecord` (`read_recent`, `write_recent`; it keeps
+   what this atm doesn't know of the file).
 6. ~~**The claims store**~~ Done, as atm-common's **`CoordinationRecord`** (`coordination.rs`): how a clone's
    working copies coordinate, shared outside git so each sees a change at once. Its sections are `claims`,
    `completed`, `waiting`, `resolved` and `hints`; its entries `Claim`, `Completion`, `WaitingEntry` and
@@ -163,8 +174,6 @@ Left, roughly in the order I would take it:
    - `StatusChange.claim` and `NextTask.claim` are `Option<Claim>`, every `expired` a `Vec<Claim>`; atm-api's
      `ProjectSource::claims`, the CLI and the app serialize the claims whole, so what is served and printed is
      unchanged. The key migration still works on the raw object (`to_map`, `from_map`), as migrations do.
-5. **atm-db's registry** still returns `Map<String, Value>` for a workspace's look (`look`, `edit_look`) and for
-   `read_recent` / `write_recent`.
 
 To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Value {" -e "Vec<Value>" crates/atm-lib/src`
 (without `-c`, which prints every file).

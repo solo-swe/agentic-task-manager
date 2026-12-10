@@ -18,9 +18,10 @@ use atm_common::workspace_record::{
     RemovedProject,
 };
 use atm_common::{
-    Error, ProjectEntry, ProjectRecord, Result, TASK_DIR, TASKS_FILE, WorkspaceRecord,
+    Error, ProjectEntry, ProjectRecord, RecentRecord, Result, TASK_DIR, TASKS_FILE, WorkspaceLook,
+    WorkspaceRecord,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::jsongit::files::read_json;
 use crate::jsongit::lock::lock;
@@ -676,11 +677,11 @@ impl FileRegistry {
         ))
     }
 
-    /// How the workspace looks (ATM-839, docs/workspaces-sidebar-design.md §4.1): `{name, icon, color}` from its file,
-    /// each only when set. A workspace without them shows its ID and initial on a neutral color. An icon that isn't one
-    /// of the workspace icons (an emoji from before ATM-885) isn't given: it shows its initial.
+    /// How the workspace looks (ATM-839, docs/workspaces-sidebar-design.md §4.1), from its file. A workspace without a
+    /// look shows its ID and initial on a neutral color. An icon that isn't one of the workspace icons (an emoji from
+    /// before ATM-885) isn't given: it shows its initial.
     #[must_use]
-    pub fn look(&self) -> Map<String, Value> {
+    pub fn look(&self) -> WorkspaceLook {
         let registry = read_json(&self.file()).unwrap_or(Value::Null);
         WorkspaceRecord::look_of(&registry)
     }
@@ -697,7 +698,7 @@ impl FileRegistry {
         name: Option<&str>,
         icon: Option<&str>,
         color: Option<&str>,
-    ) -> Result<Map<String, Value>> {
+    ) -> Result<WorkspaceLook> {
         if let Some(name) = name.filter(|n| !n.is_empty()) {
             check_workspace_name(name)?;
         }
@@ -884,23 +885,21 @@ pub fn workspace_ids(home: &Path) -> Vec<String> {
 /// What was opened last, in the state folder: `recent.json`.
 pub const RECENT_FILE: &str = "recent.json";
 
-/// What `recent.json` says (`{workspace, projects: {<workspace>: <project id>}}`), an empty object without one.
+/// What `recent.json` says; nothing without one, or with one that can't be read.
 #[must_use]
-pub fn read_recent(home: &Path) -> Map<String, Value> {
-    read_json(&home.join(RECENT_FILE))
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+pub fn read_recent(home: &Path) -> RecentRecord {
+    RecentRecord::from_value(read_json(&home.join(RECENT_FILE)).unwrap_or(Value::Null))
 }
 
 /// Write `recent.json`, atomically, under the state folder's lock.
 ///
 /// # Errors
 /// The state folder's lock or the file.
-pub fn write_recent(home: &Path, recent: &Map<String, Value>) -> Result<()> {
+pub fn write_recent(home: &Path, recent: &RecentRecord) -> Result<()> {
     ensure_home(home).map_err(|e| Error::failed(format!("{}: {e}", home.shown())))?;
     let held = lock(home, None)?;
     let file = home.join(RECENT_FILE);
-    let written = write_private_atomic(&file, &(to_json(&Value::Object(recent.clone())) + "\n"))
+    let written = write_private_atomic(&file, &(to_json(&json!(recent)) + "\n"))
         .map_err(|e| Error::failed(format!("{}: {e}", file.shown())));
     drop(held);
     written

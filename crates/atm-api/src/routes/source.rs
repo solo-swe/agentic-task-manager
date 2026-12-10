@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use atm_common::workspace_record::{AddedProject, ListedProject, RemovedProject};
 use atm_common::{Claim, Error, Result};
 use atm_lib::Project;
 use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
@@ -18,15 +19,16 @@ use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
 use atm_lib::stats::{ProjectStats, StatsQuery};
 use atm_lib::timeline::{Bucket, Timeline, Window};
 use atm_lib::workspaces::{
-    KnownProject, Member, NewWorkspace, Workspace, WorkspaceChange, Workspaces, file_stamp,
+    KnownProject, Member, NewWorkspace, ProjectListEntry, SearchResults, Workspace,
+    WorkspaceChange, WorkspaceEdit, WorkspaceList, Workspaces, file_stamp,
 };
 use atm_lib::worktrees::WorktreeCopy;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// The workspaces of the state folder.
 pub trait Source: Send + Sync {
-    /// `{workspaces: [{id, projects: how many}], recent: the one opened last}`.
-    fn summary(&self) -> Value;
+    /// The workspaces, in the user's order, and the one opened last.
+    fn summary(&self) -> WorkspaceList;
     /// The workspace `id`, if there is one.
     fn workspace(&self, id: &str) -> Option<Box<dyn WorkspaceSource>>;
     /// The `default` workspace, always there.
@@ -42,31 +44,31 @@ pub trait Source: Send + Sync {
 /// The workspaces' changes (ATM-841, docs/workspaces-sidebar-design.md §8), each one atm-lib call as the user at the
 /// machine, the one the app's command and `atm workspace` make.
 pub trait WorkspaceChanges {
-    /// A workspace made, with its look: `{workspace, created, name?, icon?, color?}`.
+    /// A workspace made, with its look.
     ///
     /// # Errors
     /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder.
-    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value>;
-    /// A workspace's look, place or both: `{workspace, name?, icon?, color?, order?}`.
+    fn create_workspace(&self, new: &NewWorkspace) -> Result<WorkspaceEdit>;
+    /// A workspace's look, place or both.
     ///
     /// # Errors
     /// No such workspace, nothing to change, a look that isn't one, a move before itself, the state folder.
-    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value>;
+    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<WorkspaceEdit>;
     /// A workspace deleted; its projects stay.
     ///
     /// # Errors
     /// No such workspace, `default`, the state folder.
     fn delete_workspace(&self, id: &str) -> Result<()>;
-    /// A project atm knows, by its ID in another workspace, added: `{result, project, damaged}`.
+    /// A project atm knows, by its ID in another workspace, added.
     ///
     /// # Errors
     /// No such workspace or project, a path for a project, the state folder.
-    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value>;
-    /// A project, by its ID, removed from a workspace only: `{removed, damaged}`.
+    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<AddedProject>;
+    /// A project, by its ID, removed from a workspace only.
     ///
     /// # Errors
     /// No such workspace or project, the state folder.
-    fn remove_project(&self, id: &str, project: &str) -> Result<Value>;
+    fn remove_project(&self, id: &str, project: &str) -> Result<RemovedProject>;
 }
 
 /// A workspace's projects as the dashboard lists them: what the list depends on, and the list, made only when asked.
@@ -74,7 +76,7 @@ pub struct ProjectList<'a> {
     /// What the list depends on, for its `ETag`.
     pub stamp: Value,
     /// Makes the list, only when it is asked for, so a request `stamp` answers doesn't build it.
-    pub projects: Box<dyn FnOnce() -> Vec<Value> + 'a>,
+    pub projects: Box<dyn FnOnce() -> Vec<ProjectListEntry> + 'a>,
 }
 
 /// One workspace.
@@ -84,9 +86,9 @@ pub trait WorkspaceSource {
     /// Its projects.
     fn projects(&self) -> ProjectList<'_>;
     /// Per project, the IDs of the tasks in which every word of `query` appears.
-    fn search(&self, query: &str) -> Map<String, Value>;
+    fn search(&self, query: &str) -> SearchResults;
     /// Its projects as its file lists them, each with `missing` (ATM-844); it isn't opened.
-    fn members(&self) -> Vec<Value>;
+    fn members(&self) -> Vec<ListedProject>;
     /// Its project `id`, there and readable.
     ///
     /// # Errors
@@ -328,7 +330,7 @@ impl AtmLib {
 }
 
 impl Source for AtmLib {
-    fn summary(&self) -> Value {
+    fn summary(&self) -> WorkspaceList {
         self.0.summary()
     }
 
@@ -356,11 +358,11 @@ impl Source for AtmLib {
 }
 
 impl WorkspaceChanges for AtmLib {
-    fn create_workspace(&self, new: &NewWorkspace) -> Result<Value> {
+    fn create_workspace(&self, new: &NewWorkspace) -> Result<WorkspaceEdit> {
         self.0.create_with(new)
     }
 
-    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
+    fn change_workspace(&self, id: &str, change: &WorkspaceChange) -> Result<WorkspaceEdit> {
         self.0.change(id, change)
     }
 
@@ -371,16 +373,13 @@ impl WorkspaceChanges for AtmLib {
         self.0.delete(id)
     }
 
-    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<Value> {
+    fn add_known_project(&self, id: &str, known: &KnownProject) -> Result<AddedProject> {
         self.0
             .add_known_project(id, &known.workspace, &known.project)
-            .map(|added| added.to_value())
     }
 
-    fn remove_project(&self, id: &str, project: &str) -> Result<Value> {
-        self.0
-            .remove_listed_project(id, project)
-            .map(|removed| removed.to_value())
+    fn remove_project(&self, id: &str, project: &str) -> Result<RemovedProject> {
+        self.0.remove_listed_project(id, project)
     }
 }
 
@@ -397,15 +396,12 @@ impl WorkspaceSource for Arc<Workspace> {
         }
     }
 
-    fn search(&self, query: &str) -> Map<String, Value> {
+    fn search(&self, query: &str) -> SearchResults {
         Workspace::search(self, query)
     }
 
-    fn members(&self) -> Vec<Value> {
+    fn members(&self) -> Vec<ListedProject> {
         Workspace::members(self)
-            .iter()
-            .map(atm_common::workspace_record::ListedProject::to_value)
-            .collect()
     }
 
     fn project(&self, id: &str) -> Result<Box<dyn ProjectSource>> {

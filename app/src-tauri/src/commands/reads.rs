@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
-use atm_lib::workspaces::{Member, Workspace, too_large};
+use atm_lib::workspaces::{Member, ProjectListEntry, Workspace, too_large};
 use serde_json::{Value, json};
 use tauri::State;
 
@@ -27,14 +27,17 @@ pub(super) fn member(workspaces: &Workspaces, w: &str, p: &str) -> Result<Member
 ///
 /// # Errors
 /// No such workspace.
-pub fn listed_projects(workspaces: &Workspaces, w: &str) -> Result<Vec<Value>, AppError> {
+pub fn listed_projects(
+    workspaces: &Workspaces,
+    w: &str,
+) -> Result<Vec<ProjectListEntry>, AppError> {
     Ok(workspace(workspaces, w)?.listing().projects())
 }
 
 /// `GET /api/v2/workspaces`: the workspaces, how many projects each lists, and the one opened last.
 #[must_use]
 pub fn workspaces_of(workspaces: &Workspaces) -> Value {
-    workspaces.summary()
+    json!(workspaces.summary())
 }
 
 /// `GET /api/v2/workspaces/<w>/projects`: its projects with their summaries, worktrees and logos; opening it records

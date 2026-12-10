@@ -22,6 +22,7 @@ pub mod pathtext;
 pub mod project_entry;
 pub mod project_record;
 pub mod py;
+pub mod recent_record;
 pub mod release;
 pub mod repository;
 pub mod review;
@@ -49,11 +50,12 @@ pub use kind_counts::KindCounts;
 pub use pathtext::PathText;
 pub use project_entry::ProjectEntry;
 pub use project_record::ProjectRecord;
+pub use recent_record::RecentRecord;
 pub use release::{Release, ReleaseField, ReleaseState};
 pub use sprint::{Sprint, SprintField, SprintState};
 pub use task::Task;
 pub use vocabulary::{Kind, Vocabulary};
-pub use workspace_record::WorkspaceRecord;
+pub use workspace_record::{WorkspaceLook, WorkspaceRecord};
 
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -265,6 +265,7 @@ dependencies = [
  "atm-lib",
  "axum",
  "compmd-host",
+ "serde",
  "serde_json",
  "tokio",
  "uuid",

@@ -66,7 +66,7 @@ impl Workspace {
     }
 
     /// How it looks: its name, icon and color, those set (ATM-839).
-    pub(super) fn look(&self) -> serde_json::Map<String, Value> {
+    pub(super) fn look(&self) -> atm_common::WorkspaceLook {
         self.registry.look()
     }
 

@@ -1,7 +1,7 @@
 # ATM-918: the abstractions and where they stand
 
-The typed domain model ATM-918 puts in place of ad hoc JSON, by layer, as of 2026-12-10 (after the
-timeline), the project summary and the status report. The plan and what each step means: [the handoff note](docs/atm-918-handoff.md).
+The typed domain model ATM-918 puts in place of ad hoc JSON, by layer, as of 2026-12-10 (after the timeline, the
+project summary, the status report and the workspace listing). The plan and what each step means: [the handoff note](docs/atm-918-handoff.md).
 
 **Key:** green is done, amber is in progress, red is not started, gray is raw JSON kept on purpose (migrations, merge
 drivers, doctor).
@@ -30,7 +30,7 @@ flowchart TB
   subgraph db["atm-db: the stores"]
     Store["Store trait / MemoryStore / JsonGitStore"]:::done
     WorkingCopy:::done
-    Registry["registry: look, edit_look, read_recent, write_recent"]:::todo
+    Registry["registry: WorkspaceLook, RecentRecord"]:::done
     Merge["merge drivers, migrations"]:::kept
   end
 
@@ -46,7 +46,8 @@ flowchart TB
     Timeline["Timeline, ProjectsTimeline"]:::done
     Summary["ProjectSummary, SprintNumbers, Board, BoardCard, CardFacts, GitLine"]:::done
     Status["ProjectStatus, Tally, BlockedTask, TaskInReview; ArchiveHint, StrandedTask"]:::done
-    Listing["workspace listing, look, member, membership"]:::todo
+    Listing["WorkspaceList, WorkspaceEdit, ProjectListEntry, SearchResults"]:::done
+    Member["member: tasks, others_version, reviews; membership's FolderAddition"]:::todo
     Snapshot["snapshot.rs, state.rs, shown.rs"]:::todo
     ReviewPages["review_pages/*, review_listen/*"]:::todo
     Commit["code/commit, commit_record"]:::todo
@@ -72,8 +73,9 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** the project summary (`summary.rs`), served to the overview, the project selector and All projects'
-  board; the status report (`status.rs`), what `atm project status` prints.
-- **Next:** the workspace listing (`workspaces/listing.rs`, `look.rs`, `member.rs`), then the snapshot.
-- **Then:** the rest of step 6 (red in atm-lib), atm-db's registry, the `Source` traits' remaining `Value` returns
-  (amber: stats, worktrees and timeline are typed), step 7, the rename, the docs, coverage and the review.
+- **Done last:** the workspaces: their list and looks (`WorkspaceList`, `WorkspaceEdit`), a workspace's projects
+  (`ProjectListEntry`, the summary cached typed), search (`SearchResults`), and atm-db's registry (`WorkspaceLook`,
+  `RecentRecord`); atm-api's workspace routes and the app's badge, menu and timeline read them by field.
+- **Next:** the snapshot (`snapshot.rs`, `state.rs`, `shown.rs`), then the member and membership.
+- **Then:** the rest of step 6 (red in atm-lib), the `Source` traits' remaining `Value` returns (amber: stats,
+  worktrees, timeline and the workspaces are typed), step 7, the rename, the docs, coverage and the review.

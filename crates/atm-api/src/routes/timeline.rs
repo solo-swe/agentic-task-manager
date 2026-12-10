@@ -103,16 +103,10 @@ fn get_all_timeline_at(
     let listed = (workspace.projects().projects)();
     let projects = listed
         .iter()
-        .filter(|p| !p.get("missing").and_then(Value::as_bool).unwrap_or(false))
+        .filter(|p| !p.missing)
         .filter_map(|p| {
-            let id = p.get("id").and_then(Value::as_str)?;
-            let name = p
-                .get("summary")
-                .and_then(|s| s.get("key"))
-                .and_then(Value::as_str)
-                .filter(|k| !k.is_empty())
-                .or_else(|| p.get("name").and_then(Value::as_str))
-                .unwrap_or(id);
+            let id = p.id.as_deref()?;
+            let name = p.shown_name();
             let timeline = workspace
                 .project(id)
                 .ok()?

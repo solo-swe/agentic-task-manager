@@ -12,8 +12,10 @@ mod membership;
 mod recent;
 mod workspace;
 
-pub use listing::Listing;
-pub use look::{NewWorkspace, WorkspaceChange, WorkspaceOrder};
+pub use listing::{Listing, ProjectListEntry, SearchResults};
+pub use look::{
+    NewWorkspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, WorkspaceOrder, WorkspaceOverview,
+};
 pub use member::{Member, is_object_id};
 pub use membership::KnownProject;
 pub use workspace::{Workspace, file_stamp, too_large};
@@ -25,7 +27,6 @@ use std::sync::{Arc, Mutex};
 use atm_common::home::state_dir;
 use atm_common::{Error, Result};
 use atm_db::registry::{DEFAULT_WORKSPACE, FileRegistry, ordered_workspace_ids, read_recent};
-use serde_json::{Value, json};
 
 /// Task data atm will read into memory to show (a big project's archive is a few MB).
 pub const MAX_SERVED_BYTES: u64 = 100_000_000;
@@ -62,23 +63,22 @@ impl Workspaces {
         ordered_workspace_ids(&self.home)
     }
 
-    /// `{workspaces: [{id, projects: how many, name?, icon?, color?}], recent: the one opened last}`, in the user's
-    /// order; `name`, `icon` and `color` only when set (ATM-839).
+    /// The workspaces, in the user's order, and the one opened last.
     #[must_use]
-    pub fn summary(&self) -> Value {
-        let list: Vec<Value> = self
-            .ids()
-            .iter()
-            .filter_map(|id| self.get(id))
-            .map(|w| {
-                let mut entry = json!({"id": w.id(), "projects": w.entries().len()});
-                for (field, value) in w.look() {
-                    entry[field] = value;
-                }
-                entry
-            })
-            .collect();
-        json!({"workspaces": list, "recent": self.recent()})
+    pub fn summary(&self) -> WorkspaceList {
+        WorkspaceList {
+            workspaces: self
+                .ids()
+                .iter()
+                .filter_map(|id| self.get(id))
+                .map(|w| WorkspaceOverview {
+                    id: w.id().to_string(),
+                    projects: w.entries().len(),
+                    look: w.look(),
+                })
+                .collect(),
+            recent: self.recent(),
+        }
     }
 
     /// Workspace `id`, or `NotFound` (the app's and the routes' answer for one that isn't there).
@@ -130,11 +130,7 @@ impl Workspaces {
     pub fn rename(&self, id: &str, new: &str) -> Result<()> {
         FileRegistry::workspace(&self.home, id).rename(new)?;
         self.forget(id);
-        if read_recent(&self.home)
-            .get("workspace")
-            .and_then(Value::as_str)
-            == Some(id)
-        {
+        if read_recent(&self.home).workspace() == Some(id) {
             self.set_recent(new, None)?;
         }
         Ok(())

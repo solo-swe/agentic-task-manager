@@ -81,12 +81,12 @@ pub fn create_workspace_in(
     id: &str,
     look: &WorkspaceLook,
 ) -> Result<Value, AppError> {
-    Ok(workspaces.create_with(&NewWorkspace {
+    Ok(json!(workspaces.create_with(&NewWorkspace {
         id: id.to_string(),
         name: look.name.clone(),
         icon: look.icon.clone(),
         color: look.color.clone(),
-    })?)
+    })?))
 }
 
 /// Change workspace `id`'s look, its place, or both: `{workspace, name?, icon?, color?, order?: the order after}`.
@@ -99,20 +99,22 @@ pub fn edit_workspace_in(
     id: &str,
     edit: &WorkspaceEdit,
 ) -> Result<Value, AppError> {
-    Ok(workspaces.change(
-        id,
-        &WorkspaceChange {
-            name: edit.name.clone(),
-            icon: edit.icon.clone(),
-            color: edit.color.clone(),
-            order: edit
-                .order
-                .as_ref()
-                .map(|o| atm_lib::workspaces::WorkspaceOrder {
-                    before: o.before.clone(),
-                }),
-        },
-    )?)
+    Ok(json!(
+        workspaces.change(
+            id,
+            &WorkspaceChange {
+                name: edit.name.clone(),
+                icon: edit.icon.clone(),
+                color: edit.color.clone(),
+                order: edit
+                    .order
+                    .as_ref()
+                    .map(|o| atm_lib::workspaces::WorkspaceOrder {
+                        before: o.before.clone(),
+                    }),
+            },
+        )?
+    ))
 }
 
 /// Delete workspace `id`; its projects stay on disk and in the other workspaces: `{workspace, deleted}`.

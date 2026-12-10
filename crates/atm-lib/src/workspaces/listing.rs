@@ -5,13 +5,14 @@ use std::path::PathBuf;
 
 use atm_common::ProjectEntry;
 use atm_common::time::format_iso;
-use serde_json::{Map, Value, json};
+use serde::{Serialize, Serializer};
+use serde_json::{Value, json};
 
 use super::workspace::{file_stamp, too_large};
 use super::{SEARCH_QUERY_CAP, SEARCH_RESULTS_CAP, Workspace};
 use crate::foreign;
-use crate::summary::project_summary;
-use crate::worktrees::working_copies;
+use crate::summary::{ProjectSummary, project_summary};
+use crate::worktrees::{WorkingCopy, working_copies};
 
 /// A project's summary, and what it was worked out from: the project's stamp, and the other projects its tasks
 /// depend on, by ID, with their [`foreign::version`].
@@ -19,7 +20,54 @@ pub(super) struct SummaryRecord {
     stamp: Value,
     others: Vec<String>,
     version: Value,
-    summary: Value,
+    /// None: the project couldn't be read.
+    summary: Option<ProjectSummary>,
+}
+
+/// A project as the dashboard's project list shows it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProjectListEntry {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub path: String,
+    /// Whether it can't be read (its folder gone, its task data broken): then it has no summary, worktrees or logo.
+    pub missing: bool,
+    pub summary: Option<ProjectSummary>,
+    pub worktrees: Vec<WorkingCopy>,
+    /// Its logo's route, relative to the dashboard, like the project's files.
+    pub logo: Option<String>,
+}
+
+impl ProjectListEntry {
+    /// The name it is shown by: its short name (`meta.key`), else its name, else its ID.
+    #[must_use]
+    pub fn shown_name(&self) -> &str {
+        self.summary
+            .as_ref()
+            .and_then(|s| s.key.as_deref())
+            .filter(|k| !k.is_empty())
+            .or(self.name.as_deref())
+            .or(self.id.as_deref())
+            .unwrap_or_default()
+    }
+}
+
+/// The IDs of the tasks a search found, by project, in the workspace's order; served as an object.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchResults(pub Vec<(String, Vec<String>)>);
+
+impl SearchResults {
+    /// Whether it found nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl Serialize for SearchResults {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(project, ids)| (project, ids)))
+    }
 }
 
 /// A workspace's projects as the dashboard lists them, read once: what the list depends on (`stamp`, for an `ETag`)
@@ -28,7 +76,7 @@ pub struct Listing<'a> {
     workspace: &'a Workspace,
     entries: Vec<ProjectEntry>,
     stamps: Vec<Option<Value>>,
-    trees: Vec<Value>,
+    trees: Vec<Vec<WorkingCopy>>,
     logos: Vec<Option<(PathBuf, &'static str)>>,
     /// What the list depends on: the workspace's file, and each project's task data, claims, worktrees, logo and the
     /// day.
@@ -36,34 +84,33 @@ pub struct Listing<'a> {
 }
 
 impl Listing<'_> {
-    /// Each project: `id`, `name`, `path`, `missing`, `summary`, `worktrees` and `logo` (its route, relative to the
-    /// dashboard, when it has one).
+    /// Each project, in the workspace's order.
     #[must_use]
-    pub fn projects(&self) -> Vec<Value> {
+    pub fn projects(&self) -> Vec<ProjectListEntry> {
         // The summaries side by side (ATM-776): a cold start works out every project's, the slowest alone the wait
         let indices: Vec<usize> = (0..self.entries.len()).collect();
         let summaries = par_map(&indices, |&i| {
             self.stamps[i]
                 .as_ref()
-                .map_or(Value::Null, |s| self.workspace.summary(&self.entries[i], s))
+                .and_then(|s| self.workspace.summary(&self.entries[i], s))
         });
         self.entries
             .iter()
             .zip(summaries)
             .zip(self.trees.iter().zip(&self.logos))
             .map(|((entry, summary), (tree, logo))| {
-                let shown = !summary.is_null();
-                json!({
-                    "id": entry.id(),
-                    "name": entry.name(),
-                    "path": entry.path(),
-                    "missing": !shown,
-                    "summary": summary,
-                    "worktrees": if shown { tree.clone() } else { json!([]) },
-                    // Relative to the dashboard, like the project's files; a new one shows as a new ETag
-                    "logo": (logo.is_some() && shown)
+                let shown = summary.is_some();
+                ProjectListEntry {
+                    id: entry.id().map(String::from),
+                    name: entry.name().map(String::from),
+                    path: entry.path().to_string(),
+                    missing: !shown,
+                    summary,
+                    worktrees: if shown { tree.clone() } else { Vec::new() },
+                    // A new one shows as a new ETag
+                    logo: (logo.is_some() && shown)
                         .then(|| self.workspace.logo_route(entry.id().unwrap_or_default())),
-                })
+                }
             })
             .collect()
     }
@@ -104,7 +151,7 @@ fn summary_stamp(stamp: &Value, now: i64) -> Value {
 }
 
 impl Workspace {
-    fn summary(&self, entry: &ProjectEntry, stamp: &Value) -> Value {
+    fn summary(&self, entry: &ProjectEntry, stamp: &Value) -> Option<ProjectSummary> {
         let key = entry.path().to_string();
         // The cache is held only to look and to keep, never while a summary is worked out: the projects' summaries are
         // worked out side by side (ATM-776, Listing::projects)
@@ -128,9 +175,7 @@ impl Workspace {
             .unwrap_or_default();
         // Before the summary, so a change in another project meanwhile is seen on the next use
         let version = foreign::version(&others);
-        let summary = project
-            .and_then(|p| project_summary(&p))
-            .map_or(Value::Null, |s| json!(s));
+        let summary = project.and_then(|p| project_summary(&p)).ok();
         self.summaries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -155,16 +200,10 @@ impl Workspace {
         // logo and the other projects its tasks name (their summaries, waiting and next, show them)
         let read = par_map(&entries, |e| {
             let Some(stamp) = Self::data_stamp(e).map(|s| summary_stamp(&s, now)) else {
-                return (
-                    None,
-                    Value::Array(Vec::new()),
-                    None,
-                    Value::Null,
-                    Value::Null,
-                );
+                return (None, Vec::new(), None, Value::Null, Value::Null);
             };
             let project = Self::project(e).ok();
-            let tree = json!(project.as_ref().map(working_copies).unwrap_or_default());
+            let tree = project.as_ref().map(working_copies).unwrap_or_default();
             let logo = Self::logo(e);
             let logo_stamp = logo
                 .as_ref()
@@ -200,9 +239,9 @@ impl Workspace {
     /// [`SEARCH_RESULTS_CAP`] each, and only the first [`SEARCH_QUERY_CAP`] characters of the query count. Projects
     /// that are missing, broken or too large are left out.
     #[must_use]
-    pub fn search(&self, query: &str) -> Map<String, Value> {
+    pub fn search(&self, query: &str) -> SearchResults {
         let q: String = query.chars().take(SEARCH_QUERY_CAP).collect();
-        let mut results = Map::new();
+        let mut results = SearchResults::default();
         if q.split_whitespace().next().is_none() {
             return results;
         }
@@ -218,10 +257,13 @@ impl Workspace {
                 .and_then(|p| crate::query::search_tasks(&p, &q, name))
                 .unwrap_or_default();
             if !ids.is_empty() {
-                results.insert(
-                    entry.id().unwrap_or_default().to_string(),
-                    json!(ids.into_iter().take(SEARCH_RESULTS_CAP).collect::<Vec<_>>()),
-                );
+                // A project listed twice under one ID: the last one's, in the first one's place, as an object kept it
+                let id = entry.id().unwrap_or_default().to_string();
+                let found: Vec<String> = ids.into_iter().take(SEARCH_RESULTS_CAP).collect();
+                match results.0.iter_mut().find(|(p, _)| *p == id) {
+                    Some((_, kept)) => *kept = found,
+                    None => results.0.push((id, found)),
+                }
             }
         }
         results

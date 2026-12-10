@@ -1,10 +1,9 @@
 //! A workspace's look and place (ATM-839, ATM-840, ATM-841): made with its name, icon and color, changed, and moved
 //! among the others; and the request bodies that ask for them.
 
-use atm_common::{Error, Result};
+use atm_common::{Error, Result, WorkspaceLook};
 use atm_db::registry::{FileRegistry, move_workspace};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 use super::Workspaces;
 
@@ -48,16 +47,51 @@ pub struct WorkspaceOrder {
     pub before: Option<String>,
 }
 
-/// `more`'s fields into `answer`.
-fn merge_into(answer: &mut Value, more: &Value) {
-    if let (Some(to), Some(from)) = (answer.as_object_mut(), more.as_object()) {
-        to.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
+/// A workspace in the list of them: how many projects it lists, and how it looks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkspaceOverview {
+    pub id: String,
+    /// How many projects it lists.
+    pub projects: usize,
+    #[serde(flatten)]
+    pub look: WorkspaceLook,
+}
+
+/// The workspaces, in the user's order (ATM-839), and the one opened last.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct WorkspaceList {
+    pub workspaces: Vec<WorkspaceOverview>,
+    pub recent: String,
+}
+
+/// A workspace made or changed: its look afterwards and, when it was moved, the order afterwards.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkspaceEdit {
+    pub workspace: String,
+    /// Whether it was made here (served only then).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub created: bool,
+    /// Its look afterwards; none when the change didn't touch it.
+    #[serde(flatten)]
+    pub look: WorkspaceLook,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<Vec<String>>,
+}
+
+impl WorkspaceEdit {
+    fn of(id: &str) -> Self {
+        Self {
+            workspace: id.to_string(),
+            created: false,
+            look: WorkspaceLook::default(),
+            order: None,
+        }
     }
 }
 
 impl Workspaces {
     /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (a Lucide name, ATM-885) and `color` (one of
-    /// [`atm_db::registry::WORKSPACE_COLORS`]) given is set, or cleared when empty. `{workspace, name?, icon?, color?}`.
+    /// [`atm_db::registry::WORKSPACE_COLORS`]) given is set, or cleared when empty. Its look afterwards.
     ///
     /// # Errors
     /// No such workspace, a value that isn't one, the state folder's lock or the file.
@@ -67,13 +101,12 @@ impl Workspaces {
         name: Option<&str>,
         icon: Option<&str>,
         color: Option<&str>,
-    ) -> Result<Value> {
+    ) -> Result<WorkspaceEdit> {
         let look = FileRegistry::workspace(&self.home, id).edit_look(name, icon, color)?;
-        let mut answer = json!({"workspace": id});
-        for (field, value) in look {
-            answer[field] = value;
-        }
-        Ok(answer)
+        Ok(WorkspaceEdit {
+            look,
+            ..WorkspaceEdit::of(id)
+        })
     }
 
     /// Move workspace `id` just before `before`, or to the end without one (ATM-839): the order afterwards.
@@ -84,19 +117,22 @@ impl Workspaces {
         move_workspace(&self.home, id, before)
     }
 
-    /// Make a workspace with its look (the app's `create_workspace`, the server's POST; ATM-840, ATM-841):
-    /// `{workspace, created: true, name?, icon?, color?}`. A look atm refuses leaves no workspace behind.
+    /// Make a workspace with its look (the app's `create_workspace`, the server's POST; ATM-840, ATM-841). A look atm
+    /// refuses leaves no workspace behind.
     ///
     /// # Errors
     /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
-    pub fn create_with(&self, new: &NewWorkspace) -> Result<Value> {
+    pub fn create_with(&self, new: &NewWorkspace) -> Result<WorkspaceEdit> {
         let id = new.id.as_str();
         if !self.create(id)? {
             return Err(Error::Conflict(format!(
                 "there is a workspace {id} already"
             )));
         }
-        let mut answer = json!({"workspace": id, "created": true});
+        let mut answer = WorkspaceEdit {
+            created: true,
+            ..WorkspaceEdit::of(id)
+        };
         if new.name.is_some() || new.icon.is_some() || new.color.is_some() {
             match self.edit(
                 id,
@@ -104,7 +140,7 @@ impl Workspaces {
                 new.icon.as_deref(),
                 new.color.as_deref(),
             ) {
-                Ok(set) => merge_into(&mut answer, &set),
+                Ok(set) => answer.look = set.look,
                 Err(error) => {
                     let _ = self.delete(id);
                     return Err(error);
@@ -114,13 +150,12 @@ impl Workspaces {
         Ok(answer)
     }
 
-    /// Change workspace `id`'s look, its place, or both (the app's `edit_workspace`, the server's PATCH):
-    /// `{workspace, name?, icon?, color?, order?: the order after the move}`.
+    /// Change workspace `id`'s look, its place, or both (the app's `edit_workspace`, the server's PATCH).
     ///
     /// # Errors
     /// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
     /// folder's lock or the files.
-    pub fn change(&self, id: &str, change: &WorkspaceChange) -> Result<Value> {
+    pub fn change(&self, id: &str, change: &WorkspaceChange) -> Result<WorkspaceEdit> {
         self.existing(id)?;
         let looks = change.name.is_some() || change.icon.is_some() || change.color.is_some();
         if !looks && change.order.is_none() {
@@ -128,18 +163,19 @@ impl Workspaces {
                 "say what to change: its name, icon, color or order".into(),
             ));
         }
-        let mut answer = json!({"workspace": id});
+        let mut answer = WorkspaceEdit::of(id);
         if looks {
-            let set = self.edit(
-                id,
-                change.name.as_deref(),
-                change.icon.as_deref(),
-                change.color.as_deref(),
-            )?;
-            merge_into(&mut answer, &set);
+            answer.look = self
+                .edit(
+                    id,
+                    change.name.as_deref(),
+                    change.icon.as_deref(),
+                    change.color.as_deref(),
+                )?
+                .look;
         }
         if let Some(order) = &change.order {
-            answer["order"] = json!(self.move_before(id, order.before.as_deref())?);
+            answer.order = Some(self.move_before(id, order.before.as_deref())?);
         }
         Ok(answer)
     }

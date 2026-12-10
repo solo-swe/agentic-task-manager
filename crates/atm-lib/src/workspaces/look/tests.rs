@@ -21,16 +21,17 @@ fn new(id: &str, color: Option<&str>) -> NewWorkspace {
 fn a_workspace_is_made_with_its_look_or_without_one() {
     let home = TestDir::new();
     let workspaces = Workspaces::at(home.path());
+    // Served in this order
     assert_eq!(
-        workspaces.create_with(&new("home", Some("green"))).unwrap(),
-        json!({"workspace": "home", "created": true, "name": "Home", "icon": "house", "color": "green"})
+        json!(workspaces.create_with(&new("home", Some("green"))).unwrap()).to_string(),
+        r#"{"workspace":"home","created":true,"name":"Home","icon":"house","color":"green"}"#
     );
     let plain = NewWorkspace {
         id: "plain".into(),
         ..NewWorkspace::default()
     };
     assert_eq!(
-        workspaces.create_with(&plain).unwrap(),
+        json!(workspaces.create_with(&plain).unwrap()),
         json!({"workspace": "plain", "created": true})
     );
 }
@@ -65,9 +66,10 @@ fn a_workspace_s_look_is_set_or_cleared_and_its_place_moved() {
             },
         )
         .unwrap();
+    // Not made here: no `created`; the order last
     assert_eq!(
-        moved,
-        json!({"workspace": "home", "name": "Home", "icon": "house", "order": ["home", "default"]})
+        json!(moved).to_string(),
+        r#"{"workspace":"home","name":"Home","icon":"house","order":["home","default"]}"#
     );
     assert_eq!(workspaces.ids(), ["home", "default"]);
     // Only its place: to the end
@@ -75,9 +77,10 @@ fn a_workspace_s_look_is_set_or_cleared_and_its_place_moved() {
         order: Some(WorkspaceOrder::default()),
         ..WorkspaceChange::default()
     };
+    // Its look untouched: none given
     assert_eq!(
-        workspaces.change("home", &place_only).unwrap()["order"],
-        json!(["default", "home"])
+        json!(workspaces.change("home", &place_only).unwrap()),
+        json!({"workspace": "home", "order": ["default", "home"]})
     );
 }
 

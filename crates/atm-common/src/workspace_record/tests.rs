@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{LookField, WorkspaceRecord};
+use super::{LookField, WorkspaceLook, WorkspaceRecord};
 use crate::ProjectEntry;
 
 const AT: &str = "2026-12-09T10:00:00Z";
@@ -121,8 +121,12 @@ fn the_look_gives_what_is_set_and_an_icon_only_when_it_is_a_workspace_icon() {
     );
     workspace.set_look(LookField::Icon, "🚀");
     assert_eq!(
-        Value::Object(workspace.look()),
-        json!({"name": "Work", "color": "blue"}),
+        workspace.look(),
+        WorkspaceLook {
+            name: Some("Work".into()),
+            icon: None,
+            color: Some("blue".into())
+        },
         "an emoji from before the icons shows as the initial"
     );
     assert_eq!(
@@ -132,7 +136,7 @@ fn the_look_gives_what_is_set_and_an_icon_only_when_it_is_a_workspace_icon() {
     );
     workspace.unset_look(LookField::Name);
     workspace.unset_look(LookField::Name);
-    assert_eq!(Value::Object(workspace.look()), json!({"color": "blue"}));
+    assert_eq!(json!(workspace.look()), json!({"color": "blue"}));
     let odd = record(json!({"projects": [], "name": 7, "color": null}));
     assert!(odd.look().is_empty());
 }

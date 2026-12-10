@@ -2,7 +2,6 @@
 
 use atm_common::Result;
 use atm_db::registry::{DEFAULT_WORKSPACE, read_recent, write_recent};
-use serde_json::{Map, Value, json};
 
 use super::Workspaces;
 
@@ -11,8 +10,7 @@ impl Workspaces {
     #[must_use]
     pub fn recent(&self) -> String {
         read_recent(&self.home)
-            .get("workspace")
-            .and_then(Value::as_str)
+            .workspace()
             .filter(|id| self.get(id).is_some())
             .unwrap_or(DEFAULT_WORKSPACE)
             .to_string()
@@ -24,8 +22,7 @@ impl Workspaces {
     /// # Errors
     /// The state folder's lock or `recent.json`.
     pub fn opened(&self, id: &str) -> Result<()> {
-        let recent = read_recent(&self.home);
-        if recent.get("workspace").and_then(Value::as_str) == Some(id) {
+        if read_recent(&self.home).workspace() == Some(id) {
             return Ok(());
         }
         self.set_recent(id, None)
@@ -34,11 +31,7 @@ impl Workspaces {
     /// The project opened last in workspace `id`, if any.
     #[must_use]
     pub fn recent_project(&self, id: &str) -> Option<String> {
-        read_recent(&self.home)
-            .get("projects")
-            .and_then(|p| p.get(id))
-            .and_then(Value::as_str)
-            .map(String::from)
+        read_recent(&self.home).project_in(id).map(String::from)
     }
 
     /// Remember that workspace `id` was opened (and in it, `project`).
@@ -47,16 +40,7 @@ impl Workspaces {
     /// The state folder's lock or `recent.json`.
     pub fn set_recent(&self, id: &str, project: Option<&str>) -> Result<()> {
         let mut recent = read_recent(&self.home);
-        recent.insert("workspace".into(), json!(id));
-        if let Some(project) = project {
-            let projects = recent
-                .entry("projects")
-                .or_insert_with(|| Value::Object(Map::new()));
-            if !projects.is_object() {
-                *projects = Value::Object(Map::new());
-            }
-            projects[id] = json!(project);
-        }
+        recent.open(id, project);
         write_recent(&self.home, &recent)
     }
 }

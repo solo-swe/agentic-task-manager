@@ -5,7 +5,9 @@
 use atm_common::Error;
 use atm_lib::timeline::{ReleaseMark, SprintSpan, TaskEvent, TaskEventKind, TaskEvents, Timeline};
 
-use super::super::test_support::{Call, Fake, FakeProject, answer, bound, having, plain, refusals};
+use super::super::test_support::{
+    Call, Fake, FakeProject, answer, bound, having, listed as listed_project, plain, refusals,
+};
 use super::*;
 
 fn sprint(id: &str) -> SprintSpan {
@@ -130,7 +132,8 @@ fn each_refusal_of_the_timeline_is_its_status() {
     }
 }
 
-/// A workspace listing `p1` (its key ATM), `p2` (no key: its name), `gone` (missing) and `broken` (refused to open)
+/// A workspace listing `p1`, `p2`, `gone` (missing) and `broken` (refused to open), each shown by its name upper-cased
+/// (which name a project is shown by is atm-lib's rule: `ProjectListEntry::shown_name`)
 fn workspace() -> Fake {
     let one = FakeProject {
         timeline: Ok(timeline(vec![sprint("S1")], Vec::new())),
@@ -139,10 +142,10 @@ fn workspace() -> Fake {
     let mut fake = Fake::with(one.clone());
     let listed = &mut fake.workspaces[0].1;
     listed.projects = vec![
-        json!({"id": "p1", "name": "Agentic", "summary": {"key": "ATM"}}),
-        json!({"id": "p2", "name": "Second", "summary": {"key": ""}}),
-        json!({"id": "gone", "name": "Gone", "missing": true}),
-        json!({"id": "broken", "name": "Broken"}),
+        listed_project("p1", "/p1", false),
+        listed_project("p2", "/p2", false),
+        listed_project("gone", "/gone", true),
+        listed_project("broken", "/broken", false),
     ];
     listed.members = vec![
         ("p1".into(), Ok(one.clone())),
@@ -176,8 +179,8 @@ fn all_projects_have_each_listed_project_s_sprints_and_releases_the_missing_and_
     assert_eq!(
         body["projects"],
         json!([
-            {"id": "p1", "name": "ATM", "sprints": [sprint("S1")], "releases": []},
-            {"id": "p2", "name": "Second", "sprints": [], "releases": [release("1.0")]},
+            {"id": "p1", "name": "P1", "sprints": [sprint("S1")], "releases": []},
+            {"id": "p2", "name": "P2", "sprints": [], "releases": [release("1.0")]},
         ])
     );
     // Each project asked for the window, without a bucket

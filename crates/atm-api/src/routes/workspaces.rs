@@ -15,10 +15,12 @@
 //! A project joins by its ID only, never by a path: a folder is the app's alone (its picker).
 
 use atm_common::py::to_json;
+use atm_common::workspace_record::Registration;
 use atm_lib::review_requests::request_from;
 use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::inbox::object;
@@ -70,11 +72,11 @@ fn route<'a>(
 }
 
 /// The answer to a change: `status` with what atm-lib answered, stamped `now`; or its refusal.
-fn answer(status: StatusCode, result: atm_common::Result<Value>, now: i64) -> Response {
+fn answer<T: Serialize>(status: StatusCode, result: atm_common::Result<T>, now: i64) -> Response {
     match result {
         Ok(value) => send(
             status,
-            to_json(&stamped(value, now)).into_bytes(),
+            to_json(&stamped(json!(value), now)).into_bytes(),
             "application/json",
             None,
             &[],
@@ -134,7 +136,7 @@ pub fn serve_workspace_change(
                 .and_then(|known| changes.add_known_project(w, &known));
             // Made when it joined; already there, as it was
             let status = match &added {
-                Ok(value) if value["result"] == "added" => StatusCode::CREATED,
+                Ok(added) if added.result == Registration::Added => StatusCode::CREATED,
                 _ => StatusCode::OK,
             };
             answer(status, added, now)
@@ -150,7 +152,7 @@ pub fn serve_workspace_change(
 /// `GET /api/v2/workspaces`: the workspaces, with how many projects each lists, and the one opened last.
 pub(super) fn get_workspaces(projects: &Projects) -> Response {
     ok_json(
-        &stamped(projects.source.summary(), projects.source.now()),
+        &stamped(json!(projects.source.summary()), projects.source.now()),
         None,
     )
 }
@@ -197,15 +199,17 @@ pub(super) fn get_search(workspace: &dyn WorkspaceSource, query: &str) -> Respon
 
 #[cfg(test)]
 mod tests {
+    use atm_common::WorkspaceLook;
+    use atm_lib::workspaces::{ProjectListEntry, SearchResults, WorkspaceList, WorkspaceOverview};
     use axum::http::StatusCode;
-    use serde_json::{Map, Value};
+    use serde_json::Value;
 
     use super::super::test_support::{
-        Answer, Call, Fake, FakeProject, FakeWorkspace, answer, having, plain, refusals,
+        Answer, Call, Fake, FakeProject, FakeWorkspace, answer, having, listed, plain, refusals,
     };
     use super::*;
 
-    fn fake(stamp: Value, projects: Vec<Value>, search: Map<String, Value>) -> Fake {
+    fn fake(stamp: Value, projects: Vec<ProjectListEntry>, search: SearchResults) -> Fake {
         let mut fake = Fake::with(FakeProject::default());
         fake.workspaces[1].1 = FakeWorkspace {
             stamp,
@@ -219,8 +223,15 @@ mod tests {
     #[test]
     fn the_workspaces_are_atm_libs_summary_stamped_and_never_cached() {
         let mut fake = Fake::with(FakeProject::default());
-        fake.summary = json!({"workspaces": [{"id": "default", "projects": 3}, {"id": "work", "projects": 0}],
-                              "recent": "work"});
+        let overview = |id: &str, projects: usize| WorkspaceOverview {
+            id: id.into(),
+            projects,
+            look: WorkspaceLook::default(),
+        };
+        fake.summary = WorkspaceList {
+            workspaces: vec![overview("default", 3), overview("work", 0)],
+            recent: "work".into(),
+        };
         let (projects, calls) = fake.projects();
         let answer = answer(get_workspaces(&projects));
         assert_eq!(answer.status, StatusCode::OK);
@@ -246,10 +257,11 @@ mod tests {
     fn a_workspaces_projects_none_or_several_are_listed_as_atm_lib_lists_them() {
         for list in [
             Vec::new(),
-            vec![json!({"id": "a"})],
-            vec![json!({"id": "b"}), json!({"id": "a", "missing": true})],
+            vec![listed("a", "/a", false)],
+            vec![listed("b", "/b", false), listed("a", "/a", true)],
         ] {
-            let (projects, calls) = fake(json!(["s"]), list.clone(), Map::new()).projects();
+            let (projects, calls) =
+                fake(json!(["s"]), list.clone(), SearchResults::default()).projects();
             let work = projects.source.workspace("work").expect("work");
             let answer = answer(get_projects(work.as_ref(), &plain()));
             assert_eq!(answer.status, StatusCode::OK);
@@ -261,8 +273,8 @@ mod tests {
 
     #[test]
     fn a_workspaces_projects_are_a_304_without_being_listed_until_its_stamp_changes() {
-        let (projects, calls) =
-            fake(json!(["s", 1]), vec![json!({"id": "a"})], Map::new()).projects();
+        let one = || vec![listed("a", "/a", false)];
+        let (projects, calls) = fake(json!(["s", 1]), one(), SearchResults::default()).projects();
         let work = projects.source.workspace("work").expect("work");
         let tag = answer(get_projects(work.as_ref(), &plain())).tag();
         calls.taken();
@@ -270,7 +282,7 @@ mod tests {
         assert_eq!(again.status, StatusCode::NOT_MODIFIED);
         assert_eq!(again.body, b"");
         assert_eq!(calls.taken(), [], "the list isn't made for a 304");
-        let (changed, _) = fake(json!(["s", 2]), vec![json!({"id": "a"})], Map::new()).projects();
+        let (changed, _) = fake(json!(["s", 2]), one(), SearchResults::default()).projects();
         let work = changed.source.workspace("work").expect("work");
         assert_eq!(
             answer(get_projects(work.as_ref(), &having(&tag))).status,
@@ -280,9 +292,10 @@ mod tests {
 
     #[test]
     fn search_asks_atm_lib_for_the_q_parameter_decoded_and_answers_what_it_finds() {
-        let mut found = Map::new();
-        found.insert("p1".into(), json!(["T-1", "T-7"]));
-        found.insert("p2".into(), json!(["T-3"]));
+        let found = SearchResults(vec![
+            ("p1".into(), vec!["T-1".into(), "T-7".into()]),
+            ("p2".into(), vec!["T-3".into()]),
+        ]);
         for (query, asked) in [
             ("q=needle", "needle"),
             ("q=two+words", "two words"),
@@ -298,7 +311,11 @@ mod tests {
             assert_eq!(answer.status, StatusCode::OK, "{query}");
             // Stamped as every JSON answer is (ATM-672)
             assert!(answer.json()["generated_at"].is_string(), "{query}");
-            assert_eq!(answer.unstamped(), json!(found), "{query}");
+            assert_eq!(
+                answer.unstamped(),
+                json!({"p1": ["T-1", "T-7"], "p2": ["T-3"]}),
+                "{query}"
+            );
             assert_eq!(answer.tag(), "", "{query}: a search isn't cached");
             assert_eq!(
                 calls.taken(),
@@ -312,11 +329,12 @@ mod tests {
     /// unknown workspace is a 404
     #[test]
     fn a_workspaces_members_are_listed_without_opening_it() {
-        let members = vec![
-            json!({"id": "a", "name": "A", "path": "/a", "missing": false}),
-            json!({"id": "b", "name": "B", "path": "/b", "missing": true}),
-        ];
-        let (projects, calls) = fake(json!(["s"]), members.clone(), Map::new()).projects();
+        let members = json!([
+            {"id": "a", "name": "A", "path": "/a", "missing": false},
+            {"id": "b", "name": "B", "path": "/b", "missing": true},
+        ]);
+        let listing = vec![listed("a", "/a", false), listed("b", "/b", true)];
+        let (projects, calls) = fake(json!(["s"]), listing, SearchResults::default()).projects();
         let got = answer(super::super::serve(
             &projects,
             "/api/v2/workspaces/work/members",
@@ -407,7 +425,7 @@ mod tests {
                 "/api/v2/workspaces/work/projects",
                 json!({"workspace": "default", "project": "p1"}),
                 StatusCode::CREATED,
-                json!({"result": "added", "project": {"id": "p1"}, "damaged": null}),
+                json!({"result": "added", "project": {"id": "p1", "path": "/p1"}, "damaged": null}),
                 Call::AddKnownProject("work".into(), known("default", "p1")),
             ),
             (
@@ -415,7 +433,7 @@ mod tests {
                 "/api/v2/workspaces/work/projects/p1",
                 json!({}),
                 StatusCode::OK,
-                json!({"removed": {"id": "p1"}, "damaged": null}),
+                json!({"removed": {"id": "p1", "path": "/p1"}, "damaged": null}),
                 Call::RemoveProject("work".into(), "p1".into()),
             ),
         ] {
@@ -590,7 +608,7 @@ mod tests {
 
     #[test]
     fn a_search_that_finds_nothing_is_an_empty_object() {
-        let (projects, _) = fake(Value::Null, Vec::new(), Map::new()).projects();
+        let (projects, _) = fake(Value::Null, Vec::new(), SearchResults::default()).projects();
         let work = projects.source.workspace("work").expect("work");
         assert_eq!(
             answer(get_search(work.as_ref(), "q=x")).unstamped(),

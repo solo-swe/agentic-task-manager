@@ -91,14 +91,9 @@ fn the_summary_lists_each_workspace_in_order_with_its_projects_and_look() {
     FileRegistry::workspace(home.path(), "work")
         .edit_look(Some("Work"), None, Some("green"))
         .unwrap();
+    // Served in this order, the look after the count and only what is set
     assert_eq!(
-        workspaces.summary(),
-        json!({
-            "workspaces": [
-                {"id": "default", "projects": 1},
-                {"id": "work", "projects": 0, "name": "Work", "color": "green"}
-            ],
-            "recent": "default"
-        })
+        json!(workspaces.summary()).to_string(),
+        r#"{"workspaces":[{"id":"default","projects":1},{"id":"work","projects":0,"name":"Work","color":"green"}],"recent":"default"}"#
     );
 }

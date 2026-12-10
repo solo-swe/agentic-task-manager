@@ -666,3 +666,16 @@ fn names_and_descriptions_are_capped() {
     assert_eq!(day_of(-1), -1, "before 1970: the day before");
     assert_eq!(day_of(86_399), 0);
 }
+
+#[test]
+fn what_needs_you_in_all_is_each_reasons_count_added_up() {
+    let counts = |review, blocked_on_user, together, code_reviews| NeedsYouCounts {
+        review,
+        blocked_on_user,
+        together,
+        code_reviews,
+    };
+    assert_eq!(counts(0, 0, 0, 0).total(), 0);
+    assert_eq!(counts(2, 1, 1, 2).total(), 6);
+    assert_eq!(counts(0, 0, 0, 3).total(), 3, "code reviews alone");
+}

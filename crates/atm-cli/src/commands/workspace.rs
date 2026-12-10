@@ -6,11 +6,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::workspace_record::Registration;
-use atm_common::{Error, ProjectEntry, Result};
+use atm_common::{Error, ProjectEntry, Result, WorkspaceLook};
 use atm_lib::Workspaces;
 use atm_lib::workspaces::Workspace;
 use clap::Subcommand;
-use serde_json::Value;
+use serde_json::json;
 
 use super::{Context, print_json};
 
@@ -120,16 +120,16 @@ fn damaged_notice(workspace: &str, damaged: Option<&str>) {
 }
 
 /// A workspace's look in words: `work: briefcase "Work", blue`, or `work: as its ID` with nothing set.
-fn describe_look(id: &str, look: &Value) -> String {
+fn describe_look(id: &str, look: &WorkspaceLook) -> String {
     let mut parts = Vec::new();
-    if let Some(icon) = look["icon"].as_str() {
-        parts.push(icon.to_string());
+    if let Some(icon) = &look.icon {
+        parts.push(icon.clone());
     }
-    if let Some(name) = look["name"].as_str() {
+    if let Some(name) = &look.name {
         parts.push(format!("{name:?}"));
     }
     let shown = parts.join(" ");
-    match (shown.is_empty(), look["color"].as_str()) {
+    match (shown.is_empty(), look.color.as_deref()) {
         (true, None) => format!("{id}: as its ID, no icon or color"),
         (true, Some(color)) => format!("{id}: {color}"),
         (false, None) => format!("{id}: {shown}"),
@@ -238,11 +238,11 @@ fn edit(
     if dry(ctx, &format!("change how the workspace {workspace} looks")) {
         return Ok(());
     }
-    let look = workspaces.edit(workspace, name, icon, color)?;
+    let edited = workspaces.edit(workspace, name, icon, color)?;
     if ctx.json {
-        print_json(&look);
+        print_json(&json!(edited));
     } else {
-        println!("{}", describe_look(workspace, &look));
+        println!("{}", describe_look(workspace, &edited.look));
     }
     Ok(())
 }
@@ -369,32 +369,23 @@ fn prune(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()> 
 fn list(workspaces: &Workspaces, ctx: Context) {
     let summary = workspaces.summary();
     if ctx.json {
-        print_json(&summary);
+        print_json(&json!(summary));
         return;
     }
-    let recent = summary["recent"].as_str().unwrap_or(DEFAULT);
-    let all = summary["workspaces"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let width = all
-        .iter()
-        .map(|w| w["id"].as_str().unwrap_or_default().chars().count())
-        .max()
-        .unwrap_or(0);
-    for w in &all {
-        let id = w["id"].as_str().unwrap_or_default();
-        let count = usize::try_from(w["projects"].as_u64().unwrap_or(0)).unwrap_or(usize::MAX);
-        let opened = if id == recent && all.len() > 1 {
+    let all = &summary.workspaces;
+    let width = all.iter().map(|w| w.id.chars().count()).max().unwrap_or(0);
+    for w in all {
+        let id = &w.id;
+        let opened = if *id == summary.recent && all.len() > 1 {
             "  (opened last)"
         } else {
             ""
         };
         // Its look, when it has one (ATM-839): icon, name, color
         let look: Vec<String> = [
-            w["icon"].as_str().map(String::from),
-            w["name"].as_str().map(|n| format!("{n:?}")),
-            w["color"].as_str().map(String::from),
+            w.look.icon.clone(),
+            w.look.name.as_ref().map(|n| format!("{n:?}")),
+            w.look.color.clone(),
         ]
         .into_iter()
         .flatten()
@@ -404,7 +395,10 @@ fn list(workspaces: &Workspaces, ctx: Context) {
         } else {
             format!("  {}", look.join(" "))
         };
-        println!("{id:<width$}  {}{look}{opened}", plural(count, "project"));
+        println!(
+            "{id:<width$}  {}{look}{opened}",
+            plural(w.projects, "project")
+        );
     }
 }
 
