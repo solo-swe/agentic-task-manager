@@ -1,16 +1,13 @@
 //! `atm component`: the project's components (the Python atm's `cli/commands/component.py`): list, add, edit, rename.
 
-use std::path::Path;
-
 use atm_common::Result;
-use atm_lib::Project;
 use atm_lib::components::{
     ComponentMove, add_component, edit_component, list_components, rename_component,
 };
 use clap::Subcommand;
 use serde_json::json;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// The component commands.
 #[derive(Debug, Subcommand)]
@@ -96,19 +93,19 @@ fn dry_line(what: &str, id: &str, options: &[(&str, Vec<&str>)], assign: bool) -
     format!("[dry-run] would {what} component {}", parts.join(" "))
 }
 
-/// Run a component command in `cwd`.
+/// Run a component command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
 #[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's component_app has them
-pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     /// An option given with a value (an empty one counts as not given, as in Python).
     fn some(v: Option<&String>) -> Option<&str> {
         v.map(String::as_str).filter(|s| !s.is_empty())
     }
     match command {
         ComponentCommand::List => {
-            let listed = list_components(&Project::open(cwd)?)?;
+            let listed = list_components(folder.project()?)?;
             if ctx.json {
                 print_json(&json!(listed));
             } else if listed.is_empty() {
@@ -161,7 +158,7 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 return Ok(());
             }
             let (component, moved) = add_component(
-                &mut Project::open(cwd)?,
+                folder.project()?,
                 &component_id,
                 label.as_deref(),
                 &path,
@@ -204,7 +201,7 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 return Ok(());
             }
             let edited = edit_component(
-                &mut Project::open(cwd)?,
+                folder.project()?,
                 &component_id,
                 label.as_deref(),
                 &add_path,
@@ -241,7 +238,7 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 println!("[dry-run] would rename component {component_id} to {new}");
                 return Ok(());
             }
-            let renamed = rename_component(&mut Project::open(cwd)?, &component_id, &new)?;
+            let renamed = rename_component(folder.project()?, &component_id, &new)?;
             if ctx.json {
                 print_json(&json!({
                     "from": renamed.from,
@@ -267,3 +264,6 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

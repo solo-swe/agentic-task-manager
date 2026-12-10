@@ -113,7 +113,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
             let mut emit = |heard: atm_lib::review_listen::ReviewEvent| {
                 if ctx.json {
                     // One object a line, exactly, as print_json prints (I30): a reader takes each as it comes
-                    ::std::println!("{}", json!(heard));
+                    crate::output::out(&format!("{}\n", json!(heard)));
                 } else {
                     println!("{}", heard.line());
                 }
@@ -145,7 +145,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
             if ctx.json {
                 for event in &unread {
                     // One object a line, as the watch prints them (I30)
-                    ::std::println!("{}", json!(event));
+                    crate::output::out(&format!("{}\n", json!(event)));
                 }
             } else if unread.is_empty() {
                 println!("Nothing unread about your work.");
@@ -201,7 +201,7 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
         return 0;
     };
     if let Some(answer) = atm_lib::agent_hooks::hook_answer(event, &unread) {
-        ::std::println!("{}", json!(answer));
+        crate::output::out(&format!("{}\n", json!(answer)));
     }
     0
 }

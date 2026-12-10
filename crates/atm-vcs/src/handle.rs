@@ -37,6 +37,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn changes_under<'a>(&self, folders: &[String], cwd: Option<&'a Path>) -> Result<Vec<String>>;
     fn commit(&self, files: &[String], message: &str) -> Result<String>;
     fn remote_url(&self) -> Option<String>;
+    fn default_base(&self) -> String;
     // History and objects
     fn head(&self) -> Option<String>;
     fn resolve(&self, rev: &Rev) -> Option<String>;
@@ -159,6 +160,9 @@ impl VersionControl for GitVcs {
     }
     fn remote_url(&self) -> Option<String> {
         GitVcs::remote_url(self)
+    }
+    fn default_base(&self) -> String {
+        GitVcs::default_base(self)
     }
     fn head(&self) -> Option<String> {
         GitVcs::head(self)

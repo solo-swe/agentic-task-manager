@@ -148,18 +148,17 @@ fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The registered projects, every one once (a project in several workspaces is one), as the workspaces' files say
-/// now.
-fn registry() -> Arc<Vec<ProjectRegistration>> {
-    let home = home();
-    let workspaces = Workspaces::at(&home);
+/// The projects registered in the state folder `home`, every one once (a project in several workspaces is one), as the
+/// workspaces' files say now.
+fn registry(home: &Path) -> Arc<Vec<ProjectRegistration>> {
+    let workspaces = Workspaces::at(home);
     let ids = workspaces.ids();
     let listed: Vec<_> = ids.iter().filter_map(|id| workspaces.get(id)).collect();
     let stamp: Vec<(String, Option<FileStamp>)> = listed
         .iter()
         .map(|w| (w.id().to_string(), w.stamp()))
         .collect();
-    if let Some(known) = cache().registries.get(&home)
+    if let Some(known) = cache().registries.get(home)
         && known.stamp == stamp
         && known.at.elapsed() < fresh_for()
     {
@@ -192,7 +191,7 @@ fn registry() -> Arc<Vec<ProjectRegistration>> {
         ..
     } = &mut *cache;
     registries.insert(
-        home,
+        home.to_path_buf(),
         Registry {
             stamp,
             at: Instant::now(),
@@ -270,10 +269,10 @@ struct ForeignProject {
     snapshot: Arc<Snapshot>,
 }
 
-/// Every registered project that can be read, but the one at `except`.
-fn registered(except: Option<&Path>) -> Vec<ForeignProject> {
+/// Every project registered in `home` that can be read, but the one at `except`.
+fn registered(home: &Path, except: Option<&Path>) -> Vec<ForeignProject> {
     let except = except.map(real);
-    registry()
+    registry(home)
         .iter()
         .filter(|p| except.as_ref() != Some(&p.real))
         .filter_map(|p| {
@@ -288,7 +287,7 @@ fn registered(except: Option<&Path>) -> Vec<ForeignProject> {
 
 /// The registered project whose `meta.id` is `id`: where it was found last first, else each in turn.
 fn project_by_id(id: &str) -> Option<ForeignProject> {
-    let projects = registry();
+    let projects = registry(&home());
     let found = |p: &ProjectRegistration| {
         let snapshot = snapshot(&p.folder)?;
         (snapshot.meta_id.as_deref() == Some(id)).then(|| ForeignProject {
@@ -317,15 +316,15 @@ fn name_of(snapshot: &Snapshot) -> String {
         .unwrap_or_default()
 }
 
-/// The folder of the registered project (but the one at `except`) that `name` names: its key in any case, or its
-/// `meta.id` (ATM-772: `atm inbox add --project`). Only the user's registered projects, as ADR-007 §7 finds another
-/// project's task.
+/// The folder of the project registered in the state folder `home` (but the one at `except`) that `name` names: its
+/// key in any case, or its `meta.id` (ATM-772: `atm inbox add --project`). Only the user's registered projects, as
+/// ADR-007 §7 finds another project's task.
 ///
 /// # Errors
 /// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID).
-pub fn registered_project(name: &str, except: Option<&Path>) -> Result<PathBuf> {
+pub fn registered_project(home: &Path, name: &str, except: Option<&Path>) -> Result<PathBuf> {
     let name = name.trim();
-    let others = registered(except);
+    let others = registered(home, except);
     let found: Vec<&ForeignProject> = others
         .iter()
         .filter(|o| {
@@ -363,27 +362,27 @@ pub fn registered_project(name: &str, except: Option<&Path>) -> Result<PathBuf> 
     }
 }
 
-/// Every registered project but the one at `except`, opened as far as it can be; one that can't be is left out
-/// (ATM-810: the questions other projects' inboxes ask about what this one left there).
+/// Every project registered beside `project` (in its state folder) but itself, opened as far as it can be; one that
+/// can't be is left out (ATM-810: the questions other projects' inboxes ask about what this one left there).
 #[must_use]
-pub fn other_projects(except: Option<&Path>) -> Vec<Project> {
-    registered(except)
+pub fn other_projects(project: &Project) -> Vec<Project> {
+    registered(&project.state_dir(), project.root())
         .into_iter()
         .filter_map(|o| Project::open_tolerant(&o.folder).ok())
         .collect()
 }
 
-/// The registered projects (but the one at `except`) whose key (`meta.key`) is `key`, in any case.
+/// The projects registered in `home` (but the one at `except`) whose key (`meta.key`) is `key`, in any case.
 #[must_use]
-pub fn projects_with_key(key: &str, except: Option<&Path>) -> Vec<Project> {
-    with_key(key, except)
+pub fn projects_with_key(home: &Path, key: &str, except: Option<&Path>) -> Vec<Project> {
+    with_key(home, key, except)
         .into_iter()
         .filter_map(|o| Project::open_tolerant(&o.folder).ok())
         .collect()
 }
 
-fn with_key(key: &str, except: Option<&Path>) -> Vec<ForeignProject> {
-    registered(except)
+fn with_key(home: &Path, key: &str, except: Option<&Path>) -> Vec<ForeignProject> {
+    registered(home, except)
         .into_iter()
         .filter(|o| {
             o.snapshot
@@ -435,7 +434,7 @@ pub fn label(reference: &str) -> Option<String> {
         .task;
     let key = key_of(&snapshot.document, task)?;
     let prefix = snapshot.key()?;
-    if with_key(prefix, None).len() > 1 {
+    if with_key(&home(), prefix, None).len() > 1 {
         let uuid = task.id().unwrap_or_default();
         return Some(uuid.chars().take(8).collect());
     }
@@ -687,7 +686,9 @@ impl Lookup {
         if let Some(known) = self.seen.get(reference) {
             return known.clone();
         }
-        let projects = self.projects.get_or_insert_with(|| registered(None));
+        let projects = self
+            .projects
+            .get_or_insert_with(|| registered(&home(), None));
         let answer = look_up(projects, reference);
         self.seen.insert(reference.to_string(), answer.clone());
         answer
@@ -754,7 +755,7 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> ForeignTask {
 /// Another registered project's task by its UUID alone (not the one at `here`): `<project id>:<UUID>`.
 #[must_use]
 pub fn find_uuid(uuid: &str, here: Option<&Path>) -> Option<String> {
-    registered(here).into_iter().find_map(|other| {
+    registered(&home(), here).into_iter().find_map(|other| {
         let snapshot = &other.snapshot;
         resolve(&snapshot.document, &snapshot.archive, uuid).ok()?;
         Some(format!("{}:{uuid}", snapshot.meta_id.as_deref()?))
@@ -770,7 +771,7 @@ pub fn resolve_in_other_project(reference: &str, here: Option<&Path>) -> Result<
     let Some((prefix, _)) = reference.trim().rsplit_once('-') else {
         return Ok(None);
     };
-    let projects = with_key(prefix, here);
+    let projects = with_key(&home(), prefix, here);
     let other = match projects.as_slice() {
         [] => return Ok(None),
         [one] => one,

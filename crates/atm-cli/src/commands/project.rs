@@ -5,14 +5,13 @@ use std::fmt::Write;
 use std::path::Path;
 
 use atm_common::Result;
-use atm_lib::Project;
 use atm_lib::query::Filters;
 use atm_lib::stats::{StatsQuery, project_stats};
 use atm_lib::status::{OtherCopy, ProjectStatus, StatusReport, status_report};
 use clap::Subcommand;
 use serde::Serialize;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// The project commands.
 #[derive(Debug, Subcommand)]
@@ -96,15 +95,20 @@ pub enum KeyCommand {
 }
 
 /// `atm project stats`: the project's stats, progress and forecast, as the dashboard gets them (ATM-722)
-fn stats(tasks: Vec<String>, from: Option<i64>, to: Option<i64>, cwd: &Path) -> Result<()> {
+fn stats(
+    tasks: Vec<String>,
+    from: Option<i64>,
+    to: Option<i64>,
+    folder: &mut WorkingFolder,
+) -> Result<()> {
     let query = StatsQuery {
         tasks: (!tasks.is_empty()).then(|| tasks.into_iter().collect()),
         from,
         to,
     };
-    let project = Project::open_tolerant(cwd)?;
+    let project = folder.tolerant_project()?;
     let now = project.now() * 1000;
-    print_json(&serde_json::json!(project_stats(&project, &query, now)?));
+    print_json(&serde_json::json!(project_stats(project, &query, now)?));
     Ok(())
 }
 
@@ -115,17 +119,17 @@ fn timeline(
     to: Option<&str>,
     bucket: Option<&str>,
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
 ) -> Result<()> {
     use atm_lib::timeline::{Bucket, lines, timeline, window_of};
-    let project = Project::open(cwd)?;
+    let project = folder.project()?;
     let now = project.now();
     let window = window_of(from, to, now)?;
     let bucket = bucket
         .filter(|b| !b.trim().is_empty())
         .map(Bucket::parse)
         .transpose()?;
-    let shown = timeline(&project, window, bucket, now)?;
+    let shown = timeline(project, window, bucket, now)?;
     if ctx.json {
         print_json(&serde_json::json!(shown));
         return Ok(());
@@ -146,10 +150,11 @@ fn timeline(
     Ok(())
 }
 
-fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
+fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let cwd = folder.path();
     match command {
         KeyCommand::Show => {
-            let project = Project::open(cwd)?;
+            let project = folder.project()?;
             let document = project.store().document()?;
             let key = atm_common::keys::project_key(document).map(String::from);
             let history: Vec<&str> = document.key_history().collect();
@@ -175,7 +180,7 @@ fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 println!("[dry-run] would set the project's key to {key}");
                 return Ok(());
             }
-            let mut project = Project::open(cwd)?;
+            let project = folder.project()?;
             let root = project
                 .store()
                 .working_copy()
@@ -191,14 +196,15 @@ fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
                     history: Vec::new(),
                 }
             } else {
-                atm_lib::settings::set_project_key(&mut project, &key)?
+                atm_lib::settings::set_project_key(project, &key)?
             };
+            let others =
+                atm_lib::workspaces::Workspaces::at(&project.state_dir()).key_users(&set.to, &root);
             let migrated = if legacy {
                 super::db::maintenance(cwd)?.migrate_to_keys()?
             } else {
                 None
             };
-            let others = atm_lib::workspaces::Workspaces::open().key_users(&set.to, &root);
             if ctx.json {
                 print_json(&serde_json::json!({
                     "from": set.from,
@@ -255,7 +261,7 @@ pub enum VocabCommand {
     },
 }
 
-fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
+fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     use atm_lib::settings::{VocabList, rename_term};
     let VocabCommand::Rename {
         list,
@@ -282,7 +288,7 @@ fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
         return Ok(());
     }
     let renamed = rename_term(
-        &mut Project::open(cwd)?,
+        folder.project()?,
         which,
         &id,
         new.as_deref(),
@@ -341,11 +347,12 @@ fn inbox_lines(open: usize, questions: usize, asked_elsewhere: &[(String, usize)
     lines
 }
 
-/// Run a project command in `cwd`.
+/// Run a project command in `folder`.
 ///
 /// # Errors
 /// An unknown sprint or release in the scope; task data that can't be read.
-pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let cwd = folder.path();
     match command {
         ProjectCommand::Status {
             sprint,
@@ -361,22 +368,22 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 component,
                 ..Filters::default()
             };
-            let project = Project::open(cwd)?;
-            let status = status_report(&project, &filters)?;
+            let project = folder.project()?;
+            let status = status_report(project, &filters)?;
             // Another registered project with this project's key (ADR-007 §8)
             let shared = atm_lib::check::shared_key_warning(
-                &project,
+                project,
                 &project.store().document()?.to_value(),
             );
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
             let now = project.now() * 1000;
-            let forecast = project_stats(&project, &StatsQuery::default(), now)?.forecast;
+            let forecast = project_stats(project, &StatsQuery::default(), now)?.forecast;
             // The inbox's open items (ATM-760, docs/inbox-design.md §5): a line for the person; never the loop's
-            let inbox_open = atm_lib::inbox::open_count(&project)?;
+            let inbox_open = atm_lib::inbox::open_count(project)?;
             // Questions waiting on the requester (ATM-810, docs/inbox-replies-design.md §4): this project's own, and
             // other registered projects' about what this one left there
-            let questions = atm_lib::inbox::questions_waiting(&project)?;
-            let asked_elsewhere = atm_lib::inbox::asked_elsewhere(&project).unwrap_or_default();
+            let questions = atm_lib::inbox::questions_waiting(project)?;
+            let asked_elsewhere = atm_lib::inbox::asked_elsewhere(project).unwrap_or_default();
             if ctx.json {
                 let output = StatusOutput {
                     report: &status.report,
@@ -429,25 +436,31 @@ pub fn run(command: ProjectCommand, ctx: Context, cwd: &Path) -> Result<()> {
             Ok(())
         }
         ProjectCommand::Config => settings::config(ctx, cwd),
-        ProjectCommand::Workflow(args) => settings::workflow(args, ctx, cwd),
+        ProjectCommand::Workflow(args) => settings::workflow(args, ctx, folder),
         ProjectCommand::Logo { action, path } => {
-            settings::logo(action.as_deref(), path.as_deref(), ctx, cwd)
+            settings::logo(action.as_deref(), path.as_deref(), ctx, folder)
         }
         ProjectCommand::Summary => {
-            let summary = atm_lib::summary::project_summary(&Project::open(cwd)?)?;
+            let summary = atm_lib::summary::project_summary(folder.project()?)?;
             print_json(&serde_json::json!(summary));
             Ok(())
         }
-        ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, cwd),
-        ProjectCommand::Timeline { from, to, bucket } => {
-            timeline(from.as_deref(), to.as_deref(), bucket.as_deref(), ctx, cwd)
-        }
-        ProjectCommand::Vocab(command) => vocab(command, ctx, cwd),
-        ProjectCommand::Key(command) => key(command, ctx, cwd),
+        ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, folder),
+        ProjectCommand::Timeline { from, to, bucket } => timeline(
+            from.as_deref(),
+            to.as_deref(),
+            bucket.as_deref(),
+            ctx,
+            folder,
+        ),
+        ProjectCommand::Vocab(command) => vocab(command, ctx, folder),
+        ProjectCommand::Key(command) => key(command, ctx, folder),
     }
 }
 
 mod settings;
+#[cfg(test)]
+mod tests;
 
 /// Minutes in words: `45 m`, `2 h 10 m`, `3 h`.
 fn minutes_text(minutes: f64) -> String {

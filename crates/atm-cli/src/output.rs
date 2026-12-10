@@ -60,7 +60,39 @@ pub fn width() -> Option<usize> {
 
 /// Print a line, styles and all (anstream turns them into the Windows console's own where it needs to).
 pub fn emit(line: &str) {
+    #[cfg(not(test))]
     anstream::println!("{}", for_people(line));
+    #[cfg(test)]
+    out(&(for_people(line) + "\n"));
+}
+
+/// Text on standard output, as the crate's print macros and JSON results write it. In a unit test it is kept for the
+/// test to read ([`printed`]), so a command's tests check what it prints.
+pub fn out(text: &str) {
+    #[cfg(not(test))]
+    ::std::print!("{text}");
+    #[cfg(test)]
+    PRINTED.with_borrow_mut(|p| p.0.push_str(text));
+}
+
+/// Text on standard error, as the crate's `eprint` macros write it; kept in a unit test, as [`out`]'s is.
+pub fn err(text: &str) {
+    #[cfg(not(test))]
+    ::std::eprint!("{text}");
+    #[cfg(test)]
+    PRINTED.with_borrow_mut(|p| p.1.push_str(text));
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What this test's thread wrote to standard output and to standard error, not yet taken
+    static PRINTED: std::cell::RefCell<(String, String)> = const { std::cell::RefCell::new((String::new(), String::new())) };
+}
+
+/// What the test printed on standard output and on standard error since it last asked, taken.
+#[cfg(test)]
+pub fn printed() -> (String, String) {
+    PRINTED.with_borrow_mut(std::mem::take)
 }
 
 static PROJECT_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();

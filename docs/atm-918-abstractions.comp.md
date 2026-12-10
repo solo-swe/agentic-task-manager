@@ -71,7 +71,11 @@ flowchart TB
 
   subgraph fronts["front ends (step 7)"]
     ApiSource["atm-api Source traits: typed returns, no JSON left (documents, inbox, its changes last)"]:::done
-    FrontProject["front ends take Project / Workspaces, tested on MemoryStore"]:::todo
+    AppWorkspaces["the app takes Workspaces"]:::done
+    Folder["WorkingFolder (atm-cli): the folder a command runs in, its project opened once when asked, who runs it; output read by the test"]:::done
+    CliDone["on MemoryStore, tested: label, release, component, sprint, project"]:::done
+    CliTodo["on MemoryStore, still to do: task, inbox, claim, loop, vcs, review, db, agents, completion, maintenance"]:::doing
+    Foreign["the registry looked up in the project's state folder (other_projects, registered_project, the key warning); the default base asked of its version control"]:::done
   end
 
   subgraph finish["closing ATM-918"]
@@ -86,6 +90,14 @@ flowchart TB
 
 ## Where the work is
 
+- **Doing:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+  in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
+  run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a
+  project on atm-lib's `MemoryStore` (the `memory` feature, a dev-dependency only, so the CLI's own code still can't
+  reach a store) and read what the command printed (`output::out`, `output::err`). Done: `atm label`, `release`,
+  `component`, `sprint`, `project`. On the way: the other projects are looked up in the project's state folder, not the
+  process's, and the remote's default branch is asked of the project's version control, so a unit test reads neither
+  the user's workspaces nor git.
 - **Done last:** the agents' record (`SkillRecord` of `RecordedSkill`s, read by its fields, each entry kept whole when
   written again). Step 6 is done. Before it, what atm shows of a stored text field reads it as a text, a value of another type as missing (the
   decision taken on real cases: a label falls back to the ID in words, a status to none, a person to nobody named;
@@ -106,5 +118,5 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** step 7, the front ends on `Project` and `Workspaces`, tested on `MemoryStore`.
+- **Next:** the CLI's other commands (task, inbox, claim, loop, vcs, review, db, agents, completion, maintenance).
 - **Then:** the rename, the docs, coverage and the review.

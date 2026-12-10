@@ -754,7 +754,7 @@ pub fn questions_waiting(project: &Project) -> Result<usize> {
 /// When this project has no name to be known by elsewhere.
 pub fn asked_elsewhere(project: &Project) -> Result<Vec<(String, usize)>> {
     let name = project_name(project)?;
-    Ok(crate::foreign::other_projects(project.root())
+    Ok(crate::foreign::other_projects(project)
         .iter()
         .filter_map(|other| {
             let waiting = other
@@ -822,7 +822,7 @@ pub fn asked_in(
 /// When this project has no name to be known by elsewhere.
 pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
     let name = project_name(project)?;
-    Ok(crate::foreign::other_projects(project.root())
+    Ok(crate::foreign::other_projects(project)
         .iter()
         .flat_map(|other| {
             let Ok(document) = other.store().document() else {

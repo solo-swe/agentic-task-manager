@@ -17,6 +17,8 @@ pub mod release;
 pub mod review;
 pub mod sprint;
 pub mod task;
+#[cfg(test)]
+mod test_project;
 pub mod vcs;
 pub mod workspace;
 
@@ -45,10 +47,97 @@ impl Context {
     }
 }
 
-/// Print a JSON result, as atm prints JSON: exactly (std's `println!`, not the crate's, which drops control
+/// The folder a command runs in, and the project there, opened the first time the command asks for it: a command that
+/// refuses what it was given, or only says what it would do, opens none, and one that asks again gets the same
+/// project. A unit test gives it a project in memory, and reads it back after the command.
+pub struct WorkingFolder<'a> {
+    path: &'a std::path::Path,
+    project: Option<atm_lib::Project>,
+    /// Who runs atm here, once asked: `ATM_AGENT`, the agent harness's session, git's user
+    /// ([`atm_lib::actor::agent_identity`]); in a unit test, its project's actor
+    runner: Option<atm_common::Actor>,
+}
+
+impl<'a> WorkingFolder<'a> {
+    /// The folder at `path`, its project not opened yet.
+    #[must_use]
+    pub fn new(path: &'a std::path::Path) -> Self {
+        Self {
+            path,
+            project: None,
+            runner: None,
+        }
+    }
+
+    /// The folder at `path`, with `project` as its project, run in by its actor.
+    #[cfg(test)]
+    pub fn with(path: &'a std::path::Path, project: atm_lib::Project) -> Self {
+        Self {
+            path,
+            runner: project.actor().cloned(),
+            project: Some(project),
+        }
+    }
+
+    /// Where it is.
+    #[must_use]
+    pub fn path(&self) -> &'a std::path::Path {
+        self.path
+    }
+
+    /// Its project, opened now if it wasn't yet.
+    ///
+    /// # Errors
+    /// A folder that holds no project, or one whose task file can't be read.
+    pub fn project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
+        let project = match self.project.take() {
+            Some(project) => project,
+            None => atm_lib::Project::open(self.path)?,
+        };
+        Ok(self.project.insert(project))
+    }
+
+    /// Its project, opened now if it wasn't yet, reading a task file with problems as the dashboard does rather than
+    /// refusing it ([`atm_lib::Project::open_tolerant`]).
+    ///
+    /// # Errors
+    /// A folder that holds no project, or one whose task file can't be read at all.
+    pub fn tolerant_project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
+        let project = match self.project.take() {
+            Some(project) => project,
+            None => atm_lib::Project::open_tolerant(self.path)?,
+        };
+        Ok(self.project.insert(project))
+    }
+
+    /// Who a command run here works as: `agent` when it names one (`--agent`), else whoever runs atm here.
+    pub fn actor(&mut self, agent: Option<&str>) -> atm_common::Actor {
+        if let Some(agent) = agent.filter(|a| !a.is_empty()) {
+            return agent.into();
+        }
+        self.runner
+            .get_or_insert_with(|| atm_lib::actor::agent_identity(None, self.path))
+            .clone()
+    }
+
+    /// Its project, opened now if it wasn't yet, worked on by [`Self::actor`].
+    ///
+    /// # Errors
+    /// A folder that holds no project, or one whose task file can't be read.
+    pub fn project_as(&mut self, agent: Option<&str>) -> atm_common::Result<&mut atm_lib::Project> {
+        let project = match self.project.take() {
+            Some(project) => project,
+            None => atm_lib::Project::open(self.path)?,
+        };
+        let actor = self.actor(agent);
+        Ok(self.project.insert(project.with_actor(Some(actor))))
+    }
+}
+
+/// Print a JSON result, as atm prints JSON: exactly (not through the crate's `println!`, which drops control
 /// characters; JSON escapes those it must, and a program reads it, not a terminal).
 pub fn print_json(value: &Value) {
-    ::std::println!("{}", to_json(value));
+    crate::output::out(&(to_json(value) + "\n"));
 }
 
 /// The stored IDs of the tasks these references name (ADR-007 §5, `Project::resolve_task`): in a keys-format project a
@@ -219,3 +308,6 @@ pub fn say(cwd: &std::path::Path, line: &str) {
 pub fn resolved_one(cwd: &std::path::Path, reference: &str) -> atm_common::Result<String> {
     Ok(resolved(cwd, &[reference.to_string()])?.remove(0))
 }
+
+#[cfg(test)]
+mod tests;

@@ -136,7 +136,7 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
-    for other in crate::foreign::other_projects(project.root()) {
+    for other in crate::foreign::other_projects(project) {
         let Ok(document) = other.store().document() else {
             continue;
         };

@@ -2,11 +2,8 @@
 //! move, backlog, and how they print.
 
 use std::fmt::Write;
-use std::path::Path;
 
 use atm_common::{Kind, Result, SprintState};
-use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::sprints::{
     SprintClosure, SprintDeletion, SprintOverview, add_sprint, backlog_tasks, close_sprint,
     delete_sprint, edit_sprint, list_sprints, move_tasks, rename_sprint, start_sprint,
@@ -15,7 +12,7 @@ use clap::Subcommand;
 use serde_json::{Value, json};
 
 use super::task::{list_lines, task_row};
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 const NONE_ACTIVE: &str = "No sprint is active now: start the next one (atm sprint start <name>), or plan one with /atm-plan-sprint.";
 
@@ -295,19 +292,15 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
     }
 }
 
-fn actor_project(agent: Option<&str>, cwd: &Path) -> Result<atm_lib::Project> {
-    Ok(Project::open(cwd)?.with_actor(Some(agent_identity(agent, cwd))))
-}
-
-/// Run a sprint command in `cwd`.
+/// Run a sprint command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
 #[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's sprint_app has them
-pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         SprintCommand::List { all } => {
-            let listed = list_sprints(&Project::open(cwd)?, all)?;
+            let listed = list_sprints(folder.project()?, all)?;
             if ctx.json {
                 print_json(&json!({"sprints": listed.sprints, "backlog": listed.backlog}));
                 return Ok(());
@@ -341,9 +334,9 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("add the sprint {shown}")) {
                 return Ok(());
             }
-            let mut project = actor_project(agent.as_deref(), cwd)?;
+            let project = folder.project_as(agent.as_deref())?;
             let sprint = add_sprint(
-                &mut project,
+                project,
                 name.as_deref(),
                 goal.as_deref(),
                 release.as_deref(),
@@ -366,9 +359,9 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("edit the sprint {name}")) {
                 return Ok(());
             }
-            let mut project = actor_project(agent.as_deref(), cwd)?;
+            let project = folder.project_as(agent.as_deref())?;
             let (sprint, changed) = edit_sprint(
-                &mut project,
+                project,
                 &name,
                 goal.as_deref(),
                 release.as_deref(),
@@ -386,7 +379,7 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("rename the sprint {name} to {new}")) {
                 return Ok(());
             }
-            let renamed = rename_sprint(&mut actor_project(agent.as_deref(), cwd)?, &name, &new)?;
+            let renamed = rename_sprint(folder.project_as(agent.as_deref())?, &name, &new)?;
             if ctx.json {
                 print_json(&json!({
                     "from": renamed.from,
@@ -417,7 +410,7 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("start the sprint {name}")) {
                 return Ok(());
             }
-            let sprint = start_sprint(&mut actor_project(agent.as_deref(), cwd)?, &name)?;
+            let sprint = start_sprint(folder.project_as(agent.as_deref())?, &name)?;
             if ctx.json {
                 print_json(&sprint.to_value());
             } else {
@@ -434,9 +427,9 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("close the sprint {name}")) {
                 return Ok(());
             }
-            let mut project = actor_project(agent.as_deref(), cwd)?;
+            let project = folder.project_as(agent.as_deref())?;
             let closed = close_sprint(
-                &mut project,
+                project,
                 &name,
                 carry_to.as_deref(),
                 new_name.as_deref(),
@@ -453,9 +446,9 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("delete the sprint {name}")) {
                 return Ok(());
             }
-            let mut project = actor_project(agent.as_deref(), cwd)?;
+            let project = folder.project_as(agent.as_deref())?;
             show_delete(
-                &delete_sprint(&mut project, &name, move_to.as_deref(), force)?,
+                &delete_sprint(project, &name, move_to.as_deref(), force)?,
                 ctx,
             );
         }
@@ -467,9 +460,9 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if dry(ctx, &format!("move {} to {to}", ids.join(", "))) {
                 return Ok(());
             }
-            let mut project = actor_project(agent.as_deref(), cwd)?;
+            let project = folder.project_as(agent.as_deref())?;
             let ids = project.resolve_tasks(&ids)?;
-            let moved = move_tasks(&mut project, &ids, &to)?;
+            let moved = move_tasks(project, &ids, &to)?;
             if ctx.json {
                 print_json(&json!(moved));
                 return Ok(());
@@ -489,8 +482,8 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
         }
         SprintCommand::Backlog { all } => {
-            let project = Project::open(cwd)?;
-            let (tasks, vocab) = backlog_tasks(&project, all)?;
+            let project = folder.project()?;
+            let (tasks, vocab) = backlog_tasks(project, all)?;
             let document = project.store().document()?;
             let rows: Vec<Value> = tasks
                 .iter()
@@ -515,3 +508,6 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

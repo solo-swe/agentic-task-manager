@@ -53,3 +53,7 @@ pub mod worktrees;
 pub use atm_db::subscription::{OnChange, Subscription};
 pub use project::Project;
 pub use workspaces::{Workspace, Workspaces};
+
+/// A project's task data in memory: a front end's unit tests run its commands on a [`Project::with_store`] of it.
+#[cfg(feature = "memory")]
+pub use atm_db::MemoryStore;

@@ -95,16 +95,13 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Opt
     })
 }
 
-/// The remote's default branch (`origin/HEAD`), else `main`: the base of a workflow that names none.
+/// The project's remote's default branch, as its version control names it (`origin/HEAD`), else `main`: the base of a
+/// workflow that names none.
 #[must_use]
-pub fn default_base(cwd: &std::path::Path) -> String {
-    let root = atm_db::jsongit::paths::project_root(cwd);
-    atm_db::git::git(
-        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-        &root,
-    )
-    .and_then(|r| r.split_once('/').map(|(_, branch)| branch.to_string()))
-    .unwrap_or_else(|| "main".into())
+pub fn default_base(project: &Project) -> String {
+    project
+        .vcs()
+        .map_or_else(|| "main".into(), |vcs| vcs.default_base())
 }
 
 #[cfg(test)]

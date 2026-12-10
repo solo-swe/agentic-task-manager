@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::super::test_support::{FakeRepository, project, stored};
-use super::{RepositoryMove, ensure_repository, get_repository, set_repository};
+use super::{RepositoryMove, default_base, ensure_repository, get_repository, set_repository};
 use crate::project::Project;
 
 fn with(meta: Value, tasks: Value, archived: Value) -> Project {
@@ -167,4 +167,13 @@ fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
         assert_eq!(ensure_repository(&mut p, nothing).unwrap(), None);
         assert_eq!(get_repository(&p).unwrap(), None);
     }
+}
+
+#[test]
+fn the_default_base_is_the_one_the_version_control_names_and_main_without_one() {
+    let mut git = atm_vcs::MockVersionControl::new();
+    git.expect_default_base().return_const("trunk".to_string());
+    let with_git = bare(json!({})).with_vcs(atm_vcs::Vcs::new(std::sync::Arc::new(git)));
+    assert_eq!(default_base(&with_git), "trunk");
+    assert_eq!(default_base(&bare(json!({}))), "main");
 }

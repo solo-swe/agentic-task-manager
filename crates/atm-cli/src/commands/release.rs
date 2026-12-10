@@ -2,11 +2,9 @@
 //! how they print.
 
 use std::fmt::Write;
-use std::path::Path;
 
 use atm_common::py::{py_str, truthy};
 use atm_common::{Kind, Release, ReleaseState, Result};
-use atm_lib::Project;
 use atm_lib::releases::{
     Mark, ReleaseNotes, ReleaseOverview, add_release, archive_release, edit_release, list_releases,
     mark_release, release_notes, rename_release,
@@ -14,7 +12,7 @@ use atm_lib::releases::{
 use clap::Subcommand;
 use serde_json::json;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// The release commands.
 #[derive(Debug, Subcommand)]
@@ -210,15 +208,15 @@ fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
     lines
 }
 
-/// Run a release command in `cwd`.
+/// Run a release command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
 #[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's release_app has them
-pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         ReleaseCommand::List { all } => {
-            let (releases, any) = list_releases(&Project::open(cwd)?, all)?;
+            let (releases, any) = list_releases(folder.project()?, all)?;
             if ctx.json {
                 print_json(&json!(releases));
             } else if releases.is_empty() {
@@ -259,7 +257,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 return Ok(());
             }
             let added = add_release(
-                &mut Project::open(cwd)?,
+                folder.project()?,
                 &release_id,
                 name.as_deref(),
                 target.as_deref(),
@@ -325,21 +323,17 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 println!("[dry-run] would edit release {}", parts.join(" "));
                 return Ok(());
             }
-            let mut project = Project::open(cwd)?;
+            let project = folder.project()?;
             let fields = name.is_some() || target.is_some() || mark.is_none();
             let (edited, changed) = if fields {
-                let (release, changed) = edit_release(
-                    &mut project,
-                    &release_id,
-                    name.as_deref(),
-                    target.as_deref(),
-                )?;
+                let (release, changed) =
+                    edit_release(project, &release_id, name.as_deref(), target.as_deref())?;
                 (Some(release), changed)
             } else {
                 (None, Vec::new())
             };
             let marked = match &mark {
-                Some(mark) => Some(mark_release(&mut project, &release_id, mark, force)?),
+                Some(mark) => Some(mark_release(project, &release_id, mark, force)?),
                 None => None,
             };
             // The release as the last change left it: without a mark, the fields were edited
@@ -391,7 +385,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 println!("[dry-run] would rename release {release_id} to {new}");
                 return Ok(());
             }
-            let renamed = rename_release(&mut Project::open(cwd)?, &release_id, &new)?;
+            let renamed = rename_release(folder.project()?, &release_id, &new)?;
             if ctx.json {
                 print_json(&json!({
                     "from": renamed.from,
@@ -423,7 +417,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 println!("[dry-run] would archive release {release_id}");
                 return Ok(());
             }
-            let release = archive_release(&mut Project::open(cwd)?, &release_id)?;
+            let release = archive_release(folder.project()?, &release_id)?;
             if ctx.json {
                 print_json(&release.to_value());
             } else {
@@ -431,7 +425,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
         }
         ReleaseCommand::Notes { release_id } => {
-            let notes = release_notes(&Project::open(cwd)?, &release_id)?;
+            let notes = release_notes(folder.project()?, &release_id)?;
             if ctx.json {
                 print_json(&json!(notes));
             } else {
@@ -443,3 +437,6 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

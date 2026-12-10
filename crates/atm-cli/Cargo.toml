@@ -27,6 +27,10 @@ serde_json.workspace = true
 # Other processes: the server's, a claim watcher's shell
 sysinfo.workspace = true
 
+[dev-dependencies]
+# The commands run on a project in memory in their unit tests (ATM-918)
+atm-lib = { workspace = true, features = ["memory"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 

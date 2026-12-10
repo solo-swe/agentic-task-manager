@@ -11,20 +11,21 @@
 
 // Everything atm prints for people goes through `output::for_people`: no control character of task text reaches the
 // terminal (`clean`, I30), and a task named by its UUID shows by its key (ATM-557). These shadow std's macros in the
-// whole crate (defined before its modules, as macros are scoped by their place); JSON is printed with std's own.
+// whole crate (defined before its modules, as macros are scoped by their place); JSON is printed as it is, through
+// `output::out` too, which a unit test reads.
 macro_rules! println {
-    () => { ::std::println!() };
-    ($($arg:tt)*) => { ::std::println!("{}", crate::output::for_people(&::std::format!($($arg)*))) };
+    () => { crate::output::out("\n") };
+    ($($arg:tt)*) => { crate::output::out(&(crate::output::for_people(&::std::format!($($arg)*)) + "\n")) };
 }
 macro_rules! print {
-    ($($arg:tt)*) => { ::std::print!("{}", crate::output::for_people(&::std::format!($($arg)*))) };
+    ($($arg:tt)*) => { crate::output::out(&crate::output::for_people(&::std::format!($($arg)*))) };
 }
 macro_rules! eprintln {
-    () => { ::std::eprintln!() };
-    ($($arg:tt)*) => { ::std::eprintln!("{}", crate::output::for_people(&::std::format!($($arg)*))) };
+    () => { crate::output::err("\n") };
+    ($($arg:tt)*) => { crate::output::err(&(crate::output::for_people(&::std::format!($($arg)*)) + "\n")) };
 }
 macro_rules! eprint {
-    ($($arg:tt)*) => { ::std::eprint!("{}", crate::output::for_people(&::std::format!($($arg)*))) };
+    ($($arg:tt)*) => { crate::output::err(&crate::output::for_people(&::std::format!($($arg)*))) };
 }
 
 mod commands;
@@ -432,14 +433,15 @@ fn agent_arg(args: &[OsString]) -> Option<String> {
 /// folder alone, `loop next` with 3 when no task is available).
 fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
     let cwd = cwd.to_path_buf();
+    let folder = &mut commands::WorkingFolder::new(&cwd);
     match command {
         Command::Task(command) => commands::task::run(command, ctx, &cwd).map(|()| 0),
-        Command::Project(command) => commands::project::run(command, ctx, &cwd).map(|()| 0),
-        Command::Sprint(command) => commands::sprint::run(command, ctx, &cwd).map(|()| 0),
+        Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
+        Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
         Command::Workspace(command) => commands::workspace::run(command, ctx, &cwd).map(|()| 0),
-        Command::Release(command) => commands::release::run(command, ctx, &cwd).map(|()| 0),
-        Command::Component(command) => commands::component::run(command, ctx, &cwd).map(|()| 0),
-        Command::Label(command) => commands::label::run(command, ctx, &cwd).map(|()| 0),
+        Command::Release(command) => commands::release::run(command, ctx, folder).map(|()| 0),
+        Command::Component(command) => commands::component::run(command, ctx, folder).map(|()| 0),
+        Command::Label(command) => commands::label::run(command, ctx, folder).map(|()| 0),
         Command::Inbox(command) => commands::inbox::run(command, ctx, &cwd).map(|()| 0),
         Command::Loop(command) => commands::loop_::run(command, ctx, &cwd),
         Command::Claim(command) => commands::claim::run(command, ctx, &cwd).map(|()| 0),

@@ -251,7 +251,11 @@ fn inbox_project(cwd: &Path, project: Option<&str>) -> Result<Project> {
     let here = Project::open(cwd)?;
     match project {
         None => Ok(here),
-        Some(name) => Project::open(&atm_lib::foreign::registered_project(name, here.root())?),
+        Some(name) => Project::open(&atm_lib::foreign::registered_project(
+            &here.state_dir(),
+            name,
+            here.root(),
+        )?),
     }
 }
 
@@ -430,7 +434,8 @@ fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
         None => (here, None),
         Some(name) => {
             let from = inbox::project_name(&here)?;
-            let folder = atm_lib::foreign::registered_project(name, here.root())?;
+            let folder =
+                atm_lib::foreign::registered_project(&here.state_dir(), name, here.root())?;
             (Project::open(&folder)?, Some(from))
         }
     };
@@ -468,7 +473,7 @@ fn add_elsewhere(
     let text = text_of(text, cwd)?;
     let here = Project::open(cwd)?;
     let from = inbox::project_name(&here)?;
-    let folder = atm_lib::foreign::registered_project(name, here.root())?;
+    let folder = atm_lib::foreign::registered_project(&here.state_dir(), name, here.root())?;
     let mut there = Project::open(&folder)?.with_actor(Some(agent_identity(agent, cwd)));
     let to = inbox::project_name(&there)?;
     if ctx.dry(&format!("add an item to {to}'s inbox, from {from}")) {

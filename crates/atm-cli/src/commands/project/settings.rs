@@ -12,7 +12,7 @@ use atm_lib::settings::{
 use clap::Args;
 use serde_json::{Map, Value, json};
 
-use crate::commands::{Context, print_json};
+use crate::commands::{Context, WorkingFolder, print_json};
 
 /// A value that must be one of `choices` (or not given), refused as the Python atm refuses it (exit code 2).
 fn choice(name: &str, value: Option<&str>, choices: &[&str]) -> Result<()> {
@@ -50,35 +50,35 @@ pub fn config(ctx: Context, cwd: &Path) -> Result<()> {
 #[derive(Debug, Args)]
 pub struct WorkflowArgs {
     /// set: change the workflow
-    action: Option<String>,
+    pub(super) action: Option<String>,
     /// direct or pull-request
-    wf_type: Option<String>,
+    pub(super) wf_type: Option<String>,
     /// The branch PRs target, or that direct pushes to
     #[arg(long)]
-    base: Option<String>,
+    pub(super) base: Option<String>,
     /// Run the project's verify before pushing (true|false)
     #[arg(long)]
-    verify: Option<String>,
+    pub(super) verify: Option<String>,
     /// CI fix rounds before /atm-push stops
     #[arg(long)]
-    max_rounds: Option<i64>,
+    pub(super) max_rounds: Option<i64>,
     /// Commit messages, e.g. "feat({id}): {name}"
     #[arg(long, value_name = "TEXT")]
-    commit_template: Option<String>,
+    pub(super) commit_template: Option<String>,
     /// forbid Co-Authored-By lines, require the --trailer lines, or none (the agent's)
     #[arg(long)]
-    trailers: Option<String>,
+    pub(super) trailers: Option<String>,
     /// A required trailer line
     #[arg(long, value_name = "LINE")]
-    trailer: Vec<String>,
+    pub(super) trailer: Vec<String>,
 }
 
-fn describe_workflow(workflow: Option<&Map<String, Value>>, cwd: &Path) -> String {
+fn describe_workflow(workflow: Option<&Map<String, Value>>, project: &Project) -> String {
     let Some(w) = workflow else {
         return "No workflow set: /atm-push asks for one, or run `atm project workflow set direct|pull-request`.".into();
     };
     let base = w.get("base").filter(|b| truthy(b)).map_or_else(
-        || format!("{} (the remote's default branch)", default_base(cwd)),
+        || format!("{} (the remote's default branch)", default_base(project)),
         py_str,
     );
     let trailers = match w.get("trailers") {
@@ -126,7 +126,7 @@ fn describe_workflow(workflow: Option<&Map<String, Value>>, cwd: &Path) -> Strin
 ///
 /// # Errors
 /// A bad choice, an unknown type, a workflow atm can't follow, task data that can't be read.
-pub fn workflow(args: WorkflowArgs, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     choice("action", args.action.as_deref(), &["set"])?;
     choice("--verify", args.verify.as_deref(), &["true", "false"])?;
     choice(
@@ -134,9 +134,9 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, cwd: &Path) -> Result<()> {
         args.trailers.as_deref(),
         &["forbid", "require", "none"],
     )?;
-    let mut project = Project::open(cwd)?;
+    let project = folder.project()?;
     let current = if args.action.is_none() {
-        get_workflow(&project)?
+        get_workflow(project)?
     } else {
         if dry(
             ctx,
@@ -155,16 +155,12 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, cwd: &Path) -> Result<()> {
             trailers: args.trailers,
             trailer: args.trailer,
         };
-        Some(set_workflow(
-            &mut project,
-            args.wf_type.as_deref(),
-            &change,
-        )?)
+        Some(set_workflow(project, args.wf_type.as_deref(), &change)?)
     };
     if ctx.json {
         print_json(&current.map_or_else(|| json!({"type": null}), Value::Object));
     } else {
-        println!("{}", describe_workflow(current.as_ref(), cwd));
+        println!("{}", describe_workflow(current.as_ref(), project));
     }
     Ok(())
 }
@@ -173,14 +169,20 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, cwd: &Path) -> Result<()> {
 ///
 /// # Errors
 /// A bad choice or argument, an image the dashboard can't be given, task data that can't be read.
-pub fn logo(action: Option<&str>, path: Option<&str>, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn logo(
+    action: Option<&str>,
+    path: Option<&str>,
+    ctx: Context,
+    folder: &mut WorkingFolder,
+) -> Result<()> {
     choice("action", action, &["set", "unset"])?;
     if let Some(action) = action
         && dry(ctx, &format!("{action} the logo"))
     {
         return Ok(());
     }
-    let mut project = Project::open(cwd)?;
+    let cwd = folder.path();
+    let project = folder.project()?;
     match action {
         None => {
             if let Some(path) = path {
@@ -188,7 +190,7 @@ pub fn logo(action: Option<&str>, path: Option<&str>, ctx: Context, cwd: &Path) 
                     "unexpected argument '{path}' (atm project logo set PATH)"
                 )));
             }
-            let (found, chosen) = get_logo(&project)?;
+            let (found, chosen) = get_logo(project)?;
             if ctx.json {
                 let (logo, source) = found.as_ref().map_or((Value::Null, Value::Null), |l| {
                     (json!(l.path), json!(l.source))
@@ -213,7 +215,7 @@ pub fn logo(action: Option<&str>, path: Option<&str>, ctx: Context, cwd: &Path) 
             }
         }
         Some("unset") => {
-            let removed = unset_logo(&mut project)?;
+            let removed = unset_logo(project)?;
             if ctx.json {
                 print_json(&json!({"logo": null}));
             } else {
@@ -233,7 +235,7 @@ pub fn logo(action: Option<&str>, path: Option<&str>, ctx: Context, cwd: &Path) 
             };
             // The path is relative to where atm runs, like every path atm takes; atm-lib keeps it relative to the
             // project
-            let relative = set_logo(&mut project, path, cwd)?;
+            let relative = set_logo(project, path, cwd)?;
             if ctx.json {
                 print_json(&json!({"logo": relative}));
             } else {

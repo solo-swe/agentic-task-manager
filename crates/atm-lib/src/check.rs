@@ -149,7 +149,7 @@ pub fn shared_key_warning(project: &Project, document: &Value) -> Option<String>
         .and_then(|m| m.get("key"))
         .and_then(Value::as_str)?;
     let root = project.root()?;
-    let others = crate::workspaces::Workspaces::open().key_users(key, root);
+    let others = crate::workspaces::Workspaces::at(&project.state_dir()).key_users(key, root);
     if others.is_empty() {
         return None;
     }

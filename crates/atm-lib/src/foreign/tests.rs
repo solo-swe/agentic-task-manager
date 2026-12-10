@@ -342,13 +342,17 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
 fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
     let scene = Scene::new("named");
     for name in ["ATM", "atm", " atm ", scene.id.as_str()] {
-        assert_eq!(registered_project(name, None).unwrap(), scene.b, "{name}");
+        assert_eq!(
+            registered_project(&home(), name, None).unwrap(),
+            scene.b,
+            "{name}"
+        );
     }
     // The one asking isn't another project
-    let found = registered_project("ATM", Some(&scene.b)).unwrap_err();
+    let found = registered_project(&home(), "ATM", Some(&scene.b)).unwrap_err();
     assert!(matches!(found, Error::NotFound(_)), "{found}");
     // None of that name: the registered ones named
-    let missing = registered_project("LFB", None).unwrap_err();
+    let missing = registered_project(&home(), "LFB", None).unwrap_err();
     assert!(matches!(missing, Error::NotFound(_)));
     assert!(missing.to_string().contains("registered: ATM"), "{missing}");
     // A second project of the same key: refused, by their IDs
@@ -368,14 +372,14 @@ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
         .to_string(),
     )
     .unwrap();
-    let both = registered_project("ATM", None).unwrap_err();
+    let both = registered_project(&home(), "ATM", None).unwrap_err();
     assert!(matches!(both, Error::Invalid(_)), "{both}");
     assert!(both.to_string().contains("c-id"), "{both}");
     // Named by its ID, either one
-    assert_eq!(registered_project("c-id", None).unwrap(), c);
+    assert_eq!(registered_project(&home(), "c-id", None).unwrap(), c);
     // Nothing registered: says how to register one
     scene.register(false);
-    let none = registered_project("ATM", None).unwrap_err();
+    let none = registered_project(&home(), "ATM", None).unwrap_err();
     assert!(
         none.to_string().contains("atm workspace add-project"),
         "{none}"
@@ -385,9 +389,9 @@ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
 #[test]
 fn the_registry_is_read_again_only_when_the_workspaces_change() {
     let scene = Scene::new("registry");
-    let first = registry();
-    assert!(Arc::ptr_eq(&first, &registry()));
+    let first = registry(&home());
+    assert!(Arc::ptr_eq(&first, &registry(&home())));
     scene.register(false);
-    let second = registry();
+    let second = registry(&home());
     assert!(!Arc::ptr_eq(&first, &second) && second.is_empty());
 }
