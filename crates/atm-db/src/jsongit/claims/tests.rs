@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::{Claim, ClaimsStore, TASK_DIR};
+use atm_common::{Claim, CoordinationRecord, TASK_DIR};
 use serde_json::json;
 
 use super::{
@@ -35,7 +35,7 @@ fn outside_git_the_store_is_in_the_task_folder_and_reads_empty() {
         claims_store_path(&paths),
         paths.dir.join("claims-store.json")
     );
-    assert_eq!(read_store(&paths), ClaimsStore::default());
+    assert_eq!(read_store(&paths), CoordinationRecord::default());
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
         dir: dir.path().join(TASK_DIR),
         tasks: dir.path().join(TASK_DIR).join("tasks.json"),
     };
-    let mut store = ClaimsStore::default();
+    let mut store = CoordinationRecord::default();
     store.set_claim("T-1", &Claim::from_value(&json!({"task": "T-1"})));
     write_claims_snapshot(&paths, &store).unwrap();
     assert!(!paths.dir.exists());
@@ -110,7 +110,7 @@ fn an_unreadable_store_refuses_a_change_and_reads_as_empty() {
         std::fs::write(&file, bad).unwrap();
         let error = load_store(&paths).unwrap_err().to_string();
         assert!(error.contains("can't be read"), "{bad:?}: {error}");
-        assert_eq!(read_store(&paths), ClaimsStore::default());
+        assert_eq!(read_store(&paths), CoordinationRecord::default());
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             bad,

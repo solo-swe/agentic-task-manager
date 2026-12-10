@@ -157,7 +157,7 @@ pub(crate) fn move_task_status(
             work.defer(own);
             return Ok(None);
         }
-        check_holder(&work.claims_store, task_id, agent, command.name())?;
+        check_holder(&work.coordination, task_id, agent, command.name())?;
         if let Some(dup) = options.duplicate_of.as_deref().filter(|d| !d.is_empty())
             && !tasks.iter().any(|t| id_of(t) == Some(dup))
             && !in_archive(dup)?
@@ -170,7 +170,7 @@ pub(crate) fn move_task_status(
         let waits_in = worktrees::adopt_waiting(
             &mut task,
             &vocab,
-            &work.claims_store,
+            &work.coordination,
             here.worktree.as_deref(),
             command,
         );
@@ -188,7 +188,7 @@ pub(crate) fn move_task_status(
         work.tasks()[at] = task.clone();
         let document = work.document.clone();
         records::record_change(
-            &mut work.claims_store,
+            &mut work.coordination,
             &here,
             &document,
             command,
@@ -213,7 +213,7 @@ pub(crate) fn move_task_status(
             Ok(archive.iter().rev().find(|t| id_of(t) == Some(id)).cloned())
         };
         let view = view_task(&all[at], false, &all_refs, &lookup, &vocab)?;
-        let claim = work.claims_store.claim(task_id);
+        let claim = work.coordination.claim(task_id);
         // The task as it is shown: its key with it (ATM-557), never stored
         let task = atm_common::keys::with_key(&work.document, &task);
         Ok(Some(StatusChange {

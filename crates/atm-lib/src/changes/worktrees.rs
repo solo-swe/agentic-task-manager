@@ -1,10 +1,10 @@
 //! A task waiting in one worktree, decided in another (T-204): the decision applies here as it would there, and is
 //! kept until the worktree it waits in applies it to its own copy.
 
-use atm_common::claims_store::{Resolution, WaitingEntry};
+use atm_common::coordination::{Resolution, WaitingEntry};
 use atm_common::rules::ArchivedTask;
 use atm_common::time::format_iso;
-use atm_common::{ClaimsStore, Kind, Task, Vocabulary, task_id as id_of};
+use atm_common::{CoordinationRecord, Kind, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
 
 use super::snapshot;
@@ -29,12 +29,12 @@ pub(super) fn apply_resolutions(
     now: i64,
 ) {
     let here = work.here().worktree.clone();
-    for (task_id, record) in work.claims_store.resolutions() {
+    for (task_id, record) in work.coordination.resolutions() {
         // An entry with nothing in it (one that isn't an object) decides nothing: left as it is
         if record == Resolution::default() || record.worktree() != here.as_deref() {
             continue;
         }
-        work.claims_store.take_resolution(&task_id);
+        work.coordination.take_resolution(&task_id);
         let (tasks, Some(at)) = snapshot(&work.document, &task_id) else {
             continue;
         };
@@ -80,7 +80,7 @@ pub(super) struct WaitingCopy {
 pub(super) fn adopt_waiting(
     task: &mut Task,
     vocab: &Vocabulary,
-    store: &ClaimsStore,
+    store: &CoordinationRecord,
     here: Option<&str>,
     command: Command,
 ) -> Option<WaitingCopy> {

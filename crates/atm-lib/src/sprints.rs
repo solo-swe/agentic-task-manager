@@ -9,8 +9,8 @@ use atm_common::task::HistoryEntry;
 use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{
-    ClaimsStore, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField, SprintState,
-    Task, Vocabulary,
+    CoordinationRecord, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField,
+    SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -578,7 +578,7 @@ pub fn close_sprint(
         let claimed: Vec<usize> = own
             .iter()
             .copied()
-            .filter(|i| worked_on(task(i), kind(task(i)), &work.claims_store, when))
+            .filter(|i| worked_on(task(i), kind(task(i)), &work.coordination, when))
             .collect();
         if !claimed.is_empty() {
             let n = claimed.len();
@@ -723,7 +723,7 @@ pub fn delete_sprint(
         let claimed: Vec<usize> = own
             .iter()
             .copied()
-            .filter(|i| worked_on(task(i), kind(task(i)), &work.claims_store, when))
+            .filter(|i| worked_on(task(i), kind(task(i)), &work.coordination, when))
             .collect();
         if !claimed.is_empty() {
             let n = claimed.len();
@@ -815,13 +815,13 @@ fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<Strin
     }
 }
 
-/// Whether `task` is being worked on: in progress in this copy, or with a live claim in the claims store, which every
+/// Whether `task` is being worked on: in progress in this copy, or with a live claim in the coordination record, which every
 /// worktree of the clone shares (ATM-668, audit L8: a task claimed in another worktree is still to do here).
-fn worked_on(task: &Task, kind: Option<Kind>, claims_store: &ClaimsStore, now: i64) -> bool {
+fn worked_on(task: &Task, kind: Option<Kind>, coordination: &CoordinationRecord, now: i64) -> bool {
     kind == Some(Kind::Active)
         || task
             .id()
-            .and_then(|id| claims_store.claim(id))
+            .and_then(|id| coordination.claim(id))
             .is_some_and(|claim| claim.holder(now).is_some())
 }
 
@@ -849,7 +849,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
             let at = crate::lookup::task_at(work, task_id)?;
             let task = work.document.tasks()[at].clone();
             let kind = task.kind(&vocab);
-            if worked_on(&task, kind, &work.claims_store, now) {
+            if worked_on(&task, kind, &work.coordination, now) {
                 return Err(invalid(format!(
                     "{task_id} is in progress (claimed): it stays where the work is happening"
                 )));

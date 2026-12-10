@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use atm_common::inbox::Inbox;
-use atm_common::{ClaimsStore, Error, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value};
 
 use crate::subscription::{OnChange, Subscription};
@@ -51,8 +51,9 @@ pub trait Store {
     /// When the task data can't be read.
     fn document(&self) -> Result<&ProjectRecord>;
 
-    /// The claims store, read without the lock (it is replaced atomically).
-    fn read_claims(&self) -> ClaimsStore;
+    /// The coordination record the clone's working copies share, read without the lock (its file is replaced
+    /// atomically).
+    fn read_coordination(&self) -> CoordinationRecord;
 
     /// The task data's sizes in bytes: (`tasks.json`, the archive).
     fn sizes(&self) -> (u64, u64);

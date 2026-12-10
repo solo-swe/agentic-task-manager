@@ -3,7 +3,7 @@
 //! claims. Each runs as one change of the store; the loop's next task is [`crate::changes::next_task_for`].
 
 use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Claim, ClaimsStore, Error, ProjectRecord, Result, Vocabulary};
+use atm_common::{Claim, CoordinationRecord, Error, ProjectRecord, Result, Vocabulary};
 use atm_db::working::ChangeData;
 
 use crate::leases::{check_holder, expire, lease_until, own_lease_expired};
@@ -30,7 +30,7 @@ fn no_live_claim(task_id: &str, gone: bool) -> Error {
 
 /// The claim on `task_id` renewed in the store at `now`, as the project's lease length says.
 fn renew(
-    store: &mut ClaimsStore,
+    store: &mut CoordinationRecord,
     task_id: &str,
     document: &ProjectRecord,
     now: i64,
@@ -55,14 +55,14 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
     let outcome = project.change(|work: &mut ChangeData| {
         if !expire {
             if !work
-                .claims_store
+                .coordination
                 .claim(task_id)
                 .is_some_and(|c| c.runs_at(now))
             {
                 return Err(no_live_claim(task_id, false));
             }
-            check_holder(&work.claims_store, task_id, agent, "renew the claim on")?;
-            let claim = renew(&mut work.claims_store, task_id, &work.document, now)
+            check_holder(&work.coordination, task_id, agent, "renew the claim on")?;
+            let claim = renew(&mut work.coordination, task_id, &work.document, now)
                 .ok_or_else(|| no_live_claim(task_id, false))?;
             return Ok(Some(ClaimRenewal {
                 claim,
@@ -72,15 +72,15 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
         }
         let vocab = Vocabulary::of_document(&work.document)?;
         let expired = crate::leases::expire(work, &vocab, now);
-        if work.claims_store.claim(task_id).is_none() {
+        if work.coordination.claim(task_id).is_none() {
             let own = own_lease_expired(&expired, &work.document, &vocab, task_id, agent, None);
             let gone = expired.iter().any(|c| c.task() == Some(task_id));
             // The expiry is written first, so `atm task details` agrees with the error
             work.defer(own.unwrap_or_else(|| no_live_claim(task_id, gone)));
             return Ok(None);
         }
-        check_holder(&work.claims_store, task_id, agent, "heartbeat")?;
-        let claim = renew(&mut work.claims_store, task_id, &work.document, now)
+        check_holder(&work.coordination, task_id, agent, "heartbeat")?;
+        let claim = renew(&mut work.coordination, task_id, &work.document, now)
             .ok_or_else(|| no_live_claim(task_id, false))?;
         Ok(Some(ClaimRenewal {
             claim,
@@ -92,7 +92,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
 }
 
 /// The actor's live claims whose last renewal (else their start) is ten minutes old or more at `now`, by task.
-fn due(store: &ClaimsStore, agent: Option<&str>, now: i64) -> Vec<String> {
+fn due(store: &CoordinationRecord, agent: Option<&str>, now: i64) -> Vec<String> {
     store
         .claimed()
         .filter(|task| {
@@ -118,13 +118,13 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     let agent = project.actor().map(String::from);
     let agent = agent.as_deref();
     let now = project.now();
-    if due(&project.store().read_claims(), agent, now).is_empty() {
+    if due(&project.store().read_coordination(), agent, now).is_empty() {
         return Ok(Vec::new());
     }
     project.change(|work: &mut ChangeData| {
-        Ok(due(&work.claims_store, agent, now)
+        Ok(due(&work.coordination, agent, now)
             .into_iter()
-            .filter_map(|task| renew(&mut work.claims_store, &task, &work.document, now))
+            .filter_map(|task| renew(&mut work.coordination, &task, &work.document, now))
             .collect())
     })
 }
@@ -147,7 +147,7 @@ pub fn expire_claims(project: &mut Project) -> Result<LiveClaims> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let expired = expire(work, &vocab, now);
-        let mut live = work.claims_store.claims();
+        let mut live = work.coordination.claims();
         live.sort_by(|a, b| a.task().cmp(&b.task()));
         Ok(LiveClaims {
             claims: live,

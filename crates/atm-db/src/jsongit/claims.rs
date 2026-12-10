@@ -10,7 +10,7 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::py::to_json;
 use atm_common::time::now_iso;
-use atm_common::{Claim, ClaimsStore, Error, Result};
+use atm_common::{Claim, CoordinationRecord, Error, Result};
 use serde_json::json;
 
 use super::files::read_json;
@@ -85,11 +85,11 @@ pub fn locked_with_claims(paths: &Paths) -> Result<Locks> {
 
 /// The shared store, for reading: a store that can't be read reads as empty. A change reads it with [`load_store`].
 #[must_use]
-pub fn read_store(paths: &Paths) -> ClaimsStore {
+pub fn read_store(paths: &Paths) -> CoordinationRecord {
     let data = read_json(&claims_store_path(paths))
         .and_then(|d| d.as_object().cloned())
         .unwrap_or_default();
-    ClaimsStore::from_map(&data)
+    CoordinationRecord::from_map(&data)
 }
 
 /// The shared store, for a change: as [`read_store`], but a store that is there and can't be read is an error rather
@@ -98,10 +98,10 @@ pub fn read_store(paths: &Paths) -> ClaimsStore {
 ///
 /// # Errors
 /// When the store's file is there but isn't a JSON object.
-pub fn load_store(paths: &Paths) -> Result<ClaimsStore> {
+pub fn load_store(paths: &Paths) -> Result<CoordinationRecord> {
     let file = claims_store_path(paths);
     if !file.exists() {
-        return Ok(ClaimsStore::default());
+        return Ok(CoordinationRecord::default());
     }
     let data = read_json(&file)
         .and_then(|d| d.as_object().cloned())
@@ -112,14 +112,14 @@ pub fn load_store(paths: &Paths) -> Result<ClaimsStore> {
                 file.shown()
             ))
         })?;
-    Ok(ClaimsStore::from_map(&data))
+    Ok(CoordinationRecord::from_map(&data))
 }
 
 /// Write the claims store, and the gitignored snapshot of its live claims the dashboard polls.
 ///
 /// # Errors
 /// When a file can't be written.
-pub fn write_store(paths: &Paths, store: &ClaimsStore) -> Result<()> {
+pub fn write_store(paths: &Paths, store: &CoordinationRecord) -> Result<()> {
     let dir = claims_dir(paths);
     std::fs::create_dir_all(&dir).map_err(|e| Error::failed(format!("{}: {e}", dir.shown())))?;
     let file = claims_store_path(paths);
@@ -132,7 +132,7 @@ pub fn write_store(paths: &Paths, store: &ClaimsStore) -> Result<()> {
 ///
 /// # Errors
 /// When the file can't be written.
-pub fn write_claims_snapshot(paths: &Paths, store: &ClaimsStore) -> Result<()> {
+pub fn write_claims_snapshot(paths: &Paths, store: &CoordinationRecord) -> Result<()> {
     if !paths.dir.is_dir() {
         return Ok(());
     }

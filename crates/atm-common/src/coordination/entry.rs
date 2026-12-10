@@ -1,4 +1,4 @@
-//! The claims store's entries (docs/parallel-agents-design.md): a claim on a task, a completion, a task waiting in a
+//! The coordination record's entries (docs/parallel-agents-design.md): a claim on a task, a completion, a task waiting in a
 //! working copy, and a decision made in another. Each owns its stored object, so a field this atm doesn't know is kept;
 //! a field of the wrong type reads as absent, and an entry that isn't an object reads as one with no fields.
 

@@ -1,10 +1,10 @@
 //! Claims and their leases (docs/parallel-agents-design.md; the Python atm's `lib/loop.py`): when a lease runs out,
-//! who holds a claim, an agent's own lease that just expired, and the records a change leaves in the claims store
-//! (a claim, a completion, a task waiting in this working copy).
+//! who holds a claim, an agent's own lease that just expired, and the records a change leaves in the coordination
+//! record (a claim, a completion, a task waiting in this working copy).
 
-use atm_common::claims_store::{Completion, Wait, WaitingEntry};
+use atm_common::coordination::{Completion, Wait, WaitingEntry};
 use atm_common::time::format_iso;
-use atm_common::{Claim, ClaimsStore, Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Claim, CoordinationRecord, Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::{ChangeData, WorkLocation};
 use serde_json::json;
 
@@ -38,14 +38,14 @@ fn task_at<'a>(document: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut
 /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
 /// are dropped, their tasks back to to do. Returns the expired claims.
 pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: i64) -> Vec<Claim> {
-    drop_expired_claims(&mut work.document, &mut work.claims_store, vocab, now)
+    drop_expired_claims(&mut work.document, &mut work.coordination, vocab, now)
 }
 
 /// Drop the claims whose lease ran out by `now`; their tasks in this working copy go back to to do, with a failure
 /// note. Returns the expired claims, in the order they were taken.
 pub fn drop_expired_claims(
     document: &mut ProjectRecord,
-    store: &mut ClaimsStore,
+    store: &mut CoordinationRecord,
     vocab: &Vocabulary,
     now: i64,
 ) -> Vec<Claim> {
@@ -70,7 +70,7 @@ pub fn drop_expired_claims(
 /// # Errors
 /// When another agent holds the claim.
 pub fn check_holder(
-    store: &ClaimsStore,
+    store: &CoordinationRecord,
     task_id: &str,
     agent: Option<&str>,
     command: &str,
@@ -144,7 +144,7 @@ pub fn claim_record(
     )
 }
 
-/// The working copy's folder and branch, as the claims store's entries record them.
+/// The working copy's folder and branch, as the coordination record's entries record them.
 fn place(here: &WorkLocation) -> (Option<&str>, Option<&str>) {
     (here.worktree.as_deref(), here.branch.as_deref())
 }
@@ -190,8 +190,8 @@ mod tests {
         }
     }
 
-    fn claims(claims: &Value) -> ClaimsStore {
-        ClaimsStore::from_map(&map(json!({ "claims": claims })))
+    fn claims(claims: &Value) -> CoordinationRecord {
+        CoordinationRecord::from_map(&map(json!({ "claims": claims })))
     }
 
     /// The tests' now: 2026-05-01T08:00:00Z

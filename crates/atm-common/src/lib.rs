@@ -4,10 +4,10 @@
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
 pub mod archive;
-pub mod claims_store;
 pub mod clock;
 pub mod component;
 pub mod components;
+pub mod coordination;
 pub mod dashboard;
 pub mod document;
 pub mod edits;
@@ -39,9 +39,9 @@ pub mod vocabulary;
 pub mod workspace_icons;
 pub mod workspace_record;
 
-pub use claims_store::{Claim, ClaimsStore};
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use component::{Component, ComponentField};
+pub use coordination::{Claim, CoordinationRecord};
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use ids::TaskId;

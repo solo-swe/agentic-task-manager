@@ -10,7 +10,7 @@ use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::time::parse_iso;
 use atm_common::{
-    ClaimsStore, Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary,
+    CoordinationRecord, Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary,
 };
 
 pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
@@ -220,7 +220,7 @@ pub struct LoopOrder<'t> {
 /// The tasks blocked or in review in another worktree than `here` (T-204): this worktree's copy doesn't say so until
 /// the branches merge. A wait recorded here is the task's own status here, which the loop reads from the task itself
 /// (ATM-657: a review decided here left a record that kept the task from its agent).
-fn waiting_elsewhere(store: &ClaimsStore, here: Option<&str>) -> HashSet<String> {
+fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&str>) -> HashSet<String> {
     store
         .waiting_entries()
         .into_iter()
@@ -240,7 +240,7 @@ pub fn loop_order<'t>(
     vocab: &Vocabulary,
     document: &ProjectRecord,
     tasks: &[&'t Task],
-    store: &ClaimsStore,
+    store: &CoordinationRecord,
     here: Option<&str>,
     sel: &Selection,
     agent: Option<&str>,
@@ -324,7 +324,7 @@ pub fn next_task<'t>(
     vocab: &Vocabulary,
     document: &ProjectRecord,
     tasks: &[&'t Task],
-    store: &ClaimsStore,
+    store: &CoordinationRecord,
     here: Option<&str>,
     sel: &Selection,
     agent: Option<&str>,

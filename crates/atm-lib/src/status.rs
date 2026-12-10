@@ -3,7 +3,7 @@
 
 use atm_common::PathText;
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
-use atm_common::claims_store::WaitingEntry;
+use atm_common::coordination::WaitingEntry;
 use atm_common::py::dumps;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{Claim, Kind, Result, Task, Vocabulary};
@@ -99,7 +99,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let vocab = store.vocabulary()?;
     let document = store.document()?;
     let all = store.list_tasks()?;
-    let claims = store.read_claims();
+    let claims = store.read_coordination();
     let (file_bytes, archive_bytes) = store.sizes();
     let archived = |id: &str| crate::query::archived_task(store, id);
     let in_scope = Scope::new(vocab, scope)?;

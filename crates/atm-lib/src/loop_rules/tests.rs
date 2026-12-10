@@ -45,7 +45,7 @@ impl Fixture {
     fn order(&self, sel: &Selection) -> Vec<String> {
         let vocab = Vocabulary::of_document(&self.document).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
-        let store = ClaimsStore::default();
+        let store = CoordinationRecord::default();
         let order = loop_order(
             &vocab,
             &self.document,
@@ -69,7 +69,7 @@ impl Fixture {
     fn refusal(&self, sel: &Selection) -> Error {
         let vocab = Vocabulary::of_document(&self.document).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
-        let store = ClaimsStore::default();
+        let store = CoordinationRecord::default();
         next_task(
             &vocab,
             &self.document,
@@ -95,7 +95,7 @@ impl Fixture {
         let vocab = Vocabulary::of_document(&self.document).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
         let store = match store {
-            Value::Object(map) => ClaimsStore::from_map(&map),
+            Value::Object(map) => CoordinationRecord::from_map(&map),
             other => panic!("not a store: {other}"),
         };
         let archived = |_: &str| Ok(None);
@@ -312,7 +312,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
     }});
     let vocab = Vocabulary::of_document(&f.document).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
-    let store = ClaimsStore::from_map(store.as_object().unwrap());
+    let store = CoordinationRecord::from_map(store.as_object().unwrap());
     let ready = |here: Option<&str>| -> Vec<String> {
         loop_order(
             &vocab,
@@ -443,7 +443,7 @@ fn an_archived_dependency_is_done() {
     );
     let vocab = Vocabulary::of_document(&f.document).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
-    let store = ClaimsStore::default();
+    let store = CoordinationRecord::default();
     let (task, _) = next_task(
         &vocab,
         &f.document,
@@ -468,7 +468,7 @@ fn an_archive_that_cant_be_read_is_an_error() {
     );
     let vocab = Vocabulary::of_document(&f.document).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
-    let store = ClaimsStore::default();
+    let store = CoordinationRecord::default();
     let result = next_task(
         &vocab,
         &f.document,
@@ -641,7 +641,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
         tasks: vec!["T-9".into()],
         ..Selection::default()
     };
-    let store = ClaimsStore::default();
+    let store = CoordinationRecord::default();
     let error = next_task(
         &vocab,
         &f.document,

@@ -1,4 +1,4 @@
-//! The claims store's entries: made in the order the store writes them, read by field (absent when missing or of
+//! The coordination record's entries: made in the order the record writes them, read by field (absent when missing or of
 //! another type), kept whole with what this atm doesn't know, and a claim's lease judged at a time.
 
 use serde_json::{Value, json};

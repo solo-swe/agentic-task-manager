@@ -1,7 +1,7 @@
 //! A task waiting in one worktree, decided in another (T-204): the decision applies to this copy as it would there,
 //! and the worktree it waits in applies it on its next change.
 
-use atm_common::{ClaimsStore, Vocabulary};
+use atm_common::{CoordinationRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::super::test_support::{field, project_with, records};
@@ -26,7 +26,7 @@ fn waiting_in(worktree: &str, status: &str) -> Map<String, Value> {
 fn adopted(store: &Map<String, Value>, status: &str, command: Command) -> (Value, Option<Value>) {
     let mut task = atm_common::Task::from_value(json!({"id": "T-1", "status": status})).unwrap();
     let vocab = Vocabulary::of_stored(&json!({})).unwrap();
-    let store = ClaimsStore::from_map(store);
+    let store = CoordinationRecord::from_map(store);
     let waits_in = adopt_waiting(&mut task, &vocab, &store, Some("/wt/here"), command);
     (task.into_value(), waits_in.map(|copy| json!(copy.worktree)))
 }

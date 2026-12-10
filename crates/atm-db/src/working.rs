@@ -3,7 +3,7 @@
 //! still takes the whole task document has moved, the copy is the whole document.
 
 use atm_common::inbox::Inbox;
-use atm_common::{ClaimsStore, Error, ProjectRecord, Result, Task};
+use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task};
 use serde_json::Value;
 
 /// Where a change runs: its working copy and the branch checked out there.
@@ -19,14 +19,14 @@ pub struct WorkLocation {
 pub struct ChangeData {
     /// The project's record: its settings and its working tasks.
     pub document: ProjectRecord,
-    /// The claims store, to read and change in place.
-    pub claims_store: ClaimsStore,
+    /// The coordination record the clone's working copies share, to read and change in place.
+    pub coordination: CoordinationRecord,
     here: WorkLocation,
     size: u64,
     load_archive: Box<dyn Fn() -> Result<Value>>,
     archive: Option<ProjectRecord>,
     before_archive: Option<ProjectRecord>,
-    before_store: ClaimsStore,
+    coordination_before: CoordinationRecord,
     archive_first: bool,
     deferred: Option<Error>,
     /// The inbox and its archive (docs/inbox-design.md, ATM-759), each read on first use
@@ -73,26 +73,26 @@ fn no_inbox() -> Box<dyn Fn() -> Result<Inbox>> {
 }
 
 impl ChangeData {
-    /// The working copy of a change: the document and claims store as read, where it runs, the task data's size,
+    /// The working copy of a change: the document and coordination record as read, where it runs, the task data's size,
     /// and how to read the archive document (only when the change asks for it).
     #[must_use]
     pub fn new(
         document: ProjectRecord,
-        claims_store: ClaimsStore,
+        coordination: CoordinationRecord,
         here: WorkLocation,
         size: u64,
         archive: Box<dyn Fn() -> Result<Value>>,
     ) -> Self {
-        let before_store = claims_store.clone();
+        let coordination_before = coordination.clone();
         Self {
             document,
-            claims_store,
+            coordination,
             here,
             size,
             load_archive: archive,
             archive: None,
             before_archive: None,
-            before_store,
+            coordination_before,
             archive_first: false,
             deferred: None,
             inbox: InboxCopy::new(no_inbox()),
@@ -207,10 +207,10 @@ impl ChangeData {
             .filter(|a| Some(*a) != self.before_archive.as_ref())
     }
 
-    /// Whether the claims store changed (keys in another order are no change).
+    /// Whether the coordination record changed (keys in another order are no change).
     #[must_use]
-    pub fn store_changed(&self) -> bool {
-        self.claims_store != self.before_store
+    pub fn coordination_changed(&self) -> bool {
+        self.coordination != self.coordination_before
     }
 
     /// Report `error` once the change is written (a lease that expired is written as expired, then reported).
@@ -233,7 +233,7 @@ mod tests {
     fn working() -> ChangeData {
         ChangeData::new(
             ProjectRecord::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]})).unwrap(),
-            ClaimsStore::default(),
+            CoordinationRecord::default(),
             WorkLocation {
                 worktree: None,
                 branch: None,
@@ -244,16 +244,16 @@ mod tests {
     }
 
     #[test]
-    fn what_changed_in_the_claims_store_is_known() {
+    fn what_changed_in_the_coordination_is_known() {
         let mut w = working();
-        assert!(!w.store_changed());
-        w.claims_store.set_hint("archive", "2026-05-01");
-        assert!(w.store_changed());
-        w.claims_store = ClaimsStore::default();
-        assert!(!w.store_changed(), "changed back");
-        w.claims_store
+        assert!(!w.coordination_changed());
+        w.coordination.set_hint("archive", "2026-05-01");
+        assert!(w.coordination_changed());
+        w.coordination = CoordinationRecord::default();
+        assert!(!w.coordination_changed(), "changed back");
+        w.coordination
             .set_claim("T-1", &atm_common::Claim::default());
-        assert!(w.store_changed());
+        assert!(w.coordination_changed());
     }
 
     #[test]

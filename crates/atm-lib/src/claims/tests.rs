@@ -44,7 +44,7 @@ fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
     );
     // The renewal is written to the store, as it is returned
     assert_eq!(
-        p.store().read_claims().claim("T-1"),
+        p.store().read_coordination().claim("T-1"),
         Some(renewed.claim.clone())
     );
     assert!((renewed.minutes - 120.0).abs() < f64::EPSILON);

@@ -1,9 +1,9 @@
 //! What a status change writes to the records a clone's worktrees share: the claims, the tasks done (until the
 //! branches merge), those waiting (blocked or in review), and the decisions still to be applied where a task waits.
 
-use atm_common::claims_store::{Decision, Resolution};
+use atm_common::coordination::{Decision, Resolution};
 use atm_common::time::format_iso;
-use atm_common::{Claim, ClaimsStore, ProjectRecord, Task, task_id as id_of};
+use atm_common::{Claim, CoordinationRecord, ProjectRecord, Task, task_id as id_of};
 use atm_db::working::WorkLocation;
 
 use super::worktrees::WaitingCopy;
@@ -22,7 +22,7 @@ const WAITING_COMMANDS: [Command; 5] = [
 /// A task started at `now` (`task state <id> in_progress` or `loop next --claim`): its claim, and it is no longer done
 /// or waiting anywhere (ATM-657: the loop's claim left both records behind). Returns the claim.
 pub(super) fn record_start(
-    store: &mut ClaimsStore,
+    store: &mut CoordinationRecord,
     here: &WorkLocation,
     document: &ProjectRecord,
     task_id: &str,
@@ -41,7 +41,7 @@ pub(super) fn record_start(
 /// it waits there and not here: the decision is kept until that worktree applies it.
 #[allow(clippy::too_many_arguments)] // reason: the change as it was made: what, on which task, by whom, where and when
 pub(super) fn record_change(
-    store: &mut ClaimsStore,
+    store: &mut CoordinationRecord,
     here: &WorkLocation,
     document: &ProjectRecord,
     command: Command,

@@ -78,7 +78,7 @@ pub(super) fn held(task_id: &str, agent: &str, branch: &str, until: i64) -> Valu
 /// One of the clone's records (`claims`, `completed`, `waiting`, `resolved`, `hints`) as the project's store has it
 pub(super) fn records(p: &Project, section: &str) -> Map<String, Value> {
     p.store()
-        .read_claims()
+        .read_coordination()
         .to_map()
         .get(section)
         .and_then(Value::as_object)

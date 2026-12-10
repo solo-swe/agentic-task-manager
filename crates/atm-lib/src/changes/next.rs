@@ -55,7 +55,7 @@ pub fn next_task_for(
             &vocab,
             &work.document,
             &refs,
-            &work.claims_store,
+            &work.coordination,
             here.worktree.as_deref(),
             sel,
             agent,
@@ -91,7 +91,7 @@ pub fn next_task_for(
             }
             let document = work.document.clone();
             new = Some(record_start(
-                &mut work.claims_store,
+                &mut work.coordination,
                 &here,
                 &document,
                 &task_id,

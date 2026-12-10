@@ -52,9 +52,9 @@ pub(super) fn archive_hint_once(
 ) -> Option<Value> {
     let hint = archive_hint(&work.document, vocab, work.size(), now)?;
     let today: String = format_iso(now).chars().take(10).collect();
-    if work.claims_store.hint("archive") == Some(today.as_str()) {
+    if work.coordination.hint("archive") == Some(today.as_str()) {
         return None;
     }
-    work.claims_store.set_hint("archive", &today);
+    work.coordination.set_hint("archive", &today);
     Some(hint)
 }

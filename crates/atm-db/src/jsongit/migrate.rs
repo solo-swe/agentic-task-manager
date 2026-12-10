@@ -43,7 +43,7 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
         let Some(report) = to_keys_format(&mut document, &mut archived, &mut stored) else {
             return Ok(None);
         };
-        let store = atm_common::ClaimsStore::from_map(&stored);
+        let store = atm_common::CoordinationRecord::from_map(&stored);
         Vocabulary::of_stored(&document)?;
         write_json(&paths.tasks, &document)?;
         let archive = paths.archive();

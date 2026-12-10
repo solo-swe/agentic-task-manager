@@ -35,7 +35,7 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<String, Value> {
 
 /// The project's working copies, main first (`[{path, branch, main}]`), and for each other one the tasks whose copy
 /// there differs from the main one's (or that only it has), under `tasks`, as views worked out in that working copy.
-/// A copy of a task decided in another working copy (the claims store's `resolved`) is left out: it is stale until
+/// A copy of a task decided in another working copy (the coordination record's `resolved`) is left out: it is stale until
 /// `atm loop next` runs there, and would otherwise outrank the decision.
 ///
 /// Each other copy also says which of its tasks the board shows from it, under `shown` (ATM-724): a task's copy that
@@ -96,7 +96,7 @@ fn copies(project: &Project) -> Vec<Value> {
     let store = project.store();
     // A decision still to be applied where its task waits: that copy's task is stale until it is
     let stale: Vec<(Option<String>, String)> = store
-        .read_claims()
+        .read_coordination()
         .resolutions()
         .into_iter()
         .map(|(id, r)| (r.worktree().map(String::from), id))

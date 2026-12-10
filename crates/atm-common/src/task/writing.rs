@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::Task;
-use crate::claims_store::WaitingEntry;
+use crate::coordination::WaitingEntry;
 use crate::edits::add_interval;
 use crate::py::truthy;
 

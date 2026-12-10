@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::project::Project;
 
 /// What the page shows of the project at `root`, cheap to read: the store's stamp (its files' sizes and times), the
-/// claims store's by what it holds but the leases' ends and renewals ([`atm_common::ClaimsStore::without_leases`]).
+/// claims store's by what it holds but the leases' ends and renewals ([`atm_common::CoordinationRecord::without_leases`]).
 /// Null when the project can't be opened.
 #[must_use]
 pub fn shown_stamp(root: &Path) -> Value {
@@ -23,7 +23,7 @@ pub fn shown_stamp(root: &Path) -> Value {
     if let Some(parts) = stamp.as_object_mut() {
         parts.insert(
             "claims".into(),
-            json!(project.store().read_claims().without_leases()),
+            json!(project.store().read_coordination().without_leases()),
         );
     }
     stamp

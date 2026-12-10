@@ -1,6 +1,7 @@
-//! The claims store (docs/parallel-agents-design.md): which agent works on which task until when (`claims`), what was
-//! finished (`completed`), waits (`waiting`) or was decided (`resolved`) in some working copy, and when each hint was
-//! last shown (`hints`). One store is shared by every working copy of a clone; atm-db keeps it in a file, atm-lib's
+//! How the working copies of a clone coordinate (docs/parallel-agents-design.md): which agent works on which task until
+//! when (`claims`), what was finished (`completed`), waits (`waiting`) or was decided (`resolved`) in some working copy
+//! and isn't merged yet, and when each hint was last shown (`hints`). One record is shared by every working copy of a
+//! clone, outside version control, so each sees a change at once (atm-db keeps it in the claims store's file); atm-lib's
 //! rules change it. Each section is keyed by task (a hint by its name) and keeps its insertion order, which decides the
 //! order expired claims and decisions are applied in.
 
@@ -11,23 +12,23 @@ pub use entry::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
-/// The sections, in the order the store keeps them.
+/// The sections, in the order the record keeps them.
 const SECTIONS: [&str; 5] = ["claims", "completed", "waiting", "resolved", "hints"];
 
-/// The claims store, owning its object: each section an object, in [`SECTIONS`]' order.
+/// Owns its stored object: each section an object, in [`SECTIONS`]' order.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ClaimsStore {
+pub struct CoordinationRecord {
     fields: Map<String, Value>,
 }
 
-impl Default for ClaimsStore {
+impl Default for CoordinationRecord {
     fn default() -> Self {
         Self::from_map(&Map::new())
     }
 }
 
-impl ClaimsStore {
-    /// The store a file's object holds: each section as it is when an object, else empty; anything else in it is
+impl CoordinationRecord {
+    /// The record a file's object holds: each section as it is when an object, else empty; anything else in it is
     /// dropped.
     #[must_use]
     pub fn from_map(stored: &Map<String, Value>) -> Self {
@@ -45,7 +46,7 @@ impl ClaimsStore {
         Self { fields }
     }
 
-    /// The store as its file keeps it.
+    /// The record as its file keeps it.
     #[must_use]
     pub fn to_map(&self) -> Map<String, Value> {
         self.fields.clone()
@@ -113,7 +114,7 @@ impl ClaimsStore {
         expired
     }
 
-    /// The store as the loop's rule reads it: only its claims held at `now` (a lease running, an agent holding it).
+    /// The record as the loop's rule reads it: only its claims held at `now` (a lease running, an agent holding it).
     #[must_use]
     pub fn live(&self, now: i64) -> Self {
         let mut live = self.clone();
@@ -122,7 +123,7 @@ impl ClaimsStore {
         live
     }
 
-    /// The store as a page shows it: its claims without their leases' ends and last renewals.
+    /// The record as a page shows it: its claims without their leases' ends and last renewals.
     #[must_use]
     pub fn without_leases(&self) -> Self {
         let mut shown = self.clone();
@@ -213,7 +214,7 @@ impl ClaimsStore {
     }
 }
 
-impl Serialize for ClaimsStore {
+impl Serialize for CoordinationRecord {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.fields.serialize(serializer)
     }

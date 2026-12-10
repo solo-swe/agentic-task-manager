@@ -47,7 +47,7 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     store
         .change(&mut |work| {
             work.tasks().push(task(json!({"id": "T-2"})));
-            work.claims_store.set_claim(
+            work.coordination.set_claim(
                 "T-2",
                 &atm_common::Claim::from_value(&json!({"task": "T-2"})),
             );

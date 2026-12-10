@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::Task;
-use crate::claims_store::WaitingEntry;
+use crate::coordination::WaitingEntry;
 
 fn task(stored: Value) -> Task {
     Task::from_value(stored).expect("a task")

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use atm_common::inbox::Inbox;
-use atm_common::{ClaimsStore, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{CoordinationRecord, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
@@ -16,7 +16,7 @@ use crate::working::{ChangeData, WorkLocation};
 pub struct MemoryStore {
     document: ProjectRecord,
     archive: Vec<Task>,
-    claims_store: ClaimsStore,
+    coordination: CoordinationRecord,
     vocabulary: Vocabulary,
     listeners: Listeners,
     here: WorkLocation,
@@ -99,11 +99,11 @@ impl MemoryStore {
     /// # Errors
     /// When `meta`'s vocabularies can't work.
     pub fn new(tasks: Vec<Task>, archive: Vec<Task>, meta: &Map<String, Value>) -> Result<Self> {
-        let claims_store = ClaimsStore::default();
+        let coordination = CoordinationRecord::default();
         Ok(Self {
             document: ProjectRecord::of(meta.clone(), tasks),
             archive,
-            claims_store,
+            coordination,
             vocabulary: Vocabulary::of_meta(meta)?,
             listeners: Listeners::default(),
             here: WorkLocation {
@@ -174,7 +174,7 @@ impl MemoryStore {
     /// The same store with the claims store a file holding `stored` would give.
     #[must_use]
     pub fn with_claims(mut self, stored: &Map<String, Value>) -> Self {
-        self.claims_store = ClaimsStore::from_map(stored);
+        self.coordination = CoordinationRecord::from_map(stored);
         self
     }
 
@@ -232,8 +232,8 @@ impl Store for MemoryStore {
         Ok(&self.document)
     }
 
-    fn read_claims(&self) -> ClaimsStore {
-        self.claims_store.clone()
+    fn read_coordination(&self) -> CoordinationRecord {
+        self.coordination.clone()
     }
 
     fn working_copies(&self) -> Vec<Value> {
@@ -279,7 +279,7 @@ impl Store for MemoryStore {
         let (inbox, inbox_archive) = (self.inbox.clone(), self.inbox_archive.clone());
         let mut work = ChangeData::new(
             self.document.clone(),
-            self.claims_store.clone(),
+            self.coordination.clone(),
             self.here.clone(),
             0,
             Box::new(move || Ok(archive.clone())),
@@ -300,7 +300,7 @@ impl Store for MemoryStore {
         }
         self.vocabulary = Vocabulary::of_document(&work.document)?;
         self.document = std::mem::take(&mut work.document);
-        self.claims_store = std::mem::take(&mut work.claims_store);
+        self.coordination = std::mem::take(&mut work.coordination);
         self.listeners.tell();
         work.take_deferred().map_or(Ok(()), Err)
     }
@@ -340,13 +340,16 @@ mod tests {
         store
             .change(&mut |work| {
                 work.tasks().push(task(json!({"id": "T-1"})));
-                work.claims_store
+                work.coordination
                     .set_claim("T-1", &atm_common::Claim::default());
                 Ok(())
             })
             .unwrap();
         assert!(store.get_task("T-1").unwrap().is_some());
-        assert_eq!(store.read_claims().claimed().collect::<Vec<_>>(), ["T-1"]);
+        assert_eq!(
+            store.read_coordination().claimed().collect::<Vec<_>>(),
+            ["T-1"]
+        );
     }
 
     #[test]

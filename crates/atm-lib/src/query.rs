@@ -501,7 +501,7 @@ pub fn held_claims(project: &Project, now: i64) -> Vec<Claim> {
 pub fn list_claims(project: &Project) -> Vec<Claim> {
     let mut listed: Vec<Claim> = project
         .store()
-        .read_claims()
+        .read_coordination()
         .claims()
         .into_iter()
         .filter(|c| c.task().is_some())

@@ -98,11 +98,12 @@ pub fn lapse(project: &mut Project, id: &str) {
         .store_mut()
         .change(&mut |work| {
             // The store as its file has it, its lease's end moved: no command of atm's moves it back
-            let mut stored = Value::Object(work.claims_store.to_map());
+            let mut stored = Value::Object(work.coordination.to_map());
             if stored["claims"].get(id).is_some() {
                 stored["claims"][id]["lease_expires_at"] = LAPSED.into();
             }
-            work.claims_store = atm_common::ClaimsStore::from_map(stored.as_object().unwrap());
+            work.coordination =
+                atm_common::CoordinationRecord::from_map(stored.as_object().unwrap());
             Ok(())
         })
         .unwrap();

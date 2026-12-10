@@ -1,6 +1,6 @@
 //! What `atm task state <id> todo` means for a task: the command that takes it back to to do from where it is.
 
-use atm_common::claims_store::WaitingEntry;
+use atm_common::coordination::WaitingEntry;
 use atm_common::{Error, Kind, PathText, Result};
 use serde_json::Value;
 
@@ -33,7 +33,7 @@ pub fn todo_command(project: &Project, task_id: &str, failing: bool) -> Result<C
     if kind == Some(Kind::Todo) {
         // Live claims only, and the project's own statuses (ATM-667, audit L10): an expired claim held nothing, and a
         // project's status IDs aren't the default ones
-        let store = project.store().read_claims().live(project.now());
+        let store = project.store().read_coordination().live(project.now());
         let record = store
             .waiting(task_id)
             .filter(|r| *r != WaitingEntry::default());

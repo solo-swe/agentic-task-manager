@@ -1,18 +1,18 @@
-//! The claims store: made of a file's object (its sections in order, what isn't one emptied, anything else dropped),
+//! The coordination record: made of a file's object (its sections in order, what isn't one emptied, anything else dropped),
 //! each section read and changed by key in insertion order, its expired claims taken, and the copies the loop's rule
 //! and a page read.
 
 use serde_json::{Map, Value, json};
 
-use super::{Claim, ClaimsStore, Completion, Decision, Resolution, Wait, WaitingEntry};
+use super::{Claim, Completion, CoordinationRecord, Decision, Resolution, Wait, WaitingEntry};
 use crate::time::parse_iso;
 
 const AT: &str = "2026-05-01T10:00:00Z";
 const UNTIL: &str = "2026-05-01T12:00:00Z";
 const LATER: &str = "2026-05-01T13:00:00Z";
 
-fn store(stored: &Value) -> ClaimsStore {
-    ClaimsStore::from_map(stored.as_object().unwrap())
+fn store(stored: &Value) -> CoordinationRecord {
+    CoordinationRecord::from_map(stored.as_object().unwrap())
 }
 
 fn now(at: &str) -> i64 {
@@ -23,13 +23,13 @@ fn claim(task: &str, agent: &str, until: &str) -> Value {
     json!({"task": task, "agent": agent, "lease_expires_at": until})
 }
 
-fn keys(store: &ClaimsStore) -> Vec<String> {
+fn keys(store: &CoordinationRecord) -> Vec<String> {
     store.to_map().keys().cloned().collect()
 }
 
 #[test]
 fn a_store_has_every_section_in_order_and_nothing_else() {
-    let empty = ClaimsStore::default();
+    let empty = CoordinationRecord::default();
     assert_eq!(
         empty.to_map(),
         json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}})
@@ -37,7 +37,7 @@ fn a_store_has_every_section_in_order_and_nothing_else() {
             .cloned()
             .unwrap()
     );
-    assert_eq!(ClaimsStore::from_map(&Map::new()), empty);
+    assert_eq!(CoordinationRecord::from_map(&Map::new()), empty);
     let given = store(&json!({
         "hints": {"archive": "2026-05-01"}, "other": 1, "claims": {"T-1": claim("T-1", "a", UNTIL)}
     }));
@@ -62,7 +62,7 @@ fn a_section_that_isnt_an_object_is_empty() {
         let s = store(&json!({
             "claims": odd, "completed": odd, "waiting": odd, "resolved": odd, "hints": odd
         }));
-        assert_eq!(s, ClaimsStore::default(), "{odd}");
+        assert_eq!(s, CoordinationRecord::default(), "{odd}");
     }
 }
 
@@ -75,7 +75,7 @@ fn stores_with_the_same_entries_in_another_order_are_equal() {
         &json!({"claims": {"T-2": claim("T-2", "b", UNTIL), "T-1": claim("T-1", "a", UNTIL)}}),
     );
     assert_eq!(one, other);
-    assert_ne!(one, ClaimsStore::default());
+    assert_ne!(one, CoordinationRecord::default());
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn the_expired_claims_are_taken_in_the_order_taken_and_the_rest_kept() {
     );
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2"]);
     assert_eq!(s.take_expired(now(UNTIL)), []);
-    assert_eq!(ClaimsStore::default().take_expired(0), []);
+    assert_eq!(CoordinationRecord::default().take_expired(0), []);
 }
 
 #[test]
@@ -154,11 +154,11 @@ fn the_live_store_keeps_only_the_claims_held_and_the_rest_whole() {
 fn the_shown_store_has_no_lease_ends_nor_renewals() {
     let mut renewed = Claim::new("T-1", Some("a"), (None, None), AT, UNTIL);
     renewed.renew(LATER, AT);
-    let mut s = ClaimsStore::default();
+    let mut s = CoordinationRecord::default();
     s.set_claim("T-1", &renewed);
     let mut other = renewed.clone();
     other.renew("2026-05-02T00:00:00Z", UNTIL);
-    let mut later = ClaimsStore::default();
+    let mut later = CoordinationRecord::default();
     later.set_claim("T-1", &other);
     assert_ne!(s, later);
     assert_eq!(s.without_leases(), later.without_leases());
@@ -176,7 +176,7 @@ fn the_shown_store_has_no_lease_ends_nor_renewals() {
 
 #[test]
 fn completions_are_set_checked_and_removed_by_task() {
-    let mut s = ClaimsStore::default();
+    let mut s = CoordinationRecord::default();
     assert!(!s.is_completed("T-1"));
     s.set_completion("T-1", &Completion::new("T-1", Some("a"), (None, None), AT));
     s.set_completion("T-2", &Completion::default());
@@ -226,10 +226,10 @@ fn a_resolution_taken_and_set_again_goes_last() {
         reason: None,
         by: None,
     };
-    let mut s = ClaimsStore::default();
+    let mut s = CoordinationRecord::default();
     s.set_resolution("T-1", &Resolution::new(&decision("T-1"), AT, Some("/a")));
     s.set_resolution("T-2", &Resolution::new(&decision("T-2"), AT, Some("/b")));
-    let tasks = |s: &ClaimsStore| {
+    let tasks = |s: &CoordinationRecord| {
         s.resolutions()
             .into_iter()
             .map(|(t, _)| t)

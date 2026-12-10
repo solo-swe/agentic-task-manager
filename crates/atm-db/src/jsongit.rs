@@ -207,8 +207,8 @@ impl JsonGitStore {
             }
         }
         self.write_inbox(&work)?;
-        if work.store_changed() {
-            write_store(&self.paths, &work.claims_store)?;
+        if work.coordination_changed() {
+            write_store(&self.paths, &work.coordination)?;
         }
         // This store's snapshot is out of date now
         self.loaded = OnceCell::new();
@@ -246,7 +246,7 @@ impl Store for JsonGitStore {
         Ok(&self.loaded()?.document)
     }
 
-    fn read_claims(&self) -> atm_common::ClaimsStore {
+    fn read_coordination(&self) -> atm_common::CoordinationRecord {
         read_store(&self.paths)
     }
 
