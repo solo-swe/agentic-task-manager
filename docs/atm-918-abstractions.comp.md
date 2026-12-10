@@ -47,10 +47,11 @@ flowchart TB
     Summary["ProjectSummary, SprintNumbers, Board, BoardCard, CardFacts, GitLine"]:::done
     Status["ProjectStatus, Tally, BlockedTask, TaskInReview; ArchiveHint, StrandedTask"]:::done
     Listing["WorkspaceList, WorkspaceEdit, ProjectListEntry, SearchResults"]:::done
-    Member["member: tasks, others_version, reviews; membership's FolderAddition"]:::todo
+    Member["member: tasks, reviews, review; membership's FolderAddition"]:::done
     Snapshot["TaskSnapshot, VocabularyView; change_status' previous"]:::done
-    Stamps["StoreStamp: Store::stamp, shown_stamp, a member's stamp"]:::todo
-    ReviewPages["review_pages/*, review_listen/*"]:::todo
+    Stamps["StoreStamp: Store::stamp, shown_stamp, a member's stamp, others_version, reviews_stamp, live_page_stamp"]:::todo
+    ReviewPages["ReviewList, ListedReview; ReviewPage, ReviewView, ViewFile, ShownChain, ShownComment, ShownDraft"]:::done
+    ReviewListen["review_listen/*"]:::todo
     Commit["code/commit, commit_record"]:::todo
     Misc["archive, check, edit, agents/status, agents/install, sprint views' settings, components/moving, served vocabulary"]:::todo
     SprintReport["SprintReport (a sprint's close report)"]:::todo
@@ -74,10 +75,9 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** the task snapshot the dashboard loads (`TaskSnapshot`, its `VocabularyView`) and the status a change
-  leaves; before it, the workspaces (`WorkspaceList`, `WorkspaceEdit`, `ProjectListEntry`, `SearchResults`) and
-  atm-db's registry (`WorkspaceLook`, `RecentRecord`).
-- **Next:** the member and membership (`tasks` done; `others_version`, `reviews`, `FolderAddition`), then the stores'
-  stamps.
+- **Done last:** the review pages (the list, `ReviewList`; a review's page, `ReviewPage` with its view, chains,
+  comments and drafts) and a folder added to a workspace (`FolderAddition`); before them, the task snapshot
+  (`TaskSnapshot`, `VocabularyView`), the workspaces and atm-db's registry.
+- **Next:** `review_listen/*`, then code/commit, then the stores' stamps.
 - **Then:** the rest of step 6 (red in atm-lib), the `Source` traits' remaining `Value` returns (amber: stats,
   worktrees, timeline and the workspaces are typed), step 7, the rename, the docs, coverage and the review.

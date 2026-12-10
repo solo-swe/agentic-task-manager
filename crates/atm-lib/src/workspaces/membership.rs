@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use atm_common::workspace_record::{AddedProject, RemovedProject};
 use atm_common::{Error, Result};
-use serde::Deserialize;
+use serde::ser::SerializeStruct;
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
 use super::{Workspace, Workspaces};
@@ -30,16 +31,26 @@ pub enum FolderAddition {
     Added(AddedProject),
 }
 
-impl FolderAddition {
-    /// The addition as it is served: `{result: "no_project", folder}`, or the addition's own fields.
-    #[must_use]
-    pub fn to_value(&self) -> Value {
+impl Serialize for FolderAddition {
+    /// `{result: "no_project", folder}`, or the addition's own fields.
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         match self {
             Self::NoProject(root) => {
-                json!({"result": "no_project", "folder": root.to_string_lossy()})
+                let mut fields = serializer.serialize_struct("FolderAddition", 2)?;
+                fields.serialize_field("result", "no_project")?;
+                fields.serialize_field("folder", &root.to_string_lossy())?;
+                fields.end()
             }
-            Self::Added(added) => added.to_value(),
+            Self::Added(added) => added.serialize(serializer),
         }
+    }
+}
+
+impl FolderAddition {
+    /// The addition as it is served.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        json!(self)
     }
 }
 

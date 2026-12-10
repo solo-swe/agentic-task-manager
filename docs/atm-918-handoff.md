@@ -161,8 +161,16 @@ Left, roughly in the order I would take it:
    project's, which atm-api's fake answers. The served vocabulary is a `VocabularyView` (atm-common's `Status` and
    `Term` serialize themselves; `LabelTerm`, `ComponentTerm`, `NamedPhase`; the workflow stays its map with the
    defaults filled in). `state::change_status` and `StatusChange.previous` give the status before as
-   `Option<String>`. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`), read by
-   name in the routes for `ETag`s and the size limit: a `StoreStamp` is a slice of its own.
+   `Option<String>`. The review pages are typed: `list_reviews` (and `Member::reviews`, atm-api's
+   `ProjectSource::reviews`) gives a `ReviewList { reviews: Vec<ListedReview>, unreadable, you }`; `review_page`
+   (and `Member::review`, `ProjectSource::review`) a `ReviewPage { review, summary, branch, rounds, chains, drafts,
+   view, needs_you, you, can }`: the view a `ReviewView` of `ViewFile`s (a moved submodule a `SubmoduleMove`), each
+   chain a `ShownChain` of `ShownComment`s (each saying whether the reader may edit it, `editable`, built with the
+   comment rather than marked on its JSON after) placed by a `ViewPlacement`, each draft a `ShownDraft`, and `can`
+   an `ActionPermission` by action. A folder added to a workspace (`FolderAddition`) serializes itself. The served
+   order is pinned by the tests. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`,
+   `others_version`, `reviews_stamp`, `live_page_stamp`), read by name in the routes for `ETag`s and the size limit:
+   a `StoreStamp` is a slice of its own.
 5. ~~**atm-db's registry**~~ Done: a workspace's look is atm-common's `WorkspaceLook` (`look`, `edit_look`,
    `WorkspaceRecord::look`), the last opened atm-common's `RecentRecord` (`read_recent`, `write_recent`; it keeps
    what this atm doesn't know of the file).

@@ -78,13 +78,14 @@ fn the_list_says_whether_each_review_has_ended() {
     waiting(&mut project, &["T-1"]).unwrap();
     let ended = |project: &atm_lib::Project| {
         atm_lib::review_pages::list_reviews(project, &atm_lib::review_pages::ReviewQuery::default())
-            .unwrap()["reviews"][0]["ended"]
-            .clone()
+            .unwrap()
+            .reviews[0]
+            .ended
     };
-    assert_eq!(ended(&project), json!(false));
+    assert!(!ended(&project));
     let mut hakan = reopen(&dir.0, "Hakan");
     atm_lib::reviews::close(&mut hakan, &ReviewRef("CR-1".into()), "Not this.", false).unwrap();
-    assert_eq!(ended(&hakan), json!(true));
+    assert!(ended(&hakan));
 }
 
 /// ATM-775: each working copy's reviews are read once, and each review listed whole from the copy it was found in: one
@@ -144,12 +145,11 @@ fn the_list_reads_each_review_whole_from_its_own_working_copy() {
                 ..atm_lib::review_pages::ReviewQuery::default()
             },
         )
-        .unwrap()["reviews"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| json!([r["review"]["title"], r["branch"], r["chains"], r["open"]]))
-            .collect::<Vec<_>>()
+        .unwrap()
+        .reviews
+        .iter()
+        .map(|r| json!([r.review.title, r.branch, r.chains, r.open]))
+        .collect::<Vec<_>>()
     };
     let mut all = list("");
     all.sort_by_key(ToString::to_string);
@@ -182,8 +182,8 @@ fn the_list_says_since_when_each_review_waits() {
         .get_review(&cr)
         .unwrap();
     assert_eq!(
-        listed["reviews"][0]["waiting_since"],
-        json!(first.rounds[0].at)
+        listed.reviews[0].waiting_since.as_ref(),
+        Some(&first.rounds[0].at)
     );
     let mut reviews = atm_lib::reviews::store(&project).unwrap();
     let mut later = round();
@@ -204,8 +204,8 @@ fn the_list_says_since_when_each_review_waits() {
         .get_review(&cr)
         .unwrap();
     assert_eq!(
-        again["reviews"][0]["waiting_since"],
-        json!(second.rounds[1].at),
+        again.reviews[0].waiting_since.as_ref(),
+        Some(&second.rounds[1].at),
         "its latest round"
     );
 }

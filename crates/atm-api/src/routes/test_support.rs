@@ -10,7 +10,7 @@ use atm_common::{Claim, Error, Result};
 use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{Draft, DraftUpdate, NewDraft, Place};
-use atm_lib::review_pages::ReviewQuery;
+use atm_lib::review_pages::{ReviewList, ReviewPage, ReviewQuery, ReviewView};
 use atm_lib::review_requests::{
     CommentUpdate, Decision, NewComment, NewPoke, NewReply, ReviewClosing, ReviewOpening,
     ReviewTasks,
@@ -150,6 +150,27 @@ pub(super) fn header() -> ReviewHeader {
     }
 }
 
+/// [`header`]'s page: its round `round`, no files, chains or drafts, nothing the reader may do.
+pub(super) fn page(round: u32) -> ReviewPage {
+    ReviewPage {
+        review: header(),
+        summary: String::new(),
+        branch: None,
+        rounds: Vec::new(),
+        chains: Vec::new(),
+        drafts: Vec::new(),
+        view: ReviewView {
+            round,
+            against: None,
+            files: Vec::new(),
+            now: false,
+        },
+        needs_you: false,
+        you: "Ana".into(),
+        can: std::collections::BTreeMap::new(),
+    }
+}
+
 impl Default for FakeReviews {
     fn default() -> Self {
         Self {
@@ -185,9 +206,9 @@ pub(super) struct FakeProject {
     /// An image at a revision: what any is
     pub image_at: Result<(Vec<u8>, &'static str)>,
     /// What listing its reviews answers
-    pub listed: Result<Value>,
+    pub listed: Result<ReviewList>,
     /// What a review's page answers
-    pub page: Result<Value>,
+    pub page: Result<ReviewPage>,
     /// What a live review's page is made from (ATM-607): none, a page that isn't tagged
     pub live_stamp: Result<Option<Value>>,
     /// What listing its inbox answers (ATM-761)
@@ -220,8 +241,12 @@ impl Default for FakeProject {
             reviews: Ok(FakeReviews::default()),
             at_revision: Ok(json!({"path": "a.md", "revision": "t1"})),
             image_at: Ok((b"GIF89a".to_vec(), "image/gif")),
-            listed: Ok(json!({"reviews": [], "you": "Ana"})),
-            page: Ok(json!({"review": {"reference": "CR-1"}, "view": {"files": []}})),
+            listed: Ok(ReviewList {
+                reviews: Vec::new(),
+                unreadable: Vec::new(),
+                you: "Ana".into(),
+            }),
+            page: Ok(page(1)),
             live_stamp: Ok(None),
             inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
             inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
@@ -574,7 +599,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.at_revision.clone()
     }
 
-    fn reviews(&self, query: &ReviewQuery) -> Result<Value> {
+    fn reviews(&self, query: &ReviewQuery) -> Result<ReviewList> {
         self.calls.note(Call::Reviews(query.clone()));
         self.fake.listed.clone()
     }
@@ -584,7 +609,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         review: &ReviewRef,
         round: Option<u32>,
         against: Option<u32>,
-    ) -> Result<Value> {
+    ) -> Result<ReviewPage> {
         self.calls
             .note(Call::Review(review.clone(), round, against));
         self.fake.page.clone()

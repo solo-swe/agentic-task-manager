@@ -1,9 +1,125 @@
 //! One view of a review: a round's files, or what changed since an earlier round, each chain placed in it.
 
+use serde::Serialize;
+
 use super::{
     Anchor, Chain, Draft, Error, FilePatch, Place, Project, Result, Review, Round, RoundDiffs,
-    RoundKind, Value, file_patches, json, reviews, rounds, with_links,
+    RoundKind, file_patches, reviews, rounds, with_links,
 };
+use atm_common::review::{ChainId, Comment};
+
+use crate::reviews::{Actor, CommentId};
+
+/// A submodule a view's change moved: the commits it was at and is at (none where it was added or removed), and its
+/// repository's web address, when it has one, for links.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SubmoduleMove {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub repository: Option<String>,
+}
+
+/// A file a view changes, with its patch and the objects (a commit, or a tree) its two sides are read from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ViewFile {
+    pub path: String,
+    pub old_path: String,
+    /// `added`, `modified`, `deleted` or `renamed`.
+    pub status: &'static str,
+    /// Binary: listed, no lines.
+    pub binary: bool,
+    pub submodule: Option<SubmoduleMove>,
+    pub patch: String,
+    /// Where its left side is read from; none for a file added, or a files round's whole change.
+    pub before: Option<String>,
+    /// Where its right side is read from; none for a file deleted.
+    pub after: Option<String>,
+}
+
+/// One view of a review: round `round`'s whole change, or what changed since round `against`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReviewView {
+    pub round: u32,
+    pub against: Option<u32>,
+    /// Every file the view changes, in the order git lists them, a moved submodule's own files after it.
+    pub files: Vec<ViewFile>,
+    /// Whether it is a live review's working copy now (§3.5, ATM-576).
+    pub now: bool,
+}
+
+/// The round and lines a comment was made on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MadeOn {
+    pub round: u32,
+    pub lines: Option<(u32, u32)>,
+}
+
+/// Where a comment shows in a view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ViewPlacement {
+    /// Its lines in the round shown; none for the review's or a whole file's, or one drifted that can't be placed.
+    pub placed: Option<(u32, u32)>,
+    /// Where it was made, when its text is gone from the round shown (or that round can't be had here).
+    pub drifted: Option<MadeOn>,
+    /// Whether the view holds the increment of the round it was made on (ATM-725): one on another round is listed as
+    /// such, not placed.
+    pub in_view: bool,
+}
+
+/// A comment as the page shows it, and whether the reader may change its text (ATM-723).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShownComment {
+    pub id: CommentId,
+    pub author: Actor,
+    pub at: String,
+    pub body: String,
+    pub resolved: Option<bool>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub poke: bool,
+    pub replies: Vec<ShownComment>,
+    /// The review's own rule ([`atm_review::rules::may_edit`]), so the page shows Edit only where an edit is taken.
+    pub editable: bool,
+}
+
+impl ShownComment {
+    /// `comment` and its replies, each saying whether `me` may change its text.
+    fn of(review: &Review, comment: &Comment, me: &Actor) -> Self {
+        Self {
+            id: comment.id.clone(),
+            author: comment.author.clone(),
+            at: comment.at.clone(),
+            body: comment.body.clone(),
+            resolved: comment.resolved,
+            poke: comment.poke,
+            replies: comment
+                .replies
+                .iter()
+                .map(|reply| Self::of(review, reply, me))
+                .collect(),
+            editable: atm_review::rules::may_edit(review, comment, me).is_ok(),
+        }
+    }
+}
+
+/// A chain as the page shows it: placed in the view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShownChain {
+    pub id: ChainId,
+    pub anchor: Anchor,
+    pub comments: Vec<ShownComment>,
+    #[serde(flatten)]
+    pub placement: ViewPlacement,
+}
+
+/// One of the reader's drafts as the page shows it (ATM-612): a comment placed as a chain on its anchor would be, a
+/// reply as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShownDraft {
+    #[serde(flatten)]
+    pub draft: Draft,
+    #[serde(flatten)]
+    pub placement: Option<ViewPlacement>,
+}
 
 pub(super) fn round_of(review: &Review, number: u32) -> Result<&Round> {
     review
@@ -24,7 +140,7 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
     review: &Review,
     shown: u32,
     against: Option<u32>,
-) -> Result<Value> {
+) -> Result<ReviewView> {
     let round = round_of(review, shown)?;
     if against == Some(shown) {
         return Err(Error::Invalid(format!(
@@ -52,20 +168,30 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
                 .submodule_at(&file.path)
                 .and_then(|sub| sub.remote_url())
                 .and_then(|url| atm_common::repository::repository_url(&url));
-            json!({ "from": from, "to": to, "repository": repository })
+            SubmoduleMove {
+                from: from.clone(),
+                to: to.clone(),
+                repository,
+            }
         })
     };
-    let entry = |file: &FilePatch, before: Option<&String>, after: &String| {
-        json!({
-            "path": file.path,
-            "old_path": file.old_path,
-            "status": file.status,
-            "binary": file.binary,
-            "submodule": submodule(file),
-            "patch": file.patch,
-            "before": if file.status == "added" { None } else { before.cloned() },
-            "after": if file.status == "deleted" { None } else { Some(after.clone()) },
-        })
+    let entry = |file: &FilePatch, before: Option<&String>, after: &String| ViewFile {
+        path: file.path.clone(),
+        old_path: file.old_path.clone(),
+        status: file.status,
+        binary: file.binary,
+        submodule: submodule(file),
+        patch: file.patch.clone(),
+        before: if file.status == "added" {
+            None
+        } else {
+            before.cloned()
+        },
+        after: if file.status == "deleted" {
+            None
+        } else {
+            Some(after.clone())
+        },
     };
     // A submodule moved from one commit to another: its entry, then the files its own repository changed between
     // them, named as the project has them, their sides the submodule's commits (ATM-599, Hakan on CR-4); none when it
@@ -87,7 +213,7 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
         out
     };
     // Every file the view changes (a binary one has no patch), in the order git lists them
-    let files: Vec<Value> = listed
+    let files: Vec<ViewFile> = listed
         .iter()
         .flat_map(|f| {
             let found = patches.iter().find(|p| p.path == f.path).cloned();
@@ -109,78 +235,97 @@ pub(super) fn view<S: RoundDiffs + ?Sized>(
             }))
         })
         .collect();
-    Ok(json!({ "round": shown, "against": against, "files": files }))
+    Ok(ReviewView {
+        round: shown,
+        against,
+        files,
+        now: false,
+    })
 }
 
-/// A chain, with where it shows in round `shown`: `placed` its lines there (none for the review's or a whole file's),
-/// `drifted` the round and lines it was made on when its text is gone from there.
-pub(super) fn placed<S: RoundDiffs + ?Sized>(
+/// `chain` placed in the view of round `shown` (since `against`), each comment saying whether `me` may edit it.
+fn shown_chain<S: RoundDiffs + ?Sized>(
     vcs: &atm_vcs::Vcs,
     store: &S,
     review: &Review,
     chain: &Chain,
-    shown: u32,
-    against: Option<u32>,
-) -> Value {
-    let out = serde_json::to_value(chain).unwrap_or(Value::Null);
-    with_placement(vcs, store, review, &chain.anchor, (shown, against), out)
+    view: (u32, Option<u32>),
+    me: &Actor,
+) -> ShownChain {
+    ShownChain {
+        id: chain.id.clone(),
+        anchor: chain.anchor.clone(),
+        comments: chain
+            .comments
+            .iter()
+            .map(|c| ShownComment::of(review, c, me))
+            .collect(),
+        placement: placement(vcs, store, review, &chain.anchor, view),
+    }
 }
 
-/// `out` with where `anchor` shows in the view of round `shown` (since `against`): `placed`, `drifted`, and
-/// `in_view`, whether the view holds the increment of the round it was made on (ATM-725, [`rounds::in_view`]): a
-/// comment on another round is listed as such, not placed.
-pub(super) fn with_placement<S: RoundDiffs + ?Sized>(
+/// Where `anchor` shows in the view of round `shown` (since `against`), [`rounds::place`] and [`rounds::in_view`].
+fn placement<S: RoundDiffs + ?Sized>(
     vcs: &atm_vcs::Vcs,
     store: &S,
     review: &Review,
     anchor: &Anchor,
     (shown, against): (u32, Option<u32>),
-    mut out: Value,
-) -> Value {
+) -> ViewPlacement {
     let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
     let in_view = rounds::in_view(since, shown, anchor.round);
-    let made = || json!({ "round": anchor.round, "lines": anchor.lines });
-    let (at, drifted) = match rounds::place(vcs, store, review, anchor, shown) {
-        Ok(rounds::Placement::Whole) => (Value::Null, Value::Null),
-        Ok(rounds::Placement::At(lines)) => (json!(lines), Value::Null),
+    let (placed, drifted) = match rounds::place(vcs, store, review, anchor, shown) {
+        Ok(rounds::Placement::Whole) => (None, None),
+        Ok(rounds::Placement::At(lines)) => (Some(lines), None),
         Ok(rounds::Placement::Drifted {
             last,
             made_on,
             lines,
-        }) => (json!(last), json!({ "round": made_on, "lines": lines })),
+        }) => (
+            Some(last),
+            Some(MadeOn {
+                round: made_on,
+                lines: Some(lines),
+            }),
+        ),
         // The round it was made on can't be had here (its base is gone from this clone): where it was made
-        Err(_) => (Value::Null, made()),
+        Err(_) => (
+            None,
+            Some(MadeOn {
+                round: anchor.round,
+                lines: anchor.lines,
+            }),
+        ),
     };
-    if let Some(map) = out.as_object_mut() {
-        map.insert("placed".into(), at);
-        map.insert("drifted".into(), drifted);
-        map.insert("in_view".into(), Value::Bool(in_view));
+    ViewPlacement {
+        placed,
+        drifted,
+        in_view,
     }
-    out
 }
 
-/// A view, its chains placed in it, and the user's drafts (ATM-612): a draft comment placed as a chain on its anchor
-/// is (one on what is there now, on the round shown, the newest), a reply as it is.
+/// A view, its chains placed in it (each comment saying whether `me` may edit it), and the user's drafts (ATM-612): a
+/// draft comment placed as a chain on its anchor is (one on what is there now, on the round shown, the newest).
 pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
     vcs: &atm_vcs::Vcs,
     diffs: &S,
     review: &Review,
-    shown: u32,
-    against: Option<u32>,
+    (shown, against): (u32, Option<u32>),
     drafts: &[Draft],
-) -> Result<(Value, Vec<Value>, Vec<Value>)> {
+    me: &Actor,
+) -> Result<(ReviewView, Vec<ShownChain>, Vec<ShownDraft>)> {
     let view = view(vcs, diffs, review, shown, against)?;
     let chains = review
         .chains
         .iter()
-        .map(|c| placed(vcs, diffs, review, c, shown, against))
+        .map(|c| shown_chain(vcs, diffs, review, c, (shown, against), me))
         .collect();
     let newest = review.rounds.last().map_or(shown, |r| r.number);
     let drafts = drafts
         .iter()
-        .map(|d| {
-            let out = serde_json::to_value(d).unwrap_or(Value::Null);
-            match &d.place {
+        .map(|d| ShownDraft {
+            draft: d.clone(),
+            placement: match &d.place {
                 Place::Comment {
                     path,
                     lines,
@@ -195,10 +340,10 @@ pub(super) fn shown_with<S: RoundDiffs + ?Sized>(
                         lines: *lines,
                         quote: quote.clone(),
                     };
-                    with_placement(vcs, diffs, review, &anchor, (shown, against), out)
+                    Some(placement(vcs, diffs, review, &anchor, (shown, against)))
                 }
-                Place::Reply { .. } => out,
-            }
+                Place::Reply { .. } => None,
+            },
         })
         .collect();
     Ok((view, chains, drafts))

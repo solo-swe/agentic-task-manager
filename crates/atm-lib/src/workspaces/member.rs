@@ -172,7 +172,10 @@ impl Member {
     ///
     /// # Errors
     /// As [`crate::review_pages::list_reviews`].
-    pub fn reviews(&self, query: &crate::review_pages::ReviewQuery) -> Result<Value> {
+    pub fn reviews(
+        &self,
+        query: &crate::review_pages::ReviewQuery,
+    ) -> Result<crate::review_pages::ReviewList> {
         crate::review_pages::list_reviews(&self.project_as_user()?, query)
     }
 
@@ -185,7 +188,7 @@ impl Member {
         review: &crate::reviews::ReviewRef,
         round: Option<u32>,
         against: Option<u32>,
-    ) -> Result<Value> {
+    ) -> Result<crate::review_pages::ReviewPage> {
         crate::review_pages::review_page(&self.project_as_user()?, review, round, against)
     }
 

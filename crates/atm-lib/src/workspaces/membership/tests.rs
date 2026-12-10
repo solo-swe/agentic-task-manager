@@ -119,9 +119,13 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
     std::fs::create_dir_all(&plain).unwrap();
     let none = workspaces.add_folder("work", &plain).unwrap();
     assert!(matches!(none, FolderAddition::NoProject(_)), "{none:?}");
+    // Served in this order
     assert_eq!(
-        none.to_value(),
-        json!({"result": "no_project", "folder": plain.to_string_lossy()})
+        none.to_value().to_string(),
+        format!(
+            r#"{{"result":"no_project","folder":{}}}"#,
+            json!(plain.to_string_lossy())
+        )
     );
     assert!(
         !plain.join(atm_common::TASK_DIR).exists(),

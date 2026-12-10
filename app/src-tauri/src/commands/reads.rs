@@ -241,7 +241,7 @@ pub fn reviews_of(
     p: &str,
     filters: ReviewFilters,
 ) -> Result<Value, AppError> {
-    Ok(member(workspaces, w, p)?.reviews(&filters.into())?)
+    Ok(json!(member(workspaces, w, p)?.reviews(&filters.into())?))
 }
 
 /// `GET …/projects/<p>/reviews/<CR>?round=&against=`: a review's page for one view.
@@ -256,7 +256,11 @@ pub fn review_of(
     round: Option<u32>,
     against: Option<u32>,
 ) -> Result<Value, AppError> {
-    Ok(member(workspaces, w, p)?.review(&review_ref(review), round, against)?)
+    Ok(json!(member(workspaces, w, p)?.review(
+        &review_ref(review),
+        round,
+        against
+    )?))
 }
 
 /// `GET …/projects/<p>/files?path=` (`&at=`: as a commit or tree has it, a review's image file's side, ATM-689).

@@ -76,6 +76,16 @@ pub fn task(project: &Project, id: &str) -> Value {
     project.store().get_task(id).unwrap().unwrap().to_value()
 }
 
+/// The page of one view of `review`, as it is served
+pub fn review_page(
+    project: &Project,
+    review: &ReviewRef,
+    round: Option<u32>,
+    against: Option<u32>,
+) -> atm_common::Result<Value> {
+    atm_lib::review_pages::review_page(project, review, round, against).map(|page| json!(page))
+}
+
 /// A project of `tasks`, its claims `claims` (by task ID), as `actor`.
 pub fn project_of(root: &Path, actor: &str, tasks: &Value, claims: &Value) -> Project {
     let folder = root.join(".agentic-task-manager");

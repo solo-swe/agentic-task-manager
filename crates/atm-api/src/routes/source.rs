@@ -10,7 +10,7 @@ use atm_lib::Project;
 use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{self, Draft, DraftUpdate, NewDraft};
-use atm_lib::review_pages::ReviewQuery;
+use atm_lib::review_pages::{ReviewList, ReviewPage, ReviewQuery};
 use atm_lib::review_requests::{
     self, CommentUpdate, Decision, NewComment, NewPoke, NewReply, ReviewClosing, ReviewOpening,
     ReviewTasks,
@@ -169,13 +169,17 @@ pub trait ProjectSource {
     ///
     /// # Errors
     /// A status that isn't one; reviews that can't be read.
-    fn reviews(&self, query: &ReviewQuery) -> Result<Value>;
+    fn reviews(&self, query: &ReviewQuery) -> Result<ReviewList>;
     /// A review's page for one view: a round (the latest when none), against an earlier one when given.
     ///
     /// # Errors
     /// No such review or round; a round's tree that can't be had here.
-    fn review(&self, review: &ReviewRef, round: Option<u32>, against: Option<u32>)
-    -> Result<Value>;
+    fn review(
+        &self,
+        review: &ReviewRef,
+        round: Option<u32>,
+        against: Option<u32>,
+    ) -> Result<ReviewPage>;
     /// What a live review's page of its working copy now is made from, cheap to read (ATM-607): its `ETag`'s parts.
     /// None for any other page, which isn't tagged.
     ///
@@ -491,7 +495,7 @@ impl ProjectSource for Member {
         Member::document_at(self, path, revision).map(|document| document.to_value())
     }
 
-    fn reviews(&self, query: &ReviewQuery) -> Result<Value> {
+    fn reviews(&self, query: &ReviewQuery) -> Result<ReviewList> {
         Member::reviews(self, query)
     }
 
@@ -500,7 +504,7 @@ impl ProjectSource for Member {
         review: &ReviewRef,
         round: Option<u32>,
         against: Option<u32>,
-    ) -> Result<Value> {
+    ) -> Result<ReviewPage> {
         Member::review(self, review, round, against)
     }
 

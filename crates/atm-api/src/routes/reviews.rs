@@ -57,7 +57,7 @@ pub(super) fn get_reviews(project: &dyn ProjectSource, query: &str) -> Response 
         branch: first("branch"),
     };
     match project.reviews(&wanted) {
-        Ok(listed) => ok_json(&stamped(listed, project.now()), None),
+        Ok(listed) => ok_json(&stamped(json!(listed), project.now()), None),
         Err(e) => error_response(&e),
     }
 }
@@ -101,7 +101,7 @@ pub(super) fn get_review(
         return not_modified(tag, &[]);
     }
     match project.review(&reference, round, against) {
-        Ok(page) => ok_json(&stamped(page, project.now()), tag.as_deref()),
+        Ok(page) => ok_json(&stamped(json!(page), project.now()), tag.as_deref()),
         Err(e) => error_response(&e),
     }
 }

@@ -31,6 +31,10 @@ pub use page::*;
 pub use patches::*;
 #[cfg(test)]
 use view::round_of;
+pub use view::{
+    MadeOn, ReviewView, ShownChain, ShownComment, ShownDraft, SubmoduleMove, ViewFile,
+    ViewPlacement,
+};
 use view::{drafts_of, shown_with};
 pub use waiting::*;
 

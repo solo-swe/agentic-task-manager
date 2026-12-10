@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use crate::fixtures::{dir, git, live, project, reopen, task};
+use crate::fixtures::{dir, git, live, project, reopen, review_page, task};
 use atm_lib::reviews::{NewReview, ReviewRef, ReviewStore, Status, Verdict};
 
 /// ATM-607: a live review's page is told of the working copy's changes it shows, not of `.git/`, atm's task folder
@@ -57,7 +57,7 @@ fn the_working_copy_is_watched_for_changes_a_live_review_shows() {
 fn a_live_reviews_page_says_what_its_reader_may_do_and_why_not() {
     let dir = dir();
     let (hakan, cr) = live(&dir.0);
-    let can = atm_lib::review_pages::review_page(&hakan, &cr, None, None).unwrap()["can"].clone();
+    let can = review_page(&hakan, &cr, None, None).unwrap()["can"].clone();
     assert_eq!(can["approve"], json!({"ok": true}), "{can}");
     assert_eq!(can["comment"]["ok"], json!(true));
     assert_eq!(can["close"]["ok"], json!(true));
@@ -90,7 +90,7 @@ fn a_reviews_page_says_which_comments_its_reader_may_edit() {
         .unwrap();
     rules.poke(&cr, "Where are we?", &"Hakan".into()).unwrap();
     let editable = |project: &atm_lib::Project| {
-        let page = atm_lib::review_pages::review_page(project, &cr, Some(1), None).unwrap();
+        let page = review_page(project, &cr, Some(1), None).unwrap();
         let mut seen = Vec::new();
         for chain in page["chains"].as_array().unwrap() {
             for comment in chain["comments"].as_array().unwrap() {
@@ -122,7 +122,7 @@ fn a_reviews_page_says_which_comments_its_reader_may_edit() {
 fn a_live_reviews_page_follows_the_working_copy_and_a_comment_makes_it_a_checkpoint() {
     let dir = dir();
     let (hakan, cr) = live(&dir.0);
-    let page = || atm_lib::review_pages::review_page(&hakan, &cr, None, None).unwrap();
+    let page = || review_page(&hakan, &cr, None, None).unwrap();
     // ATM-607: what its page now is made from: the same while nothing changes, another once a file is written; a
     // round named isn't the page now, and isn't tagged
     let stamp = || atm_lib::review_pages::live_page_stamp(&hakan, &cr, None, None).unwrap();
@@ -142,7 +142,7 @@ fn a_live_reviews_page_follows_the_working_copy_and_a_comment_makes_it_a_checkpo
         (json!(1), json!(true))
     );
     // ATM-710: the round after the stored ones asked for, nothing changed: the last one, the working copy
-    let unchanged_named = atm_lib::review_pages::review_page(&hakan, &cr, Some(2), None).unwrap();
+    let unchanged_named = review_page(&hakan, &cr, Some(2), None).unwrap();
     assert_eq!(
         (
             unchanged_named["view"]["round"].clone(),
@@ -160,13 +160,13 @@ fn a_live_reviews_page_follows_the_working_copy_and_a_comment_makes_it_a_checkpo
     assert!(patch.contains("+three"), "{patch}");
     // ATM-710 (Hakan): the page shows that round by its number, and asks for it so when compared against an
     // earlier one; it is the working copy then too, not a round "the review hasn't"
-    let named = atm_lib::review_pages::review_page(&hakan, &cr, Some(2), None).unwrap();
+    let named = review_page(&hakan, &cr, Some(2), None).unwrap();
     assert_eq!(
         (named["view"]["round"].clone(), named["view"]["now"].clone()),
         (json!(2), json!(true))
     );
     assert_eq!(named["view"]["files"], changed["view"]["files"]);
-    let against = atm_lib::review_pages::review_page(&hakan, &cr, Some(2), Some(1)).unwrap();
+    let against = review_page(&hakan, &cr, Some(2), Some(1)).unwrap();
     assert_eq!(
         (
             against["view"]["round"].clone(),
@@ -179,7 +179,7 @@ fn a_live_reviews_page_follows_the_working_copy_and_a_comment_makes_it_a_checkpo
     assert!(between.contains("+three"), "{between}");
     // A round past that one is none
     assert!(
-        atm_lib::review_pages::review_page(&hakan, &cr, Some(3), None)
+        review_page(&hakan, &cr, Some(3), None)
             .unwrap_err()
             .to_string()
             .contains("has no round 3")
@@ -223,7 +223,7 @@ fn a_live_reviews_page_follows_the_working_copy_and_a_comment_makes_it_a_checkpo
         2
     );
     // A round named: that round, not now
-    let first = atm_lib::review_pages::review_page(&hakan, &cr, Some(1), None).unwrap();
+    let first = review_page(&hakan, &cr, Some(1), None).unwrap();
     assert_eq!(
         (first["view"]["round"].clone(), first["view"]["now"].clone()),
         (json!(1), json!(false))

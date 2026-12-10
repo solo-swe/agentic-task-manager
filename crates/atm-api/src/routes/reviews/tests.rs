@@ -4,6 +4,7 @@
 
 use atm_common::Error;
 use atm_lib::review_drafts::{DraftUpdate, NewDraft};
+use atm_lib::review_pages::ReviewList;
 use atm_lib::review_requests::{
     ChangeToReview, CommentUpdate, Decision, DecisionKind, NewComment, NewPoke, NewReply,
     ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, RulesOverride,
@@ -11,7 +12,8 @@ use atm_lib::review_requests::{
 use atm_lib::reviews::{Side, Status};
 
 use super::super::test_support::{
-    Answer, Call, Fake, FakeProject, FakeReviews, answer, bound, having, header, plain, refusals,
+    Answer, Call, Fake, FakeProject, FakeReviews, answer, bound, having, header, page, plain,
+    refusals,
 };
 use super::*;
 
@@ -107,20 +109,24 @@ fn the_list_asks_for_the_querys_filters_status_repeated_the_others_their_first()
 
 #[test]
 fn the_list_and_a_page_are_atm_libs_answers_stamped_and_never_cached() {
-    let listed =
-        json!({"reviews": [{"review": {"reference": "CR-2"}, "needs_you": true}], "you": "Ana"});
-    let page =
-        json!({"review": {"reference": "CR-2"}, "view": {"round": 2, "files": [{"path": "a"}]}});
+    let listed = ReviewList {
+        reviews: Vec::new(),
+        unreadable: Vec::new(),
+        you: "Bo".into(),
+    };
     let (project, _) = bound(FakeProject {
-        listed: Ok(listed.clone()),
-        page: Ok(page.clone()),
+        listed: Ok(listed),
+        page: Ok(page(2)),
         ..FakeProject::default()
     });
     for (got, expected) in [
-        (answer(get_reviews(project.as_ref(), "")), listed),
+        (
+            answer(get_reviews(project.as_ref(), "")),
+            json!({"reviews": [], "unreadable": [], "you": "Bo"}),
+        ),
         (
             answer(get_review(project.as_ref(), "CR-2", "", &plain())),
-            page,
+            json!(page(2)),
         ),
     ] {
         assert_eq!(got.status, StatusCode::OK);

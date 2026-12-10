@@ -7,8 +7,18 @@ use std::sync::{Arc, Mutex};
 use atm_vcs::{ChangedFile, Diff, MockVersionControl, Vcs};
 use serde_json::{Value, json};
 
-use super::super::{live_page_stamp, review_page};
+use super::super::live_page_stamp;
 use crate::project::Project;
+
+/// The page of one view of `reference`, as it is served
+fn review_page(
+    project: &Project,
+    reference: &ReviewRef,
+    round: Option<u32>,
+    against: Option<u32>,
+) -> atm_common::Result<Value> {
+    super::super::review_page(project, reference, round, against).map(|page| json!(page))
+}
 use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
     AGENT, HAKAN, as_actor, in_progress, new_review, project, tasks,
@@ -73,6 +83,37 @@ fn opened() -> Project {
 #[test]
 fn a_page_shows_a_rounds_files_with_their_two_sides() {
     let page = review_page(&opened(), &cr1(), None, None).unwrap();
+    // Served in this order, the view's files in theirs
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(
+        keys(&page),
+        [
+            "review",
+            "summary",
+            "branch",
+            "rounds",
+            "chains",
+            "drafts",
+            "view",
+            "needs_you",
+            "you",
+            "can"
+        ]
+    );
+    assert_eq!(keys(&page["view"]), ["round", "against", "files", "now"]);
+    assert_eq!(
+        keys(&page["view"]["files"][0]),
+        [
+            "path",
+            "old_path",
+            "status",
+            "binary",
+            "submodule",
+            "patch",
+            "before",
+            "after"
+        ]
+    );
     assert_eq!(page["review"]["reference"], "CR-1");
     assert_eq!(page["you"], HAKAN);
     assert_eq!(page["rounds"].as_array().unwrap().len(), 1);
@@ -110,6 +151,18 @@ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_i
     assert_eq!(
         (&chain["placed"], &chain["drifted"], &chain["in_view"]),
         (&Value::Null, &Value::Null, &json!(true))
+    );
+    // The chain's own fields, then where it shows; a comment's, then whether the reader may edit it
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(
+        keys(chain),
+        ["id", "anchor", "comments", "placed", "drifted", "in_view"]
+    );
+    assert_eq!(
+        keys(&chain["comments"][0]),
+        [
+            "id", "author", "at", "body", "resolved", "replies", "editable"
+        ]
     );
     assert_eq!(chain["comments"][0]["editable"], true);
     let agent = as_actor(hakan, AGENT);

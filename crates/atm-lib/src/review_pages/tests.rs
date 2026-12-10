@@ -270,6 +270,40 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
 }
 
 #[test]
+fn the_reviews_list_is_served_in_its_order() {
+    let list = ReviewList {
+        reviews: vec![ListedReview {
+            review: header(Status::Waiting, Some("Ana"), &[]),
+            branch: None,
+            chains: 2,
+            open: 1,
+            needs_you: true,
+            waiting: Some("review"),
+            waiting_since: None,
+            ended: false,
+        }],
+        unreadable: Vec::new(),
+        you: "Bo".into(),
+    };
+    let served = json!(list);
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&served), ["reviews", "unreadable", "you"]);
+    assert_eq!(
+        keys(&served["reviews"][0]),
+        [
+            "review",
+            "branch",
+            "chains",
+            "open",
+            "needs_you",
+            "waiting",
+            "waiting_since",
+            "ended"
+        ]
+    );
+}
+
+#[test]
 fn the_querys_words_are_every_word_in_any_case() {
     assert_eq!(words("  Two  words "), ["two", "words"]);
     assert_eq!(words(""), Vec::<String>::new());

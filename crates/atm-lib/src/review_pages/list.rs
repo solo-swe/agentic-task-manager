@@ -3,9 +3,12 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use atm_review::folder::UnreadableFolder;
+use serde::Serialize;
+
 use super::{
     Deserialize, Error, FileStore, Project, Result, Review, ReviewFilter, ReviewHeader,
-    ReviewStore, Status, TASK_DIR, Value, json, me, needs, reviews, waiting_for,
+    ReviewStore, Status, TASK_DIR, me, needs, reviews, waiting_for,
 };
 
 /// Which reviews a page lists (`…/reviews?q=&status=&author=&reviewer=&task=&branch=`): each one given must fit.
@@ -104,14 +107,43 @@ impl Wholes {
     }
 }
 
-/// The reviews of every working copy the query keeps, the latest activity first: `{reviews: [{review, branch, chains,
-/// open, needs_you, waiting, waiting_since}], unreadable: [{folder, reference, problem}], you}` (`waiting`:
-/// [`waiting_for`]'s why, or `null`; `waiting_since`: its latest round's time, ATM-610; `unreadable`: the reviews'
-/// folders atm can't read, ATM-617).
+/// A review in the reviews list, served in this order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ListedReview {
+    pub review: ReviewHeader,
+    /// The branch it was found on; none in the project's own working copy.
+    pub branch: Option<String>,
+    /// How many comment chains it has.
+    pub chains: usize,
+    /// How many comments are open.
+    pub open: usize,
+    /// Whether its decision or round is the reader's ([`needs`]).
+    pub needs_you: bool,
+    /// What it waits on the reader for ([`waiting_for`]), if anything.
+    pub waiting: Option<&'static str>,
+    /// When it began waiting on its reviewers: its latest round's time (ATM-610, the list's "waited 3 days").
+    pub waiting_since: Option<String>,
+    /// Decided, approved or closed (ATM-714): atm's rule, which the list's groups read instead of their own copy.
+    pub ended: bool,
+}
+
+/// The reviews list a page shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReviewList {
+    /// The latest activity first.
+    pub reviews: Vec<ListedReview>,
+    /// The reviews' folders atm can't read (ATM-617), whatever the query: such a review has no status or task to
+    /// filter by, and left out it would only be missing.
+    pub unreadable: Vec<UnreadableFolder>,
+    /// Who the reader is.
+    pub you: String,
+}
+
+/// The reviews of every working copy the query keeps.
 ///
 /// # Errors
 /// A status that isn't one; the project has no folder; a review that can't be read.
-pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<Value> {
+pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList> {
     let statuses = query
         .status
         .iter()
@@ -131,7 +163,7 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<Value> {
             .map(|t| reviews::task_reference(project, t)),
     };
     let (me, words) = (me(project), words(&query.q));
-    let mut listed: Vec<(String, Value)> = Vec::new();
+    let mut listed: Vec<ListedReview> = Vec::new();
     let mut wholes = Wholes::default();
     for found in reviews::list_naming(project, root, &filter)? {
         if !fits(&found.header, found.branch.as_deref(), query) {
@@ -141,26 +173,21 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<Value> {
         if !mentions(&review, &words) {
             continue;
         }
-        let entry = json!({
-            "review": review.header,
-            "branch": found.branch,
-            "chains": review.chains.len(),
-            "open": review.open_comments().count(),
-            "needs_you": needs(&review.header, &me),
-            "waiting": waiting_for(&review, &me),
-            // When it began waiting on its reviewers: its latest round (ATM-610, the list's "waited 3 days")
-            "waiting_since": review.rounds.last().map(|r| r.at.clone()),
-            // Decided, approved or closed (ATM-714): atm's rule, the list's groups read it instead of their own copy
-            "ended": review.header.status.ended(),
+        listed.push(ListedReview {
+            branch: found.branch.clone(),
+            chains: review.chains.len(),
+            open: review.open_comments().count(),
+            needs_you: needs(&review.header, &me),
+            waiting: waiting_for(&review, &me),
+            waiting_since: review.rounds.last().map(|r| r.at.clone()),
+            ended: review.header.status.ended(),
+            review: review.header,
         });
-        listed.push((review.header.updated.clone(), entry));
     }
-    listed.sort_by(|a, b| b.0.cmp(&a.0));
-    Ok(json!({
-        "reviews": listed.into_iter().map(|(_, e)| e).collect::<Vec<_>>(),
-        // Whatever the query (ATM-617): a review atm can't read has no status or task to filter by, and left out it
-        // would only be missing
-        "unreadable": store.unreadable()?,
-        "you": me.0,
-    }))
+    listed.sort_by(|a, b| b.review.updated.cmp(&a.review.updated));
+    Ok(ReviewList {
+        reviews: listed,
+        unreadable: store.unreadable()?,
+        you: me.0,
+    })
 }
