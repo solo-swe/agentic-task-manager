@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use atm_common::{TASK_DIR, Task};
+use atm_common::{Instant, TASK_DIR, Task};
 use serde_json::{Map, json};
 
 use super::MemoryRuntime;
@@ -44,10 +44,12 @@ fn by_default_it_has_default_listing_nothing_at_its_time_with_no_state_folder() 
     assert_eq!(workspaces.ids(), ["default"]);
     assert_eq!(workspaces.default_workspace().entries(), []);
     assert_eq!(runtime.runtime().clock().now(), MemoryRuntime::NOW);
+    assert_eq!(MemoryRuntime::NOW.to_string(), "2026-05-01T08:00:30Z");
     assert!(!runtime.runtime().config().state_dir().exists());
+    let other = Instant::from_unix_seconds(42);
     assert_eq!(
-        MemoryRuntime::default().at(42).runtime().clock().now(),
-        42,
+        MemoryRuntime::default().at(other).runtime().clock().now(),
+        other,
         "its clock set"
     );
 }

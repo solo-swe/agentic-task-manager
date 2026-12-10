@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
-use crate::ProjectAddress;
+use crate::{Instant, ProjectAddress};
 
 /// One project of a workspace's list, kept as the file has it.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,7 +30,7 @@ impl ProjectEntry {
 
     /// A project listed now (`at`): the one in the folder `path`, known by `id` and called `name`.
     #[must_use]
-    pub fn new(id: &str, name: &str, path: &str, at: &str) -> Self {
+    pub fn new(id: &str, name: &str, path: &str, at: Instant) -> Self {
         let mut fields = Map::new();
         fields.insert("id".into(), json!(id));
         fields.insert("name".into(), json!(name));
@@ -77,14 +77,14 @@ impl ProjectEntry {
         ProjectAddress::parse(self.path())
     }
 
-    /// When atm last met the project there.
+    /// When atm last met the project there; none when the file's stamp isn't a time.
     #[must_use]
-    pub fn seen_at(&self) -> Option<&str> {
-        self.text("seen_at")
+    pub fn seen_at(&self) -> Option<Instant> {
+        self.text("seen_at").and_then(Instant::parse)
     }
 
     /// The project is known by `id` and called `name` now, and was seen at `at`.
-    pub fn refresh(&mut self, id: &str, name: &str, at: &str) {
+    pub fn refresh(&mut self, id: &str, name: &str, at: Instant) {
         self.fields.insert("id".into(), json!(id));
         self.fields.insert("name".into(), json!(name));
         self.fields.insert("seen_at".into(), json!(at));

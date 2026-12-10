@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use atm_common::py::{py_str, truthy};
-use atm_common::time::{format_iso, parse_iso, real_now};
-use atm_common::{Actor, Error, Result};
+use atm_common::{Actor, Error, Instant, Result};
 use atm_lib::Project;
 use atm_lib::actor::{agent_identity, session_identity};
 use atm_lib::claims::{expire_claims, renew_due_claims, renew_lease};
@@ -67,9 +66,9 @@ pub struct WatchArgs {
     /// The shell to follow
     #[arg(long)]
     shell: u32,
-    /// When that shell started (seconds since 1970)
+    /// When that shell started (2026-10-24T18:00:00Z)
     #[arg(long)]
-    started: u64,
+    started: Instant,
     /// When to stop at the latest (seconds since 1970)
     #[arg(long)]
     until: f64,
@@ -108,8 +107,8 @@ pub fn run(command: ClaimCommand, ctx: Context, folder: &mut WorkingFolder) -> R
 }
 
 /// `3s`, `5m`, `2h 10m`, as the Python atm's `format_duration`.
-pub(crate) fn format_duration(seconds: i64) -> String {
-    let seconds = seconds.max(0);
+pub(crate) fn format_duration(span: std::time::Duration) -> String {
+    let seconds = span.as_secs();
     if seconds < 60 {
         format!("{seconds}s")
     } else if seconds < 3600 {
@@ -132,13 +131,17 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
         return Ok(());
     }
     for c in &live {
-        let until = c.lease_expires_at().and_then(parse_iso).unwrap_or(current);
+        // A lease already up (or with no end) has nothing left
+        let left = c
+            .lease_expires_at()
+            .and_then(|until| until.duration_since(current))
+            .unwrap_or_default();
         let branch = c.branch().filter(|b| !b.is_empty()).unwrap_or("-");
         println!(
             "{}  {}  {branch}  {} left  ({})",
             c.task().unwrap_or("None"),
             c.agent().unwrap_or("None"),
-            format_duration(until - current),
+            format_duration(left),
             c.worktree().unwrap_or("None")
         );
     }
@@ -241,10 +244,15 @@ fn heartbeat(
     } else {
         folder.say(&format!(
             "{task_id}: lease extended to {}",
-            claim.lease_expires_at().unwrap_or("None")
+            shown(claim.lease_expires_at())
         ));
     }
     Ok(())
+}
+
+/// A time as a line shows it: `None` when there is none, as the Python atm printed it.
+fn shown(at: Option<Instant>) -> String {
+    at.map_or_else(|| "None".to_owned(), |at| at.to_string())
 }
 
 /// Start the watcher: this binary again, as `atm _claim-watch`, detached (`detach::spawn_detached`; stdin, stdout and
@@ -292,8 +300,11 @@ fn hold(args: &HoldArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()>
         .unwrap_or((renewed.minutes * 60.0 / 3.0).max(60.0));
     // The shell that ran atm: atm's parent (the launchers exec)
     let shell = crate::process::shell_pid();
+    let now = Instant::real_now();
+    let max = std::time::Duration::from_secs_f64(args.max_minutes * 60.0);
+    // The watcher's --until, in seconds since 1970 with their fraction: its arguments are numbers
     #[allow(clippy::cast_precision_loss)] // reason: seconds since 1970 fit an f64 exactly
-    let deadline = real_now() as f64 + args.max_minutes * 60.0;
+    let deadline = now.unix_seconds() as f64 + max.as_secs_f64();
     // Without the shell's start time the watcher can't tell it from a later process given its pid, and quits at once:
     // refused, not said to hold (ATM-679, audit C12). The lease renewed above stays, as any command's would
     let started = process_started(shell).ok_or_else(|| {
@@ -319,8 +330,7 @@ fn hold(args: &HoldArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()>
         ],
         folder.path(),
     )?;
-    #[allow(clippy::cast_possible_truncation)] // reason: seconds since 1970 fit an i64
-    let until = format_iso(deadline as i64);
+    let until = now + max;
     let held = json!({
         "task": args.task_id,
         "claim": renewed.claim,
@@ -334,7 +344,7 @@ fn hold(args: &HoldArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()>
         folder.say(&format!(
             "{}: holding the claim while this shell runs (pid {shell}), until {until} at most; lease now to {}",
             args.task_id,
-            renewed.claim.lease_expires_at().unwrap_or("None")
+            shown(renewed.claim.lease_expires_at())
         ));
     }
     Ok(())
@@ -352,7 +362,9 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
     let clock = || {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(real_now() as f64, |d| d.as_secs_f64())
+            .map_or(Instant::real_now().unix_seconds() as f64, |d| {
+                d.as_secs_f64()
+            })
     };
     let folder = WorkingFolder::new(cwd);
     let mut project: Option<Project> = None;

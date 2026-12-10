@@ -4,8 +4,8 @@
 use serde_json::{Map, Value};
 
 use super::{HistoryEntry, Task};
+use crate::Instant;
 use crate::py::truthy;
-use crate::time::parse_iso;
 use crate::vocabulary::{Kind, Vocabulary};
 
 impl Task {
@@ -262,67 +262,72 @@ impl Task {
         self.pull_request().is_some() && !self.is_merged()
     }
 
-    /// When it was created, as written (ISO 8601, as every time on a task).
+    /// When it was created. Like every time on a task, none when the field holds text that isn't a time.
     #[must_use]
-    pub fn created_at(&self) -> Option<&str> {
-        self.text("created_at")
+    pub fn created_at(&self) -> Option<Instant> {
+        self.instant("created_at")
     }
 
     /// When it was last changed.
     #[must_use]
-    pub fn updated_at(&self) -> Option<&str> {
-        self.text("updated_at")
+    pub fn updated_at(&self) -> Option<Instant> {
+        self.instant("updated_at")
     }
 
     /// When its work started.
     #[must_use]
-    pub fn started_at(&self) -> Option<&str> {
-        self.text("started_at")
+    pub fn started_at(&self) -> Option<Instant> {
+        self.instant("started_at")
     }
 
     /// When it was blocked, while it is.
     #[must_use]
-    pub fn blocked_at(&self) -> Option<&str> {
-        self.text("blocked_at")
+    pub fn blocked_at(&self) -> Option<Instant> {
+        self.instant("blocked_at")
     }
 
     /// When its review was asked for, this round.
     #[must_use]
-    pub fn review_requested_at(&self) -> Option<&str> {
-        self.text("review_requested_at")
+    pub fn review_requested_at(&self) -> Option<Instant> {
+        self.instant("review_requested_at")
     }
 
     /// When it was done.
     #[must_use]
-    pub fn completed_at(&self) -> Option<&str> {
-        self.text("completed_at")
+    pub fn completed_at(&self) -> Option<Instant> {
+        self.instant("completed_at")
     }
 
     /// When it was skipped.
     #[must_use]
-    pub fn skipped_at(&self) -> Option<&str> {
-        self.text("skipped_at")
+    pub fn skipped_at(&self) -> Option<Instant> {
+        self.instant("skipped_at")
     }
 
     /// When its pull request was merged.
     #[must_use]
-    pub fn merged_at(&self) -> Option<&str> {
-        self.text("merged_at")
+    pub fn merged_at(&self) -> Option<Instant> {
+        self.instant("merged_at")
     }
 
     /// When its review was decided.
     #[must_use]
-    pub fn reviewed_at(&self) -> Option<&str> {
-        self.text("reviewed_at")
+    pub fn reviewed_at(&self) -> Option<Instant> {
+        self.instant("reviewed_at")
     }
 
     /// When a finished task finished: when it was completed (done) or skipped, else when it was last changed, for
     /// files from before those were written.
     #[must_use]
-    pub fn finished_at(&self) -> Option<i64> {
+    pub fn finished_at(&self) -> Option<Instant> {
         ["completed_at", "skipped_at", "updated_at"]
             .into_iter()
-            .find_map(|field| self.text(field).and_then(parse_iso))
+            .find_map(|field| self.instant(field))
+    }
+
+    /// A time field's time; none when it is missing or holds anything else.
+    fn instant(&self, field: &str) -> Option<Instant> {
+        self.text(field).and_then(Instant::parse)
     }
 
     /// A list field's entries that are text (the others are left out).

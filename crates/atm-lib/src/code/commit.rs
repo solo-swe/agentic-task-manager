@@ -49,12 +49,12 @@ fn commit_message(text: &str, trailers: Option<&Value>) -> String {
 /// The task's commit is `sha` (known only once the commit exists: a change for the next commit). Returns the task.
 pub(super) fn record_on_task(project: &mut Project, task_id: &str, sha: &str) -> Result<Task> {
     let actor = project.actor().cloned();
-    let stamp = project.now_iso();
+    let stamp = project.now();
     project.change(|work: &mut ChangeData| {
         let at = task_at(work, task_id)?;
         let task = &mut work.tasks()[at];
         task.record_commit(sha);
-        task.touch(actor.as_ref(), &stamp);
+        task.touch(actor.as_ref(), stamp);
         Ok(task.clone())
     })
 }

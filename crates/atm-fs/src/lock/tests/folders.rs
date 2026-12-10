@@ -7,15 +7,15 @@ use std::path::Path;
 use serde_json::json;
 
 use super::super::{LOCK_DIR, LOCK_OWNER, break_lock, host_name, lock, owner_of};
+use atm_common::Instant;
 use atm_common::test_dir::TestDir;
-use atm_common::time::now_iso;
 
 /// Plant a live holding of the lock (this process, now) with this token.
 fn plant(lock: &Path, token: &str) {
     let _ = fs::create_dir(lock);
     fs::write(
         lock.join(LOCK_OWNER),
-        json!({"host": host_name(), "pid": std::process::id(), "acquired_at": now_iso(), "token": token}).to_string(),
+        json!({"host": host_name(), "pid": std::process::id(), "acquired_at": Instant::now(), "token": token}).to_string(),
     )
     .unwrap();
 }
@@ -43,7 +43,7 @@ fn a_fresh_lock_of_another_machine_is_respected_whatever_its_pid() {
     let dir = TestDir::new();
     let planted = dir.path().join(LOCK_DIR);
     fs::create_dir(&planted).unwrap();
-    let owner = json!({"host": "elsewhere", "pid": 999_999, "acquired_at": now_iso()});
+    let owner = json!({"host": "elsewhere", "pid": 999_999, "acquired_at": Instant::now()});
     fs::write(planted.join(LOCK_OWNER), owner.to_string()).unwrap();
     let error = lock(dir.path(), Some(0.0)).unwrap_err().to_string();
     assert!(

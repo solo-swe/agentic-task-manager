@@ -7,10 +7,9 @@ use std::path::{Path, PathBuf};
 
 use atm_common::home::{ensure_home, write_private_atomic};
 use atm_common::py::to_json;
-use atm_common::time::{format_iso, now};
 use atm_common::{
-    AccessRecord, Error, FileStamp, Order, PathText, ProjectEntry, ProjectId, Result, Revision,
-    WorkspaceId, WorkspaceLook, WorkspaceRecord,
+    AccessRecord, Error, FileStamp, Instant, Order, PathText, ProjectEntry, ProjectId, Result,
+    Revision, WorkspaceId, WorkspaceLook, WorkspaceRecord,
 };
 use serde_json::{Value, json};
 
@@ -73,7 +72,8 @@ pub(crate) fn read_record(file: &Path) -> Result<(WorkspaceRecord, Option<PathBu
     if let Some(record) = read_json(file).and_then(WorkspaceRecord::from_value) {
         return Ok((record, None));
     }
-    let stamp: String = format_iso(now())
+    let stamp: String = Instant::now()
+        .to_string()
         .chars()
         .filter(|c| *c != '-' && *c != ':')
         .collect();

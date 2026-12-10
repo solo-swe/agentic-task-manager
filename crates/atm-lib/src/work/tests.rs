@@ -1,12 +1,16 @@
-use atm_common::Vocabulary;
-use atm_common::time::parse_iso;
+use atm_common::{Instant, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::{Span, Work, work_of};
 
-/// Minutes from 08:00 on 2026-05-01, as atm writes a time
-fn at(minutes: i64) -> String {
-    atm_common::time::format_iso(parse_iso("2026-05-01T08:00:00Z").unwrap() + minutes * 60)
+/// 08:00 on 2026-05-01, from which the tables count minutes
+fn base() -> Instant {
+    Instant::parse("2026-05-01T08:00:00Z").unwrap()
+}
+
+/// Minutes from 08:00 on 2026-05-01
+fn at(minutes: i64) -> Instant {
+    Instant::from_unix_seconds(base().unix_seconds() + minutes * 60)
 }
 
 fn task(v: &Value) -> atm_common::Task {
@@ -23,14 +27,21 @@ type Case = (&'static str, Value, i64, TableWork);
 /// The task's work as (minutes, live, [(from, to, by)] in minutes from 08:00)
 fn work(t: &Value, now: i64) -> TableWork {
     let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
-    let base = parse_iso("2026-05-01T08:00:00Z").unwrap();
-    let w = work_of(&vocab, &task(t), base + now * 60)?;
+    let w = work_of(&vocab, &task(t), at(now))?;
+    let minutes_from_base = |at: Instant| at.seconds_since(base()) / 60;
     let spans = w
         .spans
         .iter()
-        .map(|s| ((s.from - base) / 60, (s.to - base) / 60, s.by.clone()))
+        .map(|s| {
+            (
+                minutes_from_base(s.from),
+                minutes_from_base(s.to),
+                s.by.clone(),
+            )
+        })
         .collect();
-    Some((w.seconds() / 60, w.live, spans))
+    let minutes = i64::try_from(w.duration().as_secs() / 60).unwrap();
+    Some((minutes, w.live, spans))
 }
 
 #[test]
@@ -152,7 +163,7 @@ fn as_the_views_give_it() {
     let t = task(
         &json!({"status": "done", "started_at": at(0), "started_by": "claude:a", "completed_at": at(90)}),
     );
-    let w = work_of(&vocab, &t, 0).unwrap();
+    let w = work_of(&vocab, &t, Instant::EPOCH).unwrap();
     assert_eq!(
         json!(w),
         json!({"minutes": 90.0, "live": false, "spans": [{"from": at(0), "to": at(90), "by": "claude:a"}]})
@@ -160,8 +171,8 @@ fn as_the_views_give_it() {
     // A span nobody is named for has no `by`; minutes are fractional
     let anonymous = Work {
         spans: vec![Span {
-            from: 0,
-            to: 90,
+            from: Instant::EPOCH,
+            to: Instant::from_unix_seconds(90),
             by: None,
         }],
         live: true,

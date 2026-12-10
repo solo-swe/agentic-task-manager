@@ -156,15 +156,16 @@ fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
 /// (to the second, fractions ignored); a record without a readable time names no process
 #[test]
 fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
-    let at = parse_iso("2026-05-01T08:00:00Z").unwrap();
-    let started = |offset: i64| u64::try_from(at + offset).unwrap();
+    let at = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
+    let started = |offset: i64| atm_common::Instant::from_unix_seconds(at.unix_seconds() + offset);
     let recorded = record(json!({"started_at": "2026-05-01T08:00:00.123Z"}));
+    let slack = i64::try_from(RECORD_SLACK.as_secs()).unwrap();
     for (offset, same) in [
         (0, true),
-        (-RECORD_SLACK, true),
-        (RECORD_SLACK, true),
-        (-RECORD_SLACK - 1, false),
-        (RECORD_SLACK + 1, false),
+        (-slack, true),
+        (slack, true),
+        (-slack - 1, false),
+        (slack + 1, false),
     ] {
         assert_eq!(
             started_as_recorded(started(offset), &recorded),

@@ -2,12 +2,17 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::reviews::{Actor, Anchor, CommentId, ReviewId};
+use atm_common::Instant;
 use atm_review::model::ChainId;
+/// A time as the tests write it
+fn at(text: &str) -> Instant {
+    Instant::parse(text).expect("a time")
+}
 fn comment(id: &str, author: &str, body: &str, replies: Vec<Comment>) -> Comment {
     Comment {
         id: CommentId(id.into()),
         author: Actor::from(author),
-        at: "2026-11-17T10:00:00Z".into(),
+        at: at("2026-11-17T10:00:00Z"),
         body: body.into(),
         resolved: None,
         poke: false,
@@ -37,8 +42,8 @@ fn review(status: Status, tasks: &[&str]) -> Review {
             tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
             author: Some(Actor::from("claude:me")),
             reviewers: Vec::new(),
-            created: String::new(),
-            updated: String::new(),
+            created: Instant::EPOCH,
+            updated: Instant::EPOCH,
         },
         summary: String::new(),
         chains: Vec::new(),
@@ -83,7 +88,7 @@ fn header(n: u32, status: Status, author: &str, tasks: &[&str], updated: &str) -
     h.number = n;
     h.reference = ReviewRef(format!("CR-{n}"));
     h.author = Some(Actor::from(author));
-    h.updated = updated.into();
+    h.updated = at(updated);
     h
 }
 

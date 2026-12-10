@@ -26,7 +26,7 @@ fn a_subscription_tells_when_a_list_or_the_workspaces_change() {
                 "one",
                 "one",
                 "/w/one",
-                "2026-12-10T00:00:00Z",
+                atm_common::Instant::parse("2026-12-10T00:00:00Z").unwrap(),
             ));
             Ok(true)
         })

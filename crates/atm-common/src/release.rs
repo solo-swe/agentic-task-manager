@@ -6,6 +6,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
+use crate::Instant;
+
 /// Where a release stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReleaseState {
@@ -105,9 +107,9 @@ impl Release {
     }
 
     /// It is released, at `at`.
-    pub fn release(&mut self, at: &str) {
+    pub fn release(&mut self, at: Instant) {
         self.put("state", "released");
-        self.put("released_at", at);
+        self.put("released_at", &at.to_string());
     }
 
     /// It is planned again: when it was released goes.
@@ -122,10 +124,10 @@ impl Release {
     }
 
     /// It is released by the merge of pull request `number` (at `url`, when its address is known), at `at`.
-    pub fn release_by_pull_request(&mut self, number: i64, url: Option<&str>, at: &str) {
+    pub fn release_by_pull_request(&mut self, number: i64, url: Option<&str>, at: Instant) {
         self.put("state", "released");
         self.record_pull_request(number, url);
-        self.put("released_at", at);
+        self.put("released_at", &at.to_string());
     }
 
     /// The pull request that released it is `number`, at `url` when its address is known.
@@ -170,10 +172,10 @@ impl Release {
         self.text("target")
     }
 
-    /// When it was released.
+    /// When it was released; none when that isn't a time.
     #[must_use]
-    pub fn released_at(&self) -> Option<&str> {
-        self.text("released_at")
+    pub fn released_at(&self) -> Option<Instant> {
+        self.text("released_at").and_then(Instant::parse)
     }
 
     /// The pull request that released it (`{number, url}`), as stored.

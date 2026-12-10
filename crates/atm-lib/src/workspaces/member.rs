@@ -85,8 +85,7 @@ impl Member {
     pub fn stats(&self, query: &crate::stats::StatsQuery) -> Result<crate::stats::ProjectStats> {
         not_too_large(&self.stamp)?;
         let project = self.project_tolerant()?;
-        let now = project.now() * 1000;
-        crate::stats::project_stats(&project, query, now)
+        crate::stats::project_stats(&project, query, project.now())
     }
 
     /// What the other projects its tasks name are now ([`foreign::named_version`]): with [`Member::stamp`], what its

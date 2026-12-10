@@ -169,7 +169,7 @@ fn report_of(meta: Value, tasks: Value, claims: Value) -> Value {
 fn the_active_sprint_counts_its_unskipped_tasks_and_those_waiting_for_the_sprint_review() {
     let report = report_of(
         json!({"sprints": [
-            {"id": "A", "state": "active", "due": "2026-12-01", "release": "", "start": "S"},
+            {"id": "A", "state": "active", "due": "2026-12-01", "release": "", "start": "2026-11-17T09:00:00Z"},
             {"id": "B"}
         ]}),
         json!([
@@ -183,8 +183,15 @@ fn the_active_sprint_counts_its_unskipped_tasks_and_those_waiting_for_the_sprint
     // an empty field is left out
     assert_eq!(
         report["sprint"],
-        json!({"id": "A", "due": "2026-12-01", "start": "S", "done": 1, "tasks": 2, "review_pending": ["T-1"]})
+        json!({"id": "A", "due": "2026-12-01", "start": "2026-11-17T09:00:00Z", "done": 1, "tasks": 2, "review_pending": ["T-1"]})
     );
+    // A start that isn't a time is left out, as an empty one is
+    let unstarted = report_of(
+        json!({"sprints": [{"id": "A", "state": "active", "start": "S"}]}),
+        json!([]),
+        store(json!({}), json!({})),
+    );
+    assert_eq!(unstarted["sprint"].get("start"), None);
     let none = report_of(
         json!({"sprints": [{"id": "B"}]}),
         json!([]),
@@ -223,14 +230,14 @@ fn work_in_review_elsewhere_is_listed_once_and_this_copys_records_are_not() {
         json!({}),
         json!([
             {"id": "T-1", "name": "One", "status": "todo"},
-            {"id": "T-2", "name": "Two", "status": "in_review", "review_requested_at": "R"},
+            {"id": "T-2", "name": "Two", "status": "in_review", "review_requested_at": "2026-11-17T10:00:00Z"},
             {"id": "T-3", "name": "Three", "status": "todo"}
         ]),
         store(
             json!({}),
             json!({
-                "T-1": {"task": "T-1", "worktree": "/elsewhere", "branch": "b", "status": "in_review", "at": "A"},
-                "T-2": {"task": "T-2", "worktree": "/elsewhere", "status": "in_review", "at": "A"},
+                "T-1": {"task": "T-1", "worktree": "/elsewhere", "branch": "b", "status": "in_review", "at": "2026-11-17T11:00:00Z"},
+                "T-2": {"task": "T-2", "worktree": "/elsewhere", "status": "in_review", "at": "2026-11-17T11:00:00Z"},
                 "T-3": {"task": "T-3", "status": "blocked"},
                 "T-9": {"task": "T-9", "worktree": "/elsewhere", "status": "blocked", "questions": ["Q"]},
                 "bad": "not a record"
@@ -240,8 +247,8 @@ fn work_in_review_elsewhere_is_listed_once_and_this_copys_records_are_not() {
     assert_eq!(
         report["in_review"],
         json!([
-            {"id": "T-2", "name": "Two", "since": "R"},
-            {"id": "T-1", "name": "One", "branch": "b", "since": "A"}
+            {"id": "T-2", "name": "Two", "since": "2026-11-17T10:00:00Z"},
+            {"id": "T-1", "name": "One", "branch": "b", "since": "2026-11-17T11:00:00Z"}
         ])
     );
     // a task this copy doesn't have is listed without a name

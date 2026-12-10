@@ -14,6 +14,7 @@
 //! No route injects an item: an agent records the tasks an item became, with `atm inbox inject`. A reply is this
 //! project's: answering from the project an item came from is the CLI's `--project`.
 
+use atm_common::Instant;
 use atm_common::inbox::ChangedItem;
 use atm_common::py::to_json;
 use atm_lib::Project;
@@ -80,7 +81,7 @@ pub(super) fn get_asked(project: &Member, request: &HeaderMap) -> Response {
 }
 
 /// The answer to an inbox change at `now`: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
-fn answer(made: bool, result: atm_common::Result<ChangedItem>, now: i64) -> Response {
+fn answer(made: bool, result: atm_common::Result<ChangedItem>, now: Instant) -> Response {
     answer_as("item", made, result, now)
 }
 
@@ -90,7 +91,7 @@ fn answer_as<T: Serialize>(
     field: &str,
     made: bool,
     result: atm_common::Result<T>,
-    now: i64,
+    now: Instant,
 ) -> Response {
     match result {
         Ok(value) => send(
@@ -156,7 +157,7 @@ pub(super) fn object(body: Value) -> atm_common::Result<Value> {
 }
 
 /// The page's: the user adding to the project shown, its own inbox
-fn add(project: &mut Project, body: Value, now: i64) -> Response {
+fn add(project: &mut Project, body: Value, now: Instant) -> Response {
     answer(
         true,
         object(body)
@@ -166,7 +167,7 @@ fn add(project: &mut Project, body: Value, now: i64) -> Response {
     )
 }
 
-fn edit(project: &mut Project, item: &str, body: Value, now: i64) -> Response {
+fn edit(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
     answer(
         false,
         object(body)
@@ -176,7 +177,7 @@ fn edit(project: &mut Project, item: &str, body: Value, now: i64) -> Response {
     )
 }
 
-fn decide(project: &mut Project, item: &str, body: Value, now: i64) -> Response {
+fn decide(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
     answer(
         true,
         object(body)
@@ -186,7 +187,7 @@ fn decide(project: &mut Project, item: &str, body: Value, now: i64) -> Response 
     )
 }
 
-fn reply(project: &mut Project, item: &str, body: Value, now: i64) -> Response {
+fn reply(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
     answer_as(
         "reply",
         true,

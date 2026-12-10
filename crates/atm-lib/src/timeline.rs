@@ -11,11 +11,12 @@
 //!
 //! Read only. The routes cache the answer by the files' versions (their `ETag`s), as they do the stats.
 
+use std::time::Duration;
+
 use atm_common::inbox::{InboxItem, item_key};
-use atm_common::time::{format_iso, parse_iso};
 use atm_common::vocabulary::Kind;
-use atm_common::{Error, Release, Result, Sprint, SprintState, Task};
-use serde::{Serialize, Serializer};
+use atm_common::{Error, Instant, Release, Result, Sprint, SprintState, Task};
+use serde::Serialize;
 
 use crate::project::Project;
 
@@ -48,24 +49,24 @@ impl Bucket {
         }
     }
 
-    /// The start of the bucket `at` falls in, in seconds since 1970 (UTC).
+    /// The start of the bucket `at` falls in (UTC).
     #[must_use]
-    pub fn start_of(self, at: i64) -> i64 {
+    pub fn start_of(self, at: Instant) -> Instant {
         const DAY: i64 = 86_400;
-        let day = at.div_euclid(DAY);
-        match self {
+        let day = at.unix_seconds().div_euclid(DAY);
+        Instant::from_unix_seconds(match self {
             Self::Day => day * DAY,
             // 1970-01-01 was a Thursday: Monday is 3 days before it
             Self::Week => (day - (day + 3).rem_euclid(7)) * DAY,
-        }
+        })
     }
 }
 
-/// The window of a timeline, in seconds since 1970: from `from` to `to`, both included.
+/// The window of a timeline: from `from` to `to`, both included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
-    pub from: i64,
-    pub to: i64,
+    pub from: Instant,
+    pub to: Instant,
 }
 
 impl Window {
@@ -73,7 +74,7 @@ impl Window {
     ///
     /// # Errors
     /// `Invalid`.
-    pub fn new(from: i64, to: i64) -> Result<Self> {
+    pub fn new(from: Instant, to: Instant) -> Result<Self> {
         if from > to {
             return Err(Error::Invalid(
                 "a timeline's window starts before it ends".into(),
@@ -82,12 +83,12 @@ impl Window {
         Ok(Self { from, to })
     }
 
-    fn holds(self, at: i64) -> bool {
+    fn holds(self, at: Instant) -> bool {
         (self.from..=self.to).contains(&at)
     }
 
     /// Whether a span from `start` to `end` (none: still going) overlaps it
-    fn overlaps(self, start: i64, end: Option<i64>) -> bool {
+    fn overlaps(self, start: Instant, end: Option<Instant>) -> bool {
         start <= self.to && end.is_none_or(|e| e >= self.from)
     }
 }
@@ -99,9 +100,9 @@ pub struct ReviewDates {
     pub reference: String,
     pub title: String,
     pub status: String,
-    pub created: String,
-    pub updated: String,
-    pub rounds: Vec<String>,
+    pub created: Instant,
+    pub updated: Instant,
+    pub rounds: Vec<Instant>,
 }
 
 /// What a timeline is made from, read from a project ([`timeline`]) or given (the tests).
@@ -120,32 +121,13 @@ pub struct Sources<'a> {
 }
 
 /// A date (`YYYY-MM-DD`, a sprint's due or a release's target) as the start of its day
-fn day(date: Option<&str>) -> Option<i64> {
+fn day(date: Option<&str>) -> Option<Instant> {
     let text = date?;
     if text.len() == 10 {
-        parse_iso(&format!("{text}T00:00:00Z"))
+        Instant::parse(&format!("{text}T00:00:00Z"))
     } else {
-        parse_iso(text)
+        Instant::parse(text)
     }
-}
-
-/// A time in seconds since 1970, served as ISO 8601.
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's serialize_with passes a reference
-fn iso<S: Serializer>(at: &i64, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-    serializer.serialize_str(&format_iso(*at))
-}
-
-#[allow(clippy::ref_option)] // reason: serde's serialize_with passes a reference to the field
-fn iso_or_none<S: Serializer>(
-    at: &Option<i64>,
-    serializer: S,
-) -> std::result::Result<S::Ok, S::Error> {
-    at.map(format_iso).serialize(serializer)
-}
-
-#[allow(clippy::ptr_arg)] // reason: serde's serialize_with passes a reference to the field
-fn isos<S: Serializer>(times: &Vec<i64>, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-    serializer.collect_seq(times.iter().map(|t| format_iso(*t)))
 }
 
 /// A sprint, from its start to its end.
@@ -155,10 +137,8 @@ pub struct SprintSpan {
     /// Its name: its ID.
     pub name: String,
     pub state: &'static str,
-    #[serde(serialize_with = "iso")]
-    pub start: i64,
-    #[serde(serialize_with = "iso")]
-    pub end: i64,
+    pub start: Instant,
+    pub end: Instant,
     pub due: Option<String>,
     pub release: Option<String>,
 }
@@ -170,8 +150,7 @@ pub struct ReleaseMark {
     /// Its name, else its ID.
     pub name: String,
     pub state: &'static str,
-    #[serde(serialize_with = "iso")]
-    pub at: i64,
+    pub at: Instant,
     /// Whether `at` is its target rather than when it was made.
     pub planned: bool,
 }
@@ -198,8 +177,7 @@ impl TaskEventKind {
 /// A task started or done.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskEvent {
-    #[serde(serialize_with = "iso")]
-    pub at: i64,
+    pub at: Instant,
     pub kind: TaskEventKind,
     pub key: String,
     pub name: String,
@@ -208,8 +186,7 @@ pub struct TaskEvent {
 /// The tasks started and done in a bucket starting at `start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskCount {
-    #[serde(serialize_with = "iso")]
-    pub start: i64,
+    pub start: Instant,
     pub started: u64,
     pub done: u64,
 }
@@ -234,19 +211,15 @@ pub struct ReviewSpan {
     pub reference: String,
     pub title: String,
     pub status: String,
-    #[serde(serialize_with = "iso")]
-    pub opened: i64,
-    #[serde(serialize_with = "iso_or_none")]
-    pub decided: Option<i64>,
-    #[serde(serialize_with = "isos")]
-    pub rounds: Vec<i64>,
+    pub opened: Instant,
+    pub decided: Option<Instant>,
+    pub rounds: Vec<Instant>,
 }
 
 /// An inbox item added, injected or discarded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InboxEvent {
-    #[serde(serialize_with = "iso")]
-    pub at: i64,
+    pub at: Instant,
     /// `added`, or the state it was decided into.
     pub kind: &'static str,
     pub id: String,
@@ -256,18 +229,31 @@ pub struct InboxEvent {
 
 /// A project's timeline in a window (ATM-815): its sprints and releases, its tasks' events, its reviews and its inbox's
 /// events. The default is an empty one at the start of 1970.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Timeline {
-    #[serde(serialize_with = "iso")]
-    pub from: i64,
-    #[serde(serialize_with = "iso")]
-    pub to: i64,
+    pub from: Instant,
+    pub to: Instant,
     pub bucket: Option<&'static str>,
     pub sprints: Vec<SprintSpan>,
     pub releases: Vec<ReleaseMark>,
     pub tasks: TaskEvents,
     pub reviews: Vec<ReviewSpan>,
     pub inbox: Vec<InboxEvent>,
+}
+
+impl Default for Timeline {
+    fn default() -> Self {
+        Self {
+            from: Instant::EPOCH,
+            to: Instant::EPOCH,
+            bucket: None,
+            sprints: Vec::new(),
+            releases: Vec::new(),
+            tasks: TaskEvents::default(),
+            reviews: Vec::new(),
+            inbox: Vec::new(),
+        }
+    }
 }
 
 /// A project on all projects' timeline: its sprints and releases only.
@@ -282,10 +268,8 @@ pub struct ProjectPlan {
 /// All projects' timeline in a window (ATM-816).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectsTimeline {
-    #[serde(serialize_with = "iso")]
-    pub from: i64,
-    #[serde(serialize_with = "iso")]
-    pub to: i64,
+    pub from: Instant,
+    pub to: Instant,
     pub projects: Vec<ProjectPlan>,
 }
 
@@ -298,7 +282,7 @@ pub fn events_in(
     key_of: &dyn Fn(&Task) -> String,
     window: Window,
     bucket: Option<Bucket>,
-    now: i64,
+    now: Instant,
 ) -> Timeline {
     Timeline {
         from: window.from,
@@ -312,15 +296,19 @@ pub fn events_in(
     }
 }
 
-/// A day's length in seconds, less one: a due date's last second
-const DAY_END: i64 = 86_399;
+/// A day's length, less a second: from a day's start to its last second
+const DAY_END: Duration = Duration::from_secs(86_399);
 
 /// When a sprint ran, as a span: its `start` to its `end` (to `now` while it runs, to its due date's end or its start
 /// once closed without one). Without a start (a planned sprint, or one from before sprints kept theirs), from where the
 /// sprint before it ended (not before now for a planned one) to its due date's end; none without a due date either
-fn sprint_span(sprint: &Sprint, before: Option<i64>, now: i64) -> Option<(i64, i64)> {
-    let start = sprint.started_at().and_then(parse_iso);
-    let end = sprint.ended_at().and_then(parse_iso);
+fn sprint_span(
+    sprint: &Sprint,
+    before: Option<Instant>,
+    now: Instant,
+) -> Option<(Instant, Instant)> {
+    let start = sprint.started_at();
+    let end = sprint.ended_at();
     let due_end = day(sprint.due()).map(|d| d + DAY_END);
     let active = sprint.state() == SprintState::Active;
     let planned = sprint.state() == SprintState::Planned;
@@ -346,7 +334,7 @@ fn sprint_span(sprint: &Sprint, before: Option<i64>, now: i64) -> Option<(i64, i
 }
 
 /// The sprints overlapping `window`, each from its start to its end (`sprint_span`)
-fn sprints_in(sprints: &[Sprint], window: Window, now: i64) -> Vec<SprintSpan> {
+fn sprints_in(sprints: &[Sprint], window: Window, now: Instant) -> Vec<SprintSpan> {
     let mut before = None;
     let mut shown = Vec::new();
     for s in sprints {
@@ -374,7 +362,7 @@ fn releases_in(releases: &[Release], window: Window) -> Vec<ReleaseMark> {
     releases
         .iter()
         .filter_map(|r| {
-            let (when, planned) = match r.released_at().and_then(parse_iso) {
+            let (when, planned) = match r.released_at() {
                 Some(shipped) => (shipped, false),
                 None => (day(r.target())?, true),
             };
@@ -398,9 +386,9 @@ fn tasks_in(
     window: Window,
     bucket: Option<Bucket>,
 ) -> TaskEvents {
-    let mut task_events: Vec<(i64, TaskEventKind, &Task)> = Vec::new();
+    let mut task_events: Vec<(Instant, TaskEventKind, &Task)> = Vec::new();
     for (task, archived) in tasks {
-        let written = |time: Option<&str>| time.and_then(parse_iso).filter(|t| window.holds(*t));
+        let written = |time: Option<Instant>| time.filter(|t| window.holds(*t));
         if let Some(started) = written(task.started_at()) {
             task_events.push((started, TaskEventKind::Started, task));
         }
@@ -447,14 +435,12 @@ fn tasks_in(
 
 /// The reviews open at any time in `window` (one not decided yet runs to `now`), with their rounds in it and their
 /// decision (approved or closed)
-fn reviews_in(reviews: &[ReviewDates], window: Window, now: i64) -> Vec<ReviewSpan> {
+fn reviews_in(reviews: &[ReviewDates], window: Window, now: Instant) -> Vec<ReviewSpan> {
     reviews
         .iter()
         .filter_map(|r| {
-            let opened = parse_iso(&r.created)?;
-            let decided = matches!(r.status.as_str(), "approved" | "closed")
-                .then(|| parse_iso(&r.updated))
-                .flatten();
+            let opened = r.created;
+            let decided = matches!(r.status.as_str(), "approved" | "closed").then_some(r.updated);
             window
                 .overlaps(opened, decided.or(Some(now.max(opened))))
                 .then(|| ReviewSpan {
@@ -466,7 +452,7 @@ fn reviews_in(reviews: &[ReviewDates], window: Window, now: i64) -> Vec<ReviewSp
                     rounds: r
                         .rounds
                         .iter()
-                        .filter_map(|t| parse_iso(t))
+                        .copied()
                         .filter(|t| window.holds(*t))
                         .collect(),
                 })
@@ -478,13 +464,13 @@ fn reviews_in(reviews: &[ReviewDates], window: Window, now: i64) -> Vec<ReviewSp
 fn inbox_in(items: &[InboxItem], project_key: Option<&str>, window: Window) -> Vec<InboxEvent> {
     let mut inbox: Vec<InboxEvent> = Vec::new();
     // Each event with the item's ID and its name (`ATM-IN-3`, ATM-831)
-    let event = |at: i64, kind: &'static str, item: &InboxItem| InboxEvent {
+    let event = |at: Instant, kind: &'static str, item: &InboxItem| InboxEvent {
         at,
         kind,
         id: item.id().to_string(),
         key: item_key(project_key, item.number()),
     };
-    let within = |time: Option<&str>| time.and_then(parse_iso).filter(|t| window.holds(*t));
+    let within = |time: Option<Instant>| time.filter(|t| window.holds(*t));
     for item in items {
         if let Some(added) = within(item.created_at()) {
             inbox.push(event(added, "added", item));
@@ -507,7 +493,7 @@ pub fn timeline(
     project: &Project,
     window: Window,
     bucket: Option<Bucket>,
-    now: i64,
+    now: Instant,
 ) -> Result<Timeline> {
     let store = project.store();
     let vocabulary = store.vocabulary()?;
@@ -526,9 +512,9 @@ pub fn timeline(
                     reference: r.header.reference.to_string(),
                     title: r.header.title.clone(),
                     status: r.header.status.name().to_string(),
-                    created: r.header.created.clone(),
-                    updated: r.header.updated.clone(),
-                    rounds: r.rounds.iter().map(|round| round.at.clone()).collect(),
+                    created: r.header.created,
+                    updated: r.header.updated,
+                    rounds: r.rounds.iter().map(|round| round.at).collect(),
                 })
                 .collect()
         })
@@ -556,16 +542,15 @@ pub fn timeline(
 }
 
 /// How long a window is when its start isn't given: 30 days back from its end
-const DEFAULT_DAYS: i64 = 30;
-const DAY: i64 = 86_400;
+const DEFAULT_SPAN: Duration = Duration::from_hours(30 * 24);
 
 /// A time a query names: a date (`2026-11-30`), its day's start (`end`: its last second), or a time (ISO 8601)
-fn time_of(text: &str, end: bool) -> Result<i64> {
+fn time_of(text: &str, end: bool) -> Result<Instant> {
     let text = text.trim();
     let parsed = if text.len() == 10 {
-        parse_iso(&format!("{text}T00:00:00Z")).map(|t| if end { t + DAY - 1 } else { t })
+        Instant::parse(&format!("{text}T00:00:00Z")).map(|t| if end { t + DAY_END } else { t })
     } else {
-        parse_iso(text)
+        Instant::parse(text)
     };
     parsed.ok_or_else(|| {
         Error::Invalid(format!(
@@ -580,12 +565,12 @@ fn time_of(text: &str, end: bool) -> Result<i64> {
 ///
 /// # Errors
 /// `Invalid` for a date or time that isn't one, or a window that ends before it starts.
-pub fn window_of(from: Option<&str>, to: Option<&str>, now: i64) -> Result<Window> {
+pub fn window_of(from: Option<&str>, to: Option<&str>, now: Instant) -> Result<Window> {
     fn given(v: Option<&str>) -> Option<&str> {
         v.map(str::trim).filter(|v| !v.is_empty())
     }
     let to = given(to).map_or(Ok(now), |t| time_of(t, true))?;
-    let from = given(from).map_or(Ok(to - DEFAULT_DAYS * DAY), |f| time_of(f, false))?;
+    let from = given(from).map_or(Ok(to - DEFAULT_SPAN), |f| time_of(f, false))?;
     Window::new(from, to)
 }
 
@@ -609,7 +594,7 @@ pub fn across(window: Window, projects: Vec<(String, String, Timeline)>) -> Proj
 }
 
 /// A sprint's lines: planned (with its due date), or started, and closed when it was
-fn sprint_lines(sprint: &SprintSpan) -> Vec<(i64, String)> {
+fn sprint_lines(sprint: &SprintSpan) -> Vec<(Instant, String)> {
     let name = &sprint.name;
     if sprint.state == SprintState::Planned.name() {
         return vec![(
@@ -628,7 +613,7 @@ fn sprint_lines(sprint: &SprintSpan) -> Vec<(i64, String)> {
 }
 
 /// A review's lines: opened, each round, and its decision when it has one
-fn review_lines(review: &ReviewSpan) -> Vec<(i64, String)> {
+fn review_lines(review: &ReviewSpan) -> Vec<(Instant, String)> {
     let reference = &review.reference;
     let mut lines = vec![(
         review.opened,
@@ -644,10 +629,10 @@ fn review_lines(review: &ReviewSpan) -> Vec<(i64, String)> {
 }
 
 /// A timeline as a plain list, oldest first, newest last (`atm project timeline`, docs/timeline-design.md §4): each
-/// event's time (ISO 8601) and what it was, in words.
+/// event's time and what it was, in words.
 #[must_use]
-pub fn lines(timeline: &Timeline) -> Vec<(String, String)> {
-    let mut lines: Vec<(i64, String)> = Vec::new();
+pub fn lines(timeline: &Timeline) -> Vec<(Instant, String)> {
+    let mut lines: Vec<(Instant, String)> = Vec::new();
     for sprint in &timeline.sprints {
         lines.extend(sprint_lines(sprint));
     }
@@ -696,9 +681,6 @@ pub fn lines(timeline: &Timeline) -> Vec<(String, String)> {
     lines.retain(|(at, _)| (timeline.from..=timeline.to).contains(at));
     lines.sort_by_key(|(at, _)| *at);
     lines
-        .into_iter()
-        .map(|(at, what)| (format_iso(at), what))
-        .collect()
 }
 
 #[cfg(test)]

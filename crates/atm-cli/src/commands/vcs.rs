@@ -1,6 +1,7 @@
 //! `atm vcs`: version control (the Python atm's `cli/commands/vcs.py`): commit, pr, pushed, repository.
 
-use atm_common::{Error, Result};
+use atm_common::py::repr_str;
+use atm_common::{Error, Instant, Result};
 use atm_lib::code::{
     commit_task, folder_changes, get_repository, record_commit, record_merge, record_pr,
     repository_paths, set_repository,
@@ -77,6 +78,16 @@ pub enum VcsCommand {
 /// A required option, missing: as Click words it.
 fn missing(option: &str) -> Error {
     Error::Invalid(format!("Missing option '{option}'."))
+}
+
+/// `--at`'s time, when a PR was merged, or why it isn't one
+fn merge_time(text: &str) -> Result<Instant> {
+    Instant::parse(text).ok_or_else(|| {
+        Error::Invalid(format!(
+            "--at needs a time like 2026-10-24T18:00:00Z, not {}",
+            repr_str(text)
+        ))
+    })
 }
 
 fn dry_run(parts: &[String]) {
@@ -218,7 +229,8 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 dry_run(&parts);
                 return Ok(());
             }
-            let result = record_merge(folder.project_as(agent.as_deref())?, pr, at.as_deref())?;
+            let at = at.as_deref().map(merge_time).transpose()?;
+            let result = record_merge(folder.project_as(agent.as_deref())?, pr, at)?;
             if ctx.json {
                 print_json(&json!(result));
                 return Ok(());

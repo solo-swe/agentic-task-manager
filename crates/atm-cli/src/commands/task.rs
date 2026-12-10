@@ -488,7 +488,7 @@ fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     ]
     .into_iter()
     .filter_map(|(what, at, by)| {
-        let at = at.filter(|at| !at.is_empty())?;
+        let at = at?;
         let by = by
             .filter(|by| !by.is_empty())
             .map_or_else(String::new, |by| format!(" by {by}"));
@@ -531,7 +531,9 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
         lines.push(String::new());
         lines.push(format!(
             "  last failure: {}: {}",
-            failure.at().unwrap_or("None"),
+            failure
+                .at()
+                .map_or_else(|| "None".to_owned(), |at| at.to_string()),
             failure.reason().unwrap_or("None")
         ));
     }

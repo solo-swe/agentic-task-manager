@@ -6,7 +6,7 @@ use super::*;
 fn this_process_runs_and_started_before_now() {
     let me = std::process::id();
     assert!(ProcessIdentity::find(me).is_some_and(|r| r.alive()) && pid_exists(me));
-    assert!(process_started(me).is_some_and(|t| t > 0));
+    assert!(process_started(me).is_some_and(|t| t > Instant::EPOCH && t <= Instant::real_now()));
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn a_process_is_its_pid_and_its_start_time() {
     let me = ProcessIdentity::find(std::process::id()).unwrap();
     assert!(me.alive());
     let later = ProcessIdentity {
-        started: me.started + 1,
+        started: me.started + std::time::Duration::from_secs(1),
         ..me
     };
     assert!(!later.alive());

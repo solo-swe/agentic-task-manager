@@ -9,6 +9,7 @@
 //! `from` and `to` are dates (`2026-11-30`) or times; without them, the last 30 days. *Now* is to the minute, so a
 //! sprint or review still going changes the answer (and its `ETag`) once a minute, not on every poll.
 
+use atm_common::Instant;
 use atm_lib::Workspace;
 use atm_lib::timeline::{self, Bucket, Window, across, window_of};
 use atm_lib::workspaces::{Member, project_id};
@@ -21,12 +22,13 @@ use super::{error_response, etag, not_modified, now_in, now_of, ok_json, stamped
 use crate::send_error;
 
 /// `now`, to the minute
-fn to_the_minute(now: i64) -> i64 {
-    now - now.rem_euclid(60)
+fn to_the_minute(now: Instant) -> Instant {
+    let seconds = now.unix_seconds();
+    Instant::from_unix_seconds(seconds - seconds.rem_euclid(60))
 }
 
 /// The window and the bucket a query names, or why not
-fn window_and_bucket(query: &Query, now: i64) -> atm_common::Result<(Window, Option<Bucket>)> {
+fn window_and_bucket(query: &Query, now: Instant) -> atm_common::Result<(Window, Option<Bucket>)> {
     let window = window_of(
         Some(query.parameter("from")),
         Some(query.parameter("to")),
@@ -37,7 +39,7 @@ fn window_and_bucket(query: &Query, now: i64) -> atm_common::Result<(Window, Opt
 }
 
 /// The answer, tagged by what it holds (a poll of it unchanged is a 304), stamped `now`
-fn tagged(answer: &Value, request: &HeaderMap, now: i64) -> Response {
+fn tagged(answer: &Value, request: &HeaderMap, now: Instant) -> Response {
     let tag = etag(answer);
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);

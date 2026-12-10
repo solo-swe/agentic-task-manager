@@ -6,11 +6,10 @@
 use atm_common::py::{py_repr, repr_str};
 use atm_common::sprint_names::generate_sprint_name;
 use atm_common::task::HistoryEntry;
-use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{
-    Actor, CoordinationRecord, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField,
-    SprintReport, SprintState, Task, Vocabulary,
+    Actor, CoordinationRecord, Error, Instant, Kind, KindCounts, ProjectRecord, Result, Sprint,
+    SprintField, SprintReport, SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -49,14 +48,14 @@ fn one_or_many<'a>(n: usize, one: &'a str, many: &'a str) -> &'a str {
 }
 
 /// `now`'s (month, day, hour, minute) in the local time zone, for sprints named by the time.
-fn local_time(now: i64) -> (i64, i64, i64, i64) {
-    let (_, month, day, hour, minute) = atm_common::time::civil(atm_common::time::local_of(now));
+fn local_time(now: Instant) -> (i64, i64, i64, i64) {
+    let (_, month, day, hour, minute) = now.local_civil();
     (month, day, hour, minute)
 }
 
 /// A generated name for a new sprint at `now`, none of `taken`; `seed` (the project's `ATM_SEED`) makes it the same
 /// every time, for atm's own tests.
-fn new_name(vocab: &Vocabulary, taken: &[String], now: i64, seed: Option<&str>) -> String {
+fn new_name(vocab: &Vocabulary, taken: &[String], now: Instant, seed: Option<&str>) -> String {
     generate_sprint_name(&vocab.sprint_names, taken, local_time(now), seed)
 }
 
@@ -236,7 +235,7 @@ fn checked_name(
     vocab: &Vocabulary,
     given: Option<&str>,
     taken: impl FnOnce() -> Vec<String>,
-    now: i64,
+    now: Instant,
     seed: Option<&str>,
 ) -> Result<String> {
     let name = match given.map(atm_common::py::strip).filter(|n| !n.is_empty()) {
@@ -435,7 +434,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
 /// # Errors
 /// An unknown sprint, a closed or active one, another sprint active.
 pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
-    let stamp = project.now_iso();
+    let stamp = project.now();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = sprint_place(&vocab, name)?;
@@ -462,7 +461,7 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
                 repr_str(active.id())
             )));
         }
-        sprint.start(&stamp);
+        sprint.start(stamp);
         work.record.set_sprints(&sprints);
         Ok(sprints.swap_remove(at))
     })
@@ -487,7 +486,7 @@ fn history_in<'t>(task: &'t Task, id: &str) -> Vec<HistoryEntry<'t>> {
 /// Whether the task joined the sprint after it started: its last history entry for it begins after the start (SR-2.5).
 fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     let entries = history_in(task, sprint.id());
-    let start = sprint.started_at().filter(|s| !s.is_empty());
+    let start = sprint.started_at();
     match (entries.last(), start) {
         (Some(last), Some(start)) => last.from().is_some_and(|from| from > start),
         _ => false,
@@ -532,7 +531,7 @@ fn move_task(
     at: usize,
     target: Option<&str>,
     actor: Option<&Actor>,
-    stamp: &str,
+    stamp: Instant,
     always_touch: bool,
 ) -> bool {
     let task = &mut record.tasks_mut()[at];
@@ -561,7 +560,6 @@ pub fn close_sprint(
     let actor = project.actor().cloned();
     let when = project.now();
     let seed = project.var("ATM_SEED");
-    let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let archived = work.archive()?.tasks().to_vec();
@@ -667,16 +665,16 @@ pub fn close_sprint(
             report.to = Some(target.clone().unwrap_or_else(|| "backlog".into()));
         }
         for i in &unfinished {
-            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), &stamp, true);
+            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), when, true);
         }
         for i in &pending {
             let task = &mut work.tasks()[*i];
             task.pass_sprint_review();
-            task.touch(actor.as_ref(), &stamp);
+            task.touch(actor.as_ref(), when);
         }
         // The new sprint, if any, came after the closing one: its position didn't change
         let was_active = sprint.state() == SprintState::Active;
-        sprints[at].close(&stamp, &report);
+        sprints[at].close(when, &report);
         let closed = sprints[at].clone();
         store_sprints(work, &sprints)?;
         Ok(SprintClosure { sprint: closed, report, created, target, was_active })
@@ -711,7 +709,6 @@ pub fn delete_sprint(
 ) -> Result<SprintDeletion> {
     let actor = project.actor().cloned();
     let when = project.now();
-    let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let archived = work.archive()?.tasks().to_vec();
@@ -775,7 +772,7 @@ pub fn delete_sprint(
         let moving = if force { own.clone() } else { unfinished };
         let moved = task_ids_of(&moving, record);
         for i in &moving {
-            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), &stamp, true);
+            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), when, true);
         }
         sprints.remove(at);
         store_sprints(work, &sprints)?;
@@ -821,7 +818,12 @@ fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<Strin
 
 /// Whether `task` is being worked on: in progress in this copy, or with a live claim in the coordination record, which every
 /// worktree of the clone shares (ATM-668, audit L8: a task claimed in another worktree is still to do here).
-fn worked_on(task: &Task, kind: Option<Kind>, coordination: &CoordinationRecord, now: i64) -> bool {
+fn worked_on(
+    task: &Task,
+    kind: Option<Kind>,
+    coordination: &CoordinationRecord,
+    now: Instant,
+) -> bool {
     kind == Some(Kind::Active)
         || task
             .id()
@@ -845,7 +847,6 @@ pub struct TaskMove {
 pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec<TaskMove>> {
     let actor = project.actor().cloned();
     let now = project.now();
-    let stamp = format_iso(now);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let mut plans: Vec<(usize, Option<String>)> = Vec::new();
@@ -875,7 +876,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
                     at,
                     target.as_deref(),
                     actor.as_ref(),
-                    &stamp,
+                    now,
                     false,
                 );
                 let id = work.record.tasks()[at].id().map(String::from);

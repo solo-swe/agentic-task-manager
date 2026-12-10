@@ -109,8 +109,8 @@ impl Merger {
                 }
             }
         }
-        // Oldest first, as the file keeps them (the times are ISO 8601, so they sort as text)
-        ours.sort_by(|a, b| a.at.cmp(&b.at));
+        // Oldest first, as the file keeps them
+        ours.sort_by_key(|comment| comment.at);
     }
 }
 
@@ -235,9 +235,9 @@ pub fn merge_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
             theirs_later,
         ),
         updated: if theirs_later {
-            their_header.updated.clone()
+            their_header.updated
         } else {
-            our_header.updated.clone()
+            our_header.updated
         },
         ..our_header.clone()
     };
@@ -249,12 +249,17 @@ pub fn merge_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
 mod tests {
     use super::*;
     use crate::model::{Actor, Anchor, ReviewId, ReviewRef, Status};
+    use atm_common::Instant;
+
+    fn at_time(text: &str) -> Instant {
+        Instant::parse(text).unwrap()
+    }
 
     fn comment(id: &str, author: &str, at: &str, body: &str, resolved: Option<bool>) -> Comment {
         Comment {
             id: CommentId(id.into()),
             author: Actor::from(author),
-            at: at.into(),
+            at: at_time(at),
             body: body.into(),
             resolved,
             poke: false,
@@ -402,8 +407,8 @@ mod tests {
             tasks: vec!["ATM-1".into()],
             author: Some(Actor::from("claude:A")),
             reviewers: Vec::new(),
-            created: T1.into(),
-            updated: updated.into(),
+            created: at_time(T1),
+            updated: at_time(updated),
         }
     }
 
@@ -421,10 +426,15 @@ mod tests {
             (
                 merged.title.as_str(),
                 merged.status,
-                merged.updated.as_str(),
+                merged.updated,
                 summary.as_str()
             ),
-            ("Better title", Status::Approved, T3, "Summary, theirs.")
+            (
+                "Better title",
+                Status::Approved,
+                at_time(T3),
+                "Summary, theirs."
+            )
         );
         // Both changed the status: the later wins
         let ours =
@@ -667,8 +677,8 @@ mod tests {
         let theirs = review_md::write(&header(Status::Approved, "Theirs", T3), "Theirs.").unwrap();
         let (h, s) = merged("not a review", &ours, &theirs);
         assert_eq!(
-            (h.title.as_str(), h.status, h.updated.as_str(), s.as_str()),
-            ("Theirs", Status::Approved, T3, "Theirs.")
+            (h.title.as_str(), h.status, h.updated, s.as_str()),
+            ("Theirs", Status::Approved, at_time(T3), "Theirs.")
         );
         // Ours later: ours wins
         let ours = review_md::write(
@@ -691,8 +701,8 @@ mod tests {
         let theirs = review_md::write(&header(Status::Approved, "Title", T2), "Summary.").unwrap();
         let (h, _) = merged(&base, &ours, &theirs);
         assert_eq!(
-            (h.status, h.updated.as_str()),
-            (Status::ChangesRequested, T2)
+            (h.status, h.updated),
+            (Status::ChangesRequested, at_time(T2))
         );
     }
 
@@ -711,7 +721,7 @@ mod tests {
         assert_eq!(h.reviewers, [Actor::from("Ana")]);
         assert_eq!(h.title, "Retitled");
         assert_eq!(s, "Summary, ours.");
-        assert_eq!(h.updated, T3);
+        assert_eq!(h.updated, at_time(T3));
     }
 
     #[test]

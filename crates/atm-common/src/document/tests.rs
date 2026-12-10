@@ -5,6 +5,11 @@ use serde_json::json;
 use super::{
     Document, DocumentKind, DocumentList, DocumentSubmodule, DocumentSummary, ListedSubmodule,
 };
+use crate::Instant;
+
+fn at(text: &str) -> Instant {
+    Instant::parse(text).unwrap()
+}
 
 fn working_copy_file() -> Document {
     Document {
@@ -16,7 +21,7 @@ fn working_copy_file() -> Document {
         line_offset: 0,
         lines: 1,
         bytes: 4,
-        modified_at: Some("2026-12-09T10:00:00Z".into()),
+        modified_at: Some(at("2026-12-09T10:00:00Z")),
         tracked: Some(true),
         commit: Some("abc".into()),
         revision: None,
@@ -97,7 +102,7 @@ fn a_list_is_served_with_its_documents_and_how_many_more_there_are() {
             path: "docs/a.md".into(),
             title: "A".into(),
             bytes: 4,
-            modified_at: "2026-12-09T10:00:00Z".into(),
+            modified_at: at("2026-12-09T10:00:00Z"),
             tracked: false,
         }],
         submodules: vec![ListedSubmodule {

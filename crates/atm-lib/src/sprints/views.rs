@@ -4,8 +4,7 @@
 
 use std::collections::HashMap;
 
-use atm_common::time::{days_until, end_of_day};
-use atm_common::{Kind, Result, Sprint, SprintState, Task, Vocabulary};
+use atm_common::{Instant, Kind, Result, Sprint, SprintState, Task, Vocabulary};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -13,7 +12,7 @@ use super::in_backlog;
 use crate::project::Project;
 
 /// The task's sprint history entry for `sprint` (the last one, if it was there more than once): its `from`.
-fn entered(task: &Task, sprint: &str) -> Option<String> {
+fn entered(task: &Task, sprint: &str) -> Option<Instant> {
     history(task)
         .rev()
         .find(|(name, _)| name.eq_ignore_ascii_case(sprint))
@@ -21,11 +20,11 @@ fn entered(task: &Task, sprint: &str) -> Option<String> {
 }
 
 /// The task's sprint history as (sprint, from), oldest first; entries without either left out.
-fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, String)> + '_ {
+fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, Instant)> + '_ {
     task.sprint_history()
         .collect::<Vec<_>>()
         .into_iter()
-        .filter_map(|e| Some((e.sprint()?.to_string(), e.from()?.to_string())))
+        .filter_map(|e| Some((e.sprint()?.to_string(), e.from()?)))
 }
 
 /// Pulled into the sprint after it started: its entry for the sprint begins after the sprint's start (SR-4.5).
@@ -33,7 +32,7 @@ fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     let Some(start) = sprint.started_at() else {
         return false;
     };
-    entered(task, sprint.id()).is_some_and(|from| from.as_str() > start)
+    entered(task, sprint.id()).is_some_and(|from| from > start)
 }
 
 /// How many sprints the task was carried through before `sprint`: the other sprints it was in before it entered this
@@ -88,19 +87,19 @@ pub struct SprintDeadline {
     pub days_left: Option<i64>,
     /// The due date's last local second.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub due_end: Option<String>,
+    pub due_end: Option<Instant>,
 }
 
 impl SprintDeadline {
     /// The sprint's deadline at `now`.
-    pub(crate) fn of(sprint: &Sprint, now: i64) -> Self {
+    pub(crate) fn of(sprint: &Sprint, now: Instant) -> Self {
         match sprint
             .due()
             .filter(|_| sprint.state() != SprintState::Closed)
         {
             Some(due) => Self {
-                days_left: days_until(due, now),
-                due_end: end_of_day(due),
+                days_left: now.days_until(due),
+                due_end: Instant::end_of_day(due),
             },
             None => Self::default(),
         }
@@ -123,7 +122,7 @@ pub struct SprintView {
     pub deadline: SprintDeadline,
 }
 
-fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: i64) -> SprintView {
+fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instant) -> SprintView {
     let id = sprint.id();
     let own: Vec<&&Task> = tasks
         .iter()
@@ -160,12 +159,7 @@ fn with_planned<T>(
     // The migration works on the stored document: the record's own, its working tasks included
     let mut document = store.record()?.to_value();
     let mut archive: Vec<Value> = archived.iter().map(|t| t.to_value()).collect();
-    atm_db::jsongit::migrate::phases_to_sprints(
-        &mut document,
-        &mut archive,
-        vocab,
-        &project.now_iso(),
-    );
+    atm_db::jsongit::migrate::phases_to_sprints(&mut document, &mut archive, vocab, project.now());
     let (migrated, _, _) = Vocabulary::tolerant(document.get("meta"));
     let as_tasks = |list: &[Value]| -> Vec<Task> {
         list.iter()

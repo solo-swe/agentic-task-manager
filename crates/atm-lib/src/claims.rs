@@ -2,15 +2,16 @@
 //! renewal every command an agent runs makes of its own claims once they are ten minutes old (T-439), and the live
 //! claims. Each runs as one change of the store; the loop's next task is [`crate::changes::next_task_for`].
 
-use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Claim, CoordinationRecord, Error, ProjectRecord, Result, Vocabulary};
+use std::time::Duration;
+
+use atm_common::{Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, Vocabulary};
 use atm_db::working::ChangeData;
 
 use crate::leases::{check_holder, expire, lease_until, own_lease_expired};
 use crate::project::Project;
 
 /// `heartbeat --auto`, and every command, renew a claim once its last renewal is this old (CLI-6.2).
-pub const AUTO_RENEW_AFTER_SECONDS: i64 = 10 * 60;
+pub const AUTO_RENEW_AFTER: Duration = Duration::from_mins(10);
 
 /// A renewed claim: the claim, the lease's length in minutes, and the claims that expired on the way.
 #[derive(Debug, Clone)]
@@ -33,10 +34,10 @@ fn renew(
     store: &mut CoordinationRecord,
     task_id: &str,
     record: &ProjectRecord,
-    now: i64,
+    now: Instant,
 ) -> Option<Claim> {
     let mut claim = store.claim(task_id)?;
-    claim.renew(&lease_until(record, now), &format_iso(now));
+    claim.renew(lease_until(record, now), now);
     store.set_claim(task_id, &claim);
     Some(claim)
 }
@@ -92,7 +93,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
 }
 
 /// The actor's live claims whose last renewal (else their start) is ten minutes old or more at `now`, by task.
-fn due(store: &CoordinationRecord, agent: Option<&str>, now: i64) -> Vec<String> {
+fn due(store: &CoordinationRecord, agent: Option<&str>, now: Instant) -> Vec<String> {
     store
         .claimed()
         .filter(|task| {
@@ -101,8 +102,10 @@ fn due(store: &CoordinationRecord, agent: Option<&str>, now: i64) -> Vec<String>
                     && c.runs_at(now)
                     && c.renewed_at()
                         .or_else(|| c.claimed_at())
-                        .and_then(parse_iso)
-                        .is_none_or(|last| now - last >= AUTO_RENEW_AFTER_SECONDS)
+                        .is_none_or(|last| {
+                            now.duration_since(last)
+                                .is_some_and(|age| age >= AUTO_RENEW_AFTER)
+                        })
             })
         })
         .map(String::from)

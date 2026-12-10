@@ -1,7 +1,7 @@
 //! What the status changes' tests share: a project on the in-memory store at a fixed time, in a worktree of its own
 //! sharing the clone's records with the others, and a claim held there.
 
-use atm_common::Task;
+use atm_common::{Instant, Task};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
@@ -10,7 +10,17 @@ use crate::runtime::MemoryRuntime;
 use crate::schemes::MemoryProject;
 
 /// The changes' now, in these tests: 2026-05-01T08:00:00Z
-pub(super) const NOW: i64 = 1_777_622_400;
+pub(super) const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+
+/// `seconds` from [`NOW`] (before it, when negative)
+pub(super) fn from_now(seconds: i64) -> Instant {
+    Instant::from_unix_seconds(NOW.unix_seconds() + seconds)
+}
+
+#[test]
+fn the_tests_now_is_the_one_written() {
+    assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+}
 
 fn tasks_of(tasks: &Value) -> Vec<Task> {
     tasks
@@ -69,10 +79,9 @@ pub(super) fn project_in(tasks: &Value, actor: &str, branch: &str, claims: &Valu
 
 /// A claim on `task_id` by `agent` in the worktree of `branch`, its lease running out `until` seconds from now.
 pub(super) fn held(task_id: &str, agent: &str, branch: &str, until: i64) -> Value {
-    let at = |s: i64| atm_common::time::format_iso(NOW + s);
     json!({
         "task": task_id, "agent": agent, "branch": branch, "worktree": format!("/wt/{branch}"),
-        "claimed_at": at(-60), "lease_expires_at": at(until)
+        "claimed_at": from_now(-60), "lease_expires_at": from_now(until)
     })
 }
 

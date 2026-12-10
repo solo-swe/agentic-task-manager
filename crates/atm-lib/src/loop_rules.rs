@@ -8,10 +8,9 @@ use std::collections::HashSet;
 use atm_common::keys::task_order;
 use atm_common::py::repr_str;
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
-use atm_common::time::parse_iso;
 use atm_common::{
-    CoordinationRecord, Error, ForeignReference, Kind, ProjectRecord, Result, Sprint, SprintState,
-    Task, Vocabulary,
+    CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint,
+    SprintState, Task, Vocabulary,
 };
 
 pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
@@ -185,19 +184,17 @@ fn select<'t>(
 
 /// Whether a task back from review may go to `agent` at `now`: always to the agent that worked on it; to others once
 /// one lease length has passed since the review ended (SR-3.9).
-fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&str>, now: i64) -> bool {
+fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&str>, now: Instant) -> bool {
     let Some(agent) = agent.filter(|a| !a.is_empty()) else {
         return true;
     };
     if task.started_by() == Some(agent) {
         return true;
     }
-    let Some(reviewed) = task.reviewed_at().and_then(parse_iso) else {
+    let Some(reviewed) = task.reviewed_at() else {
         return true;
     };
-    #[allow(clippy::cast_possible_truncation)] // reason: minutes of a lease in seconds fit an i64
-    let lease = (record.lease_minutes() * 60.0) as i64;
-    now >= reviewed.saturating_add(lease)
+    now >= crate::leases::lease_until(record, reviewed)
 }
 
 /// What the loop sees for a selection: the tasks it could take now in its order, the selection's tasks, the
@@ -248,7 +245,7 @@ pub fn loop_order<'t>(
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
-    now: i64,
+    now: Instant,
 ) -> Result<LoopOrder<'t>> {
     let selected = select(vocab, tasks, sel)?;
     if let Some(problem) = selected.problem {
@@ -333,7 +330,7 @@ pub fn next_task<'t>(
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
-    now: i64,
+    now: Instant,
 ) -> Result<(Option<&'t Task>, Option<String>)> {
     let order = loop_order(
         vocab, record, tasks, store, here, sel, agent, with_user, archived, foreign, now,

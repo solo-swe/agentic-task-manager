@@ -336,7 +336,7 @@ fn the_record_is_written_and_forgotten_only_by_its_own_process() {
     let facts = facts();
     let path = dir.path().join(SERVER_RECORD);
     facts
-        .write_record(&path, "/opt/atm/bin/atm", "2026-05-01T08:00:30Z")
+        .write_record(&path, "/opt/atm/bin/atm", MemoryRuntime::NOW)
         .expect("written");
     let text = std::fs::read_to_string(&path).expect("the record");
     assert!(text.ends_with('\n'));

@@ -5,7 +5,7 @@
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
-use crate::time::parse_iso;
+use crate::Instant;
 
 /// The stored object of an entry, or no fields for one that isn't an object.
 fn fields_of(stored: &Value) -> Map<String, Value> {
@@ -14,6 +14,11 @@ fn fields_of(stored: &Value) -> Map<String, Value> {
 
 fn text<'a>(fields: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
     fields.get(name).and_then(Value::as_str)
+}
+
+/// A field's time; none when it is missing or isn't one.
+fn instant(fields: &Map<String, Value>, name: &str) -> Option<Instant> {
+    text(fields, name).and_then(Instant::parse)
 }
 
 macro_rules! stored_entry {
@@ -57,8 +62,8 @@ impl Claim {
         task: &str,
         agent: Option<&str>,
         (worktree, branch): (Option<&str>, Option<&str>),
-        claimed_at: &str,
-        lease_expires_at: &str,
+        claimed_at: Instant,
+        lease_expires_at: Instant,
     ) -> Self {
         Self::from_value(&json!({
             "task": task, "agent": agent, "branch": branch, "worktree": worktree,
@@ -88,33 +93,33 @@ impl Claim {
         text(&self.fields, "worktree")
     }
 
+    /// When it was taken; none when its stamp is missing or isn't a time.
     #[must_use]
-    pub fn claimed_at(&self) -> Option<&str> {
-        text(&self.fields, "claimed_at")
+    pub fn claimed_at(&self) -> Option<Instant> {
+        instant(&self.fields, "claimed_at")
     }
 
+    /// When its lease runs out; none when its stamp is missing or isn't a time.
     #[must_use]
-    pub fn lease_expires_at(&self) -> Option<&str> {
-        text(&self.fields, "lease_expires_at")
+    pub fn lease_expires_at(&self) -> Option<Instant> {
+        instant(&self.fields, "lease_expires_at")
     }
 
     /// When its lease was last renewed; none before its first renewal.
     #[must_use]
-    pub fn renewed_at(&self) -> Option<&str> {
-        text(&self.fields, "renewed_at")
+    pub fn renewed_at(&self) -> Option<Instant> {
+        instant(&self.fields, "renewed_at")
     }
 
-    /// Whether its lease still runs at `now` (seconds); a claim without a readable lease has run out.
+    /// Whether its lease still runs at `now`; a claim without a readable lease has run out.
     #[must_use]
-    pub fn runs_at(&self, now: i64) -> bool {
-        self.lease_expires_at()
-            .and_then(parse_iso)
-            .is_some_and(|until| until > now)
+    pub fn runs_at(&self, now: Instant) -> bool {
+        self.lease_expires_at().is_some_and(|until| until > now)
     }
 
     /// Its agent while its lease runs at `now`; none once it has run out, or for a claim without an agent.
     #[must_use]
-    pub fn holder(&self, now: i64) -> Option<&str> {
+    pub fn holder(&self, now: Instant) -> Option<&str> {
         if self.runs_at(now) {
             self.agent()
         } else {
@@ -123,7 +128,7 @@ impl Claim {
     }
 
     /// Its lease runs until `until` now, renewed at `at`.
-    pub fn renew(&mut self, until: &str, at: &str) {
+    pub fn renew(&mut self, until: Instant, at: Instant) {
         self.fields.insert("lease_expires_at".into(), json!(until));
         self.fields.insert("renewed_at".into(), json!(at));
     }
@@ -153,7 +158,7 @@ impl Completion {
         task: &str,
         agent: Option<&str>,
         (worktree, branch): (Option<&str>, Option<&str>),
-        completed_at: &str,
+        completed_at: Instant,
     ) -> Self {
         Self::from_value(&json!({
             "task": task, "agent": agent, "branch": branch, "worktree": worktree, "completed_at": completed_at,
@@ -182,7 +187,7 @@ stored_entry!(WaitingEntry);
 impl WaitingEntry {
     /// The task waiting as `wait` says, since `at`, in the working copy at `worktree` on `branch`.
     #[must_use]
-    pub fn new(wait: &Wait, (worktree, branch): (Option<&str>, Option<&str>), at: &str) -> Self {
+    pub fn new(wait: &Wait, (worktree, branch): (Option<&str>, Option<&str>), at: Instant) -> Self {
         Self::from_value(&json!({
             "task": wait.task, "status": wait.status, "waiting_on": wait.waiting_on, "questions": wait.questions,
             "review_state": wait.review_state, "worktree": worktree, "branch": branch, "at": at,
@@ -231,10 +236,10 @@ impl WaitingEntry {
         text(&self.fields, "branch")
     }
 
-    /// Since when it waits.
+    /// Since when it waits; none when its stamp is missing or isn't a time.
     #[must_use]
-    pub fn at(&self) -> Option<&str> {
-        text(&self.fields, "at")
+    pub fn at(&self) -> Option<Instant> {
+        instant(&self.fields, "at")
     }
 }
 
@@ -260,7 +265,7 @@ pub struct Decision<'a> {
 impl Resolution {
     /// `decision`, made at `at`, for the working copy at `worktree` the task waits in.
     #[must_use]
-    pub fn new(decision: &Decision, at: &str, worktree: Option<&str>) -> Self {
+    pub fn new(decision: &Decision, at: Instant, worktree: Option<&str>) -> Self {
         Self::from_value(&json!({
             "task": decision.task, "command": decision.command, "answers": decision.answers,
             "reason": decision.reason, "by": decision.by, "at": at, "worktree": worktree,

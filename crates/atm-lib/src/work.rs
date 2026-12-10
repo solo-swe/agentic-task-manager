@@ -3,26 +3,18 @@
 //! waited: its review rounds (`reviews`, and the round open now) and its blocks (`blocks`, and the block now). The
 //! task views carry it (`derived.work`), and the summary's agent time is made of it.
 
+use std::time::Duration;
+
 use atm_common::task::HistoryEntry;
-use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Kind, Task, Vocabulary};
+use atm_common::{Instant, Kind, Task, Vocabulary};
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
-/// A time in seconds since 1970, served as ISO 8601.
-#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's serialize_with passes a reference
-fn iso<S: Serializer>(seconds: &i64, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(&format_iso(*seconds))
-}
-
-/// A stretch of work: (start, end) in seconds since 1970, and who did it. Served as `{from, to, by?}`, the times in
-/// ISO 8601.
+/// A stretch of work, its `from` never after its `to`, and who did it. Served as `{from, to, by?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Span {
-    #[serde(serialize_with = "iso")]
-    pub from: i64,
-    #[serde(serialize_with = "iso")]
-    pub to: i64,
+    pub from: Instant,
+    pub to: Instant,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
 }
@@ -37,17 +29,19 @@ pub struct Work {
 }
 
 impl Work {
-    /// The work's length in seconds.
+    /// The work's length: its spans' added up.
     #[must_use]
-    pub fn seconds(&self) -> i64 {
-        self.spans.iter().map(|s| s.to - s.from).sum()
+    pub fn duration(&self) -> Duration {
+        self.spans
+            .iter()
+            .filter_map(|s| s.to.duration_since(s.from))
+            .sum()
     }
 }
 
 impl Serialize for Work {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[allow(clippy::cast_precision_loss)] // reason: seconds of work, far below 2^52
-        let minutes = self.seconds() as f64 / 60.0;
+        let minutes = self.duration().as_secs_f64() / 60.0;
         let mut served = serializer.serialize_struct("Work", 3)?;
         served.serialize_field("minutes", &minutes)?;
         served.serialize_field("live", &self.live)?;
@@ -60,10 +54,10 @@ impl Serialize for Work {
 /// each one's `by` (none when empty).
 fn intervals<'t>(
     recorded: impl Iterator<Item = HistoryEntry<'t>>,
-) -> Vec<(i64, i64, Option<String>)> {
+) -> Vec<(Instant, Instant, Option<String>)> {
     recorded
         .filter_map(|i| {
-            let (from, to) = (parse_iso(i.from()?)?, parse_iso(i.to()?)?);
+            let (from, to) = (i.from()?, i.to()?);
             let by = i.by().filter(|by| !by.is_empty()).map(String::from);
             (to >= from).then_some((from, to, by))
         })
@@ -73,19 +67,18 @@ fn intervals<'t>(
 /// The current attempt's stretch, (start, end), by its kind: to now while active; to the review's request or the
 /// block's start while it waits; to its completion once done (to its review's request in a file from before rounds
 /// were kept); none while it isn't started (to do, skipped).
-fn current(vocab: &Vocabulary, task: &Task, now: i64) -> Option<(i64, i64)> {
-    let at = |written: Option<&str>| written.and_then(parse_iso);
-    let start = at(task.started_at())?;
+fn current(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<(Instant, Instant)> {
+    let start = task.started_at()?;
     let end = match task.kind(vocab)? {
         Kind::Active => now,
-        Kind::Review => at(task.review_requested_at()).or_else(|| at(task.updated_at()))?,
-        Kind::Blocked => at(task.blocked_at()).or_else(|| at(task.updated_at()))?,
+        Kind::Review => task.review_requested_at().or_else(|| task.updated_at())?,
+        Kind::Blocked => task.blocked_at().or_else(|| task.updated_at())?,
         Kind::Done => {
             let rounds_kept = task.review_rounds().next().is_some();
-            let requested = at(task.review_requested_at()).filter(|_| !rounds_kept);
+            let requested = task.review_requested_at().filter(|_| !rounds_kept);
             requested
-                .or_else(|| at(task.completed_at()))
-                .or_else(|| at(task.updated_at()))
+                .or_else(|| task.completed_at())
+                .or_else(|| task.updated_at())
                 .unwrap_or(start)
         }
         Kind::Todo | Kind::Skipped => return None,
@@ -95,7 +88,7 @@ fn current(vocab: &Vocabulary, task: &Task, now: i64) -> Option<(i64, i64)> {
 }
 
 /// `(from, to)` less every waiting interval in `waits` (sorted by start): the pieces left, in order.
-fn less(from: i64, to: i64, waits: &[(i64, i64)]) -> Vec<(i64, i64)> {
+fn less(from: Instant, to: Instant, waits: &[(Instant, Instant)]) -> Vec<(Instant, Instant)> {
     let mut pieces = Vec::new();
     let mut at = from;
     for &(w_from, w_to) in waits {
@@ -119,15 +112,15 @@ fn less(from: i64, to: i64, waits: &[(i64, i64)]) -> Vec<(i64, i64)> {
 /// The task's work at `now`, or none when it holds none (never started, or started and gone back without a trace). A
 /// finished task without a known end has a zero-length span at its start.
 #[must_use]
-pub fn work_of(vocab: &Vocabulary, task: &Task, now: i64) -> Option<Work> {
-    let mut stretches: Vec<(i64, i64, Option<String>)> = intervals(task.attempts());
+pub fn work_of(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<Work> {
+    let mut stretches: Vec<(Instant, Instant, Option<String>)> = intervals(task.attempts());
     if let Some((from, to)) = current(vocab, task, now) {
         stretches.push((from, to, task.worker().map(String::from)));
     }
     if stretches.is_empty() {
         return None;
     }
-    let mut waits: Vec<(i64, i64)> = intervals(task.review_rounds())
+    let mut waits: Vec<(Instant, Instant)> = intervals(task.review_rounds())
         .into_iter()
         .chain(intervals(task.blocks()))
         .map(|(f, t, _)| (f, t))

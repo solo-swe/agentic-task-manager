@@ -126,8 +126,9 @@ fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
     assert_eq!(store.inbox(false).unwrap(), Inbox::empty());
     store
         .change(&mut |work| {
-            let mut item = InboxItem::new(1, "x", "Ada", "2026-12-09T10:00:00Z", None);
-            item.discard("no", "Ada", "2026-12-09T10:00:00Z");
+            let at = atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap();
+            let mut item = InboxItem::new(1, "x", "Ada", at, None);
+            item.discard("no", "Ada", at);
             work.inbox()?.add(item);
             Ok(())
         })

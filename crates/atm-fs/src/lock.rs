@@ -14,7 +14,6 @@ use std::{fs, io};
 
 use atm_common::home::write_text_atomic;
 use atm_common::py::to_json;
-use atm_common::time::{now_iso, parse_iso, real_now};
 use atm_common::{Error, Result};
 use serde_json::{Value, json};
 
@@ -26,7 +25,7 @@ const LOCK_OWNER: &str = "owner.json";
 /// Seconds a command waits for the lock (`ATM_LOCK_TIMEOUT` overrides).
 const LOCK_TIMEOUT: f64 = 10.0;
 /// A lock older than this is abandoned: commands hold it for milliseconds.
-const LOCK_STALE: f64 = 60.0;
+const LOCK_STALE: Duration = Duration::from_secs(60);
 const LOCK_POLL: Duration = Duration::from_millis(50);
 /// How many times the wait a waiter waits at most while the lock keeps changing hands (ATM-481): each new holder
 /// starts the wait again, as a queue that moves isn't a stuck holder, but a waiter that keeps losing gives up in the end.
@@ -61,28 +60,22 @@ fn owner_of(lock: &Path) -> Option<Value> {
     read_json(&lock.join(LOCK_OWNER))
 }
 
-/// Seconds since the lock was taken: from `owner.json`, or the folder itself if `owner.json` isn't written yet.
-fn lock_age(lock: &Path, owner: Option<&Value>) -> f64 {
-    #[allow(clippy::cast_precision_loss)]
-    // reason: seconds since 1970 fit an f64 exactly for millions of years
-    let now = real_now() as f64;
+/// How long ago the lock was taken: by `owner.json`, or the folder itself if `owner.json` isn't written yet; none when
+/// that can't be read or is later than the system's clock.
+fn lock_age(lock: &Path, owner: Option<&Value>) -> Duration {
     let since = match owner {
         Some(owner) => owner
             .get("acquired_at")
             .and_then(Value::as_str)
-            .and_then(parse_iso)
-            .map(|s| {
-                #[allow(clippy::cast_precision_loss)] // reason: as above
-                let s = s as f64;
-                s
-            }),
+            .and_then(atm_common::Instant::parse),
         None => fs::metadata(lock)
             .and_then(|m| m.modified())
             .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs_f64()),
+            .map(atm_common::Instant::from),
     };
-    since.map_or(0.0, |since| now - since)
+    since
+        .and_then(|since| atm_common::Instant::real_now().duration_since(since))
+        .unwrap_or(Duration::ZERO)
 }
 
 fn lock_is_stale(lock: &Path, owner: Option<&Value>) -> bool {
@@ -277,7 +270,10 @@ pub fn lock(directory: &Path, timeout: Option<f64>) -> Result<Lock> {
         held.push(lock.clone());
     }
     let held = Lock { path: lock };
-    let owner = json!({"host": host_name(), "pid": std::process::id(), "acquired_at": now_iso(), "token": new_token()});
+    let owner = json!({
+        "host": host_name(), "pid": std::process::id(), "acquired_at": atm_common::Instant::now(),
+        "token": new_token()
+    });
     write_text_atomic(&held.path.join(LOCK_OWNER), &(to_json(&owner) + "\n"))
         .map_err(io_error(&held.path))?;
     Ok(held)

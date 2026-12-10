@@ -124,10 +124,11 @@ fn hold_refuses_a_max_or_an_interval_out_of_range_and_a_dry_run_starts_nothing()
 
 #[test]
 fn durations_read_as_the_python_atm_writes_them() {
-    assert_eq!(format_duration(-5), "0s");
-    assert_eq!(format_duration(59), "59s");
-    assert_eq!(format_duration(600), "10m");
-    assert_eq!(format_duration(7800), "2h 10m");
+    let seconds = std::time::Duration::from_secs;
+    assert_eq!(format_duration(std::time::Duration::ZERO), "0s");
+    assert_eq!(format_duration(seconds(59)), "59s");
+    assert_eq!(format_duration(seconds(600)), "10m");
+    assert_eq!(format_duration(seconds(7800)), "2h 10m");
 }
 
 /// What a hook's stdin tells: the folder and the session when it names them; nothing from anything that isn't a JSON
@@ -166,7 +167,7 @@ fn the_hook_renews_only_its_agents_due_claims() {
             .store()
             .read_coordination()
             .claim(task)
-            .and_then(|c| c.renewed_at().map(str::to_owned))
+            .and_then(|c| c.renewed_at().map(|at| at.to_string()))
     };
     let mut f = three();
     renew_due_claims_of(&AGENT.into(), &mut f);

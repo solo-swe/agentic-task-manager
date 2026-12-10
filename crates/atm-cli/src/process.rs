@@ -1,17 +1,19 @@
 //! Other processes: whether one runs, when it started, and stopping it (the dashboard server's, a claim's watcher's
 //! shell).
 
-/// When process `pid` started, in seconds since 1970, or none when there is no such process (or it has ended): with
-/// its pid, it tells a process from a later one that got the same pid.
+use atm_common::Instant;
+
+/// When process `pid` started, to the second, or none when there is no such process (or it has ended): with its pid,
+/// it tells a process from a later one that got the same pid.
 #[must_use]
-pub fn process_started(pid: u32) -> Option<u64> {
+pub fn process_started(pid: u32) -> Option<Instant> {
     let pid = sysinfo::Pid::from_u32(pid);
     let mut system = sysinfo::System::new().ok()?;
     system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
     system
         .process(pid)
         .filter(|p| p.status() != sysinfo::ProcessStatus::Zombie)
-        .map(sysinfo::Process::start_time)
+        .map(|p| Instant::from_unix_seconds(i64::try_from(p.start_time()).unwrap_or(i64::MAX)))
 }
 
 /// Whether there is a process `pid` at all, one that ended but isn't reaped yet included.
@@ -72,7 +74,7 @@ pub fn shell_pid() -> u32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProcessIdentity {
     pub pid: u32,
-    started: u64,
+    started: Instant,
 }
 
 impl ProcessIdentity {
@@ -82,9 +84,9 @@ impl ProcessIdentity {
         process_started(pid).map(|started| Self { pid, started })
     }
 
-    /// When it started, in seconds since 1970
+    /// When it started, to the second
     #[must_use]
-    pub fn started(&self) -> u64 {
+    pub fn started(&self) -> Instant {
         self.started
     }
 

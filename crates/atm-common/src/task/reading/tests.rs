@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::Task;
 use crate::task::HistoryEntry;
 use crate::vocabulary::{Kind, Vocabulary};
+use crate::{Instant, Task};
 
 fn task(stored: Value) -> Task {
     Task::from_value(stored).expect("a task")
@@ -49,10 +49,11 @@ fn text_fields_are_read_and_absent_when_missing_or_not_text() {
 
 #[test]
 fn who_and_when_are_read_as_written() {
+    let minute = |m: u32| format!("2026-05-01T08:{m:02}:00Z");
     let t = task(json!({
-        "created_by": "hakan", "created_at": "c", "updated_at": "u", "started_at": "s", "completed_at": "d",
-        "skipped_at": "k", "merged_at": "m", "reviewed_at": "r", "blocked_at": "b", "review_requested_at": "q",
-        "key": "ATM-7"
+        "created_by": "hakan", "created_at": minute(1), "updated_at": minute(2), "started_at": minute(3),
+        "completed_at": minute(4), "skipped_at": minute(5), "merged_at": minute(6), "reviewed_at": minute(7),
+        "blocked_at": minute(8), "review_requested_at": minute(9), "key": "ATM-7"
     }));
     assert_eq!(t.created_by(), Some("hakan"));
     assert_eq!(
@@ -67,19 +68,21 @@ fn who_and_when_are_read_as_written() {
             t.blocked_at(),
             t.review_requested_at(),
         ],
-        ["c", "u", "s", "d", "k", "m", "r", "b", "q"].map(Some)
+        [1, 2, 3, 4, 5, 6, 7, 8, 9].map(|m| Instant::parse(&minute(m)))
     );
     assert_eq!(t.key(), Some("ATM-7"));
-    let none =
-        task(json!({"created_by": 1, "blocked_at": null, "review_requested_at": [], "key": 7}));
+    let none = task(
+        json!({"created_by": 1, "blocked_at": null, "review_requested_at": [], "started_at": "s", "key": 7}),
+    );
+    assert_eq!((none.created_by(), none.key()), (None, None));
     assert_eq!(
         (
-            none.created_by(),
             none.blocked_at(),
             none.review_requested_at(),
-            none.key()
+            none.started_at()
         ),
-        (None, None, None, None)
+        (None, None, None),
+        "a time that isn't one is none"
     );
 }
 
@@ -114,7 +117,7 @@ fn the_stretches_of_its_work_and_waits_are_read_as_stored() {
     let t = task(json!({
         "attempts": [{"from": "a", "to": "b", "by": "x"}, 1],
         "blocks": [{"from": "c", "to": "d", "on": "user"}],
-        "reviews": ["junk", {"from": "e", "to": "f"}, {"from": "g", "to": "h"}],
+        "reviews": ["junk", {"from": "2026-05-01T08:00:00Z", "to": "f"}, {"from": "g", "to": "h"}],
         "requirements": ["FR-1", 2], "use_cases": ["UC-1"]
     }));
     assert_eq!(
@@ -129,7 +132,7 @@ fn the_stretches_of_its_work_and_waits_are_read_as_stored() {
         t.review_rounds()
             .map(HistoryEntry::from)
             .collect::<Vec<_>>(),
-        [Some("e"), Some("g")]
+        [Instant::parse("2026-05-01T08:00:00Z"), None]
     );
     assert_eq!(t.requirements().collect::<Vec<_>>(), ["FR-1"]);
     assert_eq!(t.use_cases().collect::<Vec<_>>(), ["UC-1"]);
@@ -245,9 +248,12 @@ fn notes_and_sprint_history_give_their_entries_that_are_objects() {
 
 #[test]
 fn an_older_files_last_failure_is_read_when_it_says_something() {
-    let failed = task(json!({"last_failure": {"at": "t", "reason": "r"}}));
+    let failed = task(json!({"last_failure": {"at": "2026-05-01T08:00:00Z", "reason": "r"}}));
     let failure = failed.last_failure().unwrap();
-    assert_eq!((failure.at(), failure.reason()), (Some("t"), Some("r")));
+    assert_eq!(
+        (failure.at(), failure.reason()),
+        (Instant::parse("2026-05-01T08:00:00Z"), Some("r"))
+    );
     for odd in [json!({}), json!("r"), json!(null)] {
         assert_eq!(
             task(json!({"last_failure": odd})).last_failure(),
@@ -304,7 +310,7 @@ fn reviews_and_work_with_the_user_are_read_from_their_marks() {
 
 #[test]
 fn a_task_finished_when_it_was_completed_or_skipped_else_last_changed() {
-    let at = |text: &str| crate::time::parse_iso(text);
+    let at = Instant::parse;
     let (done, skipped, changed) = (
         "2026-05-01T00:00:00Z",
         "2026-05-02T00:00:00Z",

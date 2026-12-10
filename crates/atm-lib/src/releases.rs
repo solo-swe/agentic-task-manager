@@ -5,11 +5,10 @@
 use atm_common::ids::valid_short_id;
 use atm_common::py::repr_str;
 use atm_common::task::TextField;
-use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::is_date;
 use atm_common::{
-    Error, Kind, KindCounts, Release, ReleaseField, ReleaseState, Result, Sprint, SprintField,
-    Task, Vocabulary,
+    Error, Instant, Kind, KindCounts, Release, ReleaseField, ReleaseState, Result, Sprint,
+    SprintField, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -211,14 +210,14 @@ fn take_pr_tasks(tasks: &mut [Task], number: i64, id: &str, release: &mut Releas
 /// into it; with `released_at` it shipped already.
 ///
 /// # Errors
-/// A malformed ID, PR number or time, a release already there, a PR with no tasks, a bad target date.
+/// A malformed ID or PR number, a release already there, a PR with no tasks, a bad target date.
 pub fn add_release(
     project: &mut Project,
     id: &str,
     name: Option<&str>,
     target: Option<&str>,
     prs: &[i64],
-    released_at: Option<&str>,
+    released_at: Option<Instant>,
 ) -> Result<AddedRelease> {
     if !valid_short_id(id) {
         return Err(invalid(format!(
@@ -228,14 +227,6 @@ pub fn add_release(
     }
     if prs.iter().any(|n| *n <= 0) {
         return Err(invalid("--pr needs a pull request number"));
-    }
-    if let Some(at) = released_at
-        && parse_iso(at).is_none()
-    {
-        return Err(invalid(format!(
-            "--released-at needs a time like 2026-10-24T18:00:00Z, not {}",
-            repr_str(at)
-        )));
     }
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
@@ -333,14 +324,22 @@ pub fn mark_release(
     mark: &Mark,
     force: bool,
 ) -> Result<MarkedRelease> {
-    if let Mark::Released(Some(date)) = mark
-        && !is_date(&json!(date))
-    {
-        return Err(invalid(format!(
-            "--released {}: use a date, YYYY-MM-DD",
-            repr_str(date)
-        )));
-    }
+    // Released on the date given (its midnight, UTC), else now
+    let when = match mark {
+        Mark::Released(Some(date)) => Some(
+            Some(date)
+                .filter(|d| is_date(&json!(d)))
+                .and_then(|d| Instant::parse(&format!("{d}T00:00:00Z")))
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "--released {}: use a date, YYYY-MM-DD",
+                        repr_str(date)
+                    ))
+                })?,
+        ),
+        Mark::Released(None) => Some(project.now()),
+        Mark::Planned => None,
+    };
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
@@ -364,8 +363,8 @@ pub fn mark_release(
             .map(id_of)
             .collect();
         let release = &mut releases[at];
-        match mark {
-            Mark::Released(date) => {
+        match when {
+            Some(when) => {
                 if !open.is_empty() && !force {
                     let n = open.len();
                     return Err(invalid(format!(
@@ -377,10 +376,9 @@ pub fn mark_release(
                         if n == 1 { "it" } else { "them" },
                     )));
                 }
-                let when = date.map_or_else(now_iso, |d| format!("{d}T00:00:00Z"));
-                release.release(&when);
+                release.release(when);
             }
-            Mark::Planned => release.plan_again(),
+            None => release.plan_again(),
         }
         store_releases(work, &releases)?;
         Ok(MarkedRelease {

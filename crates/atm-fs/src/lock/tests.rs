@@ -91,12 +91,14 @@ fn an_owner_is_described_by_its_pid_host_and_time_and_none_as_another_process() 
 fn a_lock_of_another_machine_is_stale_by_its_age_only_and_one_at_an_unreadable_time_is_not() {
     // An owner with its time: the folder is never read, so it needn't exist
     let lock = Path::new("never-read").join(LOCK_DIR);
-    let since = |at: &str| json!({"host": "elsewhere", "pid": 999_999, "acquired_at": at});
+    let since = |at: &Value| json!({"host": "elsewhere", "pid": 999_999, "acquired_at": at});
+    let now = atm_common::Instant::real_now();
     // (acquired at, stale)
     for (at, stale) in [
-        (atm_common::time::format_iso(real_now() - 3600), true),
-        (now_iso(), false),
-        ("yesterday".to_string(), false),
+        (json!(now - Duration::from_secs(3600)), true),
+        (json!(now), false),
+        (json!(now + Duration::from_secs(3600)), false),
+        (json!("yesterday"), false),
     ] {
         assert_eq!(lock_is_stale(&lock, Some(&since(&at))), stale, "{at}");
     }

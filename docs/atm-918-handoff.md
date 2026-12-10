@@ -550,6 +550,36 @@ the atm that opened it.
   `Result` it never fails with, its callers' `?` left for ATM-925.
 - Behavior: see "Behavior changes made on the way".
 
+## ATM-933: time typed
+
+From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".
+- `atm_common::Instant` (`instant.rs`): a point in time, UTC, to the second; read from and written as atm writes a
+  time (`Display`, `FromStr`, serde: every file byte for byte the same), ordered, moved by a `Duration`
+  (`duration_since`, `seconds_since` for a signed lead or lag), its calendar fields in UTC and the local zone, the
+  due-date rules (`days_until`, `end_of_day`), `parse_rfc3339` for a time a person types, `From<SystemTime>`. Not
+  `std::time::Instant`, which can't be written down or compared across processes.
+- `Clock::now() -> Instant` (`now_iso`, `local_now` gone); `FixedClock::at(Instant)`, `set`, `advance(Duration)`.
+  `time` is private to atm-common: its helpers are `Instant`'s.
+- Every crate takes and gives `Instant` and `Duration`: the task's times (its methods take `at: Instant`, its readers
+  give `Option<Instant>`; its JSON storage is ATM-932's), sprints, releases, the inbox, reviews (headers, rounds,
+  comments), the coordination record's claims and leases, the workspaces' entries, the lock's stale age, the
+  summaries, the timeline, the stats, the server's start, a process's start. `Project::now()`, `MemoryRuntime::NOW`
+  an `Instant`.
+- A time given on the command line (`atm vcs merge --at`, `atm release add --released-at`, `atm review watch
+  --since`) is parsed at the CLI's edge; atm-lib takes the `Instant`.
+- Kept as numbers or text on purpose: the review watch's lease and reminder files (Unix seconds, their format), the
+  claim watcher's `--until` (fractional seconds), file stamps (nanoseconds), the stats' milliseconds (the dashboard's
+  unit), dates that are days (`YYYY-MM-DD`), the merge drivers' raw comparisons of stored values.
+- Behavior (for the changelog): files written are unchanged. A stored time that isn't one now reads as absent where
+  it was echoed (status, waiting, summary, the board, `inbox show`, `task show`; a waiting task's `since` falls back
+  to its `updated_at`; a claim line says `None` for a lease end that isn't a time); a review header's time with an
+  offset is written back with `Z`, one without a time of day is an error; a `comments.md` comment whose time isn't one
+  is kept as an unread line; a round file with a bad `at` is reported; the phases migration stamps a malformed
+  `created_at` with the migration's time; a sprint's start or end given as a date is left out of the timeline and the
+  recent sprints. `atm release edit --released` without a time uses the project's clock (it read the system's; they
+  differ only under `ATM_NOW`). A merge time given with `--at` is stored as atm writes a time. The hidden `atm
+  _claim-watch --started` takes a time, not seconds.
+
 ## The stores' contracts
 
 Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

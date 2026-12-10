@@ -13,7 +13,7 @@ use crate::project::Project;
 /// An unknown task (it says when the task is archived), a note too long, a store error.
 pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result<Task> {
     let actor = project.actor().cloned();
-    let stamp = project.now_iso();
+    let stamp = project.now();
     project.change(|work: &mut ChangeData| {
         let (tasks, at) = snapshot(&work.record, task_id);
         let Some(at) = at else {
@@ -23,8 +23,8 @@ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result
             return Err(crate::lookup::no_task(task_id, archived));
         };
         let mut task = tasks[at].clone();
-        task.add_note(NoteKind::Note, text, actor.as_ref(), &stamp)?;
-        task.touch(actor.as_ref(), &stamp);
+        task.add_note(NoteKind::Note, text, actor.as_ref(), stamp)?;
+        task.touch(actor.as_ref(), stamp);
         work.tasks()[at] = task.clone();
         Ok(task)
     })

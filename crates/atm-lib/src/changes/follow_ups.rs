@@ -4,8 +4,7 @@
 use atm_common::archive::{ArchiveHint, archive_hint};
 use atm_common::py::repr_str;
 use atm_common::rules::{ArchivedTask, ForeignDependency, unfinished_dependencies};
-use atm_common::time::format_iso;
-use atm_common::{ForeignReference, Kind, Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{ForeignReference, Instant, Kind, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
 
 /// The to-do tasks waiting on `task_id` whose dependencies are now all done.
@@ -48,10 +47,10 @@ pub(super) fn stranded(vocab: &Vocabulary, task: &Task, task_id: &str) -> Option
 pub(super) fn archive_hint_once(
     work: &mut ChangeData,
     vocab: &Vocabulary,
-    now: i64,
+    now: Instant,
 ) -> Option<ArchiveHint> {
     let hint = archive_hint(&work.record, vocab, work.size(), now)?;
-    let today: String = format_iso(now).chars().take(10).collect();
+    let today: String = now.to_string().chars().take(10).collect();
     if work.coordination.hint("archive") == Some(today.as_str()) {
         return None;
     }

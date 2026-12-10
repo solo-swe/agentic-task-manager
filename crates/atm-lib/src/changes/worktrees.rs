@@ -3,9 +3,8 @@
 
 use atm_common::coordination::{Resolution, WaitingEntry};
 use atm_common::rules::{ArchivedTask, ForeignDependency};
-use atm_common::time::format_iso;
 use atm_common::{
-    Actor, CoordinationRecord, ForeignReference, Kind, Task, Vocabulary, task_id as id_of,
+    Actor, CoordinationRecord, ForeignReference, Instant, Kind, Task, Vocabulary, task_id as id_of,
 };
 use atm_db::working::ChangeData;
 
@@ -29,7 +28,7 @@ pub(super) fn apply_resolutions(
     vocab: &Vocabulary,
     archived: &ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
-    now: i64,
+    now: Instant,
 ) {
     let here = work.here().worktree.clone();
     for (task_id, record) in work.coordination.resolutions() {
@@ -62,7 +61,7 @@ pub(super) fn apply_resolutions(
             vocab,
             &others,
             by.as_ref(),
-            &format_iso(now),
+            now,
             archived,
             foreign,
         )

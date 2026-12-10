@@ -13,7 +13,7 @@ use atm_common::PathText;
 use atm_common::archive::archive_hint;
 use atm_common::home::write_text_atomic;
 use atm_common::py::{to_json, truthy};
-use atm_common::{Error, Kind, Result, Vocabulary};
+use atm_common::{Error, Instant, Kind, Result, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
@@ -306,7 +306,7 @@ fn has_phases(document: &Value, archive: &Value) -> bool {
 
 /// [`phases_to_sprints`] on the files under the lock at `now`, staging them in git (not committing). The sprints it
 /// added, or none when there was nothing to convert.
-fn migrate_phases(paths: &Paths, now: i64) -> Result<Option<Vec<Value>>> {
+fn migrate_phases(paths: &Paths, now: Instant) -> Result<Option<Vec<Value>>> {
     let precheck = || -> Result<bool> {
         Ok(has_phases(
             &load_stored(paths)?.document,
@@ -326,7 +326,7 @@ fn migrate_phases(paths: &Paths, now: i64) -> Result<Option<Vec<Value>>> {
             &mut document,
             tasks_mut(&mut archived),
             &loaded.vocabulary,
-            &atm_common::time::format_iso(now),
+            now,
         );
         if let Some(meta) = archived.get_mut("meta").and_then(Value::as_object_mut) {
             meta.shift_remove("phases");
@@ -653,7 +653,7 @@ fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
 ///
 /// # Errors
 /// When a file can't be moved, read or written.
-pub fn migrate(paths: &Paths, now: i64) -> Result<Map<String, Value>> {
+pub fn migrate(paths: &Paths, now: Instant) -> Result<Map<String, Value>> {
     let root = &paths.root;
     let mut result: Map<String, Value> = json!({
         "moved": null,

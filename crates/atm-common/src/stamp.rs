@@ -3,8 +3,11 @@
 //! changed. Compared for equality, and served only as part of an `ETag`'s input.
 
 use std::path::Path;
+use std::time::Duration;
 
 use serde::{Serialize, Serializer};
+
+use crate::Instant;
 
 /// A file's size and modification time, in nanoseconds since 1970: it changes when the file is written.
 ///
@@ -30,6 +33,13 @@ impl FileStamp {
             size: meta.len(),
             modified,
         })
+    }
+
+    /// When the file was last written, to the second (1970 on a file system that gives no modification time).
+    #[must_use]
+    pub fn modified_at(&self) -> Instant {
+        let seconds = u64::try_from(self.modified / 1_000_000_000).unwrap_or(u64::MAX);
+        Instant::EPOCH + Duration::from_secs(seconds)
     }
 }
 

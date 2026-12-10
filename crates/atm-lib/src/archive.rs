@@ -16,8 +16,7 @@ use std::collections::HashSet;
 
 use atm_common::archive::archivable_by;
 use atm_common::keys::{keys_format, next_task_number};
-use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, Instant, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -86,7 +85,7 @@ fn drop_duplicates(record: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<A
 }
 
 /// `--before` as a time: a date (`2026-05-01`) or a full ISO time; none without one.
-fn parse_before(before: Option<&str>) -> Result<Option<i64>> {
+fn parse_before(before: Option<&str>) -> Result<Option<Instant>> {
     let Some(before) = before.filter(|b| !b.is_empty()) else {
         return Ok(None);
     };
@@ -95,7 +94,7 @@ fn parse_before(before: Option<&str>) -> Result<Option<i64>> {
     } else {
         format!("{before}T00:00:00Z")
     };
-    parse_iso(&text)
+    Instant::parse(&text)
         .map(Some)
         .ok_or_else(|| Error::Invalid(format!("--before {before}: use a date like 2026-05-01")))
 }
@@ -105,8 +104,8 @@ fn plan_archive(
     record: &ProjectRecord,
     archive: &mut ProjectRecord,
     request: &ArchiveRequest,
-    before: Option<i64>,
-    now: i64,
+    before: Option<Instant>,
+    now: Instant,
 ) -> Result<(Vec<Task>, Vec<ArchivedId>, Vec<KeptTask>)> {
     let vocab = Vocabulary::of_record(record)?;
     let dropped = drop_duplicates(record, archive);
@@ -147,7 +146,7 @@ fn write_archive(
     work: &mut ChangeData,
     mut archive: ProjectRecord,
     moving: Vec<Task>,
-    now: i64,
+    now: Instant,
 ) -> Result<()> {
     let ids: Vec<ArchivedId> = moving.iter().map(id_of).collect();
     work.moving_into_archive();
@@ -158,7 +157,7 @@ fn write_archive(
         let next = next_free_number(&work.record);
         work.record.set_next_id(next);
     }
-    archive.set_archived_at(&format_iso(now));
+    archive.set_archived_at(now);
     archive.tasks_mut().extend(moving);
     let count = archive.tasks().len();
     work.tasks().retain(|t| !ids.contains(&id_of(t)));

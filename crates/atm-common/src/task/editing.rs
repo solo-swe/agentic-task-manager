@@ -6,8 +6,8 @@
 use serde_json::{Value, json};
 
 use super::Task;
-use crate::Result;
 use crate::py::{py_list, truthy};
+use crate::{Instant, Result};
 
 /// A field of a task that holds one text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,7 +100,7 @@ impl Task {
     }
 
     /// Created at `at`, by `by` when someone is named: its first change too.
-    pub fn mark_created(&mut self, at: &str, by: Option<&str>) {
+    pub fn mark_created(&mut self, at: Instant, by: Option<&str>) {
         self.insert("created_at".into(), json!(at));
         self.insert("updated_at".into(), json!(at));
         if let Some(by) = by {
@@ -258,7 +258,7 @@ impl Task {
 
     /// In `sprint` (a sprint's ID), or in the backlog (`None`), from `at`. Every change ends the open `sprint_history`
     /// entry and, for a sprint, starts a new one (SR-2.5). Whether anything changed.
-    pub fn set_sprint(&mut self, sprint: Option<&str>, at: &str) -> bool {
+    pub fn set_sprint(&mut self, sprint: Option<&str>, at: Instant) -> bool {
         if self.get("sprint").and_then(Value::as_str) == sprint
             && (sprint.is_some() || self.get("sprint").is_none_or(Value::is_null))
         {

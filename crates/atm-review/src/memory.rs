@@ -82,7 +82,7 @@ impl MemoryStore {
 
     /// Apply `edit` to a review, mark it updated and tell the subscriptions.
     fn edit<T>(&mut self, id: &ReviewId, edit: impl FnOnce(&mut Review) -> Result<T>) -> Result<T> {
-        let stamp = self.clock.now_iso();
+        let stamp = self.clock.now();
         let review = self
             .reviews
             .iter_mut()
@@ -125,7 +125,7 @@ impl ReviewStore for MemoryStore {
             .max()
             .unwrap_or(0)
             + 1;
-        let now = self.clock.now_iso();
+        let now = self.clock.now();
         let header = ReviewHeader {
             id: ReviewId::new(),
             reference: ReviewRef::numbered(number),
@@ -135,8 +135,8 @@ impl ReviewStore for MemoryStore {
             tasks: new.tasks,
             author: new.author,
             reviewers: new.reviewers,
-            created: now.clone(),
-            updated: now.clone(),
+            created: now,
+            updated: now,
         };
         self.patches.insert((header.id.clone(), 1), new.first.patch);
         self.reviews.push(Review {
@@ -187,8 +187,8 @@ impl ReviewStore for MemoryStore {
     }
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
-        let stamp = self.clock.now_iso();
-        let number = self.edit(id, |review| Ok(review.push_round(&round, &stamp)))?;
+        let stamp = self.clock.now();
+        let number = self.edit(id, |review| Ok(review.push_round(&round, stamp)))?;
         self.patches.insert((id.clone(), number), round.patch);
         Ok(number)
     }
@@ -215,8 +215,8 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now_iso();
-        self.edit(id, |review| Ok(review.push_chain(anchor, body, by, &stamp)))
+        let stamp = self.clock.now();
+        self.edit(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
     }
 
     fn add_poke(
@@ -226,8 +226,8 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now_iso();
-        self.edit(id, |review| Ok(review.push_poke(anchor, body, by, &stamp)))
+        let stamp = self.clock.now();
+        self.edit(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
     }
 
     fn reply(
@@ -237,8 +237,8 @@ impl ReviewStore for MemoryStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now_iso();
-        self.edit(id, |review| review.push_reply(to, body, by, &stamp))
+        let stamp = self.clock.now();
+        self.edit(id, |review| review.push_reply(to, body, by, stamp))
     }
 
     fn edit_comment(&mut self, id: &ReviewId, comment: &CommentId, body: &str) -> Result<()> {
@@ -391,18 +391,16 @@ mod tests {
                 first: round(),
             })
             .unwrap();
-        assert_eq!(header.updated, "2026-05-01T08:00:00Z");
+        assert_eq!(header.updated.to_string(), "2026-05-01T08:00:00Z");
         clock.advance(std::time::Duration::from_mins(1));
         store.add_round(&header.id, round()).unwrap();
         let comment = store
             .add_comment(&header.id, Anchor::default(), "Fine.", &by)
             .unwrap();
         let review = store.get_review(&header.reference).unwrap();
-        assert_eq!(review.header.updated, "2026-05-01T08:01:00Z");
-        assert_eq!(review.rounds.last().unwrap().at, "2026-05-01T08:01:00Z");
-        assert_eq!(
-            store.get_comment(&header.id, &comment).unwrap().at,
-            "2026-05-01T08:01:00Z"
-        );
+        let later = atm_common::Instant::parse("2026-05-01T08:01:00Z").unwrap();
+        assert_eq!(review.header.updated, later);
+        assert_eq!(review.rounds.last().unwrap().at, later);
+        assert_eq!(store.get_comment(&header.id, &comment).unwrap().at, later);
     }
 }

@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::Inbox;
+use crate::Instant;
 use crate::inbox::{InboxItem, InboxState};
 
 fn inbox(stored: Value) -> Inbox {
@@ -104,7 +105,7 @@ fn an_item_added_is_the_last_and_the_next_number_is_past_it() {
         number,
         "an idea",
         "Ada",
-        "2026-12-09T10:00:00Z",
+        Instant::parse("2026-12-09T10:00:00Z").unwrap(),
         None,
     ));
     assert_eq!(numbers(&read), [1, 2]);
@@ -116,7 +117,7 @@ fn an_item_added_is_the_last_and_the_next_number_is_past_it() {
     );
     read.item_mut(2)
         .expect("the new one")
-        .discard("no", "Ada", "t");
+        .discard("no", "Ada", Instant::EPOCH);
     assert_eq!(read.items()[1].state(), InboxState::Discarded);
     assert!(read.item_mut(7).is_none());
 }

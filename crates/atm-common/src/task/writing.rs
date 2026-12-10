@@ -5,10 +5,10 @@
 use serde_json::{Map, Value, json};
 
 use super::Task;
-use crate::Actor;
 use crate::coordination::WaitingEntry;
 use crate::py::truthy;
 use crate::vocabulary::{Kind, Vocabulary};
+use crate::{Actor, Instant};
 
 /// The fields an attempt at a task leaves, which going back to to do clears (DM-4.4).
 const ATTEMPT_FIELDS: [&str; 13] = [
@@ -29,7 +29,7 @@ const ATTEMPT_FIELDS: [&str; 13] = [
 
 impl Task {
     /// Every change records when, and by whom when someone is named (CLI-3.5).
-    pub fn touch(&mut self, by: Option<&Actor>, at: &str) {
+    pub fn touch(&mut self, by: Option<&Actor>, at: Instant) {
         self.insert("updated_at".into(), json!(at));
         if let Some(by) = by.map(ToString::to_string).filter(|b| !b.is_empty()) {
             self.insert("updated_by".into(), json!(by));
@@ -43,7 +43,7 @@ impl Task {
         &mut self,
         vocab: &Vocabulary,
         by: Option<&Actor>,
-        at: &str,
+        at: Instant,
         keep_commit: bool,
     ) {
         let todo = vocab
@@ -62,10 +62,9 @@ impl Task {
         let end = self
             .get(stopped)
             .and_then(Value::as_str)
-            .filter(|t| !t.is_empty())
-            .unwrap_or(at)
-            .to_string();
-        self.end_attempt(&end, None);
+            .and_then(Instant::parse)
+            .unwrap_or(at);
+        self.end_attempt(end, None);
         self.insert("status".into(), json!(todo));
         self.touch(by, at);
         for field in ATTEMPT_FIELDS {
@@ -80,7 +79,7 @@ impl Task {
     /// who started it, so its work still counts once going back to to do clears the attempt's fields. A task never
     /// started records none, nor one already recorded (a lapse ends it at its last update, before
     /// [`Task::back_to_todo`]).
-    pub fn end_attempt(&mut self, to: &str, outcome: Option<&str>) {
+    pub fn end_attempt(&mut self, to: Instant, outcome: Option<&str>) {
         let Some(from) = self.get("started_at").filter(|v| truthy(v)).cloned() else {
             return;
         };
@@ -96,7 +95,11 @@ impl Task {
             .or_else(|| self.get("agent"))
             .filter(|v| truthy(v))
             .cloned();
-        let to = if from.as_str().is_some_and(|f| f > to) {
+        let to = if from
+            .as_str()
+            .and_then(Instant::parse)
+            .is_some_and(|f| f > to)
+        {
             from.clone()
         } else {
             json!(to)
@@ -144,7 +147,7 @@ impl Task {
 
     /// Its wait on a question ended at `at`: the block is kept in `blocks` with who it waited on, so waiting time can
     /// be measured. Nothing for a task that records no block.
-    pub fn end_block(&mut self, at: &str) {
+    pub fn end_block(&mut self, at: Instant) {
         let Some(from) = self.get("blocked_at").filter(|v| truthy(v)).cloned() else {
             return;
         };
@@ -154,7 +157,7 @@ impl Task {
 
     /// Its round of review ended: kept in `reviews`, from when it was asked for to when it was decided (`at` for one
     /// never decided), with the decision when it is one of `decisions`. Nothing for a task no review was asked for.
-    pub fn end_review_round(&mut self, at: &str, decisions: &[&str]) {
+    pub fn end_review_round(&mut self, at: Instant, decisions: &[&str]) {
         let Some(from) = self
             .get("review_requested_at")
             .filter(|v| truthy(v))
@@ -181,27 +184,27 @@ impl Task {
     }
 
     /// Blocked at `at`, waiting on `waiting_on` with `questions`.
-    pub fn block(&mut self, waiting_on: Option<&str>, questions: &[String], at: &str) {
+    pub fn block(&mut self, waiting_on: Option<&str>, questions: &[String], at: Instant) {
         self.insert("waiting_on".into(), json!(waiting_on));
         self.insert("questions".into(), json!(questions));
         self.insert("blocked_at".into(), json!(at));
     }
 
     /// A review of it was asked for at `at`: it waits for the reviewer.
-    pub fn request_review(&mut self, at: &str) {
+    pub fn request_review(&mut self, at: Instant) {
         self.insert("review_requested_at".into(), json!(at));
         self.insert("review_state".into(), json!("waiting"));
     }
 
     /// Its review was decided at `at` (`approved`, `changes_requested` or `rejected`).
-    pub fn decide_review(&mut self, decision: Option<&str>, at: &str) {
+    pub fn decide_review(&mut self, decision: Option<&str>, at: Instant) {
         self.insert("review_state".into(), json!(decision));
         self.insert("reviewed_at".into(), json!(at));
     }
 
     /// Skipped at `at`: it waits on nothing any more. `resolution` says why when it isn't the default (won't do),
     /// `duplicate_of` the task it duplicates.
-    pub fn skip(&mut self, at: &str, resolution: Option<&str>, duplicate_of: Option<&str>) {
+    pub fn skip(&mut self, at: Instant, resolution: Option<&str>, duplicate_of: Option<&str>) {
         for field in ["waiting_on", "questions", "blocked_at"] {
             self.shift_remove(field);
         }
@@ -216,7 +219,7 @@ impl Task {
 
     /// Its work started at `at`, by `by` when someone is named: a new round of work, so what the last one left (its
     /// review asked for, its completion) goes.
-    pub fn start(&mut self, at: &str, by: Option<&str>) {
+    pub fn start(&mut self, at: Instant, by: Option<&str>) {
         self.insert("started_at".into(), json!(at));
         for field in [
             "review_requested_at",
@@ -232,7 +235,7 @@ impl Task {
     }
 
     /// Done at `at`, by `by` when someone is named, with its `commit` when one is given.
-    pub fn complete(&mut self, at: &str, by: Option<&str>, commit: Option<&str>) {
+    pub fn complete(&mut self, at: Instant, by: Option<&str>, commit: Option<&str>) {
         self.insert("completed_at".into(), json!(at));
         if let Some(by) = by {
             self.insert("completed_by".into(), json!(by));
@@ -254,7 +257,7 @@ impl Task {
     }
 
     /// Its pull request was merged at `at`.
-    pub fn record_merge(&mut self, at: &str) {
+    pub fn record_merge(&mut self, at: Instant) {
         self.insert("merged_at".into(), json!(at));
     }
 

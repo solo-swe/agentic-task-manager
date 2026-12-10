@@ -1,6 +1,7 @@
 //! The summary as it is served (docs/multi-project-api.md §3.2): each struct's fields in the order the dashboard has
 //! always had them, a task's `key` last and only in a keys-format project.
 
+use atm_common::Instant;
 use atm_common::review::ReviewRef;
 use serde::Serialize;
 
@@ -55,7 +56,7 @@ pub struct NamedTask {
 pub struct FinishedTask {
     pub id: Option<String>,
     pub name: String,
-    pub completed_at: Option<String>,
+    pub completed_at: Option<Instant>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
 }
@@ -140,20 +141,20 @@ pub enum CardFacts {
     },
     Active {
         by: Option<String>,
-        since: Option<String>,
+        since: Option<Instant>,
     },
     Review {
-        since: Option<String>,
+        since: Option<Instant>,
         #[serde(skip_serializing_if = "Option::is_none")]
         review: Option<ReviewLink>,
     },
     Blocked {
-        since: Option<String>,
+        since: Option<Instant>,
         waiting_on: Option<String>,
         questions: usize,
     },
     Done {
-        completed_at: Option<String>,
+        completed_at: Option<Instant>,
     },
 }
 
@@ -193,7 +194,7 @@ pub struct Board {
 /// The overview card's line: since when, how many tasks, the agent time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CardStats {
-    pub started: Option<String>,
+    pub started: Option<Instant>,
     pub tasks: usize,
     pub agent_minutes: i64,
 }
@@ -229,7 +230,7 @@ pub struct ProjectSummary {
     pub description: Option<String>,
     /// Its short name (`meta.key`), which the app's tabs are titled by (ATM-754).
     pub key: Option<String>,
-    pub last_activity: Option<String>,
+    pub last_activity: Option<Instant>,
     pub completions_14d: [u64; super::SUMMARY_DAYS],
     pub board: Board,
     /// The active sprint's board, all its finished tasks shown.

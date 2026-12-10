@@ -6,6 +6,7 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use super::{InboxItem, ReplyKind, item_key};
+use crate::Instant;
 
 /// What a task an injected item became is now (ATM-773).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -100,7 +101,8 @@ pub struct ThreadReply {
     /// What it is; none for a kind this atm doesn't know.
     pub kind: Option<ReplyKind>,
     pub by: String,
-    pub at: String,
+    /// When it was written; none when the file's stamp isn't a time.
+    pub at: Option<Instant>,
     pub body: String,
     /// The question an answer answers.
     pub answers: Option<String>,

@@ -36,6 +36,22 @@ fn a_stamp_is_served_as_a_pair_with_its_time_as_text() {
     assert_eq!(json!(None::<FileStamp>), json!(null));
 }
 
+/// The time a file was written, to the second; 1970 without one, the latest time atm counts past its range
+#[test]
+fn a_files_stamp_says_when_it_was_written_to_the_second() {
+    let at = |modified| FileStamp { size: 1, modified }.modified_at().to_string();
+    assert_eq!(at(1_765_000_000_999_999_999), "2025-12-06T05:46:40Z");
+    assert_eq!(at(0), "1970-01-01T00:00:00Z");
+    assert_eq!(
+        FileStamp {
+            size: 1,
+            modified: u128::MAX
+        }
+        .modified_at(),
+        crate::Instant::from_unix_seconds(i64::MAX)
+    );
+}
+
 #[test]
 fn a_revision_changes_with_what_it_is_made_from_and_is_served_as_text() {
     let file = |size, modified| Revision::of_file(FileStamp { size, modified });

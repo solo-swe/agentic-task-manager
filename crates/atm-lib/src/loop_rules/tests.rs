@@ -10,7 +10,12 @@ fn task(value: Value) -> Task {
 const HERE: Option<&str> = Some("/work/here");
 
 /// The time the loop decides at, in these tests: 2026-05-01T08:00:00Z
-const NOW: i64 = 1_777_622_400;
+const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+
+#[test]
+fn the_tests_now_is_the_one_written() {
+    assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+}
 
 struct Fixture {
     record: ProjectRecord,
@@ -672,6 +677,10 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
 fn a_lease_of_a_huge_length_still_runs_out_within_a_year() {
     let long = ProjectRecord::from_value(json!({"meta": {"lease_minutes": 1e300}})).unwrap();
     let until = crate::leases::lease_until(&long, NOW);
-    let at = atm_common::time::parse_iso(&until).expect("a time");
-    assert!(at - NOW <= 366 * 24 * 3600, "{until}");
+    assert!(
+        until
+            .duration_since(NOW)
+            .is_some_and(|lease| lease <= std::time::Duration::from_hours(366 * 24)),
+        "{until}"
+    );
 }

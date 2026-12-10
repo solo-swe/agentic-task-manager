@@ -123,7 +123,7 @@ pub struct ListedReview {
     /// What it waits on the reader for ([`waiting_for`]), if anything.
     pub waiting: Option<&'static str>,
     /// When it began waiting on its reviewers: its latest round's time (ATM-610, the list's "waited 3 days").
-    pub waiting_since: Option<String>,
+    pub waiting_since: Option<atm_common::Instant>,
     /// Decided, approved or closed (ATM-714): atm's rule, which the list's groups read instead of their own copy.
     pub ended: bool,
 }
@@ -199,12 +199,12 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
             open: review.open_comments().count(),
             needs_you: needs(&review.header, &me),
             waiting: waiting_for(&review, &me),
-            waiting_since: review.rounds.last().map(|r| r.at.clone()),
+            waiting_since: review.rounds.last().map(|r| r.at),
             ended: review.header.status.ended(),
             review: review.header,
         });
     }
-    listed.sort_by(|a, b| b.review.updated.cmp(&a.review.updated));
+    listed.sort_by_key(|listed| std::cmp::Reverse(listed.review.updated));
     Ok(ReviewList {
         reviews: listed,
         unreadable: store.unreadable()?,

@@ -1,5 +1,6 @@
 //! `atm project status --json`'s report, its fields in the order it has always printed them.
 
+use atm_common::Instant;
 use atm_common::archive::{ArchiveHint, StrandedTask};
 use serde::{Serialize, Serializer};
 
@@ -43,7 +44,7 @@ pub struct SprintStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub start: Option<String>,
+    pub start: Option<Instant>,
     pub done: usize,
     /// Its tasks but the skipped.
     pub tasks: usize,
@@ -93,7 +94,7 @@ pub struct TaskInReview {
     pub name: String,
     #[serde(flatten)]
     pub elsewhere: Option<OtherCopy>,
-    pub since: Option<String>,
+    pub since: Option<Instant>,
 }
 
 /// A task's size, as one line of JSON.

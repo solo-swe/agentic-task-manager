@@ -61,7 +61,7 @@ fn a_release_id_is_a_short_id() {
 }
 
 #[test]
-fn a_new_release_checks_its_pr_numbers_time_and_target() {
+fn a_new_release_checks_its_pr_numbers_and_target() {
     let mut p = project(json!([]), json!({}));
     for n in [0, -3] {
         assert_eq!(
@@ -69,17 +69,6 @@ fn a_new_release_checks_its_pr_numbers_time_and_target() {
             "--pr needs a pull request number"
         );
     }
-    assert_eq!(
-        refused(&mut p, |p| add_release(
-            p,
-            "1.0",
-            None,
-            None,
-            &[],
-            Some("yesterday")
-        )),
-        "--released-at needs a time like 2026-10-24T18:00:00Z, not 'yesterday'"
-    );
     assert_eq!(
         refused(&mut p, |p| add_release(
             p,
@@ -97,7 +86,7 @@ fn a_new_release_checks_its_pr_numbers_time_and_target() {
         None,
         Some("2026-12-01"),
         &[],
-        Some("2026-10-24T18:00:00Z"),
+        atm_common::Instant::parse("2026-10-24T18:00:00Z"),
     )
     .unwrap();
     assert_eq!(
@@ -292,8 +281,8 @@ fn marking_a_release_counts_its_sprints_and_archived_tasks_and_dates_it_now_with
     );
     let marked = mark_release(&mut p, "1.0", &Mark::Released(None), true).unwrap();
     assert_eq!(marked.unmerged, ["T-0"]);
-    let at = marked.release.released_at().unwrap();
-    assert!(parse_iso(at).is_some(), "{at}");
+    // Released now, by the project's clock
+    assert_eq!(marked.release.released_at(), Some(p.now()));
 }
 
 #[test]
@@ -445,7 +434,10 @@ fn a_release_is_marked_released_by_hand_and_open_tasks_refuse_it() {
     assert_eq!(marked.open, ["T-4"]);
     assert_eq!(marked.unmerged, ["T-2"]);
     assert_eq!(marked.release.state(), ReleaseState::Released);
-    assert_eq!(marked.release.released_at(), Some("2026-11-13T00:00:00Z"));
+    assert_eq!(
+        marked.release.released_at(),
+        atm_common::Instant::parse("2026-11-13T00:00:00Z")
+    );
     let planned = mark_release(&mut p, "1.0", &Mark::Planned, false).unwrap();
     assert_eq!(
         planned.release.to_value(),

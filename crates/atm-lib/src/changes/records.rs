@@ -2,8 +2,7 @@
 //! branches merge), those waiting (blocked or in review), and the decisions still to be applied where a task waits.
 
 use atm_common::coordination::{Decision, Resolution};
-use atm_common::time::format_iso;
-use atm_common::{Claim, CoordinationRecord, ProjectRecord, Task, task_id as id_of};
+use atm_common::{Claim, CoordinationRecord, Instant, ProjectRecord, Task, task_id as id_of};
 use atm_db::working::WorkLocation;
 
 use super::worktrees::WaitingCopy;
@@ -27,7 +26,7 @@ pub(super) fn record_start(
     record: &ProjectRecord,
     task_id: &str,
     agent: Option<&str>,
-    now: i64,
+    now: Instant,
 ) -> Claim {
     let claim = claim_record(here, record, task_id, agent, now);
     store.set_claim(task_id, &claim);
@@ -49,7 +48,7 @@ pub(super) fn record_change(
     options: &Options,
     waits_in: Option<WaitingCopy>,
     agent: Option<&str>,
-    now: i64,
+    now: Instant,
 ) {
     let task_id = id_of(task).unwrap_or_default();
     match command {
@@ -84,7 +83,7 @@ pub(super) fn record_change(
         };
         store.set_resolution(
             task_id,
-            &Resolution::new(&decision, &format_iso(now), waits_in.worktree.as_deref()),
+            &Resolution::new(&decision, now, waits_in.worktree.as_deref()),
         );
     } else if let Some(resolution) = resolution.filter(|r| r.worktree() != here.worktree.as_deref())
     {

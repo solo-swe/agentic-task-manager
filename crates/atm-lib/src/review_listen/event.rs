@@ -1,6 +1,7 @@
 //! What the listeners tell (§3.9): a comment heard, a decision, and what a wait ends with. Printed one object a line
 //! with `--json` (I30), and in words for people and for the agent's hook.
 
+use atm_common::Instant;
 use serde::Serialize;
 
 use super::{Chain, Comment, ReviewHeader, Status};
@@ -38,7 +39,7 @@ pub struct HeardComment {
     /// The comment it answers; none for one that starts its chain.
     pub reply_to: Option<String>,
     pub author: Actor,
-    pub at: String,
+    pub at: Instant,
     pub path: Option<String>,
     pub lines: Option<(u32, u32)>,
     pub body: String,
@@ -64,7 +65,7 @@ impl HeardComment {
             },
             reply_to: reply_to.map(|c| c.id.0.clone()),
             author: comment.author.clone(),
-            at: comment.at.clone(),
+            at: comment.at,
             path: chain.anchor.path.clone(),
             lines: chain.anchor.lines,
             body: comment.body.clone(),
@@ -111,7 +112,7 @@ pub struct HeardDecision {
     pub task: Option<String>,
     /// `approved`, `changes_requested` or `closed`.
     pub decision: Status,
-    pub at: String,
+    pub at: Instant,
     pub title: String,
 }
 
@@ -121,7 +122,7 @@ impl HeardDecision {
             review: review.reference.0.clone(),
             task: task.map(str::to_owned),
             decision: review.status,
-            at: review.updated.clone(),
+            at: review.updated,
             title: review.title.clone(),
         }
     }

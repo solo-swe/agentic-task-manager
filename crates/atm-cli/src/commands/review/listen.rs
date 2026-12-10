@@ -118,10 +118,12 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
                     println!("{}", heard.line());
                 }
             };
+            let timeout = duration_of(&timeout)?;
+            let since = since.as_deref().map(since_time).transpose()?;
             let told = atm_lib::review_listen::watch(
                 project,
                 &me,
-                duration_of(&timeout)?,
+                timeout,
                 &atm_lib::review_listen::WatchOptions { once, since },
                 &mut ready,
                 &mut emit,
@@ -204,6 +206,15 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
         crate::output::out(&format!("{}\n", json!(answer)));
     }
     0
+}
+
+/// `--since`'s time, or why it isn't one.
+pub(super) fn since_time(text: &str) -> Result<atm_common::Instant> {
+    atm_common::Instant::parse(text).ok_or_else(|| {
+        Error::Invalid(format!(
+            "--since needs a time like 2026-10-24T18:00:00Z, not {text}"
+        ))
+    })
 }
 
 /// `90s`, `30m`, `2h`, or seconds without a unit.

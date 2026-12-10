@@ -147,12 +147,16 @@ fn phases_become_sprints_named_after_them() {
     let mut document = json!({
         "meta": {"phases": [{"id": 1, "name": " Setup "}, {"id": 2, "name": "Setup"}]},
         "tasks": [
-            {"id": "T-1", "phase": 1, "status": "done", "completed_at": "2026-01-02T00:00:00Z", "created_at": "c"},
-            {"id": "T-2", "phase": 2, "status": "todo"},
+            {
+                "id": "T-1", "phase": 1, "status": "done", "completed_at": "2026-01-02T00:00:00Z",
+                "created_at": "2026-01-01T00:00:00Z"
+            },
+            {"id": "T-2", "phase": 2, "status": "todo", "created_at": "c"},
             {"id": "T-3", "phase": 3, "status": "todo", "sprint": "Mine"}
         ]
     });
-    let added = phases_to_sprints(&mut document, &mut [], &vocabulary(), "now");
+    let now = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
+    let added = phases_to_sprints(&mut document, &mut [], &vocabulary(), now);
     let ids: Vec<&Value> = added.iter().map(|s| &s["id"]).collect();
     assert_eq!(
         ids,
@@ -167,7 +171,12 @@ fn phases_become_sprints_named_after_them() {
     assert_eq!(document["tasks"][0]["sprint"], json!("Setup"));
     assert_eq!(
         document["tasks"][0]["sprint_history"],
-        json!([{"sprint": "Setup", "from": "c"}])
+        json!([{"sprint": "Setup", "from": "2026-01-01T00:00:00Z"}])
+    );
+    // A creation time that isn't one: in the sprint from the migration
+    assert_eq!(
+        document["tasks"][1]["sprint_history"],
+        json!([{"sprint": "Setup (phase 2)", "from": "2026-05-01T08:00:00Z"}])
     );
     assert_eq!(document["tasks"][2]["sprint"], json!("Mine"));
     assert!(

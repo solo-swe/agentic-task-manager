@@ -24,7 +24,8 @@ fn ids(list: &[&str]) -> Vec<WorkspaceId> {
 }
 
 fn entry(id: &str) -> ProjectEntry {
-    ProjectEntry::new(id, id, &format!("/w/{id}"), "2026-12-10T00:00:00Z")
+    let at = atm_common::Instant::parse("2026-12-10T00:00:00Z").unwrap();
+    ProjectEntry::new(id, id, &format!("/w/{id}"), at)
 }
 
 fn listed(store: &dyn WorkspaceStore, workspace: &str, order: Order) -> Vec<String> {

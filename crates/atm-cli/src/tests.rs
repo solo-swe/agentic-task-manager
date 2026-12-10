@@ -113,7 +113,7 @@ fn each_command_does_what_it_should_around_itself() {
                 "--shell",
                 "1",
                 "--started",
-                "1",
+                "1970-01-01T00:00:01Z",
                 "--until",
                 "1",
                 "--every",
@@ -210,7 +210,7 @@ fn a_command_renews_its_callers_due_claims() {
     let renewed = |task: &str| {
         claims
             .claim(task)
-            .and_then(|c| c.renewed_at().map(str::to_owned))
+            .and_then(|c| c.renewed_at().map(|at| at.to_string()))
     };
     assert_eq!(renewed("T-1").as_deref(), Some(NOW));
     assert_eq!(renewed("T-2"), None, "another agent's");

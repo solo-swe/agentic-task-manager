@@ -1,5 +1,6 @@
-use atm_common::time::{civil, format_iso, local_of, parse_iso};
-use atm_common::{SprintState, Task};
+use std::time::Duration;
+
+use atm_common::{Instant, SprintState, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -9,7 +10,18 @@ use crate::runtime::MemoryRuntime;
 use crate::schemes::MemoryProject;
 
 /// The views' now, in these tests: 2026-05-01T08:00:00Z
-const NOW: i64 = 1_777_622_400;
+const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+
+#[test]
+fn the_tests_now_is_the_one_written() {
+    assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+}
+
+/// `at`'s local day, as `YYYY-MM-DD`
+fn local_day(at: Instant) -> String {
+    let (year, month, day, _, _) = at.local_civil();
+    format!("{year:04}-{month:02}-{day:02}")
+}
 
 fn tasks(v: Value) -> Vec<Task> {
     let Value::Array(items) = v else {
@@ -39,8 +51,7 @@ fn in_memory(store: MemoryStore) -> Project {
 
 /// The local day `by` days from the tests' today, as `YYYY-MM-DD`
 fn day(by: i64) -> String {
-    let (year, month, day, _, _) = civil(local_of(NOW) + by * 86_400);
-    format!("{year:04}-{month:02}-{day:02}")
+    local_day(Instant::from_unix_seconds(NOW.unix_seconds() + by * 86_400))
 }
 
 fn t(id: &str, status: &str, sprint: Option<&str>, history: Value) -> Value {
@@ -151,10 +162,11 @@ fn an_open_sprints_due_date_ends_at_its_last_local_second() {
         &json!({"sprints": [{"id": "A", "state": "active", "due": day(2)}]}),
     );
     let deadline = &v.sprints[0].deadline;
-    let end = parse_iso(deadline.due_end.as_deref().unwrap()).unwrap();
+    let end = deadline.due_end.unwrap();
+    assert_eq!(local_day(end), day(2));
     // A second later it is the next local day
-    let next = format_iso(local_of(end + 1));
-    assert!(next.starts_with(&day(3)), "{next}");
+    let next = local_day(end + Duration::from_secs(1));
+    assert_eq!(next, day(3));
     assert_eq!(deadline.days_left, Some(2));
 }
 

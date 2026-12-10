@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use atm_common::time::now_iso;
+use atm_common::Instant;
 use serde_json::json;
 
 use super::{LOCK_DIR, LOCK_OWNER, host_name, lock, owner_of, pid_alive};
@@ -16,7 +16,7 @@ fn plant(lock: &Path, token: &str) {
     let _ = fs::create_dir(lock);
     fs::write(
         lock.join(LOCK_OWNER),
-        json!({"host": host_name(), "pid": std::process::id(), "acquired_at": now_iso(), "token": token}).to_string(),
+        json!({"host": host_name(), "pid": std::process::id(), "acquired_at": Instant::now(), "token": token}).to_string(),
     )
     .unwrap();
 }
@@ -43,7 +43,7 @@ fn a_lock_whose_owner_is_gone_or_old_is_broken() {
     fs::create_dir(&planted).unwrap();
     fs::write(
         planted.join(LOCK_OWNER),
-        json!({"host": host_name(), "pid": 999_999, "acquired_at": now_iso()}).to_string(),
+        json!({"host": host_name(), "pid": 999_999, "acquired_at": Instant::now()}).to_string(),
     )
     .unwrap();
     drop(lock(dir.path(), Some(0.0)).unwrap());

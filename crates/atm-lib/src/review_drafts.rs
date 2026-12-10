@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::{Error, Result};
+use atm_common::{Error, Instant, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::project::Project;
@@ -69,8 +69,8 @@ pub enum Place {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
     pub id: String,
-    /// When it was written (ISO 8601 UTC), or last changed
-    pub at: String,
+    /// When it was written, or last changed
+    pub at: Instant,
     pub body: String,
     #[serde(flatten)]
     pub place: Place,
@@ -281,7 +281,7 @@ pub fn add_draft_in(
         kept.next += 1;
         let draft = Draft {
             id: format!("d{}", kept.next),
-            at: project.now_iso(),
+            at: project.now(),
             body,
             place,
             unfinished: new.unfinished,
@@ -320,7 +320,7 @@ pub fn update_draft_in(
             .find(|d| d.id == id)
             .ok_or_else(|| no_draft(&found, id))?;
         draft.body = body;
-        draft.at = project.now_iso();
+        draft.at = project.now();
         let changed = draft.clone();
         Drafts::write(&file, kept)?;
         Ok(changed)

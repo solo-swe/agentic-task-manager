@@ -58,7 +58,7 @@ fn check_moves(
     }
     let vocab = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
-    let stamp = project.now_iso();
+    let stamp = project.now();
     let runtime = project.runtime();
     for (id, commands) in moves {
         let Some(task) = project.store().get_task(id)? else {
@@ -73,7 +73,7 @@ fn check_moves(
                 vocab,
                 &tasks,
                 project.actor(),
-                &stamp,
+                stamp,
                 &|id| crate::query::archived_task(project.store(), id),
                 &|other| crate::foreign::status(runtime, other),
             )
@@ -300,21 +300,19 @@ pub fn lapse(
     task: &mut atm_common::Task,
     vocab: &atm_common::Vocabulary,
     claim: &atm_common::Claim,
-    now: i64,
+    now: atm_common::Instant,
 ) {
-    let stamp = atm_common::time::format_iso(now);
     // Its work ended when it was last touched (ATM-721), else at the latest when its lease ran out: never now, which
     // would count the time nobody worked on it
     let last = task
         .updated_at()
         .or_else(|| claim.lease_expires_at())
-        .unwrap_or(&stamp)
-        .to_string();
-    task.end_attempt(&last, Some("lapsed"));
-    task.back_to_todo(vocab, None, &stamp, true);
+        .unwrap_or(now);
+    task.end_attempt(last, Some("lapsed"));
+    task.back_to_todo(vocab, None, now, true);
     let text = format!("lease expired ({})", claim.agent().unwrap_or("None"));
     // A note built by atm, short by construction: an agent's name past a note's length goes without one
-    let _ = task.add_note(NoteKind::Failure, &text, None, &stamp);
+    let _ = task.add_note(NoteKind::Failure, &text, None, now);
 }
 
 /// The actions the review page offers (§5.2): each one's [`check`] for `by`, `Ok` when it may, else the refusal whose

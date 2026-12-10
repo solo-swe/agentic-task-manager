@@ -68,8 +68,8 @@ fn every_fact_is_served_in_its_order() {
         kind: Some(Kind::Review),
         work: Some(Work {
             spans: vec![Span {
-                from: 0,
-                to: 60,
+                from: atm_common::Instant::EPOCH,
+                to: atm_common::Instant::from_unix_seconds(60),
                 by: None,
             }],
             live: false,

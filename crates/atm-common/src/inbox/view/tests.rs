@@ -3,9 +3,14 @@
 use serde_json::{Value, json};
 
 use super::{ChangedItem, ShownItem, TaskState};
+use crate::Instant;
 use crate::inbox::{Inbox, InboxItem, ReplyKind};
 
 const AT: &str = "2026-12-09T10:00:00Z";
+
+fn at() -> Instant {
+    Instant::parse(AT).unwrap()
+}
 
 fn item(stored: Value) -> InboxItem {
     let mut holding = serde_json::Map::new();
@@ -98,7 +103,7 @@ fn a_tasks_state_is_read_whatever_it_is() {
 #[test]
 fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
     let changed = ChangedItem {
-        item: InboxItem::new(3, "an idea", "Ada", AT, None),
+        item: InboxItem::new(3, "an idea", "Ada", at(), None),
         project_key: Some("ATM".into()),
     };
     assert_eq!(changed.key(), "ATM-IN-3");
@@ -122,8 +127,8 @@ fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
 
 #[test]
 fn a_shown_item_is_served_with_its_tasks_states_and_where_its_thread_stands() {
-    let mut injected = InboxItem::new(4, "an idea", "Ada", AT, None);
-    injected.inject(&["ATM-7".into(), "ATM-9".into()], "Ada", AT);
+    let mut injected = InboxItem::new(4, "an idea", "Ada", at(), None);
+    injected.inject(&["ATM-7".into(), "ATM-9".into()], "Ada", at());
     let shown = ShownItem {
         item: injected,
         project_key: None,
@@ -184,19 +189,24 @@ fn a_thread_reads_each_reply_with_whether_a_question_is_still_open() {
     assert_eq!(
         (
             answer.by.as_str(),
-            answer.at.as_str(),
+            answer.at,
             answer.body.as_str(),
             answer.answers.as_deref(),
             answer.from_project.as_deref()
         ),
-        ("Ada", AT, "a", Some("r1"), Some("LFB"))
+        ("Ada", Some(at()), "a", Some("r1"), Some("LFB"))
     );
+    // A reply without a time, or with text that isn't one, has none
+    assert_eq!((thread[3].at, thread[4].at), (None, None));
+    let odd =
+        item(json!({"id": "IN-3", "state": "created", "replies": [{"id": "r1", "at": "soon"}]}));
+    assert_eq!(odd.thread()[0].at, None);
     assert_eq!(
         (asked.text(), asked.reason(), asked.decided_by()),
         ("t", None, None)
     );
     let mut discarded = asked.clone();
-    discarded.discard("no", "Ada", AT);
+    discarded.discard("no", "Ada", at());
     assert_eq!(
         (discarded.reason(), discarded.decided_by()),
         (Some("no"), Some("Ada"))

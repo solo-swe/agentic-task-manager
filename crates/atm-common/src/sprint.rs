@@ -6,6 +6,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
+use crate::Instant;
+
 /// Where a sprint stands: one is active at most.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SprintState {
@@ -116,17 +118,17 @@ impl Sprint {
     }
 
     /// It is the active sprint, started at `at`.
-    pub fn start(&mut self, at: &str) {
+    pub fn start(&mut self, at: Instant) {
         self.fields
             .insert("state".into(), Value::String("active".into()));
-        self.fields.insert("start".into(), Value::String(at.into()));
+        self.fields.insert("start".into(), serde_json::json!(at));
     }
 
     /// It is closed at `at`, with what closing it recorded.
-    pub fn close(&mut self, at: &str, report: &SprintReport) {
+    pub fn close(&mut self, at: Instant, report: &SprintReport) {
         self.fields
             .insert("state".into(), Value::String("closed".into()));
-        self.fields.insert("end".into(), Value::String(at.into()));
+        self.fields.insert("end".into(), serde_json::json!(at));
         self.fields
             .insert("report".into(), serde_json::json!(report));
     }
@@ -190,16 +192,16 @@ impl Sprint {
         self.text("release")
     }
 
-    /// When it was started.
+    /// When it was started; none when its start isn't a time.
     #[must_use]
-    pub fn started_at(&self) -> Option<&str> {
-        self.text("start")
+    pub fn started_at(&self) -> Option<Instant> {
+        self.text("start").and_then(Instant::parse)
     }
 
-    /// When it was closed.
+    /// When it was closed; none when its end isn't a time.
     #[must_use]
-    pub fn ended_at(&self) -> Option<&str> {
-        self.text("end")
+    pub fn ended_at(&self) -> Option<Instant> {
+        self.text("end").and_then(Instant::parse)
     }
 
     /// The sprint for what atm serves and prints of it: as the task file has it, with its state said.

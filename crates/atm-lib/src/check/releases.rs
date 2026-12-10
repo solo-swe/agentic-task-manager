@@ -43,7 +43,7 @@ pub(super) fn check_merged_releases(
         }
         let pr = mine
             .iter()
-            .max_by_key(|t| t.merged_at().map(String::from))
+            .max_by_key(|t| t.merged_at())
             .and_then(Task::pull_request_number)
             .map(|number| number.to_string());
         warnings.push(format!(

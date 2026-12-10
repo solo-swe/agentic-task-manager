@@ -169,7 +169,7 @@ fn round(kind: RoundKind, submodule: Option<&str>) -> atm_review::Round {
         submodule: submodule.map(str::to_owned),
         files: Vec::new(),
         by: Actor::from("claude:1"),
-        at: "2026-12-09T10:00:00Z".into(),
+        at: atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap(),
     }
 }
 

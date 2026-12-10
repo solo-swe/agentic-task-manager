@@ -11,12 +11,22 @@ fn served(project: &Project) -> Result<Value> {
 }
 
 /// A sprint's numbers as they are served
-fn numbers_served(sprint: &Sprint, own: &[Option<Kind>], now: i64) -> Value {
+fn numbers_served(sprint: &Sprint, own: &[Option<Kind>], now: Instant) -> Value {
     json!(sprint_numbers(sprint, own, now))
 }
 
 /// The summaries' now, in these tests: 2026-05-01T08:00:00Z
-const NOW: i64 = 1_777_622_400;
+const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+
+/// `days` before [`NOW`]
+fn days_ago(days: u64) -> Instant {
+    NOW - std::time::Duration::from_secs(days * 86_400)
+}
+
+#[test]
+fn the_tests_now_is_the_one_written() {
+    assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+}
 
 fn project(tasks: &Value, meta: &Value) -> Project {
     let list: Vec<Task> = tasks
@@ -258,11 +268,9 @@ fn tasks(list: &Value) -> Vec<Task> {
         .collect()
 }
 
-const H: i64 = 3600;
-
-/// An ISO time `hours` after 2026-01-01T00:00:00Z.
-fn at(hours: i64) -> String {
-    format_iso(parse_iso("2026-01-01T00:00:00Z").unwrap() + hours * H)
+/// `hours` after 2026-01-01T00:00:00Z.
+fn at(hours: u64) -> Instant {
+    Instant::parse("2026-01-01T00:00:00Z").unwrap() + std::time::Duration::from_secs(hours * 3600)
 }
 
 #[test]
@@ -320,7 +328,7 @@ fn an_open_sprints_due_date_counts_its_days_from_now_a_closed_ones_doesnt() {
             .as_str()
             .is_some_and(|e| e.starts_with("2026-05-0"))
     );
-    let later = numbers_served(&open, &[], NOW + 3 * 86_400);
+    let later = numbers_served(&open, &[], NOW + std::time::Duration::from_hours(3 * 24));
     assert_eq!(later["days_left"], json!(-1));
     let closed = sprint(&json!({"id": "S", "state": "closed", "due": "2026-05-03"}));
     let numbers = numbers_served(&closed, &[], NOW);
@@ -330,9 +338,9 @@ fn an_open_sprints_due_date_counts_its_days_from_now_a_closed_ones_doesnt() {
 #[test]
 fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_four() {
     let meta = json!({"sprints": [
-        {"id": "C1", "state": "closed", "end": "2026-01-01"},
-        {"id": "C2", "state": "closed", "end": "2026-03-01"},
-        {"id": "C3", "state": "closed", "end": "2026-02-01"},
+        {"id": "C1", "state": "closed", "end": "2026-01-01T00:00:00Z"},
+        {"id": "C2", "state": "closed", "end": "2026-03-01T00:00:00Z"},
+        {"id": "C3", "state": "closed", "end": "2026-02-01T00:00:00Z"},
         {"id": "Empty"},
         {"id": "Now", "state": "active"},
         {"id": "P1"}
@@ -359,7 +367,7 @@ fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_
 #[test]
 fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
     let v = vocab(&json!({}));
-    let done = |by: Option<&str>, from: i64, to: i64| {
+    let done = |by: Option<&str>, from: u64, to: u64| {
         let mut t = json!({"status": "done", "started_at": at(from), "completed_at": at(to)});
         if let Some(by) = by {
             t["started_by"] = json!(by);
@@ -369,7 +377,7 @@ fn agent_time_merges_an_agents_overlapping_work_and_adds_up_parallel_agents() {
     let minutes = |list: Value| {
         let list = tasks(&list);
         let refs: Vec<&Task> = list.iter().collect();
-        agent_minutes(&v, &refs, 0)
+        agent_minutes(&v, &refs, Instant::EPOCH)
     };
     // one agent on two overlapping tasks: 0-3h once
     assert_eq!(
@@ -469,10 +477,10 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
 #[test]
 fn only_live_claims_are_work_in_progress_oldest_first() {
     let claims = json!({"claims": {
-        "a": {"task": "T-1", "agent": "claude:a", "claimed_at": "2026-01-02", "lease_expires_at": "2999-01-01T00:00:00Z"},
-        "b": {"task": "T-2", "agent": "claude:b", "claimed_at": "2026-01-01", "lease_expires_at": "2999-01-01T00:00:00Z"},
+        "a": {"task": "T-1", "agent": "claude:a", "claimed_at": "2026-01-02T00:00:00Z", "lease_expires_at": "2999-01-01T00:00:00Z"},
+        "b": {"task": "T-2", "agent": "claude:b", "claimed_at": "2026-01-01T00:00:00Z", "lease_expires_at": "2999-01-01T00:00:00Z"},
         "c": {"task": "T-3", "agent": "claude:c", "lease_expires_at": "2020-01-01T00:00:00Z"},
-        "e": {"task": "T-3", "agent": "claude:e", "claimed_at": "2026-01-01"},
+        "e": {"task": "T-3", "agent": "claude:e", "claimed_at": "2026-01-01T00:00:00Z"},
         "d": "not a claim"
     }});
     let store = MemoryStore::new(
@@ -580,7 +588,7 @@ fn the_active_sprints_board_shows_all_its_finished_work() {
 
 #[test]
 fn completions_are_counted_by_day_for_two_weeks_and_the_last_activity_is_the_latest_time() {
-    let today = format_iso(NOW);
+    let today = NOW;
     let p = project(
         &json!([
             {"id": "T-1", "status": "done", "completed_at": today},
@@ -589,8 +597,8 @@ fn completions_are_counted_by_day_for_two_weeks_and_the_last_activity_is_the_lat
             {"id": "T-3", "status": "skipped", "completed_at": today},
             {"id": "T-4", "status": "done", "completed_at": "not a time"},
             // 13 days ago: the first day counted; 14, out
-            {"id": "T-5", "status": "done", "completed_at": format_iso(NOW - 13 * 86_400)},
-            {"id": "T-6", "status": "done", "completed_at": format_iso(NOW - 14 * 86_400)}
+            {"id": "T-5", "status": "done", "completed_at": days_ago(13)},
+            {"id": "T-6", "status": "done", "completed_at": days_ago(14)}
         ]),
         &json!({}),
     );
@@ -666,8 +674,12 @@ fn names_and_descriptions_are_capped() {
     for url in ["https://", "ftp://x", "x", ""] {
         assert!(!web_address(url), "{url}");
     }
-    assert_eq!(day_of(-1), -1, "before 1970: the day before");
-    assert_eq!(day_of(86_399), 0);
+    assert_eq!(
+        day_of(Instant::from_unix_seconds(-1)),
+        -1,
+        "before 1970: the day before"
+    );
+    assert_eq!(day_of(Instant::from_unix_seconds(86_399)), 0);
 }
 
 #[test]

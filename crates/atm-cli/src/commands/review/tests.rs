@@ -410,6 +410,25 @@ fn a_timeout_is_seconds_minutes_or_hours() {
     }
 }
 
+/// A watch's `--since` is a time; anything else is refused (exit code 2) and the watch never starts
+#[test]
+fn a_watch_since_is_a_time() {
+    assert_eq!(
+        listen::since_time("2026-10-24T18:00:00Z")
+            .unwrap()
+            .to_string(),
+        "2026-10-24T18:00:00Z"
+    );
+    for bad in ["yesterday", "", "2026-10-24"] {
+        let e = listen::since_time(bad).unwrap_err();
+        assert_eq!(e.code(), 2, "{bad}");
+        assert_eq!(
+            e.to_string(),
+            format!("--since needs a time like 2026-10-24T18:00:00Z, not {bad}")
+        );
+    }
+}
+
 #[test]
 fn a_status_is_one_of_the_reviews() {
     for name in [

@@ -3,10 +3,21 @@
 
 use serde_json::{Value, json};
 
+use std::time::Duration;
+
 use super::{ListField, TextField};
-use crate::Task;
+use crate::{Instant, Task};
 
 const AT: &str = "2026-05-01T08:00:00Z";
+
+fn at(text: &str) -> Instant {
+    Instant::parse(text).unwrap()
+}
+
+/// `n` hours after [`AT`].
+fn hour(n: u64) -> Instant {
+    at(AT) + Duration::from_secs(n * 3600)
+}
 
 fn stored(task: &Task) -> String {
     serde_json::to_string(task).unwrap()
@@ -16,7 +27,7 @@ fn stored(task: &Task) -> String {
 fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
     let mut task = Task::draft("Add the thing");
     assert_eq!(stored(&task), r#"{"id":null,"name":"Add the thing"}"#);
-    task.mark_created(AT, Some("alice"));
+    task.mark_created(at(AT), Some("alice"));
     task.set_id("u1");
     task.set_number(7);
     assert_eq!(
@@ -31,7 +42,7 @@ fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
         "the ID stays first"
     );
     let mut unnamed = Task::draft("x");
-    unnamed.mark_created(AT, None);
+    unnamed.mark_created(at(AT), None);
     assert_eq!(
         unnamed.to_value(),
         json!({"id": null, "name": "x", "created_at": AT, "updated_at": AT})
@@ -254,26 +265,26 @@ fn an_entry_removed_goes_everywhere_and_takes_the_emptied_field_with_it() {
 fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
     let mut task = Task::from_value(json!({"id": "T-1"})).unwrap();
     // In the backlog already: nothing
-    assert!(!task.set_sprint(None, "t0"));
+    assert!(!task.set_sprint(None, hour(0)));
     assert_eq!(task.to_value(), json!({"id": "T-1"}));
-    assert!(task.set_sprint(Some("S1"), "t1"));
+    assert!(task.set_sprint(Some("S1"), hour(1)));
     // In it already: nothing
-    assert!(!task.set_sprint(Some("S1"), "t2"));
-    assert!(task.set_sprint(Some("S2"), "t3"));
+    assert!(!task.set_sprint(Some("S1"), hour(2)));
+    assert!(task.set_sprint(Some("S2"), hour(3)));
     assert_eq!(
         task.to_value(),
         json!({"id": "T-1", "sprint": "S2", "sprint_history": [
-            {"sprint": "S1", "from": "t1", "to": "t3"},
-            {"sprint": "S2", "from": "t3"}
+            {"sprint": "S1", "from": hour(1), "to": hour(3)},
+            {"sprint": "S2", "from": hour(3)}
         ]})
     );
     // Back to the backlog: the sprint goes, its entry ends
-    assert!(task.set_sprint(None, "t4"));
+    assert!(task.set_sprint(None, hour(4)));
     assert_eq!(
         task.to_value(),
         json!({"id": "T-1", "sprint_history": [
-            {"sprint": "S1", "from": "t1", "to": "t3"},
-            {"sprint": "S2", "from": "t3", "to": "t4"}
+            {"sprint": "S1", "from": hour(1), "to": hour(3)},
+            {"sprint": "S2", "from": hour(3), "to": hour(4)}
         ]})
     );
 }
@@ -282,16 +293,16 @@ fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
 fn a_sprint_set_on_a_damaged_or_null_one_starts_clean() {
     // A null sprint is the backlog
     let mut null = Task::from_value(json!({"sprint": null})).unwrap();
-    assert!(!null.set_sprint(None, "t"));
+    assert!(!null.set_sprint(None, at(AT)));
     // A history that isn't a list starts again
     let mut broken = Task::from_value(json!({"sprint_history": "x"})).unwrap();
-    assert!(broken.set_sprint(Some("S1"), "t"));
+    assert!(broken.set_sprint(Some("S1"), at(AT)));
     assert_eq!(
         broken.to_value(),
-        json!({"sprint_history": [{"sprint": "S1", "from": "t"}], "sprint": "S1"})
+        json!({"sprint_history": [{"sprint": "S1", "from": AT}], "sprint": "S1"})
     );
     // A sprint that isn't text, to the backlog: gone, and no empty history left
     let mut odd = Task::from_value(json!({"sprint": 3})).unwrap();
-    assert!(odd.set_sprint(None, "t"));
+    assert!(odd.set_sprint(None, at(AT)));
     assert_eq!(odd.to_value(), json!({}));
 }

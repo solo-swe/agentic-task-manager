@@ -15,7 +15,6 @@ use atm_common::dashboard::{
 };
 use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of, state_dir};
 use atm_common::py::py_str_opt;
-use atm_common::time::{parse_iso, real_now};
 use atm_common::{Error, Result};
 use atm_lib::check::check_project;
 use serde_json::{Map, Value, json};
@@ -407,21 +406,20 @@ fn wait_gone(server: ProcessIdentity, wait: Duration, kill: bool) -> bool {
 
 /// How long before a server's record says it started its process may have started: the server writes the record once
 /// it listens, a few seconds at most after its start on a busy machine.
-const RECORD_SLACK: i64 = 30;
+const RECORD_SLACK: Duration = Duration::from_secs(30);
 
-/// Whether a process that started at `started` (seconds since 1970) is the one `record` names: the record's server,
-/// started when it says (ATM-673, audit C14: its pid alone may be a later process's)
-fn started_as_recorded(started: u64, record: &Map<String, Value>) -> bool {
+/// Whether a process that started at `started` is the one `record` names: the record's server, started when it says
+/// (ATM-673, audit C14: its pid alone may be a later process's)
+fn started_as_recorded(started: atm_common::Instant, record: &Map<String, Value>) -> bool {
     // To the second: a record written elsewhere may carry fractions of one (`…:05.123Z`)
     let at = record
         .get("started_at")
         .and_then(Value::as_str)
         .and_then(|text| text.get(..19))
-        .and_then(|seconds| parse_iso(&format!("{seconds}Z")));
+        .and_then(|seconds| atm_common::Instant::parse(&format!("{seconds}Z")));
     let Some(at) = at else {
         return false;
     };
-    let started = i64::try_from(started).unwrap_or(i64::MAX);
     (at - RECORD_SLACK..=at + RECORD_SLACK).contains(&started)
 }
 
@@ -672,17 +670,20 @@ fn serve_status(home: &Path, as_json: bool, port: u16) {
     match &record {
         None => println!("Dashboard server is not running."),
         Some(record) => {
-            let started = record
+            let now = atm_common::Instant::real_now();
+            // Up since it started: none when its record says no time, or one still to come
+            let up = record
                 .get("started_at")
                 .and_then(Value::as_str)
-                .and_then(parse_iso)
-                .unwrap_or_else(real_now);
+                .and_then(atm_common::Instant::parse)
+                .and_then(|started| now.duration_since(started))
+                .unwrap_or_default();
             println!(
                 "Dashboard server running: {} (pid {}, dashboard {}, up {})",
                 server_url(record.get("port").unwrap_or(&Value::Null), None),
                 py_str_opt(record.get("pid")),
                 py_str_opt(record.get("version")),
-                super::claim::format_duration(real_now() - started)
+                super::claim::format_duration(up)
             );
         }
     }

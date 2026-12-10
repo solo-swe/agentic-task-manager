@@ -7,7 +7,7 @@
 //! moves to a later round through the change between the two: the lines around it move it; inside a changed part its
 //! quote finds it again; else it has **drifted**, shown at its last place, with the round and lines it was made on.
 
-use atm_common::{Error, Result, TASK_DIR};
+use atm_common::{Error, Instant, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
 use crate::model::{
@@ -34,7 +34,7 @@ impl<T: ReviewStore + ?Sized> RoundDiffs for T {
 /// A review's working copy now as round `number`, after its stored rounds: what a live review shows until a comment
 /// makes it a checkpoint (ATM-576).
 #[must_use]
-pub fn unstored(number: u32, new: NewRound, at: String) -> (Round, Patch) {
+pub fn unstored(number: u32, new: NewRound, at: Instant) -> (Round, Patch) {
     (
         Round {
             number,

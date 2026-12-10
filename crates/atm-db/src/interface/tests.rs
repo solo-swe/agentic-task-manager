@@ -82,8 +82,9 @@ fn inbox_ids(store: &dyn Store, archived: bool) -> Vec<String> {
 
 /// A discarded item, so it may be moved into the inbox's archive.
 fn discarded(number: u64) -> InboxItem {
-    let mut item = InboxItem::new(number, "x", "Ada", "2026-12-09T10:00:00Z", None);
-    item.discard("no", "Ada", "2026-12-09T10:00:00Z");
+    let at = atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap();
+    let mut item = InboxItem::new(number, "x", "Ada", at, None);
+    item.discard("no", "Ada", at);
     item
 }
 

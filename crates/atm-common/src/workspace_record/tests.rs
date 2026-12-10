@@ -4,16 +4,20 @@
 use serde_json::{Value, json};
 
 use super::{LookField, WorkspaceLook, WorkspaceRecord};
-use crate::ProjectEntry;
+use crate::{Instant, ProjectEntry};
 
 const AT: &str = "2026-12-09T10:00:00Z";
+
+fn at() -> Instant {
+    Instant::parse(AT).unwrap()
+}
 
 fn record(stored: Value) -> WorkspaceRecord {
     WorkspaceRecord::from_value(stored).expect("a record")
 }
 
 fn entry(id: &str) -> ProjectEntry {
-    ProjectEntry::new(id, id, &format!("/work/{id}"), AT)
+    ProjectEntry::new(id, id, &format!("/work/{id}"), at())
 }
 
 fn ids_of(entries: &[ProjectEntry]) -> Vec<&str> {
@@ -97,7 +101,7 @@ fn projects_are_added_last_found_by_their_folder_and_removed_keeping_the_order()
     workspace
         .project_mut(2)
         .expect("the third")
-        .refresh("c2", "C", AT);
+        .refresh("c2", "C", at());
     assert_eq!(workspace.projects()[2].name(), Some("C"));
     assert!(workspace.project_mut(9).is_none());
     assert_eq!(workspace.remove(0).id(), Some("a"));

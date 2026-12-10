@@ -63,7 +63,7 @@ fn a_draft_comment_is_placed_on_the_latest_round_unless_one_is_named() {
         first,
         Draft {
             id: "d1".into(),
-            at: "2026-05-01T08:00:00Z".into(),
+            at: atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap(),
             body: "On it.".into(),
             place: Place::Comment {
                 path: Some("a.rs".into()),

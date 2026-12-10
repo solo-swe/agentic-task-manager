@@ -13,7 +13,9 @@ mod runtime;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Actor, Clock, Environment, Error, ProjectAddress, ProjectConfig, Result};
+use atm_common::{
+    Actor, Clock, Environment, Error, Instant, ProjectAddress, ProjectConfig, Result,
+};
 use atm_db::Store;
 use atm_db::working::ChangeData;
 use atm_review::ReviewStore;
@@ -156,16 +158,10 @@ impl Project {
         self.runtime.clock()
     }
 
-    /// The current time, by its clock: seconds since 1970.
+    /// The current time, by its clock.
     #[must_use]
-    pub fn now(&self) -> i64 {
+    pub fn now(&self) -> Instant {
         self.clock().now()
-    }
-
-    /// The current time, by its clock, as atm writes it.
-    #[must_use]
-    pub fn now_iso(&self) -> String {
-        self.clock().now_iso()
     }
 
     /// The same project, worked on by `actor` (who changes are recorded as, DM-4.5).

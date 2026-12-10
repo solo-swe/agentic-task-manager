@@ -89,7 +89,7 @@ fn in_memory(vcs: Option<atm_vcs::MockVersionControl>) -> Member {
         "app-id",
         "app",
         "memory:app",
-        "2026-12-10T00:00:00Z",
+        atm_common::Instant::parse("2026-12-10T00:00:00Z").unwrap(),
     )];
     let store = atm_db::MemoryWorkspaceStore::new()
         .with_projects(&atm_common::WorkspaceId::default_workspace(), entries);

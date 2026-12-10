@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{Claim, Completion, CoordinationRecord, Decision, Resolution, Wait, WaitingEntry};
-use crate::time::parse_iso;
+use crate::Instant;
 
 const AT: &str = "2026-05-01T10:00:00Z";
 const UNTIL: &str = "2026-05-01T12:00:00Z";
@@ -15,8 +15,8 @@ fn store(stored: &Value) -> CoordinationRecord {
     CoordinationRecord::from_map(stored.as_object().unwrap())
 }
 
-fn now(at: &str) -> i64 {
-    parse_iso(at).unwrap()
+fn now(at: &str) -> Instant {
+    Instant::parse(at).unwrap()
 }
 
 fn claim(task: &str, agent: &str, until: &str) -> Value {
@@ -81,7 +81,7 @@ fn stores_with_the_same_entries_in_another_order_are_equal() {
 #[test]
 fn claims_are_read_set_and_removed_by_task_in_the_order_taken() {
     let mut s = store(&json!({"claims": {"T-2": claim("T-2", "b", UNTIL), "d": "not a claim"}}));
-    let new = Claim::new("T-1", Some("a"), (None, None), AT, UNTIL);
+    let new = Claim::new("T-1", Some("a"), (None, None), now(AT), now(UNTIL));
     s.set_claim("T-1", &new);
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d", "T-1"]);
     assert_eq!(s.claim("T-1"), Some(new.clone()));
@@ -98,7 +98,7 @@ fn claims_are_read_set_and_removed_by_task_in_the_order_taken() {
     // Set again on a task claimed: replaced where it was
     s.set_claim(
         "T-2",
-        &Claim::new("T-2", Some("c"), (None, None), AT, LATER),
+        &Claim::new("T-2", Some("c"), (None, None), now(AT), now(LATER)),
     );
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d"]);
     assert_eq!(s.claim("T-2").unwrap().agent(), Some("c"));
@@ -128,7 +128,10 @@ fn the_expired_claims_are_taken_in_the_order_taken_and_the_rest_kept() {
     );
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2"]);
     assert_eq!(s.take_expired(now(UNTIL)), []);
-    assert_eq!(CoordinationRecord::default().take_expired(0), []);
+    assert_eq!(
+        CoordinationRecord::default().take_expired(Instant::EPOCH),
+        []
+    );
 }
 
 #[test]
@@ -152,12 +155,12 @@ fn the_live_store_keeps_only_the_claims_held_and_the_rest_whole() {
 
 #[test]
 fn the_shown_store_has_no_lease_ends_nor_renewals() {
-    let mut renewed = Claim::new("T-1", Some("a"), (None, None), AT, UNTIL);
-    renewed.renew(LATER, AT);
+    let mut renewed = Claim::new("T-1", Some("a"), (None, None), now(AT), now(UNTIL));
+    renewed.renew(now(LATER), now(AT));
     let mut s = CoordinationRecord::default();
     s.set_claim("T-1", &renewed);
     let mut other = renewed.clone();
-    other.renew("2026-05-02T00:00:00Z", UNTIL);
+    other.renew(now("2026-05-02T00:00:00Z"), now(UNTIL));
     let mut later = CoordinationRecord::default();
     later.set_claim("T-1", &other);
     assert_ne!(s, later);
@@ -178,7 +181,10 @@ fn the_shown_store_has_no_lease_ends_nor_renewals() {
 fn completions_are_set_checked_and_removed_by_task() {
     let mut s = CoordinationRecord::default();
     assert!(!s.is_completed("T-1"));
-    s.set_completion("T-1", &Completion::new("T-1", Some("a"), (None, None), AT));
+    s.set_completion(
+        "T-1",
+        &Completion::new("T-1", Some("a"), (None, None), now(AT)),
+    );
     s.set_completion("T-2", &Completion::default());
     assert!(s.is_completed("T-1"));
     assert_eq!(s.completed().collect::<Vec<_>>(), ["T-1", "T-2"]);
@@ -200,7 +206,7 @@ fn waiting_entries_are_set_read_and_removed_by_task_in_order() {
             review_state: Some("pending"),
         },
         (Some("/w"), None),
-        AT,
+        now(AT),
     );
     s.set_waiting("T-1", &entry);
     assert_eq!(s.waiting("T-1"), Some(entry.clone()));
@@ -227,8 +233,14 @@ fn a_resolution_taken_and_set_again_goes_last() {
         by: None,
     };
     let mut s = CoordinationRecord::default();
-    s.set_resolution("T-1", &Resolution::new(&decision("T-1"), AT, Some("/a")));
-    s.set_resolution("T-2", &Resolution::new(&decision("T-2"), AT, Some("/b")));
+    s.set_resolution(
+        "T-1",
+        &Resolution::new(&decision("T-1"), now(AT), Some("/a")),
+    );
+    s.set_resolution(
+        "T-2",
+        &Resolution::new(&decision("T-2"), now(AT), Some("/b")),
+    );
     let tasks = |s: &CoordinationRecord| {
         s.resolutions()
             .into_iter()

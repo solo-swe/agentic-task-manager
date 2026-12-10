@@ -279,10 +279,7 @@ pub(super) fn project_numbers(
         .iter()
         .map(|i| super::ms(i.task.created_at()))
         .collect());
-    let meta_created = record
-        .created()
-        .and_then(atm_common::time::parse_iso)
-        .map(|s| s * 1000);
+    let meta_created = super::ms(record.created().and_then(atm_common::Instant::parse));
     let first_start = min(items
         .iter()
         .map(|i| super::ms(i.task.started_at()))

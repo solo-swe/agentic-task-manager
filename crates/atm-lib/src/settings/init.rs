@@ -53,7 +53,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
     }
     if !project.store().exists() {
         let mut meta = Map::new();
-        meta.insert("created".into(), json!(&project.now_iso()[..10]));
+        meta.insert("created".into(), json!(project.now().date()));
         meta.extend(new);
         // A new project starts with task keys (ADR-007): its key given, else from its name
         if !meta.contains_key("key") {

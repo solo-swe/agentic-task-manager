@@ -18,7 +18,13 @@ use crate::reviews::{
     Actor, Anchor, ReviewRef, ReviewStore, Side, Status, Verdict, create, submit,
 };
 use crate::runtime::MemoryRuntime;
+use atm_common::Instant;
 use atm_common::test_dir::TestDir;
+
+/// A time as the tests write it
+fn at(text: &str) -> Instant {
+    Instant::parse(text).expect("a time")
+}
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
@@ -271,12 +277,12 @@ fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
 }
 
 #[test]
-fn a_watch_since_a_time_tells_what_came_after_it_and_refuses_what_isnt_one() {
+fn a_watch_since_a_time_tells_what_came_after_it() {
     let state = TestDir::new();
     let p = commented(reviewed(&state), "Why?");
     let since = WatchOptions {
         once: true,
-        since: Some("2000-01-01T00:00:00Z".into()),
+        since: Some(at("2000-01-01T00:00:00Z")),
     };
     let mut heard = Vec::new();
     watch(
@@ -289,21 +295,20 @@ fn a_watch_since_a_time_tells_what_came_after_it_and_refuses_what_isnt_one() {
     )
     .unwrap();
     assert_eq!(bodies(&heard), ["Why?"]);
-    let bad = WatchOptions {
+    // Since a time after it: nothing to tell
+    let after = WatchOptions {
         once: true,
-        since: Some("yesterday".into()),
+        since: Some(at("2100-01-01T00:00:00Z")),
     };
-    assert_eq!(
-        watch(
-            &p,
-            &the_agent(),
-            Duration::ZERO,
-            &bad,
-            &mut || {},
-            &mut |_| {}
-        )
-        .unwrap_err()
-        .to_string(),
-        "--since needs a time like 2026-10-24T18:00:00Z, not yesterday"
-    );
+    let mut none = Vec::new();
+    watch(
+        &p,
+        &the_agent(),
+        Duration::ZERO,
+        &after,
+        &mut || {},
+        &mut |e| none.push(e),
+    )
+    .unwrap();
+    assert_eq!(bodies(&none), Vec::<&str>::new());
 }

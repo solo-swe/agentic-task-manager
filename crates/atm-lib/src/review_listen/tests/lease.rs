@@ -1,5 +1,9 @@
 //! Whether a watch runs: its lease, the agent's watch state, the reminder (ATM-642).
 
+use std::time::Duration;
+
+use atm_common::Instant;
+
 use super::*;
 
 #[test]
@@ -13,7 +17,11 @@ fn a_watch_lease_holds_until_its_time_and_a_missing_or_broken_one_never() {
         (Some(""), false),
         (None, false),
     ] {
-        assert_eq!(holds(text, 999), holds_now, "{text:?}");
+        assert_eq!(
+            holds(text, Instant::from_unix_seconds(999)),
+            holds_now,
+            "{text:?}"
+        );
     }
 }
 
@@ -27,11 +35,11 @@ mod integration_tests {
         let file = dir.path().join("w.live");
         {
             let lease = Lease::take(file.clone());
-            let now = atm_common::time::real_now();
+            let now = Instant::real_now();
             let text = std::fs::read_to_string(&file).unwrap();
             assert!(holds(Some(&text), now));
             assert!(
-                !holds(Some(&text), now + LEASE_SECS + 1),
+                !holds(Some(&text), now + LEASE + Duration::from_secs(1)),
                 "it runs out unrenewed"
             );
             lease.renew();
@@ -44,7 +52,7 @@ mod integration_tests {
 #[test]
 fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_changed_ones_after_its_last_watch()
  {
-    let at = "2026-11-19T05:00:00Z";
+    let at = Instant::parse("2026-11-19T05:00:00Z").unwrap();
     let headers = [
         header(4, Status::Waiting, "claude:me", &[], "2026-11-19T05:30:00Z"),
         header(
@@ -54,7 +62,7 @@ fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_chang
             &["ATM-1"],
             "2026-11-19T04:00:00Z",
         ),
-        header(3, Status::Live, "claude:me", &[], at),
+        header(3, Status::Live, "claude:me", &[], "2026-11-19T05:00:00Z"),
         header(
             5,
             Status::Waiting,
@@ -97,11 +105,11 @@ fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_t
         open: open.iter().map(|r| (*r).to_string()).collect(),
         since_last_watch: changed.iter().map(|r| (*r).to_string()).collect(),
     };
-    let at = |at: i64, changed: &[&str]| Reminder {
-        at,
-        changed: changed.iter().map(|r| (*r).to_string()).collect(),
+    let at = |at: Instant, changed: &[&str]| {
+        Reminder::new(at, changed.iter().map(|r| (*r).to_string()).collect())
     };
-    let now = 10_000;
+    let now = Instant::from_unix_seconds(10_000);
+    let minute = Duration::from_secs(60);
     // A watch runs, or nothing of its is open: nothing said
     assert_eq!(reminder_for(&state(true, &["CR-1"], &[]), None, now), None);
     assert_eq!(reminder_for(&state(false, &[], &[]), None, now), None);
@@ -112,14 +120,19 @@ fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_t
     // Said a minute ago, nothing new: quiet; ten minutes on, said again
     let quiet = state(false, &["CR-1"], &["CR-1"]);
     assert_eq!(
-        reminder_for(&quiet, Some(&at(now - 60, &["CR-1"])), now),
+        reminder_for(&quiet, Some(&at(now - minute, &["CR-1"])), now),
         None
     );
-    assert!(reminder_for(&quiet, Some(&at(now - REMIND_EVERY_SECS, &["CR-1"])), now).is_some());
+    assert!(reminder_for(&quiet, Some(&at(now - REMIND_EVERY, &["CR-1"])), now).is_some());
+    // One written later than now (a clock set back): as recent as now, quiet
+    assert_eq!(
+        reminder_for(&quiet, Some(&at(now + minute, &["CR-1"])), now),
+        None
+    );
     // A review changed that the last one didn't name: said at once, naming it
     let new = reminder_for(
         &state(false, &["CR-1", "CR-2"], &["CR-2"]),
-        Some(&at(now - 60, &[])),
+        Some(&at(now - minute, &[])),
         now,
     )
     .unwrap();

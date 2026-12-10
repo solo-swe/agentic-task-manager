@@ -4,10 +4,14 @@
 use serde_json::{Map, Value, json};
 
 use crate::coordination::WaitingEntry;
-use crate::{Actor, Task, Vocabulary};
+use crate::{Actor, Instant, Task, Vocabulary};
 
 fn task(stored: Value) -> Task {
     Task::from_value(stored).expect("a task")
+}
+
+fn at(text: &str) -> Instant {
+    Instant::parse(text).unwrap()
 }
 
 const AT: &str = "2026-05-01T08:00:00Z";
@@ -30,27 +34,27 @@ fn a_status_is_set_in_its_place() {
 #[test]
 fn a_block_is_recorded_and_kept_when_it_ends() {
     let mut t = task(json!({"id": "T-1"}));
-    t.block(Some("user"), &["Which?".into()], EARLIER);
+    t.block(Some("user"), &["Which?".into()], at(EARLIER));
     assert_eq!(
         t.to_value(),
         json!({"id": "T-1", "waiting_on": "user", "questions": ["Which?"], "blocked_at": EARLIER})
     );
-    t.end_block(AT);
+    t.end_block(at(AT));
     assert_eq!(
         t.to_value()["blocks"],
         json!([{"from": EARLIER, "to": AT, "on": "user"}])
     );
     // Waiting on nobody named: no `on`; a task that records no block: nothing
     let mut unnamed = task(json!({}));
-    unnamed.block(None, &[], EARLIER);
+    unnamed.block(None, &[], at(EARLIER));
     assert_eq!(unnamed.to_value()["waiting_on"], Value::Null);
-    unnamed.end_block(AT);
+    unnamed.end_block(at(AT));
     assert_eq!(
         unnamed.to_value()["blocks"],
         json!([{"from": EARLIER, "to": AT}])
     );
     let mut never = task(json!({"blocked_at": ""}));
-    never.end_block(AT);
+    never.end_block(at(AT));
     assert_eq!(never.to_value(), json!({"blocked_at": ""}));
 }
 
@@ -58,21 +62,21 @@ fn a_block_is_recorded_and_kept_when_it_ends() {
 fn a_review_round_is_kept_with_its_decision_when_it_ends() {
     const DECISIONS: [&str; 3] = ["approved", "changes_requested", "rejected"];
     let mut t = task(json!({}));
-    t.request_review(EARLIER);
+    t.request_review(at(EARLIER));
     assert_eq!(
         t.to_value(),
         json!({"review_requested_at": EARLIER, "review_state": "waiting"})
     );
     // Never decided: it ends now, with no outcome
     let mut undecided = t.clone();
-    undecided.end_review_round(AT, &DECISIONS);
+    undecided.end_review_round(at(AT), &DECISIONS);
     assert_eq!(
         undecided.to_value()["reviews"],
         json!([{"from": EARLIER, "to": AT}])
     );
     // Decided: it ended when it was decided, with the decision
-    t.decide_review(Some("approved"), "2026-05-01T07:30:00Z");
-    t.end_review_round(AT, &DECISIONS);
+    t.decide_review(Some("approved"), at("2026-05-01T07:30:00Z"));
+    t.end_review_round(at(AT), &DECISIONS);
     assert_eq!(
         t.to_value()["reviews"],
         json!([{"from": EARLIER, "to": "2026-05-01T07:30:00Z", "outcome": "approved"}])
@@ -81,7 +85,7 @@ fn a_review_round_is_kept_with_its_decision_when_it_ends() {
     assert_eq!(t.review_state(), None);
     assert_eq!(t.reviewed_at(), None);
     let mut never = task(json!({"id": "T-1"}));
-    never.end_review_round(AT, &DECISIONS);
+    never.end_review_round(at(AT), &DECISIONS);
     assert_eq!(never.to_value(), json!({"id": "T-1"}));
 }
 
@@ -89,10 +93,10 @@ fn a_review_round_is_kept_with_its_decision_when_it_ends() {
 fn a_skip_ends_the_wait_and_says_why_when_it_isnt_the_default() {
     let mut t =
         task(json!({"id": "T-1", "waiting_on": "user", "questions": ["Q"], "blocked_at": EARLIER}));
-    t.skip(AT, None, None);
+    t.skip(at(AT), None, None);
     assert_eq!(t.to_value(), json!({"id": "T-1", "skipped_at": AT}));
     let mut duplicate = task(json!({}));
-    duplicate.skip(AT, Some("duplicate"), Some("T-9"));
+    duplicate.skip(at(AT), Some("duplicate"), Some("T-9"));
     assert_eq!(
         stored(&duplicate),
         format!(r#"{{"skipped_at":"{AT}","resolution":"duplicate","duplicate_of":"T-9"}}"#)
@@ -104,26 +108,26 @@ fn a_start_begins_a_new_round_of_work() {
     let mut t = task(json!({
         "id": "T-1", "review_requested_at": EARLIER, "completed_at": EARLIER, "completed_by": "a", "agent": "old"
     }));
-    t.start(AT, Some("bob"));
+    t.start(at(AT), Some("bob"));
     assert_eq!(
         t.to_value(),
         json!({"id": "T-1", "started_at": AT, "started_by": "bob"})
     );
     let mut unnamed = task(json!({}));
-    unnamed.start(AT, None);
+    unnamed.start(at(AT), None);
     assert_eq!(unnamed.to_value(), json!({"started_at": AT}));
 }
 
 #[test]
 fn a_completion_records_who_and_the_commit_when_given() {
     let mut t = task(json!({}));
-    t.complete(AT, Some("bob"), Some("abc"));
+    t.complete(at(AT), Some("bob"), Some("abc"));
     assert_eq!(
         stored(&t),
         format!(r#"{{"completed_at":"{AT}","completed_by":"bob","commit":"abc"}}"#)
     );
     let mut bare = task(json!({}));
-    bare.complete(AT, None, None);
+    bare.complete(at(AT), None, None);
     assert_eq!(bare.to_value(), json!({"completed_at": AT}));
 }
 
@@ -147,8 +151,8 @@ fn a_pull_request_recorded_is_open_until_its_merge_is() {
         "a merge recorded before is forgotten: it was another pull request's"
     );
     assert!(t.in_open_pull_request());
-    t.record_merge(AT);
-    assert_eq!((t.is_merged(), t.merged_at()), (true, Some(AT)));
+    t.record_merge(at(AT));
+    assert_eq!((t.is_merged(), t.merged_at()), (true, Some(at(AT))));
 }
 
 #[test]
@@ -226,11 +230,11 @@ fn a_task_waits_as_another_working_copy_recorded_it() {
 #[test]
 fn a_change_records_when_and_by_whom_when_someone_is_named() {
     let mut t = task(json!({"id": "T-1"}));
-    t.touch(None, EARLIER);
+    t.touch(None, at(EARLIER));
     assert_eq!(t.to_value(), json!({"id": "T-1", "updated_at": EARLIER}));
-    t.touch(Some(&Actor::named("")), EARLIER);
+    t.touch(Some(&Actor::named("")), at(EARLIER));
     assert_eq!(t.to_value(), json!({"id": "T-1", "updated_at": EARLIER}));
-    t.touch(Some(&Actor::named("claude:a")), AT);
+    t.touch(Some(&Actor::named("claude:a")), at(AT));
     assert_eq!(
         t.to_value(),
         json!({"id": "T-1", "updated_at": AT, "updated_by": "claude:a"})
@@ -244,7 +248,7 @@ fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
     let mut t = task(
         json!({"id": "T-1", "status": "in_progress", "started_at": start, "started_by": "a", "commit": "abc"}),
     );
-    t.back_to_todo(&vocab, Some(&Actor::named("bob")), now, true);
+    t.back_to_todo(&vocab, Some(&Actor::named("bob")), at(now), true);
     // The attempt is kept, so its work still counts (ATM-721)
     assert_eq!(
         t.to_value(),
@@ -253,7 +257,7 @@ fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
                "updated_at": now, "updated_by": "bob"})
     );
     // A task not started records no attempt
-    t.back_to_todo(&vocab, None, "2026-01-01T02:00:00Z", false);
+    t.back_to_todo(&vocab, None, at("2026-01-01T02:00:00Z"), false);
     assert!(t.get("commit").is_none());
     assert_eq!(t.to_value()["attempts"].as_array().unwrap().len(), 1);
 }
@@ -269,7 +273,7 @@ fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
     ] {
         let mut t =
             task(json!({"id": "T-1", "status": status, "started_at": EARLIER, stopped: EARLIER}));
-        t.back_to_todo(&vocab, None, AT, true);
+        t.back_to_todo(&vocab, None, at(AT), true);
         assert_eq!(
             t.to_value()["attempts"],
             json!([{"from": EARLIER, "to": EARLIER}]),
@@ -286,7 +290,7 @@ fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
     )
     .unwrap();
     let mut t = task(json!({"id": "T-1", "status": "doing"}));
-    t.back_to_todo(&own, None, AT, true);
+    t.back_to_todo(&own, None, at(AT), true);
     assert_eq!(t.to_value()["status"], json!("backlog"));
 }
 
@@ -294,14 +298,14 @@ fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
 fn an_attempt_ends_once_never_before_it_started_by_who_started_it() {
     let mut t = task(json!({"id": "T-1", "started_at": AT, "agent": "claude:a"}));
     // Ended before it started (a clock behind): at its start
-    t.end_attempt(EARLIER, Some("lapsed"));
-    t.end_attempt("2026-05-01T09:00:00Z", None);
+    t.end_attempt(at(EARLIER), Some("lapsed"));
+    t.end_attempt(at("2026-05-01T09:00:00Z"), None);
     assert_eq!(
         t.to_value()["attempts"],
         json!([{"from": AT, "to": AT, "outcome": "lapsed", "by": "claude:a"}])
     );
     let mut never = task(json!({"id": "T-2"}));
-    never.end_attempt(AT, None);
+    never.end_attempt(at(AT), None);
     assert_eq!(never.to_value(), json!({"id": "T-2"}));
 }
 

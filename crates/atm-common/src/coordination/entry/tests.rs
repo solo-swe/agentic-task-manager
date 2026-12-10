@@ -4,13 +4,13 @@
 use serde_json::{Value, json};
 
 use super::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
-use crate::time::parse_iso;
+use crate::Instant;
 
 const AT: &str = "2026-05-01T10:00:00Z";
 const UNTIL: &str = "2026-05-01T12:00:00Z";
 
-fn now(at: &str) -> i64 {
-    parse_iso(at).unwrap()
+fn now(at: &str) -> Instant {
+    Instant::parse(at).unwrap()
 }
 
 #[test]
@@ -19,8 +19,8 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
         "T-1",
         Some("claude:1"),
         (Some("/w"), Some("main")),
-        AT,
-        UNTIL,
+        now(AT),
+        now(UNTIL),
     );
     assert_eq!(
         serde_json::to_string(&claim).unwrap(),
@@ -41,9 +41,9 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
             claim.lease_expires_at(),
             claim.renewed_at()
         ),
-        (Some(AT), Some(UNTIL), None)
+        (Some(now(AT)), Some(now(UNTIL)), None)
     );
-    let bare = Claim::new("T-2", None, (None, None), AT, UNTIL);
+    let bare = Claim::new("T-2", None, (None, None), now(AT), now(UNTIL));
     assert_eq!(
         bare.to_value(),
         json!({"task": "T-2", "agent": null, "branch": null, "worktree": null, "claimed_at": AT, "lease_expires_at": UNTIL})
@@ -56,7 +56,7 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
 
 #[test]
 fn a_claim_is_held_while_its_lease_runs_by_its_agent() {
-    let claim = Claim::new("T-1", Some("claude:1"), (None, None), AT, UNTIL);
+    let claim = Claim::new("T-1", Some("claude:1"), (None, None), now(AT), now(UNTIL));
     assert!(claim.runs_at(now(AT)));
     assert_eq!(claim.holder(now(AT)), Some("claude:1"));
     // At its end and past it: run out
@@ -65,7 +65,7 @@ fn a_claim_is_held_while_its_lease_runs_by_its_agent() {
         assert_eq!(claim.holder(now(at)), None, "{at}");
     }
     // A lease running without an agent: held by nobody
-    let anonymous = Claim::new("T-1", None, (None, None), AT, UNTIL);
+    let anonymous = Claim::new("T-1", None, (None, None), now(AT), now(UNTIL));
     assert!(anonymous.runs_at(now(AT)));
     assert_eq!(anonymous.holder(now(AT)), None);
 }
@@ -80,8 +80,8 @@ fn a_claim_without_a_readable_lease_has_run_out() {
         json!(null),
     ] {
         let claim = Claim::from_value(&stored);
-        assert!(!claim.runs_at(0), "{stored}");
-        assert_eq!(claim.holder(0), None, "{stored}");
+        assert!(!claim.runs_at(Instant::EPOCH), "{stored}");
+        assert_eq!(claim.holder(Instant::EPOCH), None, "{stored}");
     }
 }
 
@@ -109,13 +109,23 @@ fn a_field_of_another_type_reads_as_absent_and_is_kept() {
             claim.agent(),
             claim.branch(),
             claim.worktree(),
+        ],
+        [None; 4]
+    );
+    assert_eq!(
+        [
             claim.claimed_at(),
             claim.lease_expires_at(),
             claim.renewed_at()
         ],
-        [None; 7]
+        [None; 3]
     );
     assert_eq!(claim.to_value(), stored);
+    // A text that isn't a time reads as absent too, and is kept
+    let odd = json!({"claimed_at": "soon", "renewed_at": "2026-05-01"});
+    let claim = Claim::from_value(&odd);
+    assert_eq!((claim.claimed_at(), claim.renewed_at()), (None, None));
+    assert_eq!(claim.to_value(), odd);
 }
 
 #[test]
@@ -123,13 +133,13 @@ fn a_renewal_moves_the_lease_and_records_when_keeping_the_rest() {
     let mut claim = Claim::from_value(&json!({
         "task": "T-1", "agent": "a", "lease_expires_at": UNTIL, "other": 1
     }));
-    claim.renew("2026-05-01T14:00:00Z", AT);
+    claim.renew(now("2026-05-01T14:00:00Z"), now(AT));
     assert_eq!(
         claim.to_value(),
         json!({"task": "T-1", "agent": "a", "lease_expires_at": "2026-05-01T14:00:00Z", "other": 1, "renewed_at": AT})
     );
     // Again: both fields stay where they are
-    claim.renew("2026-05-01T16:00:00Z", "2026-05-01T11:00:00Z");
+    claim.renew(now("2026-05-01T16:00:00Z"), now("2026-05-01T11:00:00Z"));
     let keys: Vec<String> = claim
         .to_value()
         .as_object()
@@ -141,13 +151,13 @@ fn a_renewal_moves_the_lease_and_records_when_keeping_the_rest() {
         keys,
         ["task", "agent", "lease_expires_at", "other", "renewed_at"]
     );
-    assert_eq!(claim.renewed_at(), Some("2026-05-01T11:00:00Z"));
+    assert_eq!(claim.renewed_at(), Some(now("2026-05-01T11:00:00Z")));
 }
 
 #[test]
 fn a_claim_shown_has_no_lease_end_nor_renewal() {
-    let mut claim = Claim::new("T-1", Some("a"), (None, Some("main")), AT, UNTIL);
-    claim.renew("2026-05-01T14:00:00Z", AT);
+    let mut claim = Claim::new("T-1", Some("a"), (None, Some("main")), now(AT), now(UNTIL));
+    claim.renew(now("2026-05-01T14:00:00Z"), now(AT));
     assert_eq!(
         claim.without_lease().to_value(),
         json!({"task": "T-1", "agent": "a", "branch": "main", "worktree": null, "claimed_at": AT})
@@ -157,7 +167,7 @@ fn a_claim_shown_has_no_lease_end_nor_renewal() {
 
 #[test]
 fn a_completion_is_stored_in_its_fields_order() {
-    let done = Completion::new("T-1", Some("a"), (Some("/w"), None), AT);
+    let done = Completion::new("T-1", Some("a"), (Some("/w"), None), now(AT));
     assert_eq!(
         serde_json::to_string(&done).unwrap(),
         r#"{"task":"T-1","agent":"a","branch":null,"worktree":"/w","completed_at":"2026-05-01T10:00:00Z"}"#
@@ -176,7 +186,7 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
             review_state: None,
         },
         (Some("/w"), Some("dev")),
-        AT,
+        now(AT),
     );
     assert_eq!(
         serde_json::to_string(&entry).unwrap(),
@@ -197,7 +207,7 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
     );
     assert_eq!(
         (entry.worktree(), entry.branch(), entry.at()),
-        (Some("/w"), Some("dev"), Some(AT))
+        (Some("/w"), Some("dev"), Some(now(AT)))
     );
     // Only the questions that are texts; none when it has no list
     let odd = WaitingEntry::from_value(&json!({"questions": ["a", 1, null, "b"]}));
@@ -222,7 +232,7 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
             reason: None,
             by: Some("ada"),
         },
-        AT,
+        now(AT),
         Some("/w"),
     );
     assert_eq!(

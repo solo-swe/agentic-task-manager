@@ -446,7 +446,7 @@ impl FileStore {
         let _lock = atm_fs::lock::lock(&folder, None)?;
         let mut held = Self::read_review(&folder)?;
         let out = edit(&mut held.review)?;
-        held.review.header.updated = self.clock.now_iso();
+        held.review.header.updated = self.clock.now();
         Self::write_review(&held)?;
         Ok(out)
     }
@@ -534,7 +534,7 @@ impl ReviewStore for FileStore {
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
         let number = self.take_number()?;
         let id = ReviewId::new();
-        let now = self.clock.now_iso();
+        let now = self.clock.now();
         let folder = self.reviews_dir.join(folder_name(number, &id));
         std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         let _lock = atm_fs::lock::lock(&folder, None)?;
@@ -547,8 +547,8 @@ impl ReviewStore for FileStore {
             tasks: new.tasks,
             author: new.author,
             reviewers: new.reviewers,
-            created: now.clone(),
-            updated: now.clone(),
+            created: now,
+            updated: now,
         };
         let mut review = Review {
             header: header.clone(),
@@ -556,7 +556,7 @@ impl ReviewStore for FileStore {
             chains: Vec::new(),
             rounds: Vec::new(),
         };
-        review.push_round(&new.first, &now);
+        review.push_round(&new.first, now);
         Self::write_round(&folder, &review.rounds[0], &new.first.patch)?;
         Self::write_review(&StoredReview {
             folder,
@@ -597,9 +597,9 @@ impl ReviewStore for FileStore {
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
         let folder = self.by_id(id)?.folder;
-        let stamp = self.clock.now_iso();
+        let stamp = self.clock.now();
         self.change(id, |review| {
-            let number = review.push_round(&round, &stamp);
+            let number = review.push_round(&round, stamp);
             let added = review.rounds.last().expect("just added");
             Self::write_round(&folder, added, &round.patch)?;
             Ok(number)
@@ -629,8 +629,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now_iso();
-        self.change(id, |review| Ok(review.push_chain(anchor, body, by, &stamp)))
+        let stamp = self.clock.now();
+        self.change(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
     }
 
     fn add_poke(
@@ -640,8 +640,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now_iso();
-        self.change(id, |review| Ok(review.push_poke(anchor, body, by, &stamp)))
+        let stamp = self.clock.now();
+        self.change(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
     }
 
     fn reply(
@@ -651,8 +651,8 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now_iso();
-        self.change(id, |review| review.push_reply(to, body, by, &stamp))
+        let stamp = self.clock.now();
+        self.change(id, |review| review.push_reply(to, body, by, stamp))
     }
 
     fn edit_comment(&mut self, id: &ReviewId, comment: &CommentId, body: &str) -> Result<()> {

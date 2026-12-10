@@ -4,7 +4,7 @@
 //! it (the status, the body, the `ETag`, the headers). A test keeps its [`MemoryProject`] and writes through it, so an
 //! `ETag` is seen to move with what it depends on.
 
-use atm_common::{Error, ProjectId, Task, WorkspaceId};
+use atm_common::{Error, Instant, ProjectId, Task, WorkspaceId};
 use atm_lib::MemoryStore;
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::schemes::MemoryProject;
@@ -16,7 +16,7 @@ use super::QueryString;
 use super::query::Query;
 
 /// The fixtures' time: 2026-05-01T08:00:30Z
-pub(super) const NOW: i64 = MemoryRuntime::NOW;
+pub(super) const NOW: Instant = MemoryRuntime::NOW;
 /// [`NOW`] as an answer is stamped with it
 pub(super) const NOW_ISO: &str = "2026-05-01T08:00:30Z";
 

@@ -4,6 +4,8 @@
 
 use serde_json::{Map, Value};
 
+use crate::Instant;
+
 /// A borrowed entry of one of a task's histories; which fields it has depends on the history.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HistoryEntry<'a>(&'a Map<String, Value>);
@@ -17,16 +19,20 @@ impl<'a> HistoryEntry<'a> {
         self.0.get(field).and_then(Value::as_str)
     }
 
-    /// When the stretch began (an ISO time, as written).
-    #[must_use]
-    pub fn from(self) -> Option<&'a str> {
-        self.text("from")
+    fn instant(self, field: &str) -> Option<Instant> {
+        self.text(field).and_then(Instant::parse)
     }
 
-    /// When it ended; none while it goes on.
+    /// When the stretch began; none when that isn't a time.
     #[must_use]
-    pub fn to(self) -> Option<&'a str> {
-        self.text("to")
+    pub fn from(self) -> Option<Instant> {
+        self.instant("from")
+    }
+
+    /// When it ended; none while it goes on, or when that isn't a time.
+    #[must_use]
+    pub fn to(self) -> Option<Instant> {
+        self.instant("to")
     }
 
     /// Who worked an attempt.
@@ -49,8 +55,8 @@ impl<'a> HistoryEntry<'a> {
 
     /// When a failure happened.
     #[must_use]
-    pub fn at(self) -> Option<&'a str> {
-        self.text("at")
+    pub fn at(self) -> Option<Instant> {
+        self.instant("at")
     }
 
     /// Why a failure happened.

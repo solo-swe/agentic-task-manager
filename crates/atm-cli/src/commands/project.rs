@@ -106,7 +106,7 @@ fn stats(
         to,
     };
     let project = folder.tolerant_project()?;
-    let now = project.now() * 1000;
+    let now = project.now();
     print_json(&serde_json::json!(project_stats(project, &query, now)?));
     Ok(())
 }
@@ -133,10 +133,7 @@ fn timeline(
         print_json(&serde_json::json!(shown));
         return Ok(());
     }
-    let (start, end) = (
-        atm_common::time::format_iso(shown.from),
-        atm_common::time::format_iso(shown.to),
-    );
+    let (start, end) = (shown.from, shown.to);
     let listed = lines(&shown);
     if listed.is_empty() {
         println!("Nothing happened from {start} to {end}, and nothing is planned then.");
@@ -368,7 +365,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let shared =
                 atm_lib::check::shared_key_warning(project, &project.store().record()?.to_value());
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
-            let now = project.now() * 1000;
+            let now = project.now();
             let forecast = project_stats(project, &StatsQuery::default(), now)?.forecast;
             // The inbox's open items (ATM-760, docs/inbox-design.md §5): a line for the person; never the loop's
             let inbox_open = atm_lib::inbox::open_count(project)?;
@@ -647,8 +644,9 @@ fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> V
             r.in_review
                 .iter()
                 .map(|i| {
+                    let since = i.since.map(|at| at.to_string());
                     let since =
-                        worded("since", i.since.as_deref()) + &elsewhere(i.elsewhere.as_ref());
+                        worded("since", since.as_deref()) + &elsewhere(i.elsewhere.as_ref());
                     (i.id.as_deref(), i.name.as_str(), since.trim().to_string())
                 })
                 .collect(),

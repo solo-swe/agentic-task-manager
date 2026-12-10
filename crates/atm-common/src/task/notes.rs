@@ -4,8 +4,8 @@
 use serde_json::{Map, Value, json};
 
 use super::Task;
-use crate::Actor;
 use crate::error::{Error, Result};
+use crate::{Actor, Instant};
 
 /// The longest note: anything longer belongs in a file in the repository.
 pub const MAX_NOTE: usize = 500;
@@ -86,7 +86,7 @@ impl Task {
         kind: NoteKind,
         text: &str,
         by: Option<&Actor>,
-        at: &str,
+        at: Instant,
     ) -> Result<()> {
         check_note(text)?;
         self.push_note(kind, text, by, at);
@@ -101,7 +101,7 @@ impl Task {
         questions: &[String],
         answers: &[String],
         by: Option<&Actor>,
-        at: &str,
+        at: Instant,
     ) {
         let text = answer_note(questions, answers);
         if !text.is_empty() {
@@ -109,7 +109,7 @@ impl Task {
         }
     }
 
-    fn push_note(&mut self, kind: NoteKind, text: &str, by: Option<&Actor>, at: &str) {
+    fn push_note(&mut self, kind: NoteKind, text: &str, by: Option<&Actor>, at: Instant) {
         let mut note = Map::new();
         note.insert("at".into(), json!(at));
         note.insert("kind".into(), json!(kind.as_str()));

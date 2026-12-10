@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use atm_common::{
-    ConfigValues, Error, FakeEnvironment, FixedClock, ProjectAddress, ProjectEntry, ProjectId,
-    TASK_DIR, Task, WorkspaceId,
+    ConfigValues, Error, FakeEnvironment, FixedClock, Instant, ProjectAddress, ProjectEntry,
+    ProjectId, TASK_DIR, Task, WorkspaceId,
 };
 use atm_db::{MemoryStore, MemoryWorkspaceStore};
 use serde_json::{Map, json};
@@ -16,7 +16,16 @@ use crate::AtmConfig;
 use crate::schemes::{MemoryProject, MemoryScheme};
 use atm_common::test_dir::TestDir;
 
-const AT: &str = "2026-12-10T00:00:00Z";
+/// When the projects joined their workspaces: 2026-12-10T00:00:00Z
+const AT: Instant = Instant::from_unix_seconds(1_796_860_800);
+
+/// The runtime's clock's time
+const CLOCK: Instant = Instant::from_unix_seconds(1_000);
+
+#[test]
+fn the_tests_times_are_the_ones_written() {
+    assert_eq!(AT.to_string(), "2026-12-10T00:00:00Z");
+}
 
 fn memory(address: &str) -> ProjectAddress {
     ProjectAddress::parse(address).unwrap()
@@ -49,7 +58,7 @@ fn of_parts() -> AtmRuntime {
         AtmConfig::new("/nonexistent/atm-state".into()),
         Arc::new(store),
     )
-    .with_clock(Arc::new(FixedClock::at(1_000)))
+    .with_clock(Arc::new(FixedClock::at(CLOCK)))
     .with_environment(Arc::new(FakeEnvironment::of(&[("ATM_AGENT", "claude:x")])))
     .with_scheme(Arc::new(MemoryScheme::default().with("app", app())))
 }
@@ -86,11 +95,11 @@ fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
             project.state_dir(),
             std::path::Path::new("/nonexistent/atm-state")
         );
-        assert_eq!(project.now(), 1_000);
+        assert_eq!(project.now(), CLOCK);
         assert_eq!(project.var("ATM_AGENT").as_deref(), Some("claude:x"));
         assert!(project.store().get_task("T-1").unwrap().is_some());
     }
-    assert_eq!(runtime.clock().now(), 1_000);
+    assert_eq!(runtime.clock().now(), CLOCK);
     assert_eq!(
         runtime.environment().var("ATM_AGENT").as_deref(),
         Some("claude:x")
@@ -115,7 +124,7 @@ fn a_projects_runtime_is_the_one_that_opened_it() {
         listed,
         [WorkspaceId::default_workspace(), workspace_named("work")]
     );
-    assert_eq!(runtime.clock().now(), 1_000);
+    assert_eq!(runtime.clock().now(), CLOCK);
     assert_eq!(
         runtime.state_dir(),
         std::path::Path::new("/nonexistent/atm-state")
@@ -162,7 +171,7 @@ fn a_folders_project_is_opened_as_its_config_file_says() {
     let project = runtime.open_project(&folder, false).unwrap();
     assert_eq!(project.root(), Some(dir.path().join("app").as_path()));
     assert_eq!(project.address(), Some(folder.clone()));
-    assert_eq!(project.now(), 1_000);
+    assert_eq!(project.now(), CLOCK);
     // What opening a folder refuses is refused through it too
     dir.with_file(&format!("app/{TASK_DIR}/config"), "store = cloud\n");
     assert!(runtime.open_project(&folder, false).is_err());

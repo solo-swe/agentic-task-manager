@@ -106,8 +106,8 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark() 
         tasks: keys.iter().map(|k| (*k).to_string()).collect(),
         author: None,
         reviewers: Vec::new(),
-        created: String::new(),
-        updated: String::new(),
+        created: atm_common::Instant::EPOCH,
+        updated: atm_common::Instant::EPOCH,
     };
     // Without its review's folder to read (review_keys' tests read one), a key resolves as every command's does
     let names = |keys: &[&str], wanted: &str| {

@@ -22,12 +22,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use atm_common::Instant;
 use atm_common::dashboard::{
     PAGE, SERVER_RECORD, WHOAMI, home_id, page_csp, page_tags, script_hashes,
 };
 use atm_common::home::write_private_atomic;
 use atm_common::py::to_json;
-use atm_common::time::now_iso;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -80,7 +80,7 @@ impl ServerFacts {
         &self,
         path: &Path,
         plugin_root: &str,
-        started_at: &str,
+        started_at: Instant,
     ) -> std::io::Result<()> {
         let record = json!({
             "pid": std::process::id(),
@@ -530,7 +530,7 @@ pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), Strin
             .map(|p| p.shown())
             .unwrap_or_default();
         served
-            .write_record(&record_path, &plugin_root, &now_iso())
+            .write_record(&record_path, &plugin_root, Instant::now())
             .map_err(|e| e.to_string())?;
         stopped().await;
         forget(&record_path);

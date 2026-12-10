@@ -1,6 +1,7 @@
 //! The timeline's commands (docs/timeline-design.md §4, ATM-816), each the REST route of the same name: a project's
 //! timeline in a window, and All projects' (each project's sprints and releases). Read only.
 
+use atm_common::Instant;
 use atm_lib::timeline::{self, Bucket, across, window_of};
 use serde_json::json;
 use tauri::State;
@@ -9,9 +10,9 @@ use super::reads::{listed_projects, member};
 use super::state::{AppError, AppState, Json};
 
 /// The runtime's now, to the minute, as the routes take it
-fn this_minute(state: &AppState) -> i64 {
-    let at = state.workspaces.runtime().clock().now();
-    at - at.rem_euclid(60)
+fn this_minute(state: &AppState) -> Instant {
+    let seconds = state.workspaces.runtime().clock().now().unix_seconds();
+    Instant::from_unix_seconds(seconds - seconds.rem_euclid(60))
 }
 
 /// `GET …/projects/<p>/timeline?from=&to=&bucket=`: the project's timeline in the window (the last 30 days without

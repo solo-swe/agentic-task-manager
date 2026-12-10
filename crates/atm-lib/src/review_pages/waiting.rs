@@ -72,7 +72,7 @@ pub fn waiting_reviews(project: &Project) -> Vec<(ReviewHeader, &'static str)> {
         .filter_map(|r| waiting_for(&r, &me).map(|why| (r.header, why)))
         .collect();
     // The longest waiting first
-    waiting.sort_by(|a, b| a.0.updated.cmp(&b.0.updated));
+    waiting.sort_by_key(|(header, _)| header.updated);
     waiting
 }
 

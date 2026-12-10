@@ -7,10 +7,16 @@ use super::*;
 use crate::runtime::MemoryRuntime;
 use crate::schemes::MemoryProject;
 
-/// 2026-11-01T00:00:00Z in ms, and n minutes after it as ISO text
+/// 2026-11-01T00:00:00Z in ms (the stats' unit), and n minutes after it
 const T0: i64 = 1_793_491_200_000;
-fn at(minutes: i64) -> String {
-    atm_common::time::format_iso((T0 + minutes * 60_000) / 1000)
+fn at(minutes: i64) -> atm_common::Instant {
+    atm_common::Instant::from_unix_seconds((T0 + minutes * 60_000) / 1000)
+}
+
+#[test]
+fn the_tests_start_is_the_one_written() {
+    assert_eq!(at(0).to_string(), "2026-11-01T00:00:00Z");
+    assert_eq!(millis(at(1)), T0 + 60_000);
 }
 
 fn task(v: &Value) -> atm_common::Task {
@@ -35,7 +41,7 @@ fn done(id: &str, end: i64, minutes: i64, by: &str) -> Value {
 
 /// The stats as served
 fn stats(p: &Project, query: &StatsQuery, now_minutes: i64) -> Value {
-    json!(project_stats(p, query, T0 + now_minutes * 60_000).unwrap())
+    json!(project_stats(p, query, at(now_minutes)).unwrap())
 }
 
 /// What the dashboard reads, in the order it has always come: a project without tasks, and a sprint's forecast row with
@@ -127,7 +133,7 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
     let mut archived = done("A-1", 30, 10, "claude:a");
     archived["created_at"] = json!(at(0));
     let p = project(&meta, &tasks, &[archived]);
-    let o = json!(overview(&p, T0 + 1700 * 60_000).unwrap());
+    let o = json!(overview(&p, at(1700)).unwrap());
     assert_eq!(
         (o["done"].clone(), o["total"].clone()),
         (json!(4), json!(6))
@@ -150,7 +156,7 @@ fn the_overview_figures_count_the_archive_and_give_a_daily_burndown_and_the_work
         &[json!({"id": "T-1", "name": "1", "type": "x", "status": "todo"})],
         &[],
     );
-    let fresh = json!(overview(&new, T0).unwrap());
+    let fresh = json!(overview(&new, at(0)).unwrap());
     assert_eq!(fresh["forecast"], Value::Null);
     assert_eq!(
         fresh["burndown"],

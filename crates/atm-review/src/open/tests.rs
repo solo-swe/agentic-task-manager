@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::test_dir::TestDir;
-use atm_common::{ConfigValues, FixedClock, ProjectConfig};
+use atm_common::{ConfigValues, FixedClock, Instant, ProjectConfig};
 
 use super::*;
 use crate::folder::REVIEWS_DIR;
@@ -52,7 +52,7 @@ fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given(
     ] {
         let store = open(&config, clock.clone()).unwrap();
         let header = store.lock().unwrap().create_review(new_review()).unwrap();
-        assert_eq!(header.created, "2026-05-01T08:00:00Z");
+        assert_eq!(header.created.to_string(), "2026-05-01T08:00:00Z");
         assert!(dir.path().join(TASK_DIR).join(REVIEWS_DIR).is_dir());
     }
 }
@@ -60,7 +60,7 @@ fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given(
 #[test]
 fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
     let dir = TestDir::new();
-    let clock = || -> Arc<dyn Clock> { Arc::new(FixedClock::at(0)) };
+    let clock = || -> Arc<dyn Clock> { Arc::new(FixedClock::at(Instant::EPOCH)) };
     assert_eq!(
         open(&named("cloud", dir.path()), clock()).err(),
         Some(Error::Invalid(
@@ -87,8 +87,11 @@ fn the_folder_store_refuses_a_symlinked_reviews_folder() {
         dir.path().join(TASK_DIR).join(REVIEWS_DIR),
     )
     .unwrap();
-    let refused = open(&named("folder", dir.path()), Arc::new(FixedClock::at(0)))
-        .err()
-        .unwrap();
+    let refused = open(
+        &named("folder", dir.path()),
+        Arc::new(FixedClock::at(Instant::EPOCH)),
+    )
+    .err()
+    .unwrap();
     assert!(matches!(refused, Error::Refused(_)), "{refused}");
 }

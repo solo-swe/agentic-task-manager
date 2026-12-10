@@ -1,16 +1,17 @@
 //! Time as atm writes it (the Python atm's `common/core.py`): seconds since 1970 in UTC, written as ISO 8601 to the
-//! second (`2026-05-01T08:00:00Z`). `ATM_NOW` replaces the current time, for tests, in debug builds only.
+//! second (`2026-05-01T08:00:00Z`). `ATM_NOW` replaces the current time, for tests, in debug builds only. The
+//! arithmetic behind [`crate::Instant`], the one way the other crates reach it.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Whether `ATM_NOW` may replace the clock: in a debug build (the CLI suite's and the e2e suite's binaries) only,
 /// never in a release (ATM-665/666, audit C4: `ATM_NOW=2099-… atm loop next --claim` took every other agent's
 /// task, their leases run out by that clock). A second variable would be no barrier: whoever sets one sets both.
-pub const CLOCK_OVERRIDE: bool = cfg!(debug_assertions);
+pub(crate) const CLOCK_OVERRIDE: bool = cfg!(debug_assertions);
 
 /// The current time in seconds since 1970 (UTC); in a debug build, `ATM_NOW` (ISO 8601) overrides it.
 #[must_use]
-pub fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     if CLOCK_OVERRIDE && let Some(at) = std::env::var("ATM_NOW").ok().and_then(|t| parse_iso(&t)) {
         return at;
     }
@@ -19,16 +20,10 @@ pub fn now() -> i64 {
 
 /// The clock's time, whatever `ATM_NOW` says (how old a lock is).
 #[must_use]
-pub fn real_now() -> i64 {
+pub(crate) fn real_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-}
-
-/// The current time as atm writes it: `YYYY-MM-DDTHH:MM:SSZ`.
-#[must_use]
-pub fn now_iso() -> String {
-    format_iso(now())
 }
 
 /// Days since 1970-01-01 for a date (Howard Hinnant's `days_from_civil`).
@@ -55,17 +50,10 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(month <= 2), month, day)
 }
 
-/// atm's clock ([`now`]) in the local time zone (`TZ`, else the system's), as seconds since 1970 shifted by the zone's
-/// offset at that moment: the calendar fields of [`civil`] are then the local ones. UTC when the zone can't be read.
-#[must_use]
-pub fn local_now() -> i64 {
-    local_of(now())
-}
-
 /// `at` in the local time zone (`TZ`, else the system's), as seconds since 1970 shifted by the zone's offset at that
 /// moment: the calendar fields of [`civil`] are then the local ones. UTC when the zone can't be read.
 #[must_use]
-pub fn local_of(at: i64) -> i64 {
+pub(crate) fn local_of(at: i64) -> i64 {
     let offset = jiff::Timestamp::from_second(at).map_or(0, |when| {
         jiff::tz::TimeZone::system().to_offset(when).seconds()
     });
@@ -102,26 +90,26 @@ fn date_days(date: &str) -> Option<i64> {
 /// The one due-date rule (ATM-720): the days from the project's day (today, local, by atm's clock) to `date`
 /// (`YYYY-MM-DD`): 0 on the day, 1 the day before, negative once it has passed; None for a text that isn't a date.
 #[must_use]
-pub fn days_until(date: &str, now: i64) -> Option<i64> {
+pub(crate) fn days_until(date: &str, now: i64) -> Option<i64> {
     Some(date_days(date)? - local_of(now).div_euclid(86_400))
 }
 
-/// When a due date (`YYYY-MM-DD`) has passed: the last second of that day in the local time zone, as atm writes a time;
-/// None for a text that isn't a date.
+/// When a due date (`YYYY-MM-DD`) has passed: the last second of that day in the local time zone, in seconds since
+/// 1970; None for a text that isn't a date.
 #[must_use]
-pub fn end_of_day(date: &str) -> Option<String> {
+pub(crate) fn end_of_day(date: &str) -> Option<i64> {
     date_days(date)?;
     let day: jiff::civil::Date = date.parse().ok()?;
     let end = day
         .at(23, 59, 59, 0)
         .to_zoned(jiff::tz::TimeZone::system())
         .ok()?;
-    Some(format_iso(end.timestamp().as_second()))
+    Some(end.timestamp().as_second())
 }
 
 /// A time's calendar fields: year, month (1–12), day, hour, minute.
 #[must_use]
-pub fn civil(seconds: i64) -> (i64, i64, i64, i64, i64) {
+pub(crate) fn civil(seconds: i64) -> (i64, i64, i64, i64, i64) {
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     let (year, month, day) = civil_from_days(days);
     (year, month, day, rest / 3600, rest % 3600 / 60)
@@ -129,7 +117,7 @@ pub fn civil(seconds: i64) -> (i64, i64, i64, i64, i64) {
 
 /// Seconds since 1970 as `YYYY-MM-DDTHH:MM:SSZ`.
 #[must_use]
-pub fn format_iso(seconds: i64) -> String {
+pub(crate) fn format_iso(seconds: i64) -> String {
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     let (year, month, day) = civil_from_days(days);
     format!(
@@ -142,7 +130,7 @@ pub fn format_iso(seconds: i64) -> String {
 
 /// `YYYY-MM-DDTHH:MM:SSZ` as seconds since 1970, or None when the text isn't one (as Python's `strptime` refuses it).
 #[must_use]
-pub fn parse_iso(text: &str) -> Option<i64> {
+pub(crate) fn parse_iso(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     let shape = b.len() == 20
         && b.iter().enumerate().all(|(i, c)| match i {
@@ -244,7 +232,7 @@ mod tests {
     fn a_due_date_ends_at_the_last_second_of_its_local_day() {
         // In local time it is 23:59:59 that day, with that day's offset (a summer and a winter date)
         for date in ["2026-04-08", "2026-12-24"] {
-            let end = parse_iso(&end_of_day(date).unwrap()).unwrap();
+            let end = end_of_day(date).unwrap();
             let local = jiff::Timestamp::from_second(end)
                 .unwrap()
                 .to_zoned(jiff::tz::TimeZone::system())
@@ -297,10 +285,10 @@ mod tests {
 
     #[test]
     fn local_time_is_now_shifted_by_a_zone_offset() {
-        // local_now reads the clock itself, so the second may turn between the reads: its shift from one of the
-        // instants around it is the zone's offset (CI's Windows runner saw -1 once)
+        // The clock is read again for the local time, so the second may turn between the reads: its shift from one of
+        // the instants around it is the zone's offset (CI's Windows runner saw -1 once)
         let before = now();
-        let local = local_now();
+        let local = local_of(now());
         let after = now();
         assert!(
             (before..=after)
@@ -317,6 +305,6 @@ mod tests {
     #[test]
     fn now_is_a_time() {
         assert!(now() > 1_700_000_000);
-        assert!(parse_iso(&now_iso()).is_some());
+        assert!(parse_iso(&format_iso(now())).is_some());
     }
 }

@@ -6,16 +6,15 @@
 //! A linked git worktree registers its repository's main worktree.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use atm_common::PathText;
 use atm_common::sha1::sha1_hex;
-use atm_common::time::{now, now_iso, parse_iso};
 use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, Registration, RemovedProject,
 };
 use atm_common::{
-    Error, Order, ProjectEntry, ProjectId, ProjectRecord, Result, TASK_DIR, TASKS_FILE,
-    WorkspaceId, WorkspaceRecord,
+    Error, Instant, Order, PathText, ProjectEntry, ProjectId, ProjectRecord, Result, TASK_DIR,
+    TASKS_FILE, WorkspaceId, WorkspaceRecord,
 };
 use serde_json::Value;
 
@@ -30,8 +29,8 @@ use crate::workspace_store::{WorkspaceChangeReport, WorkspaceStore};
 /// Where the state folder notes the legacy registry it last took in: its size and modification time.
 pub const LEGACY_ADOPTED_FILE: &str = "legacy-adopted.txt";
 
-/// Seconds between `seen_at` updates, so the registry isn't rewritten on every command.
-const SEEN_EVERY: i64 = 24 * 3600;
+/// How long between `seen_at` updates, so the registry isn't rewritten on every command.
+const SEEN_EVERY: Duration = Duration::from_hours(24);
 
 /// The projects an older atm listed in the legacy folder after its content moved (T-501), added to the `default`
 /// workspace of `home` when the legacy registry changed since it was last taken in. Only added, never removed, and
@@ -168,10 +167,11 @@ pub fn is_missing(entry: &ProjectEntry) -> bool {
 
 /// Whether the entry's `seen_at` is a day old (or unreadable): time to refresh it.
 fn seen_long_ago(entry: &ProjectEntry) -> bool {
-    entry
-        .seen_at()
-        .and_then(parse_iso)
-        .is_none_or(|seen| now() - seen >= SEEN_EVERY)
+    entry.seen_at().is_none_or(|seen| {
+        Instant::now()
+            .duration_since(seen)
+            .is_some_and(|age| age >= SEEN_EVERY)
+    })
 }
 
 /// Add, refresh or (when the project opted out) remove the entry for `path`. Returns what happened.
@@ -189,18 +189,18 @@ fn update_entry(
         }
         return Registration::Unlisted;
     }
-    let stamp = now_iso();
+    let stamp = Instant::now();
     let id = unique_id(registry, &key, &project_id(project, &key));
     let name = project_name(project, path);
     let Some(entry) = at.and_then(|at| registry.project_mut(at)) else {
-        registry.add(ProjectEntry::new(&id, &name, &key, &stamp));
+        registry.add(ProjectEntry::new(&id, &name, &key, stamp));
         return Registration::Added;
     };
     let changed = entry.id() != Some(id.as_str()) || entry.name() != Some(name.as_str());
     if !changed && !seen_long_ago(entry) {
         return Registration::Unchanged;
     }
-    entry.refresh(&id, &name, &stamp);
+    entry.refresh(&id, &name, stamp);
     Registration::Updated
 }
 

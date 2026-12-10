@@ -7,7 +7,7 @@
 
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::task::{NoteKind, check_note};
-use atm_common::{Actor, Error, ForeignReference, Kind, Result, Task, Vocabulary};
+use atm_common::{Actor, Error, ForeignReference, Instant, Kind, Result, Task, Vocabulary};
 
 /// A status command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,7 +316,7 @@ pub fn change_status(
     vocab: &Vocabulary,
     tasks: &[&Task],
     agent: Option<&Actor>,
-    stamp: &str,
+    stamp: Instant,
     archived: &atm_common::rules::ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> Result<Option<String>> {
@@ -369,7 +369,7 @@ fn apply(
     options: &Options,
     vocab: &Vocabulary,
     agent: Option<&Actor>,
-    stamp: &str,
+    stamp: Instant,
     current: Option<&str>,
     asked: &[String],
     resolution: Option<&str>,

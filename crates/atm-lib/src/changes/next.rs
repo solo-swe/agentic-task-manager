@@ -1,6 +1,5 @@
 //! `atm loop next`: the task the loop takes next, shown, or started and claimed in the same change.
 
-use atm_common::time::format_iso;
 use atm_common::{Claim, ForeignReference, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
 
@@ -82,7 +81,7 @@ pub fn next_task_for(
                 &vocab,
                 &refs,
                 actor.as_ref(),
-                &format_iso(now),
+                now,
                 &in_archive,
                 &foreign,
             )?;

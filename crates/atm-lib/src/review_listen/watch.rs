@@ -8,8 +8,8 @@ use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Instant, Lease, Ownership,
     Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter,
     ReviewStore, Status, about_my_work, all_reviews, channel, cursor_of, decided,
-    decision_about_my_work, inbox_file, keyed_now, lease_file, old_seen_key, parse_iso, reviews,
-    save_cursor, seen_key, starting_point, with_parents, work_of,
+    decision_about_my_work, inbox_file, keyed_now, lease_file, old_seen_key, reviews, save_cursor,
+    seen_key, starting_point, with_parents, work_of,
 };
 
 /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
@@ -94,8 +94,8 @@ fn parent() -> u32 {
 pub struct WatchOptions {
     /// Stop once something was told (what it caught up on counts).
     pub once: bool,
-    /// Tell what came since this time (ISO 8601 UTC), whatever the last watch told.
-    pub since: Option<String>,
+    /// Tell what came since this time, whatever the last watch told.
+    pub since: Option<atm_common::Instant>,
 }
 
 /// The agent's one watch (§3.9): calls `emit` with each comment by a person (not the agent itself, nor another agent)
@@ -105,7 +105,7 @@ pub struct WatchOptions {
 /// that told something. What it told, counted.
 ///
 /// # Errors
-/// The reviews can't be read or watched; `since` isn't a time.
+/// The reviews can't be read or watched.
 pub fn watch(
     project: &Project,
     me: &Actor,
@@ -114,17 +114,10 @@ pub fn watch(
     ready: &mut dyn FnMut(),
     emit: &mut dyn FnMut(ReviewEvent),
 ) -> Result<usize> {
-    if let Some(since) = &options.since
-        && parse_iso(since).is_none()
-    {
-        return Err(atm_common::Error::Invalid(format!(
-            "--since needs a time like 2026-10-24T18:00:00Z, not {since}"
-        )));
-    }
     let root = project.root().map(Path::to_path_buf);
     let store = reviews::store(project)?;
     let file = cursor_of(project, me);
-    let (mut seen, mut statuses) = starting_point(&*store, &file, options.since.as_deref())?;
+    let (mut seen, mut statuses) = starting_point(&*store, &file, options.since)?;
     let mut sources = Sources::of(&*store, root.as_deref())?;
     // Known to be running while it does (ATM-642): renewed on every wake, removed when it ends
     let lease = Lease::take(lease_file(&file));
@@ -181,21 +174,21 @@ pub fn watch(
 
 /// One look at the reviews from where `seen` and `statuses` say the agent is: each person's comment about its work
 /// not told yet, in the order they were written, then each decision on its work, after the words that came with it.
-/// `seen` and `statuses` move past what it tells and what it passes over for good. With `changed_since` (ISO 8601),
-/// only the reviews changed since then are read (a comment or a decision changes its review): the inbox's look on
-/// every command, cheap while nothing changed.
+/// `seen` and `statuses` move past what it tells and what it passes over for good. With `changed_since`, only the
+/// reviews changed since then are read (a comment or a decision changes its review): the inbox's look on every
+/// command, cheap while nothing changed.
 pub(super) fn look(
     project: &Project,
     root: Option<&Path>,
     me: &Actor,
     store: &dyn ReviewStore,
-    changed_since: Option<&str>,
+    changed_since: Option<atm_common::Instant>,
     seen: &mut HashSet<String>,
     statuses: &mut HashMap<String, Status>,
 ) -> Result<Vec<ReviewEvent>> {
     let reviews: Vec<Review> = all_reviews(store)?
         .into_iter()
-        .filter(|r| changed_since.is_none_or(|since| r.header.updated.as_str() >= since))
+        .filter(|r| changed_since.is_none_or(|since| r.header.updated >= since))
         .collect();
     if reviews.is_empty() {
         return Ok(Vec::new());
@@ -210,7 +203,7 @@ pub(super) fn look(
     let now = fresh.as_ref().unwrap_or(project);
     let work = work_of(now, me);
     // Told in the order they were written, oldest first, whichever review they are in
-    let mut news: Vec<(String, u32, HeardComment)> = Vec::new();
+    let mut news: Vec<(atm_common::Instant, u32, HeardComment)> = Vec::new();
     for review in &reviews {
         let mut review = review.clone();
         keyed_now(now, store, &mut review.header);
@@ -239,7 +232,7 @@ pub(super) fn look(
                         .and_then(|n| n.parse().ok())
                         .unwrap_or(0);
                     news.push((
-                        comment.at.clone(),
+                        comment.at,
                         ordinal,
                         HeardComment::of(&review.header, chain, comment, parent, task.as_deref()),
                     ));
@@ -247,7 +240,7 @@ pub(super) fn look(
             }
         }
     }
-    news.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    news.sort_by_key(|(at, ordinal, _)| (*at, *ordinal));
     let mut told: Vec<ReviewEvent> = news
         .into_iter()
         .map(|(_, _, heard)| ReviewEvent::Comment(heard))

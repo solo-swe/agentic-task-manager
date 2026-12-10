@@ -5,7 +5,11 @@ use serde_json::{Value, json};
 
 use super::super::test_support::with_meta;
 use super::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
-use crate::ProjectRecord;
+use crate::{Instant, ProjectRecord};
+
+fn at(text: &str) -> Instant {
+    Instant::parse(text).unwrap()
+}
 
 fn record(stored: Value) -> ProjectRecord {
     ProjectRecord::from_value(stored).expect("a record")
@@ -201,7 +205,7 @@ fn the_counters_are_whole_numbers_or_absent() {
     project.set_next_number(8);
     project.set_next_id(13);
     project.set_archived_count(4);
-    project.set_archived_at("2026-12-09T10:00:00Z");
+    project.set_archived_at(at("2026-12-09T10:00:00Z"));
     assert_eq!(
         project.stored_meta(),
         Some(&json!({
@@ -295,7 +299,7 @@ fn a_project_that_lists_no_labels_gets_no_list_for_a_drop_or_a_rename() {
 #[test]
 fn a_deleted_task_leaves_its_tombstone_after_the_earlier_ones() {
     let mut project = with_meta(json!({"deleted": [{"id": "u0"}]}));
-    project.bury(Some("u1"), "ATM-1", "2026-12-09T10:00:00Z", "Ada");
+    project.bury(Some("u1"), "ATM-1", at("2026-12-09T10:00:00Z"), "Ada");
     assert_eq!(
         project.stored_meta(),
         Some(&json!({"deleted": [
@@ -304,7 +308,7 @@ fn a_deleted_task_leaves_its_tombstone_after_the_earlier_ones() {
         ]}))
     );
     let mut first = record(json!({"tasks": []}));
-    first.bury(None, "T-1", "2026-12-09T10:00:00Z", "Ada");
+    first.bury(None, "T-1", at("2026-12-09T10:00:00Z"), "Ada");
     assert_eq!(
         first.stored_meta(),
         Some(
@@ -312,10 +316,12 @@ fn a_deleted_task_leaves_its_tombstone_after_the_earlier_ones() {
         )
     );
     let mut odd = with_meta(json!({"deleted": "all"}));
-    odd.bury(Some("u1"), "ATM-1", "t", "Ada");
+    odd.bury(Some("u1"), "ATM-1", Instant::EPOCH, "Ada");
     assert_eq!(
         odd.stored_meta(),
-        Some(&json!({"deleted": [{"id": "u1", "key": "ATM-1", "at": "t", "by": "Ada"}]})),
+        Some(
+            &json!({"deleted": [{"id": "u1", "key": "ATM-1", "at": "1970-01-01T00:00:00Z", "by": "Ada"}]})
+        ),
         "what isn't a list of them is replaced"
     );
 }

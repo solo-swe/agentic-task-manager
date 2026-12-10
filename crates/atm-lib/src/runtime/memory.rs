@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atm_common::{
-    FakeEnvironment, FixedClock, ProjectAddress, ProjectEntry, ProjectId, WorkspaceId,
+    FakeEnvironment, FixedClock, Instant, ProjectAddress, ProjectEntry, ProjectId, WorkspaceId,
 };
 use atm_db::MemoryWorkspaceStore;
 
@@ -14,8 +14,8 @@ use crate::schemes::{MemoryProject, MemoryScheme};
 use crate::workspaces::Member;
 use crate::{AtmConfig, AtmRuntime, Project, Workspaces};
 
-/// When each listed project joined its workspace
-const JOINED: &str = "2026-05-01T08:00:00Z";
+/// When each listed project joined its workspace: 2026-05-01T08:00:00Z
+const JOINED: Instant = Instant::from_unix_seconds(1_777_622_400);
 
 /// A project a workspace lists: in memory, or in a folder (for what is read from its working copy).
 #[derive(Clone)]
@@ -47,7 +47,7 @@ impl Default for MemoryRuntime {
 
 impl MemoryRuntime {
     /// Its clock's time unless a test sets another: 2026-05-01T08:00:30Z
-    pub const NOW: i64 = 1_777_622_430;
+    pub const NOW: Instant = Instant::from_unix_seconds(1_777_622_430);
 
     /// `default` listing `project` as `p1`.
     #[must_use]
@@ -57,7 +57,7 @@ impl MemoryRuntime {
 
     /// The same, on a clock of its own at `now`.
     #[must_use]
-    pub fn at(mut self, now: i64) -> Self {
+    pub fn at(mut self, now: Instant) -> Self {
         self.clock = Arc::new(FixedClock::at(now));
         self
     }

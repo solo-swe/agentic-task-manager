@@ -2,19 +2,19 @@
 //! who holds a claim, an agent's own lease that just expired, and the records a change leaves in the coordination
 //! record (a claim, a completion, a task waiting in this working copy).
 
+use std::time::Duration;
+
 use atm_common::coordination::{Completion, Wait, WaitingEntry};
-use atm_common::time::format_iso;
-use atm_common::{Claim, CoordinationRecord, Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{
+    Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result, Task, Vocabulary,
+};
 use atm_db::working::{ChangeData, WorkLocation};
 use serde_json::json;
 
-/// When a lease taken at `now` runs out.
+/// When a lease taken at `now` runs out: the project's lease length (positive, at most a year) later, to the second.
 #[must_use]
-pub fn lease_until(record: &ProjectRecord, now: i64) -> String {
-    #[allow(clippy::cast_possible_truncation)]
-    // reason: a lease's seconds fit an i64 (at most a year's)
-    let seconds = (record.lease_minutes() * 60.0) as i64;
-    format_iso(now.saturating_add(seconds))
+pub fn lease_until(record: &ProjectRecord, now: Instant) -> Instant {
+    now + Duration::try_from_secs_f64(record.lease_minutes() * 60.0).unwrap_or(Duration::ZERO)
 }
 
 /// `{:g}` of a number of minutes, as the Python atm prints it in messages: `120`, `0.5`.
@@ -37,7 +37,7 @@ fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut T
 
 /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
 /// are dropped, their tasks back to to do. Returns the expired claims.
-pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: i64) -> Vec<Claim> {
+pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: Instant) -> Vec<Claim> {
     drop_expired_claims(&mut work.record, &mut work.coordination, vocab, now)
 }
 
@@ -47,7 +47,7 @@ pub fn drop_expired_claims(
     record: &mut ProjectRecord,
     store: &mut CoordinationRecord,
     vocab: &Vocabulary,
-    now: i64,
+    now: Instant,
 ) -> Vec<Claim> {
     store
         .take_expired(now)
@@ -81,7 +81,9 @@ pub fn check_holder(
         return Err(Error::Conflict(format!(
             "can't {command} {task_id}: it is claimed by {} until {}",
             claim.agent().unwrap_or("None"),
-            claim.lease_expires_at().unwrap_or("None")
+            claim
+                .lease_expires_at()
+                .map_or_else(|| "None".to_string(), |until| until.to_string())
         )));
     }
     Ok(())
@@ -105,12 +107,10 @@ pub fn own_lease_expired(
     if task.kind(vocab) != Some(Kind::Todo) {
         return None;
     }
-    let until = claim.lease_expires_at().unwrap_or_default().to_string();
-    let at = if until.chars().count() >= 16 {
-        format!("{} UTC", until.chars().skip(11).take(5).collect::<String>())
-    } else {
-        until
-    };
+    let at = claim.lease_expires_at().map_or_else(String::new, |until| {
+        let (_, _, _, hour, minute) = until.civil();
+        format!("{hour:02}:{minute:02} UTC")
+    });
     let idle = format!("{} min", minutes_text(record.lease_minutes()));
     let kept = if task.commit().is_some() {
         " Your commit is kept."
@@ -133,15 +133,9 @@ pub fn claim_record(
     record: &ProjectRecord,
     task_id: &str,
     agent: Option<&str>,
-    now: i64,
+    now: Instant,
 ) -> Claim {
-    Claim::new(
-        task_id,
-        agent,
-        place(here),
-        &format_iso(now),
-        &lease_until(record, now),
-    )
+    Claim::new(task_id, agent, place(here), now, lease_until(record, now))
 }
 
 /// The working copy's folder and branch, as the coordination record's entries record them.
@@ -156,14 +150,14 @@ pub fn completion_record(
     here: &WorkLocation,
     task_id: &str,
     agent: Option<&str>,
-    now: i64,
+    now: Instant,
 ) -> Completion {
-    Completion::new(task_id, agent, place(here), &format_iso(now))
+    Completion::new(task_id, agent, place(here), now)
 }
 
 /// The shared record of a task blocked or sent for review in this working copy at `now` (T-204).
 #[must_use]
-pub fn waiting_entry(here: &WorkLocation, task: &Task, now: i64) -> WaitingEntry {
+pub fn waiting_entry(here: &WorkLocation, task: &Task, now: Instant) -> WaitingEntry {
     let questions: Vec<String> = task.questions().map(String::from).collect();
     WaitingEntry::new(
         &Wait {
@@ -174,7 +168,7 @@ pub fn waiting_entry(here: &WorkLocation, task: &Task, now: i64) -> WaitingEntry
             review_state: task.review_state(),
         },
         place(here),
-        &format_iso(now),
+        now,
     )
 }
 
@@ -195,7 +189,12 @@ mod tests {
     }
 
     /// The tests' now: 2026-05-01T08:00:00Z
-    const NOW: i64 = 1_777_622_400;
+    const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+
+    #[test]
+    fn the_tests_now_is_the_one_written() {
+        assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+    }
 
     #[test]
     fn an_expired_claim_sends_its_task_back_and_says_so_to_its_agent() {
@@ -240,7 +239,8 @@ mod tests {
 
     #[test]
     fn another_agents_claim_is_refused_with_exit_code_4() {
-        let store = claims(&json!({"T-1": {"agent": "a", "lease_expires_at": "x"}}));
+        let store =
+            claims(&json!({"T-1": {"agent": "a", "lease_expires_at": "2026-05-01T08:30:00Z"}}));
         assert!(check_holder(&store, "T-1", Some("a"), "done").is_ok());
         assert!(
             check_holder(&store, "T-2", Some("b"), "done").is_ok(),
@@ -249,16 +249,20 @@ mod tests {
         let error = check_holder(&store, "T-1", Some("b"), "done").unwrap_err();
         assert_eq!(
             (error.to_string(), error.code()),
-            ("can't done T-1: it is claimed by a until x".into(), 4)
+            (
+                "can't done T-1: it is claimed by a until 2026-05-01T08:30:00Z".into(),
+                4
+            )
         );
-        // A claim without an agent is refused to an agent, not to a change without one
+        // A claim without an agent is refused to an agent, not to a change without one; a lease's end that isn't a
+        // time is none
         let anonymous = claims(&json!({"T-1": {"lease_expires_at": "x"}}));
         assert!(check_holder(&anonymous, "T-1", None, "done").is_ok());
         assert_eq!(
             check_holder(&anonymous, "T-1", Some("b"), "done")
                 .unwrap_err()
                 .to_string(),
-            "can't done T-1: it is claimed by None until x"
+            "can't done T-1: it is claimed by None until None"
         );
     }
 
@@ -270,7 +274,10 @@ mod tests {
         };
         let record =
             ProjectRecord::from_value(json!({"meta": {"lease_minutes": 30}, "tasks": []})).unwrap();
-        assert_eq!(lease_until(&record, NOW), "2026-05-01T08:30:00Z");
+        assert_eq!(
+            lease_until(&record, NOW).to_string(),
+            "2026-05-01T08:30:00Z"
+        );
         assert_eq!(
             claim_record(&here, &record, "T-1", Some("a"), NOW).to_value(),
             json!({

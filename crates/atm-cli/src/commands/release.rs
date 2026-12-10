@@ -3,8 +3,8 @@
 
 use std::fmt::Write;
 
-use atm_common::py::{py_str, truthy};
-use atm_common::{Kind, Release, ReleaseState, Result};
+use atm_common::py::{py_str, repr_str, truthy};
+use atm_common::{Error, Instant, Kind, Release, ReleaseState, Result};
 use atm_lib::releases::{
     Mark, ReleaseNotes, ReleaseOverview, add_release, archive_release, edit_release, list_releases,
     mark_release, release_notes, rename_release,
@@ -79,6 +79,16 @@ pub enum ReleaseCommand {
     },
 }
 
+/// `--released-at`'s time, or why it isn't one
+fn released_time(text: &str) -> Result<Instant> {
+    Instant::parse(text).ok_or_else(|| {
+        Error::Invalid(format!(
+            "--released-at needs a time like 2026-10-24T18:00:00Z, not {}",
+            repr_str(text)
+        ))
+    })
+}
+
 fn titled(r: &Release) -> String {
     let mut title = r.id().to_string();
     if let Some(name) = r.name().filter(|n| !n.is_empty()) {
@@ -105,7 +115,7 @@ fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
         let shipped = r.state() == ReleaseState::Released;
         let mut state = r.state().name().to_string();
         if let Some(at) = r.released_at() {
-            state = format!("released {}", at.chars().take(10).collect::<String>());
+            state = format!("released {}", at.date());
         } else if let Some(target) = r.target() {
             let _ = write!(state, " (target {target})");
         }
@@ -256,13 +266,14 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 println!("[dry-run] would add release {}", parts.join(" "));
                 return Ok(());
             }
+            let released_at = released_at.as_deref().map(released_time).transpose()?;
             let added = add_release(
                 folder.project()?,
                 &release_id,
                 name.as_deref(),
                 target.as_deref(),
                 &pr,
-                released_at.as_deref(),
+                released_at,
             )?;
             if ctx.json {
                 print_json(&json!({"release": added.release, "tasks": added.tasks}));
@@ -363,10 +374,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 if matches!(mark, Some(Mark::Planned)) {
                     println!("{id}: planned");
                 } else {
-                    let day = release
-                        .released_at()
-                        .map(|at| at.chars().take(10).collect::<String>())
-                        .unwrap_or_default();
+                    let day = release.released_at().map(Instant::date).unwrap_or_default();
                     println!("{id}: released {day}");
                     if !marked.unmerged.is_empty() {
                         println!(

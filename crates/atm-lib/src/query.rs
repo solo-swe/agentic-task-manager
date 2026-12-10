@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Claim, Error, ForeignReference, Kind, Result, Sprint, Task, Vocabulary};
+use atm_common::{Claim, Error, ForeignReference, Instant, Kind, Result, Sprint, Task, Vocabulary};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -453,10 +453,10 @@ pub fn search_tasks(project: &Project, query: &str, also: &str) -> Result<Vec<St
         .collect())
 }
 
-/// The claims held at `now` (s): [`list_claims`] without those whose lease has run out, by the loop's rule
-/// (ATM-724, [`Claim::holder`]), so the dashboard shows who works on what as atm sees it, by atm's clock.
+/// The claims held at `now`: [`list_claims`] without those whose lease has run out, by the loop's rule (ATM-724,
+/// [`Claim::holder`]), so the dashboard shows who works on what as atm sees it, by atm's clock.
 #[must_use]
-pub fn held_claims(project: &Project, now: i64) -> Vec<Claim> {
+pub fn held_claims(project: &Project, now: Instant) -> Vec<Claim> {
     list_claims(project)
         .into_iter()
         .filter(|claim| claim.holder(now).is_some())

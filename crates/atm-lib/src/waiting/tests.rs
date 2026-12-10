@@ -226,11 +226,16 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
         let answer = of(&vocab, &task(fields), context);
         let got = (
             answer.waiting.as_ref().map(|w| w.on),
-            answer.waiting.as_ref().and_then(|w| w.since.clone()),
+            answer.waiting.as_ref().and_then(|w| w.since),
             answer.needs_you,
             answer.agent_work,
         );
-        let wanted = (on, since.map(String::from), needs, work);
+        let wanted = (
+            on,
+            since.map(|at: &str| atm_common::Instant::parse(at).expect("a time")),
+            needs,
+            work,
+        );
         if got != wanted {
             wrong.push(format!("{name}: got {got:?}, wanted {wanted:?}"));
         }

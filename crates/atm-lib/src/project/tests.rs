@@ -34,10 +34,10 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
 fn a_project_tells_the_time_by_its_runtimes_clock() {
     let atm = MemoryRuntime::of(tasks()).at_iso("2026-05-01T08:00:00Z");
     let project = atm.open("p1");
-    assert_eq!(project.now_iso(), "2026-05-01T08:00:00Z");
+    assert_eq!(project.now().to_string(), "2026-05-01T08:00:00Z");
     assert_eq!(project.now(), project.clock().now());
     atm.clock().advance(std::time::Duration::from_secs(60));
-    assert_eq!(project.now_iso(), "2026-05-01T08:01:00Z");
+    assert_eq!(project.now().to_string(), "2026-05-01T08:01:00Z");
 }
 
 #[test]

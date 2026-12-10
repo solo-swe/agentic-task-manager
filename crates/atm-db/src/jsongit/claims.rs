@@ -9,8 +9,7 @@ use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
 use atm_common::py::to_json;
-use atm_common::time::now_iso;
-use atm_common::{Claim, CoordinationRecord, Error, Result};
+use atm_common::{Claim, CoordinationRecord, Error, Instant, Result};
 use serde_json::json;
 
 use super::files::read_json;
@@ -141,7 +140,7 @@ pub fn write_claims_snapshot(paths: &Paths, store: &CoordinationRecord) -> Resul
     let file = paths.dir.join(CLAIMS_SNAPSHOT);
     write_text_atomic(
         &file,
-        &(to_json(&json!({"generated_at": now_iso(), "claims": list})) + "\n"),
+        &(to_json(&json!({"generated_at": Instant::now(), "claims": list})) + "\n"),
     )
     .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
 }

@@ -190,7 +190,7 @@ fn before_is_a_date_or_a_full_time() {
     );
     assert_eq!(
         parse_before(Some("2026-04-01T12:00:00Z")).unwrap(),
-        atm_common::time::parse_iso("2026-04-01T12:00:00Z")
+        atm_common::Instant::parse("2026-04-01T12:00:00Z")
     );
     for bad in ["2026-13-01", "2026-04-01Tnoon", "yesterday"] {
         assert!(

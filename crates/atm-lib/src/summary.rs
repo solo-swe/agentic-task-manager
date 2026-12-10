@@ -4,14 +4,15 @@
 //! the project's stats. Read-only.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use atm_common::actor::is_agent;
 use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
 use atm_common::py::strip;
 use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
-use atm_common::time::{format_iso, parse_iso};
 use atm_common::{
-    Claim, ForeignReference, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary,
+    Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint, SprintState, Task,
+    Vocabulary,
 };
 use serde_json::Value;
 
@@ -35,14 +36,15 @@ const DESCRIPTION_CAP: usize = 200;
 const BOARD_CAP: usize = 30;
 /// To-do tasks per project, so one project's new batch doesn't fill the To Do column.
 const BOARD_READY_CAP: usize = 10;
-const BOARD_DONE_HOURS: i64 = 24;
+/// How long a finished task stays on the All projects board.
+const BOARD_DONE: Duration = Duration::from_hours(24);
 
-fn time_of(value: Option<&Value>) -> Option<i64> {
-    value.and_then(Value::as_str).and_then(parse_iso)
+fn time_of(value: Option<&Value>) -> Option<Instant> {
+    value.and_then(Value::as_str).and_then(Instant::parse)
 }
 
 /// The times a task's fields record, each when it has it: what its latest activity is the latest of, with its notes'.
-fn activity_times(task: &Task) -> impl Iterator<Item = i64> {
+fn activity_times(task: &Task) -> impl Iterator<Item = Instant> {
     [
         task.updated_at(),
         task.started_at(),
@@ -53,7 +55,6 @@ fn activity_times(task: &Task) -> impl Iterator<Item = i64> {
     ]
     .into_iter()
     .flatten()
-    .filter_map(parse_iso)
 }
 
 /// A name for the summary: at most 80 characters, the last one an ellipsis when cut.
@@ -80,7 +81,7 @@ fn count(kinds: &[Option<Kind>], kind: Kind) -> usize {
 /// A sprint as the overview shows it: its name, state, due date and release, and done of its tasks but the skipped.
 /// The one percent rule (ATM-720): done of the tasks but the skipped; a sprint with none left to count is 100 %, here
 /// and in the sprints atm serves with the tasks.
-pub(crate) fn sprint_numbers(sprint: &Sprint, own: &[Option<Kind>], now: i64) -> SprintNumbers {
+pub(crate) fn sprint_numbers(sprint: &Sprint, own: &[Option<Kind>], now: Instant) -> SprintNumbers {
     SprintNumbers {
         id: sprint.id().to_string(),
         state: sprint.state().name(),
@@ -121,7 +122,7 @@ fn recent_sprints(
     vocab: &Vocabulary,
     tasks: &[&Task],
     kinds: &[Option<Kind>],
-    now: i64,
+    now: Instant,
 ) -> Option<Vec<SprintNumbers>> {
     if vocab.sprints.is_empty() {
         return None;
@@ -140,9 +141,9 @@ fn recent_sprints(
         .map(|s| sprint_key(s))
         .collect();
     let mut ended: Vec<&Sprint> = with_tasks.iter().copied().filter(|s| closed(s)).collect();
-    let end = |s: &Sprint| s.ended_at().unwrap_or_default().to_string();
-    // Newest end first; a stable sort, as Python's sorted(reverse=True) keeps equal ones in order
-    ended.sort_by_key(|s| std::cmp::Reverse(end(s)));
+    // Newest end first (one without an end last); a stable sort, as Python's sorted(reverse=True) keeps equal ones in
+    // order
+    ended.sort_by_key(|s| std::cmp::Reverse(s.ended_at()));
     let room = RECENT_SPRINTS - chosen.len();
     chosen.extend(ended.iter().take(room).map(|s| sprint_key(s)));
     Some(
@@ -167,7 +168,7 @@ fn active_sprint_numbers(
     vocab: &Vocabulary,
     tasks: &[&Task],
     kinds: &[Option<Kind>],
-    now: i64,
+    now: Instant,
 ) -> Option<ActiveSprint> {
     let active = active_sprint(vocab)?;
     let own: Vec<Option<Kind>> = tasks
@@ -331,10 +332,8 @@ fn todo_order<'t>(
 }
 
 /// Since when a task is where it is: the time its state recorded, else when it was last changed.
-fn since<'t>(task: &'t Task, recorded: Option<&'t str>) -> Option<&'t str> {
-    recorded
-        .filter(|at| !at.is_empty())
-        .or_else(|| task.updated_at())
+fn since(task: &Task, recorded: Option<Instant>) -> Option<Instant> {
+    recorded.or_else(|| task.updated_at())
 }
 
 /// The project's cards for the All projects board (T-257), one rule per column: every to-do task (`todo`, in the
@@ -347,7 +346,7 @@ fn board(
     tasks: &[&Task],
     kinds: &[Option<Kind>],
     todo: &[&Todo],
-    current: i64,
+    current: Instant,
     live: &[Claim],
     recent_done: bool,
 ) -> Board {
@@ -366,27 +365,24 @@ fn board(
             .and_then(Claim::agent)
             .filter(|a| !a.is_empty())
     };
-    let text = |at: Option<&str>| at.unwrap_or_default().to_string();
     let owned = |at: Option<&str>| at.map(String::from);
+    // Oldest first, one without a time first
     let mut active = of_kind(Kind::Active);
-    active.sort_by_key(|t| text(t.started_at()));
+    active.sort_by_key(|t| t.started_at());
     let mut review = of_kind(Kind::Review);
-    review.sort_by_key(|t| text(since(t, t.review_requested_at())));
+    review.sort_by_key(|t| since(t, t.review_requested_at()));
     let mut blocked = of_kind(Kind::Blocked);
-    blocked.sort_by_key(|t| {
-        (
-            t.waiting_on() != Some("user"),
-            text(since(t, t.blocked_at())),
-        )
-    });
-    let cutoff = current - BOARD_DONE_HOURS * 3600;
-    let finished = |t: &Task| t.completed_at().and_then(parse_iso);
+    blocked.sort_by_key(|t| (t.waiting_on() != Some("user"), since(t, t.blocked_at())));
+    let cutoff = current - BOARD_DONE;
     let mut done: Vec<&Task> = of_kind(Kind::Done)
         .into_iter()
-        .filter(|t| !recent_done || finished(t).is_some_and(|f| f > cutoff))
+        .filter(|t| !recent_done || t.completed_at().is_some_and(|f| f > cutoff))
         .collect();
-    let completed = |t: &Task| t.completed_at().unwrap_or("None").to_string();
-    done.sort_by_key(|t| std::cmp::Reverse(completed(t)));
+    // One without a time first (as the Python atm sorted its "None"), then newest first
+    done.sort_by_key(|t| {
+        let at = t.completed_at();
+        (at.is_some(), std::cmp::Reverse(at))
+    });
     let todo_cards = todo
         .iter()
         .map(|e| {
@@ -406,7 +402,7 @@ fn board(
         .map(|t| {
             let facts = CardFacts::Active {
                 by: owned(claimed_by(t).or_else(|| t.worker())),
-                since: owned(since(t, t.started_at())),
+                since: since(t, t.started_at()),
             };
             board_card(shown, t, facts)
         })
@@ -415,7 +411,7 @@ fn board(
         .iter()
         .map(|t| {
             let facts = CardFacts::Review {
-                since: owned(since(t, t.review_requested_at())),
+                since: since(t, t.review_requested_at()),
                 review: (shown.review)(t),
             };
             board_card(shown, t, facts)
@@ -425,7 +421,7 @@ fn board(
         .iter()
         .map(|t| {
             let facts = CardFacts::Blocked {
-                since: owned(since(t, t.blocked_at())),
+                since: since(t, t.blocked_at()),
                 waiting_on: owned(t.waiting_on()),
                 questions: t.questions().count(),
             };
@@ -436,7 +432,7 @@ fn board(
         .iter()
         .map(|t| {
             let facts = CardFacts::Done {
-                completed_at: owned(t.completed_at()),
+                completed_at: t.completed_at(),
             };
             board_card(shown, t, facts)
         })
@@ -453,8 +449,8 @@ fn board(
 /// Agent time (T-255): the work of tasks (atm-lib's one rule, every attempt and round: [`crate::work`]) an agent did,
 /// or nobody recorded (before v4), each agent's spans merged so an agent on two tasks counts once; parallel agents add
 /// up. In minutes.
-fn agent_minutes(vocab: &Vocabulary, tasks: &[&Task], current: i64) -> i64 {
-    let mut spans: Vec<(String, Vec<(i64, i64)>)> = Vec::new();
+fn agent_minutes(vocab: &Vocabulary, tasks: &[&Task], current: Instant) -> i64 {
+    let mut spans: Vec<(String, Vec<(Instant, Instant)>)> = Vec::new();
     for (i, t) in tasks.iter().enumerate() {
         let Some(work) = crate::work::work_of(vocab, t, current) else {
             continue;
@@ -471,28 +467,29 @@ fn agent_minutes(vocab: &Vocabulary, tasks: &[&Task], current: i64) -> i64 {
             }
         }
     }
-    let mut total = 0i64;
+    let mut total = Duration::ZERO;
+    let mut add = |from: Instant, to: Instant| total += to.duration_since(from).unwrap_or_default();
     for (_, mut list) in spans {
         list.sort_unstable();
-        let mut end: Option<i64> = None;
+        let mut end: Option<Instant> = None;
         for (s, e) in list {
             match end {
                 Some(last) if s <= last => {
                     if e > last {
-                        total += e - last;
+                        add(last, e);
                         end = Some(e);
                     }
                 }
                 _ => {
-                    total += e - s;
+                    add(s, e);
                     end = Some(e);
                 }
             }
         }
     }
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-    // reason: seconds of work, far below 2^52
-    let minutes = (total as f64 / 60.0).round_ties_even() as i64;
+    #[allow(clippy::cast_possible_truncation)]
+    // reason: minutes of work, far below 2^63
+    let minutes = (total.as_secs_f64() / 60.0).round_ties_even() as i64;
     minutes
 }
 
@@ -503,29 +500,26 @@ fn project_stats(
     record: &ProjectRecord,
     vocab: &Vocabulary,
     tasks: &[&Task],
-    current: i64,
+    current: Instant,
 ) -> CardStats {
     let archived = project.store().list_archived().unwrap_or_default();
     let ids: Vec<Option<&str>> = tasks.iter().map(|t| t.id()).collect();
     let mut every: Vec<&Task> = tasks.to_vec();
     every.extend(archived.into_iter().filter(|t| !ids.contains(&t.id())));
-    let mut created: Vec<i64> = every
-        .iter()
-        .filter_map(|t| t.created_at().and_then(parse_iso))
-        .collect();
+    let mut created: Vec<Instant> = every.iter().filter_map(|t| t.created_at()).collect();
     if created.is_empty() {
-        created.extend(record.created().and_then(parse_iso));
+        created.extend(record.created().and_then(Instant::parse));
     }
     CardStats {
-        started: created.iter().min().map(|s| format_iso(*s)),
+        started: created.iter().min().copied(),
         tasks: every.len(),
         agent_minutes: agent_minutes(vocab, &every, current),
     }
 }
 
 /// The day a time falls on (days since 1970), in UTC.
-fn day_of(seconds: i64) -> i64 {
-    seconds.div_euclid(86_400)
+fn day_of(at: Instant) -> i64 {
+    at.unix_seconds().div_euclid(86_400)
 }
 
 /// A project's numbers for the dashboard's overview and project selector (docs/multi-project-api.md §3.2), by status
@@ -561,11 +555,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         .into_iter()
         .filter(|c| c.runs_at(current))
         .collect();
-    live.sort_by(|a, b| {
-        a.claimed_at()
-            .unwrap_or_default()
-            .cmp(b.claimed_at().unwrap_or_default())
-    });
+    live.sort_by_key(Claim::claimed_at);
     // The last task with an ID, as a dict of them by ID has it
     let by_id = |id: Option<&str>| {
         tasks
@@ -650,7 +640,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let todo = todo_order(vocab, &tasks, &kinds, &order.ready, &archived, &foreign)?;
     let mut last_task: Option<&Task> = None;
     for (t, k) in tasks.iter().zip(&kinds) {
-        if *k != Some(Kind::Done) || t.completed_at().and_then(parse_iso).is_none() {
+        if *k != Some(Kind::Done) || t.completed_at().is_none() {
             continue;
         }
         if last_task.is_none_or(|l| t.completed_at() > l.completed_at()) {
@@ -660,11 +650,11 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let last_done = last_task.map(|t| FinishedTask {
         id: t.id().map(String::from),
         name: capped(t.name()),
-        completed_at: t.completed_at().map(String::from),
+        completed_at: t.completed_at(),
         key: key(record, Some(t)),
     });
 
-    let mut last: Option<i64> = None;
+    let mut last: Option<Instant> = None;
     for t in &tasks {
         let notes = t.notes().filter_map(|n| time_of(n.get("at")));
         for time in activity_times(t).chain(notes) {
@@ -678,7 +668,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         if *k != Some(Kind::Done) {
             continue;
         }
-        if let Some(finished) = t.completed_at().and_then(parse_iso) {
+        if let Some(finished) = t.completed_at() {
             let age = today - day_of(finished);
             if let Ok(age) = usize::try_from(age)
                 && age < SUMMARY_DAYS
@@ -795,13 +785,13 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         key: project_key(record)
             .filter(|k| !k.is_empty())
             .map(String::from),
-        last_activity: last.map(format_iso),
+        last_activity: last,
         completions_14d: completions,
         board: board(&shown, &tasks, &kinds, &todo_refs, current, &live, true),
         board_active_sprint: sprint_board,
         stats: project_stats(project, record, vocab, &tasks, current),
         // From the summary, no project's tasks loaded for it
-        progress: crate::stats::overview(project, current * 1000)?,
+        progress: crate::stats::overview(project, current)?,
         // ATM-761; an inbox that can't be read counts none
         inbox: InboxBadge {
             open: crate::inbox::open_count(project).unwrap_or(0),

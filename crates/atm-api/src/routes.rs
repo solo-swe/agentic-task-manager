@@ -26,9 +26,9 @@ mod test_support;
 mod timeline;
 mod workspaces;
 
+use atm_common::Instant;
 use atm_common::py::to_json;
 use atm_common::sha1::sha1_hex;
-use atm_common::time::format_iso;
 use atm_lib::reviews::ReviewRef;
 use atm_lib::workspaces::Member;
 use atm_lib::workspaces::{project_id, workspace_id};
@@ -75,12 +75,12 @@ impl Projects {
 }
 
 /// The time an answer about `project` is given at, by the clock it was opened with.
-fn now_of(project: &Member) -> i64 {
+fn now_of(project: &Member) -> Instant {
     project.runtime.clock().now()
 }
 
 /// The time an answer about `workspace` is given at, by its clock.
-fn now_in(workspace: &Workspace) -> i64 {
+fn now_in(workspace: &Workspace) -> Instant {
     workspace.runtime().clock().now()
 }
 
@@ -90,8 +90,8 @@ fn etag(parts: &Value) -> String {
 }
 
 /// `body` with `generated_at` (`now`) first, as every JSON answer has it.
-fn stamped(body: Value, now: i64) -> Value {
-    let mut out = json!({"generated_at": format_iso(now)});
+fn stamped(body: Value, now: Instant) -> Value {
+    let mut out = json!({"generated_at": now});
     if let (Some(out), Value::Object(body)) = (out.as_object_mut(), body) {
         out.extend(body);
     }

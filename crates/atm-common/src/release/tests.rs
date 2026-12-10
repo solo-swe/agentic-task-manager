@@ -4,8 +4,13 @@
 use serde_json::{Value, json};
 
 use super::{Release, ReleaseField, ReleaseState};
+use crate::Instant;
 
 const AT: &str = "2026-05-01T08:00:00Z";
+
+fn at(text: &str) -> Instant {
+    Instant::parse(text).unwrap()
+}
 
 #[test]
 fn a_new_release_is_planned_and_takes_its_fields_one_by_one() {
@@ -28,10 +33,10 @@ fn a_new_release_is_planned_and_takes_its_fields_one_by_one() {
 fn a_release_is_released_planned_again_archived_and_renamed_where_it_is() {
     let mut r = release(json!({"id": "1.0", "name": "One"}));
     assert_eq!(r.stored().get("state"), None, "kept as the file has it");
-    r.release(AT);
+    r.release(at(AT));
     assert_eq!(
         (r.state(), r.released_at()),
-        (ReleaseState::Released, Some(AT))
+        (ReleaseState::Released, Some(at(AT)))
     );
     r.plan_again();
     assert_eq!((r.state(), r.released_at()), (ReleaseState::Planned, None));
@@ -48,7 +53,7 @@ fn a_release_is_released_planned_again_archived_and_renamed_where_it_is() {
 #[test]
 fn a_merge_releases_it_with_its_pull_request_then_when() {
     let mut r = Release::planned("1.0");
-    r.release_by_pull_request(7, Some("https://x/7"), AT);
+    r.release_by_pull_request(7, Some("https://x/7"), at(AT));
     assert_eq!(
         serde_json::to_string(&r).unwrap(),
         format!(
@@ -96,11 +101,15 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
     }));
     assert_eq!(full.id(), "1.0");
     assert_eq!(
-        [full.name(), full.target(), full.released_at()],
-        ["One", "2026-12-01", "2026-12-02T00:00:00Z"].map(Some)
+        [full.name(), full.target()],
+        ["One", "2026-12-01"].map(Some)
     );
+    assert_eq!(full.released_at(), Some(at("2026-12-02T00:00:00Z")));
     assert_eq!(full.pull_request(), pr.as_object());
     let bare = release(json!({"id": "1.0"}));
-    assert_eq!([bare.name(), bare.target(), bare.released_at()], [None; 3]);
+    assert_eq!([bare.name(), bare.target()], [None; 2]);
+    assert_eq!(bare.released_at(), None);
+    let odd = release(json!({"id": "1.0", "released_at": "2026-12-02"}));
+    assert_eq!(odd.released_at(), None, "a stamp that isn't a time");
     assert_eq!(bare.pull_request(), None);
 }

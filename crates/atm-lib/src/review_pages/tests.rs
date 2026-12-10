@@ -15,9 +15,14 @@ fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHea
         tasks: Vec::new(),
         author: author.map(Actor::from),
         reviewers: reviewers.iter().map(|r| Actor::from(*r)).collect(),
-        created: "2026-11-17T10:00:00Z".into(),
-        updated: "2026-11-17T10:00:00Z".into(),
+        created: at("2026-11-17T10:00:00Z"),
+        updated: at("2026-11-17T10:00:00Z"),
     }
+}
+
+/// A time as the tests write it
+fn at(text: &str) -> atm_common::Instant {
+    atm_common::Instant::parse(text).expect("a time")
 }
 
 /// A review of `header` with one chain: a top-level comment by `top` at minute 0, and replies by `replies` at the
@@ -26,7 +31,7 @@ fn talked(header: ReviewHeader, top: &str, replies: &[&str]) -> Review {
     let comment = |id: usize, by: &str| atm_review::model::Comment {
         id: atm_review::model::CommentId(format!("c{id}")),
         author: Actor::from(by),
-        at: format!("2026-11-18T10:{id:02}:00Z"),
+        at: at(&format!("2026-11-18T10:{id:02}:00Z")),
         body: "x".into(),
         resolved: None,
         poke: false,

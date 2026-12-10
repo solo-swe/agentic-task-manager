@@ -62,7 +62,7 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
         goal: given(active.goal()),
         due: given(active.due()),
         release: given(active.release()),
-        start: given(active.started_at()),
+        start: active.started_at(),
         done: in_active
             .iter()
             .filter(|t| kind(t) == Some(Kind::Done))
@@ -164,7 +164,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             id: id(t),
             name: name_of(t),
             elsewhere: None,
-            since: t.review_requested_at().map(String::from),
+            since: t.review_requested_at(),
         })
         .collect();
 
@@ -197,7 +197,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
                 id: task,
                 name,
                 elsewhere,
-                since: r.at().map(String::from),
+                since: r.at(),
             });
         } else {
             blocked.push(BlockedTask {

@@ -28,7 +28,6 @@ use atm_common::inbox::{
     ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
     item_reference,
 };
-use atm_common::time::parse_iso;
 use atm_common::vocabulary::Kind;
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
@@ -315,13 +314,13 @@ pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Chan
     };
     let text = checked_text(text)?;
     let key = key_of(project)?;
-    let now = project.now_iso();
+    let now = project.now();
     let item = project.change(|work| {
         // Past every item ever numbered, the archived ones too: a number is never given twice
         let past_archive = work.inbox_archive()?.next_number();
         let inbox = work.inbox()?;
         let number = inbox.next_number().max(past_archive);
-        let item = InboxItem::new(number, &text, &by, &now, from);
+        let item = InboxItem::new(number, &text, &by, now, from);
         inbox.add(item.clone());
         Ok(item)
     })?;
@@ -339,10 +338,10 @@ pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<ChangedItem> 
     let (number, name) = parsed(project, id)?;
     let by = person(project, "edits an inbox item")?;
     let text = checked_text(text)?;
-    let now = project.now_iso();
+    let now = project.now();
     let item = project.change(|work| {
         let item = item_in(work, (number, &name), &[InboxState::Created], "edited")?;
-        item.edit(&text, &by, &now);
+        item.edit(&text, &by, now);
         Ok(item.clone())
     })?;
     named(project, item)
@@ -356,10 +355,10 @@ pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<ChangedI
     let (number, name) = parsed(project, id)?;
     let reason = checked_reason(reason)?;
     let by = actor(project);
-    let now = project.now_iso();
+    let now = project.now();
     let item = project.change(|work| {
         let item = item_in(work, (number, &name), &[InboxState::Created], "discarded")?;
-        item.discard(&reason, &by, &now);
+        item.discard(&reason, &by, now);
         Ok(item.clone())
     })?;
     named(project, item)
@@ -372,10 +371,10 @@ pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<ChangedI
 pub fn restore(project: &mut Project, id: &str) -> Result<ChangedItem> {
     let (number, name) = parsed(project, id)?;
     let by = person(project, "restores an inbox item")?;
-    let now = project.now_iso();
+    let now = project.now();
     let item = project.change(|work| {
         let item = item_in(work, (number, &name), &[InboxState::Discarded], "restored")?;
-        item.restore(&by, &now);
+        item.restore(&by, now);
         Ok(item.clone())
     })?;
     named(project, item)
@@ -441,7 +440,7 @@ pub fn reply(
             InboxState::Injected,
         ]
     };
-    let now = project.now_iso();
+    let now = project.now();
     project.change(|work| {
         let doing = if kind == ReplyKind::Question {
             "asked a question"
@@ -469,7 +468,7 @@ pub fn reply(
         Ok(item.add_reply(&NewReply {
             kind,
             by: &by,
-            at: &now,
+            at: now,
             body: &body,
             answers,
             from_project: from,
@@ -550,7 +549,7 @@ pub fn inject(
     let by = actor(project);
     // A task's `from` keeps the item's ID in its project (`IN-3`), as the file does
     let item_name = item_id(number);
-    let now = project.now_iso();
+    let now = project.now();
     let item = project.change(|work| {
         // The item first: a refusal (not open) changes no task
         let item = item_in(work, (number, &name), &[InboxState::Created], "injected")?;
@@ -563,13 +562,13 @@ pub fn inject(
             item.add_reply(&NewReply {
                 kind: ReplyKind::Note,
                 by: &by,
-                at: &now,
+                at: now,
                 body: note,
                 answers: None,
                 from_project: None,
             });
         }
-        item.inject(&keys, &by, &now);
+        item.inject(&keys, &by, now);
         let item = item.clone();
         for task in work.tasks().iter_mut() {
             if task.id().is_some_and(|t| ids.iter().any(|i| i == t)) {
@@ -593,12 +592,9 @@ fn add_from(task: &mut Task, item: &str) {
 pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<String>> {
     let before = recent_since(project.store().record()?, keep_days, project.now());
     project.change(|work| {
-        let moving = work.inbox()?.take(|i| {
-            i.state().decided()
-                && i.decided_at()
-                    .and_then(parse_iso)
-                    .is_some_and(|at| at <= before)
-        });
+        let moving = work
+            .inbox()?
+            .take(|i| i.state().decided() && i.decided_at().is_some_and(|at| at <= before));
         if moving.is_empty() {
             return Ok(Vec::new());
         }

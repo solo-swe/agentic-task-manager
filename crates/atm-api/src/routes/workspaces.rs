@@ -14,6 +14,7 @@
 //!
 //! A project joins by its ID only, never by a path: a folder is the app's alone (its picker).
 
+use atm_common::Instant;
 use atm_common::py::to_json;
 use atm_common::workspace_record::Registration;
 use atm_lib::Workspace;
@@ -72,7 +73,11 @@ fn route<'a>(
 }
 
 /// The answer to a change: `status` with what atm-lib answered, stamped `now`; or its refusal.
-fn answer<T: Serialize>(status: StatusCode, result: atm_common::Result<T>, now: i64) -> Response {
+fn answer<T: Serialize>(
+    status: StatusCode,
+    result: atm_common::Result<T>,
+    now: Instant,
+) -> Response {
     match result {
         Ok(value) => send(
             status,

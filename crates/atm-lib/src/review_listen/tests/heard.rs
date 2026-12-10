@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn a_decision_is_told_by_the_review_its_task_and_the_status_it_has_now() {
     let mut header = review(Status::ChangesRequested, &["ATM-1"]).header;
-    header.updated = "2026-11-18T10:00:00Z".into();
+    header.updated = at("2026-11-18T10:00:00Z");
     let heard = HeardDecision::of(&header, Some("ATM-1"));
     // Served in this order
     assert_eq!(

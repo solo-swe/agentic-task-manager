@@ -29,8 +29,8 @@ fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> Revie
         tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
         author: None,
         reviewers: Vec::new(),
-        created: String::new(),
-        updated: String::new(),
+        created: atm_common::Instant::EPOCH,
+        updated: atm_common::Instant::EPOCH,
     }
 }
 

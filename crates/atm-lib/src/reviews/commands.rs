@@ -202,7 +202,7 @@ pub(crate) fn check_decision(
 ) -> Result<()> {
     let vocab: &Vocabulary = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
-    let stamp = project.now_iso();
+    let stamp = project.now();
     let runtime = project.runtime();
     for id in ids {
         let Some(task) = project.store().get_task(id)? else {
@@ -219,7 +219,7 @@ pub(crate) fn check_decision(
             vocab,
             &tasks,
             project.actor(),
-            &stamp,
+            stamp,
             &|id| crate::query::archived_task(project.store(), id),
             &|other| crate::foreign::status(runtime, other),
         )

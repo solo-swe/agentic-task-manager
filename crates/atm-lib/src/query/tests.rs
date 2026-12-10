@@ -109,8 +109,8 @@ fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
             .unwrap()
             .with_claims(store.as_object().unwrap()),
     );
-    let at = |iso: &str| atm_common::time::parse_iso(iso).unwrap();
-    let held = |now: i64| -> Vec<Value> {
+    let at = |iso: &str| atm_common::Instant::parse(iso).unwrap();
+    let held = |now: atm_common::Instant| -> Vec<Value> {
         held_claims(&p, now)
             .iter()
             .map(|c| json!(c.task()))

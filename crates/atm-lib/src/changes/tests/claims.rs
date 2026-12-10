@@ -1,9 +1,10 @@
 //! The claim rules (ATM-580): who may change a task, from which working copy, and when a claim ends.
 
+use atm_common::Instant;
 use serde_json::json;
 
 use super::super::change_task_status;
-use super::super::test_support::{field, held, project, project_in, records};
+use super::super::test_support::{NOW, field, held, project, project_in, records};
 use crate::state::{Command, Options};
 
 #[test]
@@ -25,9 +26,9 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
     // Claimed now, the default lease two hours
     assert_eq!(
         (claim.claimed_at(), claim.lease_expires_at()),
-        (Some("2026-05-01T08:00:00Z"), Some("2026-05-01T10:00:00Z"))
+        (Some(NOW), Instant::parse("2026-05-01T10:00:00Z"))
     );
-    assert_eq!(started.task.started_at(), Some("2026-05-01T08:00:00Z"));
+    assert_eq!(started.task.started_at(), Some(NOW));
 }
 
 #[test]

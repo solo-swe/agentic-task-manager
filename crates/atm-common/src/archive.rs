@@ -1,13 +1,14 @@
 //! When to suggest archiving, and what would move (the Python atm's `common/model.py`, DM-5, CLI-5.1): finished
 //! tasks not finished in the last days and not in an open PR, once the task file is big or has many of them.
 
+use std::time::Duration;
+
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::py::truthy;
-use crate::time::parse_iso;
 use crate::vocabulary::{Kind, Vocabulary};
-use crate::{ProjectRecord, Task};
+use crate::{Instant, ProjectRecord, Task};
 
 /// `meta.archive`, with the defaults for what it doesn't set (DM-2).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,10 +49,8 @@ pub fn archive_settings(record: &ProjectRecord) -> ArchiveSettings {
 /// When a finished task finished: `completed_at` (done) or `skipped_at` (skipped), else `updated_at` for files from
 /// before those were written.
 #[must_use]
-pub fn finished_at(task: &Task) -> Option<i64> {
-    ["completed_at", "skipped_at", "updated_at"]
-        .into_iter()
-        .find_map(|key| task.get(key).and_then(Value::as_str).and_then(parse_iso))
+pub fn finished_at(task: &Task) -> Option<Instant> {
+    task.finished_at()
 }
 
 fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
@@ -68,18 +67,29 @@ fn finished(vocab: &Vocabulary, task: &Task) -> bool {
 /// The tasks `atm db archive` would move (DM-5.1): done- and skipped-kind, not finished in the last `keep_days`, not
 /// in an open PR.
 #[must_use]
-pub fn archivable<'a>(record: &'a ProjectRecord, vocab: &Vocabulary, now: i64) -> Vec<&'a Task> {
+pub fn archivable<'a>(
+    record: &'a ProjectRecord,
+    vocab: &Vocabulary,
+    now: Instant,
+) -> Vec<&'a Task> {
     archivable_by(record, vocab, None, None, now)
 }
 
-/// The time `keep` days before `now` (`meta.archive.keep_days` without one).
+/// The time `keep` days before `now` (`meta.archive.keep_days` without one); after it for a negative `keep`.
 #[must_use]
-pub fn recent_since(record: &ProjectRecord, keep: Option<f64>, now: i64) -> i64 {
+pub fn recent_since(record: &ProjectRecord, keep: Option<f64>, now: Instant) -> Instant {
     let days = keep.unwrap_or_else(|| archive_settings(record).keep_days);
-    #[allow(clippy::cast_possible_truncation)]
-    // reason: days of seconds fit an i64 for any sane setting
-    {
-        now - (days * 86_400.0) as i64
+    let seconds = days * 86_400.0;
+    // Not a number is no span; one past what a duration holds is the longest there is
+    let span = if seconds.is_nan() {
+        Duration::ZERO
+    } else {
+        Duration::try_from_secs_f64(seconds.abs()).unwrap_or(Duration::MAX)
+    };
+    if seconds < 0.0 {
+        now + span
+    } else {
+        now - span
     }
 }
 
@@ -103,9 +113,9 @@ pub fn awaits_sprint_review(task: &Task) -> bool {
 pub fn archivable_by<'a>(
     record: &'a ProjectRecord,
     vocab: &Vocabulary,
-    before: Option<i64>,
+    before: Option<Instant>,
     keep: Option<f64>,
-    now: i64,
+    now: Instant,
 ) -> Vec<&'a Task> {
     let recent = recent_since(record, keep, now);
     tasks_of(record)
@@ -161,7 +171,7 @@ pub fn archive_hint(
     record: &ProjectRecord,
     vocab: &Vocabulary,
     size: u64,
-    now: i64,
+    now: Instant,
 ) -> Option<ArchiveHint> {
     let settings = archive_settings(record);
     let movable = archivable(record, vocab, now).len();
@@ -236,7 +246,8 @@ mod tests {
     }
 
     /// The tests' now: 2026-05-01
-    const NOW: i64 = 1_777_593_600;
+    const NOW: Instant = Instant::from_unix_seconds(1_777_593_600);
+    const DAY: Duration = Duration::from_hours(24);
 
     #[test]
     fn archivable_tasks_are_finished_long_enough_ago_and_not_in_an_open_pr() {
@@ -250,7 +261,7 @@ mod tests {
             {"id": "T-7", "status": "done", "completed_at": "2020-01-01T00:00:00Z", "sprint_review": "pending"}
         ]});
         let record = record_from(doc);
-        let ids = |now: i64| -> Vec<Value> {
+        let ids = |now: Instant| -> Vec<Value> {
             archivable(&record, &vocab(&record), now)
                 .iter()
                 .map(|t| json!(t.id()))
@@ -259,7 +270,7 @@ mod tests {
         assert_eq!(ids(NOW), [json!("T-1"), json!("T-2"), json!("T-6")]);
         // Finished more than the default 14 days before now: T-4 too
         assert_eq!(
-            ids(NOW + 15 * 86_400),
+            ids(NOW + 15 * DAY),
             [json!("T-1"), json!("T-2"), json!("T-4"), json!("T-6")]
         );
     }
@@ -271,7 +282,7 @@ mod tests {
             {"id": "T-2", "status": "done", "completed_at": "2026-04-29T00:00:00Z"}
         ]});
         let record = record_from(doc);
-        let ids = |before: Option<i64>, keep: Option<f64>| -> Vec<Value> {
+        let ids = |before: Option<Instant>, keep: Option<f64>| -> Vec<Value> {
             archivable_by(&record, &vocab(&record), before, keep, NOW)
                 .iter()
                 .map(|t| json!(t.id()))
@@ -282,10 +293,13 @@ mod tests {
         assert_eq!(ids(None, Some(7.0)), [json!("T-1")]);
         assert_eq!(ids(None, Some(0.0)), [json!("T-1"), json!("T-2")]);
         assert_eq!(
-            ids(parse_iso("2026-04-21T00:00:00Z"), Some(0.0)),
+            ids(Instant::parse("2026-04-21T00:00:00Z"), Some(0.0)),
             [json!("T-1")]
         );
-        assert_eq!(recent_since(&record, Some(1.0), NOW), NOW - 86_400);
+        assert_eq!(recent_since(&record, Some(1.0), NOW), NOW - DAY);
+        assert_eq!(recent_since(&record, Some(-1.0), NOW), NOW + DAY);
+        assert_eq!(recent_since(&record, Some(0.5), NOW), NOW - DAY / 2);
+        assert_eq!(recent_since(&record, Some(f64::NAN), NOW), NOW);
     }
 
     #[test]

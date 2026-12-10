@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ReplyKind, ShownItem};
-use atm_common::{Error, Result};
+use atm_common::{Error, Instant, Result};
 use atm_lib::Project;
 use atm_lib::inbox;
 use clap::{Args, Subcommand};
@@ -233,11 +233,21 @@ fn print_thread(item: &InboxItem) {
             None | Some("") => String::new(),
             Some(project) => format!(", from {project}"),
         };
-        println!("  {}  {kind} · {}{from} · {}", reply.id, reply.by, reply.at);
+        println!(
+            "  {}  {kind} · {}{from} · {}",
+            reply.id,
+            reply.by,
+            time_text(reply.at)
+        );
         for text in reply.body.lines() {
             println!("      {text}");
         }
     }
+}
+
+/// A time as a line shows it: blank when there is none
+fn time_text(at: Option<Instant>) -> String {
+    at.map(|at| at.to_string()).unwrap_or_default()
 }
 
 /// The user's registered project `name` names (its key or ID, never a path), other than `here` (ATM-773).
@@ -359,14 +369,14 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
     println!("{}", line(&shown));
     println!(
         "  created {} by {}{}",
-        item.created_at().unwrap_or_default(),
+        time_text(item.created_at()),
         item.created_by().unwrap_or_default(),
         match item.from_project() {
             None | Some("") => String::new(),
             Some(from) => format!(", from {from}"),
         }
     );
-    if let Some(decided_at) = item.decided_at().filter(|at| !at.is_empty()) {
+    if let Some(decided_at) = item.decided_at() {
         println!(
             "  decided {decided_at} by {}",
             item.decided_by().unwrap_or_default()

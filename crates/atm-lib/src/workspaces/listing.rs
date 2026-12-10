@@ -3,8 +3,7 @@
 
 use std::path::PathBuf;
 
-use atm_common::time::format_iso;
-use atm_common::{FileStamp, FolderStamp, ProjectEntry, Revision};
+use atm_common::{FileStamp, FolderStamp, Instant, ProjectEntry, Revision};
 use serde::{Serialize, Serializer};
 
 use super::workspace::{ProjectStamp, too_large};
@@ -149,12 +148,12 @@ pub struct SummaryStamp {
     pub inbox: Option<Revision>,
 }
 
-/// What the summary of the project made of `stamp` depends on, on the day of `now` (seconds since 1970).
-fn summary_stamp(stamp: &ProjectStamp, now: i64) -> SummaryStamp {
+/// What the summary of the project made of `stamp` depends on, on the day of `now`.
+fn summary_stamp(stamp: &ProjectStamp, now: Instant) -> SummaryStamp {
     SummaryStamp {
         tasks: stamp.store.tasks.clone(),
         claims: stamp.store.claims.clone(),
-        day: format_iso(now)[..10].to_string(),
+        day: now.date(),
         head: stamp.store.head.clone(),
         reviews: stamp.reviews,
         inbox: stamp.store.inbox.clone(),

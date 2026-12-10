@@ -300,7 +300,8 @@ fn only_a_planned_sprint_starts_and_one_at_a_time() {
     );
     close_sprint(&mut p, "Now", None, None, false).unwrap();
     let started = start_sprint(&mut p, "Next").unwrap();
-    assert!(started.started_at().is_some_and(|s| !s.is_empty()));
+    // Started now, by the project's clock
+    assert_eq!(started.started_at(), Some(p.now()));
 }
 
 #[test]

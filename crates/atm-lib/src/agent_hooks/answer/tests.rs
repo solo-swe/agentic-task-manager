@@ -6,6 +6,12 @@ use serde_json::json;
 use super::{HookAnswer, hook_answer};
 use crate::review_listen::{CommentKind, HeardComment, HeardDecision, ReviewEvent};
 use crate::reviews::Status;
+use atm_common::Instant;
+
+/// A time as the tests write it
+fn at(text: &str) -> Instant {
+    Instant::parse(text).expect("a time")
+}
 
 /// Ana's comment `c3` on CR-7, on the whole review
 fn comment(body: &str) -> HeardComment {
@@ -17,7 +23,7 @@ fn comment(body: &str) -> HeardComment {
         kind: CommentKind::Comment,
         reply_to: None,
         author: "Ana".into(),
-        at: "2026-12-01T10:00:00Z".into(),
+        at: at("2026-12-01T10:00:00Z"),
         path: None,
         lines: None,
         body: body.into(),
@@ -29,7 +35,7 @@ fn decided(review: &str, task: Option<&str>, decision: Status) -> ReviewEvent {
         review: review.into(),
         task: task.map(str::to_owned),
         decision,
-        at: "2026-12-01T11:00:00Z".into(),
+        at: at("2026-12-01T11:00:00Z"),
         title: "Look".into(),
     })
 }

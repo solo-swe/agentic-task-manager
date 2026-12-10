@@ -32,7 +32,10 @@ fn an_etag_is_a_quoted_hash_that_changes_with_what_it_depends_on() {
 
 #[test]
 fn a_json_answer_starts_with_when_it_was_made_then_the_body_in_its_order() {
-    let body = stamped(json!({"tasks": [], "meta": {}, "a": 1}), 1_777_622_400);
+    let body = stamped(
+        json!({"tasks": [], "meta": {}, "a": 1}),
+        atm_common::Instant::from_unix_seconds(1_777_622_400),
+    );
     let keys: Vec<&str> = body
         .as_object()
         .expect("an object")
@@ -43,7 +46,7 @@ fn a_json_answer_starts_with_when_it_was_made_then_the_body_in_its_order() {
     assert_eq!(body["generated_at"], json!("2026-05-01T08:00:00Z"));
     // A body that isn't an object has nothing to add
     for other in [json!([1]), json!("x"), Value::Null] {
-        let only = stamped(other.clone(), 0);
+        let only = stamped(other.clone(), atm_common::Instant::EPOCH);
         assert_eq!(
             only.as_object().map(serde_json::Map::len),
             Some(1),

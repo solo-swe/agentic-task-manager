@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use atm_common::{Kind, Result, Task, Vocabulary};
+use atm_common::{Instant, Kind, Result, Task, Vocabulary};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -34,7 +34,7 @@ pub use time::{
 pub struct StatsQuery {
     /// The IDs (or keys) of the slice's tasks.
     pub tasks: Option<BTreeSet<String>>,
-    /// The period's start and end, in ms.
+    /// The period's start and end, in ms since 1970 as the page asks for it (to the ms, finer than an [`Instant`]).
     pub from: Option<i64>,
     pub to: Option<i64>,
 }
@@ -59,17 +59,22 @@ pub(crate) struct Item {
     pub spans: Vec<(i64, i64, Option<String>)>,
 }
 
-/// A time written on a task (ISO 8601), in ms.
-pub(crate) fn ms(at: Option<&str>) -> Option<i64> {
-    at.and_then(atm_common::time::parse_iso).map(|s| s * 1000)
+/// A time in ms since 1970, as the page counts time (and the period it asks for).
+pub(crate) fn millis(at: Instant) -> i64 {
+    at.unix_seconds().saturating_mul(1000)
+}
+
+/// A time written on a task, in ms.
+pub(crate) fn ms(at: Option<Instant>) -> Option<i64> {
+    at.map(millis)
 }
 
 impl Item {
-    fn of(view: &TaskView, vocab: &Vocabulary, now: i64) -> Option<Self> {
+    fn of(view: &TaskView, vocab: &Vocabulary, now: Instant) -> Option<Self> {
         let task = view.task.clone();
         let derived = &view.derived;
         let id = task.id()?.to_string();
-        let work = crate::work::work_of(vocab, &task, now / 1000);
+        let work = crate::work::work_of(vocab, &task, now);
         Some(Self {
             key: task.key().map(String::from),
             kind: task.kind(vocab),
@@ -82,7 +87,7 @@ impl Item {
                 .map(|w| {
                     w.spans
                         .into_iter()
-                        .map(|s| (s.from * 1000, s.to * 1000, s.by))
+                        .map(|s| (millis(s.from), millis(s.to), s.by))
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -114,7 +119,7 @@ impl Item {
 }
 
 /// Every task of the project, working and archived, as the figures read them.
-fn items(project: &Project, vocab: &Vocabulary, now: i64) -> Result<Vec<Item>> {
+fn items(project: &Project, vocab: &Vocabulary, now: Instant) -> Result<Vec<Item>> {
     let working = task_views(project, &Filters::default())?;
     let archived = task_views(
         project,
@@ -195,10 +200,11 @@ pub struct ProjectStats {
 ///
 /// # Errors
 /// Task data that can't be read.
-pub fn overview(project: &Project, now: i64) -> Result<ProgressOverview> {
+pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
     let planned = crate::sprints::planned_vocabulary(project)?;
     let vocab = &planned;
     let all = items(project, vocab, now)?;
+    let now = millis(now);
     let counted: Vec<&Item> = all
         .iter()
         .filter(|i| i.kind != Some(Kind::Skipped))
@@ -238,7 +244,7 @@ pub fn overview(project: &Project, now: i64) -> Result<ProgressOverview> {
                 task.completed_at(),
             ]
         })
-        .filter_map(|at| ms(at))
+        .filter_map(ms)
         .min();
     let burndown: Vec<(i64, usize, usize)> = earliest.map_or_else(Vec::new, |first| {
         let created: Vec<i64> = counted
@@ -282,15 +288,16 @@ pub fn overview(project: &Project, now: i64) -> Result<ProgressOverview> {
     })
 }
 
-/// The project's stats, progress and forecast, for `query`'s slice and period, at `now` (ms).
+/// The project's stats, progress and forecast, for `query`'s slice and period, at `now`.
 ///
 /// # Errors
 /// Task data that can't be read.
-pub fn project_stats(project: &Project, query: &StatsQuery, now: i64) -> Result<ProjectStats> {
+pub fn project_stats(project: &Project, query: &StatsQuery, now: Instant) -> Result<ProjectStats> {
     // An unmigrated project's phases are its sprints, as the sprint views count them
     let planned = crate::sprints::planned_vocabulary(project)?;
     let vocab = &planned;
     let all = items(project, vocab, now)?;
+    let now = millis(now);
     let slice: Vec<&Item> = match &query.tasks {
         Some(named) => all.iter().filter(|i| i.named(named)).collect(),
         None => all.iter().collect(),

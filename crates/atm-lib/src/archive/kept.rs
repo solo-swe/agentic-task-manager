@@ -6,8 +6,7 @@ use atm_common::archive::{
     archive_settings, awaits_sprint_review, finished_at, in_open_pr, recent_since,
 };
 use atm_common::py::py_str;
-use atm_common::time::format_iso;
-use atm_common::{ProjectRecord, Task, Vocabulary};
+use atm_common::{Instant, ProjectRecord, Task, Vocabulary};
 
 use super::{ArchivedId, KeptTask, id_of, tasks_of};
 
@@ -39,10 +38,10 @@ pub(super) fn kept_finished(
     record: &ProjectRecord,
     vocab: &Vocabulary,
     moving: &[Task],
-    before: Option<i64>,
+    before: Option<Instant>,
     keep: Option<f64>,
     sprints: Option<&HashSet<String>>,
-    now: i64,
+    now: Instant,
 ) -> Vec<KeptTask> {
     let days = days_text(record, keep);
     let recent = recent_since(record, keep, now);
@@ -67,7 +66,7 @@ pub(super) fn kept_finished(
         } else if let Some(before) = before
             && finished.is_none_or(|f| f >= before)
         {
-            format!("finished on or after {}", &format_iso(before)[..10])
+            format!("finished on or after {}", &before.to_string()[..10])
         } else {
             // The reasons above are archivable_by's: a finished task that stays for none of them was left out by the
             // sprints chosen

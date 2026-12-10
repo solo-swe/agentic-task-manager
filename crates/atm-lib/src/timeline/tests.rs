@@ -11,8 +11,13 @@ fn task(v: Value) -> Task {
     }
 }
 
-fn t(iso: &str) -> i64 {
-    parse_iso(iso).unwrap()
+fn t(iso: &str) -> Instant {
+    Instant::parse(iso).unwrap()
+}
+
+/// `seconds` after 1970: a time near the start, where a test's arithmetic is plain
+fn s(seconds: i64) -> Instant {
+    Instant::from_unix_seconds(seconds)
 }
 
 /// November 2026, the whole month
@@ -44,12 +49,12 @@ fn events(sources: &Sources, window: Window, bucket: Option<Bucket>) -> Value {
 
 #[test]
 fn a_window_starts_before_it_ends_and_holds_both_its_edges() {
-    assert!(Window::new(5, 4).is_err());
-    let w = Window::new(5, 9).unwrap();
+    assert!(Window::new(s(5), s(4)).is_err());
+    let w = Window::new(s(5), s(9)).unwrap();
     for (at, held) in [(4, false), (5, true), (9, true), (10, false)] {
-        assert_eq!(w.holds(at), held, "{at}");
+        assert_eq!(w.holds(s(at)), held, "{at}");
     }
-    assert!(Window::new(5, 5).is_ok(), "an instant is a window");
+    assert!(Window::new(s(5), s(5)).is_ok(), "an instant is a window");
 }
 
 #[test]
@@ -57,17 +62,17 @@ fn buckets_start_at_midnight_utc_and_on_monday() {
     // 2026-11-25 is a Wednesday
     let wednesday = t("2026-11-25T15:30:00Z");
     assert_eq!(
-        format_iso(Bucket::Day.start_of(wednesday)),
+        Bucket::Day.start_of(wednesday).to_string(),
         "2026-11-25T00:00:00Z"
     );
     assert_eq!(
-        format_iso(Bucket::Week.start_of(wednesday)),
+        Bucket::Week.start_of(wednesday).to_string(),
         "2026-11-23T00:00:00Z"
     );
     // A Monday and a Sunday: the same week
     for day in ["2026-11-23T00:00:00Z", "2026-11-29T23:59:59Z"] {
         assert_eq!(
-            format_iso(Bucket::Week.start_of(t(day))),
+            Bucket::Week.start_of(t(day)).to_string(),
             "2026-11-23T00:00:00Z",
             "{day}"
         );
@@ -287,9 +292,9 @@ fn reviews_open_in_the_window_with_their_rounds_in_it_and_a_decision_when_decide
             reference: reference.into(),
             title: format!("{reference} title"),
             status: status.into(),
-            created: created.into(),
-            updated: updated.into(),
-            rounds: rounds.iter().map(|r| (*r).to_string()).collect(),
+            created: t(created),
+            updated: t(updated),
+            rounds: rounds.iter().map(|r| t(r)).collect(),
         }
     };
     let sources = Sources {
@@ -435,12 +440,12 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
 fn a_requests_window_dates_or_times_the_last_30_days_by_default() {
     let now = t(NOW);
     let window = |from: Option<&str>, to: Option<&str>| window_of(from, to, now);
-    let day = 86_400;
+    let days = |n: u64| std::time::Duration::from_secs(n * 86_400);
     // Nothing given: the 30 days up to now; blank is nothing
     assert_eq!(
         window(None, None).unwrap(),
         Window {
-            from: now - 30 * day,
+            from: now - days(30),
             to: now
         }
     );
@@ -466,11 +471,14 @@ fn a_requests_window_dates_or_times_the_last_30_days_by_default() {
     );
     assert_eq!(
         window(None, Some("2026-11-30")).unwrap().from,
-        t("2026-11-30T23:59:59Z") - 30 * day
+        t("2026-11-30T23:59:59Z") - days(30)
     );
     // One day: both its edges
     let one = window(Some("2026-11-05"), Some("2026-11-05")).unwrap();
-    assert_eq!(one.to - one.from, day - 1);
+    assert_eq!(
+        one.to.duration_since(one.from),
+        Some(std::time::Duration::from_secs(86_399))
+    );
     for (from, to) in [
         (Some("yesterday"), None),
         (None, Some("2026-13-40")),
@@ -661,16 +669,16 @@ fn the_plain_list_has_a_line_per_bucket_and_only_the_windows_own_events() {
         lines(&weekly),
         [
             (
-                "2026-11-02T00:00:00Z".to_owned(),
+                t("2026-11-02T00:00:00Z"),
                 "tasks this week: 3 started, 2 done".to_owned()
             ),
             (
-                "2026-11-06T08:00:00Z".to_owned(),
+                t("2026-11-06T08:00:00Z"),
                 "inbox added: ATM-IN-3".to_owned()
             )
         ]
     );
-    assert_eq!(lines(&Timeline::default()), Vec::<(String, String)>::new());
+    assert_eq!(lines(&Timeline::default()), Vec::<(Instant, String)>::new());
     // Only the window's own events: a review opened before it, still open across it, lists its round in it only
     let mut long = review_span(None, &["2026-11-12T00:00:00Z"]);
     long.opened = t("2026-10-01T00:00:00Z");
@@ -688,9 +696,6 @@ fn the_plain_list_has_a_line_per_bucket_and_only_the_windows_own_events() {
     };
     assert_eq!(
         lines(&across_it),
-        [(
-            "2026-11-12T00:00:00Z".to_owned(),
-            "review round: CR-7".to_owned()
-        )]
+        [(t("2026-11-12T00:00:00Z"), "review round: CR-7".to_owned())]
     );
 }

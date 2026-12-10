@@ -5,6 +5,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::Instant;
+
 /// What a file is, for the viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -54,7 +56,7 @@ pub struct Document {
     pub lines: usize,
     pub bytes: usize,
     /// When the working copy's file last changed; none for a file read from a commit.
-    pub modified_at: Option<String>,
+    pub modified_at: Option<Instant>,
     /// Whether git tracks it; none when git doesn't say.
     pub tracked: Option<bool>,
     /// The commit it is read at: the working copy's `HEAD`, or the commit asked for (none for a tree).
@@ -104,7 +106,7 @@ pub struct DocumentSummary {
     /// Its first level-one heading, else its file's name.
     pub title: String,
     pub bytes: u64,
-    pub modified_at: String,
+    pub modified_at: Instant,
     pub tracked: bool,
 }
 

@@ -88,7 +88,7 @@ fn round(number: u32, kind: RoundKind) -> Round {
         submodule: None,
         files: Vec::new(),
         by: by(),
-        at: String::new(),
+        at: atm_common::Instant::EPOCH,
     }
 }
 
@@ -127,8 +127,8 @@ fn review(rounds: Vec<Round>) -> Review {
             tasks: Vec::new(),
             author: None,
             reviewers: Vec::new(),
-            created: String::new(),
-            updated: String::new(),
+            created: atm_common::Instant::EPOCH,
+            updated: atm_common::Instant::EPOCH,
         },
         summary: String::new(),
         chains: Vec::new(),

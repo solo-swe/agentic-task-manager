@@ -94,6 +94,8 @@ flowchart TB
     Seams["the CLI's process-bound commands: main.rs's line, its command table, its reports and the claims and reminder around a command in a WorkingFolder; completion in a WorkingFolder, its shell a Shell; the service's decisions on a TestDir state folder; the hook's call a HookCall; processes, the service's start and stop, the claim watcher's loop integration-only (ATM-927)"]:::done
     ProjectParts["a project made of its parts (ProjectParts: store, version control, review store), opened from a key=value ProjectConfig (atm-common) by its scheme, each part by its crate's factory (StoreKind, VcsKind, ReviewStoreKind); run in a narrow ProjectRuntime trait, which AtmRuntime implements; the CLI's WorkingFolder on an AtmRuntime (ATM-929)"]:::done
     OpenProjects["the runtime's workspaces keep their open projects, opened once; the actor given per command (ATM-930)"]:::todo
+    TypedTime["time typed: atm-common's Instant (UTC, to the second, written as atm writes a time), Clock::now an Instant, spans Durations, in every crate (ATM-933)"]:::done
+    TypedRecords["the server's record a ServerRecord (ATM-931); a task of typed fields, JSON only in serde (ATM-932); the project's settings a ProjectInfo (ATM-934)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -179,7 +181,10 @@ flowchart TB
   calls it, the memory scheme gives its parts (`Project::of_parts`). No folder, clock or environment is given to a
   project any more, and every project has a review store. The CLI's `WorkingFolder` holds its `AtmRuntime` and opens
   folders through it; `AtmRuntime::of_project` is gone.
-  **Next:** ATM-930; then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
+- **ATM-933 done (in review):** time typed: atm-common's `Instant`, the clock's, in every crate; spans `Duration`s;
+  a time given on the command line parsed at the CLI's edge; files written unchanged.
+  **Next:** ATM-929's second round (tests open projects through the atm, `MemoryProject` private to the memory
+  scheme), ATM-930; ATM-931, ATM-932, ATM-934 (typed records); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
   and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry

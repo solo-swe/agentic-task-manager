@@ -71,7 +71,7 @@ pub struct ViewPlacement {
 pub struct ShownComment {
     pub id: CommentId,
     pub author: Actor,
-    pub at: String,
+    pub at: atm_common::Instant,
     pub body: String,
     pub resolved: Option<bool>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -87,7 +87,7 @@ impl ShownComment {
         Self {
             id: comment.id.clone(),
             author: comment.author.clone(),
-            at: comment.at.clone(),
+            at: comment.at,
             body: comment.body.clone(),
             resolved: comment.resolved,
             poke: comment.poke,

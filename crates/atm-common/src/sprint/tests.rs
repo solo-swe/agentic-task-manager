@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{Sprint, SprintField, SprintReport, SprintState};
+use crate::Instant;
 
 fn sprint(stored: Value) -> Sprint {
     match stored {
@@ -13,6 +14,10 @@ fn sprint(stored: Value) -> Sprint {
 }
 
 const AT: &str = "2026-05-01T08:00:00Z";
+
+fn at(text: &str) -> Instant {
+    Instant::parse(text).unwrap()
+}
 
 #[test]
 fn a_new_sprint_is_planned_and_takes_its_fields_one_by_one() {
@@ -36,16 +41,22 @@ fn a_new_sprint_is_planned_and_takes_its_fields_one_by_one() {
 fn a_sprint_is_started_closed_and_renamed_where_it_is() {
     let mut s = sprint(json!({"id": "Alpha", "goal": "Ship"}));
     assert_eq!(s.stored().get("state"), None, "kept as the file has it");
-    s.start(AT);
-    assert_eq!((s.state(), s.started_at()), (SprintState::Active, Some(AT)));
+    s.start(at(AT));
+    assert_eq!(
+        (s.state(), s.started_at()),
+        (SprintState::Active, Some(at(AT)))
+    );
     let report = SprintReport {
         done: vec!["T-1".into()],
         carried: vec!["T-2".into()],
         added: vec![],
         to: Some("Beta".into()),
     };
-    s.close(AT, &report);
-    assert_eq!((s.state(), s.ended_at()), (SprintState::Closed, Some(AT)));
+    s.close(at(AT), &report);
+    assert_eq!(
+        (s.state(), s.ended_at()),
+        (SprintState::Closed, Some(at(AT)))
+    );
     assert_eq!(s.carried_to(), Some("Beta"));
     s.rename_carried_to("Gamma");
     assert_eq!(s.carried_to(), Some("Gamma"));
@@ -63,7 +74,7 @@ fn a_sprint_is_started_closed_and_renamed_where_it_is() {
 fn a_report_that_carried_nothing_is_stored_without_where_to() {
     let mut s = sprint(json!({"id": "A", "state": "active"}));
     s.close(
-        AT,
+        at(AT),
         &SprintReport {
             done: vec!["T-1".into()],
             ..SprintReport::default()
@@ -119,17 +130,22 @@ fn a_sprint_is_named_in_any_case_and_keeps_its_own_spelling() {
 fn its_fields_are_read_and_absent_when_it_has_none() {
     let report = json!({"done": 3, "carried": 1});
     let full = sprint(json!({
-        "id": "S", "goal": "Ship", "due": "2026-12-01", "release": "1.0", "start": "a", "end": "b", "report": report
+        "id": "S", "goal": "Ship", "due": "2026-12-01", "release": "1.0", "start": AT,
+        "end": "2026-05-15T08:00:00Z", "report": report
     }));
     assert_eq!(
-        [
-            full.goal(),
-            full.due(),
-            full.release(),
-            full.started_at(),
-            full.ended_at()
-        ],
-        ["Ship", "2026-12-01", "1.0", "a", "b"].map(Some)
+        [full.goal(), full.due(), full.release()],
+        ["Ship", "2026-12-01", "1.0"].map(Some)
+    );
+    assert_eq!(
+        [full.started_at(), full.ended_at()],
+        [at(AT), at("2026-05-15T08:00:00Z")].map(Some)
+    );
+    let odd = sprint(json!({"id": "S", "start": "a", "end": 3}));
+    assert_eq!(
+        [odd.started_at(), odd.ended_at()],
+        [None; 2],
+        "what isn't a time"
     );
     assert_eq!(
         full.to_value()["report"],
@@ -137,15 +153,7 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
         "an older report kept as it is"
     );
     let bare = sprint(json!({"id": "S"}));
-    assert_eq!(
-        [
-            bare.goal(),
-            bare.due(),
-            bare.release(),
-            bare.started_at(),
-            bare.ended_at()
-        ],
-        [None; 5]
-    );
+    assert_eq!([bare.goal(), bare.due(), bare.release()], [None; 3]);
+    assert_eq!([bare.started_at(), bare.ended_at()], [None; 2]);
     assert_eq!(bare.to_value().get("report"), None);
 }

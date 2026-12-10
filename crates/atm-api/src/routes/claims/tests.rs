@@ -91,10 +91,9 @@ fn a_lease_running_out_is_a_new_version_though_the_store_is_unchanged() {
     claim(&shared, "T-1", "claude:a", "/main", "2026-05-01T09:00:00Z");
     let tag = answer(get_claims(&fixture.member("p1"), &plain())).tag();
     let mut later = fixture.member("p1");
-    later.runtime = later
-        .runtime
-        .clone()
-        .with_clock(Arc::new(FixedClock::at(NOW + 3_600)));
+    later.runtime = later.runtime.clone().with_clock(Arc::new(FixedClock::at(
+        NOW + std::time::Duration::from_secs(3_600),
+    )));
     let after = answer(get_claims(&later, &having(&tag)));
     assert_eq!(after.status, StatusCode::OK);
     assert_eq!(held(&after.json()), []);

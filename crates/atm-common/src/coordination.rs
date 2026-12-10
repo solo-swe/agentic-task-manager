@@ -12,6 +12,8 @@ pub use entry::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
+use crate::Instant;
+
 /// The sections, in the order the record keeps them.
 const SECTIONS: [&str; 5] = ["claims", "completed", "waiting", "resolved", "hints"];
 
@@ -100,7 +102,7 @@ impl CoordinationRecord {
 
     /// The claims whose lease ran out by `now` taken away, each with the task it was kept under, in the order they
     /// were taken.
-    pub fn take_expired(&mut self, now: i64) -> Vec<(String, Claim)> {
+    pub fn take_expired(&mut self, now: Instant) -> Vec<(String, Claim)> {
         let claims = self.section_mut("claims");
         let mut expired = Vec::new();
         claims.retain(|task, stored| {
@@ -116,7 +118,7 @@ impl CoordinationRecord {
 
     /// The record as the loop's rule reads it: only its claims held at `now` (a lease running, an agent holding it).
     #[must_use]
-    pub fn live(&self, now: i64) -> Self {
+    pub fn live(&self, now: Instant) -> Self {
         let mut live = self.clone();
         live.section_mut("claims")
             .retain(|_, stored| Claim::from_value(stored).holder(now).is_some());

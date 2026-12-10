@@ -14,7 +14,6 @@ pub use next::{NextTask, next_task_for};
 pub use note::add_task_note;
 pub use todo::todo_command;
 
-use atm_common::time::format_iso;
 use atm_common::{
     Claim, Error, ForeignReference, ProjectRecord, Result, Task, Vocabulary, task_id as id_of,
 };
@@ -129,7 +128,6 @@ pub(crate) fn move_task_status(
     let name = actor.as_ref().map(ToString::to_string);
     let agent = name.as_deref();
     let now = project.now();
-    let stamp = format_iso(now);
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     // None where the change deferred its error: the store returns that error instead
@@ -179,7 +177,7 @@ pub(crate) fn move_task_status(
             &vocab,
             &others,
             actor.as_ref(),
-            &stamp,
+            now,
             &archived_of,
             &foreign,
         )?;

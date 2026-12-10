@@ -9,13 +9,14 @@ use serde_json::{Map, Value, json};
 use super::{
     InboxState, ReplyKind, ThreadReply, item_id, item_key, item_number, reply_id, reply_number,
 };
+use crate::Instant;
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewReply<'a> {
     pub kind: ReplyKind,
     pub by: &'a str,
-    pub at: &'a str,
+    pub at: Instant,
     pub body: &'a str,
     /// The question an answer answers (`r3`).
     pub answers: Option<&'a str>,
@@ -30,7 +31,7 @@ pub struct InboxReply {
     pub id: String,
     pub kind: ReplyKind,
     pub by: String,
-    pub at: String,
+    pub at: Instant,
     pub body: String,
     /// The question an answer answers.
     pub answers: Option<String>,
@@ -77,7 +78,7 @@ impl InboxItem {
     /// A new, open item number `number`: `text` as `by` noted it at `at`; `from` the project it comes from, when that
     /// isn't the inbox's own (ATM-772).
     #[must_use]
-    pub fn new(number: u64, text: &str, by: &str, at: &str, from: Option<&str>) -> Self {
+    pub fn new(number: u64, text: &str, by: &str, at: Instant, from: Option<&str>) -> Self {
         let mut fields = Map::new();
         fields.insert("id".into(), json!(item_id(number)));
         fields.insert("text".into(), json!(text));
@@ -150,7 +151,7 @@ impl InboxItem {
                     id: id.to_string(),
                     kind: text("kind").and_then(ReplyKind::parse),
                     by: text("by").unwrap_or_default().to_string(),
-                    at: text("at").unwrap_or_default().to_string(),
+                    at: text("at").and_then(Instant::parse),
                     body: text("body").unwrap_or_default().to_string(),
                     answers: text("answers").map(String::from),
                     from_project: text("from_project").map(String::from),
@@ -160,10 +161,10 @@ impl InboxItem {
             .collect()
     }
 
-    /// When it was noted.
+    /// When it was noted; none when the file's stamp isn't a time.
     #[must_use]
-    pub fn created_at(&self) -> Option<&str> {
-        self.text_field("created_at")
+    pub fn created_at(&self) -> Option<Instant> {
+        self.text_field("created_at").and_then(Instant::parse)
     }
 
     /// Who noted it.
@@ -178,10 +179,10 @@ impl InboxItem {
         self.text_field("from_project")
     }
 
-    /// When it was discarded or injected.
+    /// When it was discarded or injected; none when the file's stamp isn't a time.
     #[must_use]
-    pub fn decided_at(&self) -> Option<&str> {
-        self.text_field("decided_at")
+    pub fn decided_at(&self) -> Option<Instant> {
+        self.text_field("decided_at").and_then(Instant::parse)
     }
 
     /// The keys of the tasks it became, once injected.
@@ -242,14 +243,14 @@ impl InboxItem {
     }
 
     /// Its text is `text` from now on, as `by` changed it at `at`.
-    pub fn edit(&mut self, text: &str, by: &str, at: &str) {
+    pub fn edit(&mut self, text: &str, by: &str, at: Instant) {
         self.set("text", json!(text));
         self.set("updated_at", json!(at));
         self.set("updated_by", json!(by));
     }
 
     /// It is discarded: not to be done, for `reason`, as `by` decided at `at`.
-    pub fn discard(&mut self, reason: &str, by: &str, at: &str) {
+    pub fn discard(&mut self, reason: &str, by: &str, at: Instant) {
         self.set("state", json!(InboxState::Discarded.as_str()));
         self.set("reason", json!(reason));
         self.set("decided_at", json!(at));
@@ -258,7 +259,7 @@ impl InboxItem {
     }
 
     /// It is open again, as `by` brought it back at `at`: its reason and its decision go.
-    pub fn restore(&mut self, by: &str, at: &str) {
+    pub fn restore(&mut self, by: &str, at: Instant) {
         for gone in ["reason", "decided_at", "decided_by"] {
             self.fields.shift_remove(gone);
         }
@@ -268,7 +269,7 @@ impl InboxItem {
     }
 
     /// It became the tasks `keys`, as `by` recorded at `at`: injected, for good.
-    pub fn inject(&mut self, keys: &[String], by: &str, at: &str) {
+    pub fn inject(&mut self, keys: &[String], by: &str, at: Instant) {
         self.set("state", json!(InboxState::Injected.as_str()));
         self.set("tasks", json!(keys));
         self.set("decided_at", json!(at));
@@ -289,7 +290,7 @@ impl InboxItem {
             id: reply_id(number),
             kind: reply.kind,
             by: reply.by.to_string(),
-            at: reply.at.to_string(),
+            at: reply.at,
             body: reply.body.to_string(),
             answers: reply.answers.map(String::from),
             from_project: reply.from_project.map(String::from),

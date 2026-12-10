@@ -1,5 +1,9 @@
 //! Whether a watch runs (ATM-642): its lease, the agent's watch state, and the reminder when none runs.
 
+use std::time::Duration;
+
+use atm_common::Instant;
+
 use super::{
     Actor, HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore,
     cursor_of, keyed_now, reviews,
@@ -7,10 +11,10 @@ use super::{
 
 /// How long a watch's lease lasts unrenewed (ATM-642). A watch renews it on every look, at least every [`RECHECK`], so
 /// one that stopped, crashed or was killed is known to within this.
-pub(super) const LEASE_SECS: i64 = 60;
+pub(super) const LEASE: Duration = Duration::from_secs(60);
 
 /// How long atm stays quiet after reminding an agent that it isn't watching, unless something new came meanwhile.
-pub(super) const REMIND_EVERY_SECS: i64 = 600;
+pub(super) const REMIND_EVERY: Duration = Duration::from_secs(600);
 
 /// The lease of this process's watch beside its `cursor`: one per watch (ATM-663, R12: watches sharing one, the first
 /// to end removed it while the others ran).
@@ -20,7 +24,7 @@ pub(super) fn lease_file(cursor: &Path) -> PathBuf {
 
 /// Whether any watch with this `cursor` (the agent's on the project) holds its lease at `now` (an older atm's one
 /// shared lease, `<cursor>.live`, too). Leases that ran out are removed on the way: their watches were killed.
-pub(super) fn any_lease_holds(cursor: &Path, now: i64) -> bool {
+pub(super) fn any_lease_holds(cursor: &Path, now: Instant) -> bool {
     let (Some(dir), Some(stem)) = (cursor.parent(), cursor.file_stem().and_then(|s| s.to_str()))
     else {
         return false;
@@ -63,8 +67,8 @@ impl Lease {
         if let Some(dir) = self.0.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let until = atm_common::time::real_now() + LEASE_SECS;
-        let _ = atm_common::home::write_private_atomic(&self.0, &until.to_string());
+        let until = Instant::real_now() + LEASE;
+        let _ = atm_common::home::write_private_atomic(&self.0, &until.unix_seconds().to_string());
     }
 }
 
@@ -74,10 +78,10 @@ impl Drop for Lease {
     }
 }
 
-/// Whether a lease reading `text` still holds at `now`.
-pub(super) fn holds(text: Option<&str>, now: i64) -> bool {
+/// Whether a lease reading `text` (its end, in seconds since 1970) still holds at `now`.
+pub(super) fn holds(text: Option<&str>, now: Instant) -> bool {
     text.and_then(|t| t.trim().parse::<i64>().ok())
-        .is_some_and(|until| until > now)
+        .is_some_and(|until| Instant::from_unix_seconds(until) > now)
 }
 
 /// Whether an agent's reviews are watched (ATM-642): what `atm loop next --json` says as `watch`, and what atm reminds
@@ -94,12 +98,12 @@ pub struct WatchState {
     pub since_last_watch: Vec<String>,
 }
 
-/// The open reviews of `me`'s work among `headers`, and those of them changed after `last_watch` (ISO 8601).
+/// The open reviews of `me`'s work among `headers`, and those of them changed after `last_watch`.
 pub(super) fn open_and_changed(
     headers: &[ReviewHeader],
     mine: &HashSet<String>,
     me: &Actor,
-    last_watch: Option<&str>,
+    last_watch: Option<Instant>,
 ) -> (Vec<String>, Vec<String>) {
     let mut open: Vec<&ReviewHeader> = headers
         .iter()
@@ -111,7 +115,7 @@ pub(super) fn open_and_changed(
     open.sort_by_key(|h| h.number);
     let changed = open
         .iter()
-        .filter(|h| last_watch.is_some_and(|at| h.updated.as_str() > at))
+        .filter(|h| last_watch.is_some_and(|at| h.updated > at))
         .map(|h| h.reference.0.clone())
         .collect();
     (
@@ -127,7 +131,7 @@ pub(super) fn open_and_changed(
 /// The reviews or the tasks can't be read.
 pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     let cursor = cursor_of(project, me);
-    if any_lease_holds(&cursor, atm_common::time::real_now()) {
+    if any_lease_holds(&cursor, Instant::real_now()) {
         return Ok(WatchState {
             running: true,
             ..WatchState::default()
@@ -152,9 +156,8 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     let last_watch = std::fs::metadata(&cursor)
         .and_then(|m| m.modified())
         .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| atm_common::time::format_iso(i64::try_from(d.as_secs()).unwrap_or(i64::MAX)));
-    let (open, since_last_watch) = open_and_changed(&headers, &mine, me, last_watch.as_deref());
+        .map(Instant::from);
+    let (open, since_last_watch) = open_and_changed(&headers, &mine, me, last_watch);
     Ok(WatchState {
         running: false,
         open,
@@ -162,19 +165,33 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     })
 }
 
-/// When atm last reminded the agent, and what had changed then.
+/// When atm last reminded the agent, and what had changed then. `at` is kept in seconds since 1970, as the file has
+/// always had it.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Reminder {
-    pub(super) at: i64,
+    at: i64,
     pub(super) changed: Vec<String>,
 }
 
+impl Reminder {
+    pub(super) fn new(at: Instant, changed: Vec<String>) -> Self {
+        Self {
+            at: at.unix_seconds(),
+            changed,
+        }
+    }
+
+    pub(super) fn at(&self) -> Instant {
+        Instant::from_unix_seconds(self.at)
+    }
+}
+
 /// The reminder for `state` at `now`, after the one `last`: none while a watch runs or nothing of the agent's is
-/// open; else once every [`REMIND_EVERY_SECS`], and at once when a review changed that the last one didn't name.
+/// open; else once every [`REMIND_EVERY`], and at once when a review changed that the last one didn't name.
 pub(super) fn reminder_for(
     state: &WatchState,
     last: Option<&Reminder>,
-    now: i64,
+    now: Instant,
 ) -> Option<String> {
     if state.running || state.open.is_empty() {
         return None;
@@ -183,7 +200,13 @@ pub(super) fn reminder_for(
         .since_last_watch
         .iter()
         .any(|r| last.is_none_or(|l| !l.changed.contains(r)));
-    if !new && last.is_some_and(|l| now - l.at < REMIND_EVERY_SECS) {
+    // A reminder written later than now (a clock set back) is as recent as one written now
+    if !new
+        && last.is_some_and(|l| {
+            now.duration_since(l.at())
+                .is_none_or(|ago| ago < REMIND_EVERY)
+        })
+    {
         return None;
     }
     let n = state.open.len();
@@ -219,12 +242,9 @@ pub fn reminder(project: &Project, me: &Actor) -> Option<String> {
     let last: Option<Reminder> = std::fs::read_to_string(&file)
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok());
-    let now = atm_common::time::real_now();
+    let now = Instant::real_now();
     let line = reminder_for(&state, last.as_ref(), now)?;
-    let reminded = Reminder {
-        at: now,
-        changed: state.since_last_watch,
-    };
+    let reminded = Reminder::new(now, state.since_last_watch);
     if let (Some(dir), Ok(text)) = (file.parent(), serde_json::to_string(&reminded)) {
         let _ = std::fs::create_dir_all(dir);
         let _ = atm_common::home::write_private_atomic(&file, &text);

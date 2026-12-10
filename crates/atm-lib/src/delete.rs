@@ -7,8 +7,7 @@
 use std::collections::HashSet;
 
 use atm_common::ids::task_key;
-use atm_common::time::format_iso;
-use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, Instant, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -165,7 +164,7 @@ fn refused_or_gone(
     ids: &[String],
     foreign: &[(String, String)],
     force: bool,
-    now: i64,
+    now: Instant,
 ) -> Result<Vec<(Task, String, bool)>> {
     let unknown: Vec<&str> = ids
         .iter()
@@ -228,7 +227,12 @@ fn refused_or_gone(
 
 /// Remove the `gone` tasks from the working tasks and the archive, and leave their tombstones (`meta.deleted`, at
 /// `now`), their numbers kept used (`meta.next_number` past the highest).
-fn bury(work: &mut ChangeData, gone: &[(Task, String, bool)], by: &str, now: i64) -> Result<()> {
+fn bury(
+    work: &mut ChangeData,
+    gone: &[(Task, String, bool)],
+    by: &str,
+    now: Instant,
+) -> Result<()> {
     let gone_ids: Vec<Option<&str>> = gone.iter().map(|(t, _, _)| t.id()).collect();
     let without = |t: &Task| !gone_ids.contains(&t.id());
     work.tasks().retain(without);
@@ -241,9 +245,8 @@ fn bury(work: &mut ChangeData, gone: &[(Task, String, bool)], by: &str, now: i64
     {
         work.record.set_next_number(highest + 1);
     }
-    let stamp = format_iso(now);
     for (task, key, _) in gone {
-        work.record.bury(task.id(), key, &stamp, by);
+        work.record.bury(task.id(), key, now, by);
     }
     Ok(())
 }

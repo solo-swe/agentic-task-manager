@@ -3,8 +3,7 @@
 
 use atm_common::py::repr_str;
 use atm_common::repository::web_address;
-use atm_common::time::parse_iso;
-use atm_common::{Error, Kind, ProjectRecord, ReleaseState, Result, Task, Vocabulary};
+use atm_common::{Error, Instant, Kind, ProjectRecord, ReleaseState, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 use serde::{Serialize, Serializer};
 use serde_json::Value;
@@ -36,7 +35,7 @@ pub fn record_pr(
         )));
     }
     let actor = project.actor().cloned();
-    let stamp = project.now_iso();
+    let stamp = project.now();
     project.change(|work: &mut ChangeData| {
         let found = ids
             .iter()
@@ -46,7 +45,7 @@ pub fn record_pr(
         for at in found {
             let task = &mut work.tasks()[at];
             task.record_pull_request(number, url);
-            task.touch(actor.as_ref(), &stamp);
+            task.touch(actor.as_ref(), stamp);
             recorded.push(task.id().unwrap_or_default().to_string());
         }
         Ok(recorded)
@@ -95,7 +94,7 @@ fn release_with_merge(
     record: &mut ProjectRecord,
     merged: &[usize],
     pr: i64,
-    at: &str,
+    at: Instant,
 ) -> Result<(Vec<String>, Vec<PendingRelease>)> {
     let vocab = Vocabulary::of_record(record)?;
     let tasks: Vec<Task> = record.tasks().to_vec();
@@ -137,9 +136,8 @@ fn release_with_merge(
         let last = mine
             .iter()
             .filter_map(|t| t.merged_at())
-            .filter_map(|m| parse_iso(m).map(|when| (when, m)))
-            .max_by_key(|(when, _)| *when)
-            .map_or(at, |(_, m)| m);
+            .max()
+            .unwrap_or(at);
         release.release_by_pull_request(pr, url, last);
         released.push(id);
     }
@@ -154,18 +152,10 @@ fn release_with_merge(
 /// Merged); the releases it completes are released.
 ///
 /// # Errors
-/// A time that isn't one, no task in that PR.
-pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<MergeRecord> {
-    if let Some(at) = at
-        && parse_iso(at).is_none()
-    {
-        return Err(Error::Invalid(format!(
-            "--at needs a time like 2026-10-24T18:00:00Z, not {}",
-            repr_str(at)
-        )));
-    }
+/// No task in that PR.
+pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Result<MergeRecord> {
     let actor = project.actor().cloned();
-    let stamp = project.now_iso();
+    let stamp = project.now();
     project.change(|work: &mut ChangeData| {
         let in_pr: Vec<usize> = work
             .record
@@ -180,7 +170,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
                 "no task records PR #{pr} (atm vcs pr records it)"
             )));
         }
-        let when = at.map_or_else(|| stamp.clone(), String::from);
+        let when = at.unwrap_or(stamp);
         let (mut changed, mut already) = (Vec::new(), Vec::new());
         for i in &in_pr {
             let task = &mut work.tasks()[*i];
@@ -188,12 +178,12 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
             if task.is_merged() {
                 already.push(id);
             } else {
-                task.record_merge(&when);
-                task.touch(actor.as_ref(), &stamp);
+                task.record_merge(when);
+                task.touch(actor.as_ref(), stamp);
                 changed.push(id);
             }
         }
-        let (released, pending) = release_with_merge(&mut work.record, &in_pr, pr, &when)?;
+        let (released, pending) = release_with_merge(&mut work.record, &in_pr, pr, when)?;
         Ok(MergeRecord {
             pr,
             tasks: changed,

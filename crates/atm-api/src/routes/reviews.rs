@@ -18,6 +18,7 @@
 //!
 //! And one read here, as the user: `GET reviews/<CR>/drafts`, their drafts (another's are never shown).
 
+use atm_common::Instant;
 use atm_common::py::to_json;
 use atm_lib::Project;
 use atm_lib::review_drafts::{self, Draft};
@@ -97,7 +98,7 @@ pub(super) fn get_review(
 }
 
 /// The answer to a review request at `now`: 201 with what was made, 200 with what changed, or atm-lib's refusal.
-fn review_answer(now: i64, made: bool, result: atm_common::Result<Value>) -> Response {
+fn review_answer(now: Instant, made: bool, result: atm_common::Result<Value>) -> Response {
     match result {
         Ok(body) => send(
             if made {
@@ -119,7 +120,7 @@ fn as_json(header: &ReviewHeader) -> atm_common::Result<Value> {
 }
 
 /// `POST …/reviews`: a review opened (or a draft, or a live review).
-fn post_review(project: &mut Project, body: Value, now: i64) -> Response {
+fn post_review(project: &mut Project, body: Value, now: Instant) -> Response {
     review_answer(
         now,
         true,
@@ -130,7 +131,7 @@ fn post_review(project: &mut Project, body: Value, now: i64) -> Response {
 }
 
 /// `PATCH …/reviews/<CR>`: the review closed.
-fn patch_review(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
+fn patch_review(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
     review_answer(
         now,
         false,
@@ -141,7 +142,12 @@ fn patch_review(project: &mut Project, review: &ReviewRef, body: Value, now: i64
 }
 
 /// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
-fn put_review_tasks(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
+fn put_review_tasks(
+    project: &mut Project,
+    review: &ReviewRef,
+    body: Value,
+    now: Instant,
+) -> Response {
     review_answer(
         now,
         false,
@@ -152,7 +158,7 @@ fn put_review_tasks(project: &mut Project, review: &ReviewRef, body: Value, now:
 }
 
 /// `POST …/reviews/<CR>/decisions`: a reviewer's decision (or the user's, overriding who decides).
-fn post_decision(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
+fn post_decision(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
     review_answer(
         now,
         true,
@@ -163,7 +169,7 @@ fn post_decision(project: &mut Project, review: &ReviewRef, body: Value, now: i6
 }
 
 /// `POST …/reviews/<CR>/comments`: a new chain.
-fn post_comment(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
+fn post_comment(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
     review_answer(
         now,
         true,
@@ -179,7 +185,7 @@ fn patch_comment(
     review: &ReviewRef,
     comment: &CommentId,
     body: Value,
-    now: i64,
+    now: Instant,
 ) -> Response {
     review_answer(
         now,
@@ -196,7 +202,7 @@ fn post_reply(
     review: &ReviewRef,
     comment: &CommentId,
     body: Value,
-    now: i64,
+    now: Instant,
 ) -> Response {
     review_answer(
         now,
@@ -208,7 +214,7 @@ fn post_reply(
 }
 
 /// `POST …/reviews/<CR>/pokes` (ATM-611): a poke, with an optional message.
-fn post_poke(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
+fn post_poke(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
     review_answer(
         now,
         true,
@@ -242,7 +248,7 @@ pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
 }
 
 /// `POST …/reviews/<CR>/drafts`: a draft.
-fn post_draft(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
+fn post_draft(project: &mut Project, review: &ReviewRef, body: Value, now: Instant) -> Response {
     review_answer(
         now,
         true,
@@ -258,7 +264,7 @@ fn patch_draft(
     review: &ReviewRef,
     draft: &str,
     body: Value,
-    now: i64,
+    now: Instant,
 ) -> Response {
     review_answer(
         now,
@@ -275,7 +281,7 @@ fn delete_draft(
     review: &ReviewRef,
     draft: &str,
     body: &Value,
-    now: i64,
+    now: Instant,
 ) -> Response {
     if body.as_object().is_none_or(|o| !o.is_empty()) {
         return send_error(

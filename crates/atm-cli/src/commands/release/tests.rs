@@ -165,6 +165,34 @@ fn adding_with_json_prints_the_release_and_its_tasks() {
     );
 }
 
+/// A release shipped already: at the time given, written as atm writes a time; one that isn't a time is refused and
+/// nothing is added
+#[test]
+fn adding_a_shipped_release_takes_a_time_only() {
+    let add = |released_at: &str| ReleaseCommand::Add {
+        release_id: "1.0".into(),
+        name: None,
+        target: None,
+        pr: vec![],
+        released_at: Some(released_at.into()),
+    };
+    let mut folder = in_memory(json!([]), json!([]), json!({}));
+    for text in ["yesterday", "", "2026-02-01"] {
+        assert_eq!(
+            run(add(text), TEXT, &mut folder).unwrap_err().to_string(),
+            format!("--released-at needs a time like 2026-10-24T18:00:00Z, not '{text}'"),
+            "{text}"
+        );
+    }
+    assert_eq!(releases(&mut folder), Value::Null);
+    run(add("2026-02-01T10:00:00Z"), TEXT, &mut folder).unwrap();
+    assert_eq!(printed(), "Added the release “1.0” (released).\n");
+    assert_eq!(
+        releases(&mut folder)[0]["released_at"],
+        json!("2026-02-01T10:00:00Z")
+    );
+}
+
 #[test]
 fn a_dry_run_says_each_option_given_and_opens_no_project() {
     let add = ReleaseCommand::Add {

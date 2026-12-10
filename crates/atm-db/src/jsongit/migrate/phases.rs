@@ -3,7 +3,7 @@
 
 use atm_common::py::{strip, truthy};
 use atm_common::vocabulary::MAX_SPRINT_NAME;
-use atm_common::{Kind, Vocabulary};
+use atm_common::{Instant, Kind, Vocabulary};
 use serde_json::{Map, Value, json};
 
 /// A task's phase (a number, not a boolean), or none: a task without one goes to the backlog.
@@ -100,17 +100,22 @@ fn sprint_from_phase(name: &str, tasks: &[&Map<String, Value>], vocab: &Vocabula
     let mut sprint = Map::new();
     sprint.insert("id".into(), json!(name));
     sprint.insert("state".into(), json!("closed"));
-    let starts: Vec<&str> = tasks
+    let starts: Vec<Instant> = tasks
         .iter()
-        .filter_map(|t| t.get("started_at").and_then(Value::as_str))
+        .filter_map(|t| {
+            t.get("started_at")
+                .and_then(Value::as_str)
+                .and_then(Instant::parse)
+        })
         .collect();
-    let ends: Vec<&str> = tasks
+    let ends: Vec<Instant> = tasks
         .iter()
         .filter_map(|t| {
             ["completed_at", "skipped_at", "updated_at"]
                 .iter()
                 .find_map(|k| t.get(*k).filter(|v| truthy(v)))
                 .and_then(Value::as_str)
+                .and_then(Instant::parse)
         })
         .collect();
     if let Some(start) = starts.iter().min() {
@@ -135,7 +140,7 @@ pub fn phases_to_sprints(
     document: &mut Value,
     archived: &mut [Value],
     vocab: &Vocabulary,
-    stamp: &str,
+    stamp: Instant,
 ) -> Vec<Value> {
     if !document.get("meta").is_some_and(Value::is_object) {
         document["meta"] = json!({});
@@ -208,8 +213,8 @@ pub fn phases_to_sprints(
         let from = task
             .get("created_at")
             .and_then(Value::as_str)
-            .unwrap_or(stamp)
-            .to_string();
+            .and_then(Instant::parse)
+            .unwrap_or(stamp);
         task.insert("sprint".into(), json!(sprint));
         let history = task.entry("sprint_history").or_insert_with(|| json!([]));
         if let Some(history) = history.as_array_mut() {

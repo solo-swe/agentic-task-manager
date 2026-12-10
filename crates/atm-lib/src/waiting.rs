@@ -2,7 +2,7 @@
 //! `derived` (`waiting`, `needs_you`, `agent_work`, `review`) and the project summary's needs-you count, so no front end
 //! works it out from the task's fields.
 
-use atm_common::{Kind, Task, Vocabulary};
+use atm_common::{Instant, Kind, Task, Vocabulary};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -22,12 +22,12 @@ pub enum WaitParty {
     Unknown,
 }
 
-/// Who a task waits on, since when (ISO 8601, when known), and its open questions (blocked).
+/// Who a task waits on, since when (when known), and its open questions (blocked).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WaitState {
     pub on: WaitParty,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub since: Option<String>,
+    pub since: Option<Instant>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<String>,
 }
@@ -66,9 +66,8 @@ pub struct Context<'a> {
 }
 
 /// A time written on the task, else the next one: since when it waits.
-fn since(written: Option<&str>, otherwise: Option<&str>) -> Option<String> {
-    let given = |at: Option<&str>| at.filter(|s| !s.is_empty()).map(String::from);
-    given(written).or_else(|| given(otherwise))
+fn since(written: Option<Instant>, otherwise: Option<Instant>) -> Option<Instant> {
+    written.or(otherwise)
 }
 
 /// Who `task` waits on, whether it needs the user, and whether agent work is left: the one rule.
@@ -77,7 +76,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
     let kind = task.kind(vocab);
     let state = task.review_state();
     let with_user = task.is_with_user();
-    let waiting = |on, since: Option<String>| {
+    let waiting = |on, since: Option<Instant>| {
         Some(WaitState {
             on,
             since,

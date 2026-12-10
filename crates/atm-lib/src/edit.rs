@@ -10,7 +10,9 @@ use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resol
 use atm_common::py::{py_list, py_repr, py_str, repr_str, truthy};
 use atm_common::task::{ListField, TextField};
 use atm_common::vocabulary::REVIEW_MODES;
-use atm_common::{Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
+use atm_common::{
+    Error, Instant, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary,
+};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
@@ -167,7 +169,7 @@ fn new_task(
     vocab: &Vocabulary,
     fields: &NewTaskFields,
     actor: Option<&str>,
-    stamp: &str,
+    stamp: Instant,
 ) -> Result<Task> {
     // Tasks go into sprints (or the backlog): phases became sprints (SR-5.5, SR-8.3); a "phase" given is ignored
     for key in ["name", "type"] {
@@ -334,7 +336,7 @@ fn add_tasks(
     work: &mut ChangeData,
     entries: &[NewTaskFields],
     actor: Option<&str>,
-    stamp: &str,
+    stamp: Instant,
 ) -> Result<Vec<Task>> {
     let vocab = Vocabulary::of_record(&work.record)?;
     let mut tasks = entries
@@ -535,9 +537,9 @@ pub struct NewTasks {
 /// exist, a cycle): nothing is written then.
 pub fn add_new_tasks(project: &mut Project, entries: &[NewTaskFields]) -> Result<NewTasks> {
     let actor = project.actor().map(ToString::to_string);
-    let stamp = project.now_iso();
+    let stamp = project.now();
     project.change(|work: &mut ChangeData| {
-        let tasks = add_tasks(work, entries, actor.as_deref(), &stamp)?;
+        let tasks = add_tasks(work, entries, actor.as_deref(), stamp)?;
         let vocab = Vocabulary::of_record(&work.record)?;
         Ok(NewTasks { tasks, vocab })
     })
@@ -619,7 +621,7 @@ fn edit_task(
     task: &mut Task,
     edit: &TaskEdit,
     archived: &mut ArchiveIndex,
-    stamp: &str,
+    stamp: Instant,
 ) -> Result<Vec<String>> {
     let vocab = Vocabulary::of_record(&work.record)?;
     let mut changed: Vec<String> = Vec::new();
@@ -815,12 +817,12 @@ pub fn edit_existing_task(
     edit: &TaskEdit,
 ) -> Result<TaskEditReport> {
     let actor = project.actor().cloned();
-    let stamp = project.now_iso();
+    let stamp = project.now();
     project.change(|work: &mut ChangeData| {
         let mut archived = ArchiveIndex::default();
         let at = crate::lookup::task_at(work, task_id)?;
         let mut task = work.record.tasks()[at].clone();
-        let changed = edit_task(work, &mut task, edit, &mut archived, &stamp)?;
+        let changed = edit_task(work, &mut task, edit, &mut archived, stamp)?;
         // The cycle check sees the task as edited
         let mut all: Vec<Task> = work.record.tasks().to_vec();
         all[at].clone_from(&task);
@@ -831,7 +833,7 @@ pub fn edit_existing_task(
             )));
         }
         if !changed.is_empty() {
-            task.touch(actor.as_ref(), &stamp);
+            task.touch(actor.as_ref(), stamp);
             work.tasks()[at] = task.clone();
         }
         let vocab = Vocabulary::of_record(&work.record)?;

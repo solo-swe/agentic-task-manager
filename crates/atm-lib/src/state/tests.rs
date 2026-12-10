@@ -30,10 +30,18 @@ fn run(
         &vocab(),
         &[],
         actor,
-        "2026-01-01T00:00:00Z",
+        STAMP,
         &none,
         &|_| None,
     )
+}
+
+/// The fixed time the tests change statuses at: 2026-01-01T00:00:00Z
+const STAMP: Instant = Instant::from_unix_seconds(1_767_225_600);
+
+#[test]
+fn the_tests_stamp_is_the_one_written() {
+    assert_eq!(STAMP.to_string(), "2026-01-01T00:00:00Z");
 }
 
 /// The status of each kind in the default vocabulary.
@@ -197,7 +205,7 @@ fn start_needs_done_dependencies_and_records_who() {
         &vocab(),
         &[&dep],
         None,
-        "x",
+        STAMP,
         &none,
         &|_| None,
     )
@@ -457,7 +465,9 @@ fn run_in(
     options: &Options,
 ) -> Result<Option<String>> {
     let none = |_: &str| Ok(None);
-    change_status(t, command, options, vocab, &[], None, "S", &none, &|_| None)
+    change_status(t, command, options, vocab, &[], None, STAMP, &none, &|_| {
+        None
+    })
 }
 
 #[test]
@@ -757,7 +767,7 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
             &vocab(),
             &[&done, &skipped, &working],
             None,
-            "S",
+            STAMP,
             &archived,
             &foreign,
         );

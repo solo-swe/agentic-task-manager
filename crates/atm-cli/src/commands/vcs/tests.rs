@@ -105,6 +105,23 @@ fn a_merge_is_recorded_once_and_says_which_releases_it_completes() {
     assert_eq!(again["tasks"], json!([]));
 }
 
+/// The merge's time is a time, refused before anything is written
+#[test]
+fn a_merge_time_that_isnt_one_is_refused_and_nothing_changes() {
+    let mut f = released();
+    vcs(&mut f, &["pr", "T-1", "--number", "5", "--url", URL], TEXT).unwrap();
+    for text in ["yesterday", "", "2026-01-02"] {
+        assert_eq!(
+            vcs(&mut f, &["pushed", "--pr", "5", "--at", text], TEXT)
+                .unwrap_err()
+                .to_string(),
+            format!("--at needs a time like 2026-10-24T18:00:00Z, not '{text}'"),
+            "{text}"
+        );
+    }
+    assert_eq!(stored_tasks(f.project().unwrap())[0].get("merged_at"), None);
+}
+
 #[test]
 fn a_direct_push_records_nothing_and_takes_no_merge_time() {
     let mut f = released();

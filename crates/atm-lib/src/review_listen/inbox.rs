@@ -1,5 +1,9 @@
 //! What the agent hasn't read (ATM-708): the inbox, and the line every command says while there is some.
 
+use std::time::Duration;
+
+use atm_common::Instant;
+
 use super::{
     Actor, HashMap, HashSet, Path, PathBuf, Project, Result, ReviewEvent, ReviewStore, Status,
     cursor_of, look, read_cursor, reviews, save_cursor, starting_point,
@@ -14,23 +18,16 @@ pub(super) fn inbox_file(cursor: &Path) -> PathBuf {
 
 /// How far before a cursor was written its look reads the reviews changed: a file's time and a review's own (to the
 /// second) may disagree a little; what was seen already isn't told again.
-pub(super) const CHANGED_SLACK_SECS: i64 = 5;
+pub(super) const CHANGED_SLACK: Duration = Duration::from_secs(5);
 
-/// When `file` was last written, less [`CHANGED_SLACK_SECS`], as a review's `updated` is written.
-pub(super) fn written_at(file: &Path) -> Option<String> {
-    let secs = std::fs::metadata(file)
-        .and_then(|m| m.modified())
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs();
-    Some(atm_common::time::format_iso(
-        i64::try_from(secs).unwrap_or(i64::MAX) - CHANGED_SLACK_SECS,
-    ))
+/// When `file` was last written (to the second, as a review's `updated` is written), less [`CHANGED_SLACK`].
+pub(super) fn written_at(file: &Path) -> Option<Instant> {
+    let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok()?;
+    Some(Instant::from(modified) - CHANGED_SLACK)
 }
 
 /// A cursor, and the time the reviews changed after it are to be read from.
-type Start = (HashSet<String>, HashMap<String, Status>, Option<String>);
+type Start = (HashSet<String>, HashMap<String, Status>, Option<Instant>);
 
 /// Where the inbox starts: its own cursor; the first time, the watch's (what was told before the inbox existed counts
 /// as read, once), else from now. With the time it was written: only the reviews changed since can hold what is unread.
@@ -75,7 +72,7 @@ pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEven
         root.as_deref(),
         me,
         &*store,
-        Some(since.as_deref().unwrap_or("")),
+        since,
         &mut seen,
         &mut statuses,
     )?;

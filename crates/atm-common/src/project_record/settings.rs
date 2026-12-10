@@ -6,6 +6,7 @@
 use serde_json::{Map, Value, json};
 
 use super::ProjectRecord;
+use crate::Instant;
 use crate::error::Result;
 use crate::py::{py_str, truthy};
 use crate::vocabulary::workflow_of;
@@ -163,7 +164,7 @@ impl ProjectRecord {
     }
 
     /// On an archive's record: tasks were last moved into it at `at` (`meta.archived_at`).
-    pub fn set_archived_at(&mut self, at: &str) {
+    pub fn set_archived_at(&mut self, at: Instant) {
         self.set("archived_at", json!(at));
     }
 
@@ -240,7 +241,7 @@ impl ProjectRecord {
 
     /// A task deleted for good leaves its tombstone (`meta.deleted`): its stored ID and its key, when (`at`) and by
     /// whom, so a reference to it can say what became of it.
-    pub fn bury(&mut self, id: Option<&str>, key: &str, at: &str, by: &str) {
+    pub fn bury(&mut self, id: Option<&str>, key: &str, at: Instant, by: &str) {
         let tombstone = json!({"id": id, "key": key, "at": at, "by": by});
         let meta = self.meta_mut();
         match meta.get_mut("deleted").and_then(Value::as_array_mut) {

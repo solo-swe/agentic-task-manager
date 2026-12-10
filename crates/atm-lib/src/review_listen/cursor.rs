@@ -89,7 +89,7 @@ pub(super) fn all_reviews(store: &dyn ReviewStore) -> Result<Vec<Review>> {
 pub(super) fn starting_point(
     store: &dyn ReviewStore,
     file: &Path,
-    since: Option<&str>,
+    since: Option<atm_common::Instant>,
 ) -> Result<(HashSet<String>, HashMap<String, Status>)> {
     if since.is_none()
         && let Some(cursor) = read_cursor(file)
@@ -102,11 +102,11 @@ pub(super) fn starting_point(
         seen.extend(
             review
                 .comments()
-                .filter(|c| since.is_none_or(|s| c.at.as_str() < s))
+                .filter(|c| since.is_none_or(|s| c.at < s))
                 .map(|c| seen_key(&review.header, c)),
         );
         // Decided since then: left out, so it is told
-        if since.is_none_or(|s| review.header.updated.as_str() < s) {
+        if since.is_none_or(|s| review.header.updated < s) {
             statuses.insert(review.header.id.0.clone(), review.header.status);
         }
     }

@@ -4,10 +4,14 @@
 use serde_json::{Value, json};
 
 use super::{MAX_NOTE, NoteKind, check_note};
-use crate::{Actor, Task};
+use crate::{Actor, Instant, Task};
 
 fn task(stored: Value) -> Task {
     Task::from_value(stored).expect("a task")
+}
+
+fn at(text: &str) -> Instant {
+    Instant::parse(text).unwrap()
 }
 
 #[test]
@@ -18,17 +22,17 @@ fn notes_are_short_and_say_who_wrote_them() {
         NoteKind::Outcome,
         "Shipped",
         Some(&alice),
-        "2026-01-01T00:00:00Z",
+        at("2026-01-01T00:00:00Z"),
     )
     .unwrap();
-    t.add_note(NoteKind::Note, "x", None, "2026-01-01T00:00:01Z")
+    t.add_note(NoteKind::Note, "x", None, at("2026-01-01T00:00:01Z"))
         .unwrap();
     // No one named: no `by`
     t.add_note(
         NoteKind::Note,
         "y",
         Some(&Actor::named("")),
-        "2026-01-01T00:00:02Z",
+        at("2026-01-01T00:00:02Z"),
     )
     .unwrap();
     assert_eq!(
@@ -42,7 +46,9 @@ fn notes_are_short_and_say_who_wrote_them() {
     // At the limit, kept; past it, refused and nothing written
     assert!(check_note(&"a".repeat(MAX_NOTE)).is_ok());
     let long = "a".repeat(MAX_NOTE + 1);
-    let error = t.add_note(NoteKind::Note, &long, None, "x").unwrap_err();
+    let error = t
+        .add_note(NoteKind::Note, &long, None, Instant::EPOCH)
+        .unwrap_err();
     assert_eq!(error.code(), 2);
     assert!(
         error
@@ -55,10 +61,11 @@ fn notes_are_short_and_say_who_wrote_them() {
 #[test]
 fn a_note_on_notes_that_arent_a_list_starts_the_list() {
     let mut t = task(json!({"id": "T-1", "notes": "broken"}));
-    t.add_note(NoteKind::Handoff, "Left", None, "t").unwrap();
+    t.add_note(NoteKind::Handoff, "Left", None, Instant::EPOCH)
+        .unwrap();
     assert_eq!(
         t.to_value()["notes"],
-        json!([{"at": "t", "kind": "handoff", "text": "Left"}])
+        json!([{"at": "1970-01-01T00:00:00Z", "kind": "handoff", "text": "Left"}])
     );
 }
 
@@ -95,7 +102,7 @@ fn answers_pair_with_their_questions_in_one_note_however_long() {
         let mut t = task(json!({"id": "T-1"}));
         let q: Vec<String> = questions.iter().map(|s| (*s).to_owned()).collect();
         let a: Vec<String> = answers.iter().map(|s| (*s).to_owned()).collect();
-        t.add_answers(&q, &a, None, "t");
+        t.add_answers(&q, &a, None, Instant::EPOCH);
         t.to_value()["notes"][0]["text"].clone()
     };
     assert_eq!(

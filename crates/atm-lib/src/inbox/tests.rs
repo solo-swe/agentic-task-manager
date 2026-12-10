@@ -1,5 +1,6 @@
-use atm_common::Task;
-use atm_common::time::format_iso;
+use std::time::Duration;
+
+use atm_common::{Instant, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -10,7 +11,12 @@ use crate::schemes::MemoryProject;
 const PERSON: &str = "Hakan Serce";
 const AGENT: &str = "claude:ab12";
 /// The inbox's now, in these tests: 2026-05-01T08:00:00Z
-const NOW: i64 = 1_777_622_400;
+const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
+
+#[test]
+fn the_tests_now_is_the_one_written() {
+    assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+}
 
 fn task(v: Value) -> Task {
     match v {
@@ -689,9 +695,13 @@ fn archiving_moves_decided_items_older_than_the_days_kept_never_open_ones() {
             item("IN-1", "created", None),
             item("IN-2", "discarded", Some("2020-01-01T00:00:00Z")),
             item("IN-3", "injected", Some("2020-01-02T00:00:00Z")),
-            item("IN-4", "discarded", Some(&format_iso(NOW))),
+            item("IN-4", "discarded", Some(&NOW.to_string())),
             // Decided seven days before now to the second: kept, as the tasks' archive keeps them
-            item("IN-5", "discarded", Some(&format_iso(NOW - 7 * 86_400 + 1))),
+            item(
+                "IN-5",
+                "discarded",
+                Some(&(NOW - Duration::from_secs(7 * 86_400 - 1)).to_string()),
+            ),
         ]),
         empty_inbox(),
         PERSON,
@@ -1021,12 +1031,12 @@ fn who_may_reply_and_when_as_the_design_says() {
 
 /// The project's one item moved to `state`, as a decision would leave it
 fn set_state(p: &mut Project, state: &str) {
-    const AT: &str = "2026-11-24T10:00:00Z";
+    let at = atm_common::Instant::parse("2026-11-24T10:00:00Z").unwrap();
     p.change(|work| {
         let item = work.inbox()?.item_mut(1).expect("the one item");
         match state {
-            "discarded" => item.discard("no", PERSON, AT),
-            "injected" => item.inject(&["T-1".to_string()], PERSON, AT),
+            "discarded" => item.discard("no", PERSON, at),
+            "injected" => item.inject(&["T-1".to_string()], PERSON, at),
             other => panic!("no decision leaves an item {other}"),
         }
         Ok(())

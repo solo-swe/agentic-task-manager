@@ -1,10 +1,16 @@
 //! A task's pull request, its merge, and the releases a merge completes (ATM-918), on the in-memory store.
 
+use atm_common::Instant;
 use serde_json::{Value, json};
 
 use super::super::test_support::{NOW, project, stored};
 use super::{MergeRecord, PendingRelease, record_merge, record_pr};
 use crate::project::Project;
+
+/// A time as the tests write it
+fn at(text: &str) -> Instant {
+    Instant::parse(text).expect("a time")
+}
 
 const URL: &str = "https://github.com/solo/atm/pull/7";
 
@@ -64,7 +70,7 @@ fn a_merge_is_recorded_once_on_each_task_of_its_pr() {
             {"id": "T-3", "status": "done", "pr": {"number": 8, "url": URL}}
         ]),
     );
-    let merged = record_merge(&mut p, 7, Some("2026-04-30T12:00:00Z")).unwrap();
+    let merged = record_merge(&mut p, 7, Some(at("2026-04-30T12:00:00Z"))).unwrap();
     assert_eq!(
         merged,
         MergeRecord {
@@ -99,16 +105,10 @@ fn a_merge_is_recorded_once_on_each_task_of_its_pr() {
 }
 
 #[test]
-fn a_merge_needs_a_time_and_a_task_in_its_pr() {
+fn a_merge_needs_a_task_in_its_pr() {
     let mut p = with(
         json!({}),
         json!([{"id": "T-1", "status": "done", "pr": {"number": 7}}]),
-    );
-    assert_eq!(
-        record_merge(&mut p, 7, Some("yesterday"))
-            .unwrap_err()
-            .to_string(),
-        "--at needs a time like 2026-10-24T18:00:00Z, not 'yesterday'"
     );
     assert_eq!(
         record_merge(&mut p, 9, None).unwrap_err().to_string(),
@@ -140,7 +140,7 @@ fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_m
             {"id": "T-9", "status": "in_review", "release": "10.0", "pr": {"number": 8}}
         ]),
     );
-    let merged = record_merge(&mut p, 7, Some("2026-05-02T00:00:00Z")).unwrap();
+    let merged = record_merge(&mut p, 7, Some(at("2026-05-02T00:00:00Z"))).unwrap();
     assert_eq!(merged.released, ["1.0"]);
     assert_eq!(
         merged.pending,
@@ -185,7 +185,7 @@ fn a_release_completed_by_a_pr_without_an_address_records_only_its_number() {
         json!({"releases": [{"id": "1.0"}]}),
         json!([{"id": "T-1", "status": "done", "release": "1.0", "pr": {"number": 7}}]),
     );
-    record_merge(&mut p, 7, Some("2026-05-02T00:00:00Z")).unwrap();
+    record_merge(&mut p, 7, Some(at("2026-05-02T00:00:00Z"))).unwrap();
     assert_eq!(
         p.store().record().unwrap().to_value()["meta"]["releases"][0],
         json!({"id": "1.0", "state": "released", "pr": {"number": 7}, "released_at": "2026-05-02T00:00:00Z"})

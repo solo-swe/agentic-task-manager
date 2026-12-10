@@ -4,7 +4,7 @@
 use super::{
     Actor, Anchor, Chain, ChainId, Comment, CommentFilter, CommentId, NewRound, Review, Round,
 };
-use crate::{Error, Result};
+use crate::{Error, Instant, Result};
 
 /// The number in an ID like `c9` or `t4`.
 fn ordinal(id: &str) -> u32 {
@@ -48,7 +48,7 @@ impl Review {
     }
 
     /// Add a round, numbered after the last; its number.
-    pub fn push_round(&mut self, round: &NewRound, at: &str) -> u32 {
+    pub fn push_round(&mut self, round: &NewRound, at: Instant) -> u32 {
         let number = self.rounds.last().map_or(1, |r| r.number + 1);
         self.rounds.push(Round {
             number,
@@ -56,13 +56,13 @@ impl Review {
             submodule: round.submodule.clone(),
             files: round.files.clone(),
             by: round.by.clone(),
-            at: at.to_string(),
+            at,
         });
         number
     }
 
     /// Start a chain with a top-level comment, open; the comment's ID.
-    pub fn push_chain(&mut self, anchor: Anchor, body: &str, by: &Actor, at: &str) -> CommentId {
+    pub fn push_chain(&mut self, anchor: Anchor, body: &str, by: &Actor, at: Instant) -> CommentId {
         let id = self.next_comment_id();
         let chain = self.next_chain_id();
         self.chains.push(Chain {
@@ -71,7 +71,7 @@ impl Review {
             comments: vec![Comment {
                 id: id.clone(),
                 author: by.clone(),
-                at: at.to_string(),
+                at,
                 body: body.trim_end().to_string(),
                 resolved: Some(false),
                 poke: false,
@@ -82,7 +82,7 @@ impl Review {
     }
 
     /// Start a chain with a poke (ATM-611): on the review as a whole (`anchor`, on no file), never open; its ID.
-    pub fn push_poke(&mut self, anchor: Anchor, body: &str, by: &Actor, at: &str) -> CommentId {
+    pub fn push_poke(&mut self, anchor: Anchor, body: &str, by: &Actor, at: Instant) -> CommentId {
         let id = self.next_comment_id();
         let chain = self.next_chain_id();
         self.chains.push(Chain {
@@ -91,7 +91,7 @@ impl Review {
             comments: vec![Comment {
                 id: id.clone(),
                 author: by.clone(),
-                at: at.to_string(),
+                at,
                 body: body.trim_end().to_string(),
                 resolved: None,
                 poke: true,
@@ -110,7 +110,7 @@ impl Review {
         to: &CommentId,
         body: &str,
         by: &Actor,
-        at: &str,
+        at: Instant,
     ) -> Result<CommentId> {
         let id = self.next_comment_id();
         let parent = self
@@ -121,7 +121,7 @@ impl Review {
         parent.replies.push(Comment {
             id: id.clone(),
             author: by.clone(),
-            at: at.to_string(),
+            at,
             body: body.trim_end().to_string(),
             resolved: None,
             poke: false,
@@ -181,13 +181,18 @@ impl Review {
 #[cfg(test)]
 mod tests {
     use super::ordinal;
-    use crate::Error;
     use crate::review::{
         Actor, Anchor, ChainId, Comment, CommentFilter, CommentId, NewRound, Patch, Review,
         ReviewHeader, ReviewId, ReviewRef, RoundKind, Status,
     };
+    use crate::{Error, Instant};
 
-    const AT: &str = "2026-11-17T03:31:00Z";
+    const AT: Instant = Instant::from_unix_seconds(1_794_886_260);
+
+    #[test]
+    fn the_tests_time_is_the_one_written() {
+        assert_eq!(AT.to_string(), "2026-11-17T03:31:00Z");
+    }
 
     fn hakan() -> Actor {
         Actor::from("Hakan Serce")
@@ -204,8 +209,8 @@ mod tests {
                 tasks: Vec::new(),
                 author: None,
                 reviewers: Vec::new(),
-                created: AT.into(),
-                updated: AT.into(),
+                created: AT,
+                updated: AT,
             },
             summary: String::new(),
             chains: Vec::new(),
@@ -264,7 +269,7 @@ mod tests {
         assert_eq!(chain.anchor, anchor);
         let comment = &chain.comments[0];
         assert_eq!(
-            (comment.body.as_str(), comment.resolved, comment.at.as_str()),
+            (comment.body.as_str(), comment.resolved, comment.at),
             ("  Why?", Some(false), AT)
         );
         assert_eq!(comment.author, hakan());
@@ -381,7 +386,7 @@ mod tests {
         assert_eq!(review.push_round(&round, AT), 6);
         let last = review.rounds.last().unwrap();
         assert_eq!(
-            (&last.kind, &last.by, last.at.as_str()),
+            (&last.kind, &last.by, last.at),
             (&RoundKind::Files, &hakan(), AT)
         );
     }

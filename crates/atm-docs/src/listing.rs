@@ -4,7 +4,6 @@
 //! by path; a query matches titles and paths before that cut, so every document can be found.
 
 use atm_common::document::{DocumentKind, DocumentList, DocumentSummary, ListedSubmodule};
-use atm_common::time::format_iso;
 use atm_common::{Error, FileStamp, Result};
 use atm_vcs::Vcs;
 use serde_json::json;
@@ -233,9 +232,7 @@ pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<DocumentList> {
             path: f.path,
             title,
             bytes: f.stamp.size,
-            modified_at: format_iso(
-                i64::try_from(f.stamp.modified / 1_000_000_000).unwrap_or(i64::MAX),
-            ),
+            modified_at: f.stamp.modified_at(),
             tracked: f.tracked,
         })
         .collect();

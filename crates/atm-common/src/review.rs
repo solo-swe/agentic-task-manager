@@ -47,6 +47,7 @@ impl std::fmt::Display for ReviewRef {
     }
 }
 
+use crate::Instant;
 pub use crate::actor::Actor;
 
 /// Where a review stands (§3.2).
@@ -160,10 +161,10 @@ pub struct ReviewHeader {
     pub author: Option<Actor>,
     /// Who decides it; empty: anyone but the author.
     pub reviewers: Vec<Actor>,
-    /// When it was opened (ISO 8601).
-    pub created: String,
+    /// When it was opened.
+    pub created: Instant,
     /// When it last changed.
-    pub updated: String,
+    pub updated: Instant,
 }
 
 /// A whole review: its header, the author's summary, its chains of comments and its rounds.
@@ -288,7 +289,7 @@ pub struct Round {
     /// Who made it.
     pub by: Actor,
     /// When.
-    pub at: String,
+    pub at: Instant,
 }
 
 /// A round's diff, as git prints it (§3.3).
@@ -346,8 +347,8 @@ pub struct Comment {
     pub id: CommentId,
     /// Who wrote it.
     pub author: Actor,
-    /// When (ISO 8601).
-    pub at: String,
+    /// When.
+    pub at: Instant,
     /// Its text, in Markdown.
     pub body: String,
     /// A top-level comment's resolved box, which covers it and its replies; none for a reply, and for a poke.
@@ -653,7 +654,7 @@ mod tests {
         Comment {
             id: CommentId(id.into()),
             author: Actor::from("Hakan Serce"),
-            at: "2026-11-17T03:31:00Z".into(),
+            at: crate::Instant::parse("2026-11-17T03:31:00Z").unwrap(),
             body: format!("Comment {id}."),
             resolved,
             poke: false,
@@ -678,8 +679,8 @@ mod tests {
                 tasks: Vec::new(),
                 author: None,
                 reviewers: Vec::new(),
-                created: "2026-11-17T03:00:00Z".into(),
-                updated: "2026-11-17T03:00:00Z".into(),
+                created: crate::Instant::parse("2026-11-17T03:00:00Z").unwrap(),
+                updated: crate::Instant::parse("2026-11-17T03:00:00Z").unwrap(),
             },
             summary: String::new(),
             chains: vec![

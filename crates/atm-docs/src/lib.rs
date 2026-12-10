@@ -9,7 +9,6 @@
 
 use atm_common::document::{Document, DocumentKind};
 use atm_common::py::splitlines;
-use atm_common::time::format_iso;
 use atm_common::{Error, FileStamp, Result};
 use atm_vcs::Vcs;
 
@@ -313,9 +312,6 @@ pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Document> {
     let path = found.path;
     let data = vcs.read_file(path)?;
     let rendered = render(path, found.kind, found.detail, &data);
-    #[allow(clippy::cast_possible_truncation)]
-    // reason: nanoseconds since 1970 in seconds fit an i64
-    let modified = format_iso((found.stamp.modified / 1_000_000_000) as i64);
     Ok(Document {
         path: path.to_string(),
         kind: rendered.kind,
@@ -325,7 +321,7 @@ pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Document> {
         line_offset: rendered.line_offset,
         lines: rendered.lines,
         bytes: data.len(),
-        modified_at: Some(modified),
+        modified_at: Some(found.stamp.modified_at()),
         tracked: vcs.tracked(path),
         commit: vcs.head(),
         revision: None,

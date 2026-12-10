@@ -157,8 +157,8 @@ fn plant(task_dir: &Path, number: u32, title: &str, created: &str) -> ReviewHead
         tasks: Vec::new(),
         author: Some(agent()),
         reviewers: Vec::new(),
-        created: created.into(),
-        updated: created.into(),
+        created: atm_common::Instant::parse(created).unwrap(),
+        updated: atm_common::Instant::parse(created).unwrap(),
     };
     let folder = task_dir.join("reviews").join(folder_name(number, &id));
     std::fs::create_dir_all(&folder).unwrap();
@@ -402,7 +402,16 @@ fn a_review_folder_without_review_md_or_with_a_bad_round_is_reported() {
     std::fs::create_dir_all(&wrong_rounds).unwrap();
     std::fs::write(
         wrong_rounds.join("1.json"),
-        r#"{"number":2,"kind":{"kind":"files"},"files":[],"by":"a","at":"t"}"#,
+        r#"{"number":2,"kind":{"kind":"files"},"files":[],"by":"a","at":"2026-11-17T03:00:00Z"}"#,
+    )
+    .unwrap();
+    // A round whose time isn't one
+    let undated = plant(&task_dir, 5, "Undated round", "2026-11-17T03:00:00Z");
+    let undated_rounds = reviews.join(folder_name(5, &undated.id)).join("rounds");
+    std::fs::create_dir_all(&undated_rounds).unwrap();
+    std::fs::write(
+        undated_rounds.join("1.json"),
+        r#"{"number":1,"kind":{"kind":"files"},"files":[],"by":"a","at":"t"}"#,
     )
     .unwrap();
     let broken = plant(&task_dir, 3, "Broken round", "2026-11-17T03:00:00Z");
@@ -424,7 +433,14 @@ fn a_review_folder_without_review_md_or_with_a_bad_round_is_reported() {
         .collect();
     assert_eq!(listed, ["Fine"]);
     let problems = store.problems().unwrap();
-    assert_eq!(problems.len(), 3, "{problems:?}");
+    assert_eq!(problems.len(), 4, "{problems:?}");
+    assert!(
+        problems.iter().any(
+            |p| p.starts_with(&format!("{}: ", folder_name(5, &undated.id)))
+                && p.contains("isn't a time")
+        ),
+        "{problems:?}"
+    );
     assert!(
         problems.iter().any(|p| p.contains("has no review.md")),
         "{problems:?}"

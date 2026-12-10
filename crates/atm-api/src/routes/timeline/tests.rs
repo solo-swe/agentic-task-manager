@@ -3,8 +3,9 @@
 //! All projects' read over the workspace's projects.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use atm_common::FixedClock;
+use atm_common::{FixedClock, Instant};
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::schemes::MemoryProject;
 
@@ -14,10 +15,26 @@ use super::super::test_support::{
 use super::*;
 
 /// [`NOW`] (08:00:30) to the minute: 08:00:00
-const MINUTE: i64 = NOW - 30;
-const DAY: i64 = 86_400;
+const MINUTE: Instant = Instant::from_unix_seconds(1_777_622_400);
 /// 2026-04-01T00:00:00Z
-const APRIL: i64 = 1_775_001_600;
+const APRIL: Instant = Instant::from_unix_seconds(1_775_001_600);
+
+/// `n` seconds
+fn seconds(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+/// `n` days
+fn days(n: u64) -> Duration {
+    seconds(n * 86_400)
+}
+
+#[test]
+fn the_tests_times_are_the_ones_written() {
+    assert_eq!(MINUTE, NOW - seconds(30));
+    assert_eq!(MINUTE.to_string(), "2026-05-01T08:00:00Z");
+    assert_eq!(APRIL.to_string(), "2026-04-01T00:00:00Z");
+}
 
 /// A project with the sprint `S1` going since April, the release `1.0` planned for May 10th, and a task done this
 /// morning.
@@ -57,15 +74,15 @@ fn timeline_of(project: &Member, window: Window, bucket: Option<Bucket>) -> Valu
 fn the_query_names_the_window_and_the_bucket_the_last_30_days_by_default() {
     let project = MemoryRuntime::of(planned("APP")).member("p1");
     for (text, from, to, bucket) in [
-        ("", MINUTE - 30 * DAY, MINUTE, None),
-        ("bucket=week", MINUTE - 30 * DAY, MINUTE, Some(Bucket::Week)),
+        ("", MINUTE - days(30), MINUTE, None),
+        ("bucket=week", MINUTE - days(30), MINUTE, Some(Bucket::Week)),
         (
             "from=2026-04-01&to=2026-04-02&bucket=day",
             APRIL,
-            APRIL + 2 * DAY - 1,
+            APRIL + days(2) - seconds(1),
             Some(Bucket::Day),
         ),
-        ("from=&to=&bucket=", MINUTE - 30 * DAY, MINUTE, None),
+        ("from=&to=&bucket=", MINUTE - days(30), MINUTE, None),
     ] {
         let got = get(&project, text, &plain());
         assert_eq!(got.status, StatusCode::OK, "{text}");
@@ -109,7 +126,7 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
     later.runtime = later
         .runtime
         .clone()
-        .with_clock(Arc::new(FixedClock::at(NOW + 29)));
+        .with_clock(Arc::new(FixedClock::at(NOW + seconds(29))));
     assert_eq!(
         get(&later, "", &having(&tag)).status,
         StatusCode::NOT_MODIFIED
@@ -119,7 +136,7 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
     next.runtime = next
         .runtime
         .clone()
-        .with_clock(Arc::new(FixedClock::at(NOW + 30)));
+        .with_clock(Arc::new(FixedClock::at(NOW + seconds(30))));
     let moved = get(&next, "", &having(&tag));
     assert_eq!(moved.status, StatusCode::OK);
     assert_ne!(moved.tag(), tag);
@@ -166,7 +183,7 @@ fn all_projects_have_each_listed_projects_sprints_and_releases_the_missing_and_u
     // Their sprints and releases only, each named as its workspace shows it
     let window = Window {
         from: APRIL,
-        to: APRIL + 61 * DAY - 1,
+        to: APRIL + days(61) - seconds(1),
     };
     let one = timeline_of(&fixture.member("p1"), window, None);
     assert_eq!(
@@ -206,7 +223,7 @@ fn all_projects_of_an_empty_workspace_are_none() {
 
 #[test]
 fn now_is_to_the_minute() {
-    assert_eq!(to_the_minute(MINUTE + 59), MINUTE);
+    assert_eq!(to_the_minute(MINUTE + seconds(59)), MINUTE);
     assert_eq!(to_the_minute(MINUTE), MINUTE);
-    assert_eq!(to_the_minute(MINUTE - 1), MINUTE - 60);
+    assert_eq!(to_the_minute(MINUTE - seconds(1)), MINUTE - seconds(60));
 }
