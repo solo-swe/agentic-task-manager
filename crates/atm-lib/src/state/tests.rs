@@ -5,10 +5,7 @@ use super::*;
 mod docs;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m.into(),
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(v).expect("a task is an object")
 }
 
 fn vocab() -> Vocabulary {
@@ -480,7 +477,7 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
     ] {
         let mut t = task(json!({
             "id": "T-1", "status": "in_review", "review_state": state,
-            "review_requested_at": "R", "reviewed_at": "D"
+            "review_requested_at": R, "reviewed_at": D
         }));
         let result = run(
             &mut t,
@@ -494,7 +491,7 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
             // the round ends at the decision, with its outcome; a new round of work starts
             assert_eq!(
                 t.to_value()["reviews"],
-                json!([{"from": "R", "to": "D", "outcome": state}])
+                json!([{"from": R, "to": D, "outcome": state}])
             );
             for gone in ["review_state", "reviewed_at", "review_requested_at"] {
                 assert!(t.to_value().get(gone).is_none(), "{state}: {gone}");
@@ -518,14 +515,18 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
 fn a_review_round_without_a_decision_ends_when_the_task_leaves_review() {
     // skipped after a rejection with no reviewed_at: the round ends now
     let mut t = task(json!({
-        "id": "T-1", "status": "in_review", "review_state": "rejected", "review_requested_at": "R"
+        "id": "T-1", "status": "in_review", "review_state": "rejected", "review_requested_at": R
     }));
     run(&mut t, Command::Skip, &Options::default(), None).unwrap();
     assert_eq!(
         t.to_value()["reviews"],
-        json!([{"from": "R", "to": "2026-01-01T00:00:00Z", "outcome": "rejected"}])
+        json!([{"from": R, "to": "2026-01-01T00:00:00Z", "outcome": "rejected"}])
     );
 }
+
+/// When a review was asked for and decided, before the commands' time (2026-01-01T00:00:00Z).
+const R: &str = "2025-12-31T10:00:00Z";
+const D: &str = "2025-12-31T12:00:00Z";
 
 #[test]
 fn drop_and_skip_from_review_need_a_rejection() {
@@ -873,7 +874,7 @@ fn skip_checks_its_resolution_before_the_tasks_status() {
 #[test]
 fn skipping_a_blocked_task_ends_its_block() {
     let mut t = task(json!({
-        "id": "T-1", "status": "blocked", "waiting_on": "agent", "questions": ["Q"], "blocked_at": "B"
+        "id": "T-1", "status": "blocked", "waiting_on": "agent", "questions": ["Q"], "blocked_at": R
     }));
     run(
         &mut t,
@@ -884,7 +885,7 @@ fn skipping_a_blocked_task_ends_its_block() {
     .unwrap();
     assert_eq!(
         t.to_value()["blocks"],
-        json!([{"from": "B", "to": "2026-01-01T00:00:00Z", "on": "agent"}])
+        json!([{"from": R, "to": "2026-01-01T00:00:00Z", "on": "agent"}])
     );
     for gone in ["waiting_on", "questions", "blocked_at"] {
         assert!(t.to_value().get(gone).is_none(), "{gone}");

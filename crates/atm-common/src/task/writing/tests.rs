@@ -4,6 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::coordination::WaitingEntry;
+use crate::task::{CodeReviewLink, MAX_NOTE, Question};
 use crate::{Actor, Instant, Task, Vocabulary};
 
 fn task(stored: Value) -> Task {
@@ -34,7 +35,11 @@ fn a_status_is_set_in_its_place() {
 #[test]
 fn a_block_is_recorded_and_kept_when_it_ends() {
     let mut t = task(json!({"id": "T-1"}));
-    t.block(Some("user"), &["Which?".into()], at(EARLIER));
+    t.block(
+        "user",
+        &[Question::try_from("Which?").unwrap()],
+        at(EARLIER),
+    );
     assert_eq!(
         t.to_value(),
         json!({"id": "T-1", "waiting_on": "user", "questions": ["Which?"], "blocked_at": EARLIER})
@@ -46,8 +51,7 @@ fn a_block_is_recorded_and_kept_when_it_ends() {
     );
     // Waiting on nobody named: no `on`; a task that records no block: nothing
     let mut unnamed = task(json!({}));
-    unnamed.block(None, &[], at(EARLIER));
-    assert_eq!(unnamed.to_value()["waiting_on"], Value::Null);
+    unnamed.block("", &[], at(EARLIER));
     unnamed.end_block(at(AT));
     assert_eq!(
         unnamed.to_value()["blocks"],
@@ -75,7 +79,7 @@ fn a_review_round_is_kept_with_its_decision_when_it_ends() {
         json!([{"from": EARLIER, "to": AT}])
     );
     // Decided: it ended when it was decided, with the decision
-    t.decide_review(Some("approved"), at("2026-05-01T07:30:00Z"));
+    t.decide_review("approved", at("2026-05-01T07:30:00Z"));
     t.end_review_round(at(AT), &DECISIONS);
     assert_eq!(
         t.to_value()["reviews"],
@@ -157,26 +161,51 @@ fn a_pull_request_recorded_is_open_until_its_merge_is() {
 
 #[test]
 fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
-    let first = json!({"id": "r1", "ref": "CR-1"});
-    let second = json!({"id": "r2", "ref": "CR-2"});
+    let link = |id: &str, reference: &str| CodeReviewLink::new(id, reference);
+    let (first, second) = (link("r1", "CR-1"), link("r2", "CR-2"));
+    let stored = |link: &CodeReviewLink| serde_json::to_value(link).unwrap();
     let mut t = task(json!({"id": "T-1"}));
     t.link_code_review(&first, true);
     t.link_code_review(&second, true);
     // Linked again under another reference: the link is replaced, last
-    let renamed = json!({"id": "r1", "ref": "CR-9"});
+    let renamed = link("r1", "CR-9");
     t.link_code_review(&renamed, true);
-    assert_eq!(t.to_value()["code_reviews"], json!([second, renamed]));
+    assert_eq!(
+        t.to_value()["code_reviews"],
+        json!([{"id": "r2", "ref": "CR-2"}, {"id": "r1", "ref": "CR-9"}])
+    );
     t.link_code_review(&first, false);
-    assert_eq!(t.to_value()["code_reviews"], json!([second]));
+    assert_eq!(t.to_value()["code_reviews"], json!([stored(&second)]));
     // One it doesn't name: nothing changes; the last one gone: it names none
-    t.link_code_review(&json!({"id": "r7"}), false);
-    assert_eq!(t.to_value()["code_reviews"], json!([second]));
+    t.link_code_review(&link("r7", "CR-7"), false);
+    assert_eq!(t.to_value()["code_reviews"], json!([stored(&second)]));
+    assert_eq!(
+        t.code_reviews()
+            .map(|l| (l.id(), l.reference()))
+            .collect::<Vec<_>>(),
+        [(Some("r2"), Some("CR-2"))]
+    );
     t.link_code_review(&second, false);
     assert_eq!(t.to_value(), json!({"id": "T-1"}));
     // A field that holds something else is replaced by the links
     let mut odd = task(json!({"code_reviews": "CR-1"}));
     odd.link_code_review(&first, true);
-    assert_eq!(odd.to_value()["code_reviews"], json!([first]));
+    assert_eq!(odd.to_value()["code_reviews"], json!([stored(&first)]));
+}
+
+#[test]
+fn a_pull_request_link_moves_with_the_repository() {
+    let mut t =
+        task(json!({"pr": {"number": 1, "url": "https://a.com/o/r/pull/1", "title": "kept"}}));
+    assert!(!t.move_pull_request("https://b.com/o/r", "https://c.com/o/r"));
+    assert!(t.move_pull_request("https://a.com/o/r", "https://c.com/o/r"));
+    assert_eq!(
+        t.to_value()["pr"],
+        json!({"number": 1, "url": "https://c.com/o/r/pull/1", "title": "kept"})
+    );
+    for mut none in [task(json!({})), task(json!({"pr": {"number": 1}}))] {
+        assert!(!none.move_pull_request("https://a.com", "https://c.com"));
+    }
 }
 
 #[test]
@@ -222,9 +251,17 @@ fn a_task_waits_as_another_working_copy_recorded_it() {
         reviewed.to_value(),
         json!({"id": "T-2", "status": "in_review", "review_state": "pending"})
     );
-    let mut bare = task(json!({}));
+    // A record without a status leaves the task's own
+    let mut bare = task(json!({"status": "todo"}));
     bare.wait_as(&WaitingEntry::default());
-    assert_eq!(bare.to_value(), json!({"status": null}));
+    assert_eq!(bare.to_value(), json!({"status": "todo"}));
+    // A question longer than a note is left out
+    let long = WaitingEntry::from_value(
+        &json!({"status": "blocked", "questions": ["q".repeat(MAX_NOTE + 1), "Q"]}),
+    );
+    let mut t = task(json!({}));
+    t.wait_as(&long);
+    assert_eq!(t.to_value()["questions"], json!(["Q"]));
 }
 
 #[test]
@@ -258,7 +295,8 @@ fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
     );
     // A task not started records no attempt
     t.back_to_todo(&vocab, None, at("2026-01-01T02:00:00Z"), false);
-    assert!(t.get("commit").is_none());
+    assert!(t.commit().is_none());
+    assert_eq!(t.to_value().get("commit"), None);
     assert_eq!(t.to_value()["attempts"].as_array().unwrap().len(), 1);
 }
 
@@ -310,20 +348,50 @@ fn an_attempt_ends_once_never_before_it_started_by_who_started_it() {
 }
 
 #[test]
-fn intervals_say_who_was_waited_on_and_what_was_decided() {
-    let mut t = task(json!({"blocks": "broken"}));
-    t.add_interval(
-        "blocks",
-        &json!("a"),
-        &json!("b"),
-        Some(&json!("user")),
-        None,
-    );
-    t.add_interval("reviews", &json!("c"), &json!("d"), None, Some("approved"));
+fn a_history_that_isnt_a_list_starts_again_and_one_with_junk_loses_it() {
+    let mut t = task(json!({
+        "blocks": "broken", "waiting_on": "user", "blocked_at": EARLIER,
+        "reviews": [3, {"from": EARLIER, "to": AT, "x": 1}], "review_requested_at": EARLIER
+    }));
+    t.end_block(at(AT));
+    t.end_review_round(at(AT), &["approved"]);
     let t = t.to_value();
-    assert_eq!(t["blocks"], json!([{"from": "a", "to": "b", "on": "user"}]));
+    assert_eq!(
+        t["blocks"],
+        json!([{"from": EARLIER, "to": AT, "on": "user"}])
+    );
     assert_eq!(
         t["reviews"],
-        json!([{"from": "c", "to": "d", "outcome": "approved"}])
+        json!([{"from": EARLIER, "to": AT, "x": 1}, {"from": EARLIER, "to": AT}])
+    );
+}
+
+/// A time of the wrong type is no time: a block, a review round or an attempt from it isn't recorded
+#[test]
+fn a_stretch_whose_start_isnt_a_time_isnt_recorded() {
+    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let mut t = task(json!({
+        "status": "in_progress", "started_at": "soon", "blocked_at": 5, "review_requested_at": "x"
+    }));
+    t.end_block(at(AT));
+    t.end_review_round(at(AT), &[]);
+    t.back_to_todo(&vocab, None, at(AT), true);
+    let t = t.to_value();
+    for history in ["blocks", "reviews", "attempts"] {
+        assert_eq!(t.get(history), None, "{history}");
+    }
+    assert_eq!(t.get("started_at"), None, "the attempt's fields go still");
+}
+
+#[test]
+fn back_to_todo_removes_the_attempts_fields_of_the_wrong_type_too() {
+    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+    let mut t = task(
+        json!({"id": "T-1", "status": "blocked", "questions": "Q", "agent": 7, "resolution": []}),
+    );
+    t.back_to_todo(&vocab, None, at(AT), true);
+    assert_eq!(
+        t.to_value(),
+        json!({"id": "T-1", "status": "todo", "updated_at": AT})
     );
 }

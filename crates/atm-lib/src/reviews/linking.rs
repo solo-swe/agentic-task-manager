@@ -2,8 +2,9 @@
 
 use super::{
     Actor, Command, Error, Kind, Options, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
-    Status, Task, Value, Vocabulary, change_task_status, json, review_keys, store,
+    Status, Task, Value, Vocabulary, change_task_status, review_keys, store,
 };
+use atm_common::task::CodeReviewLink;
 
 pub(super) fn id_of(task: &Value) -> Option<&str> {
     task.get("id").and_then(Value::as_str)
@@ -53,7 +54,7 @@ pub(super) fn link(
     if ids.is_empty() {
         return Ok(());
     }
-    let entry = json!({ "id": header.id.0, "ref": header.reference.0 });
+    let entry = CodeReviewLink::new(&header.id.0, &header.reference.0);
     project.change(|work| {
         for task in work.tasks().iter_mut() {
             if !task.id().is_some_and(|id| ids.iter().any(|i| i == id)) {
@@ -125,10 +126,7 @@ pub(crate) enum Opening {
 /// The open review, other than a draft or a live one, that already carries `task`'s review, if one does.
 pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<String>> {
     let reviews = store(project)?;
-    for reference in task
-        .code_reviews()
-        .filter_map(|l| l.get("ref").and_then(Value::as_str))
-    {
+    for reference in task.code_reviews().filter_map(CodeReviewLink::reference) {
         let Ok(found) = reviews.get_review(&ReviewRef(reference.to_string())) else {
             continue;
         };

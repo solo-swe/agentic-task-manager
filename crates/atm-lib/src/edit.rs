@@ -11,7 +11,8 @@ use atm_common::py::{py_list, py_repr, py_str, repr_str, truthy};
 use atm_common::task::{ListField, TextField};
 use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{
-    Error, Instant, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary,
+    Error, Instant, Kind, ProjectRecord, ReleaseId, Result, Sprint, SprintId, SprintState, Task,
+    Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
@@ -101,17 +102,25 @@ fn check_added_labels(labels: &[String]) -> Result<()> {
     }
 }
 
-/// The components' IDs among `values`, each checked to be one of the project's (as [`component_ids`] checks them).
-fn component_names(vocab: &Vocabulary, values: &[Value]) -> Result<Vec<String>> {
-    Ok(component_ids(vocab, values)?
-        .iter()
-        .filter_map(Value::as_str)
-        .map(String::from)
-        .collect())
+/// The entries of a list given for a new task (`key`), each a text.
+///
+/// # Errors
+/// An entry that isn't a text: a task's lists hold texts.
+fn texts(values: Vec<Value>, key: &str) -> Result<Vec<String>> {
+    values
+        .into_iter()
+        .map(|value| match value {
+            Value::String(text) => Ok(text),
+            other => Err(Error::Invalid(format!(
+                "{key} {}: expected a text",
+                py_repr(&other)
+            ))),
+        })
+        .collect()
 }
 
 /// The ID of the sprint called `name`, which a task can be put in: it must exist and not be closed (SR-2.5).
-pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<String> {
+pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<SprintId> {
     let closed = |s: &Sprint| s.state() == SprintState::Closed;
     let Some(sprint) = name.as_str().and_then(|n| vocab.find_sprint(n)) else {
         let open: Vec<&str> = vocab
@@ -136,7 +145,7 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<String> {
             repr_str(sprint.id().as_str())
         )));
     }
-    Ok(sprint.id().to_string())
+    Ok(sprint.id().clone())
 }
 
 /// `with`: who the work is done together with; `user` for now (SR-6.5).
@@ -208,7 +217,7 @@ fn new_task(
     let labels = list(ListField::Labels)?;
     check_labels(&labels)?;
     if !labels.is_empty() {
-        task.set_list(ListField::Labels, labels);
+        task.set_list(ListField::Labels, texts(labels, "labels")?);
     }
     let description = fields
         .get("description")
@@ -217,12 +226,14 @@ fn new_task(
         .unwrap_or_default();
     task.set(TextField::Description, &description);
     for field in [ListField::Requirements, ListField::UseCases] {
-        task.set_list(field, list(field)?);
+        task.set_list(field, texts(list(field)?, field.name())?);
     }
     task.set_status(&vocab.status_for(Kind::Todo, None)?);
-    for field in [ListField::Dependencies, ListField::Files] {
-        task.set_list(field, list(field)?);
-    }
+    // Its dependencies name tasks of the file or placeholders of the batch: resolved once the new IDs are known
+    // (add_tasks); here they take their place in the task's order
+    list(ListField::Dependencies)?;
+    task.set_list(ListField::Dependencies, Vec::new());
+    task.set_list(ListField::Files, texts(list(ListField::Files)?, "files")?);
     task.mark_created(stamp, actor.filter(|a| !a.is_empty()));
     if let Some(sprint) = fields.get("sprint").filter(|s| truthy(s)) {
         task.set_sprint(Some(&open_sprint(vocab, sprint)?), stamp);
@@ -230,16 +241,12 @@ fn new_task(
     if let Some(release) = fields.get("release").filter(|r| truthy(r)) {
         let release = py_str(release);
         vocab.known_release(&release)?;
-        task.set(TextField::Release, &release);
+        task.set_release(&ReleaseId::parse(&release)?);
     }
     // "auto" (--components auto): the components its files are in (SR-2.7)
     let requested = fields.get("components");
-    let components: Vec<Value> = if requested.is_some_and(|r| r == "auto") {
-        let files: Vec<Value> = task.files().map(|f| json!(f)).collect();
-        suggest_components(vocab, &files)
-            .into_iter()
-            .map(Value::String)
-            .collect()
+    let components: Vec<String> = if requested.is_some_and(|r| r == "auto") {
+        suggest_components(vocab, task.list(ListField::Files))
     } else {
         component_ids(vocab, &py_list(requested, "components")?)?
     };
@@ -255,10 +262,22 @@ fn new_task(
         task.set(TextField::With, &given(with));
     }
     if let Some(related) = fields.get("related").filter(|r| truthy(r)) {
-        // Checked once the new IDs are known (add_tasks)
-        task.set_list(ListField::Related, py_list(Some(related), "related")?);
+        // Resolved and checked once the new IDs are known (add_tasks); here it takes its place in the task's order
+        py_list(Some(related), "related")?;
+        task.set_list(ListField::Related, Vec::new());
     }
     Ok(task)
+}
+
+/// The tasks a new task's entry names in `field` (dependencies or related), as given: IDs of the file or the batch's
+/// placeholders (any JSON value). Checked to be a list by [`new_task`].
+fn named_in(entry: &NewTaskFields, field: ListField) -> Result<Vec<Value>> {
+    py_list(entry.get(field.name()), field.name())
+}
+
+/// Whether the entry names related tasks (the field was given, and isn't empty).
+fn names_related(entry: &NewTaskFields) -> bool {
+    entry.get("related").is_some_and(truthy)
 }
 
 /// A dependency cycle among `tasks` (as a list of IDs), if there is one. Depth-first with an explicit stack, not
@@ -356,7 +375,7 @@ fn add_tasks(
         }
     }
     if keys_format(&work.record) {
-        return add_keyed_tasks(work, tasks, &placeholders);
+        return add_keyed_tasks(work, tasks, entries, &placeholders);
     }
     let ids = allocate_ids(&mut work.record, tasks.len());
     let rename = |value: &Value| -> Value {
@@ -372,23 +391,21 @@ fn add_tasks(
             .is_some_and(|id| existing.contains(id) || ids.iter().any(|n| n == id))
     };
     let mut archived = ArchiveIndex::default();
-    for (task, real) in tasks.iter_mut().zip(&ids) {
+    for ((task, real), entry) in tasks.iter_mut().zip(&ids).zip(entries) {
         task.set_id(real);
-        let deps: Vec<Value> = task
-            .stored_list(ListField::Dependencies)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
+        let deps: Vec<Value> = named_in(entry, ListField::Dependencies)?
+            .iter()
             .map(&rename)
             .collect();
         let mut missing = Vec::new();
+        let mut found = Vec::new();
         for d in &deps {
             // An archived task is done: depending on it is fine, as atm doctor says (T-356)
-            if !known(d) && !archived.has(work, d)? {
-                missing.push(d.clone());
+            match d.as_str() {
+                Some(id) if known(d) || archived.has(work, d)? => found.push(id.to_string()),
+                _ => missing.push(d.clone()),
             }
         }
-        task.set_list(ListField::Dependencies, deps);
         if !missing.is_empty() {
             return Err(Error::Invalid(format!(
                 "{real} ({}) depends on {}, which doesn't exist",
@@ -396,20 +413,26 @@ fn add_tasks(
                 join(&missing)
             )));
         }
-        if let Some(Value::Array(related)) = task.stored_list(ListField::Related).cloned() {
-            let related: Vec<Value> = related.iter().map(&rename).collect();
-            for other in &related {
+        task.set_list(ListField::Dependencies, found);
+        if names_related(entry) {
+            let mut kept = Vec::new();
+            for other in named_in(entry, ListField::Related)?.iter().map(&rename) {
                 if other == real.as_str() {
                     return Err(Error::Invalid(format!("{real} can't be related to itself")));
                 }
-                if !known(other) && !archived.has(work, other)? {
-                    return Err(Error::Invalid(format!(
-                        "{real} can't be related to {}, which doesn't exist",
-                        py_str(other)
-                    )));
+                match other.as_str() {
+                    Some(id) if known(&other) || archived.has(work, &other)? => {
+                        kept.push(id.to_string());
+                    }
+                    _ => {
+                        return Err(Error::Invalid(format!(
+                            "{real} can't be related to {}, which doesn't exist",
+                            py_str(&other)
+                        )));
+                    }
                 }
             }
-            task.set_list(ListField::Related, related);
+            task.set_list(ListField::Related, kept);
         }
     }
     let all: Vec<&Task> = work.record.tasks().iter().chain(tasks.iter()).collect();
@@ -429,6 +452,7 @@ fn add_tasks(
 fn add_keyed_tasks(
     work: &mut ChangeData,
     mut tasks: Vec<Task>,
+    entries: &[NewTaskFields],
     placeholders: &[&Value],
 ) -> Result<Vec<Task>> {
     let archive: Vec<Task> = work.archive()?.tasks().to_vec();
@@ -451,21 +475,15 @@ fn add_keyed_tasks(
         let found = resolve(&work.record, &archive, value.as_str()?).ok()?;
         found.task.id().map(String::from)
     };
-    for (n, task) in tasks.iter_mut().enumerate() {
+    for ((n, task), entry) in tasks.iter_mut().enumerate().zip(entries) {
         task.set_id(&uuids[n]);
         task.set_number(first + n as u64);
         let mut deps = Vec::new();
         let mut missing = Vec::new();
-        let given = task.stored_list(ListField::Dependencies).cloned();
-        for d in given
-            .as_ref()
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            match target(d) {
-                Some(uuid) => deps.push(json!(uuid)),
-                None => missing.push(d.clone()),
+        for d in named_in(entry, ListField::Dependencies)? {
+            match target(&d) {
+                Some(uuid) => deps.push(uuid),
+                None => missing.push(d),
             }
         }
         if !missing.is_empty() {
@@ -477,9 +495,9 @@ fn add_keyed_tasks(
             )));
         }
         task.set_list(ListField::Dependencies, deps);
-        if let Some(Value::Array(related)) = task.stored_list(ListField::Related).cloned() {
+        if names_related(entry) {
             let mut kept = Vec::new();
-            for other in &related {
+            for other in &named_in(entry, ListField::Related)? {
                 let Some(uuid) = target(other) else {
                     return Err(Error::Invalid(format!(
                         "{} can't be related to {}, which doesn't exist",
@@ -493,7 +511,7 @@ fn add_keyed_tasks(
                         label(n)
                     )));
                 }
-                kept.push(json!(uuid));
+                kept.push(uuid);
             }
             task.set_list(ListField::Related, kept);
         }
@@ -635,12 +653,10 @@ fn edit_task(
                      changed: &mut Vec<String>,
                      field: ListField,
                      add: &[String],
-                     remove: &[String]|
-     -> Result<()> {
-        if task.edit_list(field, add, remove)? {
+                     remove: &[String]| {
+        if task.edit_list(field, add, remove) {
             changed.push(field.name().into());
         }
-        Ok(())
     };
 
     if let Some(name) = &edit.name {
@@ -654,7 +670,7 @@ fn edit_task(
             (_, true) | (None, _) => None,
             (Some(name), false) => Some(open_sprint(&vocab, &json!(name))?),
         };
-        if task.set_sprint(sprint.as_deref(), stamp) {
+        if task.set_sprint(sprint.as_ref(), stamp) {
             changed.push("sprint".into());
         }
     }
@@ -686,7 +702,7 @@ fn edit_task(
         ListField::Files,
         &edit.add_files,
         &edit.remove_files,
-    )?;
+    );
     check_added_labels(&edit.add_labels)?;
     edit_list(
         task,
@@ -694,7 +710,7 @@ fn edit_task(
         ListField::Labels,
         &edit.add_labels,
         &edit.remove_labels,
-    )?;
+    );
     // An entry is an ID or a Markdown link to where it is defined (T-391): any text but an empty one
     for (field, what, add, remove) in [
         (
@@ -713,10 +729,23 @@ fn edit_task(
         if add.iter().any(|v| atm_common::py::strip(v).is_empty()) {
             return Err(Error::Invalid(format!("an empty {what} can't be added")));
         }
-        edit_list(task, &mut changed, field, add, remove)?;
+        edit_list(task, &mut changed, field, add, remove);
+    }
+    match edit.release.as_deref() {
+        Some("") => {
+            if task.unset_release() {
+                changed.push("release".into());
+            }
+        }
+        Some(release) => {
+            vocab.known_release(release)?;
+            if task.set_release(&ReleaseId::parse(release)?) {
+                changed.push("release".into());
+            }
+        }
+        None => {}
     }
     for (field, value) in [
-        (TextField::Release, &edit.release),
         (TextField::ReviewMode, &edit.review),
         (TextField::With, &edit.with_),
     ] {
@@ -728,7 +757,6 @@ fn edit_task(
             }
             Some(value) => {
                 match field {
-                    TextField::Release => vocab.known_release(value)?,
                     TextField::ReviewMode => check_review(&json!(value))?,
                     _ => check_with(&json!(value))?,
                 }
@@ -738,19 +766,18 @@ fn edit_task(
         }
     }
     if edit.components_auto {
-        let files = py_list(task.stored_list(ListField::Files), "files")?;
-        let suggested = suggest_components(&vocab, &files);
-        edit_list(task, &mut changed, ListField::Components, &suggested, &[])?;
+        let suggested = suggest_components(&vocab, task.list(ListField::Files));
+        edit_list(task, &mut changed, ListField::Components, &suggested, &[]);
     }
     let given: Vec<Value> = edit.add_components.iter().map(|c| json!(c)).collect();
-    let components = component_names(&vocab, &given)?;
+    let components = component_ids(&vocab, &given)?;
     edit_list(
         task,
         &mut changed,
         ListField::Components,
         &components,
         &edit.remove_components,
-    )?;
+    );
     let known: HashSet<String> = task_ids(&work.record).map(String::from).collect();
     for other in &edit.add_related {
         if *other == task_id {
@@ -774,7 +801,7 @@ fn edit_task(
         ListField::Related,
         &edit.add_related,
         &edit.remove_related,
-    )?;
+    );
     for field in [ListField::Components, ListField::Related] {
         task.drop_empty_list(field);
     }
@@ -802,7 +829,7 @@ fn edit_task(
         ListField::Dependencies,
         &edit.add_dependencies,
         &edit.remove_dependencies,
-    )?;
+    );
     Ok(changed)
 }
 

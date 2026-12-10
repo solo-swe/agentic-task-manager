@@ -1,6 +1,6 @@
 //! `atm task note`: a note on a task, whatever its status.
 
-use atm_common::task::NoteKind;
+use atm_common::task::{NoteKind, NoteText};
 use atm_common::{Result, Task, task_id as id_of};
 use atm_db::working::ChangeData;
 
@@ -22,8 +22,9 @@ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result
                 .any(|t| id_of(t) == Some(task_id));
             return Err(crate::lookup::no_task(task_id, archived));
         };
+        let text = NoteText::try_from(text)?;
         let mut task = tasks[at].clone();
-        task.add_note(NoteKind::Note, text, actor.as_ref(), stamp)?;
+        task.add_note(NoteKind::Note, &text, actor.as_ref(), stamp);
         task.touch(actor.as_ref(), stamp);
         work.tasks()[at] = task.clone();
         Ok(task)

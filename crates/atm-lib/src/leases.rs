@@ -158,7 +158,7 @@ pub fn completion_record(
 /// The shared record of a task blocked or sent for review in this working copy at `now` (T-204).
 #[must_use]
 pub fn waiting_entry(here: &WorkLocation, task: &Task, now: Instant) -> WaitingEntry {
-    let questions: Vec<String> = task.questions().map(String::from).collect();
+    let questions: Vec<String> = task.questions().map(ToString::to_string).collect();
     WaitingEntry::new(
         &Wait {
             task: task.id(),
@@ -218,8 +218,8 @@ mod tests {
         assert_eq!(store.claimed().collect::<Vec<_>>(), ["T-2"]);
         assert_eq!(record.tasks()[0].status(), Some("todo"));
         assert_eq!(
-            record.tasks()[0].notes().next().unwrap()["text"],
-            json!("lease expired (a)")
+            record.tasks()[0].notes().next().unwrap().text(),
+            Some("lease expired (a)")
         );
         let own = own_lease_expired(
             &expired,
@@ -289,9 +289,10 @@ mod tests {
             completion_record(&here, "T-1", None, NOW).to_value(),
             json!({"task": "T-1", "agent": null, "branch": "dev", "worktree": "/w", "completed_at": "2026-05-01T08:00:00Z"})
         );
-        let task = Task::from(map(
+        let task = Task::from_value(
             json!({"id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"]}),
-        ));
+        )
+        .unwrap();
         assert_eq!(
             waiting_entry(&here, &task, NOW).to_value(),
             json!({

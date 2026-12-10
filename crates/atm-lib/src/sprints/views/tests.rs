@@ -28,10 +28,7 @@ fn tasks(v: Value) -> Vec<Task> {
     };
     items
         .into_iter()
-        .map(|t| match t {
-            Value::Object(task) => Task::from(task),
-            other => panic!("not a task: {other}"),
-        })
+        .map(|t| Task::from_value(t).expect("a task is an object"))
         .collect()
 }
 

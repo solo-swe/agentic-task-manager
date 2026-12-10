@@ -2,8 +2,6 @@
 //! which the dashboard uses to link commits and pull requests; a git remote turned into one, and PR links moved when
 //! the repository moves.
 
-use serde_json::Value;
-
 /// `scheme://[user@]host[:port][/path]`, the URL forms of a remote: (scheme, host, path).
 fn url_parts(text: &str) -> Option<(&str, &str, &str)> {
     let (scheme, rest) = text.split_once("://")?;
@@ -88,17 +86,8 @@ pub fn repository_url(text: &str) -> Option<String> {
 /// Only the link changes: no timestamps or actors, so the history stays as it was. Returns how many moved.
 pub fn move_pr_links(tasks: &mut [crate::Task], old: &str, new: &str) -> usize {
     let mut moved = 0;
-    for pr in tasks
-        .iter_mut()
-        .filter_map(|t| t.get_mut("pr"))
-        .filter(|p| p.is_object())
-    {
-        let Some(link) = pr.get("url").and_then(Value::as_str) else {
-            continue;
-        };
-        if link == old || link.starts_with(&format!("{old}/")) {
-            let moved_link = format!("{new}{}", &link[old.len()..]);
-            pr["url"] = Value::String(moved_link);
+    for task in tasks {
+        if task.move_pull_request(old, new) {
             moved += 1;
         }
     }

@@ -122,7 +122,8 @@ pub(super) fn check_task(
             .cloned()
             .unwrap_or_default()
     };
-    let task_files: Vec<Value> = list("files").into_iter().filter(Value::is_string).collect();
+    let stored_files = list("files");
+    let task_files: Vec<&str> = stored_files.iter().filter_map(Value::as_str).collect();
     if !vocab.components.is_empty()
         && !task_files.is_empty()
         && suggest_components(vocab, &task_files).is_empty()

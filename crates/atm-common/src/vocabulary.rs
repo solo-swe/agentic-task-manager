@@ -775,7 +775,7 @@ impl Vocabulary {
     /// A task's priority: its own when the project has it, else the default.
     #[must_use]
     pub fn priority_of(&self, task: &crate::Task) -> String {
-        match task.get("priority").and_then(Value::as_str) {
+        match task.priority() {
             Some(p) if self.priorities.iter().any(|t| t.id == p) => p.to_string(),
             _ => self.default_priority.clone(),
         }

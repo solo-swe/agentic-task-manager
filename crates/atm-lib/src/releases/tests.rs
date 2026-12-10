@@ -116,15 +116,17 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
     // the PR recorded is the last one with an address
     assert_eq!(
         added.release.pull_request(),
-        Some(&PullRequestRef {
-            number: 7,
-            url: Some("https://x/7".into())
-        })
+        Some(&PullRequestRef::new(7, Some("https://x/7")))
     );
     let doc = document(&p);
     assert_eq!(doc["tasks"][1]["release"], json!("1.0"));
     assert!(doc["tasks"][2].get("release").is_none());
-    assert_eq!(p.store().list_archived().unwrap()[0].release(), Some("1.0"));
+    assert_eq!(
+        p.store().list_archived().unwrap()[0]
+            .release()
+            .map(ReleaseId::as_str),
+        Some("1.0")
+    );
 }
 
 #[test]
@@ -133,10 +135,10 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
         json!([
             {"id": "T-1", "status": "done", "release": "1.0"},
             {"id": "T-2", "status": "done", "release": "1.0", "pr": {"number": 1}},
-            {"id": "T-3", "status": "done", "release": "1.0", "pr": {"number": 1}, "merged_at": "M"},
+            {"id": "T-3", "status": "done", "release": "1.0", "pr": {"number": 1}, "merged_at": "2026-05-01T08:00:00Z"},
             {"id": "T-4", "status": "todo", "sprint": "S"},
             {"id": "T-5", "status": "todo", "sprint": "S", "release": "2.0"},
-            {"id": "T-6", "status": "done", "release": "1.0", "merged_at": "M"}
+            {"id": "T-6", "status": "done", "release": "1.0", "merged_at": "2026-05-01T08:00:00Z"}
         ]),
         json!([{"id": "T-0", "status": "done", "release": "1.0"}]),
         json!({
@@ -239,7 +241,12 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
     assert_eq!(doc["tasks"][0]["release"], json!("1.1"));
     assert_eq!(doc["tasks"][0]["updated_at"], json!("U"));
     assert_eq!(doc["meta"]["sprints"][0]["release"], json!("1.1"));
-    assert_eq!(p.store().list_archived().unwrap()[0].release(), Some("1.1"));
+    assert_eq!(
+        p.store().list_archived().unwrap()[0]
+            .release()
+            .map(ReleaseId::as_str),
+        Some("1.1")
+    );
 }
 
 #[test]
@@ -385,10 +392,7 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
     assert_eq!(added.tasks, ["T-1"]);
     assert_eq!(
         added.release.pull_request(),
-        Some(&PullRequestRef {
-            number: 7,
-            url: Some("https://x/7".into())
-        })
+        Some(&PullRequestRef::new(7, Some("https://x/7")))
     );
     assert!(add_release(&mut p, "1.0", None, None, &[], None).is_err());
     let (listed, any) = list_releases(&p, false).unwrap();

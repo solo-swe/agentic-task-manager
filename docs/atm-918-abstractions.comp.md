@@ -97,7 +97,8 @@ flowchart TB
     TypedTime["time typed: atm-common's Instant (UTC, to the second, written as atm writes a time), Clock::now an Instant, spans Durations, in every crate (ATM-933)"]:::done
     ServerRecordNode["a dashboard server one ServerIdentity (atm-common): whoami's answer, the server's facts, and its ServerRecord (the identity plus plugin_root and started_at), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
     StoredRecords["atm-common's stored records of typed fields, read and written with serde through one lenient reading and a StoredLayout that writes a file back as it was; ReleaseId, ComponentId, SprintId (ATM-935)"]:::done
-    TypedRecords["a task of typed fields, JSON only in serde (ATM-932); the project's settings a ProjectInfo (ATM-934)"]:::todo
+    TypedTask["a task of typed fields, read and written by serde only through the StoredLayout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records (ATM-932)"]:::done
+    TypedRecords["the project's settings a ProjectInfo (ATM-934)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -194,7 +195,12 @@ flowchart TB
   `meta`) are structs of typed fields read with serde, leniently (`stored.rs`); each keeps what it didn't read and its
   file's order in a `StoredLayout`, so a file atm wrote is written back byte for byte; release, component and sprint
   IDs typed.
-  **Next:** ATM-932, ATM-934 (typed records); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
+- **ATM-932 done (in review):** a task is a struct of typed fields read and written by serde only, through its
+  `StoredLayout`: its times `Instant`s, its sprint a `SprintId`, its release a `ReleaseId`, its PR a `PullRequestRef`,
+  its notes `Note`s (their text a `NoteText`, at most `MAX_NOTE`), its questions and answers `Question`s and `Answer`s,
+  its attempts, blocks, review rounds and sprint history `HistoryEntry`s, its code reviews `CodeReviewLink`s; a task
+  file is written back byte for byte, and `atm db doctor` still reads the raw JSON to name a wrongly typed field.
+  **Next:** ATM-934 (the project's settings typed); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
   and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry

@@ -132,7 +132,7 @@ fn what_finds_nothing_says_why() {
 #[test]
 fn two_tasks_with_one_number_are_named_not_guessed() {
     let (mut record, archive) = project();
-    record.tasks_mut()[1].insert("number".into(), json!(527));
+    record.tasks_mut()[1].set_number(527);
     let e = resolve(&record, &archive, "ATM-527").unwrap_err();
     assert!(!matches!(e, Error::NotFound(_)));
     assert_eq!(

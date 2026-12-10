@@ -18,10 +18,7 @@ fn the_tests_now_is_the_one_written() {
 }
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m.into(),
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(v).expect("a task is an object")
 }
 
 /// A project of two tasks, its inbox `inbox` (and archive), worked on by `actor`

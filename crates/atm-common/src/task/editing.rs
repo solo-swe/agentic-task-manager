@@ -1,13 +1,12 @@
 //! What a person or an agent writes on a task: a new task drafted from what they gave, and the fields `atm task edit`
-//! changes, each named by [`TextField`] or [`ListField`], never by its stored name. Whether a value is allowed (a type
-//! of the project's, a label's shape, a task that exists) is the editing rules' to check (atm-lib's `edit`); these
-//! write it.
+//! changes, each named by [`TextField`] or [`ListField`], never by its stored name, and its sprint and release. Whether
+//! a value is allowed (a type of the project's, a label's shape, a task that exists) is the editing rules' to check
+//! (atm-lib's `edit`); these write it.
 
-use serde_json::{Value, json};
-
-use super::Task;
-use crate::py::{py_list, truthy};
-use crate::{Instant, Result};
+use super::{HistoryEntry, Task};
+use crate::Instant;
+use crate::ids::{ReleaseId, SprintId};
+use crate::stored::StoredLayout;
 
 /// A field of a task that holds one text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,8 +19,6 @@ pub enum TextField {
     Type,
     /// Its own priority.
     Priority,
-    /// Its own release.
-    Release,
     /// Its own review mode.
     ReviewMode,
     /// Who its work is done together with.
@@ -37,14 +34,13 @@ impl TextField {
             Self::Description => "description",
             Self::Type => "type",
             Self::Priority => "priority",
-            Self::Release => "release",
             Self::ReviewMode => "review",
             Self::With => "with",
         }
     }
 }
 
-/// A field of a task that holds a list.
+/// A field of a task that holds a list of texts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListField {
     /// The files its work touches.
@@ -79,131 +75,144 @@ impl ListField {
     }
 }
 
+/// The name a field written as `release` is reported by.
+const RELEASE: &str = "release";
+
 impl Task {
+    /// The text field, and the task's layout beside it.
+    fn text_field(&mut self, field: TextField) -> (&mut Option<String>, &mut StoredLayout) {
+        let slot = match field {
+            TextField::Name => &mut self.name,
+            TextField::Description => &mut self.description,
+            TextField::Type => &mut self.type_id,
+            TextField::Priority => &mut self.priority,
+            TextField::ReviewMode => &mut self.review_mode,
+            TextField::With => &mut self.with,
+        };
+        (slot, &mut self.layout)
+    }
+
+    /// The list field, and the task's layout beside it.
+    fn list_field(&mut self, field: ListField) -> (&mut Option<Vec<String>>, &mut StoredLayout) {
+        let slot = match field {
+            ListField::Files => &mut self.files,
+            ListField::Labels => &mut self.labels,
+            ListField::Requirements => &mut self.requirements,
+            ListField::UseCases => &mut self.use_cases,
+            ListField::Components => &mut self.components,
+            ListField::Related => &mut self.related,
+            ListField::Dependencies => &mut self.dependencies,
+        };
+        (slot, &mut self.layout)
+    }
+
+    /// The list field's entries: none when the task has none, or holds something else there.
+    #[must_use]
+    pub fn list(&self, field: ListField) -> &[String] {
+        let list = match field {
+            ListField::Files => &self.files,
+            ListField::Labels => &self.labels,
+            ListField::Requirements => &self.requirements,
+            ListField::UseCases => &self.use_cases,
+            ListField::Components => &self.components,
+            ListField::Related => &self.related,
+            ListField::Dependencies => &self.dependencies,
+        };
+        list.as_deref().unwrap_or_default()
+    }
+
     /// A new task called `name`, its ID still to come ([`Task::set_id`] puts it first, where the task file has it).
     #[must_use]
     pub fn draft(name: &str) -> Self {
         let mut task = Self::new();
-        task.insert("id".into(), Value::Null);
-        task.insert("name".into(), json!(name));
+        task.layout.place("id");
+        Self::put(&mut task.name, &mut task.layout, "name", name.to_string());
         task
     }
 
     /// Its ID becomes `id`.
     pub fn set_id(&mut self, id: &str) {
-        self.insert("id".into(), json!(id));
+        Self::put(&mut self.id, &mut self.layout, "id", id.to_string());
     }
 
     /// Its number in its project becomes `number`.
     pub fn set_number(&mut self, number: u64) {
-        self.insert("number".into(), json!(number));
+        Self::put(&mut self.number, &mut self.layout, "number", number);
+    }
+
+    /// Its key is `key` where it is served, right after its ID: worked out, never stored ([`crate::keys::with_key`]).
+    /// A key it carried is replaced; a task without an ID carries none.
+    pub(crate) fn set_key(&mut self, key: String) {
+        Self::take(&mut self.key, &mut self.layout, "key");
+        if self.layout.had("id") {
+            self.key = Some(key);
+            self.layout.place_after("key", "id");
+        }
     }
 
     /// Created at `at`, by `by` when someone is named: its first change too.
     pub fn mark_created(&mut self, at: Instant, by: Option<&str>) {
-        self.insert("created_at".into(), json!(at));
-        self.insert("updated_at".into(), json!(at));
+        let layout = &mut self.layout;
+        Self::put(&mut self.created_at, layout, "created_at", at);
+        Self::put(&mut self.updated_at, layout, "updated_at", at);
         if let Some(by) = by {
-            self.insert("created_by".into(), json!(by));
-            self.insert("updated_by".into(), json!(by));
+            Self::put(&mut self.created_by, layout, "created_by", by.to_string());
+            Self::put(&mut self.updated_by, layout, "updated_by", by.to_string());
         }
     }
 
     /// The text field becomes `value`. Whether that changed it.
     pub fn set(&mut self, field: TextField, value: &str) -> bool {
-        let value = json!(value);
-        if self.get(field.name()) == Some(&value) {
+        let (slot, layout) = self.text_field(field);
+        if slot.as_deref() == Some(value) {
             return false;
         }
-        self.insert(field.name().into(), value);
+        Self::put(slot, layout, field.name(), value.to_string());
         true
     }
 
     /// The text field goes. Whether the task had it.
     pub fn unset(&mut self, field: TextField) -> bool {
-        self.shift_remove(field.name()).is_some()
+        let (slot, layout) = self.text_field(field);
+        Self::take(slot, layout, field.name())
     }
 
-    /// The list field as stored, whatever it holds (the editing rules read it as Python's `list(value or [])` would).
-    #[must_use]
-    pub fn stored_list(&self, field: ListField) -> Option<&Value> {
-        self.get(field.name())
-    }
-
-    /// The list field becomes `entries`.
-    pub fn set_list(&mut self, field: ListField, entries: Vec<Value>) {
-        self.insert(field.name().into(), Value::Array(entries));
-    }
-
-    /// `atm task edit`'s change to the list field: the entries in `remove` go, then those in `add` it didn't hold come
-    /// last, in their order. What it held is read as Python's `list(value or [])` would ([`py_list`]), and an entry
-    /// that isn't a text stays. Whether that changed it; a list left as it was isn't written.
-    ///
-    /// # Errors
-    /// `Invalid` when the field holds a number or `true`, which isn't a list.
-    pub fn edit_list(
-        &mut self,
-        field: ListField,
-        add: &[String],
-        remove: &[String],
-    ) -> Result<bool> {
-        let current = py_list(self.stored_list(field), field.name())?;
-        let named = |entry: &Value, names: &[String]| {
-            entry
-                .as_str()
-                .is_some_and(|text| names.iter().any(|n| n == text))
-        };
-        let mut updated: Vec<Value> = current
-            .iter()
-            .filter(|entry| !named(entry, remove))
-            .cloned()
-            .collect();
-        updated.extend(
-            add.iter()
-                .filter(|a| !current.iter().any(|entry| entry == a.as_str()))
-                .map(|a| json!(a)),
-        );
-        if updated == current {
-            return Ok(false);
-        }
-        self.set_list(field, updated);
-        Ok(true)
-    }
-
-    /// `entry` is added at the end of the list field, unless it holds it: a field that isn't a list becomes one with
-    /// `entry` alone. Whether it was added.
-    pub fn add_to(&mut self, field: ListField, entry: &str) -> bool {
-        let mut entries = match self.get(field.name()) {
-            Some(Value::Array(entries)) => entries.clone(),
-            _ => Vec::new(),
-        };
-        if entries.iter().any(|e| e == entry) {
+    /// What the text field holds when it is `from` becomes `to` (something the project renamed: a type, a priority).
+    /// Whether it did.
+    pub fn rename(&mut self, field: TextField, from: &str, to: &str) -> bool {
+        let (slot, layout) = self.text_field(field);
+        if slot.as_deref() != Some(from) {
             return false;
         }
-        entries.push(json!(entry));
-        self.set_list(field, entries);
+        Self::put(slot, layout, field.name(), to.to_string());
         true
     }
 
-    /// Every `entry` leaves the list field; the field goes when that empties it. Whether it held one.
-    pub fn remove_from(&mut self, field: ListField, entry: &str) -> bool {
-        let Some(Value::Array(entries)) = self.get_mut(field.name()) else {
-            return false;
-        };
-        let before = entries.len();
-        entries.retain(|e| e != entry);
-        let removed = entries.len() < before;
-        self.drop_empty_list(field);
-        removed
-    }
-
-    /// What the text field holds when it is `from` becomes `to` (something the project renamed: a release, a type, a
-    /// priority). Whether it did.
-    pub fn rename(&mut self, field: TextField, from: &str, to: &str) -> bool {
-        if self.text(field.name()) != Some(from) {
+    /// Its own release becomes `release`. Whether that changed it.
+    pub fn set_release(&mut self, release: &ReleaseId) -> bool {
+        if self.release.as_ref() == Some(release) {
             return false;
         }
-        self.insert(field.name().into(), json!(to));
+        Self::put(
+            &mut self.release,
+            &mut self.layout,
+            RELEASE,
+            release.clone(),
+        );
+        true
+    }
+
+    /// Its own release goes (its sprint's applies). Whether it had one.
+    pub fn unset_release(&mut self) -> bool {
+        Self::take(&mut self.release, &mut self.layout, RELEASE)
+    }
+
+    /// Its own release, when it is `from`, becomes `to` (a release the project renamed). Whether it did.
+    pub fn rename_release(&mut self, from: &ReleaseId, to: &ReleaseId) -> bool {
+        if self.release.as_ref() != Some(from) {
+            return false;
+        }
+        Self::put(&mut self.release, &mut self.layout, RELEASE, to.clone());
         true
     }
 
@@ -216,90 +225,124 @@ impl Task {
         true
     }
 
+    /// The list field becomes `entries`.
+    pub fn set_list(&mut self, field: ListField, entries: Vec<String>) {
+        let (slot, layout) = self.list_field(field);
+        Self::put(slot, layout, field.name(), entries);
+    }
+
+    /// `atm task edit`'s change to the list field: the entries in `remove` go, then those in `add` it didn't hold come
+    /// last, in their order. A field that isn't a list is read as an empty one. Whether that changed it; a list left
+    /// as it was isn't written.
+    pub fn edit_list(&mut self, field: ListField, add: &[String], remove: &[String]) -> bool {
+        let current = self.list(field);
+        let mut updated: Vec<String> = current
+            .iter()
+            .filter(|entry| !remove.contains(entry))
+            .cloned()
+            .collect();
+        updated.extend(add.iter().filter(|a| !current.contains(a)).cloned());
+        if updated == current {
+            return false;
+        }
+        self.set_list(field, updated);
+        true
+    }
+
+    /// `entry` is added at the end of the list field, unless it holds it: a field that isn't a list becomes one with
+    /// `entry` alone. Whether it was added.
+    pub fn add_to(&mut self, field: ListField, entry: &str) -> bool {
+        if self.list(field).iter().any(|e| e == entry) {
+            return false;
+        }
+        let mut entries = self.list(field).to_vec();
+        entries.push(entry.to_string());
+        self.set_list(field, entries);
+        true
+    }
+
+    /// Every `entry` leaves the list field; the field goes when that empties it. Whether it held one.
+    pub fn remove_from(&mut self, field: ListField, entry: &str) -> bool {
+        let (slot, layout) = self.list_field(field);
+        let Some(entries) = slot.as_mut() else {
+            return false;
+        };
+        let before = entries.len();
+        entries.retain(|e| e != entry);
+        let removed = entries.len() < before;
+        if removed {
+            layout.place(field.name());
+        }
+        self.drop_empty_list(field);
+        removed
+    }
+
     /// The list field's entry `from` becomes `to`, where it is (a label or a component the project renamed); a task
     /// that held both keeps the first of the two. Whether it held `from`.
     pub fn rename_in(&mut self, field: ListField, from: &str, to: &str) -> bool {
-        let Some(Value::Array(entries)) = self.get_mut(field.name()) else {
+        let (slot, layout) = self.list_field(field);
+        let Some(entries) = slot
+            .as_mut()
+            .filter(|e| e.iter().any(|entry| entry == from))
+        else {
             return false;
         };
-        if !entries.iter().any(|entry| entry.as_str() == Some(from)) {
-            return false;
-        }
-        for entry in entries.iter_mut().filter(|e| e.as_str() == Some(from)) {
-            *entry = json!(to);
+        for entry in entries.iter_mut().filter(|e| *e == from) {
+            *entry = to.to_string();
         }
         let mut kept = false;
-        entries.retain(|entry| entry.as_str() != Some(to) || !std::mem::replace(&mut kept, true));
+        entries.retain(|entry| entry != to || !std::mem::replace(&mut kept, true));
+        layout.place(field.name());
         true
     }
 
     /// The sprint called `from` (in any case) is called `to` now: on the task, and in its history. Whether it named it.
-    pub fn rename_sprint(&mut self, from: &str, to: &str) -> bool {
-        let same = |value: &Value| {
-            value
-                .as_str()
-                .is_some_and(|name| name.to_lowercase() == from.to_lowercase())
-        };
+    pub fn rename_sprint(&mut self, from: &str, to: &SprintId) -> bool {
         let mut changed = false;
-        if self.get("sprint").is_some_and(same) {
-            self.insert("sprint".into(), json!(to));
+        if self.sprint.as_ref().is_some_and(|s| s.is_named(from)) {
+            Self::put(&mut self.sprint, &mut self.layout, "sprint", to.clone());
             changed = true;
         }
-        if let Some(Value::Array(history)) = self.get_mut("sprint_history") {
-            for entry in history.iter_mut().filter_map(Value::as_object_mut) {
-                if entry.get("sprint").is_some_and(same) {
-                    entry.insert("sprint".into(), json!(to));
-                    changed = true;
-                }
+        for entry in self.sprint_history.iter_mut().flatten() {
+            if entry.sprint().is_some_and(|s| s.is_named(from)) {
+                entry.rename_sprint(to.clone());
+                changed = true;
             }
         }
         changed
     }
 
-    /// In `sprint` (a sprint's ID), or in the backlog (`None`), from `at`. Every change ends the open `sprint_history`
-    /// entry and, for a sprint, starts a new one (SR-2.5). Whether anything changed.
-    pub fn set_sprint(&mut self, sprint: Option<&str>, at: Instant) -> bool {
-        if self.get("sprint").and_then(Value::as_str) == sprint
-            && (sprint.is_some() || self.get("sprint").is_none_or(Value::is_null))
-        {
+    /// In `sprint`, or in the backlog (`None`), from `at`. Every change ends the open `sprint_history` entry and, for
+    /// a sprint, starts a new one (SR-2.5). Whether anything changed.
+    pub fn set_sprint(&mut self, sprint: Option<&SprintId>, at: Instant) -> bool {
+        if self.sprint.as_ref() == sprint && (sprint.is_some() || !self.layout.had("sprint")) {
             return false;
         }
-        let history = self.entry("sprint_history").or_insert_with(|| json!([]));
-        if !history.is_array() {
-            *history = json!([]);
-        }
-        if let Value::Array(entries) = history {
-            for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
-                if !entry.contains_key("to") {
-                    entry.insert("to".into(), json!(at));
-                }
-            }
+        let history = self.sprint_history.get_or_insert_with(Vec::new);
+        self.layout.place("sprint_history");
+        for entry in history.iter_mut().filter(|entry| entry.is_open()) {
+            entry.end(at);
         }
         match sprint {
             None => {
-                self.shift_remove("sprint");
+                Self::take(&mut self.sprint, &mut self.layout, "sprint");
             }
             Some(sprint) => {
-                self.insert("sprint".into(), json!(sprint));
-                if let Some(Value::Array(entries)) = self.get_mut("sprint_history") {
-                    entries.push(json!({"sprint": sprint, "from": at}));
-                }
+                Self::put(&mut self.sprint, &mut self.layout, "sprint", sprint.clone());
+                history.push(HistoryEntry::stay(sprint.clone(), at));
             }
         }
-        if self
-            .get("sprint_history")
-            .and_then(Value::as_array)
-            .is_some_and(Vec::is_empty)
-        {
-            self.shift_remove("sprint_history");
+        if history.is_empty() {
+            Self::take(&mut self.sprint_history, &mut self.layout, "sprint_history");
         }
         true
     }
 
     /// The list field goes when it holds nothing (an empty list isn't stored for the fields a task may do without).
     pub fn drop_empty_list(&mut self, field: ListField) {
-        if self.get(field.name()).is_some_and(|v| !truthy(v)) {
-            self.shift_remove(field.name());
+        let (slot, layout) = self.list_field(field);
+        if slot.as_ref().is_some_and(Vec::is_empty) {
+            Self::take(slot, layout, field.name());
         }
     }
 }

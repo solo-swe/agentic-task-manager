@@ -3,7 +3,7 @@
 //! archive one, and draft its notes. A task's release is its own, else its sprint's.
 
 use atm_common::py::repr_str;
-use atm_common::task::TextField;
+use atm_common::task::{Note, NoteKind};
 use atm_common::vocabulary::is_date;
 use atm_common::{
     Error, Instant, Kind, KindCounts, Release, ReleaseField, ReleaseId, ReleaseState, Result,
@@ -11,7 +11,7 @@ use atm_common::{
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::project::Project;
 
@@ -187,18 +187,24 @@ pub struct AddedRelease {
 }
 
 /// Give the release `id` every task of pull request `number` in `tasks`; the release records the PR's address.
-fn take_pr_tasks(tasks: &mut [Task], number: i64, id: &str, release: &mut Release) -> Vec<String> {
+fn take_pr_tasks(
+    tasks: &mut [Task],
+    number: i64,
+    id: &ReleaseId,
+    release: &mut Release,
+) -> Vec<String> {
     let mut own = Vec::new();
     for task in tasks {
-        let Some(pr) = task.pull_request().cloned() else {
+        let Some(pr) = task
+            .pull_request()
+            .filter(|pr| pr.number() == number)
+            .cloned()
+        else {
             continue;
         };
-        if pr.get("number").and_then(Value::as_i64) != Some(number) {
-            continue;
-        }
-        task.set(TextField::Release, id);
+        task.set_release(id);
         own.push(task.id().unwrap_or_default().to_string());
-        if let Some(url) = pr.get("url").and_then(Value::as_str) {
+        if let Some(url) = pr.url() {
             release.record_pull_request(number, Some(url));
         }
     }
@@ -237,11 +243,11 @@ pub fn add_release(
         // the last PR given (the one that shipped it)
         for number in prs {
             let mut own = Vec::new();
-            own.extend(take_pr_tasks(work.tasks(), *number, id, &mut release));
+            own.extend(take_pr_tasks(work.tasks(), *number, &new_id, &mut release));
             own.extend(take_pr_tasks(
                 work.archive()?.tasks_mut(),
                 *number,
-                id,
+                &new_id,
                 &mut release,
             ));
             if own.is_empty() {
@@ -399,10 +405,10 @@ pub struct RenamedRelease {
 }
 
 /// The tasks in `list` whose own release is `from` take `to`; how many.
-fn rename_tasks_release(list: &mut [Task], from: &str, to: &str) -> usize {
+fn rename_tasks_release(list: &mut [Task], from: &ReleaseId, to: &ReleaseId) -> usize {
     let mut n = 0;
     for task in list {
-        if task.rename(atm_common::task::TextField::Release, from, to) {
+        if task.rename_release(from, to) {
             n += 1;
         }
     }
@@ -442,9 +448,10 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
             )));
         }
         let mut releases = vocab.releases.clone();
+        let old_id = releases[at].id().clone();
         releases[at].rename(new_id.clone());
         let (tasks, archived) =
-            crate::lookup::in_both(work, |list| rename_tasks_release(list, id, new))?;
+            crate::lookup::in_both(work, |list| rename_tasks_release(list, &old_id, &new_id))?;
         let mut delivering = vocab.sprints.clone();
         let sprints = rename_sprints_release(&mut delivering, id, &new_id)?;
         if sprints > 0 {
@@ -486,9 +493,8 @@ pub fn archive_release(project: &mut Project, id: &str) -> Result<Release> {
 /// The task's last outcome note (what `atm task state done --note` said).
 fn outcome_of(task: &Task) -> Option<String> {
     task.notes()
-        .filter(|n| n.get("kind").and_then(Value::as_str) == Some("outcome"))
-        .last()
-        .and_then(|n| n.get("text").and_then(Value::as_str))
+        .rfind(|n| n.kind() == Some(NoteKind::Outcome))
+        .and_then(Note::text)
         .map(String::from)
 }
 

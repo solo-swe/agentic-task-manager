@@ -6,7 +6,7 @@
 //! then its arguments. Only then does anything change, in one place ([`apply`]).
 
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
-use atm_common::task::{NoteKind, check_note};
+use atm_common::task::{Answer, NoteKind, NoteText, Question};
 use atm_common::{Actor, Error, ForeignReference, Instant, Kind, Result, Task, Vocabulary};
 
 /// A status command.
@@ -185,17 +185,43 @@ fn check_resolution(task_id: &str, options: &Options) -> Result<String> {
     Ok(resolution)
 }
 
+/// What a command was given to write on the task, each a text that fits in a note.
+struct CommandTexts {
+    note: Option<NoteText>,
+    reason: Option<NoteText>,
+    questions: Vec<Question>,
+    answers: Vec<Answer>,
+}
+
+impl CommandTexts {
+    /// The note, when one was given that says something.
+    fn note(&self) -> Option<&NoteText> {
+        self.note.as_ref().filter(|n| !n.as_str().is_empty())
+    }
+
+    /// The reason, when one was given that says something.
+    fn reason(&self) -> Option<&NoteText> {
+        self.reason.as_ref().filter(|r| !r.as_str().is_empty())
+    }
+}
+
 /// Every command: notes, reasons, questions and answers fit in a note; a block says what it waits for.
-fn check_arguments(command: Command, options: &Options) -> Result<()> {
-    if let Some(note) = &options.note {
-        check_note(note)?;
-    }
-    if let Some(reason) = &options.reason {
-        check_note(reason)?;
-    }
-    for question in &options.questions {
-        check_note(question)?;
-    }
+fn check_arguments(command: Command, options: &Options) -> Result<CommandTexts> {
+    let note = options
+        .note
+        .as_deref()
+        .map(NoteText::try_from)
+        .transpose()?;
+    let reason = options
+        .reason
+        .as_deref()
+        .map(NoteText::try_from)
+        .transpose()?;
+    let questions = options
+        .questions
+        .iter()
+        .map(|q| Question::try_from(q.as_str()))
+        .collect::<Result<Vec<_>>>()?;
     let has_reason = options.reason.as_deref().is_some_and(|r| !r.is_empty());
     if matches!(command, Command::Reject | Command::RequestChanges) && !has_reason {
         return Err(usage("a review that isn't approved says why: --reason"));
@@ -214,10 +240,17 @@ fn check_arguments(command: Command, options: &Options) -> Result<()> {
             ));
         }
     }
-    for answer in &options.answers {
-        check_note(answer)?;
-    }
-    Ok(())
+    let answers = options
+        .answers
+        .iter()
+        .map(|a| Answer::try_from(a.as_str()))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(CommandTexts {
+        note,
+        reason,
+        questions,
+        answers,
+    })
 }
 
 /// The guards of a command on a task in `kind`, in the order the Python machine runs them.
@@ -324,7 +357,7 @@ pub fn change_status(
     let current = task.status().map(String::from);
     let kind = task.kind(vocab).unwrap_or(Kind::Todo);
     // The questions an unblock answers, read before going back to to do clears them
-    let asked: Vec<String> = task.questions().map(String::from).collect();
+    let asked: Vec<Question> = task.questions().cloned().collect();
     let resolution = if command == Command::Skip {
         Some(check_resolution(&id, options)?)
     } else {
@@ -344,12 +377,13 @@ pub fn change_status(
         )));
     }
     check_guards(command, kind, task, vocab, tasks, agent, archived, foreign)?;
-    check_arguments(command, options)?;
+    let texts = check_arguments(command, options)?;
     apply(
         task,
         command,
         kind,
         options,
+        &texts,
         vocab,
         agent,
         stamp,
@@ -367,16 +401,19 @@ fn apply(
     command: Command,
     old: Kind,
     options: &Options,
+    texts: &CommandTexts,
     vocab: &Vocabulary,
     agent: Option<&Actor>,
     stamp: Instant,
     current: Option<&str>,
-    asked: &[String],
+    asked: &[Question],
     resolution: Option<&str>,
 ) -> Result<()> {
     let new = command.destination();
-    let note = options.note.as_deref().filter(|n| !n.is_empty());
-    let reason = options.reason.as_deref().filter(|r| !r.is_empty());
+    let note = texts.note();
+    let reason = texts.reason();
+    // A note atm words from what was given: a note's text still
+    let worded = |text: String| NoteText::try_from(text);
     // A block's or a review's start goes when the task moves on: keep each interval, so waiting time can be measured
     if old == Kind::Blocked {
         task.end_block(stamp);
@@ -394,22 +431,21 @@ fn apply(
         let keep_commit = !matches!(command, Command::Reopen | Command::Drop | Command::Fail);
         task.back_to_todo(vocab, agent, stamp, keep_commit);
         if command == Command::Unblock {
-            task.add_answers(asked, &options.answers, agent, stamp);
+            task.add_answers(asked, &texts.answers, agent, stamp);
         }
         match command {
-            Command::Fail => task.add_note(
-                NoteKind::Failure,
-                reason.unwrap_or("verification failed"),
-                agent,
-                stamp,
-            )?,
+            Command::Fail => {
+                let default = worded("verification failed".into())?;
+                task.add_note(NoteKind::Failure, reason.unwrap_or(&default), agent, stamp);
+            }
             Command::Reopen => {
                 let given = options.reason.as_deref().unwrap_or("None");
-                task.add_note(NoteKind::Note, &format!("Reopened: {given}"), agent, stamp)?;
+                let text = worded(format!("Reopened: {given}"))?;
+                task.add_note(NoteKind::Note, &text, agent, stamp);
             }
             _ => {
                 if let Some(note) = note {
-                    task.add_note(NoteKind::Handoff, note, agent, stamp)?;
+                    task.add_note(NoteKind::Handoff, note, agent, stamp);
                 }
             }
         }
@@ -430,26 +466,35 @@ fn apply(
     match command {
         Command::Block => {
             // Who started it stays visible while it waits; unblock returns it to to-do and clears the attempt
-            task.block(options.waiting_on.as_deref(), &options.questions, stamp);
+            // What it waits on was checked to be one of WAITING_ON
+            let waiting_on = options.waiting_on.as_deref().unwrap_or_default();
+            task.block(waiting_on, &texts.questions, stamp);
             if let Some(reason) = reason {
-                task.add_note(NoteKind::Note, reason, agent, stamp)?;
+                task.add_note(NoteKind::Note, reason, agent, stamp);
             }
         }
         Command::Review => {
             // The work ends here: the review isn't agent work (DM-4.1); done keeps this timestamp
             task.request_review(stamp);
             if let Some(note) = note {
-                task.add_note(NoteKind::Review, note, agent, stamp)?;
+                task.add_note(NoteKind::Review, note, agent, stamp);
             }
         }
         Command::Approve | Command::RequestChanges | Command::Reject => {
-            task.decide_review(command.decision(), stamp);
+            task.decide_review(command.decision().unwrap_or_default(), stamp);
             if command == Command::Approve {
-                let text =
-                    note.map_or_else(|| "Approved".to_string(), |n| format!("Approved: {n}"));
-                task.add_note(NoteKind::Note, &text, agent, stamp)?;
+                let text = worded(
+                    note.map_or_else(|| "Approved".to_string(), |n| format!("Approved: {n}")),
+                )?;
+                task.add_note(NoteKind::Note, &text, agent, stamp);
             } else {
-                task.add_note(NoteKind::Rejection, reason.unwrap_or("None"), agent, stamp)?;
+                let no_reason = worded("None".into())?;
+                task.add_note(
+                    NoteKind::Rejection,
+                    reason.unwrap_or(&no_reason),
+                    agent,
+                    stamp,
+                );
             }
         }
         Command::Skip => {
@@ -459,12 +504,11 @@ fn apply(
                 resolution.filter(|r| *r != "wont_do"),
                 options.duplicate_of.as_deref().filter(|d| !d.is_empty()),
             );
-            task.add_note(
-                NoteKind::Note,
-                &format!("Skipped: {}", options.reason.as_deref().unwrap_or("None")),
-                agent,
-                stamp,
-            )?;
+            let text = worded(format!(
+                "Skipped: {}",
+                options.reason.as_deref().unwrap_or("None")
+            ))?;
+            task.add_note(NoteKind::Note, &text, agent, stamp);
         }
         Command::Start => {
             task.start(stamp, named);
@@ -488,7 +532,7 @@ fn apply(
                 } else {
                     NoteKind::Outcome
                 };
-                task.add_note(kind, note, agent, stamp)?;
+                task.add_note(kind, note, agent, stamp);
             }
         }
         Command::Fail | Command::Release | Command::Drop | Command::Unblock | Command::Reopen => {}

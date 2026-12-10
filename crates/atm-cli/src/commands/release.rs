@@ -121,8 +121,8 @@ fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
         }
         let pr = r
             .pull_request()
-            .filter(|p| p.number != 0)
-            .map_or_else(String::new, |p| format!("PR #{}", p.number));
+            .filter(|p| p.number() != 0)
+            .map_or_else(String::new, |p| format!("PR #{}", p.number()));
         // Done first, then the kinds in their order
         let mut kinds: Vec<(Kind, usize)> = listed.by_kind.present().collect();
         kinds.sort_by_key(|(kind, _)| *kind != Kind::Done);

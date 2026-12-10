@@ -5,10 +5,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn task(v: Value) -> Task {
-    match v {
-        Value::Object(m) => m.into(),
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(v).expect("a task is an object")
 }
 
 fn t(iso: &str) -> Instant {

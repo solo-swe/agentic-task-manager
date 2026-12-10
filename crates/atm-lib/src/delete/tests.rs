@@ -15,7 +15,7 @@ fn list(v: Value) -> Vec<atm_common::Task> {
     match v {
         Value::Array(items) => items
             .into_iter()
-            .map(|item| atm_common::Task::from(object(item)))
+            .map(|item| atm_common::Task::from_value(item).expect("a task is an object"))
             .collect(),
         other => panic!("not a list: {other}"),
     }

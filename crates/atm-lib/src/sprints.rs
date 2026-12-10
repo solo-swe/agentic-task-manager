@@ -102,10 +102,10 @@ fn sprint_overview(
 fn taken_names(vocab: &Vocabulary, record: &ProjectRecord, archived: &[Task]) -> Vec<String> {
     let mut names: Vec<String> = vocab.sprints.iter().map(sprint_id).collect();
     for task in record.tasks().iter().chain(archived) {
-        names.extend(task.sprint().map(String::from));
+        names.extend(task.sprint().map(ToString::to_string));
         names.extend(
             task.sprint_history()
-                .filter_map(|e| e.sprint().map(String::from)),
+                .filter_map(|e| e.sprint().map(ToString::to_string)),
         );
     }
     names
@@ -152,7 +152,7 @@ fn apply_fields(
 
 /// Whether a task is in no sprint; a finished one only with `finished`.
 fn in_backlog(vocab: &Vocabulary, task: &Task, finished: bool) -> bool {
-    task.sprint().is_none_or(str::is_empty) && (finished || !task.is_finished(vocab))
+    task.sprint().is_none() && (finished || !task.is_finished(vocab))
 }
 
 /// The sprints with their counts, the backlog's size, and whether the project has sprints at all.
@@ -358,7 +358,7 @@ pub struct SprintRename {
 }
 
 /// A task's sprint and its history entries named `from` take the name `to`; whether any did.
-fn rename_in_task(task: &mut Task, from: &str, to: &str) -> bool {
+fn rename_in_task(task: &mut Task, from: &str, to: &SprintId) -> bool {
     task.rename_sprint(from, to)
 }
 
@@ -397,11 +397,12 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
                 repr_str(&taken)
             )));
         }
-        sprints[at].rename(SprintId::parse(&to)?);
+        let to_id = SprintId::parse(&to)?;
+        sprints[at].rename(to_id.clone());
         let tasks = work
             .tasks()
             .iter_mut()
-            .map(|t| rename_in_task(t, &from, &to))
+            .map(|t| rename_in_task(t, &from, &to_id))
             .filter(|changed| *changed)
             .count();
         let mut reports = 0;
@@ -415,7 +416,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
             .archive()?
             .tasks_mut()
             .iter_mut()
-            .map(|t| rename_in_task(t, &from, &to))
+            .map(|t| rename_in_task(t, &from, &to_id))
             .filter(|changed| *changed)
             .count();
         store_sprints(work, &sprints)?;
@@ -469,17 +470,13 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
 
 /// Whether the task is in the sprint (names compare case-insensitively).
 fn in_sprint(task: &Task, id: &str) -> bool {
-    task.sprint()
-        .is_some_and(|s| s.to_lowercase() == id.to_lowercase())
+    task.sprint().is_some_and(|s| s.is_named(id))
 }
 
 /// The task's history entries for the sprint.
-fn history_in<'t>(task: &'t Task, id: &str) -> Vec<HistoryEntry<'t>> {
+fn history_in<'t>(task: &'t Task, id: &str) -> Vec<&'t HistoryEntry> {
     task.sprint_history()
-        .filter(|e| {
-            e.sprint()
-                .is_some_and(|s| s.to_lowercase() == id.to_lowercase())
-        })
+        .filter(|e| e.sprint().is_some_and(|s| s.is_named(id)))
         .collect()
 }
 
@@ -529,7 +526,7 @@ fn indices_in_sprint(record: &ProjectRecord, id: &str) -> Vec<usize> {
 fn move_task(
     record: &mut ProjectRecord,
     at: usize,
-    target: Option<&str>,
+    target: Option<&SprintId>,
     actor: Option<&Actor>,
     stamp: Instant,
     always_touch: bool,
@@ -641,7 +638,8 @@ pub fn close_sprint(
                     let taken = taken_names(&vocab, record, &archived);
                     let fresh =
                         checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
-                    let new = Sprint::planned(SprintId::parse(&fresh)?);
+                    let fresh = SprintId::parse(&fresh)?;
+                    let new = Sprint::planned(fresh.clone());
                     created = Some(new.clone());
                     sprints.insert(at + 1, new);
                     target = Some(fresh);
@@ -657,11 +655,12 @@ pub fn close_sprint(
                     target = Some(to);
                 }
             }
-            report.to = Some(target.clone().unwrap_or_else(|| "backlog".into()));
+            report.to = Some(target.as_ref().map_or_else(|| "backlog".into(), ToString::to_string));
         }
         for i in &unfinished {
-            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), when, true);
+            move_task(&mut work.record, *i, target.as_ref(), actor.as_ref(), when, true);
         }
+        let target = target.as_ref().map(ToString::to_string);
         for i in &pending {
             let task = &mut work.tasks()[*i];
             task.pass_sprint_review();
@@ -757,7 +756,7 @@ pub fn delete_sprint(
         }
         let to = move_to.filter(|m| !m.is_empty()).unwrap_or("backlog");
         let target = if to == "backlog" { None } else { Some(open_sprint(&vocab, &json!(to))?) };
-        if target.as_deref().is_some_and(|t| t.to_lowercase() == id.to_lowercase()) {
+        if target.as_ref().is_some_and(|t| t.is_named(&id)) {
             return Err(invalid(format!(
                 "the tasks can't move to the sprint being deleted ({})",
                 repr_str(&id)
@@ -767,8 +766,9 @@ pub fn delete_sprint(
         let moving = if force { own.clone() } else { unfinished };
         let moved = task_ids_of(&moving, record);
         for i in &moving {
-            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), when, true);
+            move_task(&mut work.record, *i, target.as_ref(), actor.as_ref(), when, true);
         }
+        let target = target.as_ref().map(ToString::to_string);
         sprints.remove(at);
         store_sprints(work, &sprints)?;
         Ok(SprintDeletion { sprint, state, moved, target })
@@ -776,12 +776,12 @@ pub fn delete_sprint(
 }
 
 /// The sprint (`None`, the backlog) `atm sprint move --to` means for the task.
-fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<String>> {
+fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<SprintId>> {
     match to {
         "backlog" => Ok(None),
         "active" => vocab
             .active_sprint()
-            .map(|s| Some(sprint_id(s)))
+            .map(|s| Some(s.id().clone()))
             .ok_or_else(|| invalid("no sprint is active (atm sprint start <name>)")),
         "next" => {
             // The first planned sprint after the task's own (for a task in the backlog or a closed sprint: the first
@@ -798,7 +798,7 @@ fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<Strin
             vocab.sprints[start.min(vocab.sprints.len())..]
                 .iter()
                 .find(|s| s.state() == SprintState::Planned)
-                .map(|s| Some(sprint_id(s)))
+                .map(|s| Some(s.id().clone()))
                 .ok_or_else(|| {
                     invalid(format!(
                         "{}: no planned sprint after {}; add one with atm sprint add [\"<name>\"]",
@@ -844,7 +844,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
     let now = project.now();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
-        let mut plans: Vec<(usize, Option<String>)> = Vec::new();
+        let mut plans: Vec<(usize, Option<SprintId>)> = Vec::new();
         for task_id in ids {
             let at = crate::lookup::task_at(work, task_id)?;
             let task = work.record.tasks()[at].clone();
@@ -865,11 +865,11 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
         Ok(plans
             .into_iter()
             .map(|(at, target)| {
-                let from = work.record.tasks()[at].sprint().map(String::from);
+                let from = work.record.tasks()[at].sprint().map(ToString::to_string);
                 move_task(
                     &mut work.record,
                     at,
-                    target.as_deref(),
+                    target.as_ref(),
                     actor.as_ref(),
                     now,
                     false,
@@ -878,7 +878,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
                 TaskMove {
                     id,
                     from,
-                    to: target,
+                    to: target.as_ref().map(ToString::to_string),
                 }
             })
             .collect())

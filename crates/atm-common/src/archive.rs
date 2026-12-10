@@ -6,8 +6,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::py::truthy;
-use crate::vocabulary::{Kind, Vocabulary};
+use crate::vocabulary::Vocabulary;
 use crate::{Instant, ProjectRecord, Task};
 
 /// `meta.archive`, with the defaults for what it doesn't set (DM-2).
@@ -58,10 +57,7 @@ fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
 }
 
 fn finished(vocab: &Vocabulary, task: &Task) -> bool {
-    matches!(
-        vocab.kind_of(task.get("status")),
-        Some(Kind::Done | Kind::Skipped)
-    )
+    task.is_finished(vocab)
 }
 
 /// The tasks `atm db archive` would move (DM-5.1): done- and skipped-kind, not finished in the last `keep_days`, not
@@ -96,14 +92,14 @@ pub fn recent_since(record: &ProjectRecord, keep: Option<f64>, now: Instant) -> 
 /// Whether the task is in a PR that isn't merged yet.
 #[must_use]
 pub fn in_open_pr(task: &Task) -> bool {
-    task.get("pr").is_some_and(Value::is_object) && !task.get("merged_at").is_some_and(truthy)
+    task.in_open_pull_request()
 }
 
 /// Whether the task waits for its sprint's end-of-sprint review (a `batch` task done, `sprint_review: pending`): it
 /// stays in the task file until reviewed, as closing the sprint asks about it there (ATM-668, audit L6).
 #[must_use]
 pub fn awaits_sprint_review(task: &Task) -> bool {
-    task.get("sprint_review").and_then(Value::as_str) == Some("pending")
+    task.awaits_sprint_review()
 }
 
 /// [`archivable`], keeping the tasks finished in the last `keep` days (`meta.archive.keep_days` without it), and only

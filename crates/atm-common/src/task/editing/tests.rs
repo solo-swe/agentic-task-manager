@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 use super::{ListField, TextField};
-use crate::{Instant, Task};
+use crate::{Instant, ReleaseId, SprintId, Task};
 
 const AT: &str = "2026-05-01T08:00:00Z";
 
@@ -23,29 +23,37 @@ fn stored(task: &Task) -> String {
     serde_json::to_string(task).unwrap()
 }
 
+fn sprint(name: &str) -> SprintId {
+    SprintId::parse(name).unwrap()
+}
+
+fn release(id: &str) -> ReleaseId {
+    ReleaseId::parse(id).unwrap()
+}
+
 #[test]
 fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
     let mut task = Task::draft("Add the thing");
-    assert_eq!(stored(&task), r#"{"id":null,"name":"Add the thing"}"#);
+    assert_eq!(
+        stored(&task),
+        r#"{"name":"Add the thing"}"#,
+        "no ID yet: none written"
+    );
     task.mark_created(at(AT), Some("alice"));
     task.set_id("u1");
     task.set_number(7);
     assert_eq!(
-        task.to_value(),
-        json!({
-            "id": "u1", "name": "Add the thing", "created_at": AT, "updated_at": AT, "created_by": "alice",
-            "updated_by": "alice", "number": 7
-        })
-    );
-    assert!(
-        stored(&task).starts_with(r#"{"id":"u1","name""#),
-        "the ID stays first"
+        stored(&task),
+        format!(
+            r#"{{"id":"u1","name":"Add the thing","created_at":"{AT}","updated_at":"{AT}","created_by":"alice","updated_by":"alice","number":7}}"#
+        ),
+        "the ID first, where the draft keeps its place"
     );
     let mut unnamed = Task::draft("x");
     unnamed.mark_created(at(AT), None);
     assert_eq!(
         unnamed.to_value(),
-        json!({"id": null, "name": "x", "created_at": AT, "updated_at": AT})
+        json!({"name": "x", "created_at": AT, "updated_at": AT})
     );
 }
 
@@ -62,6 +70,11 @@ fn a_text_field_set_says_whether_it_changed_and_one_unset_whether_it_was_there()
     assert!(task.unset(TextField::Priority));
     assert!(!task.unset(TextField::Priority));
     assert_eq!(task.priority(), None);
+    // One of the wrong type: set over it, or unset, it goes
+    let mut odd = Task::from_value(json!({"priority": 1, "with": []})).unwrap();
+    assert!(odd.set(TextField::Priority, "P1"));
+    assert!(odd.unset(TextField::With), "it had one, of the wrong type");
+    assert_eq!(odd.to_value(), json!({"priority": "P1"}));
 }
 
 #[test]
@@ -72,7 +85,6 @@ fn each_text_field_is_stored_under_its_name() {
         (TextField::Description, "description"),
         (TextField::Type, "type"),
         (TextField::Priority, "priority"),
-        (TextField::Release, "release"),
         (TextField::ReviewMode, "review"),
         (TextField::With, "with"),
     ] {
@@ -83,16 +95,36 @@ fn each_text_field_is_stored_under_its_name() {
 }
 
 #[test]
+fn a_release_is_set_unset_and_renamed() {
+    let mut task = Task::from_value(json!({"id": "T-1", "release": "bad id!"})).unwrap();
+    assert_eq!(task.release(), None);
+    assert!(task.set_release(&release("1.0")));
+    assert!(!task.set_release(&release("1.0")));
+    assert_eq!(task.to_value(), json!({"id": "T-1", "release": "1.0"}));
+    assert!(task.rename_release(&release("1.0"), &release("2.0")));
+    assert!(
+        !task.rename_release(&release("1.0"), &release("3.0")),
+        "it isn't 1.0 any more"
+    );
+    assert_eq!(task.release(), Some(&release("2.0")));
+    assert!(task.unset_release() && !task.unset_release());
+    assert_eq!(task.to_value(), json!({"id": "T-1"}));
+    let mut odd = Task::from_value(json!({"release": 3})).unwrap();
+    assert!(odd.unset_release(), "it had one, of the wrong type");
+    assert_eq!(odd.to_value(), json!({}));
+}
+
+#[test]
 fn what_the_project_renamed_is_renamed_on_the_tasks_that_name_it() {
     let mut task = Task::from_value(json!({
-        "status": "todo", "release": "1.0", "labels": ["ux", "api", "web"], "components": ["cli"],
+        "status": "todo", "type": "bug", "labels": ["ux", "api", "web"], "components": ["cli"],
         "sprint": "Alpha", "sprint_history": [{"sprint": "alpha", "from": AT}, {"sprint": "Beta"}, 3]
     }))
     .unwrap();
-    assert!(task.rename(TextField::Release, "1.0", "2.0"));
+    assert!(task.rename(TextField::Type, "bug", "defect"));
     assert!(
-        !task.rename(TextField::Release, "1.0", "3.0"),
-        "it isn't 1.0 any more"
+        !task.rename(TextField::Type, "bug", "fault"),
+        "it isn't bug any more"
     );
     assert!(!task.rename(TextField::Priority, "P1", "P0"), "it has none");
     assert!(task.rename_status("todo", "open") && !task.rename_status("todo", "x"));
@@ -103,18 +135,19 @@ fn what_the_project_renamed_is_renamed_on_the_tasks_that_name_it() {
     );
     assert!(!task.rename_in(ListField::Labels, "none", "x"));
     assert!(!task.rename_in(ListField::Files, "a", "b"), "no such list");
-    assert!(task.rename_sprint("ALPHA", "Gamma"));
-    assert!(!task.rename_sprint("Alpha", "Delta"));
+    assert!(task.rename_sprint("ALPHA", &sprint("Gamma")));
+    assert!(!task.rename_sprint("Alpha", &sprint("Delta")));
     assert_eq!(
         task.to_value(),
         json!({
-            "status": "open", "release": "2.0", "labels": ["design", "web"], "components": ["cli"],
-            "sprint": "Gamma", "sprint_history": [{"sprint": "Gamma", "from": AT}, {"sprint": "Beta"}, 3]
-        })
+            "status": "open", "type": "defect", "labels": ["design", "web"], "components": ["cli"],
+            "sprint": "Gamma", "sprint_history": [{"sprint": "Gamma", "from": AT}, {"sprint": "Beta"}]
+        }),
+        "a history entry that isn't one goes once the history changes"
     );
     let mut past = Task::from_value(json!({"sprint_history": [{"sprint": "Alpha"}]})).unwrap();
     assert!(
-        past.rename_sprint("alpha", "Gamma"),
+        past.rename_sprint("alpha", &sprint("Gamma")),
         "its history alone names it"
     );
 }
@@ -126,7 +159,8 @@ fn an_entry_renamed_to_one_the_task_has_keeps_the_first_of_the_two() {
         (json!(["old", "x", "new"]), json!(["new", "x"])),
         (json!(["new", "x", "old"]), json!(["new", "x"])),
         (json!(["old", "old"]), json!(["new"])),
-        (json!(["x", "old", 3]), json!(["x", "new", 3])),
+        // an entry that isn't a text goes with the change
+        (json!(["x", "old", 3]), json!(["x", "new"])),
     ] {
         let mut task = Task::from_value(json!({"labels": before})).unwrap();
         assert!(task.rename_in(ListField::Labels, "old", "new"), "{before}");
@@ -137,10 +171,11 @@ fn an_entry_renamed_to_one_the_task_has_keeps_the_first_of_the_two() {
         !text.rename_in(ListField::Labels, "old", "new"),
         "a text is no list"
     );
+    assert_eq!(text.to_value()["labels"], json!("old"), "kept as it was");
 }
 
 #[test]
-fn a_list_field_is_read_as_stored_set_whole_and_dropped_when_empty() {
+fn a_list_field_is_read_set_whole_and_dropped_when_empty() {
     let mut task = Task::new();
     for (field, name) in [
         (ListField::Files, "files"),
@@ -152,21 +187,24 @@ fn a_list_field_is_read_as_stored_set_whole_and_dropped_when_empty() {
         (ListField::Dependencies, "dependencies"),
     ] {
         assert_eq!(field.name(), name);
-        assert_eq!(task.stored_list(field), None);
-        task.set_list(field, vec![json!("a")]);
-        assert_eq!(task.stored_list(field), Some(&json!(["a"])), "{name}");
+        assert_eq!(task.list(field), [] as [String; 0]);
+        task.set_list(field, vec!["a".into()]);
+        assert_eq!(task.list(field), ["a"], "{name}");
+        assert_eq!(task.to_value()[name], json!(["a"]), "{name}");
     }
     task.set_list(ListField::Related, Vec::new());
+    assert_eq!(
+        task.to_value()["related"],
+        json!([]),
+        "set empty: written empty"
+    );
     task.drop_empty_list(ListField::Related);
     task.drop_empty_list(ListField::Files);
     let value = task.to_value();
     assert_eq!(value.get("related"), None, "an empty list goes");
     assert_eq!(value["files"], json!(["a"]), "one with entries stays");
     let odd = Task::from_value(json!({"labels": "ux"})).unwrap();
-    assert_eq!(
-        odd.stored_list(ListField::Labels),
-        Some(&Value::String("ux".into()))
-    );
+    assert!(odd.list(ListField::Labels).is_empty(), "a text is no list");
 }
 
 fn texts(list: &[&str]) -> Vec<String> {
@@ -184,7 +222,7 @@ type ListEditCase = (
 
 #[test]
 fn an_edited_list_loses_what_is_removed_and_gains_what_it_lacked_at_the_end() {
-    let cases: [ListEditCase; 8] = [
+    let cases: [ListEditCase; 9] = [
         (json!(["a", "b"]), &["c"], &[], Some(json!(["a", "b", "c"]))),
         (json!(["a", "b"]), &["b"], &[], None),
         (json!(["a", "b"]), &[], &["a"], Some(json!(["b"]))),
@@ -192,16 +230,15 @@ fn an_edited_list_loses_what_is_removed_and_gains_what_it_lacked_at_the_end() {
         (json!(["a", "b"]), &["a"], &["a"], Some(json!(["b"]))),
         // a list emptied is written empty: whether it goes is the caller's
         (json!(["a"]), &[], &["a"], Some(json!([]))),
-        // an entry that isn't a text stays
-        (json!([1, "a"]), &["b"], &["a"], Some(json!([1, "b"]))),
-        // read as Python reads it: a text is its characters
-        (json!("ab"), &[], &["a"], Some(json!(["b"]))),
+        // an entry that isn't a text is no entry: it goes once the list changes
+        (json!([1, "a"]), &["b"], &["a"], Some(json!(["b"]))),
+        // a field that isn't a list is read as an empty one, and replaced once it changes
+        (json!("ab"), &[], &["a"], None),
+        (json!(5), &["a"], &[], Some(json!(["a"]))),
     ];
     for (before, add, remove, after) in cases {
         let mut task = Task::from_value(json!({"labels": before})).unwrap();
-        let changed = task
-            .edit_list(ListField::Labels, &texts(add), &texts(remove))
-            .unwrap();
+        let changed = task.edit_list(ListField::Labels, &texts(add), &texts(remove));
         assert_eq!(changed, after.is_some(), "{before} +{add:?} -{remove:?}");
         assert_eq!(
             task.to_value()["labels"],
@@ -210,29 +247,10 @@ fn an_edited_list_loses_what_is_removed_and_gains_what_it_lacked_at_the_end() {
         );
     }
     let mut none = Task::from_value(json!({})).unwrap();
-    assert!(
-        !none
-            .edit_list(ListField::Files, &[], &texts(&["a"]))
-            .unwrap()
-    );
+    assert!(!none.edit_list(ListField::Files, &[], &texts(&["a"])));
     assert_eq!(none.to_value().get("files"), None, "nothing written");
-    assert!(
-        none.edit_list(ListField::Files, &texts(&["a"]), &[])
-            .unwrap()
-    );
+    assert!(none.edit_list(ListField::Files, &texts(&["a"]), &[]));
     assert_eq!(none.to_value()["files"], json!(["a"]));
-}
-
-#[test]
-fn a_list_that_is_a_number_cant_be_edited() {
-    let mut task = Task::from_value(json!({"files": 5})).unwrap();
-    assert_eq!(
-        task.edit_list(ListField::Files, &texts(&["a"]), &[])
-            .unwrap_err()
-            .to_string(),
-        "files 5: expected a list"
-    );
-    assert_eq!(task.to_value()["files"], json!(5), "left as it was");
 }
 
 #[test]
@@ -258,6 +276,7 @@ fn an_entry_removed_goes_everywhere_and_takes_the_emptied_field_with_it() {
     assert!(task.remove_from(ListField::Files, "x"));
     assert_eq!(task.to_value().get("files"), None, "emptied: gone");
     assert!(!task.remove_from(ListField::Related, "T-1"), "not a list");
+    assert_eq!(task.to_value()["related"], json!("T-1"), "kept as it was");
     assert!(!task.remove_from(ListField::UseCases, "u"), "not there");
 }
 
@@ -267,10 +286,18 @@ fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
     // In the backlog already: nothing
     assert!(!task.set_sprint(None, hour(0)));
     assert_eq!(task.to_value(), json!({"id": "T-1"}));
-    assert!(task.set_sprint(Some("S1"), hour(1)));
+    assert!(task.set_sprint(Some(&sprint("S1")), hour(1)));
+    assert_eq!(
+        stored(&task),
+        format!(
+            r#"{{"id":"T-1","sprint_history":[{{"sprint":"S1","from":"{}"}}],"sprint":"S1"}}"#,
+            hour(1)
+        ),
+        "its history first, then the sprint, as the task file has them"
+    );
     // In it already: nothing
-    assert!(!task.set_sprint(Some("S1"), hour(2)));
-    assert!(task.set_sprint(Some("S2"), hour(3)));
+    assert!(!task.set_sprint(Some(&sprint("S1")), hour(2)));
+    assert!(task.set_sprint(Some(&sprint("S2")), hour(3)));
     assert_eq!(
         task.to_value(),
         json!({"id": "T-1", "sprint": "S2", "sprint_history": [
@@ -290,19 +317,36 @@ fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
 }
 
 #[test]
-fn a_sprint_set_on_a_damaged_or_null_one_starts_clean() {
-    // A null sprint is the backlog
-    let mut null = Task::from_value(json!({"sprint": null})).unwrap();
-    assert!(!null.set_sprint(None, at(AT)));
+fn a_sprint_set_on_a_damaged_one_starts_clean() {
     // A history that isn't a list starts again
     let mut broken = Task::from_value(json!({"sprint_history": "x"})).unwrap();
-    assert!(broken.set_sprint(Some("S1"), at(AT)));
+    assert!(broken.set_sprint(Some(&sprint("S1")), at(AT)));
     assert_eq!(
         broken.to_value(),
         json!({"sprint_history": [{"sprint": "S1", "from": AT}], "sprint": "S1"})
     );
-    // A sprint that isn't text, to the backlog: gone, and no empty history left
-    let mut odd = Task::from_value(json!({"sprint": 3})).unwrap();
-    assert!(odd.set_sprint(None, at(AT)));
-    assert_eq!(odd.to_value(), json!({}));
+    // A sprint that isn't a sprint's ID (null too), to the backlog: gone, and no empty history left
+    for odd in [json!(3), json!(null), json!("no $ sprint")] {
+        let mut task = Task::from_value(json!({"sprint": odd})).unwrap();
+        assert!(task.set_sprint(None, at(AT)), "{odd}");
+        assert_eq!(task.to_value(), json!({}), "{odd}");
+    }
+    // An entry whose end isn't a time is ended already
+    let mut ended =
+        Task::from_value(json!({"sprint_history": [{"sprint": "S0", "to": 1}]})).unwrap();
+    assert!(ended.set_sprint(Some(&sprint("S1")), at(AT)));
+    assert_eq!(
+        ended.to_value()["sprint_history"][0],
+        json!({"sprint": "S0", "to": 1})
+    );
+}
+
+#[test]
+fn a_served_key_goes_right_after_the_id() {
+    let mut task = Task::from_value(json!({"id": "u1", "name": "N", "key": "OLD-1"})).unwrap();
+    task.set_key("ATM-1".into());
+    assert_eq!(stored(&task), r#"{"id":"u1","key":"ATM-1","name":"N"}"#);
+    let mut no_id = Task::from_value(json!({"name": "N"})).unwrap();
+    no_id.set_key("ATM-1".into());
+    assert_eq!(stored(&no_id), r#"{"name":"N"}"#, "no ID: no key");
 }

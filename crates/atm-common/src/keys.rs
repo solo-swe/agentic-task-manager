@@ -28,7 +28,7 @@ pub fn project_key(record: &ProjectRecord) -> Option<&str> {
 /// A task's number in its project (`number`), if it has one.
 #[must_use]
 pub fn number_of(task: &Task) -> Option<u64> {
-    task.get("number").and_then(Value::as_u64)
+    task.number()
 }
 
 /// A task's key (`ATM-527`) in a keys-format record; None in a legacy one, or for a task without a number.
@@ -47,16 +47,8 @@ pub fn with_key(record: &ProjectRecord, task: &Task) -> Task {
     let Some(key) = key_of(record, task) else {
         return task.clone();
     };
-    let mut out = Task::new();
-    for (k, v) in task.stored_fields() {
-        if k == "key" {
-            continue;
-        }
-        out.insert(k.clone(), v.clone());
-        if k == "id" {
-            out.insert("key".into(), Value::String(key.clone()));
-        }
-    }
+    let mut out = task.clone();
+    out.set_key(key);
     out
 }
 
@@ -87,10 +79,7 @@ pub fn without_draft_mark(reference: &str) -> &str {
 pub fn task_order(a: &Task, b: &Task) -> Ordering {
     match (number_of(a), number_of(b)) {
         (Some(x), Some(y)) => x.cmp(&y),
-        _ => natural_cmp(
-            a.get("id").and_then(Value::as_str).unwrap_or_default(),
-            b.get("id").and_then(Value::as_str).unwrap_or_default(),
-        ),
+        _ => natural_cmp(a.id().unwrap_or_default(), b.id().unwrap_or_default()),
     }
 }
 
@@ -192,7 +181,7 @@ fn one<'a>(
             repr_str(reference),
             many.len(),
             many.iter()
-                .filter_map(|(t, _)| t.get("id").and_then(Value::as_str))
+                .filter_map(|(t, _)| t.id())
                 .collect::<Vec<_>>()
                 .join(", ")
         ))),
@@ -208,13 +197,7 @@ pub fn alias_holders<'a, A: Borrow<Task>>(
     reference: &str,
 ) -> Vec<&'a Task> {
     let reference = without_draft_mark(reference);
-    let has = |t: &&Task| {
-        t.get("aliases").and_then(Value::as_array).is_some_and(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .any(|x| x.eq_ignore_ascii_case(reference))
-        })
-    };
+    let has = |t: &&Task| t.aliases().any(|x| x.eq_ignore_ascii_case(reference));
     tasks_of(record)
         .filter(has)
         .chain(archive.iter().map(Borrow::borrow).filter(has))
@@ -240,7 +223,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
 ) -> Result<TaskMatch<'a>> {
     // `~ATM-5`, as atm printed a provisional key before ADR-009, is `ATM-5`
     let reference = without_draft_mark(reference);
-    let id_is = |t: &Task| t.get("id").and_then(Value::as_str) == Some(reference);
+    let id_is = |t: &Task| t.id() == Some(reference);
     if !keys_format(record) {
         return one(&matching(record, archive, &id_is), reference, MatchKind::Id)?
             .ok_or_else(|| Error::NotFound(format!("no task {}", repr_str(reference))));
@@ -277,13 +260,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
             return Ok(found);
         }
     }
-    let alias_is = |t: &Task| {
-        t.get("aliases").and_then(Value::as_array).is_some_and(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .any(|x| x.eq_ignore_ascii_case(reference))
-        })
-    };
+    let alias_is = |t: &Task| t.aliases().any(|x| x.eq_ignore_ascii_case(reference));
     if let Some(found) = one(
         &matching(record, archive, &alias_is),
         reference,

@@ -57,12 +57,51 @@ impl ReleaseField {
     }
 }
 
-/// The pull request whose merge released a release: its number, and its address when it is known.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A pull request as a release (the one whose merge released it) or a task (the one its work is in) names it: its
+/// number, and its address when it is known; read leniently, what else the file has of it kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct PullRequestRef {
-    pub number: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
+    number: i64,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    url: Option<String>,
+    #[serde(skip)]
+    layout: StoredLayout,
+}
+
+stored_record!(PullRequestRef, Serialize);
+
+impl PullRequestRef {
+    /// Pull request `number`, at `url` when its address is known.
+    #[must_use]
+    pub fn new(number: i64, url: Option<&str>) -> Self {
+        Self {
+            number,
+            url: url.map(String::from),
+            layout: StoredLayout::default(),
+        }
+    }
+
+    /// Its number.
+    #[must_use]
+    pub fn number(&self) -> i64 {
+        self.number
+    }
+
+    /// Its address, when it is known.
+    #[must_use]
+    pub fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+
+    /// Its address is `url` from now on (the repository moved).
+    pub fn move_to(&mut self, url: &str) {
+        self.url = Some(url.to_string());
+    }
 }
 
 /// A release as the project's vocabulary checked it. One without a state is planned, and says so where it is served,
@@ -191,10 +230,7 @@ impl Release {
 
     /// The pull request that released it is `number`, at `url` when its address is known.
     pub fn record_pull_request(&mut self, number: i64, url: Option<&str>) {
-        self.pr = Some(PullRequestRef {
-            number,
-            url: url.map(String::from),
-        });
+        self.pr = Some(PullRequestRef::new(number, url));
     }
 
     /// What sprints and tasks name it by, exactly as written (`1.0`, `Beta`).

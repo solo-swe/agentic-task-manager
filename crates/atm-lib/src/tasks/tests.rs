@@ -5,10 +5,7 @@ use super::*;
 use crate::runtime::MemoryRuntime;
 
 fn task(value: Value) -> Task {
-    match value {
-        Value::Object(map) => map.into(),
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(value).expect("a task is an object")
 }
 
 fn project(tasks: Value, archive: Value) -> Project {

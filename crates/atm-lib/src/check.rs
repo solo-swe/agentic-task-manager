@@ -132,10 +132,9 @@ pub fn check_data(
     releases::check_merged_releases(&vocab, &tasks, &mut warnings);
     let graph: Vec<Task> = tasks
         .iter()
-        .filter_map(Value::as_object)
         .filter(|t| t.get("dependencies").is_none_or(Value::is_array))
         .cloned()
-        .map(Task::from)
+        .filter_map(Task::from_value)
         .collect();
     let refs: Vec<&Task> = graph.iter().collect();
     if let Some(cycle) = find_cycle(&refs) {

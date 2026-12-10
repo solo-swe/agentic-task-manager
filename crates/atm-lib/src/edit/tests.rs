@@ -197,6 +197,73 @@ fn a_new_tasks_optional_fields_are_kept_only_when_given() {
 }
 
 #[test]
+fn a_new_tasks_lists_hold_texts_and_its_fields_keep_the_task_files_order() {
+    for (field, given, message) in [
+        ("files", json!(["a.rs", 5]), "files 5: expected a text"),
+        (
+            "requirements",
+            json!([null]),
+            "requirements None: expected a text",
+        ),
+        (
+            "use_cases",
+            json!([["UC-1"]]),
+            "use_cases ['UC-1']: expected a text",
+        ),
+        ("files", json!(5), "files 5: expected a list"),
+        ("dependencies", json!(5), "dependencies 5: expected a list"),
+    ] {
+        let mut p = project(json!([]), json!({}));
+        assert_eq!(
+            refused(&mut p, |p| add_new_tasks(
+                p,
+                &[feature(json!({field: given}))]
+            )),
+            message,
+            "{field}"
+        );
+    }
+    let mut p = project(json!([{"id": "T-001"}]), json!({}));
+    let added = add_new_tasks(
+        &mut p,
+        &[feature(
+            json!({"files": ["a.rs"], "dependencies": ["T-001"], "related": ["T-001"]}),
+        )],
+    )
+    .unwrap();
+    let names: Vec<String> = match added.tasks[0].to_value() {
+        Value::Object(fields) => fields.keys().cloned().collect(),
+        other => panic!("not a task: {other}"),
+    };
+    assert_eq!(
+        names,
+        [
+            "id",
+            "name",
+            "type",
+            "description",
+            "requirements",
+            "use_cases",
+            "status",
+            "dependencies",
+            "files",
+            "created_at",
+            "updated_at",
+            "created_by",
+            "updated_by",
+            "related"
+        ]
+    );
+    assert_eq!(
+        (
+            added.tasks[0].list(ListField::Dependencies),
+            added.tasks[0].list(ListField::Related)
+        ),
+        (&["T-001".to_string()][..], &["T-001".to_string()][..])
+    );
+}
+
+#[test]
 fn a_placeholder_is_used_once() {
     let mut p = project(json!([]), json!({}));
     assert_eq!(

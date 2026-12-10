@@ -122,7 +122,7 @@ fn the_tasks_are_read_and_changed_in_place() {
     assert_eq!(read.tasks().len(), 2);
     assert_eq!(read.task("T-2").and_then(Task::name), Some("N"));
     assert_eq!(read.task("T-3"), None);
-    read.tasks_mut()[0].insert("name".into(), json!("M"));
+    read.tasks_mut()[0].set(crate::task::TextField::Name, "M");
     assert_eq!(read.task("T-1").and_then(Task::name), Some("M"));
 }
 

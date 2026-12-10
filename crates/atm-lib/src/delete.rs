@@ -47,10 +47,7 @@ fn history_of(task: &Task) -> Vec<&'static str> {
     [
         (task.commit().is_some(), "a commit"),
         (task.code_reviews().next().is_some(), "code reviews"),
-        (
-            task.pull_request().is_some_and(|pr| !pr.is_empty()),
-            "a pull request",
-        ),
+        (task.pull_request().is_some(), "a pull request"),
         (task.notes().next().is_some(), "notes"),
     ]
     .into_iter()

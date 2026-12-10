@@ -632,6 +632,52 @@ Every stored record in atm-common is a struct of typed fields read and written w
   PR whose number isn't an integer (`atm release list` showed it). Doctor names no malformed field of these records
   yet: a layout doesn't tell an unknown field from a malformed one.
 
+## ATM-932: a task typed
+
+`Task` is a struct of typed fields read and written by serde only (`stored_record!(Task, Serialize)`): no `Map`
+behind getters, no `Value` handled outside serde but at its edges (`from_value`, `to_value`, `into_value`).
+- Its times (`created_at`, `updated_at`, `started_at`, `completed_at`, `skipped_at`, `merged_at`,
+  `review_requested_at`, `blocked_at`, `reviewed_at`) are `Instant`s; `sprint` a `SprintId`, `release` a `ReleaseId`,
+  `pr` a `PullRequestRef` (now a stored record: `new(number, url)`, `number()`, `url()`, its other fields kept),
+  `number` a `u64`, `phase` a JSON number (legacy).
+- New stored records in `task/`: `Note` (`at`, `kind: NoteKind`, `text`, `by`), `HistoryEntry` (owned now: an attempt,
+  block, review round, sprint stay or last failure), `CodeReviewLink` (`id`, `ref`). Checked texts: `NoteText`,
+  `Question`, `Answer` (at most `MAX_NOTE`, by `TryFrom<String>` and `TryFrom<&str>`; `check_note` gone). A note is
+  the stored entry, a `NoteText` the text one is given: a `Note` can't be made from text alone (it has a time and a
+  kind), so the check is the text's.
+- `StoredLayout` gained `place`, `place_after` and `remove`: a field a change adds is written where the task file
+  had it written before (after the others, in the order set; `key` after `id`; `sprint_history` before `sprint`).
+- API, old → new: `add_note(kind, &str, ..) -> Result` → `add_note(kind, &NoteText, ..)`; `add_answers(&[String],
+  &[String], ..)` → `(&[Question], &[Answer], ..)`; `block(Option<&str>, &[String], at)` → `block(&str, &[Question],
+  at)`; `decide_review(Option<&str>, at)` → `(&str, at)`; `link_code_review(&Value, bool)` → `(&CodeReviewLink,
+  bool)`; `TextField::Release` gone → `set_release(&ReleaseId)`, `unset_release()`, `rename_release(&ReleaseId,
+  &ReleaseId)`; `set_sprint(Option<&str>, at)` → `(Option<&SprintId>, at)`; `rename_sprint(&str, &str)` → `(&str,
+  &SprintId)`; `stored_list(field) -> Option<&Value>` → `list(field) -> &[String]`; `set_list(field, Vec<Value>)` →
+  `Vec<String>`; `edit_list(..) -> Result<bool>` → `bool`; `move_pull_request(old, new)` new (the repository's move);
+  readers: `sprint()`, `release()`, `pull_request()`, `notes()`, `questions()`, `code_reviews()`, `last_failure()`,
+  the histories give the typed values; `From<Map>`/`Into<Map>`, `get`, `insert`, `entry`, `shift_remove` gone
+  (`Task::from_value`, `of_object` in the crate). `suggest_components` takes texts, `component_ids` gives
+  `Vec<String>`; `open_sprint` gives a `SprintId`.
+- `atm task add`'s input stays JSON (`NewTaskFields`): each list is read as before (`py_list`), then must hold texts
+  (a non-text entry is refused, `files 5: expected a text`); dependencies and related are resolved from the entry's
+  values, placeholders of any JSON type as before.
+- `atm db doctor` and the merge driver read the raw JSON on purpose (`check/task.rs`, `merge.rs`): they name or merge
+  what is stored, a wrongly typed field included (`Vocabulary::kind_of` kept for them).
+- Left as text on purpose: the task's `id` (a legacy ID or a UUID, compared and printed as text everywhere: a type
+  would check nothing), `key`, the list fields (`ListField`, edited by one set of methods; labels, components and
+  references checked against the project where they come in), `status`, `type`, `priority`, `review`, `with`,
+  `review_state`, `sprint_review`, `resolution` (the project's vocabulary's IDs, checked by its rules), `phase` (a
+  number of the legacy phases).
+- Behavior (for the changelog): task files atm wrote are read and written back byte for byte, REST output unchanged.
+  A field of the wrong type (or a time that isn't one, a sprint or release that isn't an ID) reads as absent and is
+  written back as stored until changed: a pull request without an integer `number` is no pull request (`{"url": …}`
+  counted as one), a `merged_at` that isn't a time is no merge (any text counted), a time that isn't one is no longer
+  copied into an attempt, block or review round; a list that isn't one reads as empty (`edit_list` read a text's
+  characters, `--add-component auto` refused `files 5`), and a list's, a history's or the notes' entries of the wrong
+  type are dropped once it changes; a note whose kind atm doesn't know prints `None` in `atm task show`. A draft no
+  longer writes `"id": null` before its ID; `set_sprint(None)` removes a `"sprint": null`; `wait_as` on a record
+  without a status keeps the task's; `worker` skips a `started_by` that isn't a text.
+
 ## ATM-933: time typed
 
 From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".

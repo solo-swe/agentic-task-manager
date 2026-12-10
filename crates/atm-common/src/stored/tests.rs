@@ -111,6 +111,52 @@ fn a_field_gained_goes_after_those_the_file_had_in_the_order_declared() {
     );
 }
 
+/// A record whose order is its history's places each field it sets: one it gains goes last, in the order set
+#[test]
+fn a_field_placed_goes_after_the_others_in_the_order_placed() {
+    let mut note = read(r#"{"id":"n1"}"#);
+    note.at = Some(Instant::EPOCH);
+    note.layout.place("at");
+    note.text = Some("hi".into());
+    note.layout.place("text");
+    note.layout.place("id");
+    assert_eq!(
+        written(&note),
+        r#"{"id":"n1","at":"1970-01-01T00:00:00Z","text":"hi"}"#,
+        "placed in the order set, the declared order notwithstanding; one it had keeps its place"
+    );
+}
+
+#[test]
+fn a_field_placed_after_another_moves_there() {
+    let mut note = read(r#"{"text":"hi","id":"n1","by":"me"}"#);
+    note.layout.place_after("by", "text");
+    assert_eq!(written(&note), r#"{"text":"hi","by":"me","id":"n1"}"#);
+    note.at = Some(Instant::EPOCH);
+    note.layout.place_after("at", "nothing");
+    assert_eq!(
+        written(&note),
+        r#"{"text":"hi","by":"me","id":"n1","at":"1970-01-01T00:00:00Z"}"#,
+        "after a field it doesn't have: last"
+    );
+}
+
+/// A field removed loses its place, as a field taken out of an object does: set again, it goes last
+#[test]
+fn a_field_removed_loses_its_place_and_its_stored_value() {
+    let mut note = read(r#"{"text":7,"id":"n1","at":"2026-01-01T00:00:00Z"}"#);
+    assert!(note.layout.remove("text"));
+    assert!(!note.layout.remove("text"), "no longer had");
+    assert!(!note.layout.remove("by"), "never had");
+    assert_eq!(written(&note), r#"{"id":"n1","at":"2026-01-01T00:00:00Z"}"#);
+    note.text = Some("hi".into());
+    note.layout.place("text");
+    assert_eq!(
+        written(&note),
+        r#"{"id":"n1","at":"2026-01-01T00:00:00Z","text":"hi"}"#
+    );
+}
+
 #[test]
 fn a_default_the_file_didnt_have_is_written_only_once_it_changes() {
     let mut note = read(r#"{"id":"n1"}"#);

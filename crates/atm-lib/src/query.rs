@@ -5,9 +5,9 @@ use std::collections::HashSet;
 
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
+use atm_common::task::Note;
 use atm_common::{Claim, Error, ForeignReference, Instant, Kind, Result, Task, Vocabulary};
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::foreign::{ForeignTask, ForeignTasks};
 use crate::project::Project;
@@ -298,10 +298,10 @@ impl ReviewStatuses {
     pub(crate) fn of_task(&self, t: &Task) -> CodeReviewStatuses {
         let mut out = CodeReviewStatuses::default();
         for link in t.code_reviews() {
-            let Some(id) = link.get("id").and_then(Value::as_str) else {
+            let Some(id) = link.id() else {
                 continue;
             };
-            let reference = link.get("ref").and_then(Value::as_str).unwrap_or_default();
+            let reference = link.reference().unwrap_or_default();
             if let Some(status) = self.by_id.get(id) {
                 out.insert(id, status);
             } else if self.unreadable.contains(reference) {
@@ -418,10 +418,7 @@ fn search_text(task: &Task) -> String {
         .into_iter()
         .flatten()
         .chain(task.labels())
-        .chain(
-            task.notes()
-                .filter_map(|n| n.get("text").and_then(Value::as_str)),
-        )
+        .chain(task.notes().filter_map(Note::text))
         .collect();
     strings.join(" ").to_lowercase()
 }

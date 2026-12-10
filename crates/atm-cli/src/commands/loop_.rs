@@ -1,6 +1,6 @@
 //! `atm loop`: the work loop, the next task to work on (the Python atm's `cli/commands/loop.py`).
 
-use atm_common::{Error, Result};
+use atm_common::{Error, Result, SprintId};
 use atm_lib::changes::next_task_for;
 use atm_lib::loop_rules::Selection;
 use clap::{Args, Subcommand};
@@ -131,7 +131,7 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         } else {
             "Next"
         };
-        let where_ = task.sprint().filter(|s| !s.is_empty()).unwrap_or("backlog");
+        let where_ = task.sprint().map_or("backlog", SprintId::as_str);
         folder.say(&format!(
             "{verb}: {} {} ({where_}, {})",
             task.id().unwrap_or("None"),

@@ -41,7 +41,7 @@ impl Vocabulary {
     /// lookup).
     #[must_use]
     pub fn sprint_of(&self, task: &Task) -> Option<&Sprint> {
-        self.find_sprint(task.sprint()?)
+        self.find_sprint(task.sprint()?.as_str())
     }
 
     /// The ID of the sprint `task` is in, as the project writes it, if the project has that sprint.
@@ -87,11 +87,9 @@ impl Vocabulary {
     /// A task's release: its own, else its sprint's (SR-2.6), if any.
     #[must_use]
     pub fn effective_release<'a>(&'a self, task: &'a Task) -> Option<&'a str> {
-        task.release().filter(|own| !own.is_empty()).or_else(|| {
-            self.sprint_of(task)
-                .and_then(Sprint::release)
-                .map(ReleaseId::as_str)
-        })
+        task.release()
+            .or_else(|| self.sprint_of(task).and_then(Sprint::release))
+            .map(ReleaseId::as_str)
     }
 
     /// The component whose ID is `id`, if the project has it.
@@ -115,10 +113,9 @@ impl Vocabulary {
 
     /// 0 for the most urgent priority; a missing or unknown one ranks as the default priority.
     #[must_use]
-    pub fn priority_rank(&self, priority: Option<&Value>) -> usize {
+    pub fn priority_rank(&self, priority: Option<&str>) -> usize {
         let rank = |p: &str| self.priorities.iter().position(|t| t.id == p);
         priority
-            .and_then(Value::as_str)
             .and_then(rank)
             .or_else(|| rank(&self.default_priority))
             .unwrap_or(0)
@@ -154,11 +151,7 @@ pub fn dependency_met(
 ) -> bool {
     match kind {
         Some(Kind::Done) => true,
-        Some(Kind::Skipped) => dependency
-            .get("duplicate_of")
-            .and_then(Value::as_str)
-            .filter(|d| !d.is_empty())
-            .is_some_and(duplicate_done),
+        Some(Kind::Skipped) => dependency.duplicate_of().is_some_and(duplicate_done),
         _ => false,
     }
 }
@@ -181,33 +174,21 @@ pub fn unfinished_dependencies(
     let status_of = |t: &Task| t.status().map(String::from);
     let missing = || Some("missing".to_string());
     // The last task with the ID, as a dict of the statuses by ID has it
-    let live = |id: &str| {
-        tasks
-            .iter()
-            .rev()
-            .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
-            .copied()
-    };
+    let live = |id: &str| tasks.iter().rev().find(|t| t.id() == Some(id)).copied();
     // A duplicate is done here, in the archive (done or skipped, it was finished as itself), or in another project
     let duplicate_done = |id: &str| match (live(id), ForeignReference::parse(id)) {
-        (Some(t), _) => vocab.kind_of(t.get("status")) == Some(Kind::Done),
+        (Some(t), _) => t.kind(vocab) == Some(Kind::Done),
         (None, Some(other)) => foreign(&other).is_some_and(|found| found.met),
         (None, None) => archived(id)
             .ok()
             .flatten()
-            .is_some_and(|t| vocab.kind_of(t.get("status")) != Some(Kind::Skipped)),
+            .is_some_and(|t| t.kind(vocab) != Some(Kind::Skipped)),
     };
     let mut found = Vec::new();
-    for dep in task
-        .get("dependencies")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
+    for dep in task.dependencies() {
         match (live(dep), ForeignReference::parse(dep)) {
             (Some(t), _) => {
-                if !dependency_met(vocab.kind_of(t.get("status")), t, &duplicate_done) {
+                if !dependency_met(t.kind(vocab), t, &duplicate_done) {
                     found.push((dep.to_string(), status_of(t)));
                 }
             }
@@ -219,7 +200,7 @@ pub fn unfinished_dependencies(
             (None, None) => match archived(dep)? {
                 // Archived, it is finished: done (whatever status an older vocabulary gave it), or skipped
                 Some(t) => {
-                    let kind = match vocab.kind_of(t.get("status")) {
+                    let kind = match t.kind(vocab) {
                         Some(Kind::Skipped) => Some(Kind::Skipped),
                         _ => Some(Kind::Done),
                     };
@@ -475,12 +456,7 @@ mod tests {
             // An older vocabulary's status: archived, it was finished
             task(json!({"id": "A-5", "status": "closed"})),
         ];
-        let archived = |id: &str| {
-            Ok(archive
-                .iter()
-                .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
-                .cloned())
-        };
+        let archived = |id: &str| Ok(archive.iter().find(|t| t.id() == Some(id)).cloned());
         let waits = |dep: &str| {
             let me = task(json!({"id": "ME", "dependencies": [dep]}));
             let mut all: Vec<&Task> = live.iter().collect();
@@ -502,8 +478,8 @@ mod tests {
     #[test]
     fn priorities_rank_most_urgent_first() {
         let v = vocab(json!({}));
-        assert_eq!(v.priority_rank(Some(&json!("P0"))), 0);
-        assert_eq!(v.priority_rank(Some(&json!("zz"))), 2);
+        assert_eq!(v.priority_rank(Some("P0")), 0);
+        assert_eq!(v.priority_rank(Some("zz")), 2);
         assert_eq!(v.priority_rank(None), 2);
     }
 

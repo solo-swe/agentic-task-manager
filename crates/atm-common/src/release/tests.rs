@@ -71,13 +71,7 @@ fn a_merge_releases_it_with_its_pull_request_then_when() {
     );
     let mut bare = Release::planned(id("2.0"));
     bare.record_pull_request(8, None);
-    assert_eq!(
-        bare.pull_request(),
-        Some(&PullRequestRef {
-            number: 8,
-            url: None
-        })
-    );
+    assert_eq!(bare.pull_request(), Some(&PullRequestRef::new(8, None)));
     assert_eq!(bare.to_value()["pr"], json!({"number": 8}));
 }
 
@@ -124,10 +118,7 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
     assert_eq!(full.released_at(), Some(at("2026-12-02T00:00:00Z")));
     assert_eq!(
         full.pull_request(),
-        Some(&PullRequestRef {
-            number: 7,
-            url: Some("https://x/7".into())
-        })
+        Some(&PullRequestRef::new(7, Some("https://x/7")))
     );
     let bare = release(json!({"id": "1.0"}));
     assert_eq!([bare.name(), bare.target()], [None; 2]);

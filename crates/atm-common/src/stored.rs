@@ -221,6 +221,35 @@ impl StoredLayout {
         self.read_as.shift_remove(name);
     }
 
+    /// The field `name` is set: one the record didn't have yet is written after those it has, in the order they were
+    /// set (a record whose fields' order is its history's: a task).
+    pub(crate) fn place(&mut self, name: &str) {
+        if !self.had(name) {
+            self.order.push(name.to_string());
+        }
+    }
+
+    /// The field `name` is set right after the field `after` (at the end when the record has no `after`), moved there
+    /// when the record has it elsewhere.
+    pub(crate) fn place_after(&mut self, name: &str, after: &str) {
+        self.order.retain(|field| field != name);
+        let at = self
+            .order
+            .iter()
+            .position(|field| field == after)
+            .map_or(self.order.len(), |at| at + 1);
+        self.order.insert(at, name.to_string());
+    }
+
+    /// The field `name` goes, typed or kept unread, and with it its place: set again, it is written after the others.
+    /// Whether the record had it.
+    pub(crate) fn remove(&mut self, name: &str) -> bool {
+        self.forget(name);
+        let before = self.order.len();
+        self.order.retain(|field| field != name);
+        self.order.len() < before
+    }
+
     /// The names of the fields kept unread, in the file's order: unknown to this atm, or of the wrong type.
     #[cfg(test)]
     pub(crate) fn unread_names(&self) -> impl Iterator<Item = &str> {

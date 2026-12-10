@@ -74,7 +74,7 @@ pub struct AddArgs {
 /// `atm task add` / `task edit --add-file` (SR-2.7): the components the task's files suggest that it doesn't have yet,
 /// as a line with the command that sets them; none when there are none (or the project has no components).
 pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
-    let files: Vec<Value> = task.files().map(Value::from).collect();
+    let files: Vec<&str> = task.files().collect();
     let has = |c: &str| task.components().any(|own| own == c);
     let missing: Vec<String> = suggest_components(vocab, &files)
         .into_iter()
@@ -230,8 +230,8 @@ pub fn note(args: &NoteArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
     }
     let task = add_task_note(project, &stored, &args.text)?;
     if ctx.json {
-        let last = task.notes().last().cloned();
-        print_json(&last.map_or(Value::Null, Value::Object));
+        let last = task.notes().last().map_or(Value::Null, |n| json!(n));
+        print_json(&last);
     } else {
         folder.say(&format!(
             "{}: note added ({} in all)",

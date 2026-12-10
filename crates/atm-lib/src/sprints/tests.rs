@@ -219,7 +219,9 @@ fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
     );
     assert_eq!(doc["meta"]["sprints"][0]["report"]["to"], json!("Renamed"));
     assert_eq!(
-        p.store().list_archived().unwrap()[0].sprint(),
+        p.store().list_archived().unwrap()[0]
+            .sprint()
+            .map(SprintId::as_str),
         Some("Renamed")
     );
 }

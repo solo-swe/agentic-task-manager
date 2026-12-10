@@ -18,7 +18,10 @@ fn object(value: Value) -> Map<String, Value> {
 
 fn project(meta: Value, tasks: Value, claims: Value) -> Project {
     let list: Vec<Task> = match tasks {
-        Value::Array(items) => items.into_iter().map(|t| object(t).into()).collect(),
+        Value::Array(items) => items
+            .into_iter()
+            .map(|t| Task::from_value(t).expect("a task is an object"))
+            .collect(),
         other => panic!("not a list: {other}"),
     };
     let store = MemoryStore::new(list, Vec::new(), &object(meta))

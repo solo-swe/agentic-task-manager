@@ -12908,9 +12908,9 @@
         "crates/atm-api/src/lib.rs"
       ],
       "created_at": "2026-12-10T17:00:09Z",
-      "updated_at": "2026-12-10T18:52:25Z",
+      "updated_at": "2026-12-10T19:19:10Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -12921,15 +12921,14 @@
       "number": 931,
       "started_at": "2026-12-10T18:39:28Z",
       "started_by": "claude:04883633",
-      "commit": "147ccdcb7e2dcd10fd4e811a62405bea3b85b8a1",
+      "commit": "f91794633f32cbb14a7cfc80be3daf68a8113f30",
       "code_reviews": [
         {
           "id": "01a26145-cf9e-7642-8605-63d32440e6ca",
           "ref": "CR-293"
         }
       ],
-      "review_requested_at": "2026-12-10T18:44:54Z",
-      "review_state": "changes_requested",
+      "review_requested_at": "2026-12-10T19:19:10Z",
       "notes": [
         {
           "at": "2026-12-10T18:44:54Z",
@@ -12942,9 +12941,22 @@
           "kind": "rejection",
           "text": "CR-293 round 1: 2 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T19:19:10Z",
+          "kind": "review",
+          "text": "CR-293: round 2",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-10T18:52:25Z"
+      "reviews": [
+        {
+          "from": "2026-12-10T18:44:54Z",
+          "to": "2026-12-10T18:52:25Z",
+          "outcome": "changes_requested"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a260e6-c13d-72d8-9e35-19c24be24449",

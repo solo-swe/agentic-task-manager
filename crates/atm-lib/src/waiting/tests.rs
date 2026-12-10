@@ -7,7 +7,7 @@ fn task(fields: Value) -> Task {
         panic!("a task is an object");
     };
     task.entry("id").or_insert(json!("T-1"));
-    task.into()
+    Task::from_value(Value::Object(task)).unwrap()
 }
 
 const AT: &str = "2026-11-21T10:00:00Z";

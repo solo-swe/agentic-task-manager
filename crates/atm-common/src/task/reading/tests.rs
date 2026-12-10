@@ -3,9 +3,9 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::task::HistoryEntry;
+use crate::task::{HistoryEntry, Question};
 use crate::vocabulary::{Kind, Vocabulary};
-use crate::{Instant, Task};
+use crate::{Instant, ReleaseId, SprintId, Task};
 
 fn task(stored: Value) -> Task {
     Task::from_value(stored).expect("a task")
@@ -24,14 +24,14 @@ fn text_fields_are_read_and_absent_when_missing_or_not_text() {
     assert_eq!(whole.task_type(), Some("feature"));
     assert_eq!(whole.priority(), Some("P1"));
     assert_eq!(whole.description(), Some("D"));
-    assert_eq!(whole.release(), Some("1.0"));
+    assert_eq!(whole.release().map(ReleaseId::as_str), Some("1.0"));
     assert_eq!(whole.review_mode(), Some("async"));
     assert_eq!(whole.review_state(), Some("approved"));
     assert_eq!(whole.waiting_on(), Some("user"));
     assert_eq!(whole.duplicate_of(), Some("T-9"));
     assert_eq!(whole.commit(), Some("abc"));
     let odd = task(json!({
-        "type": 1, "priority": null, "description": [], "release": {}, "review": true, "review_state": 2,
+        "type": 1, "priority": null, "description": [], "release": "not an ID!", "review": true, "review_state": 2,
         "waiting_on": [], "duplicate_of": "", "commit": ""
     }));
     for none in [odd, Task::new()] {
@@ -222,7 +222,10 @@ fn list_fields_give_their_text_entries_and_nothing_for_anything_else() {
     assert_eq!(t.files().collect::<Vec<_>>(), ["a.rs"]);
     assert_eq!(t.aliases().collect::<Vec<_>>(), ["T-9"]);
     assert_eq!(t.related().collect::<Vec<_>>(), ["T-4"]);
-    assert_eq!(t.questions().collect::<Vec<_>>(), ["Which?"]);
+    assert_eq!(
+        t.questions().map(Question::as_str).collect::<Vec<_>>(),
+        ["Which?"]
+    );
     let odd = task(json!({"dependencies": "T-1", "labels": {}, "components": null}));
     assert_eq!(odd.dependencies().count(), 0);
     assert_eq!(odd.labels().count(), 0);
@@ -240,6 +243,7 @@ fn notes_and_sprint_history_give_their_entries_that_are_objects() {
     assert_eq!(
         t.sprint_history()
             .filter_map(HistoryEntry::sprint)
+            .map(SprintId::as_str)
             .collect::<Vec<_>>(),
         ["S1", "S2"]
     );
@@ -281,7 +285,8 @@ fn a_pull_request_is_open_until_it_is_merged() {
             false,
             true,
         ),
-        (json!({"pr": {"url": "x"}}), None, false, true),
+        // A pull request without a number is none
+        (json!({"pr": {"url": "x"}}), None, false, false),
         (json!({"pr": 7}), None, false, false),
         (json!({}), None, false, false),
     ] {

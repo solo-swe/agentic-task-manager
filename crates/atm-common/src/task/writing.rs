@@ -2,37 +2,24 @@
 //! skipped) as one change, its fields written in the order the task file has always had them. Whether a step may
 //! happen is the state machine's to say (atm-lib's `state`); these only record it.
 
-use serde_json::{Map, Value, json};
-
-use super::Task;
+use super::{CodeReviewLink, HistoryEntry, Question, Task};
 use crate::coordination::WaitingEntry;
-use crate::py::truthy;
+use crate::stored::StoredLayout;
 use crate::vocabulary::{Kind, Vocabulary};
-use crate::{Actor, Instant};
+use crate::{Actor, Instant, PullRequestRef};
 
-/// The fields an attempt at a task leaves, which going back to to do clears (DM-4.4).
-const ATTEMPT_FIELDS: [&str; 13] = [
-    "started_at",
-    "completed_at",
-    "skipped_at",
-    "started_by",
-    "completed_by",
-    "agent",
-    "review_requested_at",
-    "waiting_on",
-    "questions",
-    "blocked_at",
-    "sprint_review",
-    "resolution",
-    "duplicate_of",
-];
+/// A list field gains `entry` at its end: its first, when the task has none, or none that is a list.
+fn push<T>(list: &mut Option<Vec<T>>, layout: &mut StoredLayout, name: &str, entry: T) {
+    list.get_or_insert_with(Vec::new).push(entry);
+    layout.place(name);
+}
 
 impl Task {
     /// Every change records when, and by whom when someone is named (CLI-3.5).
     pub fn touch(&mut self, by: Option<&Actor>, at: Instant) {
-        self.insert("updated_at".into(), json!(at));
+        Self::put(&mut self.updated_at, &mut self.layout, "updated_at", at);
         if let Some(by) = by.map(ToString::to_string).filter(|b| !b.is_empty()) {
-            self.insert("updated_by".into(), json!(by));
+            Self::put(&mut self.updated_by, &mut self.layout, "updated_by", by);
         }
     }
 
@@ -52,27 +39,38 @@ impl Task {
             .map_or_else(|| "todo".into(), |s| (*s).to_string());
         // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `at`
         // while an agent was still at it
-        let stopped = match vocab.kind_of(self.get("status")) {
-            Some(Kind::Done) => "completed_at",
-            Some(Kind::Skipped) => "skipped_at",
-            Some(Kind::Review) => "review_requested_at",
-            Some(Kind::Blocked) => "blocked_at",
-            _ => "",
+        let stopped = match self.kind(vocab) {
+            Some(Kind::Done) => self.completed_at,
+            Some(Kind::Skipped) => self.skipped_at,
+            Some(Kind::Review) => self.review_requested_at,
+            Some(Kind::Blocked) => self.blocked_at,
+            _ => None,
         };
-        let end = self
-            .get(stopped)
-            .and_then(Value::as_str)
-            .and_then(Instant::parse)
-            .unwrap_or(at);
-        self.end_attempt(end, None);
-        self.insert("status".into(), json!(todo));
+        self.end_attempt(stopped.unwrap_or(at), None);
+        self.set_status(&todo);
         self.touch(by, at);
-        for field in ATTEMPT_FIELDS {
-            self.shift_remove(field);
-        }
+        self.clear_attempt();
         if !keep_commit {
-            self.shift_remove("commit");
+            Self::take(&mut self.commit, &mut self.layout, "commit");
         }
+    }
+
+    /// The fields an attempt at it leaves go (DM-4.4).
+    fn clear_attempt(&mut self) {
+        let layout = &mut self.layout;
+        Self::take(&mut self.started_at, layout, "started_at");
+        Self::take(&mut self.completed_at, layout, "completed_at");
+        Self::take(&mut self.skipped_at, layout, "skipped_at");
+        Self::take(&mut self.started_by, layout, "started_by");
+        Self::take(&mut self.completed_by, layout, "completed_by");
+        Self::take(&mut self.agent, layout, "agent");
+        Self::take(&mut self.review_requested_at, layout, "review_requested_at");
+        Self::take(&mut self.waiting_on, layout, "waiting_on");
+        Self::take(&mut self.questions, layout, "questions");
+        Self::take(&mut self.blocked_at, layout, "blocked_at");
+        Self::take(&mut self.sprint_review, layout, "sprint_review");
+        Self::take(&mut self.resolution, layout, "resolution");
+        Self::take(&mut self.duplicate_of, layout, "duplicate_of");
     }
 
     /// Its attempt as it ends (ATM-721): `{from, to, by[, outcome]}` in `attempts`, from its `started_at` to `to`, by
@@ -80,243 +78,280 @@ impl Task {
     /// started records none, nor one already recorded (a lapse ends it at its last update, before
     /// [`Task::back_to_todo`]).
     pub fn end_attempt(&mut self, to: Instant, outcome: Option<&str>) {
-        let Some(from) = self.get("started_at").filter(|v| truthy(v)).cloned() else {
+        let Some(from) = self.started_at else {
             return;
         };
-        let recorded = self
-            .get("attempts")
-            .and_then(Value::as_array)
-            .is_some_and(|list| list.iter().any(|a| a.get("from") == Some(&from)));
-        if recorded {
+        if self.attempts().any(|attempt| attempt.from() == Some(from)) {
             return;
         }
         let by = self
-            .get("started_by")
-            .or_else(|| self.get("agent"))
-            .filter(|v| truthy(v))
+            .started_by
+            .as_ref()
+            .or(self.agent.as_ref())
+            .filter(|by| !by.is_empty())
             .cloned();
-        let to = if from
-            .as_str()
-            .and_then(Instant::parse)
-            .is_some_and(|f| f > to)
-        {
-            from.clone()
-        } else {
-            json!(to)
-        };
-        self.add_interval("attempts", &from, &to, None, outcome);
-        if let (Some(by), Some(Value::Array(list))) = (by, self.get_mut("attempts"))
-            && let Some(Value::Object(last)) = list.last_mut()
-        {
-            last.insert("by".into(), by);
+        let mut attempt = HistoryEntry::interval(from, to.max(from), None, outcome);
+        if let Some(by) = by {
+            attempt.worked_by(by);
         }
-    }
-
-    /// `{from, to[, on][, outcome]}` appended to its list `field`: `blocks` (with who it waited on), `reviews` (with
-    /// what the review decided) or `attempts` (how the attempt ended).
-    fn add_interval(
-        &mut self,
-        field: &str,
-        start: &Value,
-        end: &Value,
-        on: Option<&Value>,
-        outcome: Option<&str>,
-    ) {
-        let mut interval = Map::new();
-        interval.insert("from".into(), start.clone());
-        interval.insert("to".into(), end.clone());
-        if let Some(on) = on.filter(|v| truthy(v)) {
-            interval.insert("on".into(), on.clone());
-        }
-        if let Some(outcome) = outcome {
-            interval.insert("outcome".into(), json!(outcome));
-        }
-        let list = self.entry(field).or_insert_with(|| json!([]));
-        if !list.is_array() {
-            *list = json!([]);
-        }
-        if let Value::Array(items) = list {
-            items.push(Value::Object(interval));
-        }
+        push(&mut self.attempts, &mut self.layout, "attempts", attempt);
     }
 
     /// Its status becomes `status` (one of the project's own).
     pub fn set_status(&mut self, status: &str) {
-        self.insert("status".into(), json!(status));
+        Self::put(
+            &mut self.status,
+            &mut self.layout,
+            "status",
+            status.to_string(),
+        );
     }
 
     /// Its wait on a question ended at `at`: the block is kept in `blocks` with who it waited on, so waiting time can
     /// be measured. Nothing for a task that records no block.
     pub fn end_block(&mut self, at: Instant) {
-        let Some(from) = self.get("blocked_at").filter(|v| truthy(v)).cloned() else {
+        let Some(from) = self.blocked_at else {
             return;
         };
-        let on = self.get("waiting_on").cloned();
-        self.add_interval("blocks", &from, &json!(at), on.as_ref(), None);
+        let on = self.waiting_on.as_deref().filter(|on| !on.is_empty());
+        let block = HistoryEntry::interval(from, at, on, None);
+        push(&mut self.blocks, &mut self.layout, "blocks", block);
     }
 
     /// Its round of review ended: kept in `reviews`, from when it was asked for to when it was decided (`at` for one
     /// never decided), with the decision when it is one of `decisions`. Nothing for a task no review was asked for.
     pub fn end_review_round(&mut self, at: Instant, decisions: &[&str]) {
-        let Some(from) = self
-            .get("review_requested_at")
-            .filter(|v| truthy(v))
-            .cloned()
-        else {
+        let Some(from) = self.review_requested_at else {
             return;
         };
         let decided = self
-            .text("review_state")
-            .filter(|state| decisions.contains(state))
-            .map(String::from);
-        let to = self
-            .get("reviewed_at")
-            .filter(|v| truthy(v))
-            .cloned()
-            .unwrap_or_else(|| json!(at));
-        self.add_interval("reviews", &from, &to, None, decided.as_deref());
+            .review_state()
+            .filter(|state| decisions.contains(state));
+        let round = HistoryEntry::interval(from, self.reviewed_at.unwrap_or(at), None, decided);
+        push(&mut self.review_rounds, &mut self.layout, "reviews", round);
     }
 
     /// The last review's decision goes: a new round, or work, starts without it.
     pub fn forget_review_decision(&mut self) {
-        self.shift_remove("review_state");
-        self.shift_remove("reviewed_at");
+        Self::take(&mut self.review_state, &mut self.layout, "review_state");
+        Self::take(&mut self.reviewed_at, &mut self.layout, "reviewed_at");
     }
 
     /// Blocked at `at`, waiting on `waiting_on` with `questions`.
-    pub fn block(&mut self, waiting_on: Option<&str>, questions: &[String], at: Instant) {
-        self.insert("waiting_on".into(), json!(waiting_on));
-        self.insert("questions".into(), json!(questions));
-        self.insert("blocked_at".into(), json!(at));
+    pub fn block(&mut self, waiting_on: &str, questions: &[Question], at: Instant) {
+        let layout = &mut self.layout;
+        Self::put(
+            &mut self.waiting_on,
+            layout,
+            "waiting_on",
+            waiting_on.to_string(),
+        );
+        Self::put(&mut self.questions, layout, "questions", questions.to_vec());
+        Self::put(&mut self.blocked_at, layout, "blocked_at", at);
     }
 
     /// A review of it was asked for at `at`: it waits for the reviewer.
     pub fn request_review(&mut self, at: Instant) {
-        self.insert("review_requested_at".into(), json!(at));
-        self.insert("review_state".into(), json!("waiting"));
+        let layout = &mut self.layout;
+        Self::put(
+            &mut self.review_requested_at,
+            layout,
+            "review_requested_at",
+            at,
+        );
+        Self::put(
+            &mut self.review_state,
+            layout,
+            "review_state",
+            "waiting".into(),
+        );
     }
 
     /// Its review was decided at `at` (`approved`, `changes_requested` or `rejected`).
-    pub fn decide_review(&mut self, decision: Option<&str>, at: Instant) {
-        self.insert("review_state".into(), json!(decision));
-        self.insert("reviewed_at".into(), json!(at));
+    pub fn decide_review(&mut self, decision: &str, at: Instant) {
+        let layout = &mut self.layout;
+        Self::put(
+            &mut self.review_state,
+            layout,
+            "review_state",
+            decision.to_string(),
+        );
+        Self::put(&mut self.reviewed_at, layout, "reviewed_at", at);
     }
 
     /// Skipped at `at`: it waits on nothing any more. `resolution` says why when it isn't the default (won't do),
     /// `duplicate_of` the task it duplicates.
     pub fn skip(&mut self, at: Instant, resolution: Option<&str>, duplicate_of: Option<&str>) {
-        for field in ["waiting_on", "questions", "blocked_at"] {
-            self.shift_remove(field);
-        }
-        self.insert("skipped_at".into(), json!(at));
+        let layout = &mut self.layout;
+        Self::take(&mut self.waiting_on, layout, "waiting_on");
+        Self::take(&mut self.questions, layout, "questions");
+        Self::take(&mut self.blocked_at, layout, "blocked_at");
+        Self::put(&mut self.skipped_at, layout, "skipped_at", at);
         if let Some(resolution) = resolution {
-            self.insert("resolution".into(), json!(resolution));
+            Self::put(
+                &mut self.resolution,
+                layout,
+                "resolution",
+                resolution.to_string(),
+            );
         }
         if let Some(duplicate_of) = duplicate_of {
-            self.insert("duplicate_of".into(), json!(duplicate_of));
+            Self::put(
+                &mut self.duplicate_of,
+                layout,
+                "duplicate_of",
+                duplicate_of.to_string(),
+            );
         }
     }
 
     /// Its work started at `at`, by `by` when someone is named: a new round of work, so what the last one left (its
     /// review asked for, its completion) goes.
     pub fn start(&mut self, at: Instant, by: Option<&str>) {
-        self.insert("started_at".into(), json!(at));
-        for field in [
-            "review_requested_at",
-            "completed_at",
-            "completed_by",
-            "agent",
-        ] {
-            self.shift_remove(field);
-        }
+        let layout = &mut self.layout;
+        Self::put(&mut self.started_at, layout, "started_at", at);
+        Self::take(&mut self.review_requested_at, layout, "review_requested_at");
+        Self::take(&mut self.completed_at, layout, "completed_at");
+        Self::take(&mut self.completed_by, layout, "completed_by");
+        Self::take(&mut self.agent, layout, "agent");
         if let Some(by) = by {
-            self.insert("started_by".into(), json!(by));
+            Self::put(&mut self.started_by, layout, "started_by", by.to_string());
         }
     }
 
     /// Done at `at`, by `by` when someone is named, with its `commit` when one is given.
     pub fn complete(&mut self, at: Instant, by: Option<&str>, commit: Option<&str>) {
-        self.insert("completed_at".into(), json!(at));
+        let layout = &mut self.layout;
+        Self::put(&mut self.completed_at, layout, "completed_at", at);
         if let Some(by) = by {
-            self.insert("completed_by".into(), json!(by));
+            Self::put(
+                &mut self.completed_by,
+                layout,
+                "completed_by",
+                by.to_string(),
+            );
         }
         if let Some(commit) = commit {
-            self.insert("commit".into(), json!(commit));
+            Self::put(&mut self.commit, layout, "commit", commit.to_string());
         }
     }
 
     /// The commit of its work is `sha`.
     pub fn record_commit(&mut self, sha: &str) {
-        self.insert("commit".into(), json!(sha));
+        Self::put(
+            &mut self.commit,
+            &mut self.layout,
+            "commit",
+            sha.to_string(),
+        );
     }
 
     /// Its work is in pull request `number` at `url`: one not merged yet, whatever an earlier one was.
     pub fn record_pull_request(&mut self, number: i64, url: &str) {
-        self.insert("pr".into(), json!({"number": number, "url": url}));
-        self.shift_remove("merged_at");
+        let pr = PullRequestRef::new(number, Some(url));
+        Self::put(&mut self.pr, &mut self.layout, "pr", pr);
+        Self::take(&mut self.merged_at, &mut self.layout, "merged_at");
     }
 
     /// Its pull request was merged at `at`.
     pub fn record_merge(&mut self, at: Instant) {
-        self.insert("merged_at".into(), json!(at));
+        Self::put(&mut self.merged_at, &mut self.layout, "merged_at", at);
     }
 
-    /// A code review of it: `review` (`{id, ref}`) joins its reviews, or leaves them with `linked` false; a task with
-    /// none left names none.
-    pub fn link_code_review(&mut self, review: &Value, linked: bool) {
-        let mut links: Vec<Value> = self
-            .get("code_reviews")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        links.retain(|link| link.get("id") != review.get("id"));
+    /// The pull request links on the `old` repository address point at the `new` one (the repository moved): only
+    /// the link changes. Whether it did.
+    pub fn move_pull_request(&mut self, old: &str, new: &str) -> bool {
+        let Some(pr) = self.pr.as_mut() else {
+            return false;
+        };
+        let Some(link) = pr
+            .url()
+            .filter(|link| *link == old || link.starts_with(&format!("{old}/")))
+        else {
+            return false;
+        };
+        let moved = format!("{new}{}", &link[old.len()..]);
+        pr.move_to(&moved);
+        true
+    }
+
+    /// A code review of it: `review` joins its reviews (in the place of a link to the same review, last), or leaves
+    /// them with `linked` false; a task with none left names none.
+    pub fn link_code_review(&mut self, review: &CodeReviewLink, linked: bool) {
+        let mut links: Vec<CodeReviewLink> = self.code_reviews().cloned().collect();
+        links.retain(|link| link.id() != review.id());
         if linked {
             links.push(review.clone());
         }
         if links.is_empty() {
-            self.shift_remove("code_reviews");
+            Self::take(&mut self.code_reviews, &mut self.layout, "code_reviews");
         } else {
-            self.insert("code_reviews".into(), Value::Array(links));
+            Self::put(
+                &mut self.code_reviews,
+                &mut self.layout,
+                "code_reviews",
+                links,
+            );
         }
     }
 
     /// It came from the inbox item `item`: named in `from`, once.
     pub fn record_source(&mut self, item: &str) {
-        let from = self.entry("from").or_insert_with(|| json!([]));
-        if !from.is_array() {
-            *from = json!([]);
-        }
-        if let Value::Array(items) = from
-            && !items.iter().any(|i| i == item)
-        {
-            items.push(json!(item));
+        if !self.sources().any(|source| source == item) {
+            push(
+                &mut self.sources,
+                &mut self.layout,
+                "from",
+                item.to_string(),
+            );
         }
     }
 
     /// It waits for its sprint's end-of-sprint review.
     pub fn await_sprint_review(&mut self) {
-        self.insert("sprint_review".into(), json!("pending"));
+        Self::put(
+            &mut self.sprint_review,
+            &mut self.layout,
+            "sprint_review",
+            "pending".into(),
+        );
     }
 
     /// Its sprint's end-of-sprint review looked at it.
     pub fn pass_sprint_review(&mut self) {
-        self.insert("sprint_review".into(), json!("reviewed"));
+        Self::put(
+            &mut self.sprint_review,
+            &mut self.layout,
+            "sprint_review",
+            "reviewed".into(),
+        );
     }
 
     /// It waits as `record` says another working copy left it (the clone's shared record of a task blocked or in
     /// review there): its status there, and who it waits on, its questions and its review's state when the record
-    /// has them.
+    /// has them. Questions longer than a note are left out.
     pub fn wait_as(&mut self, record: &WaitingEntry) {
-        self.insert("status".into(), json!(record.status()));
-        if let Some(on) = record.waiting_on().filter(|on| !on.is_empty()) {
-            self.insert("waiting_on".into(), json!(on));
+        if let Some(status) = record.status() {
+            self.set_status(status);
         }
-        let questions: Vec<&str> = record.questions().collect();
+        let layout = &mut self.layout;
+        if let Some(on) = record.waiting_on().filter(|on| !on.is_empty()) {
+            Self::put(&mut self.waiting_on, layout, "waiting_on", on.to_string());
+        }
+        let questions: Vec<Question> = record
+            .questions()
+            .filter_map(|q| Question::try_from(q).ok())
+            .collect();
         if !questions.is_empty() {
-            self.insert("questions".into(), json!(questions));
+            Self::put(&mut self.questions, layout, "questions", questions);
         }
         if let Some(state) = record.review_state().filter(|s| !s.is_empty()) {
-            self.insert("review_state".into(), json!(state));
+            Self::put(
+                &mut self.review_state,
+                layout,
+                "review_state",
+                state.to_string(),
+            );
         }
     }
 }

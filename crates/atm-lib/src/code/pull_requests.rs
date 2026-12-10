@@ -3,10 +3,11 @@
 
 use atm_common::py::repr_str;
 use atm_common::repository::web_address;
-use atm_common::{Error, Instant, Kind, ProjectRecord, ReleaseState, Result, Task, Vocabulary};
+use atm_common::{
+    Error, Instant, Kind, ProjectRecord, PullRequestRef, ReleaseState, Result, Task, Vocabulary,
+};
 use atm_db::working::ChangeData;
 use serde::{Serialize, Serializer};
-use serde_json::Value;
 
 use crate::lookup::task_at;
 use crate::project::Project;
@@ -102,12 +103,9 @@ fn release_with_merge(
         .iter()
         .filter_map(|i| vocab.effective_release(&tasks[*i]))
         .collect();
-    let url = merged.iter().find_map(|i| {
-        tasks[*i]
-            .pull_request()
-            .and_then(|p| p.get("url"))
-            .and_then(Value::as_str)
-    });
+    let url = merged
+        .iter()
+        .find_map(|i| tasks[*i].pull_request().and_then(PullRequestRef::url));
     let (mut released, mut pending) = (Vec::new(), Vec::new());
     let mut all = vocab.releases.clone();
     for release in &mut all {

@@ -101,7 +101,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                     archived,
                     // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet
                     // (ATM-798)
-                    sprint: task.sprint().filter(|s| !s.is_empty()).map(String::from),
+                    sprint: task.sprint().map(ToString::to_string),
                 };
             }
             // Another registered project's task, by its key

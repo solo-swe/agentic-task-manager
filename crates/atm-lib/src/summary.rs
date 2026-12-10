@@ -10,11 +10,11 @@ use atm_common::actor::is_agent;
 use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
 use atm_common::py::strip;
 use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
+use atm_common::task::{CodeReviewLink, Note};
 use atm_common::{
     Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint, SprintState, Task,
     Vocabulary,
 };
-use serde_json::Value;
 
 use crate::loop_rules::{Selection, loop_order};
 use crate::project::Project;
@@ -38,10 +38,6 @@ const BOARD_CAP: usize = 30;
 const BOARD_READY_CAP: usize = 10;
 /// How long a finished task stays on the All projects board.
 const BOARD_DONE: Duration = Duration::from_hours(24);
-
-fn time_of(value: Option<&Value>) -> Option<Instant> {
-    value.and_then(Value::as_str).and_then(Instant::parse)
-}
 
 /// The times a task's fields record, each when it has it: what its latest activity is the latest of, with its notes'.
 fn activity_times(task: &Task) -> impl Iterator<Item = Instant> {
@@ -204,13 +200,7 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
         let Some(pr) = t.pull_request() else {
             continue;
         };
-        let Some(number) = pr
-            .get("number")
-            .filter(|n| n.is_i64() || n.is_u64())
-            .and_then(Value::as_i64)
-        else {
-            continue;
-        };
+        let number = pr.number();
         let at = prs
             .iter()
             .position(|p| p.number == number)
@@ -223,11 +213,7 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
                 prs.len() - 1
             });
         let entry = &mut prs[at];
-        if let Some(url) = pr
-            .get("url")
-            .and_then(Value::as_str)
-            .filter(|u| web_address(u))
-        {
+        if let Some(url) = pr.url().filter(|u| web_address(u)) {
             entry.url = Some(url.to_string());
         }
         if t.is_merged() {
@@ -264,7 +250,7 @@ fn board_card(shown: &KeyContext, task: &Task, facts: CardFacts) -> BoardCard {
         id: task.id().map(String::from),
         name: capped(task.name()),
         task_type: task.task_type().map(String::from),
-        sprint: task.sprint().map(String::from),
+        sprint: task.sprint().map(ToString::to_string),
         priority: shown.vocab.priority_of(task),
         labels: task.labels().map(String::from).collect(),
         facts,
@@ -656,7 +642,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
 
     let mut last: Option<Instant> = None;
     for t in &tasks {
-        let notes = t.notes().filter_map(|n| time_of(n.get("at")));
+        let notes = t.notes().filter_map(Note::at);
         for time in activity_times(t).chain(notes) {
             last = Some(last.map_or(time, |l| l.max(time)));
         }
@@ -690,7 +676,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         .collect();
     let through_review = |t: &Task| {
         t.code_reviews()
-            .filter_map(|l| l.get("id").and_then(Value::as_str))
+            .filter_map(CodeReviewLink::id)
             .any(|id| waiting_ids.contains(id))
     };
     let active = active_sprint(vocab);

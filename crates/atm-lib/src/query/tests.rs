@@ -5,10 +5,7 @@ use super::*;
 use crate::runtime::MemoryRuntime;
 
 fn task(value: Value) -> Task {
-    match value {
-        Value::Object(map) => map.into(),
-        other => panic!("not a task: {other}"),
-    }
+    Task::from_value(value).expect("a task is an object")
 }
 
 fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
@@ -185,6 +182,9 @@ fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
     assert_eq!(derived("T-4")["resolution"], json!("done"));
 }
 
+/// When a pull request was merged.
+const M: &str = "2026-05-01T08:00:00Z";
+
 #[test]
 fn a_done_tasks_stage_is_merged_in_pr_or_done() {
     let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
@@ -195,22 +195,28 @@ fn a_done_tasks_stage_is_merged_in_pr_or_done() {
             Some("in_pr"),
         ),
         (
-            json!({"status": "done", "pr": {"number": 1}, "merged_at": "M"}),
+            json!({"status": "done", "pr": {"number": 1}, "merged_at": M}),
             Some("merged"),
         ),
-        (json!({"status": "done", "merged_at": "M"}), Some("merged")),
+        (json!({"status": "done", "merged_at": M}), Some("merged")),
         (json!({"status": "done", "pr": "not a PR"}), Some("done")),
+        // A pull request is its number: one without isn't one
+        (json!({"status": "done", "pr": {"url": "u"}}), Some("done")),
         (json!({"status": "todo", "pr": {"number": 1}}), None),
         (json!({"status": "skipped"}), None),
     ] {
         assert_eq!(task_stage(&vocab, &task(t.clone())), stage, "{t}");
     }
-    assert!(in_open_pr(&task(json!({"pr": {}}))));
-    assert!(!in_open_pr(&task(json!({"pr": {}, "merged_at": "M"}))));
-    assert!(
-        in_open_pr(&task(json!({"pr": {}, "merged_at": ""}))),
-        "an empty time isn't a merge"
-    );
+    let pr = json!({"number": 1});
+    assert!(in_open_pr(&task(json!({"pr": pr}))));
+    assert!(!in_open_pr(&task(json!({"pr": pr, "merged_at": M}))));
+    for not_a_merge in ["", "M"] {
+        assert!(
+            in_open_pr(&task(json!({"pr": pr, "merged_at": not_a_merge}))),
+            "a merge's time that isn't a time isn't a merge: {not_a_merge}"
+        );
+    }
+    assert!(!in_open_pr(&task(json!({"pr": {}}))));
     assert!(!in_open_pr(&task(json!({}))));
 }
 
@@ -303,7 +309,7 @@ fn views_carry_the_effective_release_and_say_when_they_are_the_archives() {
     let p = project_with(
         json!({"sprints": [{"id": "S", "release": "1.0"}], "releases": [{"id": "1.0"}]}),
         json!([{"id": "T-1", "status": "todo", "sprint": "S"}]),
-        json!([{"id": "T-0", "status": "done", "pr": {"number": 1}, "merged_at": "M"}]),
+        json!([{"id": "T-0", "status": "done", "pr": {"number": 1}, "merged_at": M}]),
     );
     let views = task_views(&p, &Filters::default()).unwrap();
     assert_eq!(views[0].derived.effective_release.as_deref(), Some("1.0"));
@@ -473,7 +479,7 @@ fn sprints_backlog_release_and_component() {
 fn agents_pull_requests_and_work_together() {
     let p = project(json!([
         {"id": "T-1", "status": "done", "started_by": "alice", "pr": {"number": 1}},
-        {"id": "T-2", "status": "done", "agent": "alice", "pr": {"number": 1}, "merged_at": "x"},
+        {"id": "T-2", "status": "done", "agent": "alice", "pr": {"number": 1}, "merged_at": M},
         {"id": "T-3", "status": "todo", "with": "user"}
     ]));
     assert_eq!(

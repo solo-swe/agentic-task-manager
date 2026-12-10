@@ -6,7 +6,7 @@
 //! The front ends call these, never `atm-review`'s store directly, so the tasks always follow.
 
 use atm_common::{Error, Kind, Result, TASK_DIR, Task, Vocabulary};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 pub use atm_review::files::comments_md;
 pub use atm_review::folder::{FileStore, ReviewLocation, list_everywhere};

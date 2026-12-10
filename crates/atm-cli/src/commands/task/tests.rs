@@ -146,11 +146,8 @@ fn delete_says_what_it_deleted_from_where_and_a_dry_run_or_a_refusal_deletes_not
 }
 
 fn view(task: Value) -> TaskDetails {
-    let Value::Object(task) = task else {
-        panic!("not a task: {task}")
-    };
     TaskDetails {
-        task: task.into(),
+        task: atm_common::Task::from_value(task).expect("a task is an object"),
         archived: false,
         priority: "P2".into(),
         started_by: None,

@@ -6,10 +6,9 @@
 
 use std::collections::BTreeMap;
 
-use atm_common::task::NoteKind;
+use atm_common::task::{NoteKind, NoteText};
 use atm_common::{Error, Kind, Result};
 use atm_review::rules::{ReviewEvent, review_next};
-use serde_json::Value;
 
 use crate::project::Project;
 use crate::reviews::{self, Actor, Opening, Review, ReviewRef, ReviewStore, Status, Verdict};
@@ -88,10 +87,10 @@ fn check_moves(
 /// can't tell (ATM-712). A task `agent` started and still names is its own too.
 pub(crate) fn lapsed_for(task: &atm_common::Task, agent: &str) -> bool {
     let lapse = format!("lease expired ({agent})");
-    task.notes().last().is_some_and(|n| {
-        n.get("kind").and_then(Value::as_str) == Some("failure")
-            && n.get("text").and_then(Value::as_str) == Some(lapse.as_str())
-    }) || task.started_by() == Some(agent)
+    task.notes()
+        .last()
+        .is_some_and(|n| n.kind() == Some(NoteKind::Failure) && n.text() == Some(lapse.as_str()))
+        || task.started_by() == Some(agent)
 }
 
 /// The moves that put a task in review from where it is: in progress, into review; the author's own task whose claim
@@ -312,7 +311,9 @@ pub fn lapse(
     task.back_to_todo(vocab, None, now, true);
     let text = format!("lease expired ({})", claim.agent().unwrap_or("None"));
     // A note built by atm, short by construction: an agent's name past a note's length goes without one
-    let _ = task.add_note(NoteKind::Failure, &text, None, now);
+    if let Ok(text) = NoteText::try_from(text) {
+        task.add_note(NoteKind::Failure, &text, None, now);
+    }
 }
 
 /// The actions the review page offers (§5.2): each one's [`check`] for `by`, `Ok` when it may, else the refusal whose

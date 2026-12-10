@@ -154,7 +154,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             name: name_of(t),
             elsewhere: None,
             waiting_on: t.waiting_on().map(String::from),
-            questions: t.questions().map(String::from).collect(),
+            questions: t.questions().map(ToString::to_string).collect(),
         })
         .collect();
     let mut in_review: Vec<TaskInReview> = tasks

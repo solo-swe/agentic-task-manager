@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::ids::valid_short_id;
-use crate::py::{py_repr, py_str};
+use crate::py::py_repr;
 use crate::vocabulary::Vocabulary;
 
 /// One piece of a glob, as Python's `fnmatch` reads it.
@@ -132,11 +132,11 @@ pub(crate) fn glob_matches(path: &str, glob: &str) -> bool {
 
 /// The components the files are in, in the project's order.
 #[must_use]
-pub fn suggest_components(vocab: &Vocabulary, files: &[Value]) -> Vec<String> {
+pub fn suggest_components(vocab: &Vocabulary, files: &[impl AsRef<str>]) -> Vec<String> {
     vocab
         .components
         .iter()
-        .filter(|c| files.iter().filter_map(Value::as_str).any(|f| c.holds(f)))
+        .filter(|c| files.iter().any(|f| c.holds(f.as_ref())))
         .map(|c| c.id().to_string())
         .collect()
 }
@@ -146,24 +146,26 @@ pub fn suggest_components(vocab: &Vocabulary, files: &[Value]) -> Vec<String> {
 ///
 /// # Errors
 /// The first bad one (exit code 2), with the components there are.
-pub fn component_ids(vocab: &Vocabulary, values: &[Value]) -> Result<Vec<Value>> {
+pub fn component_ids(vocab: &Vocabulary, values: &[Value]) -> Result<Vec<String>> {
     let known: Vec<&str> = vocab.components.iter().map(|c| c.id().as_str()).collect();
+    let mut ids = Vec::new();
     for value in values {
-        if !value.as_str().is_some_and(valid_short_id) {
+        let Some(id) = value.as_str().filter(|id| valid_short_id(id)) else {
             return Err(Error::Invalid(format!(
                 "component {}: use letters, digits, '.', '-' and '_' (at most 64)",
                 py_repr(value)
             )));
-        }
-        if !known.is_empty() && !known.contains(&py_str(value).as_str()) {
+        };
+        if !known.is_empty() && !known.contains(&id) {
             return Err(Error::Invalid(format!(
                 "no component {}; the components: {}",
                 py_repr(value),
                 known.join(", ")
             )));
         }
+        ids.push(id.to_string());
     }
-    Ok(values.to_vec())
+    Ok(ids)
 }
 
 #[cfg(test)]
@@ -201,7 +203,7 @@ mod tests {
             {"id": "cli", "paths": ["atm-cli/**"]},
             {"id": "ui", "paths": ["dashboard/**"]}
         ]}));
-        let files = [json!("dashboard/a.ts"), json!(3), json!("atm-cli/x.py")];
+        let files = ["dashboard/a.ts", "README.md", "atm-cli/x.py"];
         assert_eq!(suggest_components(&v, &files), ["cli", "ui"]);
     }
 

@@ -63,7 +63,7 @@ impl TaskList {
         let mut list = Self::default();
         for (place, entry) in entries.into_iter().enumerate() {
             match entry {
-                Value::Object(task) => list.tasks.push(Task::from(task)),
+                Value::Object(task) => list.tasks.push(Task::of_object(task)),
                 stray => list.strays.push((place, stray)),
             }
         }

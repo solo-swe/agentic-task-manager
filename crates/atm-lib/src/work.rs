@@ -53,7 +53,7 @@ impl Serialize for Work {
 /// The `(from, to)` of each of a task's recorded stretches (its attempts, review rounds or blocks) that ended, with
 /// each one's `by` (none when empty).
 fn intervals<'t>(
-    recorded: impl Iterator<Item = HistoryEntry<'t>>,
+    recorded: impl Iterator<Item = &'t HistoryEntry>,
 ) -> Vec<(Instant, Instant, Option<String>)> {
     recorded
         .filter_map(|i| {

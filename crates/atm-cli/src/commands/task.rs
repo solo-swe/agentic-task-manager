@@ -1,8 +1,9 @@
 //! `atm task`: a task's lifecycle. The Rust atm has `task list`, `details`, `deps`, `add`, `note` and `state` so far;
 //! the Python atm's `cli/commands/task.py` has the rest.
 
-use atm_common::py::{py_str, py_str_opt, splitlines, strip, truthy};
-use atm_common::{Result, TaskId};
+use atm_common::py::{py_str, splitlines, strip, truthy};
+use atm_common::task::NoteKind;
+use atm_common::{Result, SprintId, TaskId};
 use atm_lib::query::{Filters, task_dependencies, task_views};
 use atm_lib::tasks::{TaskDetails, show_tasks};
 use clap::{Args, Subcommand};
@@ -452,8 +453,7 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
     let mut header = vec![
         paint(palette.status(&status), &status),
         task.sprint()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("backlog")
+            .map_or("backlog", SprintId::as_str)
             .to_string(),
     ];
     // A task from the archive says so (found in T-277, T-353)
@@ -512,18 +512,19 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
     if task.notes().next().is_some() {
         lines.extend([String::new(), paint(HEADING, "  notes")]);
         for note in task.notes() {
-            let field = |key: &str| py_str_opt(note.get(key));
+            // A field the note doesn't have reads `None`, as the Python atm printed it
+            let at = note.at().map_or_else(|| "None".into(), |at| at.to_string());
+            let kind = note.kind().map_or("None", NoteKind::as_str);
             let by = note
-                .get("by")
-                .filter(|b| truthy(b))
-                .map_or_else(String::new, |b| format!("  {}", py_str(b)));
+                .by()
+                .filter(|b| !b.is_empty())
+                .map_or_else(String::new, |b| format!("  {b}"));
             lines.push(format!(
-                "    {}  {}{}",
-                paint(DIM, &field("at")),
-                field("kind"),
+                "    {}  {kind}{}",
+                paint(DIM, &at),
                 paint(DIM, &by)
             ));
-            for line in splitlines(&field("text")) {
+            for line in splitlines(note.text().unwrap_or("None")) {
                 lines.extend(wrap(&format!("      {line}"), width()));
             }
         }

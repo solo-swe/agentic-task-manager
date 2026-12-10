@@ -4,7 +4,6 @@
 
 use atm_common::{Instant, Kind, Task, Vocabulary};
 use serde::Serialize;
-use serde_json::Value;
 
 /// Who a task waits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -119,7 +118,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
             let blocked = WaitState {
                 on,
                 since: since(task.blocked_at(), None),
-                questions: task.questions().map(String::from).collect(),
+                questions: task.questions().map(ToString::to_string).collect(),
             };
             let needs = (on == WaitParty::User).then_some(UserNeed::Blocked);
             (Some(blocked), needs, false)
@@ -203,14 +202,10 @@ pub fn review_of(task: &Task, statuses: &CodeReviewStatuses) -> Option<ReviewLin
     let links: Vec<ReviewLink> = task
         .code_reviews()
         .filter_map(|l| {
-            let id = l.get("id").and_then(Value::as_str)?;
+            let id = l.id()?;
             Some(ReviewLink {
                 id: id.to_string(),
-                reference: l
-                    .get("ref")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string(),
+                reference: l.reference().unwrap_or_default().to_string(),
                 status: statuses.get(id),
             })
         })
