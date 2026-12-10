@@ -1,0 +1,520 @@
+//! The fake repository as a version control: each question answered from what it holds, as git answers it; a commit
+//! made through it moves its `HEAD`.
+
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use atm_common::document::DocumentSubmodule;
+use atm_common::{Error, FileStamp, Result};
+
+use super::patch::{self, Files};
+use super::{FakeCommit, FakeRepository, MadeCommit, id, tree_id};
+use crate::{Diff, ListedFile, ListedSubmodule, Listing, Rev, Vcs, VersionControl, WHOLE_TREE};
+
+/// The version control of a [`FakeRepository`].
+#[derive(Debug)]
+pub(super) struct FakeGit(Mutex<FakeRepository>);
+
+impl FakeGit {
+    pub(super) fn of(repository: FakeRepository) -> Self {
+        Self(Mutex::new(repository))
+    }
+
+    fn repo(&self) -> MutexGuard<'_, FakeRepository> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The ID of the empty tree.
+fn empty_tree() -> String {
+    id("empty tree")
+}
+
+impl FakeRepository {
+    /// The commit `rev` names: `HEAD`, a name, a commit's ID or an unambiguous start of one (four characters at
+    /// least).
+    fn resolve_commit(&self, rev: &str) -> Option<String> {
+        if rev == "HEAD" && !self.names.contains_key(rev) || self.head.as_deref() == Some(rev) {
+            return self.head.clone();
+        }
+        if let Some(sha) = self.names.get(rev) {
+            return Some(sha.clone());
+        }
+        if self.commits.contains_key(rev) {
+            return Some(rev.to_owned());
+        }
+        let parent = rev.strip_suffix('^');
+        if let Some(child) = parent.and_then(|c| self.resolve_commit(c)) {
+            return self.commits.get(&child)?.parent.clone();
+        }
+        let started: Vec<&String> = self
+            .commits
+            .keys()
+            .filter(|sha| rev.len() >= 4 && sha.starts_with(rev))
+            .collect();
+        match started.as_slice() {
+            [one] => Some((*one).clone()),
+            _ => None,
+        }
+    }
+
+    /// The files of a commit or a tree `rev` names: none when it names neither.
+    fn files_of(&self, rev: &str) -> Option<Files> {
+        if rev == empty_tree() {
+            return Some(Files::new());
+        }
+        if let Some(files) = self.trees.get(rev) {
+            return Some(files.clone());
+        }
+        if let Some(files) = self.made().trees.get(rev) {
+            return Some(files.clone());
+        }
+        if let Some(sha) = self.commits.keys().find(|sha| tree_id(sha) == rev) {
+            return Some(self.commits[sha].files.clone());
+        }
+        let sha = self.resolve_commit(rev)?;
+        match self.commits.get(&sha) {
+            Some(commit) => Some(commit.files.clone()),
+            // `HEAD` with no commit held: an empty history
+            None => (self.head.as_deref() == Some(sha.as_str())).then(Files::new),
+        }
+    }
+
+    fn files_or_refuse(&self, rev: &Rev) -> Result<Files> {
+        self.files_of(rev.as_str())
+            .ok_or_else(|| Error::failed(format!("{rev} isn't a commit or a tree here")))
+    }
+
+    /// The working copy's files git sees: those it doesn't ignore.
+    fn working_files(&self) -> Files {
+        self.working
+            .iter()
+            .filter(|(_, f)| !f.ignored)
+            .map(|(p, f)| (p.clone(), f.data.clone()))
+            .collect()
+    }
+}
+
+/// `files` but those in the folders `leave_out`.
+fn without(mut files: Files, leave_out: &[&str]) -> Files {
+    files.retain(|p, _| !patch::left_out(p, leave_out));
+    files
+}
+
+impl VersionControl for FakeGit {
+    fn in_repository(&self) -> bool {
+        !self.repo().not_a_repository
+    }
+    fn shown_folder(&self) -> Option<String> {
+        self.repo().shown_folder.clone()
+    }
+    fn submodule_at(&self, folder: &str) -> Option<Vcs> {
+        let repo = self.repo();
+        let (_, sub) = repo.submodules.iter().find(|(f, _)| f == folder)?;
+        sub.as_ref().map(FakeRepository::handle)
+    }
+    /// The fake has no folders on disk: no folder is in a submodule.
+    fn submodule_containing(&self, _: &Path) -> Option<String> {
+        None
+    }
+    fn in_submodule(&self, relative: &str) -> Option<(Vcs, String)> {
+        let repo = self.repo();
+        let (folder, inside) = repo.submodule_part(relative)?;
+        let (_, sub) = repo.submodules.iter().find(|(f, _)| f == folder)?;
+        Some((sub.as_ref()?.handle(), inside))
+    }
+    fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule> {
+        self.repo()
+            .submodule_part(relative)
+            .map(|(folder, _)| DocumentSubmodule {
+                path: folder.to_owned(),
+                commit: Some(id(folder)),
+                repository: None,
+            })
+    }
+    fn file_stamp(&self, relative: &str) -> Option<FileStamp> {
+        let repo = self.repo();
+        let file = repo.working.get(relative).filter(|f| !f.not_regular)?;
+        Some(FileStamp {
+            size: file.data.len() as u64,
+            modified: u128::from(file.modified) * 1_000_000_000,
+        })
+    }
+    fn read_file(&self, relative: &str) -> Result<Vec<u8>> {
+        self.repo()
+            .working
+            .get(relative)
+            .map(|f| f.data.clone())
+            .ok_or_else(|| Error::NotFound(relative.to_owned()))
+    }
+    fn read_file_start(&self, relative: &str, limit: usize) -> Option<Vec<u8>> {
+        let repo = self.repo();
+        let data = &repo.working.get(relative)?.data;
+        Some(data[..data.len().min(limit)].to_vec())
+    }
+    fn ignored(&self, relative: &str) -> bool {
+        self.repo().working.get(relative).is_some_and(|f| f.ignored)
+    }
+    fn any_not_ignored(&self, relative: &[String]) -> bool {
+        relative.iter().any(|p| !self.ignored(p))
+    }
+    fn tracked(&self, relative: &str) -> Option<bool> {
+        let repo = self.repo();
+        Some(
+            repo.working.get(relative).is_some_and(|f| f.tracked)
+                || repo.head_files().contains_key(relative),
+        )
+    }
+    /// What the working copy is now: `HEAD` and each file's path, size and time.
+    fn working_state(&self) -> Option<String> {
+        let repo = self.repo();
+        if repo.not_a_repository {
+            return None;
+        }
+        let mut files: Vec<String> = repo
+            .working
+            .iter()
+            .map(|(path, f)| format!("{path} {}:{}", f.data.len(), f.modified))
+            .collect();
+        files.sort();
+        Some(format!("{:?}\n{}", repo.head, files.join("\n")))
+    }
+    fn listed_files(&self) -> Option<Listing> {
+        let repo = self.repo();
+        if repo.not_a_repository {
+            return None;
+        }
+        let mut files: Vec<ListedFile> = repo
+            .working
+            .iter()
+            .filter(|(_, f)| !f.ignored)
+            .map(|(path, f)| ListedFile {
+                path: path.clone(),
+                tracked: f.tracked,
+            })
+            .collect();
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Some(Listing {
+            files,
+            submodules: repo
+                .submodules
+                .iter()
+                .map(|(path, sub)| ListedSubmodule {
+                    path: path.clone(),
+                    checked_out: sub.is_some(),
+                })
+                .collect(),
+        })
+    }
+    /// Paths named from the repository's root, `./` dropped: one outside it, one staging the whole tree, or one git
+    /// neither has nor tracks, refused.
+    fn paths(&self, files: &[String], _: Option<&Path>) -> Result<Vec<String>> {
+        let repo = self.repo();
+        let head = repo.head_files();
+        let mut picked: Vec<String> = Vec::new();
+        for name in files {
+            if WHOLE_TREE.contains(&name.as_str()) || name.starts_with(':') {
+                return Err(Error::Invalid(format!(
+                    "atm vcs commit stages only the files you name; '{name}' would stage the whole tree"
+                )));
+            }
+            if name.starts_with("../") || name.starts_with('/') {
+                return Err(Error::Invalid(format!("{name} is outside the repository")));
+            }
+            let path = name.trim_start_matches("./").to_owned();
+            if !repo.working.contains_key(&path) && !head.contains_key(&path) {
+                return Err(Error::failed(format!(
+                    "{name}: no such file, and git doesn't track it"
+                )));
+            }
+            if !picked.contains(&path) {
+                picked.push(path);
+            }
+        }
+        Ok(picked)
+    }
+    /// Every change under each folder: the working copy's files git doesn't ignore that `HEAD` hasn't as they are, and
+    /// those `HEAD` has that are gone.
+    fn changes_under(&self, folders: &[String], _: Option<&Path>) -> Result<Vec<String>> {
+        let repo = self.repo();
+        let (head, now) = (repo.head_files(), repo.working_files());
+        let mut picked: Vec<String> = Vec::new();
+        for name in folders {
+            let folder = name.trim_start_matches("./").trim_end_matches('/');
+            if folder.is_empty()
+                || folder == "."
+                || folder.starts_with("..")
+                || folder.starts_with('/')
+            {
+                return Err(Error::Invalid(format!(
+                    "--dir {name}: name a folder inside the repository, not the repository itself or above it"
+                )));
+            }
+            if patch::left_out(folder, &[atm_common::TASK_DIR]) {
+                return Err(Error::Invalid(format!(
+                    "--dir {name}: the task folder isn't committed this way (tasks.json goes with every commit)"
+                )));
+            }
+            if now.contains_key(folder) {
+                return Err(Error::Invalid(format!(
+                    "--dir {name} is a file: name it with --file"
+                )));
+            }
+            let under = |p: &&String| patch::left_out(p, &[folder]);
+            let changed = now
+                .iter()
+                .filter(|(p, d)| head.get(*p) != Some(*d))
+                .map(|(p, _)| p);
+            let gone = head.keys().filter(|p| !now.contains_key(*p));
+            let mut found: Vec<String> = changed.chain(gone).filter(under).cloned().collect();
+            found.sort();
+            if found.is_empty() {
+                return Err(Error::failed(format!(
+                    "--dir {name}: nothing changed under it"
+                )));
+            }
+            for path in found {
+                if !picked.contains(&path) {
+                    picked.push(path);
+                }
+            }
+        }
+        Ok(picked)
+    }
+    /// A commit on `HEAD` of `HEAD`'s files with `files` as the working copy has them (one gone: removed); refused
+    /// outside a repository and by a refusing hook.
+    fn commit(&self, files: &[String], message: &str) -> Result<String> {
+        let mut repo = self.repo();
+        if repo.not_a_repository {
+            return Err(Error::failed("not a git repository"));
+        }
+        if let Some(said) = &repo.refusing_hook {
+            return Err(Error::failed(said.clone()));
+        }
+        let parent = repo.head_commit().map(String::from);
+        let mut tree = repo.head_files();
+        for path in files {
+            match repo.working.get_mut(path) {
+                Some(file) => {
+                    file.tracked = true;
+                    tree.insert(path.clone(), file.data.clone());
+                }
+                None => {
+                    tree.remove(path);
+                }
+            }
+        }
+        let sha = id(&format!("commit {parent:?} {message} {tree:?}"));
+        repo.commits.insert(
+            sha.clone(),
+            FakeCommit {
+                files: tree,
+                message: message.to_owned(),
+                parent,
+            },
+        );
+        repo.head = Some(sha.clone());
+        repo.made().commits.push(MadeCommit {
+            sha: sha.clone(),
+            files: files.to_vec(),
+            message: message.to_owned(),
+        });
+        Ok(sha)
+    }
+    fn remote_url(&self) -> Option<String> {
+        self.repo().remote.clone()
+    }
+    fn default_base(&self) -> String {
+        "main".into()
+    }
+    fn head(&self) -> Option<String> {
+        self.repo().head.clone()
+    }
+    fn resolve(&self, rev: &Rev) -> Option<String> {
+        self.repo().resolve_commit(rev.as_str())
+    }
+    fn resolve_tree(&self, rev: &Rev) -> Option<String> {
+        let repo = self.repo();
+        let rev = rev.as_str();
+        (repo.trees.contains_key(rev) || repo.made().trees.contains_key(rev) || rev == empty_tree())
+            .then(|| rev.to_owned())
+    }
+    fn in_history(&self, sha: &Rev) -> bool {
+        let repo = self.repo();
+        repo.head
+            .as_deref()
+            .is_some_and(|head| repo.ancestors(head).iter().any(|a| a == sha.as_str()))
+    }
+    fn message(&self, sha: &Rev) -> Result<String> {
+        let repo = self.repo();
+        repo.resolve_commit(sha.as_str())
+            .and_then(|sha| repo.commits.get(&sha))
+            .map(|c| c.message.clone())
+            .ok_or_else(|| Error::NotFound(sha.to_string()))
+    }
+    /// The commits of `base..head`, oldest first, each with its message.
+    fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
+        let repo = self.repo();
+        let commit = |rev: &Rev| {
+            repo.resolve_commit(rev.as_str())
+                .filter(|sha| repo.commits.contains_key(sha))
+                .ok_or_else(|| Error::failed(format!("{rev} isn't a commit")))
+        };
+        let (base, head) = (commit(base)?, commit(head)?);
+        let in_base = repo.ancestors(&base);
+        let mut out: Vec<(String, String)> = repo
+            .ancestors(&head)
+            .into_iter()
+            .filter(|sha| !in_base.contains(sha))
+            .map(|sha| {
+                let message = repo.commits[&sha].message.trim().to_owned();
+                (sha, message)
+            })
+            .collect();
+        out.reverse();
+        Ok(out)
+    }
+    fn first_commit_adding(&self, relative: &str) -> Option<String> {
+        let repo = self.repo();
+        let history = repo.ancestors(repo.head.as_deref()?);
+        history.into_iter().rev().find(|sha| {
+            let commit = &repo.commits[sha];
+            commit.files.contains_key(relative)
+                && !commit
+                    .parent
+                    .as_ref()
+                    .and_then(|p| repo.commits.get(p))
+                    .is_some_and(|p| p.files.contains_key(relative))
+        })
+    }
+    fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, String)> {
+        let files = self.repo().files_of(object.as_str())?;
+        let data = files.get(relative)?;
+        Some((data.len() as u64, blob_id(data)))
+    }
+    fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>> {
+        let repo = self.repo();
+        let made = repo.made().trees.values().cloned().collect::<Vec<_>>();
+        repo.commits
+            .values()
+            .map(|c| &c.files)
+            .chain(repo.trees.values())
+            .chain(made.iter())
+            .flat_map(Files::values)
+            .find(|data| blob_id(data) == blob.as_str())
+            .cloned()
+            .ok_or_else(|| Error::NotFound(blob.to_string()))
+    }
+    fn gitlink_in(&self, _: &Rev, relative: &str) -> Option<String> {
+        let repo = self.repo();
+        repo.submodules
+            .iter()
+            .any(|(folder, _)| folder == relative)
+            .then(|| id(relative))
+    }
+    fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
+        let repo = self.repo();
+        let commit = |rev: &Rev| {
+            repo.resolve_commit(rev.as_str())
+                .and_then(|sha| repo.files_of(&sha))
+                .ok_or_else(|| Error::failed(format!("{rev} isn't a commit")))
+        };
+        Ok(patch::diff(
+            &without(commit(base)?, leave_out),
+            &without(commit(head)?, leave_out),
+        ))
+    }
+    /// The working copy's changes against `base`, as if all were staged: new files git doesn't ignore included.
+    fn diff_working(&self, base: &Rev, leave_out: &[&str]) -> Result<Diff> {
+        let repo = self.repo();
+        let before = repo
+            .resolve_commit(base.as_str())
+            .and_then(|sha| repo.files_of(&sha))
+            .ok_or_else(|| Error::failed(format!("{base} isn't a commit")))?;
+        Ok(patch::diff(
+            &without(before, leave_out),
+            &without(repo.working_files(), leave_out),
+        ))
+    }
+    /// The working copy's files, each as added.
+    fn diff_files(&self, paths: &[String]) -> Result<Diff> {
+        let repo = self.repo();
+        let mut after = Files::new();
+        for path in paths {
+            let file = repo
+                .working
+                .get(path)
+                .ok_or_else(|| Error::NotFound(format!("{path}: not in the working copy")))?;
+            after.insert(path.clone(), file.data.clone());
+        }
+        Ok(patch::diff(&Files::new(), &after))
+    }
+    fn diff_between(
+        &self,
+        from: &Rev,
+        to: &Rev,
+        only: &[String],
+        leave_out: &[&str],
+    ) -> Result<Diff> {
+        let repo = self.repo();
+        let pick = |files: Files| {
+            if only.is_empty() {
+                without(files, leave_out)
+            } else {
+                files
+                    .into_iter()
+                    .filter(|(p, _)| only.contains(p))
+                    .collect()
+            }
+        };
+        Ok(patch::diff(
+            &pick(repo.files_or_refuse(from)?),
+            &pick(repo.files_or_refuse(to)?),
+        ))
+    }
+    fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String> {
+        let repo = self.repo();
+        let pick = |files: Files| -> Files {
+            files
+                .into_iter()
+                .filter(|(p, _)| paths.is_empty() || paths.contains(p))
+                .collect()
+        };
+        Ok(patch::diff(
+            &pick(repo.files_or_refuse(from)?),
+            &pick(repo.files_or_refuse(to)?),
+        )
+        .patch)
+    }
+    fn empty_tree(&self) -> Result<String> {
+        Ok(empty_tree())
+    }
+    fn tree_of(&self, commit: &Rev) -> Result<String> {
+        let repo = self.repo();
+        repo.resolve_commit(commit.as_str())
+            .filter(|sha| repo.commits.contains_key(sha))
+            .map(|sha| tree_id(&sha))
+            .ok_or_else(|| Error::failed(format!("{commit} isn't a commit")))
+    }
+    /// The tree `patch` makes of `base` (none: the empty tree), `skip` left out: refused where it doesn't apply.
+    fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<String> {
+        let repo = self.repo();
+        let before = match base {
+            Some(base) => repo.files_or_refuse(base)?,
+            None => Files::new(),
+        };
+        let after = patch::apply(&before, patch, skip)?;
+        let tree = id(&format!("tree {after:?}"));
+        repo.made().trees.insert(tree.clone(), after);
+        Ok(tree)
+    }
+    fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
+        let files = self.repo().files_of(tree.as_str())?;
+        String::from_utf8(files.get(path)?.clone()).ok()
+    }
+}
+
+/// A blob's ID: made from its bytes.
+fn blob_id(data: &[u8]) -> String {
+    id(&format!("blob {}", String::from_utf8_lossy(data)))
+}

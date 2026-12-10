@@ -3,7 +3,9 @@
 
 use serde_json::{Value, json};
 
-use super::super::test_support::{FakeRepository, project, stored};
+use atm_vcs::fake::FakeRepository;
+
+use super::super::test_support::{project, stored};
 use super::{RepositoryMove, default_base, ensure_repository, get_repository, set_repository};
 use crate::project::Project;
 
@@ -133,10 +135,8 @@ fn an_address_that_isnt_one_is_refused() {
 
 #[test]
 fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
-    let vcs = FakeRepository {
-        remote: Some("git@github.com:solo/atm.git".into()),
-        ..FakeRepository::default()
-    };
+    let mut vcs = FakeRepository::default();
+    vcs.remote = Some("git@github.com:solo/atm.git".into());
     let mut p = bare(json!({}));
     assert_eq!(
         ensure_repository(&mut p, Some(&vcs.handle()))
@@ -154,10 +154,8 @@ fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
         None
     );
     // No version control, no remote, or a remote that isn't a web address: nothing set
-    let local = FakeRepository {
-        remote: Some("/srv/git/atm".into()),
-        ..FakeRepository::default()
-    };
+    let mut local = FakeRepository::default();
+    local.remote = Some("/srv/git/atm".into());
     for nothing in [
         None,
         Some(&FakeRepository::default().handle()),

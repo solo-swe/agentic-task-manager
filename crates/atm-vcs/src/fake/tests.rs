@@ -1,0 +1,260 @@
+//! The fake repository answers as git would of what it holds: its history, commits made through it, the diffs and
+//! trees worked out from its files, and its working copy's changes.
+
+use atm_common::TASK_DIR;
+
+use super::{FakeRepository, MadeCommit, id, tree_id};
+use crate::Rev;
+
+fn rev(text: &str) -> Rev {
+    Rev::new(text).unwrap()
+}
+
+/// a, then b on it, then c on it, `HEAD` at c; x on no branch
+fn history() -> FakeRepository {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("a", "feat(T-1): a", &[("a.md", Some(b"1\n2\n"))]);
+    repo.commit_on_head("b", "feat(T-2): b", &[("b.md", Some(b"b\n"))]);
+    repo.commit_on_head(
+        "c",
+        "fix: c\n\nbody\n",
+        &[("a.md", Some(b"1\nTWO\n")), ("b.md", None)],
+    );
+    repo.commit("x", &[("x.md", b"x\n")]);
+    repo
+}
+
+#[test]
+fn revisions_resolve_by_head_name_id_its_start_or_parent() {
+    let vcs = history().handle();
+    for (name, to) in [
+        ("HEAD", Some(id("c"))),
+        ("b", Some(id("b"))),
+        (id("a").as_str(), Some(id("a"))),
+        (&id("b")[..7], Some(id("b"))),
+        ("c^", Some(id("b"))),
+        ("nope", None),
+        ("abc", None),
+    ] {
+        assert_eq!(vcs.resolve(&rev(name)), to, "{name}");
+    }
+    assert_eq!(vcs.head(), Some(id("c")));
+}
+
+#[test]
+fn heads_history_is_its_parents_oldest_first_between_two_commits() {
+    let vcs = history().handle();
+    assert!(vcs.in_history(&rev(&id("a"))));
+    assert!(!vcs.in_history(&rev(&id("x"))), "on no branch");
+    assert_eq!(vcs.message(&rev("c")).unwrap(), "fix: c\n\nbody\n");
+    assert!(vcs.message(&rev("nope")).is_err());
+    assert_eq!(
+        vcs.commits_between(&rev("a"), &rev("c")).unwrap(),
+        [
+            (id("b"), "feat(T-2): b".to_string()),
+            (id("c"), "fix: c\n\nbody".to_string())
+        ]
+    );
+    assert_eq!(vcs.commits_between(&rev("c"), &rev("c")).unwrap(), []);
+    assert!(vcs.commits_between(&rev("a"), &rev("nope")).is_err());
+    assert_eq!(vcs.first_commit_adding("b.md"), Some(id("b")));
+    assert_eq!(vcs.first_commit_adding("a.md"), Some(id("a")));
+    assert_eq!(vcs.first_commit_adding("x.md"), None);
+}
+
+#[test]
+fn a_range_is_diffed_from_its_commits_files_the_folders_left_out() {
+    let mut repo = history();
+    repo.commit_on_head(
+        "d",
+        "atm",
+        &[(&format!("{TASK_DIR}/tasks.json"), Some(b"{}\n"))],
+    );
+    let vcs = repo.handle();
+    let diff = vcs.diff_range(&rev("b"), &rev("d"), &[TASK_DIR]).unwrap();
+    let files: Vec<(&str, char)> = diff
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.status))
+        .collect();
+    assert_eq!(files, [("a.md", 'M'), ("b.md", 'D')]);
+    assert!(diff.patch.contains("-2\n+TWO\n"), "{}", diff.patch);
+    // Not left out: in it
+    let all = vcs.diff_range(&rev("b"), &rev("d"), &[]).unwrap();
+    assert_eq!(all.files.len(), 3);
+    assert!(vcs.diff_range(&rev("b"), &rev("nope"), &[]).is_err());
+}
+
+#[test]
+fn a_tree_from_a_patch_is_refused_where_it_doesnt_apply_and_diffs_as_its_files() {
+    let repo = history();
+    let vcs = repo.handle();
+    let patch = vcs.diff_range(&rev("a"), &rev("c"), &[]).unwrap().patch;
+    // On the commit it was made from: c's files
+    let tree_of_a = vcs.tree_of(&rev("a")).unwrap();
+    assert_eq!(tree_of_a, tree_id(&id("a")));
+    let made = vcs.tree_after(Some(&rev(&tree_of_a)), &patch, &[]).unwrap();
+    assert_eq!(
+        vcs.file_in(&rev(&made), "a.md").as_deref(),
+        Some("1\nTWO\n")
+    );
+    assert_eq!(
+        vcs.diff_between(&rev(&made), &rev("c"), &[], &[]).unwrap(),
+        crate::Diff::default()
+    );
+    // On the empty tree, it doesn't apply
+    let refused = vcs.tree_after(None, &patch, &[]).unwrap_err();
+    assert!(refused.to_string().contains("does not exist"), "{refused}");
+    // The empty tree to it: every file added; only those named
+    let empty = vcs.empty_tree().unwrap();
+    let from_empty = vcs
+        .diff_between(&rev(&empty), &rev(&made), &["a.md".into()], &[])
+        .unwrap();
+    assert_eq!(from_empty.files.len(), 1);
+    assert!(vcs.tree_of(&rev("nope")).is_err());
+    // A tree made through one handle is known to another of the same repository, not to another repository
+    assert_eq!(
+        repo.handle().file_in(&rev(&made), "a.md").as_deref(),
+        Some("1\nTWO\n")
+    );
+    assert_eq!(history().handle().file_in(&rev(&made), "a.md"), None);
+}
+
+#[test]
+fn the_working_copy_is_diffed_against_a_commit_new_files_in_ignored_ones_not() {
+    let mut repo = history();
+    repo.working = FakeRepository::with_files(&[("a.md", "1\nTWO\n"), ("new.md", "n\n")]).working;
+    repo.file("cache.md").ignored = true;
+    let diff = repo.handle().diff_working(&rev("c"), &[]).unwrap();
+    assert_eq!(
+        diff.files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
+        ["new.md"]
+    );
+    let whole = repo.handle().diff_files(&["a.md".into()]).unwrap();
+    assert!(whole.patch.contains("new file mode"));
+    assert!(repo.handle().diff_files(&["nope.md".into()]).is_err());
+}
+
+#[test]
+fn a_commit_through_a_handle_moves_its_head_and_is_recorded() {
+    let mut repo = history();
+    repo.working = FakeRepository::with_files(&[("a.md", "new\n"), ("c.md", "c\n")]).working;
+    repo.file("c.md").tracked = false;
+    let vcs = repo.handle();
+    let paths = vcs.paths(&["./c.md".into(), "c.md".into()], None).unwrap();
+    assert_eq!(paths, ["c.md"]);
+    let sha = vcs.commit(&paths, "feat(T-3): c").unwrap();
+    assert_eq!(vcs.head(), Some(sha.clone()));
+    assert!(vcs.in_history(&rev(&id("c"))));
+    assert_eq!(vcs.tracked("c.md"), Some(true));
+    assert_eq!(
+        repo.made_commits(),
+        [MadeCommit {
+            sha: sha.clone(),
+            files: vec!["c.md".into()],
+            message: "feat(T-3): c".into()
+        }]
+    );
+    // What it holds: c's files and the one named, not a.md's change
+    assert_eq!(vcs.file_in(&rev(&sha), "a.md").as_deref(), Some("1\nTWO\n"));
+    assert_eq!(vcs.file_in(&rev(&sha), "c.md").as_deref(), Some("c\n"));
+}
+
+#[test]
+fn a_commit_or_its_files_is_refused_as_git_refuses_it() {
+    let mut repo = history();
+    repo.working = FakeRepository::with_files(&[("a.md", "x\n")]).working;
+    let vcs = repo.handle();
+    for (name, says) in [
+        (".", "whole tree"),
+        ("../x", "outside the repository"),
+        ("/etc/x", "outside the repository"),
+        ("nope.md", "no such file"),
+    ] {
+        let refused = vcs.paths(&[name.into()], None).unwrap_err();
+        assert!(refused.to_string().contains(says), "{name}: {refused}");
+    }
+    // A file HEAD has, gone from the working copy, can be named (its removal committed)
+    repo.working.clear();
+    assert_eq!(
+        repo.handle().paths(&["a.md".into()], None).unwrap(),
+        ["a.md"]
+    );
+    let hooked = FakeRepository {
+        refusing_hook: Some("the hook said no".into()),
+        ..history()
+    };
+    assert_eq!(
+        hooked.handle().commit(&[], "x").unwrap_err().to_string(),
+        "the hook said no"
+    );
+    let outside = FakeRepository {
+        not_a_repository: true,
+        ..FakeRepository::default()
+    };
+    assert!(outside.handle().commit(&[], "x").is_err());
+    assert_eq!(hooked.made_commits(), []);
+}
+
+#[test]
+fn changes_under_a_folder_are_its_new_changed_and_gone_files() {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head(
+        "base",
+        "base",
+        &[
+            ("src/kept.rs", Some(b"k\n")),
+            ("src/gone.rs", Some(b"g\n")),
+            ("src/same.rs", Some(b"s\n")),
+        ],
+    );
+    repo.working = FakeRepository::with_files(&[
+        ("src/kept.rs", "changed\n"),
+        ("src/same.rs", "s\n"),
+        ("src/new.rs", "n\n"),
+        ("docs/a.md", "a\n"),
+    ])
+    .working;
+    repo.file("src/ignored.rs").ignored = true;
+    let vcs = repo.handle();
+    assert_eq!(
+        vcs.changes_under(&["src".into()], None).unwrap(),
+        ["src/gone.rs", "src/kept.rs", "src/new.rs"]
+    );
+    for (folder, says) in [
+        (".", "not the repository itself"),
+        ("..", "not the repository itself"),
+        (TASK_DIR, "the task folder"),
+        ("docs/a.md", "is a file"),
+        ("lib", "nothing changed"),
+    ] {
+        let refused = vcs.changes_under(&[folder.into()], None).unwrap_err();
+        assert!(refused.to_string().contains(says), "{folder}: {refused}");
+    }
+}
+
+#[test]
+fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
+    let mut lib = FakeRepository::with_files(&[("a.md", "in lib\n")]);
+    lib.shown_folder = Some("lib".into());
+    let mut repo = FakeRepository::default();
+    repo.submodules.push(("lib".into(), Some(lib)));
+    repo.submodules.push(("vendor".into(), None));
+    let vcs = repo.handle();
+    assert_eq!(
+        vcs.submodule_at("lib").unwrap().shown_folder().as_deref(),
+        Some("lib")
+    );
+    assert!(vcs.submodule_at("vendor").is_none());
+    let (sub, inside) = vcs.in_submodule("lib/a.md").unwrap();
+    assert_eq!(
+        (sub.read_file(&inside).unwrap(), inside),
+        (b"in lib\n".to_vec(), "a.md".to_string())
+    );
+    assert_eq!(vcs.gitlink_in(&rev("HEAD"), "lib"), Some(id("lib")));
+    assert_eq!(vcs.gitlink_in(&rev("HEAD"), "src"), None);
+    assert_eq!(vcs.listed_files().unwrap().submodules.len(), 2);
+}

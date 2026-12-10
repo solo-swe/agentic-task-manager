@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 and ATM-920 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919, ATM-920 and ATM-921 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -288,6 +288,26 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
 - `Workspace` has no clock of its own: its listing reads the day its summaries count by from its runtime's clock, on
   each listing (`listing/tests.rs`: a new day is a new stamp). One clock per runtime.
 - Behavior: none. Left: nothing.
+
+## ATM-921: one FakeRepository
+
+- atm-vcs's `FakeRepository` (`fake`, its `mock` feature) is the one repository of the unit tests: a hand-written
+  `VersionControl` (`fake/version_control.rs`) over plain data, no more mock closures. It holds a working copy, commits
+  (each its files, message and parent: `HEAD`'s history is its parents'; `commit_on_head` adds one, `commit` one on no
+  branch), names, trees, submodules, the folder a submodule is shown at, a remote and a hook refusing commits. It
+  answers as git does from what it holds: a revision by `HEAD`, name, ID, a unique start of one or `<rev>^`; a range's,
+  the working copy's or two trees' diff worked out from their files with no context lines (`fake/patch.rs`: a line
+  diff, a binary file listed and never in the patch, a missing last newline marked); a patch applied to a tree, refused
+  where its lines aren't there; a commit made through a handle moves its `HEAD` and is recorded (`made_commits`); a path
+  git neither has nor tracks refused. Its own tests are in `fake/tests.rs` and `fake/patch/tests.rs`.
+- atm-review's rounds tests (`rounds/tests/repository.rs`) and atm-lib's code tests (commit, commit record,
+  repository) run on it; their two copies are gone (`code/test_support.rs` keeps the project builder only). The
+  rounds tests now check what a round holds (its files, its patch, the files of the tree it rebuilds, the view's
+  files) where they checked which git calls were made with which arguments; the commit tests name files the working
+  copy has, as git needs.
+- Typed strings: the fake answers the `VersionControl` trait, whose revisions, IDs and paths are `String`s and `&str`s
+  (a revision a `Rev`); typing them is the trait's change, for ATM-925's audit.
+- Behavior: none (test code only).
 
 ## The stores' contracts
 

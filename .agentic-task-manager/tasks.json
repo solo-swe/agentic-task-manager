@@ -22486,11 +22486,11 @@
       "description": "Follow-up of ATM-918 (ADR-013). `Workspace` (`crates/atm-lib/src/workspaces/workspace.rs`) keeps a `clock` of its own, copied from its runtime when it is made: two places say what time it is.\n\n## Do\n- A workspace reads the time from its runtime; its own `clock` field goes.\n- Its callers (the timeline, the routes' `now_in`, the app's commands) unchanged in what they answer.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (an ID, a key, a path, a revision, a status, an actor), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nOne clock per runtime; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:36:51Z",
+      "updated_at": "2026-12-10T09:38:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22502,7 +22502,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 920,
       "started_at": "2026-12-10T09:36:51Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "fa70d9a7317bf7e40bb9f42ca6d91423db6cadff",
+      "code_reviews": [
+        {
+          "id": "01a25f51-3052-706f-baf5-c136d410f475",
+          "ref": "CR-283"
+        }
+      ],
+      "review_requested_at": "2026-12-10T09:38:06Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T09:38:06Z",
+          "kind": "review",
+          "text": "CR-283: A workspace's time from its runtime",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a25f46-63d9-748b-83a8-dd4a002230f9",
@@ -22514,11 +22531,11 @@
       "description": "Follow-up of ATM-918. atm-vcs has the shared `FakeRepository` (`fake`, its `mock` feature: a repository's files, commits and names, as a `MockVersionControl` answers them), used by atm-docs' and atm-api's tests. Two more fakes of that name remain: atm-review's `rounds/tests/repository.rs` and atm-lib's `code/test_support.rs`.\n\n## Do\n- Their tests on atm-vcs's `FakeRepository`, extended where they need something it can't answer yet (each addition a real repository behavior, tested in atm-vcs).\n- The two copies removed.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a revision is an `ObjectId`, a path in the repository, a branch name), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nOne `FakeRepository`; the tests test what they tested; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:29:27Z",
+      "updated_at": "2026-12-10T09:38:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22528,7 +22545,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 921
+      "number": 921,
+      "started_at": "2026-12-10T09:38:08Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a25f46-6455-7497-a4af-c319eb443d2d",

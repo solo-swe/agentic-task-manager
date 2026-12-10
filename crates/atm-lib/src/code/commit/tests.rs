@@ -3,11 +3,30 @@
 
 use atm_common::TASK_DIR;
 use atm_vcs::Vcs;
+use atm_vcs::fake::{FakeRepository, MadeCommit};
 use serde_json::{Value, json};
 
-use super::super::test_support::{FakeRepository, NOW, project, stored};
+use super::super::test_support::{NOW, project, stored};
 use super::{TaskCommit, commit_message, commit_task, folder_changes};
 use crate::project::Project;
+
+/// A working copy of the task file, `a` and `src/a.rs`, tracked
+fn repository() -> FakeRepository {
+    FakeRepository::with_files(&[
+        (&format!("{TASK_DIR}/tasks.json"), "{}"),
+        ("a", "a"),
+        ("src/a.rs", "fn a() {}"),
+    ])
+}
+
+/// The files and message of each commit made in `repository`
+fn committed(repository: &FakeRepository) -> Vec<(Vec<String>, String)> {
+    repository
+        .made_commits()
+        .into_iter()
+        .map(|MadeCommit { files, message, .. }| (files, message))
+        .collect()
+}
 
 /// T-1 in progress, T-2 another agent's (its files a folder), T-0 archived; `meta` and `claims` as given
 fn with(meta: Value, claims: Value, actor: &str) -> Project {
@@ -54,11 +73,10 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
         format!("{TASK_DIR}/inbox.json"),
         format!("{TASK_DIR}/inbox-archive.json"),
     );
-    let vcs = FakeRepository {
-        tracked: vec![inbox.clone()],
-        present: vec![archive.clone()],
-        ..FakeRepository::default()
-    };
+    // The inbox tracked, its archive there but not yet tracked
+    let mut vcs = repository();
+    vcs.file(&inbox).tracked = true;
+    vcs.file(&archive);
     let made = commit_task(
         &mut p,
         Some(&vcs.handle()),
@@ -67,7 +85,7 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
         None,
     )
     .unwrap();
-    let (files, message) = vcs.committed()[0].clone();
+    let (files, message) = committed(&vcs)[0].clone();
     assert_eq!(
         files,
         [
@@ -84,10 +102,19 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
         json!({"task": "T-1", "commit": made.commit, "message": "feat(T-1): Fix it", "files": files})
             .to_string()
     );
-    // Recorded on the task, as the project's actor, at its clock's time
+    // Recorded on the task, as the project's actor, at its clock's time; the commit is the repository's HEAD now
     let task = stored(&p, "T-1");
     assert_eq!(task["commit"], json!(made.commit));
     assert_eq!(task["updated_at"], json!(NOW));
+    assert_eq!(vcs.made_commits()[0].sha, made.commit);
+    // Without an inbox there, only the task file goes with the files
+    let mut p = plain();
+    let bare = repository();
+    commit_task(&mut p, Some(&bare.handle()), "T-1", &["a".into()], None).unwrap();
+    assert_eq!(
+        committed(&bare)[0].0,
+        ["a".to_string(), format!("{TASK_DIR}/tasks.json")]
+    );
 }
 
 #[test]
@@ -109,7 +136,7 @@ fn a_commit_says_its_task_short_id_and_its_messages_first_line() {
 #[test]
 fn the_task_file_named_among_the_files_goes_in_once() {
     let mut p = plain();
-    let vcs = FakeRepository::default();
+    let vcs = repository();
     let task_file = format!("{TASK_DIR}/tasks.json");
     commit_task(
         &mut p,
@@ -119,16 +146,16 @@ fn the_task_file_named_among_the_files_goes_in_once() {
         None,
     )
     .unwrap();
-    assert_eq!(vcs.committed()[0].0, [task_file]);
+    assert_eq!(committed(&vcs)[0].0, [task_file]);
 }
 
 #[test]
 fn the_workflows_template_and_trailer_rule_make_the_message() {
     let meta = json!({"workflow": {"type": "direct", "commit_template": "{type}({id}): {name}\n\nCo-Authored-By: x", "trailers": "forbid"}});
     let mut p = with(meta, json!({}), "claude:me");
-    let vcs = FakeRepository::default();
+    let vcs = repository();
     commit_task(&mut p, Some(&vcs.handle()), "T-1", &["a".into()], None).unwrap();
-    assert_eq!(vcs.committed()[0].1, "bugfix(T-1): Fix it");
+    assert_eq!(committed(&vcs)[0].1, "bugfix(T-1): Fix it");
     // A message given replaces the template, its fields filled the same way
     commit_task(
         &mut p,
@@ -138,7 +165,7 @@ fn the_workflows_template_and_trailer_rule_make_the_message() {
         Some("{name} ({uuid})"),
     )
     .unwrap();
-    assert_eq!(vcs.committed()[1].1, "Fix it (T-1)");
+    assert_eq!(committed(&vcs)[1].1, "Fix it (T-1)");
 }
 
 #[test]
@@ -150,7 +177,7 @@ fn with_task_keys_the_id_in_a_message_is_the_tasks_key() {
         json!({}),
         "claude:me",
     );
-    let vcs = FakeRepository::default();
+    let vcs = repository();
     commit_task(
         &mut p,
         Some(&vcs.handle()),
@@ -160,18 +187,16 @@ fn with_task_keys_the_id_in_a_message_is_the_tasks_key() {
     )
     .unwrap();
     assert_eq!(
-        vcs.committed()[0].1,
+        committed(&vcs)[0].1,
         "ATM-7 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
     );
 }
 
 #[test]
 fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
-    let vcs = FakeRepository::default();
-    let outside = FakeRepository {
-        not_a_repository: true,
-        ..FakeRepository::default()
-    };
+    let vcs = repository();
+    let mut outside = repository();
+    outside.not_a_repository = true;
     let refused = |p: &mut Project, vcs: Option<&Vcs>, id: &str, files: &[String], message| {
         commit_task(p, vcs, id, files, message)
             .unwrap_err()
@@ -200,12 +225,20 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
     assert!(
         refused(&mut p, Some(&vcs.handle()), "T-1", &["../x".into()], None).contains("outside")
     );
-    assert!(vcs.committed().is_empty(), "nothing committed");
+    assert!(
+        refused(
+            &mut p,
+            Some(&vcs.handle()),
+            "T-1",
+            &["nope.rs".into()],
+            None
+        )
+        .contains("no such file")
+    );
+    assert_eq!(committed(&vcs), [], "nothing committed");
     // What git refuses, and the task left as it was
-    let hooked = FakeRepository {
-        refuse_commit: Some("the pre-commit hook said no".into()),
-        ..FakeRepository::default()
-    };
+    let mut hooked = repository();
+    hooked.refusing_hook = Some("the pre-commit hook said no".into());
     assert_eq!(
         refused(&mut p, Some(&hooked.handle()), "T-1", &a, None),
         "the pre-commit hook said no"
@@ -216,10 +249,8 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
 #[test]
 fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
     let claims = json!({"T-2": {"task": "T-2", "agent": "claude:other", "lease_expires_at": "2099-01-01T00:00:00Z"}});
-    let vcs = FakeRepository {
-        changed: vec!["src/mine.rs".into(), "src/shared/x.rs".into()],
-        ..FakeRepository::default()
-    };
+    // New files under src, one in the folder T-2 lists
+    let vcs = FakeRepository::with_files(&[("src/mine.rs", "m"), ("src/shared/x.rs", "x")]);
     let changes = |p: &Project, vcs: &FakeRepository, task: &str| {
         folder_changes(
             p,
@@ -238,10 +269,7 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
     let mine = with(json!({}), claims.clone(), "claude:other");
     assert!(changes(&mine, &vcs, "T-1").is_ok());
     assert!(changes(&p, &vcs, "T-2").is_ok());
-    let elsewhere = FakeRepository {
-        changed: vec!["src/shared.rs".into()],
-        ..FakeRepository::default()
-    };
+    let elsewhere = FakeRepository::with_files(&[("src/shared.rs", "s")]);
     assert_eq!(changes(&p, &elsewhere, "T-1").unwrap(), ["src/shared.rs"]);
     // Without git, nothing is looked at
     assert_eq!(
