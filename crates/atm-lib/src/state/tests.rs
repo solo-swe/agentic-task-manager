@@ -15,11 +15,12 @@ fn vocab() -> Vocabulary {
     Vocabulary::of_meta(&Map::new()).unwrap()
 }
 
+/// `command` on `t`, by `actor` (none: nobody named), at a fixed time, with no other tasks and no reviews.
 fn run(
     t: &mut Task,
     command: Command,
     options: &Options,
-    agent: Option<&str>,
+    actor: Option<&Actor>,
 ) -> Result<Option<String>> {
     let none = |_: &str| Ok(None);
     change_status(
@@ -28,7 +29,7 @@ fn run(
         options,
         &vocab(),
         &[],
-        agent.map(Actor::named).as_ref(),
+        actor,
         "2026-01-01T00:00:00Z",
         &none,
         &|_| None,
@@ -101,7 +102,12 @@ fn every_kind_and_command_follows_the_table() {
                 .map(|(_, _, to)| *to);
             let expected = expected
                 .or((command == Command::Skip && kind == Kind::Review).then_some(Kind::Skipped));
-            let result = run(&mut t, command, &full_options(), Some("alice"));
+            let result = run(
+                &mut t,
+                command,
+                &full_options(),
+                Some(&Actor::named("alice")),
+            );
             if let Some(to) = expected {
                 assert!(
                     result.is_ok(),
@@ -139,7 +145,13 @@ fn a_review_sent_back_is_asked_for_again_and_only_then() {
         note: Some("CR-1: round 2".into()),
         ..Options::default()
     };
-    run(&mut sent_back, Command::Review, &options, Some("claude:1")).unwrap();
+    run(
+        &mut sent_back,
+        Command::Review,
+        &options,
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap();
     assert_eq!(sent_back.to_value()["status"], "in_review");
     assert_eq!(sent_back.to_value()["review_state"], "waiting");
     assert!(sent_back.reviewed_at().is_none());
@@ -149,7 +161,13 @@ fn a_review_sent_back_is_asked_for_again_and_only_then() {
     );
     for state in ["waiting", "approved", "rejected"] {
         let mut t = task(json!({"id": "T-1", "status": "in_review", "review_state": state}));
-        let error = run(&mut t, Command::Review, &options, Some("claude:1")).unwrap_err();
+        let error = run(
+            &mut t,
+            Command::Review,
+            &options,
+            Some(&Actor::named("claude:1")),
+        )
+        .unwrap_err();
         assert!(
             error
                 .to_string()
@@ -187,7 +205,13 @@ fn start_needs_done_dependencies_and_records_who() {
     assert_eq!(error.to_string(), "can't start T-1: waiting on T-0 (todo)");
     let mut t = task(json!({"id": "T-1", "status": "todo", "agent": "old", "completed_at": "x"}));
     assert_eq!(
-        run(&mut t, Command::Start, &Options::default(), Some("bob")).unwrap(),
+        run(
+            &mut t,
+            Command::Start,
+            &Options::default(),
+            Some(&Actor::named("bob"))
+        )
+        .unwrap(),
         Some("todo".into())
     );
     assert_eq!(
@@ -207,11 +231,17 @@ fn done_records_the_outcome_and_a_batch_task_waits_for_the_sprint_review() {
         commit: Some("abc".into()),
         ..Options::default()
     };
-    run(&mut t, Command::Done, &options, Some("bob")).unwrap();
+    run(&mut t, Command::Done, &options, Some(&Actor::named("bob"))).unwrap();
     assert_eq!(t.to_value()["commit"], json!("abc"));
     assert_eq!(t.to_value()["notes"][0]["kind"], json!("outcome"));
     let mut b = task(json!({"id": "T-2", "status": "in_progress", "review": "batch"}));
-    run(&mut b, Command::Done, &options, Some("claude:1")).unwrap();
+    run(
+        &mut b,
+        Command::Done,
+        &options,
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap();
     assert_eq!(
         (
             b.to_value()["sprint_review"].clone(),
@@ -220,7 +250,13 @@ fn done_records_the_outcome_and_a_batch_task_waits_for_the_sprint_review() {
         (json!("pending"), json!("review"))
     );
     let mut r = task(json!({"id": "T-3", "status": "in_progress", "review": "blocker"}));
-    let error = run(&mut r, Command::Done, &options, Some("claude:1")).unwrap_err();
+    let error = run(
+        &mut r,
+        Command::Done,
+        &options,
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap_err();
     assert_eq!(error.code(), 2);
     assert!(error.to_string().starts_with(
         "T-3 is reviewed (blocker): open its code review with atm review create --task T-3"
@@ -237,21 +273,39 @@ fn a_review_keeps_its_rounds_and_its_decision_opens_one_way_out() {
             note: Some("Check".into()),
             ..Options::default()
         },
-        Some("a"),
+        Some(&Actor::named("a")),
     )
     .unwrap();
     assert_eq!(t.to_value()["review_state"], json!("waiting"));
-    let error = run(&mut t, Command::Done, &Options::default(), Some("a")).unwrap_err();
+    let error = run(
+        &mut t,
+        Command::Done,
+        &Options::default(),
+        Some(&Actor::named("a")),
+    )
+    .unwrap_err();
     assert_eq!(
         error.to_string(),
         "can't finish T-1: its review isn't approved (atm task review approve T-1 decides it)"
     );
-    let error = run(&mut t, Command::Reject, &Options::default(), Some("a")).unwrap_err();
+    let error = run(
+        &mut t,
+        Command::Reject,
+        &Options::default(),
+        Some(&Actor::named("a")),
+    )
+    .unwrap_err();
     assert_eq!(
         error.to_string(),
         "a review that isn't approved says why: --reason"
     );
-    run(&mut t, Command::Approve, &Options::default(), Some("u")).unwrap();
+    run(
+        &mut t,
+        Command::Approve,
+        &Options::default(),
+        Some(&Actor::named("u")),
+    )
+    .unwrap();
     assert_eq!(
         (
             t.to_value()["status"].clone(),
@@ -259,7 +313,13 @@ fn a_review_keeps_its_rounds_and_its_decision_opens_one_way_out() {
         ),
         (json!("in_review"), json!("approved"))
     );
-    run(&mut t, Command::Done, &Options::default(), Some("a")).unwrap();
+    run(
+        &mut t,
+        Command::Done,
+        &Options::default(),
+        Some(&Actor::named("a")),
+    )
+    .unwrap();
     assert_eq!(
         t.to_value()["reviews"],
         json!([{"from": "2026-01-01T00:00:00Z", "to": "2026-01-01T00:00:00Z", "outcome": "approved"}])
@@ -315,7 +375,7 @@ fn block_says_what_it_waits_for_and_unblock_turns_the_answers_into_a_note() {
             answers: vec!["A".into()],
             ..Options::default()
         },
-        Some("u"),
+        Some(&Actor::named("u")),
     )
     .unwrap();
     assert_eq!(t.to_value()["status"], json!("todo"));
@@ -389,26 +449,15 @@ fn two_review_statuses() -> Vocabulary {
     Vocabulary::of_meta(meta.as_object().unwrap()).unwrap()
 }
 
+/// `command` on `t` in a project of `vocab`, by nobody named, with no other tasks and no reviews.
 fn run_in(
     vocab: &Vocabulary,
     t: &mut Task,
     command: Command,
     options: &Options,
-    agent: Option<&str>,
 ) -> Result<Option<String>> {
     let none = |_: &str| Ok(None);
-    let agent = agent.map(Actor::named);
-    change_status(
-        t,
-        command,
-        options,
-        vocab,
-        &[],
-        agent.as_ref(),
-        "S",
-        &none,
-        &|_| None,
-    )
+    change_status(t, command, options, vocab, &[], None, "S", &none, &|_| None)
 }
 
 #[test]
@@ -423,7 +472,12 @@ fn start_from_review_needs_its_decision_to_send_it_back_to_work() {
             "id": "T-1", "status": "in_review", "review_state": state,
             "review_requested_at": "R", "reviewed_at": "D"
         }));
-        let result = run(&mut t, Command::Start, &Options::default(), Some("a"));
+        let result = run(
+            &mut t,
+            Command::Start,
+            &Options::default(),
+            Some(&Actor::named("a")),
+        );
         if allowed {
             result.unwrap();
             assert_eq!(t.to_value()["status"], json!("in_progress"), "{state}");
@@ -490,7 +544,13 @@ fn drop_undoes_the_rejected_work() {
         "id": "T-1", "status": "in_review", "review_state": "rejected", "commit": "abc",
         "started_by": "a", "review_requested_at": "R"
     }));
-    run(&mut t, Command::Drop, &Options::default(), Some("u")).unwrap();
+    run(
+        &mut t,
+        Command::Drop,
+        &Options::default(),
+        Some(&Actor::named("u")),
+    )
+    .unwrap();
     assert_eq!(t.to_value()["status"], json!("todo"));
     for gone in [
         "commit",
@@ -510,7 +570,7 @@ fn the_review_decisions_record_what_was_decided() {
         &mut t,
         Command::Approve,
         &opts(|o| o.note = Some("fine".into())),
-        Some("u"),
+        Some(&Actor::named("u")),
     )
     .unwrap();
     assert_eq!(
@@ -521,7 +581,13 @@ fn the_review_decisions_record_what_was_decided() {
         (json!("2026-01-01T00:00:00Z"), json!("Approved: fine"))
     );
     let mut t = in_review();
-    run(&mut t, Command::Approve, &Options::default(), Some("u")).unwrap();
+    run(
+        &mut t,
+        Command::Approve,
+        &Options::default(),
+        Some(&Actor::named("u")),
+    )
+    .unwrap();
     assert_eq!(t.to_value()["notes"][0]["text"], json!("Approved"));
     for (command, state) in [
         (Command::RequestChanges, "changes_requested"),
@@ -529,16 +595,21 @@ fn the_review_decisions_record_what_was_decided() {
     ] {
         let mut t = in_review();
         assert_eq!(
-            run(&mut t, command, &Options::default(), Some("u"))
-                .unwrap_err()
-                .to_string(),
+            run(
+                &mut t,
+                command,
+                &Options::default(),
+                Some(&Actor::named("u"))
+            )
+            .unwrap_err()
+            .to_string(),
             "a review that isn't approved says why: --reason"
         );
         run(
             &mut t,
             command,
             &opts(|o| o.reason = Some("no".into())),
-            Some("u"),
+            Some(&Actor::named("u")),
         )
         .unwrap();
         assert_eq!(t.to_value()["review_state"], json!(state));
@@ -569,7 +640,7 @@ fn an_empty_reason_is_no_reason() {
 fn a_decision_keeps_the_review_status_the_task_is_in() {
     let vocab = two_review_statuses();
     let mut t = task(json!({"id": "T-1", "status": "uat", "review_state": "waiting"}));
-    run_in(&vocab, &mut t, Command::Approve, &Options::default(), None).unwrap();
+    run_in(&vocab, &mut t, Command::Approve, &Options::default()).unwrap();
     assert_eq!(t.to_value()["status"], json!("uat"));
 }
 
@@ -577,7 +648,7 @@ fn a_decision_keeps_the_review_status_the_task_is_in() {
 fn status_chooses_among_the_destination_kinds_statuses() {
     let vocab = two_review_statuses();
     let mut t = task(json!({"id": "T-1", "status": "doing"}));
-    run_in(&vocab, &mut t, Command::Review, &Options::default(), None).unwrap();
+    run_in(&vocab, &mut t, Command::Review, &Options::default()).unwrap();
     assert_eq!(
         t.to_value()["status"],
         json!("qa"),
@@ -589,7 +660,6 @@ fn status_chooses_among_the_destination_kinds_statuses() {
         &mut t,
         Command::Review,
         &opts(|o| o.status = Some("uat".into())),
-        None,
     )
     .unwrap();
     assert_eq!(t.to_value()["status"], json!("uat"));
@@ -603,7 +673,6 @@ fn status_chooses_among_the_destination_kinds_statuses() {
             &mut t,
             Command::Review,
             &opts(|o| o.status = Some(chosen.into())),
-            None,
         )
         .unwrap_err();
         assert_eq!(
@@ -619,7 +688,7 @@ fn a_refusal_names_every_status_the_command_applies_to() {
     let vocab = two_review_statuses();
     let mut t = task(json!({"id": "T-1", "status": "todo"}));
     assert_eq!(
-        run_in(&vocab, &mut t, Command::Approve, &Options::default(), None)
+        run_in(&vocab, &mut t, Command::Approve, &Options::default())
             .unwrap_err()
             .to_string(),
         "can't approve T-1: it is todo, not qa or uat"
@@ -706,20 +775,20 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
 fn done_asks_an_agent_for_the_review_its_mode_needs() {
     for (mode, agent, outcome) in [
         // blocker and async: an agent asks for the review; a person may finish it
-        ("blocker", Some("claude:1"), None),
-        ("async", Some("claude:1"), None),
-        ("blocker", Some("alice"), Some("outcome")),
+        ("blocker", Some(Actor::named("claude:1")), None),
+        ("async", Some(Actor::named("claude:1")), None),
+        ("blocker", Some(Actor::named("alice")), Some("outcome")),
         ("async", None, Some("outcome")),
         // batch: a person's done is an ordinary done
-        ("batch", Some("alice"), Some("outcome")),
-        ("none", Some("claude:1"), Some("outcome")),
+        ("batch", Some(Actor::named("alice")), Some("outcome")),
+        ("none", Some(Actor::named("claude:1")), Some("outcome")),
     ] {
         let mut t = task(json!({"id": "T-1", "status": "in_progress", "review": mode}));
         let result = run(
             &mut t,
             Command::Done,
             &opts(|o| o.note = Some("n".into())),
-            agent,
+            agent.as_ref(),
         );
         match outcome {
             None => assert_eq!(result.unwrap_err().code(), 2, "{mode} {agent:?}"),
@@ -744,7 +813,13 @@ fn done_from_an_approved_review_records_who_finished_it_and_no_sprint_review() {
     let mut t = task(json!({
         "id": "T-1", "status": "in_review", "review": "batch", "review_state": "approved"
     }));
-    run(&mut t, Command::Done, &Options::default(), Some("claude:1")).unwrap();
+    run(
+        &mut t,
+        Command::Done,
+        &Options::default(),
+        Some(&Actor::named("claude:1")),
+    )
+    .unwrap();
     assert_eq!(t.to_value()["completed_by"], json!("claude:1"));
     assert!(t.to_value().get("sprint_review").is_none());
 }
@@ -817,7 +892,7 @@ fn block_with_a_reason_notes_it_and_keeps_who_started_the_work() {
             o.waiting_on = Some("agent".into());
             o.reason = Some("needs T-2".into());
         }),
-        Some("a"),
+        Some(&Actor::named("a")),
     )
     .unwrap();
     assert_eq!(

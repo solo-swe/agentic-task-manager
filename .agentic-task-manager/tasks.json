@@ -12483,9 +12483,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T16:56:40Z",
+      "updated_at": "2026-12-10T17:18:54Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -12519,20 +12519,32 @@
           "kind": "rejection",
           "text": "CR-289 round 1: 2 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:18:54Z",
+          "kind": "review",
+          "text": "CR-289: round 2",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-10T16:05:13Z",
       "started_by": "claude:04883633",
-      "commit": "047f66e2cd6f87533edd84f4ba8389a2fab9ab6a",
+      "commit": "d4a84e7992b7b1bec798d03d726350035bdcfc65",
       "code_reviews": [
         {
           "id": "01a260c9-df21-7649-9592-c7c3d9ee6426",
           "ref": "CR-289"
         }
       ],
-      "review_requested_at": "2026-12-10T16:29:32Z",
-      "review_state": "changes_requested",
-      "reviewed_at": "2026-12-10T16:56:40Z"
+      "review_requested_at": "2026-12-10T17:18:54Z",
+      "reviews": [
+        {
+          "from": "2026-12-10T16:29:32Z",
+          "to": "2026-12-10T16:56:40Z",
+          "outcome": "changes_requested"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a25f46-7689-7163-a0d7-400d7be2386e",
