@@ -336,7 +336,11 @@
       "files": {
         ".atm-home/workspaces/work.json": false,
         ".atm-home/workspaces/client.json": { "version": 1, "projects": [] },
-        ".atm-home/recent.json": { "workspace": "client" }
+        ".atm-home/recent.json": {
+          "workspace": "client",
+          "projects": {},
+          "accessed": { "workspaces": ["client"], "projects": {} }
+        }
       }
     }
   },
@@ -443,7 +447,7 @@
     }
   },
   {
-    "name": "workspace move puts one before another or at the end; the list follows; a rename keeps its place (ATM-839)",
+    "name": "workspace move puts one before another or at the end; the list follows; a rename keeps its place; with none opened, the first is the one opened on (ATM-839)",
     "setup": {
       "commands": [
         ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" \"$ATM\" workspace create work"],
@@ -455,7 +459,7 @@
     },
     "args": ["workspace", "list"],
     "expect": {
-      "stdout": "client   0 projects\nhome     0 projects\ndefault  0 projects  (opened last)\n",
+      "stdout": "client   0 projects  (opened last)\nhome     0 projects\ndefault  0 projects\n",
       "files": {
         "moved.txt": "Moved the workspace work before default: work, default, home.\n",
         "end.txt": "Moved the workspace default to the end: work, home, default.\n",

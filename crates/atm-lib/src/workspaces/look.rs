@@ -2,10 +2,10 @@
 //! among the others; and the request bodies that ask for them.
 
 use atm_common::{Error, Result, WorkspaceLook};
-use atm_db::registry::{FileRegistry, move_workspace};
+use atm_db::LookEdit;
 use serde::{Deserialize, Serialize};
 
-use super::Workspaces;
+use super::{Workspaces, known};
 
 /// A new workspace (the server's POST body; the app's `create_workspace`): its ID and, when given, its look.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -91,10 +91,10 @@ impl WorkspaceEdit {
 
 impl Workspaces {
     /// Change how workspace `id` looks (ATM-839): each of `name`, `icon` (a Lucide name, ATM-885) and `color` (one of
-    /// [`atm_db::registry::WORKSPACE_COLORS`]) given is set, or cleared when empty. Its look afterwards.
+    /// [`atm_db::workspace_store::WORKSPACE_COLORS`]) given is set, or cleared when empty. Its look afterwards.
     ///
     /// # Errors
-    /// No such workspace, a value that isn't one, the state folder's lock or the file.
+    /// No such workspace, a value that isn't one, the store.
     pub fn edit(
         &self,
         id: &str,
@@ -102,7 +102,14 @@ impl Workspaces {
         icon: Option<&str>,
         color: Option<&str>,
     ) -> Result<WorkspaceEdit> {
-        let look = FileRegistry::workspace(&self.home, id).edit_look(name, icon, color)?;
+        let edit = LookEdit {
+            name: name.map(String::from),
+            icon: icon.map(String::from),
+            color: color.map(String::from),
+        };
+        // A value that isn't one is refused before whether the workspace is there is asked
+        edit.check()?;
+        let look = self.store.edit_look(&known(id)?, &edit)?;
         Ok(WorkspaceEdit {
             look,
             ..WorkspaceEdit::of(id)
@@ -112,9 +119,11 @@ impl Workspaces {
     /// Move workspace `id` just before `before`, or to the end without one (ATM-839): the order afterwards.
     ///
     /// # Errors
-    /// No such workspace, `before` the workspace itself, the state folder's lock or the order's file.
+    /// No such workspace, `before` the workspace itself, the store.
     pub fn move_before(&self, id: &str, before: Option<&str>) -> Result<Vec<String>> {
-        move_workspace(&self.home, id, before)
+        let before = before.map(known).transpose()?;
+        let order = self.store.move_before(&known(id)?, before.as_ref())?;
+        Ok(order.iter().map(ToString::to_string).collect())
     }
 
     /// Make a workspace with its look (the app's `create_workspace`, the server's POST; ATM-840, ATM-841). A look atm

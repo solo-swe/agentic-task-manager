@@ -8,9 +8,8 @@ use std::sync::{Arc, Mutex};
 use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, RemovedProject,
 };
-use atm_common::{Error, FileStamp, FolderStamp, ProjectEntry, Result};
-use atm_db::registry::{DEFAULT_WORKSPACE, FileRegistry};
-use atm_db::{OnChange, StoreStamp, Subscription};
+use atm_common::{Error, FolderStamp, Order, ProjectEntry, Result, Revision, WorkspaceId};
+use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
 use super::listing::SummaryRecord;
 use super::{MAX_SERVED_BYTES, Member};
@@ -21,7 +20,8 @@ use crate::snapshot::project_stamp;
 /// One workspace: its list of projects, and each one's summary, computed again only when its task data or claims
 /// changed, or the day did (the completions count by day), or a project its tasks depend on did (T-553).
 pub struct Workspace {
-    pub(super) registry: FileRegistry,
+    store: Arc<dyn WorkspaceStore>,
+    id: WorkspaceId,
     /// Where the time comes from: the day its summaries are counted by
     pub(super) clock: Arc<dyn atm_common::Clock>,
     pub(super) summaries: Mutex<HashMap<String, SummaryRecord>>,
@@ -44,9 +44,10 @@ pub struct ProjectStamp {
 }
 
 impl Workspace {
-    pub(super) fn new(registry: FileRegistry) -> Self {
+    pub(super) fn new(store: Arc<dyn WorkspaceStore>, id: WorkspaceId) -> Self {
         Self {
-            registry,
+            store,
+            id,
             clock: Arc::new(atm_common::SystemClock),
             summaries: Mutex::new(HashMap::new()),
         }
@@ -55,29 +56,29 @@ impl Workspace {
     /// Its ID.
     #[must_use]
     pub fn id(&self) -> &str {
-        self.registry.id()
+        self.id.as_str()
     }
 
     /// How it looks: its name, icon and color, those set (ATM-839).
     pub(super) fn look(&self) -> atm_common::WorkspaceLook {
-        self.registry.look()
+        self.store.look(&self.id)
     }
 
     /// Where its project `id`'s logo is served, relative to the dashboard: `p/<id>/logo` in `default` (the v1
     /// address), `api/v2/workspaces/<w>/projects/<id>/logo` in another.
     #[must_use]
     pub fn logo_route(&self, id: &str) -> String {
-        if self.id() == DEFAULT_WORKSPACE {
+        if self.id.is_default() {
             format!("p/{id}/logo")
         } else {
             format!("api/v2/workspaces/{}/projects/{id}/logo", self.id())
         }
     }
 
-    /// Its projects' entries as its file has them now (read without the lock, on every request).
+    /// Its projects' entries as its store has them now, in the user's order (a cheap read, on every request).
     #[must_use]
     pub fn entries(&self) -> Vec<ProjectEntry> {
-        self.registry.entries()
+        self.store.projects(&self.id, Order::Display)
     }
 
     /// Its projects as its file lists them, each with `missing` (no readable task file there now): `{id, name, path,
@@ -88,16 +89,16 @@ impl Workspace {
         self.entries()
             .into_iter()
             .map(|entry| ListedProject {
-                missing: atm_db::registry::is_missing(&entry),
+                missing: registry::is_missing(&entry),
                 entry,
             })
             .collect()
     }
 
-    /// Its file's stamp: it changes when the list does.
+    /// What its record is at: it changes when the list does.
     #[must_use]
-    pub fn stamp(&self) -> Option<FileStamp> {
-        self.registry.stamp()
+    pub fn stamp(&self) -> Option<Revision> {
+        self.store.revision(&self.id)
     }
 
     /// The entry of its project `id`.
@@ -180,39 +181,39 @@ impl Workspace {
                 }
             }
         }
-        parts.push(self.registry.subscribe(on_change)?);
+        parts.push(self.store.subscribe(on_change)?);
         Ok(Subscription::merged(parts))
     }
 
-    /// Its projects, each with whether it is missing, read under the lock (a damaged file is replaced).
+    /// Its projects, each with whether it is missing (a record that couldn't be read is replaced).
     ///
     /// # Errors
-    /// The state folder's lock or the workspace's file.
+    /// The store.
     pub fn list_projects(&self) -> Result<ProjectList> {
-        self.registry.list_projects()
+        registry::list_projects(self.store.as_ref(), &self.id)
     }
 
     /// Add the project at `target` (a folder in it; `cwd` when none).
     ///
     /// # Errors
-    /// Not a folder, no task file there, a project that opted out of the dashboard, the lock or the file.
+    /// Not a folder, no task file there, a project that opted out of the dashboard, the store.
     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
-        self.registry.add_project(target, cwd)
+        registry::add_project(self.store.as_ref(), &self.id, target, cwd)
     }
 
     /// Remove the project with the ID or path `target`.
     ///
     /// # Errors
-    /// No such project, the lock or the file.
+    /// No such project, the store.
     pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
-        self.registry.remove_project(target, cwd)
+        registry::remove_project(self.store.as_ref(), &self.id, target, cwd)
     }
 
     /// Remove the projects whose task folder is gone.
     ///
     /// # Errors
-    /// The lock or the file.
+    /// The store.
     pub fn prune(&self) -> Result<PrunedProjects> {
-        self.registry.prune()
+        registry::prune(self.store.as_ref(), &self.id)
     }
 }

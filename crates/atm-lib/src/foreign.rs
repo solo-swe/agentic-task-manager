@@ -48,7 +48,7 @@ struct ProjectRegistration {
 /// The registered projects of a state folder, and what they were read for.
 struct Registry {
     /// Each workspace's ID and its file's stamp
-    stamp: Vec<(String, Option<FileStamp>)>,
+    stamp: Vec<(String, Option<atm_common::Revision>)>,
     at: Instant,
     projects: Arc<Vec<ProjectRegistration>>,
 }
@@ -154,7 +154,7 @@ fn registry(home: &Path) -> Arc<Vec<ProjectRegistration>> {
     let workspaces = Workspaces::at(home);
     let ids = workspaces.ids();
     let listed: Vec<_> = ids.iter().filter_map(|id| workspaces.get(id)).collect();
-    let stamp: Vec<(String, Option<FileStamp>)> = listed
+    let stamp: Vec<(String, Option<atm_common::Revision>)> = listed
         .iter()
         .map(|w| (w.id().to_string(), w.stamp()))
         .collect();

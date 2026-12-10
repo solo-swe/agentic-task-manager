@@ -30,7 +30,7 @@ flowchart TB
   subgraph db["atm-db: the stores"]
     Store["Store trait / MemoryStore / JsonGitStore"]:::done
     WorkingCopy:::done
-    Registry["registry: WorkspaceLook, RecentRecord"]:::done
+    Registry["registry: a project folder's inspection over a WorkspaceStore (register, list, add, remove, prune)"]:::done
     Merge["merge drivers, migrations"]:::kept
   end
 
@@ -78,6 +78,13 @@ flowchart TB
     Foreign["the registry looked up in the project's state folder (other_projects, registered_project, the key warning); the default base asked of its version control"]:::done
   end
 
+  subgraph redesign["ADR-013: real seams, not artificial ones"]
+    WorkspaceStore["WorkspaceStore trait: FileWorkspaceStore, MemoryWorkspaceStore; WorkspaceId, ProjectId, Order, AccessRecord, Revision (atm-common); Workspaces on it"]:::done
+    AtmConfig["AtmConfig (config folder, ATM_ variables, app parameters, or built in code), ProjectConfig"]:::todo
+    NoSource["atm-api on atm-lib's own types, no Source traits or AtmLib adapter"]:::todo
+    AppCli["the app and the CLI on AtmConfig; typed IDs at the edges"]:::todo
+  end
+
   subgraph finish["closing ATM-918"]
     Rename["the task file's ProjectRecord is the record everywhere: Store::record, ChangeData::record, Vocabulary::of_record, its fields and names"]:::done
     Docs["layered-architecture.md, AGENTS.md"]:::done
@@ -85,12 +92,20 @@ flowchart TB
     CodeReview["open the code review"]:::todo
   end
 
-  common --> db --> lib --> fronts --> finish
+  common --> db --> lib --> fronts --> redesign --> finish
 ```
 
 ## Where the work is
 
-- **Done last:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+- **Redesign (ADR-013), slice 1 done:** the workspaces are a `WorkspaceStore` (atm-db): `FileWorkspaceStore` keeps
+  them in the state folder's files as before, `MemoryWorkspaceStore` in memory for a test, and both pass one set of
+  contract tests. Their IDs are `WorkspaceId` and `ProjectId` (atm-common), checked once where they come in; what was
+  opened is no record of its own but an order, `workspaces(Order::LastAccessed)`, kept by the store when atm-lib
+  says a workspace was opened (`accessed`; a poll never counts). The registry is what is left: a project folder's
+  inspection (register, list, add, remove, prune) over any `WorkspaceStore`. atm-lib's `Workspaces` holds a store
+  (`Workspaces::in_store`), so its tests run in memory. **Next:** `AtmConfig` and `ProjectConfig`, then atm-api
+  without its `Source` traits.
+- **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a
   project on atm-lib's `MemoryStore` (the `memory` feature, a dev-dependency only, so the CLI's own code still can't

@@ -78,8 +78,9 @@ impl Project {
             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
         })?;
         let paths = atm_db::jsongit::paths::find_paths(root)?;
-        atm_db::registry::register(&paths, true)?;
-        Ok(atm_db::registry::registered_id(&paths))
+        let store = self.workspace_store();
+        atm_db::registry::register(&store, &paths, true)?;
+        Ok(atm_db::registry::registered_id(&store, &paths))
     }
 
     /// The harness hook's cheap way into `default` (after every tool call): one read of the workspace's file, and
@@ -89,8 +90,13 @@ impl Project {
         if let Some(root) = self.root()
             && let Ok(paths) = atm_db::jsongit::paths::find_paths(root)
         {
-            let _ = atm_db::registry::register_if_needed(&paths);
+            let _ = atm_db::registry::register_if_needed(&self.workspace_store(), &paths);
         }
+    }
+
+    /// The workspaces of its state folder ([`Project::state_dir`]).
+    fn workspace_store(&self) -> atm_db::FileWorkspaceStore {
+        atm_db::FileWorkspaceStore::at(&self.state_dir())
     }
 
     /// What only its store has (the JSON-in-git store's merge driver, migrations and file locations), or none for a

@@ -1,47 +1,26 @@
-//! What was opened last (`recent.json` in the state folder): the workspace, and in each, the project.
+//! What the user opened: the workspace opened last, which the dashboard and the app open on.
 
-use atm_common::Result;
-use atm_db::registry::{DEFAULT_WORKSPACE, read_recent, write_recent};
+use atm_common::{Order, Result, WorkspaceId};
 
-use super::Workspaces;
+use super::{Workspaces, known};
 
 impl Workspaces {
-    /// The workspace opened last, if it is still there; else `default`.
+    /// The workspace opened last, if it is still there; else the first in the user's order (`default` until moved).
     #[must_use]
     pub fn recent(&self) -> String {
-        read_recent(&self.home)
-            .workspace()
-            .filter(|id| self.get(id).is_some())
-            .unwrap_or(DEFAULT_WORKSPACE)
-            .to_string()
+        self.store
+            .workspaces(Order::LastAccessed)
+            .first()
+            .map_or_else(|| WorkspaceId::DEFAULT.to_string(), ToString::to_string)
     }
 
-    /// Workspace `id` was opened (in the dashboard or the app): remember it, writing only when it wasn't already the
-    /// last opened, so a poll doesn't rewrite the file.
+    /// Workspace `id` was opened (in the dashboard or the app): it goes first in what was opened. The store writes
+    /// only when that changes, so a poll doesn't rewrite it.
     ///
     /// # Errors
-    /// The state folder's lock or `recent.json`.
+    /// No such workspace, the store.
     pub fn opened(&self, id: &str) -> Result<()> {
-        if read_recent(&self.home).workspace() == Some(id) {
-            return Ok(());
-        }
-        self.set_recent(id, None)
-    }
-
-    /// The project opened last in workspace `id`, if any.
-    #[must_use]
-    pub fn recent_project(&self, id: &str) -> Option<String> {
-        read_recent(&self.home).project_in(id).map(String::from)
-    }
-
-    /// Remember that workspace `id` was opened (and in it, `project`).
-    ///
-    /// # Errors
-    /// The state folder's lock or `recent.json`.
-    pub fn set_recent(&self, id: &str, project: Option<&str>) -> Result<()> {
-        let mut recent = read_recent(&self.home);
-        recent.open(id, project);
-        write_recent(&self.home, &recent)
+        self.store.accessed(&known(id)?, None)
     }
 }
 

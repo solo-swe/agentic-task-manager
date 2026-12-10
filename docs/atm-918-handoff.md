@@ -32,7 +32,12 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | 7 | Front ends take a `Project` / `Workspaces`, tested on the in-memory store | done (the CLI's `WorkingFolder`, `167be9c6` to `8d576ce`) |
 | then | Rename the store's `document()` to `record()`, and what holds a `ProjectRecord` | done |
 | then | Update `docs/layered-architecture.md` and AGENTS.md | done |
-| then | Unit coverage toward 99%+, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+| R | The redesign the user asked for at 86% unit coverage, "no arbitrary artificial seams": [ADR-013](adr/ADR-013-stores-addresses-and-config.md) | in progress, one slice at a time, each agreed with the user |
+| R1 | `WorkspaceStore` (files, memory), `WorkspaceId`/`ProjectId`, access as an `Order`; `Workspaces` and the registry on it | done |
+| R2 | `AtmConfig` and `ProjectConfig` | not started |
+| R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go | not started |
+| R4 | The app and the CLI on `AtmConfig`; typed IDs at the edges | not started |
+| then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
 
@@ -228,6 +233,12 @@ Each was reported when it was made; none was objected to, and none was explicitl
 decision (2026-12-10): what atm does with invalid data is not settled here; it is to be challenged with real-life edge
 cases before it is decided. The whole plan stays in ATM-918 (no split into further tasks).
 
+- The workspace store (R1): `atm workspace create default` makes nothing (it wrote a file, though `default` is
+  always there). With nothing opened yet, the workspace the dashboard and the app open on is the first in the user's
+  order, not always `default`. Opening a workspace that isn't there is refused and remembered nowhere (it was
+  remembered). `recent.json` also keeps each workspace's projects most recent first (`accessed`), still writing the
+  `workspace` and `projects` fields older atm reads. What a project in a workspace last opened was is no longer read
+  by anything (no caller used it).
 - A field that should hold a list and holds a text reads as no list (five tests had pinned the Python-style reading
   of a text as its characters).
 - `Task::rename_in` renames in place and keeps the first of `from` and `to` when a task had both.

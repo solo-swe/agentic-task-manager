@@ -1,0 +1,93 @@
+//! What the user opened is read from what the file holds, whatever else it holds, in the order they opened it, and
+//! written back with it; a file from before ADR-013 still reads, and is still written for an older atm.
+
+use serde_json::json;
+
+use super::{AccessRecord, KEPT};
+use crate::{ProjectId, WorkspaceId};
+
+fn w(id: &str) -> WorkspaceId {
+    WorkspaceId::parse(id).unwrap()
+}
+
+fn p(id: &str) -> ProjectId {
+    ProjectId::parse(id).unwrap()
+}
+
+#[test]
+fn nothing_was_opened_in_an_empty_or_unusable_file() {
+    for stored in [
+        json!(null),
+        json!([]),
+        json!({}),
+        json!({"workspace": 7, "projects": "all"}),
+        json!({"accessed": {"workspaces": "x", "projects": []}}),
+    ] {
+        let record = AccessRecord::from_value(stored.clone());
+        assert_eq!(record.workspaces(), Vec::<WorkspaceId>::new(), "{stored}");
+        assert_eq!(
+            record.projects_in(&w("default")),
+            Vec::<ProjectId>::new(),
+            "{stored}"
+        );
+    }
+}
+
+#[test]
+fn a_file_from_before_gives_the_last_workspace_and_each_ones_last_project() {
+    let record = AccessRecord::from_value(
+        json!({"workspace": "home", "projects": {"home": "p2", "work": "p1"}}),
+    );
+    assert_eq!(record.workspaces(), vec![w("home")]);
+    assert_eq!(record.projects_in(&w("work")), vec![p("p1")]);
+    assert_eq!(record.projects_in(&w("lab")), Vec::<ProjectId>::new());
+}
+
+#[test]
+fn what_is_opened_goes_first_once_and_older_atm_still_reads_the_last() {
+    let mut record = AccessRecord::from_value(json!({"workspace": "home", "extra": [1]}));
+    record.open(&w("work"), Some(&p("a")));
+    record.open(&w("work"), Some(&p("b")));
+    record.open(&w("home"), None);
+    record.open(&w("work"), Some(&p("a")));
+    assert_eq!(record.workspaces(), vec![w("work"), w("home")]);
+    assert_eq!(record.projects_in(&w("work")), vec![p("a"), p("b")]);
+    let stored = json!(record);
+    assert_eq!(stored["workspace"], "work");
+    assert_eq!(stored["projects"], json!({"work": "a"}));
+    assert_eq!(stored["extra"], json!([1]), "what atm doesn't know stays");
+}
+
+#[test]
+fn a_workspace_renamed_keeps_its_place_and_projects_and_one_deleted_drops_them() {
+    let mut record = AccessRecord::default();
+    record.open(&w("lab"), Some(&p("x")));
+    record.open(&w("work"), Some(&p("a")));
+    record.moved(&w("lab"), Some(&w("research")));
+    assert_eq!(record.workspaces(), vec![w("work"), w("research")]);
+    assert_eq!(record.projects_in(&w("research")), vec![p("x")]);
+    record.moved(&w("work"), None);
+    assert_eq!(record.workspaces(), vec![w("research")]);
+    assert_eq!(record.projects_in(&w("work")), Vec::<ProjectId>::new());
+    assert_eq!(json!(record)["workspace"], "research");
+    record.moved(&w("research"), None);
+    assert_eq!(
+        json!(record).get("workspace"),
+        None,
+        "none opened, none written"
+    );
+}
+
+#[test]
+fn ids_that_arent_ids_are_left_out_and_old_ones_fall_off_the_end() {
+    let record = AccessRecord::from_value(json!({"accessed": {"workspaces": [".x", "work", 3]}}));
+    assert_eq!(record.workspaces(), vec![w("work")]);
+    let mut record = AccessRecord::default();
+    for n in 0..=KEPT {
+        record.open(&w(&format!("w{n}")), None);
+    }
+    let kept = record.workspaces();
+    assert_eq!(kept.len(), KEPT);
+    assert_eq!(kept[0], w(&format!("w{KEPT}")));
+    assert!(!kept.contains(&w("w0")), "the oldest fell off");
+}

@@ -13,6 +13,7 @@ pub mod registry;
 pub mod stamp;
 pub mod subscription;
 pub mod working;
+pub mod workspace_store;
 
 #[cfg(test)]
 mod test_dir;
@@ -23,3 +24,6 @@ pub use memory::MemoryStore;
 pub use open::{ProjectSettings, ProjectStore, open};
 pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};
+pub use workspace_store::{
+    FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, Updated, WorkspaceStore,
+};

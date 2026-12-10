@@ -166,7 +166,7 @@ fn summary_stamp(stamp: &ProjectStamp, now: i64) -> SummaryStamp {
 /// none for a project that can't be read).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ListingStamp {
-    pub workspace: Option<FileStamp>,
+    pub workspace: Option<atm_common::Revision>,
     pub summaries: Vec<Option<SummaryStamp>>,
     pub worktrees: Vec<Vec<WorkingCopy>>,
     pub logos: Vec<Option<FileStamp>>,

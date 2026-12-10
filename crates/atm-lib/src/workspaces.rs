@@ -1,6 +1,6 @@
-//! Workspaces (ADR-003 §1): named lists of projects in atm's state folder, `default` always there. `Workspaces` is the
-//! state folder's set of them: made, renamed and deleted here, their look and place ([`look`]), what was opened last
-//! ([`recent`]) and the projects they list ([`membership`]). A [`Workspace`] is one list, with its projects'
+//! Workspaces (ADR-003 §1, ADR-013): named lists of projects, kept in a [`WorkspaceStore`] (atm's state folder's files,
+//! or memory in a test), `default` always there. `Workspaces` is the set of them: made, renamed and deleted here, their
+//! look and place ([`look`]), what was opened last ([`recent`]) and the projects they list ([`membership`]). A [`Workspace`] is one list, with its projects'
 //! summaries, worktrees and logos ([`listing`]: what the dashboard's project list shows), and a [`Member`] one of its
 //! projects, what each read about it is answered from. A project whose files are broken is listed as missing, never
 //! breaking the list (F18).
@@ -23,12 +23,12 @@ pub use workspace::{ProjectStamp, Workspace, too_large};
 pub use atm_db::{CopyStamp, StoreStamp};
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::home::state_dir;
-use atm_common::{Error, Result};
-use atm_db::registry::{DEFAULT_WORKSPACE, FileRegistry, ordered_workspace_ids, read_recent};
+use atm_common::{Error, Order, Result, WorkspaceId};
+use atm_db::{FileWorkspaceStore, WorkspaceStore};
 
 /// Task data atm will read into memory to show (a big project's archive is a few MB).
 pub const MAX_SERVED_BYTES: u64 = 100_000_000;
@@ -37,10 +37,16 @@ pub const SEARCH_QUERY_CAP: usize = 200;
 /// Task IDs per project in a search's answer.
 pub const SEARCH_RESULTS_CAP: usize = 200;
 
-/// The workspaces of a state folder. Each one is opened once and kept (with its summary cache) while it exists.
+/// The user's workspaces. Each one is opened once and kept (with its summary cache) while it exists.
 pub struct Workspaces {
-    home: PathBuf,
-    opened: Mutex<HashMap<String, Arc<Workspace>>>,
+    store: Arc<dyn WorkspaceStore>,
+    opened: Mutex<HashMap<WorkspaceId, Arc<Workspace>>>,
+}
+
+/// `id` as the ID of a workspace that should be there: one that isn't an ID is no workspace (`NotFound`).
+fn known(id: &str) -> Result<WorkspaceId> {
+    WorkspaceId::parse(id)
+        .map_err(|_| Error::NotFound(format!("no workspace {id} (see `atm workspace list`)")))
 }
 
 impl Workspaces {
@@ -53,8 +59,14 @@ impl Workspaces {
     /// The workspaces of the state folder `home` (the server's, given on its command line).
     #[must_use]
     pub fn at(home: &Path) -> Self {
+        Self::in_store(Arc::new(FileWorkspaceStore::at(home)))
+    }
+
+    /// The workspaces `store` keeps (a test's in memory).
+    #[must_use]
+    pub fn in_store(store: Arc<dyn WorkspaceStore>) -> Self {
         Self {
-            home: home.to_path_buf(),
+            store,
             opened: Mutex::new(HashMap::new()),
         }
     }
@@ -62,7 +74,11 @@ impl Workspaces {
     /// Their IDs, in the user's order (ATM-839): `default` first and the rest sorted, until they are moved.
     #[must_use]
     pub fn ids(&self) -> Vec<String> {
-        ordered_workspace_ids(&self.home)
+        self.store
+            .workspaces(Order::Display)
+            .iter()
+            .map(ToString::to_string)
+            .collect()
     }
 
     /// The workspaces, in the user's order, and the one opened last.
@@ -92,53 +108,50 @@ impl Workspaces {
     /// The workspace `id`, if there is one.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<Arc<Workspace>> {
-        let registry = FileRegistry::workspace(&self.home, id);
-        if !atm_db::registry::valid_workspace_id(id) || !registry.exists() {
-            return None;
-        }
+        let id = WorkspaceId::parse(id)
+            .ok()
+            .filter(|id| self.store.exists(id))?;
         let mut opened = self
             .opened
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Some(Arc::clone(
-            opened
-                .entry(id.to_string())
-                .or_insert_with(|| Arc::new(Workspace::new(registry))),
-        ))
+        Some(Arc::clone(opened.entry(id.clone()).or_insert_with(|| {
+            Arc::new(Workspace::new(Arc::clone(&self.store), id))
+        })))
     }
 
     /// Make workspace `id`, with no projects. Whether it was made (false: it was there already).
     ///
     /// # Errors
-    /// An invalid ID, the state folder's lock or the file.
+    /// An invalid ID, the store.
     pub fn create(&self, id: &str) -> Result<bool> {
-        FileRegistry::workspace(&self.home, id).create()
+        self.store.create(&WorkspaceId::parse(id)?)
     }
 
     /// Delete workspace `id`; its projects stay where they are, and in the other workspaces that list them.
     ///
     /// # Errors
-    /// `default`, no such workspace, the state folder's lock or the file.
+    /// `default`, no such workspace, the store.
     pub fn delete(&self, id: &str) -> Result<()> {
-        FileRegistry::workspace(&self.home, id).delete()?;
-        self.forget(id);
+        let id = known(id)?;
+        self.store.delete(&id)?;
+        self.forget(&id);
         Ok(())
     }
 
-    /// Rename workspace `id` to `new`; the last opened follows it.
+    /// Rename workspace `id` to `new`; what was opened in it follows it.
     ///
     /// # Errors
-    /// `default` on either side, an invalid or taken new ID, no such workspace, the state folder's lock or the file.
+    /// `default` on either side, an invalid or taken new ID, no such workspace, the store.
     pub fn rename(&self, id: &str, new: &str) -> Result<()> {
-        FileRegistry::workspace(&self.home, id).rename(new)?;
-        self.forget(id);
-        if read_recent(&self.home).workspace() == Some(id) {
-            self.set_recent(new, None)?;
-        }
+        let new = WorkspaceId::parse(new)?;
+        let id = known(id)?;
+        self.store.rename(&id, &new)?;
+        self.forget(&id);
         Ok(())
     }
 
-    fn forget(&self, id: &str) {
+    fn forget(&self, id: &WorkspaceId) {
         self.opened
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -151,7 +164,7 @@ impl Workspaces {
     /// Never: `default` is always there.
     #[must_use]
     pub fn default_workspace(&self) -> Arc<Workspace> {
-        self.get(DEFAULT_WORKSPACE)
+        self.get(WorkspaceId::DEFAULT)
             .expect("default is always there")
     }
 }

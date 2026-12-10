@@ -55,5 +55,26 @@ impl Serialize for FolderStamp {
     }
 }
 
+/// What stored data is at, whatever keeps it (ADR-013 §1): it changes when the data does, and says nothing else. A
+/// file's is made from its [`FileStamp`]; a store in memory or a database counts its writes.
+///
+/// Served as its text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct Revision(String);
+
+impl Revision {
+    /// A file's revision: its size and modification time.
+    #[must_use]
+    pub fn of_file(stamp: FileStamp) -> Self {
+        Self(format!("{}-{}", stamp.size, stamp.modified))
+    }
+
+    /// The revision a store that counts its writes is at.
+    #[must_use]
+    pub fn counted(writes: u64) -> Self {
+        Self(writes.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests;

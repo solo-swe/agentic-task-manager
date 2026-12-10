@@ -3,6 +3,7 @@
 //!
 //! Part of atm's Rust port (T-415): docs/porting-to-rust.md, docs/layered-architecture.md, docs/guides/rust.md.
 
+pub mod access_record;
 pub mod actor;
 pub mod archive;
 pub mod clock;
@@ -23,7 +24,6 @@ pub mod pathtext;
 pub mod project_entry;
 pub mod project_record;
 pub mod py;
-pub mod recent_record;
 pub mod release;
 pub mod repository;
 pub mod review;
@@ -40,8 +40,10 @@ pub mod task;
 pub mod time;
 pub mod vocabulary;
 pub mod workspace_icons;
+pub mod workspace_ids;
 pub mod workspace_record;
 
+pub use access_record::AccessRecord;
 pub use actor::{Actor, AgentId, Harness};
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use component::{Component, ComponentField};
@@ -53,12 +55,12 @@ pub use kind_counts::KindCounts;
 pub use pathtext::PathText;
 pub use project_entry::ProjectEntry;
 pub use project_record::ProjectRecord;
-pub use recent_record::RecentRecord;
 pub use release::{Release, ReleaseField, ReleaseState};
 pub use sprint::{Sprint, SprintField, SprintReport, SprintState};
-pub use stamp::{FileStamp, FolderStamp};
+pub use stamp::{FileStamp, FolderStamp, Revision};
 pub use task::Task;
 pub use vocabulary::{Kind, Vocabulary};
+pub use workspace_ids::{Order, ProjectId, WorkspaceId};
 pub use workspace_record::{WorkspaceLook, WorkspaceRecord};
 
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).

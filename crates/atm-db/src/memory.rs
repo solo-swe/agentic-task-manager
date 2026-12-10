@@ -40,7 +40,7 @@ struct LinkedCopy {
 /// Who is told of a memory store's changes: each live subscription's callback, by a number of its own. A clone of the
 /// store is another store, with none.
 #[derive(Default)]
-struct Listeners(Arc<Mutex<Vec<(u64, OnChange)>>>, Arc<AtomicU64>);
+pub(crate) struct Listeners(Arc<Mutex<Vec<(u64, OnChange)>>>, Arc<AtomicU64>);
 
 impl Clone for Listeners {
     fn clone(&self) -> Self {
@@ -54,7 +54,7 @@ impl std::fmt::Debug for Listeners {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -75,7 +75,7 @@ impl Drop for MemorySubscription {
 }
 
 impl Listeners {
-    fn add(&self, on_change: OnChange) -> Subscription {
+    pub(crate) fn add(&self, on_change: OnChange) -> Subscription {
         let id = self.1.fetch_add(1, Ordering::Relaxed);
         lock(&self.0).push((id, on_change));
         Subscription::new(MemorySubscription {
@@ -85,7 +85,7 @@ impl Listeners {
     }
 
     /// Tell each one, on the writer's thread, without holding the list's lock.
-    fn tell(&self) {
+    pub(crate) fn tell(&self) {
         let callbacks: Vec<OnChange> = lock(&self.0).iter().map(|(_, c)| Arc::clone(c)).collect();
         for on_change in callbacks {
             on_change();

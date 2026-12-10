@@ -4,7 +4,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::Workspace;
+use super::{Workspace, Workspaces};
+
+/// Workspaces kept in memory, only `default` there.
+pub(super) fn in_memory() -> Workspaces {
+    Workspaces::in_store(std::sync::Arc::new(atm_db::MemoryWorkspaceStore::new()))
+}
 
 /// A folder `name` with a project in it, `{meta: {id: <name>-id, project: <name>}}` and `tasks`, not in git.
 pub(super) fn a_project_with(home: &Path, name: &str, tasks: &Value) -> PathBuf {

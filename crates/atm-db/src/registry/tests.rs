@@ -1,9 +1,10 @@
-//! The registry's unit tests: its rules on a workspace's record, and the registry through its files (`folders`). With
-//! the folder watcher, its tests are `integration_tests`.
+//! The registry's unit tests: its rules on a workspace's record, and project folders in a test's own folder added to,
+//! listed in, removed from and pruned out of a workspace in memory (`folders`).
 
 mod folders;
 
 use super::*;
+use serde_json::json;
 
 /// A project that stores these settings of itself
 fn project(meta: Value) -> ProjectRecord {
@@ -56,25 +57,6 @@ fn an_entry_is_added_kept_and_removed_when_the_project_opts_out() {
         Registration::Unlisted
     );
     assert_eq!(registry.projects(), []);
-}
-
-#[test]
-fn a_project_id_is_one_to_64_url_safe_characters_and_a_workspace_id_does_not_start_with_a_dot() {
-    // (the ID, a valid project ID, a valid workspace ID)
-    for (id, project, workspace) in [
-        ("work", true, true),
-        ("a.b_c-1", true, true),
-        (".hidden", true, false),
-        ("x".repeat(64).as_str(), true, true),
-        ("x".repeat(65).as_str(), false, false),
-        ("", false, false),
-        ("a b", false, false),
-        ("a/b", false, false),
-        ("é", false, false),
-    ] {
-        assert_eq!(valid_project_id(id), project, "{id:?}");
-        assert_eq!(valid_workspace_id(id), workspace, "{id:?}");
-    }
 }
 
 #[test]

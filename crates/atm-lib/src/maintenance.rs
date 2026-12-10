@@ -178,7 +178,8 @@ impl StoreMaintenance {
         let result = atm_db::jsongit::migrate::migrate(&paths, self.clock.now())?;
         let tasks_exists = paths.tasks.is_file();
         if register_it && tasks_exists {
-            atm_db::registry::register(&paths, true)?;
+            let store = atm_db::FileWorkspaceStore::at(&atm_common::home::state_dir());
+            atm_db::registry::register(&store, &paths, true)?;
         }
         let lines = atm_db::jsongit::migrate::describe_migration(&result, &paths);
         Ok(Migration {

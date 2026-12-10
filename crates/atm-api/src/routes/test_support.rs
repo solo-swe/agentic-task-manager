@@ -277,10 +277,10 @@ pub(super) fn store_at(
     }
 }
 
-/// A workspace's list at version `n`: its file's
+/// A workspace's list at version `n`
 pub(super) fn listing_at(n: u64) -> ListingStamp {
     ListingStamp {
-        workspace: Some(file_at(n)),
+        workspace: Some(atm_common::Revision::counted(n)),
         ..ListingStamp::default()
     }
 }
