@@ -4,10 +4,11 @@
 use std::path::Path;
 
 use atm_common::PathText;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::worktrees;
 use crate::test_dir::TestDir;
+use crate::working::WorkingCopy;
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -17,12 +18,13 @@ fn write(path: &Path, text: &str) {
 #[test]
 fn outside_git_or_in_a_bare_repository_there_are_no_worktrees() {
     let dir = TestDir::new();
-    assert_eq!(worktrees(dir.path()), Vec::<Value>::new());
+    let none = Vec::<WorkingCopy>::new();
+    assert_eq!(worktrees(dir.path()), none);
     write(&dir.path().join("HEAD"), "ref: refs/heads/main\n");
-    assert_eq!(worktrees(dir.path()), Vec::<Value>::new());
+    assert_eq!(worktrees(dir.path()), none);
     // A `.git` file (the root is itself a linked worktree) isn't a main worktree
     write(&dir.path().join(".git"), "gitdir: elsewhere\n");
-    assert_eq!(worktrees(dir.path()), Vec::<Value>::new());
+    assert_eq!(worktrees(dir.path()), none);
 }
 
 #[test]
@@ -56,13 +58,14 @@ fn the_main_worktree_comes_first_then_the_linked_ones_by_name_without_those_gone
     );
     linked("empty", "", "ref: refs/heads/y\n");
     std::fs::create_dir_all(git.join("worktrees/no-gitdir")).unwrap();
+    // As served
     assert_eq!(
-        worktrees(&root),
-        [
+        json!(worktrees(&root)),
+        json!([
             json!({"path": root.shown(), "branch": "main", "main": true}),
             json!({"path": a.shown(), "branch": "0123456", "main": false}),
             json!({"path": b.shown(), "branch": "feature-b", "main": false}),
-        ]
+        ])
     );
 }
 
@@ -72,6 +75,10 @@ fn a_main_worktree_without_linked_ones_or_a_head_is_listed_alone_with_no_branch(
     std::fs::create_dir(dir.path().join(".git")).unwrap();
     assert_eq!(
         worktrees(dir.path()),
-        [json!({"path": dir.path().shown(), "branch": null, "main": true})]
+        [WorkingCopy {
+            path: dir.path().shown(),
+            branch: None,
+            main: true
+        }]
     );
 }

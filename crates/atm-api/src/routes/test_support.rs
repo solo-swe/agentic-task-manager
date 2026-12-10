@@ -17,6 +17,7 @@ use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
 use atm_lib::stats::StatsQuery;
 use atm_lib::timeline::{Bucket, Window};
 use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
+use atm_lib::worktrees::WorktreeCopy;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Map, Value, json};
@@ -165,7 +166,7 @@ pub(super) struct FakeProject {
     pub stats: Result<Value>,
     pub others: Value,
     pub claims: Vec<Claim>,
-    pub worktrees: Vec<Value>,
+    pub worktrees: Vec<WorktreeCopy>,
     /// Its logo's version, content type and bytes
     pub logo: Option<(Value, &'static str, Vec<u8>)>,
     /// Its files by path; any other path is `NotFound`
@@ -461,7 +462,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.claims.clone()
     }
 
-    fn worktrees(&self) -> Vec<Value> {
+    fn worktrees(&self) -> Vec<WorktreeCopy> {
         self.calls.note(Call::Worktrees);
         self.fake.worktrees.clone()
     }

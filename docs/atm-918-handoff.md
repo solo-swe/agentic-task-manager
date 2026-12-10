@@ -113,6 +113,11 @@ Left, roughly in the order I would take it:
    serializing as its name; the stats, `todo_command`, the worktrees and the CLI read them by field. The detail view
    `atm task show` prints was also called `TaskView`; it is `tasks::TaskDetails` now. The CLI's row for
    `atm task list` and `atm sprint backlog` is `task_row(task, kind, priority)`, no longer a fake view.
+   The working copies are typed: atm-db's `Store::working_copies` gives `working::WorkingCopy { path, branch, main }`
+   and `copy_tasks` gives `Task`s; atm-lib's `worktrees::worktree_copies` gives `WorktreeCopy { copy, board }`, the
+   board (`CopyBoard { tasks: Vec<CopyTask>, shown }`) none for the main copy, served flattened as before; a
+   `CopyTask` whose copy can't be read as a project keeps serving `derived: {}`. atm-api's `Source::worktrees` and
+   the member's give the typed list.
 6. ~~**The claims store**~~ Done, as atm-common's **`CoordinationRecord`** (`coordination.rs`): how a clone's
    working copies coordinate, shared outside git so each sees a change at once. Its sections are `claims`,
    `completed`, `waiting`, `resolved` and `hints`; its entries `Claim`, `Completion`, `WaitingEntry` and

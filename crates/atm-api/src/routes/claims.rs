@@ -46,6 +46,7 @@ mod tests {
     use serde_json::Value;
 
     use atm_common::Claim;
+    use atm_lib::worktrees::{WorkingCopy, WorktreeCopy};
 
     use super::super::test_support::{Call, FakeProject, answer, bound, having, plain};
     use super::*;
@@ -55,16 +56,24 @@ mod tests {
                "claimed_at": "2026-11-17T10:00:00Z", "lease_expires_at": "2026-11-17T12:00:00Z"}))
     }
 
+    fn copy(path: &str, main: bool) -> WorktreeCopy {
+        WorktreeCopy {
+            copy: WorkingCopy {
+                path: path.into(),
+                branch: None,
+                main,
+            },
+            board: None,
+        }
+    }
+
     /// A project as the fake gives it: its claims and worktrees, and the store's stamp of each
     #[allow(clippy::needless_pass_by_value)] // reason: the tests write the stamps inline, with json!
     fn fake(claims: Vec<Claim>, claims_stamp: Value, copies_stamp: Value) -> FakeProject {
         FakeProject {
             stamp: json!({"tasks": [1, 1], "archive": null, "claims": claims_stamp, "copies": copies_stamp}),
             claims,
-            worktrees: vec![
-                json!({"path": "/main", "main": true}),
-                json!({"path": "/wt", "main": false}),
-            ],
+            worktrees: vec![copy("/main", true), copy("/wt", false)],
             ..FakeProject::default()
         }
     }
@@ -144,7 +153,10 @@ mod tests {
         assert_eq!(first.status, StatusCode::OK);
         assert_eq!(
             first.unstamped(),
-            json!({"worktrees": [{"path": "/main", "main": true}, {"path": "/wt", "main": false}]})
+            json!({"worktrees": [
+                {"path": "/main", "branch": null, "main": true},
+                {"path": "/wt", "branch": null, "main": false}
+            ]})
         );
         assert_eq!(calls.taken(), [Call::Worktrees]);
         let tag = first.tag();

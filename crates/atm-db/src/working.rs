@@ -15,6 +15,17 @@ pub struct WorkLocation {
     pub branch: Option<String>,
 }
 
+/// One of a clone's working copies (a git worktree, for the JSON-in-git store), served as `{path, branch, main}`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct WorkingCopy {
+    /// Its folder.
+    pub path: String,
+    /// The branch checked out there (a detached `HEAD`'s short SHA); none when git's `HEAD` can't be read.
+    pub branch: Option<String>,
+    /// Whether it is the clone's main working copy, whose task file is the project's.
+    pub main: bool,
+}
+
 /// The data one change works on, to read and change in place.
 pub struct ChangeData {
     /// The project's record: its settings and its working tasks.

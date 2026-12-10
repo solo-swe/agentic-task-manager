@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkLocation};
+use crate::working::{ChangeData, WorkLocation, WorkingCopy};
 
 /// Task data held in memory.
 #[derive(Debug, Clone)]
@@ -26,12 +26,12 @@ pub struct MemoryStore {
     /// Whether it holds task data: a project's store before `atm db init` holds none, until it is created
     exists: bool,
     /// The clone's other working copies (git worktrees): each one's folder, branch and task data
-    copies: Vec<WorkingCopy>,
+    copies: Vec<LinkedCopy>,
 }
 
 /// Another working copy of the clone a memory store plays the main one of.
 #[derive(Debug, Clone)]
-struct WorkingCopy {
+struct LinkedCopy {
     folder: String,
     branch: Option<String>,
     store: MemoryStore,
@@ -152,7 +152,7 @@ impl MemoryStore {
     /// `folder`, on `branch` (none: a detached head), holding `store`'s task data. Called again, it adds another.
     #[must_use]
     pub fn with_copy(mut self, folder: &str, branch: Option<&str>, store: MemoryStore) -> Self {
-        self.copies.push(WorkingCopy {
+        self.copies.push(LinkedCopy {
             folder: folder.into(),
             branch: branch.map(Into::into),
             store,
@@ -236,23 +236,27 @@ impl Store for MemoryStore {
         self.coordination.clone()
     }
 
-    fn working_copies(&self) -> Vec<Value> {
+    fn working_copies(&self) -> Vec<WorkingCopy> {
         if self.copies.is_empty() {
             return Vec::new();
         }
-        let main = json!({"path": self.here.worktree, "branch": self.here.branch, "main": true});
+        let main = WorkingCopy {
+            path: self.here.worktree.clone().unwrap_or_default(),
+            branch: self.here.branch.clone(),
+            main: true,
+        };
         std::iter::once(main)
-            .chain(
-                self.copies
-                    .iter()
-                    .map(|c| json!({"path": c.folder, "branch": c.branch, "main": false})),
-            )
+            .chain(self.copies.iter().map(|c| WorkingCopy {
+                path: c.folder.clone(),
+                branch: c.branch.clone(),
+                main: false,
+            }))
             .collect()
     }
 
-    fn copy_tasks(&self, folder: &str) -> Vec<Value> {
+    fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.copy_at(folder)
-            .map(|s| s.tasks().map(Task::to_value).collect())
+            .map(|s| s.tasks().cloned().collect())
             .unwrap_or_default()
     }
 
@@ -439,9 +443,8 @@ mod tests {
     #[test]
     fn a_main_working_copy_lists_the_others_with_their_tasks() {
         let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
-        assert_eq!(
-            empty().working_copies(),
-            Vec::<Value>::new(),
+        assert!(
+            empty().working_copies().is_empty(),
             "a clone without others"
         );
         let other =
@@ -452,16 +455,16 @@ mod tests {
             .with_copy("/wt/a", Some("agent-a"), other)
             .with_copy("/wt/b", None, empty());
         assert_eq!(
-            main.working_copies(),
-            [
-                json!({"path": "/repo", "branch": "main", "main": true}),
-                json!({"path": "/wt/a", "branch": "agent-a", "main": false}),
-                json!({"path": "/wt/b", "branch": null, "main": false}),
-            ]
+            json!(main.working_copies()),
+            json!([
+                {"path": "/repo", "branch": "main", "main": true},
+                {"path": "/wt/a", "branch": "agent-a", "main": false},
+                {"path": "/wt/b", "branch": null, "main": false},
+            ])
         );
-        assert_eq!(main.copy_tasks("/repo"), [json!({"id": "T-1"})]);
-        assert_eq!(main.copy_tasks("/wt/a"), [json!({"id": "T-2"})]);
-        assert_eq!(main.copy_tasks("/elsewhere"), Vec::<Value>::new());
+        assert_eq!(main.copy_tasks("/repo"), [task(json!({"id": "T-1"}))]);
+        assert_eq!(main.copy_tasks("/wt/a"), [task(json!({"id": "T-2"}))]);
+        assert_eq!(main.copy_tasks("/elsewhere"), Vec::<Task>::new());
         let a = main.copy_store("/wt/a").unwrap();
         assert!(a.get_task("T-2").unwrap().is_some());
         assert_eq!(

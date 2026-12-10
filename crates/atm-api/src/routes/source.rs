@@ -20,6 +20,7 @@ use atm_lib::timeline::{Bucket, Window};
 use atm_lib::workspaces::{
     KnownProject, Member, NewWorkspace, Workspace, WorkspaceChange, Workspaces, file_stamp,
 };
+use atm_lib::worktrees::WorktreeCopy;
 use serde_json::{Map, Value};
 
 /// The workspaces of the state folder.
@@ -116,7 +117,7 @@ pub trait ProjectSource {
     /// The claims of all its worktrees held now.
     fn claims(&self) -> Vec<Claim>;
     /// Its working copies, main first.
-    fn worktrees(&self) -> Vec<Value>;
+    fn worktrees(&self) -> Vec<WorktreeCopy>;
     /// Its logo's version (null when the file isn't there) and content type, when it names one.
     fn logo(&self) -> Option<(Value, &'static str)>;
     /// Its logo's bytes.
@@ -441,7 +442,7 @@ impl ProjectSource for Member {
         Member::claims(self)
     }
 
-    fn worktrees(&self) -> Vec<Value> {
+    fn worktrees(&self) -> Vec<WorktreeCopy> {
         Member::worktrees(self)
     }
 

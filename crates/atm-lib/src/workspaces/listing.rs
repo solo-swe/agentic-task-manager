@@ -164,7 +164,7 @@ impl Workspace {
                 );
             };
             let project = Self::project(e).ok();
-            let tree = Value::Array(project.as_ref().map(working_copies).unwrap_or_default());
+            let tree = json!(project.as_ref().map(working_copies).unwrap_or_default());
             let logo = Self::logo(e);
             let logo_stamp = logo
                 .as_ref()

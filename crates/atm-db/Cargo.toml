@@ -11,6 +11,7 @@ publish.workspace = true
 atm-common.workspace = true
 # git, the lock and the folder watcher, shared with the review store (ATM-563)
 atm-fs.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sysinfo.workspace = true
 uuid.workspace = true

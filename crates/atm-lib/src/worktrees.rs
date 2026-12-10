@@ -3,20 +3,65 @@
 
 use std::collections::HashMap;
 
-use serde_json::{Map, Value, json};
+use atm_common::Task;
+pub use atm_db::working::WorkingCopy;
+use serde::{Serialize, Serializer};
 
 use crate::project::Project;
-use crate::query::{Filters, task_views};
+use crate::query::{DerivedFacts, Filters, TaskView, task_views};
 
-/// The project's working copies, main first (`[{path, branch, main}]`); none for a store without them.
+/// A working copy as the board lists it, served as `{path, branch, main}`, and, for each one but the main one, its
+/// tasks and those the board shows from it (`tasks`, `shown`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WorktreeCopy {
+    /// The working copy.
+    #[serde(flatten)]
+    pub copy: WorkingCopy,
+    /// Its tasks that differ from the main one's; none for the main one, whose tasks are the board's own.
+    #[serde(flatten)]
+    pub board: Option<CopyBoard>,
+}
+
+/// What a working copy other than the main one adds to the board.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CopyBoard {
+    /// Its tasks whose copy there differs from the main one's (or that only it has), each worked out there.
+    pub tasks: Vec<CopyTask>,
+    /// The IDs of the tasks the board shows from this copy, sorted.
+    pub shown: Vec<String>,
+}
+
+/// A task as a working copy has it, with what atm derives for it there: none when that copy can't be read as a
+/// project of its own (served as `{}`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CopyTask {
+    /// The task, as that copy's task file has it.
+    pub task: Task,
+    /// What atm derives for it there.
+    #[serde(serialize_with = "facts_or_nothing")]
+    pub derived: Option<DerivedFacts>,
+}
+
+#[allow(clippy::ref_option)] // reason: serde's serialize_with passes a reference to the field
+fn facts_or_nothing<S: Serializer>(
+    facts: &Option<DerivedFacts>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match facts {
+        Some(facts) => facts.serialize(serializer),
+        None => serde_json::Map::new().serialize(serializer),
+    }
+}
+
+/// The project's working copies, main first; none for a store without them.
 #[must_use]
-pub fn working_copies(project: &Project) -> Vec<Value> {
+pub fn working_copies(project: &Project) -> Vec<WorkingCopy> {
     project.store().working_copies()
 }
 
-/// The tasks of the working copy at `folder` as views (`{task, derived}`), each worked out on that copy's own data:
-/// what `atm loop next` would say there. By task ID; none when the copy can't be read.
-fn copy_views(project: &Project, folder: &str) -> HashMap<String, Value> {
+/// The tasks of the working copy at `folder` as views, each worked out on that copy's own data: what `atm loop next`
+/// would say there. By task ID; none when the copy can't be read.
+fn copy_views(project: &Project, folder: &str) -> HashMap<String, TaskView> {
     let Ok(store) = project.store().copy_store(folder) else {
         return HashMap::new();
     };
@@ -26,45 +71,40 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<String, Value> {
     };
     views
         .into_iter()
-        .filter_map(|v| Some((v.id()?.to_string(), json!(v))))
+        .filter_map(|v| Some((v.id()?.to_string(), v)))
         .collect()
 }
 
-/// The project's working copies, main first (`[{path, branch, main}]`), and for each other one the tasks whose copy
-/// there differs from the main one's (or that only it has), under `tasks`, as views worked out in that working copy.
-/// A copy of a task decided in another working copy (the coordination record's `resolved`) is left out: it is stale until
-/// `atm loop next` runs there, and would otherwise outrank the decision.
+/// The project's working copies, main first, and for each other one the tasks whose copy there differs from the main
+/// one's (or that only it has), as views worked out in that working copy. A copy of a task decided in another working
+/// copy (the coordination record's `resolved`) is left out: it is stale until `atm loop next` runs there, and would
+/// otherwise outrank the decision.
 ///
-/// Each other copy also says which of its tasks the board shows from it, under `shown` (ATM-724): a task's copy that
-/// got further than every other, by the merge driver's ranking (`kind_rank`), the first listed on a tie (main first);
-/// a task only linked copies have, from the first of them.
+/// Each other copy also says which of its tasks the board shows from it (ATM-724): a task's copy that got further
+/// than every other, by the merge driver's ranking (`kind_rank`), the first listed on a tie (main first); a task only
+/// linked copies have, from the first of them.
 #[must_use]
-pub fn worktree_copies(project: &Project) -> Vec<Value> {
+pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
+    let store = project.store();
+    let vocab = store.vocabulary().ok();
+    let rank = |task: &Task| atm_db::jsongit::merge::kind_rank(vocab.and_then(|v| task.kind(v)));
     let mut listed = copies(project);
-    let vocab = project.store().vocabulary().ok();
-    let rank = |task: &Value| {
-        let kind = vocab.and_then(|v| v.kind_of(task.get("status")));
-        atm_db::jsongit::merge::kind_rank(kind)
-    };
     // The best copy of each task so far: its rank and the working copy it is from (none: main)
     let mut best: HashMap<String, (u8, Option<usize>)> = HashMap::new();
     for (at, tree) in listed.iter().enumerate() {
-        if tree["main"] == json!(true) {
-            for t in project
-                .store()
-                .copy_tasks(tree["path"].as_str().unwrap_or_default())
-            {
-                if let Some(id) = t["id"].as_str() {
+        let Some(board) = &tree.board else {
+            for t in store.copy_tasks(&tree.copy.path) {
+                if let Some(id) = t.id() {
                     best.insert(id.to_string(), (rank(&t), None));
                 }
             }
             continue;
-        }
-        for view in tree["tasks"].as_array().into_iter().flatten() {
-            let Some(id) = view["task"]["id"].as_str() else {
+        };
+        for listed_task in &board.tasks {
+            let Some(id) = listed_task.task.id() else {
                 continue;
             };
-            let here = rank(&view["task"]);
+            let here = rank(&listed_task.task);
             match best.get(id) {
                 Some((there, _)) if here <= *there => {}
                 _ => {
@@ -74,22 +114,20 @@ pub fn worktree_copies(project: &Project) -> Vec<Value> {
         }
     }
     for (at, tree) in listed.iter_mut().enumerate() {
-        if tree["main"] == json!(true) {
-            continue;
+        if let Some(board) = &mut tree.board {
+            board.shown = best
+                .iter()
+                .filter(|(_, (_, from))| *from == Some(at))
+                .map(|(id, _)| id.clone())
+                .collect();
+            board.shown.sort();
         }
-        let mut shown: Vec<&String> = best
-            .iter()
-            .filter(|(_, (_, from))| *from == Some(at))
-            .map(|(id, _)| id)
-            .collect();
-        shown.sort();
-        tree["shown"] = json!(shown);
     }
     listed
 }
 
-/// The working copies with the tasks that differ in each other one, as views.
-fn copies(project: &Project) -> Vec<Value> {
+/// The working copies with the tasks that differ in each other one, as views (`shown` still empty).
+fn copies(project: &Project) -> Vec<WorktreeCopy> {
     let store = project.store();
     // A decision still to be applied where its task waits: that copy's task is stale until it is
     let stale: Vec<(Option<String>, String)> = store
@@ -99,47 +137,53 @@ fn copies(project: &Project) -> Vec<Value> {
         .map(|(id, r)| (r.worktree().map(String::from), id))
         .collect();
     let mut listed = Vec::new();
-    let mut main: Map<String, Value> = Map::new();
-    for tree in store.working_copies() {
-        let path = tree["path"].as_str().unwrap_or_default().to_string();
-        let tasks = store.copy_tasks(&path);
-        if tree["main"] == json!(true) {
+    let mut main: HashMap<String, Task> = HashMap::new();
+    for copy in store.working_copies() {
+        let tasks = store.copy_tasks(&copy.path);
+        if copy.main {
             for t in tasks {
-                if let Some(id) = t["id"].as_str() {
+                if let Some(id) = t.id() {
                     main.insert(id.to_string(), t.clone());
                 }
             }
-            listed.push(tree);
+            listed.push(WorktreeCopy { copy, board: None });
             continue;
         }
-        let differing: Vec<Value> = tasks
+        let differing: Vec<Task> = tasks
             .into_iter()
             .filter(|t| {
-                let id = t["id"].as_str().unwrap_or_default();
+                let id = t.id().unwrap_or_default();
                 main.get(id) != Some(t)
                     && !stale
                         .iter()
-                        .any(|(w, s)| s == id && w.as_deref() == Some(path.as_str()))
+                        .any(|(w, s)| s == id && w.as_deref() == Some(copy.path.as_str()))
             })
             .collect();
-        let views = if differing.is_empty() {
+        let mut views = if differing.is_empty() {
             HashMap::new()
         } else {
-            copy_views(project, &path)
+            copy_views(project, &copy.path)
         };
-        let shown: Vec<Value> = differing
+        let tasks = differing
             .into_iter()
-            .map(|t| {
-                let id = t["id"].as_str().unwrap_or_default().to_string();
-                views
-                    .get(&id)
-                    .cloned()
-                    .unwrap_or_else(|| json!({"task": t, "derived": {}}))
+            .map(|t| match views.remove(t.id().unwrap_or_default()) {
+                Some(view) => CopyTask {
+                    task: view.task,
+                    derived: Some(view.derived),
+                },
+                None => CopyTask {
+                    task: t,
+                    derived: None,
+                },
             })
             .collect();
-        let mut entry = tree;
-        entry["tasks"] = Value::Array(shown);
-        listed.push(entry);
+        listed.push(WorktreeCopy {
+            copy,
+            board: Some(CopyBoard {
+                tasks,
+                shown: Vec::new(),
+            }),
+        });
     }
     listed
 }

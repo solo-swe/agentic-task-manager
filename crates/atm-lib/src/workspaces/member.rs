@@ -120,7 +120,7 @@ impl Member {
 
     /// Its working copies, main first, and the tasks that differ in the others.
     #[must_use]
-    pub fn worktrees(&self) -> Vec<Value> {
+    pub fn worktrees(&self) -> Vec<crate::worktrees::WorktreeCopy> {
         self.project()
             .map(|p| worktree_copies(&p))
             .unwrap_or_default()

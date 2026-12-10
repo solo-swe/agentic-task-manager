@@ -58,9 +58,8 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     assert_eq!(tasks["tasks"].as_array().unwrap().len(), 2);
     assert!(found.stats(&crate::stats::StatsQuery::default()).is_ok());
     assert!(found.claims().is_empty() && found.logo().is_none());
-    assert_eq!(
-        found.worktrees(),
-        Vec::<serde_json::Value>::new(),
+    assert!(
+        found.worktrees().is_empty(),
         "outside git: no working copies listed"
     );
     let large = Member {

@@ -6,7 +6,7 @@ use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
-use super::{working_copies, worktree_copies};
+use super::{CopyBoard, CopyTask, WorktreeCopy, working_copies, worktree_copies};
 use crate::project::Project;
 
 fn store(tasks: &Value) -> MemoryStore {
@@ -36,20 +36,23 @@ fn project(main: &Value, others: &[(&str, Value)]) -> Project {
     Project::new(Box::new(store))
 }
 
-fn task_ids(copy: &Value) -> Vec<&str> {
-    copy["tasks"]
-        .as_array()
-        .unwrap()
+fn board(copy: &WorktreeCopy) -> &CopyBoard {
+    copy.board.as_ref().expect("a copy other than the main one")
+}
+
+fn task_ids(copy: &WorktreeCopy) -> Vec<&str> {
+    board(copy)
+        .tasks
         .iter()
-        .map(|v| v["task"]["id"].as_str().unwrap())
+        .map(|t| t.task.id().unwrap())
         .collect()
 }
 
 #[test]
 fn a_store_without_working_copies_lists_none() {
     let project = Project::new(Box::new(store(&json!([task("T-1", "todo")]))));
-    assert_eq!(working_copies(&project), Vec::<Value>::new());
-    assert_eq!(worktree_copies(&project), Vec::<Value>::new());
+    assert_eq!(working_copies(&project), Vec::new());
+    assert_eq!(worktree_copies(&project), Vec::new());
 }
 
 #[test]
@@ -68,10 +71,9 @@ fn a_copy_lists_only_the_tasks_that_differ_from_the_main_ones_as_views_from_ther
     );
     assert_eq!(working_copies(&project).len(), 2);
     let listed = worktree_copies(&project);
-    assert_eq!(listed[0]["main"], true);
+    assert!(listed[0].copy.main);
     assert_eq!(
-        listed[0].get("tasks"),
-        None,
+        listed[0].board, None,
         "the main copy's tasks are the board's own"
     );
     assert_eq!(
@@ -79,11 +81,32 @@ fn a_copy_lists_only_the_tasks_that_differ_from_the_main_ones_as_views_from_ther
         ["T-2", "T-3"],
         "T-1 is the same in both"
     );
-    let view = &listed[1]["tasks"][0];
-    assert_eq!(view["task"]["status"], "in_progress");
-    assert!(
-        view["derived"].as_object().is_some_and(|d| !d.is_empty()),
-        "worked out there: {view}"
+    let listed_task = &board(&listed[1]).tasks[0];
+    assert_eq!(listed_task.task.status(), Some("in_progress"));
+    let derived = listed_task.derived.as_ref().expect("worked out there");
+    assert_eq!(derived.kind, Some(atm_common::Kind::Active));
+    // As served: the main copy as it is, the others with their tasks and those shown from them
+    let served = json!(listed);
+    assert_eq!(
+        served[0],
+        json!({"path": "/repo", "branch": "main", "main": true})
+    );
+    assert_eq!(
+        served[1].as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["path", "branch", "main", "tasks", "shown"]
+    );
+    assert_eq!(served[1]["tasks"][0]["derived"]["kind"], "active");
+}
+
+#[test]
+fn a_task_in_a_copy_that_cant_be_read_as_a_project_is_listed_with_nothing_derived() {
+    let listed = CopyTask {
+        task: Task::from_value(task("T-1", "todo")).unwrap(),
+        derived: None,
+    };
+    assert_eq!(
+        json!(listed),
+        json!({"task": task("T-1", "todo"), "derived": {}})
     );
 }
 
@@ -92,8 +115,11 @@ fn a_copy_the_same_as_the_main_one_lists_nothing() {
     let main = json!([task("T-1", "todo")]);
     let listed = worktree_copies(&project(&main, &[("/wt/a", main.clone())]));
     assert_eq!(
-        (&listed[1]["tasks"], &listed[1]["shown"]),
-        (&json!([]), &json!([]))
+        board(&listed[1]),
+        &CopyBoard {
+            tasks: Vec::new(),
+            shown: Vec::new()
+        }
     );
 }
 
@@ -126,13 +152,13 @@ fn a_task_is_shown_from_the_copy_where_it_got_furthest_main_and_the_first_winnin
     let listed = worktree_copies(&project);
     assert_eq!(task_ids(&listed[1]), ["T-1", "T-2", "T-4"]);
     assert_eq!(
-        listed[1]["shown"],
-        json!(["T-4"]),
+        board(&listed[1]).shown,
+        ["T-4"],
         "T-4 first listed here; T-1 is main's"
     );
     assert_eq!(
-        listed[2]["shown"],
-        json!(["T-2"]),
+        board(&listed[2]).shown,
+        ["T-2"],
         "T-3 ties with main's, which wins"
     );
 }

@@ -26,7 +26,7 @@ use serde_json::Value;
 use crate::git::checked_out_branch;
 use crate::interface::{Problems, Store, StoredData};
 use crate::subscription::{OnChange, Subscription};
-use crate::working::{ChangeData, WorkLocation};
+use crate::working::{ChangeData, WorkLocation, WorkingCopy};
 use claims::{claims_store_path, locked_with_claims, read_store, write_store};
 use files::{
     TaskFile, archive_document, last_with_id, load_archive, load_tasks, load_tasks_tolerant,
@@ -330,12 +330,7 @@ impl Store for JsonGitStore {
         let copies: Vec<Value> = worktrees::worktrees(&self.paths.root)
             .into_iter()
             .map(|tree| {
-                let path = tree
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .map(std::path::PathBuf::from)
-                    .unwrap_or_default();
-                let stamp = file_stamp(&path.join(&relative));
+                let stamp = file_stamp(&std::path::Path::new(&tree.path).join(&relative));
                 serde_json::json!([tree, stamp])
             })
             .collect();
@@ -350,7 +345,7 @@ impl Store for JsonGitStore {
         })
     }
 
-    fn working_copies(&self) -> Vec<Value> {
+    fn working_copies(&self) -> Vec<WorkingCopy> {
         worktrees::worktrees(&self.paths.root)
     }
 
@@ -358,7 +353,7 @@ impl Store for JsonGitStore {
         crate::subscription::watch(&self.watched_folders(), on_change)
     }
 
-    fn copy_tasks(&self, folder: &str) -> Vec<Value> {
+    fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         let data = read_json(&std::path::Path::new(folder).join(self.relative_tasks()));
         data.as_ref()
             .and_then(|d| d.get("tasks"))
@@ -366,8 +361,8 @@ impl Store for JsonGitStore {
             .map(|tasks| {
                 tasks
                     .iter()
-                    .filter(|t| t.get("id").is_some_and(Value::is_string))
-                    .cloned()
+                    .filter_map(|t| Task::from_value(t.clone()))
+                    .filter(|t| t.id().is_some())
                     .collect()
             })
             .unwrap_or_default()
@@ -389,9 +384,7 @@ impl JsonGitStore {
             crate::jsongit::claims::claims_dir(&self.paths),
         ];
         for tree in worktrees::worktrees(&self.paths.root) {
-            if let Some(path) = tree.get("path").and_then(Value::as_str)
-                && let Some(dir) = std::path::Path::new(path).join(&relative).parent()
-            {
+            if let Some(dir) = std::path::Path::new(&tree.path).join(&relative).parent() {
                 folders.push(dir.to_path_buf());
             }
         }

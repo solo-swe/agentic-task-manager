@@ -8,7 +8,7 @@ use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task, Vocabul
 use serde_json::{Map, Value};
 
 use crate::subscription::{OnChange, Subscription};
-use crate::working::ChangeData;
+use crate::working::{ChangeData, WorkingCopy};
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
 pub trait Store {
@@ -129,13 +129,14 @@ pub trait Store {
     /// When the store can't be watched (or polled).
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
 
-    /// The project's working copies, main first: `[{path, branch, main}]`; none for a store without them.
-    fn working_copies(&self) -> Vec<Value> {
+    /// The project's working copies, main first; none for a store without them.
+    fn working_copies(&self) -> Vec<WorkingCopy> {
         Vec::new()
     }
 
-    /// The tasks in the working copy at `folder`, as its task file has them (entries that aren't tasks left out).
-    fn copy_tasks(&self, _folder: &str) -> Vec<Value> {
+    /// The tasks in the working copy at `folder`, as its task file has them (entries that aren't tasks, or have no
+    /// ID, left out).
+    fn copy_tasks(&self, _folder: &str) -> Vec<Task> {
         Vec::new()
     }
 

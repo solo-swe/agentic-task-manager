@@ -329,6 +329,7 @@ version = "0.48.0"
 dependencies = [
  "atm-common",
  "atm-fs",
+ "serde",
  "serde_json",
  "sysinfo",
  "uuid",

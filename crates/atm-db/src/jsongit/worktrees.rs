@@ -7,20 +7,23 @@ use std::path::Path;
 use atm_common::PathText;
 
 use atm_common::py::strip;
-use serde_json::{Value, json};
 
 use crate::git::head_branch;
+use crate::working::WorkingCopy;
 
-/// The git worktrees of the project whose main worktree is `root`, main first: `[{path, branch, main}]`. Linked
-/// worktrees whose folder is gone are left out; outside git (or a bare repository) the list is empty.
+/// The git worktrees of the project whose main worktree is `root`, main first. Linked worktrees whose folder is gone
+/// are left out; outside git (or a bare repository) the list is empty.
 #[must_use]
-pub fn worktrees(root: &Path) -> Vec<Value> {
+pub fn worktrees(root: &Path) -> Vec<WorkingCopy> {
     let git_dir = root.join(".git");
     if !git_dir.is_dir() {
         return Vec::new();
     }
-    let mut found =
-        vec![json!({"path": root.shown(), "branch": head_branch(&git_dir), "main": true})];
+    let mut found = vec![WorkingCopy {
+        path: root.shown(),
+        branch: head_branch(&git_dir),
+        main: true,
+    }];
     let linked = git_dir.join("worktrees");
     let mut names: Vec<String> = std::fs::read_dir(&linked)
         .map(|entries| {
@@ -45,7 +48,11 @@ pub fn worktrees(root: &Path) -> Vec<Value> {
             continue;
         };
         if path.is_dir() {
-            found.push(json!({"path": path.shown(), "branch": head_branch(&admin), "main": false}));
+            found.push(WorkingCopy {
+                path: path.shown(),
+                branch: head_branch(&admin),
+                main: false,
+            });
         }
     }
     found
