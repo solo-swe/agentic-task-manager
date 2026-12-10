@@ -13305,7 +13305,7 @@
         "crates/atm-lib/src/check.rs"
       ],
       "created_at": "2026-12-10T19:14:11Z",
-      "updated_at": "2026-12-10T21:34:24Z",
+      "updated_at": "2026-12-10T22:01:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13319,7 +13319,7 @@
       "number": 936,
       "started_at": "2026-12-10T21:20:05Z",
       "started_by": "claude:04883633",
-      "commit": "c8d7dd7ce9c366b68c102ff5d485d930851fa7d1",
+      "commit": "c52bfb31ac6a6f787e1c62ba86fa9f3b8f27278d",
       "code_reviews": [
         {
           "id": "01a261e0-fe1b-75b1-a135-50069b622b59",

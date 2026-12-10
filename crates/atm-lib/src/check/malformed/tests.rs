@@ -1,6 +1,6 @@
-//! The fields atm couldn't read, named by record: the settings (an error for one the vocabulary can't use), sprints,
-//! releases and components, the task list, a working task (an error for a required field), the archive, the inbox, the
-//! coordination record and this project's workspace entries.
+//! The fields atm couldn't read, named by record, each an error: the settings (once, whether the vocabulary can use
+//! them or not), sprints, releases and components, the task list, a task, the inbox, the coordination record and this
+//! project's workspace entries. An optional field that holds an empty text has no value, and isn't named.
 
 use atm_common::inbox::Inbox;
 use atm_common::test_dir::TestDir;
@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::super::test_support::{record, typed_task};
 use super::{
-    check_archive, check_coordination, check_inbox, check_settings, check_task, check_task_list,
+    check_coordination, check_inbox, check_settings, check_task, check_task_list,
     check_unusable_settings, check_workspace_entries,
 };
 use crate::runtime::MemoryRuntime;
@@ -19,23 +19,24 @@ fn said(record: &str, field: &str, held: &str) -> String {
     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
 }
 
-fn warnings_of(check: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
-    let mut warnings = Vec::new();
-    check(&mut warnings);
-    warnings
+fn errors_of(check: impl FnOnce(&mut Vec<String>)) -> Vec<String> {
+    let mut errors = Vec::new();
+    check(&mut errors);
+    errors
 }
 
-/// What doctor says of the settings `meta`: (errors, warnings), the vocabulary read leniently (the defaults when
-/// what it means is refused)
-fn settings_said(meta: &Value) -> (Vec<String>, Vec<String>) {
+/// What doctor says of the settings `meta`, the vocabulary read leniently (the defaults when what it means is
+/// refused): what the vocabulary can't use first
+fn settings_said(meta: &Value) -> Vec<String> {
     let info: ProjectInfo = serde_json::from_value(meta.clone()).unwrap();
     let (vocab, unusable) = Vocabulary::of_info_lenient(&info);
-    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-    check_unusable_settings(&unusable, &mut errors);
-    check_settings(&info, &vocab.unwrap_or_default(), &unusable, &mut warnings);
-    (errors, warnings)
+    errors_of(|errors| {
+        check_unusable_settings(&unusable, errors);
+        check_settings(&info, &vocab.unwrap_or_default(), &unusable, errors);
+    })
 }
 
+/// Each field is named once: those the vocabulary can't use first, then the rest
 #[test]
 fn the_settings_name_each_malformed_field_once() {
     let meta = json!({
@@ -43,17 +44,18 @@ fn the_settings_name_each_malformed_field_once() {
     });
     assert_eq!(
         settings_said(&meta),
-        (
-            vec![said("meta", "review", "5")],
-            vec![said("meta", "next_id", "'x'"), said("meta", "key", "'x y'")]
-        )
+        [
+            said("meta", "review", "5"),
+            said("meta", "next_id", "'x'"),
+            said("meta", "key", "'x y'"),
+        ]
     );
-    assert_eq!(settings_said(&json!({})), (Vec::new(), Vec::new()));
+    assert_eq!(settings_said(&json!({})), Vec::<String>::new());
 }
 
-/// Each entry, list or setting the vocabulary can't use is an error, named as the typed report names it
+/// Each entry, list or setting the vocabulary can't use is named as the typed report names it, the rest after
 #[test]
-fn what_the_vocabulary_cant_use_is_an_error_named_by_its_record() {
+fn what_the_vocabulary_cant_use_is_named_by_its_record() {
     let cases = [
         (
             json!({"types": 5, "priorities": [5, {"id": "P1"}, "x"]}),
@@ -107,18 +109,13 @@ fn what_the_vocabulary_cant_use_is_an_error_named_by_its_record() {
                 said("the component 'api'", "paths", "5"),
                 said("the component 'api'", "review", "5"),
                 said("the component 'api'", "label", "1"),
+                // A sprint's start that is a text but no time, which the vocabulary can do without
+                said("the sprint 'S1'", "start", "'soon'"),
             ],
         ),
     ];
     for (meta, errors) in cases {
-        let (found, warnings) = settings_said(&meta);
-        assert_eq!(found, errors, "{meta}");
-        // A sprint's start that is a text but no time, the vocabulary can do without
-        let expected: Vec<String> = meta["sprints"]
-            .as_array()
-            .map(|_| vec![said("the sprint 'S1'", "start", "'soon'")])
-            .unwrap_or_default();
-        assert_eq!(warnings, expected, "{meta}");
+        assert_eq!(settings_said(&meta), errors, "{meta}");
     }
 }
 
@@ -131,67 +128,66 @@ fn sprints_releases_and_components_name_their_malformed_fields() {
     });
     assert_eq!(
         settings_said(&meta),
-        (
-            Vec::new(),
-            vec![
-                said("the sprint 'S1'", "start", "'soon'"),
-                said("the sprint 'S1'", "release", "'x y'"),
-                said("the sprint 'S1'", "report", "5"),
-                said("the release '1.0'", "pr", "{'number': 'x'}"),
-                said("the release '1.0'", "released_at", "'soon'"),
-            ]
-        )
-    );
-}
-
-#[test]
-fn what_the_task_list_holds_that_is_no_task_is_named() {
-    let tasks = record(&json!({}), &json!([{"id": "T-1"}, 5, "x", null]));
-    assert_eq!(
-        warnings_of(|w| check_task_list(&tasks, w)),
         [
-            said("the task file", "tasks", "5"),
-            said("the task file", "tasks", "'x'"),
-            said("the task file", "tasks", "None"),
+            said("the sprint 'S1'", "start", "'soon'"),
+            said("the sprint 'S1'", "release", "'x y'"),
+            said("the sprint 'S1'", "report", "5"),
+            said("the release '1.0'", "pr", "{'number': 'x'}"),
+            said("the release '1.0'", "released_at", "'soon'"),
         ]
     );
 }
 
+/// An optional field that holds an empty text has no value; a setting the vocabulary can't do with empty is still
+/// named, as atm refuses the project for it
 #[test]
-fn a_task_names_its_malformed_fields_its_required_ones_as_errors() {
+fn an_empty_text_is_named_only_where_the_vocabulary_cant_use_it() {
+    let meta = json!({
+        "next_id": "", "key": "",
+        "sprints": [{"id": "S1", "start": "", "release": "", "due": ""}],
+        "releases": [{"id": "1.0", "released_at": ""}]
+    });
+    assert_eq!(settings_said(&meta), [said("the sprint 'S1'", "due", "''")]);
+}
+
+#[test]
+fn what_the_task_list_holds_that_is_no_task_is_named() {
+    let tasks = record(&json!({}), &json!([{"id": "T-1"}, 5, "x", null, ""]));
+    assert_eq!(
+        errors_of(|errors| check_task_list(&tasks, errors)),
+        [
+            said("the task file", "tasks", "5"),
+            said("the task file", "tasks", "'x'"),
+            said("the task file", "tasks", "None"),
+            said("the task file", "tasks", "''"),
+        ]
+    );
+}
+
+/// Every one, required or not
+#[test]
+fn a_task_names_every_malformed_field_but_an_empty_text() {
     let task = typed_task(
         "T-1",
-        &json!({"created_at": 5, "status": 5, "custom": 1, "pr": {"url": "u"}, "labels": "a", "number": "7"}),
+        &json!({
+            "created_at": 5, "status": 5, "custom": 1, "pr": {"url": "u"}, "labels": "a", "number": "7",
+            "updated_at": "", "sprint": "", "related": ["T-2", ""]
+        }),
     );
-    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-    check_task("T-1", &task, &["status"], &mut errors, &mut warnings);
-    assert_eq!(errors, [said("T-1", "status", "5")]);
     assert_eq!(
-        warnings,
+        errors_of(|errors| check_task("T-1", &task, errors)),
         [
+            said("T-1", "status", "5"),
             said("T-1", "created_at", "5"),
             said("T-1", "pr", "{'url': 'u'}"),
             said("T-1", "labels", "'a'"),
             said("T-1", "number", "'7'"),
         ]
     );
-}
-
-#[test]
-fn an_archived_task_names_every_malformed_field_by_its_id_or_place() {
-    let task = |stored: Value| serde_json::from_value::<Task>(stored).unwrap();
-    let archived = [
-        task(json!({"id": "T-0", "created_at": 5, "status": 5})),
-        task(json!({"updated_at": "x"})),
-        task(json!({"id": "T-2"})),
-    ];
+    let archived = serde_json::from_value::<Task>(json!({"updated_at": "x"})).unwrap();
     assert_eq!(
-        warnings_of(|w| check_archive(&archived, w)),
-        [
-            said("T-0 in the archive", "created_at", "5"),
-            said("T-0 in the archive", "status", "5"),
-            said("task #2 in the archive", "updated_at", "'x'"),
-        ]
+        errors_of(|errors| check_task("task #2 in the archive", &archived, errors)),
+        [said("task #2 in the archive", "updated_at", "'x'")]
     );
 }
 
@@ -199,11 +195,11 @@ fn an_archived_task_names_every_malformed_field_by_its_id_or_place() {
 fn the_inbox_its_items_and_their_replies_name_their_malformed_fields() {
     let inbox = Inbox::read(json!({"version": 1, "next": "x", "items": [
         {"id": "IN-1", "state": "created", "text": "a", "created_at": 5, "replies": [{"id": "r1", "at": "soon"}, 7]},
-        {"id": "IN-2", "state": "created", "text": "b", "tasks": ["T-1", 2]}
+        {"id": "IN-2", "state": "created", "text": "b", "tasks": ["T-1", 2], "decided_at": ""}
     ]}))
     .unwrap();
     assert_eq!(
-        warnings_of(|w| check_inbox(&inbox, w)),
+        errors_of(|errors| check_inbox(&inbox, errors)),
         [
             said("the inbox", "next", "'x'"),
             said("the inbox's IN-1", "created_at", "5"),
@@ -213,7 +209,7 @@ fn the_inbox_its_items_and_their_replies_name_their_malformed_fields() {
         ]
     );
     assert_eq!(
-        warnings_of(|w| check_inbox(&Inbox::empty(), w)),
+        errors_of(|errors| check_inbox(&Inbox::empty(), errors)),
         Vec::<String>::new()
     );
 }
@@ -221,7 +217,7 @@ fn the_inbox_its_items_and_their_replies_name_their_malformed_fields() {
 #[test]
 fn the_coordination_records_entries_name_their_malformed_fields_by_section_and_task() {
     let record: CoordinationRecord = serde_json::from_value(json!({
-        "claims": {"T-1": {"agent": 5, "custom": 1}},
+        "claims": {"T-1": {"agent": 5, "custom": 1, "renewed_at": ""}},
         "completed": {"T-2": {"completed_at": "soon"}},
         "waiting": {"T-3": {"questions": ["ok?", 5]}},
         "resolved": {"T-4": {"answers": 5}},
@@ -230,7 +226,7 @@ fn the_coordination_records_entries_name_their_malformed_fields_by_section_and_t
     .unwrap();
     let entry = |what: &str| format!("the coordination record's {what}");
     assert_eq!(
-        warnings_of(|w| check_coordination(&record, w)),
+        errors_of(|errors| check_coordination(&record, errors)),
         [
             said(&entry("claim on T-1"), "agent", "5"),
             said(&entry("completion of T-2"), "completed_at", "'soon'"),
@@ -262,7 +258,7 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
         .open_project(&ProjectAddress::of_folder(dir.path()), false)
         .unwrap();
     assert_eq!(
-        warnings_of(|w| check_workspace_entries(&project, w)),
+        errors_of(|errors| check_workspace_entries(&project, errors)),
         [said(
             "the workspace default's entry of this project",
             "added_at",
@@ -272,7 +268,7 @@ fn only_the_entries_of_this_project_in_the_workspaces_are_named() {
     // A copy of the project on another working copy's data is found nowhere
     let copy = project.on_store(Box::new(atm_db::MemoryStore::without_data()));
     assert_eq!(
-        warnings_of(|w| check_workspace_entries(&copy, w)),
+        errors_of(|errors| check_workspace_entries(&copy, errors)),
         Vec::<String>::new()
     );
 }

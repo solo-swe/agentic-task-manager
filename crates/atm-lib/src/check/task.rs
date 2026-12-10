@@ -1,6 +1,7 @@
-//! The checks of one task, read typed: its ID and required fields, the project's vocabularies, its sprint and
+//! The checks of one task with an ID, read typed: its ID's characters, the project's vocabularies, its sprint and
 //! release, its dependencies and labels, and (asked for) the files a finished task lists. What they say is about what
-//! the task means; a field atm can't read is the typed report's ([`super::malformed`]).
+//! the task means; a required field missing or empty is [`super::required`]'s, a field atm can't read the typed
+//! report's ([`super::malformed`]).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -9,24 +10,20 @@ use atm_common::components::suggest_components;
 use atm_common::ids::valid_task_id;
 use atm_common::py::repr_str;
 use atm_common::rules::ForeignDependency;
-use atm_common::{ForeignReference, Kind, MalformedField, Task, Vocabulary, valid_label};
+use atm_common::{ForeignReference, Kind, Task, Vocabulary, valid_label};
 
 use super::resolution::check_resolution;
 
-/// The fields a task needs: one it lacks is an error, and so is one atm can't read. Its ID first, which the document's
-/// check asks for.
-pub(super) const REQUIRED: [&str; 4] = ["id", "name", "type", "status"];
-
-/// The checks of `task` (its ID `task_id`, its fields atm can't read `malformed`), `known` the IDs of the project's
-/// tasks in both files, `foreign` how another project's task it depends on is found. With `files` and a `root`, a
-/// finished task's files missing under it are warned about.
+/// The checks of `task` (its ID `task_id`), `known` the IDs of the project's tasks in both files, `foreign` how
+/// another project's task it depends on is found. With `files` and a `root`, a finished task's files missing under it
+/// are warned about. An empty status, type or priority is none here: the first two are required, the last optional.
 #[expect(
     clippy::too_many_arguments,
     reason = "what the task is checked against, then where its problems go"
 )]
 pub(super) fn check_task(
     vocab: &Vocabulary,
-    (task_id, task, malformed): (&str, &Task, &[MalformedField]),
+    (task_id, task): (&str, &Task),
     known: &HashSet<String>,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     root: Option<&Path>,
@@ -40,14 +37,7 @@ pub(super) fn check_task(
             repr_str(task_id)
         ));
     }
-    let given = [task.name(), task.task_type(), task.status()];
-    for (key, value) in REQUIRED.into_iter().skip(1).zip(given) {
-        // One atm can't read is named by the typed report
-        if value.is_none() && !malformed.iter().any(|field| field.name() == key) {
-            errors.push(format!("{task_id}: needs a {} (a string)", repr_str(key)));
-        }
-    }
-    if let Some(status) = task.status()
+    if let Some(status) = given(task.status())
         && vocab.kind_of_name(status).is_none()
     {
         errors.push(format!(
@@ -55,7 +45,7 @@ pub(super) fn check_task(
             repr_str(status)
         ));
     }
-    if let Some(type_) = task.task_type()
+    if let Some(type_) = given(task.task_type())
         && !vocab.types.iter().any(|t| t.id == type_)
     {
         warnings.push(format!(
@@ -63,7 +53,7 @@ pub(super) fn check_task(
             repr_str(type_)
         ));
     }
-    if let Some(priority) = task.priority()
+    if let Some(priority) = given(task.priority())
         && !vocab.priorities.iter().any(|p| p.id == priority)
     {
         warnings.push(format!(
@@ -135,6 +125,11 @@ pub(super) fn check_task(
             }
         }
     }
+}
+
+/// A text field's value, none when it is empty.
+fn given(value: Option<&str>) -> Option<&str> {
+    value.filter(|value| !value.is_empty())
 }
 
 #[cfg(test)]

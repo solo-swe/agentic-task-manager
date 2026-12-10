@@ -1,11 +1,13 @@
 //! `atm doctor` (the Python atm's `lib/edit.py` `check_data` and `check_project`): what is wrong with the task data
-//! as stored, as errors (exit code 1) and warnings. The records are read typed, once: the fields atm couldn't read in
-//! them are [`malformed`]'s to name, the only place a field of the wrong type is named (CR-298); the other checks are
-//! of what the values mean. A task's own checks are [`task`]'s, its resolution's [`resolution`]'s, the releases'
-//! [`releases`]'; this module checks the record as a whole.
+//! as stored, as errors (exit code 1) and warnings. The records are read typed, once, and judged by three rules
+//! (CR-298): a required field missing or empty is an error ([`required`]); an optional one missing or empty is fine;
+//! a field of a value atm can't read is an error, in every record ([`malformed`], the only place one is named). The
+//! other checks are of what the values mean. A task's own checks are [`task`]'s, its resolution's [`resolution`]'s,
+//! the releases' [`releases`]'; this module checks the record as a whole.
 
 mod malformed;
 mod releases;
+mod required;
 mod resolution;
 mod task;
 
@@ -36,8 +38,8 @@ pub struct DoctorReport {
 /// on them are fine, and an ID in both files is an error. A dependency on another project's task (ADR-007 §7) is
 /// looked up by `foreign`, and warned about when it can't be found. With `files`, also a warning for each file a
 /// finished task lists that doesn't exist under `root` (often just history: files get renamed and deleted later). A
-/// field atm can't read is named once, by the typed report ([`malformed`]); the other checks are of what the values
-/// mean.
+/// required field missing or empty is an error ([`required`]), and so is a field atm can't read, named once by the
+/// typed report ([`malformed`]); the other checks are of what the values mean.
 #[must_use]
 pub fn check_data(
     record: &ProjectRecord,
@@ -53,8 +55,8 @@ pub fn check_data(
         errors.push(e.to_string());
         Vocabulary::default()
     });
-    malformed::check_settings(record.info(), &vocab, &unusable, &mut warnings);
-    malformed::check_task_list(record, &mut warnings);
+    malformed::check_settings(record.info(), &vocab, &unusable, &mut errors);
+    malformed::check_task_list(record, &mut errors);
     let tasks = record.tasks();
     let mut ids: Vec<&str> = tasks.iter().filter_map(Task::id).collect();
     ids.sort_unstable();
@@ -86,29 +88,32 @@ pub fn check_data(
         .collect();
     let places = (1..).filter(|place| !strays.contains(place));
     for (task, place) in tasks.iter().zip(places) {
-        let malformed = task.malformed_fields();
-        let Some(id) = task.id().filter(|id| !id.is_empty()) else {
-            let record = format!("task #{place}");
-            // An ID atm can't read is the typed report's
-            if !malformed.iter().any(|field| field.name() == "id") {
-                errors.push(format!("{record}: needs an \"id\" (a non-empty string)"));
-            }
-            malformed::check_task(&record, task, &task::REQUIRED, &mut errors, &mut warnings);
-            continue;
-        };
-        task::check_task(
-            &vocab,
-            (id, task, &malformed),
-            &known,
-            foreign,
-            root,
-            files,
-            &mut errors,
-            &mut warnings,
-        );
-        malformed::check_task(id, task, &task::REQUIRED, &mut errors, &mut warnings);
+        let id = task.id().filter(|id| !id.is_empty());
+        let record = id.map_or_else(|| format!("task #{place}"), String::from);
+        required::check_task(&record, task, &mut errors);
+        if let Some(id) = id {
+            task::check_task(
+                &vocab,
+                (id, task),
+                &known,
+                foreign,
+                root,
+                files,
+                &mut errors,
+                &mut warnings,
+            );
+        }
+        malformed::check_task(&record, task, &mut errors);
     }
-    malformed::check_archive(archived, &mut warnings);
+    // The archived tasks, whole: no other check reads them
+    for (at, task) in archived.iter().enumerate() {
+        let record = match task.id().filter(|id| !id.is_empty()) {
+            Some(id) => format!("{id} in the archive"),
+            None => format!("task #{} in the archive", at + 1),
+        };
+        required::check_task(&record, task, &mut errors);
+        malformed::check_task(&record, task, &mut errors);
+    }
     for t in open_in_closed_sprints(&vocab, record) {
         let Some(id) = t.id.as_deref() else {
             continue;
@@ -171,7 +176,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         });
     };
     let runtime = project.runtime();
-    let (found, mut warnings) = check_data(
+    let (mut found, mut warnings) = check_data(
         &record,
         project.store().working_copy(),
         files,
@@ -198,18 +203,19 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     warnings.extend(crate::config::config_file_warnings(
         project.environment().as_ref(),
     ));
-    let inbox_error = match project.store().inbox(false) {
+    match project.store().inbox(false) {
         Ok(inbox) => {
-            malformed::check_inbox(&inbox, &mut warnings);
-            None
+            required::check_inbox(&inbox, &mut found);
+            malformed::check_inbox(&inbox, &mut found);
         }
-        Err(e) => Some(e.to_string()),
-    };
-    malformed::check_coordination(&project.store().read_coordination(), &mut warnings);
-    malformed::check_workspace_entries(project, &mut warnings);
+        Err(e) => found.push(e.to_string()),
+    }
+    let coordination = project.store().read_coordination();
+    required::check_coordination(&coordination, &mut found);
+    malformed::check_coordination(&coordination, &mut found);
+    malformed::check_workspace_entries(project, &mut found);
     let mut errors: Vec<String> = raw.archive_error.into_iter().collect();
     errors.extend(found);
-    errors.extend(inbox_error);
     let (review_errors, review_warnings) = crate::reviews::check(project, &document);
     errors.extend(review_errors);
     warnings.extend(review_warnings);

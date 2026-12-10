@@ -905,6 +905,20 @@ those this atm doesn't know, and `atm db doctor` names each.
     …` for `meta.sprints: 'Themes' has the state 'finished'; use one of …`), and doctor reads on to check the rest. An
     empty resolution or `duplicate_of` is none (it was `the resolution '' is not one of …`). The CLI suite's
     `sprints.json` "an unknown sprint state is an error" and "a due date must be YYYY-MM-DD" expect the typed words.
+- CR-298 round 3: doctor judges the file by three rules. (1) A required field missing or empty is an error
+  (`check/required.rs`): a task's `id`, `name`, `type` and `status`, in the task file and the archive (`needs a 'name'
+  (a non-empty string)`, an empty text too now), an inbox item's `text`, a decision's `command`; the vocabularies'
+  entries, sprints, releases and components need their IDs, an inbox item its ID and state and a workspace's entry its
+  address where they are read, as before. (2) An optional field missing or empty is fine: nothing names it (an empty
+  text atm can't read, `'sprint' holds ''`, isn't named; an empty status, type or priority isn't checked against the
+  vocabularies). (3) A field holding a value atm can't read is an error, required or optional, in every record: each
+  line of `check/malformed.rs` (the settings, sprints, releases and components, the task list, the working and
+  archived tasks, the inbox, the coordination record, this project's workspace entries), so `atm db doctor` exits 1.
+  atm's own reading is unchanged: it still reads such a value as missing and works on. API: `malformed::check_task(record,
+  &Task, errors)` (no `required`, no warnings), every `malformed::check_*` takes `errors`, `check_archive` went (the
+  archive's tasks are named in `check_data`), `task::REQUIRED` went (`required::check_task`), `task::check_task(vocab,
+  (id, &Task), ..)`. The CLI suite's `edit.json` "check: errors and warnings" expects `error: T-2: 'phase' holds
+  'zero', …` among the errors; `archive.json` "check covers both files" gives its archived tasks a name and type.
 
 ## ATM-933: time typed
 

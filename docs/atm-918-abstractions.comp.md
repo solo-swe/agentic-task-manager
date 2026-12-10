@@ -99,7 +99,7 @@ flowchart TB
     StoredRecords["atm-common's JSON records of typed fields (json_record), read and written with serde through one lenient reading and a Layout that writes a file back as it was, no serde_json::Value taken or given; ReleaseId, ComponentId, SprintId, Date; sprints, releases and components changed by typed setters from an edit of FieldChanges (ATM-935, CR-294)"]:::done
     TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
     TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components (each written as its file has it, served through atm-lib's SprintDetails, ReleaseDetails and ComponentDetails, CR-297), its archive settings, logo and counters; the REST snapshot serves it as before, the merge driver still reads the raw JSON (ATM-934)"]:::done
-    MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): a warning, an error for a task's required field or a setting the vocabulary can't use (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries)"]:::done
+    MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): an error in every record, the settings the vocabulary can't use first (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries); an optional field's empty text none; a required field missing or empty an error too (check/required.rs: a task's id, name, type, status; an inbox item's text; a decision's command)"]:::done
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -210,12 +210,13 @@ flowchart TB
   (doctor reads it typed since CR-298).
 - **ATM-936 done (in review):** every `json_record` gives its `malformed_fields()`: the fields its declaration names
   (serde's `FIELDS`, read by a `FieldNameProbe`) that its file has but it couldn't read, never one atm doesn't know.
-  `atm db doctor` warns of each with its record (the settings, sprints, releases, tasks, the archive, the inbox and its
+  `atm db doctor` names each with its record (the settings, sprints, releases, tasks, the archive, the inbox and its
   replies, the coordination record's entries, this project's workspace entries); an inbox atm can't read is an error.
   CR-298: that report is the one place a wrongly typed field is named. Doctor reads the task file's record typed,
-  once; its other checks are of what the values mean. A task's required field (`id`, `name`, `type`, `status`) and a
-  setting the vocabulary can't use (`Vocabulary::of_info_lenient` lists it as a `MalformedSetting` and reads on,
-  where `of_info` refuses the project) are errors; the rest are warnings.
+  once; its other checks are of what the values mean. A setting the vocabulary can't use (`Vocabulary::of_info_lenient`
+  lists it as a `MalformedSetting` and reads on, where `of_info` refuses the project) is named first. Round 3, three
+  rules: a required field missing or empty is an error (`check/required.rs`); an optional one missing or empty is
+  fine; a field atm can't read is an error, in every record (atm itself still reads it as missing).
   **Next:** ATM-925, the typed-strings audit; then ATM-918's final steps: the unit coverage of the front ends, the
   report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run

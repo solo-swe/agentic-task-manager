@@ -1,5 +1,5 @@
-//! One task's checks: its ID and required fields, the vocabularies, its lists, sprint and release, its dependencies,
-//! labels and components, each problem as the error or warning it is named by.
+//! One task's checks: its ID's characters, the vocabularies, its lists, sprint and release, its dependencies, labels
+//! and components, each problem as the error or warning it is named by.
 
 use std::collections::HashSet;
 
@@ -27,7 +27,7 @@ fn checked(meta: &Value, id: &str, fields: &Value, known: &[&str]) -> (Vec<Strin
     let task = typed_task(id, fields);
     check_task(
         &vocabulary(meta),
-        (id, &task, &task.malformed_fields()),
+        (id, &task),
         &known,
         &foreign,
         None,
@@ -67,20 +67,17 @@ fn an_id_is_checked_for_its_characters() {
     }
 }
 
-/// One atm can't read is the typed report's to name
+/// A missing or empty one is the required fields' check's to name; an empty priority is none, the project's default
 #[test]
-fn it_needs_a_name_type_and_status() {
+fn an_empty_status_type_or_priority_is_none() {
     assert_eq!(
-        errors(&json!({"name": null, "type": null, "status": null})),
-        [
-            "T-1: needs a 'name' (a string)",
-            "T-1: needs a 'type' (a string)",
-            "T-1: needs a 'status' (a string)",
-        ]
-    );
-    assert_eq!(
-        errors(&json!({"name": 3, "type": [], "status": ["todo"]})),
-        Vec::<String>::new()
+        checked(
+            &json!({}),
+            "T-1",
+            &json!({"name": null, "type": "", "status": "", "priority": ""}),
+            &["T-1"]
+        ),
+        (Vec::new(), Vec::new())
     );
 }
 

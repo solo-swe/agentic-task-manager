@@ -5,7 +5,7 @@ use atm_common::ForeignReference;
 use atm_common::rules::ForeignDependency;
 use serde_json::{Map, Value, json};
 
-use super::test_support::{record, task};
+use super::test_support::{record, task, typed_task};
 use super::{DoctorReport, check_data, check_project};
 
 /// The errors and warnings for a record with these tasks (and `meta`), nothing archived
@@ -24,7 +24,7 @@ fn a_good_file_has_nothing_to_say() {
         task("T-1", &json!({"status": "done"})),
         task("T-2", &json!({"dependencies": ["T-1", "T-0"]}))
     ]);
-    let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0"})).unwrap()];
+    let archived = [typed_task("T-0", &json!({"status": "done"}))];
     assert_eq!(
         check_data(
             &record(&json!({}), &tasks),
@@ -55,6 +55,8 @@ fn errors_and_warnings_are_named_in_order_across_the_tasks() {
             "T-1: the label 'Bad' isn't lowercase letters, digits, - and _",
             "T-2: has a resolution (done) but isn't done or skipped",
             "task #4: needs an \"id\" (a non-empty string)",
+            "task #4: needs a 'type' (a non-empty string)",
+            "task #4: needs a 'status' (a non-empty string)",
             "dependency cycle: T-1 -> T-2 -> T-1",
         ]
     );
@@ -82,23 +84,27 @@ fn an_unusable_vocabulary_is_an_error_and_the_defaults_check_the_rest() {
     );
 }
 
-/// An ID atm can't read is an error named once, as a field atm can't read; what isn't a task is kept, a warning
+/// A field atm can't read is named once, as one; what isn't a task is kept, and counted in the places
 #[test]
 fn a_task_without_a_non_empty_text_id_is_named_by_its_place() {
     let (errors, warnings) = checked(
         &json!({}),
         &json!([task("T-1", &json!({})), {"id": ""}, "not a task", {"id": 3, "name": 4}, {}]),
     );
-    assert_eq!(
-        errors,
-        [
-            "task #2: needs an \"id\" (a non-empty string)".to_owned(),
-            unread("task #4", "id", "3"),
-            unread("task #4", "name", "4"),
-            "task #5: needs an \"id\" (a non-empty string)".to_owned(),
-        ]
-    );
-    assert_eq!(warnings, [unread("the task file", "tasks", "'not a task'")]);
+    let needs = |place: usize, fields: &[&str]| -> Vec<String> {
+        fields
+            .iter()
+            .map(|named| format!("task #{place}: needs {named} (a non-empty string)"))
+            .collect()
+    };
+    let every = ["an \"id\"", "a 'name'", "a 'type'", "a 'status'"];
+    let mut expected = vec![unread("the task file", "tasks", "'not a task'")];
+    expected.extend(needs(2, &every));
+    expected.extend(needs(4, &every[2..]));
+    expected.extend([unread("task #4", "id", "3"), unread("task #4", "name", "4")]);
+    expected.extend(needs(5, &every));
+    assert_eq!(errors, expected);
+    assert_eq!(warnings, Vec::<String>::new());
 }
 
 #[test]
@@ -117,7 +123,7 @@ fn a_repeated_id_is_named_once_with_its_count() {
 
 #[test]
 fn an_id_in_both_the_task_file_and_the_archive_is_an_error() {
-    let archived = [serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap()];
+    let archived = [typed_task("T-1", &json!({"status": "done"}))];
     let tasks = record(&json!({}), &json!([task("T-1", &json!({}))]));
     let (errors, _) = check_data(&tasks, None, false, &archived, &no_other);
     assert_eq!(
@@ -170,9 +176,9 @@ fn unread(record: &str, field: &str, held: &str) -> String {
     format!("{record}: '{field}' holds {held}, which atm can't read and leaves as it is")
 }
 
-/// Each is named once, as a field atm can't read: a warning, as atm works on without it
+/// Each is named once, as a field atm can't read: an error, in every record, even where atm works on without it
 #[test]
-fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
+fn the_fields_atm_cant_read_are_errors_named_with_their_records() {
     let meta = json!({
         "next_id": "x",
         "releases": [{"id": "1.0", "released_at": "soon"}],
@@ -182,12 +188,10 @@ fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
         "T-1",
         &json!({"created_at": 5, "labels": "a", "sprint": 5})
     )]);
-    let archived =
-        [serde_json::from_value::<atm_common::Task>(json!({"id": "T-0", "status": 5})).unwrap()];
+    let archived = [typed_task("T-0", &json!({"status": 5}))];
     assert_eq!(
         check_data(&record(&meta, &tasks), None, false, &archived, &no_other),
         (
-            Vec::new(),
             vec![
                 unread("meta", "next_id", "'x'"),
                 unread("the sprint 'S1'", "release", "'x y'"),
@@ -197,15 +201,42 @@ fn the_fields_atm_cant_read_are_warned_about_with_their_records() {
                 unread("T-1", "labels", "'a'"),
                 unread("T-1", "sprint", "5"),
                 unread("T-0 in the archive", "status", "5"),
-            ]
+            ],
+            Vec::new()
         )
     );
 }
 
-/// A task's required field, and a setting the vocabulary can't use (atm refuses the project), are errors, each named
-/// once: what the rest of the settings means is still checked
+/// An archived task needs what a working one needs, named by its ID or its place in the archive
 #[test]
-fn the_fields_atm_cant_do_without_are_errors() {
+fn an_archived_task_needs_its_required_fields() {
+    let archived = [
+        serde_json::from_value::<atm_common::Task>(json!({"id": "T-0", "status": "done"})).unwrap(),
+        serde_json::from_value::<atm_common::Task>(
+            json!({"id": "", "name": "n", "type": "feature", "status": "done"}),
+        )
+        .unwrap(),
+    ];
+    let (errors, _) = check_data(
+        &record(&json!({}), &json!([])),
+        None,
+        false,
+        &archived,
+        &no_other,
+    );
+    assert_eq!(
+        errors,
+        [
+            "T-0 in the archive: needs a 'name' (a non-empty string)",
+            "T-0 in the archive: needs a 'type' (a non-empty string)",
+            "task #2 in the archive: needs an \"id\" (a non-empty string)",
+        ]
+    );
+}
+
+/// A setting the vocabulary can't use (atm refuses the project) is named once, before what it makes of the rest
+#[test]
+fn the_settings_the_vocabulary_cant_use_are_named_first() {
     let meta = json!({"statuses": [
         {"id": "todo", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "done", "kind": 5}
     ]});
@@ -221,8 +252,7 @@ fn the_fields_atm_cant_do_without_are_errors() {
             Vec::new()
         )
     );
-    // Without a refusal of what they mean, the rest is read: a sprint's field atm can't read is an error when the
-    // vocabulary can't use it, a warning when it can
+    // Without a refusal of what they mean, the rest is read: what the vocabulary can't use first, then the rest
     let meta = json!({"sprints": [{"id": "S1", "goal": 5, "start": "soon"}], "review": 5});
     assert_eq!(
         checked(&meta, &json!([])),
@@ -230,19 +260,21 @@ fn the_fields_atm_cant_do_without_are_errors() {
             vec![
                 unread("the sprint 'S1'", "goal", "5"),
                 unread("meta", "review", "5"),
+                unread("the sprint 'S1'", "start", "'soon'"),
             ],
-            vec![unread("the sprint 'S1'", "start", "'soon'")]
+            Vec::new()
         )
     );
 }
 
 #[test]
 fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
-    let inbox = atm_common::inbox::Inbox::read(json!({"version": 1, "next": 2, "items": [
-        {"id": "IN-1", "state": "created", "text": "a", "created_at": 5}
+    let inbox = atm_common::inbox::Inbox::read(json!({"version": 1, "next": 3, "items": [
+        {"id": "IN-1", "state": "created", "text": "a", "created_at": 5},
+        {"id": "IN-2", "state": "created"}
     ]}))
     .unwrap();
-    let claims = json!({"claims": {"T-1": {"agent": 5}}});
+    let claims = json!({"claims": {"T-1": {"agent": 5}}, "resolved": {"T-2": {"by": "x"}}});
     let store = atm_db::MemoryStore::new(vec![], vec![], &Map::new())
         .unwrap()
         .with_inbox(inbox, atm_common::inbox::Inbox::empty())
@@ -250,13 +282,16 @@ fn a_projects_inbox_and_coordination_record_are_checked_with_it() {
     let project = crate::runtime::MemoryRuntime::of(store).open("p1");
     let report = check_project(&project, false).unwrap();
     assert_eq!(
-        report.warnings,
+        report.errors,
         [
+            "the inbox's IN-2: needs a 'text' (a non-empty string)".to_owned(),
             unread("the inbox's IN-1", "created_at", "5"),
+            "the coordination record's decision on T-2: needs a 'command' (a non-empty string)"
+                .to_owned(),
             unread("the coordination record's claim on T-1", "agent", "5"),
         ]
     );
-    assert_eq!(report.errors, Vec::<String>::new());
+    assert_eq!(report.warnings, Vec::<String>::new());
 }
 
 #[test]
@@ -295,8 +330,14 @@ fn a_cycle_is_found_among_the_tasks_whose_dependencies_are_a_list() {
             task("T-4", &json!({"dependencies": "T-1"}))
         ]),
     );
-    assert_eq!(errors, ["dependency cycle: T-1 -> T-2 -> T-3 -> T-1"]);
-    assert_eq!(warnings, [unread("T-4", "dependencies", "'T-1'")]);
+    assert_eq!(
+        errors,
+        [
+            unread("T-4", "dependencies", "'T-1'"),
+            "dependency cycle: T-1 -> T-2 -> T-3 -> T-1".to_owned()
+        ]
+    );
+    assert_eq!(warnings, Vec::<String>::new());
 }
 
 #[test]

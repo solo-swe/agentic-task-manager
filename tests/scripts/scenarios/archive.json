@@ -626,8 +626,8 @@
         },
         ".agentic-task-manager/tasks-archive.json": {
           "tasks": [
-            { "id": "T-1", "status": "done" },
-            { "id": "T-2", "status": "done" }
+            { "id": "T-1", "name": "A", "type": "feature", "status": "done" },
+            { "id": "T-2", "name": "B", "type": "feature", "status": "done" }
           ]
         }
       }
