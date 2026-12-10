@@ -5,11 +5,11 @@ use std::sync::mpsc::Sender;
 use atm_db::subscription::{OnChange, PathFilter, Subscription, watch_tree_where};
 
 use super::{
-    Arc, Duration, HashMap, HashSet, Instant, Lease, Ownership, Path, PathBuf, Project, RECHECK,
-    Receiver, Result, Review, ReviewFilter, ReviewHeader, ReviewStore, Status, Value,
-    about_my_work, all_reviews, channel, cursor_of, decided, decision_about_my_work, heard,
-    inbox_file, is_agent, json, keyed_now, lease_file, old_seen_key, parse_iso, reviews,
-    save_cursor, seen_key, starting_point, with_parents, work_of,
+    Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Instant, Lease, Ownership, Path,
+    PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter, ReviewStore,
+    Status, about_my_work, all_reviews, channel, cursor_of, decided, decision_about_my_work,
+    inbox_file, is_agent, keyed_now, lease_file, old_seen_key, parse_iso, reviews, save_cursor,
+    seen_key, starting_point, with_parents, work_of,
 };
 
 /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
@@ -112,7 +112,7 @@ pub fn watch(
     timeout: Duration,
     options: &WatchOptions,
     ready: &mut dyn FnMut(),
-    emit: &mut dyn FnMut(Value),
+    emit: &mut dyn FnMut(ReviewEvent),
 ) -> Result<usize> {
     if let Some(since) = &options.since
         && parse_iso(since).is_none()
@@ -192,7 +192,7 @@ pub(super) fn look(
     changed_since: Option<&str>,
     seen: &mut HashSet<String>,
     statuses: &mut HashMap<String, Status>,
-) -> Result<Vec<Value>> {
+) -> Result<Vec<ReviewEvent>> {
     let reviews: Vec<Review> = all_reviews(store)?
         .into_iter()
         .filter(|r| changed_since.is_none_or(|since| r.header.updated.as_str() >= since))
@@ -205,7 +205,7 @@ pub(super) fn look(
     let now = fresh.as_ref().unwrap_or(project);
     let work = work_of(now, me);
     // Told in the order they were written, oldest first, whichever review they are in
-    let mut news: Vec<(String, u32, Value)> = Vec::new();
+    let mut news: Vec<(String, u32, HeardComment)> = Vec::new();
     for review in &reviews {
         let mut review = review.clone();
         keyed_now(now, store, &mut review.header);
@@ -236,14 +236,17 @@ pub(super) fn look(
                     news.push((
                         comment.at.clone(),
                         ordinal,
-                        heard(&review.header, chain, comment, parent, task.as_deref()),
+                        HeardComment::of(&review.header, chain, comment, parent, task.as_deref()),
                     ));
                 }
             }
         }
     }
     news.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
-    let mut told: Vec<Value> = news.into_iter().map(|(_, _, heard)| heard).collect();
+    let mut told: Vec<ReviewEvent> = news
+        .into_iter()
+        .map(|(_, _, heard)| ReviewEvent::Comment(heard))
+        .collect();
     for review in &reviews {
         let mut header = review.header.clone();
         keyed_now(now, store, &mut header);
@@ -259,20 +262,11 @@ pub(super) fn look(
         // A decision is kept as seen once told; one not about the agent's work yet is judged again (R5)
         if let Ownership::About(task) = decision_about_my_work(&work, me, &header) {
             statuses.insert(id, status);
-            told.push(decision(&header, task.as_deref()));
+            told.push(ReviewEvent::Decision(HeardDecision::of(
+                &header,
+                task.as_deref(),
+            )));
         }
     }
     Ok(told)
-}
-
-/// A decision heard, as the watch prints it: `decision` the review's new status (`approved`, `changes_requested`,
-/// `closed`); its words, if it had some, came as a comment just before.
-pub(super) fn decision(review: &ReviewHeader, task: Option<&str>) -> Value {
-    json!({
-        "review": review.reference.0,
-        "task": task,
-        "decision": review.status.name(),
-        "at": review.updated,
-        "title": review.title,
-    })
 }

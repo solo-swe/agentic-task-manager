@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use atm_common::{FakeEnvironment, FixedClock};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::super::{WaitFor, WatchOptions, inbox, reminder, unread_line, wait, watch, watch_state};
+use super::super::{
+    ReviewEvent, WaitFor, WatchOptions, inbox, reminder, unread_line, wait, watch, watch_state,
+};
 use crate::project::Project;
 use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
@@ -52,8 +54,15 @@ fn commented(p: Project, body: &str) -> Project {
     as_actor(hakan, AGENT)
 }
 
-fn bodies(events: &[Value]) -> Vec<&str> {
-    events.iter().filter_map(|e| e["body"].as_str()).collect()
+/// The comments' text, decisions left out
+fn bodies(events: &[ReviewEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            ReviewEvent::Comment(c) => Some(c.body.as_str()),
+            ReviewEvent::Decision(_) => None,
+        })
+        .collect()
 }
 
 #[test]
@@ -61,17 +70,20 @@ fn a_persons_comment_on_the_agents_work_is_unread_until_its_inbox_is_read() {
     let state = TestDir::new();
     // The first look starts from now: nothing unread yet
     let p = reviewed(&state);
-    assert_eq!(inbox(&p, AGENT, false).unwrap(), Vec::<Value>::new());
+    assert_eq!(inbox(&p, AGENT, false).unwrap(), []);
     let p = commented(p, "Why?");
     let unread = inbox(&p, AGENT, false).unwrap();
     assert_eq!(bodies(&unread), ["Why?"]);
+    let ReviewEvent::Comment(heard) = &unread[0] else {
+        panic!("{unread:?}")
+    };
     assert_eq!(
         (
-            &unread[0]["review"],
-            &unread[0]["task"],
-            &unread[0]["author"]
+            heard.review.as_str(),
+            heard.task.as_deref(),
+            heard.author.as_str()
         ),
-        (&json!("CR-1"), &json!("T-1"), &json!(HAKAN))
+        ("CR-1", Some("T-1"), HAKAN)
     );
     assert_eq!(
         unread_line(&p, AGENT).as_deref(),
@@ -81,7 +93,7 @@ fn a_persons_comment_on_the_agents_work_is_unread_until_its_inbox_is_read() {
     );
     // Looked at, not read: still unread; read: gone
     assert_eq!(bodies(&inbox(&p, AGENT, true).unwrap()), ["Why?"]);
-    assert_eq!(inbox(&p, AGENT, false).unwrap(), Vec::<Value>::new());
+    assert_eq!(inbox(&p, AGENT, false).unwrap(), []);
     assert_eq!(unread_line(&p, AGENT), None);
 }
 
@@ -102,8 +114,11 @@ fn a_decision_on_the_agents_work_is_heard_after_the_words_that_came_with_it() {
     let agent = as_actor(hakan, AGENT);
     let unread = inbox(&agent, AGENT, true).unwrap();
     assert_eq!(unread.len(), 2, "{unread:?}");
-    assert_eq!(unread[0]["body"], "Fix it.");
-    assert_eq!(unread[1]["decision"], "changes_requested");
+    assert_eq!(bodies(&unread[..1]), ["Fix it."]);
+    let ReviewEvent::Decision(decided) = &unread[1] else {
+        panic!("{unread:?}")
+    };
+    assert_eq!(decided.decision, Status::ChangesRequested);
 }
 
 #[test]
@@ -115,7 +130,7 @@ fn a_person_has_no_unread_line_and_the_agents_own_comments_arent_news() {
     let agent = as_actor(hakan, AGENT);
     inbox(&agent, AGENT, true).unwrap();
     add_comment(&agent, &cr1(), comment("Mine.")).unwrap();
-    assert_eq!(inbox(&agent, AGENT, false).unwrap(), Vec::<Value>::new());
+    assert_eq!(inbox(&agent, AGENT, false).unwrap(), []);
 }
 
 #[test]
@@ -166,7 +181,7 @@ fn a_wait_ends_at_once_on_a_decided_review_and_on_its_timeout_with_none() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(decided["review"]["status"], "approved");
+    assert_eq!(decided.review.status, Status::Approved);
     assert!(
         wait(
             &hakan,
@@ -210,7 +225,7 @@ fn a_wait_for_a_submission_ends_on_a_persons_comment_on_the_whole_review() {
     .unwrap()
     .unwrap();
     writer.join().unwrap();
-    assert_eq!(heard["comments"][0]["body"], "Looks fine.");
+    assert_eq!(heard.comments[0].body, "Looks fine.");
 }
 
 #[test]
@@ -245,7 +260,7 @@ fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
     .unwrap();
     assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
     // What a watch with --once told is read
-    assert_eq!(inbox(&p, AGENT, false).unwrap(), Vec::<Value>::new());
+    assert_eq!(inbox(&p, AGENT, false).unwrap(), []);
 }
 
 #[test]

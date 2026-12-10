@@ -1,7 +1,7 @@
 //! What the agent hasn't read (ATM-708): the inbox, and the line every command says while there is some.
 
 use super::{
-    HashMap, HashSet, Path, PathBuf, Project, Result, ReviewStore, Status, Value, cursor_of,
+    HashMap, HashSet, Path, PathBuf, Project, Result, ReviewEvent, ReviewStore, Status, cursor_of,
     is_agent, look, read_cursor, reviews, save_cursor, starting_point,
 };
 
@@ -64,7 +64,7 @@ pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path) -> Result<Star
 ///
 /// # Errors
 /// The reviews can't be read.
-pub fn inbox(project: &Project, me: &str, read: bool) -> Result<Vec<Value>> {
+pub fn inbox(project: &Project, me: &str, read: bool) -> Result<Vec<ReviewEvent>> {
     let root = project.root().map(Path::to_path_buf);
     let cursor = cursor_of(project, me);
     let store = reviews::store(project)?;
@@ -87,17 +87,6 @@ pub fn inbox(project: &Project, me: &str, read: bool) -> Result<Vec<Value>> {
     Ok(news)
 }
 
-/// What one event says in a line: `CR-34 approved`, `CR-35 comment by Hakan`.
-pub(super) fn event_line(event: &Value) -> String {
-    let review = event["review"].as_str().unwrap_or("a review");
-    if let Some(decision) = event["decision"].as_str() {
-        return format!("{review} {}", decision.replace('_', " "));
-    }
-    let kind = event["kind"].as_str().unwrap_or("comment");
-    let author = event["author"].as_str().unwrap_or("someone");
-    format!("{review} {kind} by {author}")
-}
-
 /// What every command an agent runs says on stderr while it has unread events about its work (ATM-708): how many, and
 /// which, until it reads them. It doesn't depend on the agent remembering to read a watch's output. None for a person,
 /// with nothing unread, or when the reviews can't be read (never in the command's way).
@@ -110,12 +99,12 @@ pub fn unread_line(project: &Project, me: &str) -> Option<String> {
 }
 
 /// The unread line for `unread` events: the first three, and how many more; none without any.
-pub(super) fn unread_summary(unread: &[Value]) -> Option<String> {
+pub(super) fn unread_summary(unread: &[ReviewEvent]) -> Option<String> {
     if unread.is_empty() {
         return None;
     }
     let n = unread.len();
-    let mut listed: Vec<String> = unread.iter().take(3).map(event_line).collect();
+    let mut listed: Vec<String> = unread.iter().take(3).map(ReviewEvent::headline).collect();
     if n > 3 {
         listed.push(format!("{} more", n - 3));
     }

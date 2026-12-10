@@ -92,14 +92,11 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
                 return Ok(3);
             };
             if ctx.json {
-                print_json(&waited);
+                print_json(&json!(waited));
             } else {
-                let header: atm_lib::reviews::ReviewHeader =
-                    serde_json::from_value(waited["review"].clone())
-                        .map_err(|e| Error::failed(e.to_string()))?;
-                println!("{}", summary_line(&header));
-                for heard in waited["comments"].as_array().into_iter().flatten() {
-                    println!("  {}", heard_line(heard));
+                println!("{}", summary_line(&waited.review));
+                for heard in &waited.comments {
+                    println!("  {}", heard.line());
                 }
             }
             Ok(0)
@@ -113,12 +110,12 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
             let project = opened(cwd, agent.as_deref())?;
             let me = project.review_actor();
             let mut ready = || eprintln!("Watching the reviews for {}'s work.", me.0);
-            let mut emit = |heard: Value| {
+            let mut emit = |heard: atm_lib::review_listen::ReviewEvent| {
                 if ctx.json {
                     // One object a line, exactly, as print_json prints (I30): a reader takes each as it comes
-                    ::std::println!("{heard}");
+                    ::std::println!("{}", json!(heard));
                 } else {
-                    println!("{}", heard_line(&heard));
+                    println!("{}", heard.line());
                 }
             };
             let told = atm_lib::review_listen::watch(
@@ -148,24 +145,13 @@ pub(super) fn run(command: ListenCommand, ctx: Context, cwd: &Path) -> Result<u8
             if ctx.json {
                 for event in &unread {
                     // One object a line, as the watch prints them (I30)
-                    ::std::println!("{event}");
+                    ::std::println!("{}", json!(event));
                 }
             } else if unread.is_empty() {
                 println!("Nothing unread about your work.");
             } else {
                 for event in &unread {
-                    match event["decision"].as_str() {
-                        Some(decision) => println!(
-                            "{}{}: {}",
-                            event["review"].as_str().unwrap_or_default(),
-                            event["task"]
-                                .as_str()
-                                .map(|t| format!(" ({t})"))
-                                .unwrap_or_default(),
-                            decision.replace('_', " ")
-                        ),
-                        None => println!("{}", heard_line(event)),
-                    }
+                    println!("{}", event.line());
                 }
             }
             Ok(0)
@@ -215,39 +201,9 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
         return 0;
     };
     if let Some(answer) = atm_lib::agent_hooks::hook_answer(event, &unread) {
-        ::std::println!("{answer}");
+        ::std::println!("{}", json!(answer));
     }
     0
-}
-
-/// A comment heard, for people: where, who, and its text.
-pub(super) fn heard_line(heard: &Value) -> String {
-    let text = |key: &str| {
-        heard
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
-    let task = heard
-        .get("task")
-        .and_then(Value::as_str)
-        .map_or_else(String::new, |t| format!(" ({t})"));
-    let place = match (
-        heard.get("path").and_then(Value::as_str),
-        heard.get("lines").and_then(Value::as_array),
-    ) {
-        (Some(path), Some(lines)) => format!(" on {path}:{}-{}", lines[0], lines[1]),
-        (Some(path), None) => format!(" on {path}"),
-        _ => String::new(),
-    };
-    format!(
-        "{} {}{task}{place}, {}: {}",
-        text("review"),
-        text("comment"),
-        text("author"),
-        text("body").replace('\n', " ")
-    )
 }
 
 /// `90s`, `30m`, `2h`, or seconds without a unit.

@@ -9,7 +9,7 @@
 
 mod answer;
 
-pub use answer::hook_answer;
+pub use answer::{HookAnswer, HookContext, hook_answer};
 
 use std::path::{Path, PathBuf};
 

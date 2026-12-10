@@ -5,9 +5,19 @@ use super::*;
 /// ATM-708: the line every command prints while something is unread
 #[test]
 fn the_unread_line_names_the_first_three_and_counts_the_rest_and_is_none_without_any() {
-    let comment = |n: u32| json!({"review": format!("CR-{n}"), "kind": "comment", "author": "Ana"});
-    let poke = json!({"review": "CR-5", "kind": "poke", "author": "Ana"});
-    let decided = json!({"review": "CR-6", "decision": "changes_requested"});
+    let ana = comment("c1", "Ana", "", Vec::new());
+    let heard = |n: u32, said: &Comment| {
+        let header = header(n, Status::Waiting, "claude:me", &[], "");
+        ReviewEvent::Comment(HeardComment::of(&header, &whole_review(), said, None, None))
+    };
+    let comment = |n: u32| heard(n, &ana);
+    let mut nudge = ana.clone();
+    nudge.poke = true;
+    let poke = heard(5, &nudge);
+    let decided = ReviewEvent::Decision(HeardDecision::of(
+        &header(6, Status::ChangesRequested, "claude:me", &[], ""),
+        None,
+    ));
     assert_eq!(unread_summary(&[]), None);
     assert_eq!(
         unread_summary(&[comment(1), decided.clone()]).unwrap(),

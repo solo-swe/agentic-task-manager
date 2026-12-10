@@ -51,7 +51,8 @@ flowchart TB
     Snapshot["TaskSnapshot, VocabularyView; change_status' previous"]:::done
     Stamps["StoreStamp: Store::stamp, shown_stamp, a member's stamp, others_version, reviews_stamp, live_page_stamp"]:::todo
     ReviewPages["ReviewList, ListedReview; ReviewPage, ReviewView, ViewFile, ShownChain, ShownComment, ShownDraft"]:::done
-    ReviewListen["review_listen/*"]:::todo
+    ReviewListen["ReviewEvent, HeardComment, HeardDecision, ReviewSubmission; HookAnswer"]:::done
+    Actor["Actor: User or Agent (AgentId, Harness), in atm-common; is_agent and the identities"]:::todo
     Commit["code/commit, commit_record"]:::todo
     Misc["archive, check, edit, agents/status, agents/install, sprint views' settings, components/moving, served vocabulary"]:::todo
     SprintReport["SprintReport (a sprint's close report)"]:::todo
@@ -75,9 +76,10 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** the review pages (the list, `ReviewList`; a review's page, `ReviewPage` with its view, chains,
-  comments and drafts) and a folder added to a workspace (`FolderAddition`); before them, the task snapshot
-  (`TaskSnapshot`, `VocabularyView`), the workspaces and atm-db's registry.
-- **Next:** `review_listen/*`, then code/commit, then the stores' stamps.
+- **Done last:** what the listeners tell (`ReviewEvent`: a `HeardComment` or a `HeardDecision`; a wait's
+  `ReviewSubmission`) and the hook's answer to Claude Code (`HookAnswer`); before them, the review pages
+  (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and the registry.
+- **Next:** `Actor` in atm-common (a user or an agent, chosen with the user), then code/commit, then the stores'
+  stamps.
 - **Then:** the rest of step 6 (red in atm-lib), the `Source` traits' remaining `Value` returns (amber: stats,
   worktrees, timeline and the workspaces are typed), step 7, the rename, the docs, coverage and the review.

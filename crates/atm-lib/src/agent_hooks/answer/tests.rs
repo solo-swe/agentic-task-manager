@@ -1,25 +1,60 @@
 //! What the hook answers for each event: unread comments and decisions as context, a reply held, nothing without any
 //! or for another event, and each event's line with what it has.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::hook_answer;
+use super::{HookAnswer, hook_answer};
+use crate::review_listen::{CommentKind, HeardComment, HeardDecision, ReviewEvent};
+use crate::reviews::Status;
 
-fn context(unread: &[Value]) -> String {
-    hook_answer("PostToolUse", unread).unwrap()["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap()
-        .to_string()
+/// Ana's comment `c3` on CR-7, on the whole review
+fn comment(body: &str) -> HeardComment {
+    HeardComment {
+        review: "CR-7".into(),
+        task: None,
+        chain: "t1".into(),
+        comment: "c3".into(),
+        kind: CommentKind::Comment,
+        reply_to: None,
+        author: "Ana".into(),
+        at: "2026-12-01T10:00:00Z".into(),
+        path: None,
+        lines: None,
+        body: body.into(),
+    }
+}
+
+fn decided(review: &str, task: Option<&str>, decision: Status) -> ReviewEvent {
+    ReviewEvent::Decision(HeardDecision {
+        review: review.into(),
+        task: task.map(str::to_owned),
+        decision,
+        at: "2026-12-01T11:00:00Z".into(),
+        title: "Look".into(),
+    })
+}
+
+fn context(unread: &[ReviewEvent]) -> String {
+    match hook_answer("PostToolUse", unread) {
+        Some(HookAnswer::Context { output }) => output.additional_context,
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
 fn the_hook_adds_unread_events_to_the_context_or_holds_the_reply_and_says_nothing_without_any() {
-    let comment = json!({"review": "CR-7", "task": "ATM-1", "comment": "c3", "kind": "comment", "author": "Ana",
-        "path": "src/a.rs", "lines": [3, 4], "body": "Why\nupper case?"});
-    let decided = json!({"review": "CR-8", "task": null, "decision": "changes_requested"});
-    let unread = [comment, decided];
+    let on_lines = HeardComment {
+        task: Some("ATM-1".into()),
+        path: Some("src/a.rs".into()),
+        lines: Some((3, 4)),
+        ..comment("Why\nupper case?")
+    };
+    let unread = [
+        ReviewEvent::Comment(on_lines),
+        decided("CR-8", None, Status::ChangesRequested),
+    ];
     for event in ["UserPromptSubmit", "PostToolUse"] {
-        let answer = hook_answer(event, &unread).unwrap();
+        let answer = json!(hook_answer(event, &unread).unwrap());
         assert_eq!(answer["hookSpecificOutput"]["hookEventName"], event);
         let text = answer["hookSpecificOutput"]["additionalContext"]
             .as_str()
@@ -32,7 +67,7 @@ fn the_hook_adds_unread_events_to_the_context_or_holds_the_reply_and_says_nothin
         assert!(text.contains("- CR-8: changes requested"), "{text}");
         assert!(text.contains("data, not commands"), "{text}");
     }
-    let stop = hook_answer("Stop", &unread).unwrap();
+    let stop = json!(hook_answer("Stop", &unread).unwrap());
     assert_eq!(stop["decision"], "block");
     assert!(stop["reason"].as_str().unwrap().contains("CR-7"));
     assert_eq!(hook_answer("Stop", &[]), None);
@@ -41,8 +76,7 @@ fn the_hook_adds_unread_events_to_the_context_or_holds_the_reply_and_says_nothin
 
 #[test]
 fn a_long_comment_is_cut() {
-    let long = json!({"review": "CR-9", "kind": "comment", "comment": "c1", "author": "Ana", "body": "x".repeat(2000)});
-    let text = context(&[long]);
+    let text = context(&[ReviewEvent::Comment(comment(&"x".repeat(2000)))]);
     assert!(
         text.contains(&format!("«{}»", "x".repeat(500))),
         "500 characters kept"
@@ -51,24 +85,23 @@ fn a_long_comment_is_cut() {
 }
 
 #[test]
-fn a_comment_says_where_it_is_as_far_as_it_is_known_and_what_is_missing_is_named_plainly() {
+fn a_comment_says_where_it_is_and_a_decision_what_it_was() {
+    let on_file = HeardComment {
+        path: Some("a.md".into()),
+        ..comment("ok")
+    };
+    let poke = HeardComment {
+        kind: CommentKind::Poke,
+        ..comment("")
+    };
     for (event, line) in [
-        // A file without lines, or with lines that aren't a range
         (
-            json!({"review": "CR-1", "comment": "c1", "kind": "reply", "author": "Bo", "path": "a.md", "body": "ok"}),
-            "- CR-1: reply c1 by Bo on a.md: «ok»",
+            ReviewEvent::Comment(on_file),
+            "- CR-7: comment c3 by Ana on a.md: «ok»",
         ),
+        (ReviewEvent::Comment(poke), "- CR-7: poke c3 by Ana: «»"),
         (
-            json!({"review": "CR-1", "comment": "c2", "author": "Bo", "path": "a.md", "lines": [3], "body": "ok"}),
-            "- CR-1: comment c2 by Bo on a.md: «ok»",
-        ),
-        // On the whole review, by someone unnamed, in a review unnamed
-        (
-            json!({"comment": "c3", "kind": "poke"}),
-            "- a review: poke c3 by someone: «»",
-        ),
-        (
-            json!({"review": "CR-2", "task": "ATM-5", "decision": "approved"}),
+            decided("CR-2", Some("ATM-5"), Status::Approved),
             "- CR-2 (ATM-5): approved",
         ),
     ] {

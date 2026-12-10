@@ -168,7 +168,13 @@ Left, roughly in the order I would take it:
    chain a `ShownChain` of `ShownComment`s (each saying whether the reader may edit it, `editable`, built with the
    comment rather than marked on its JSON after) placed by a `ViewPlacement`, each draft a `ShownDraft`, and `can`
    an `ActionPermission` by action. A folder added to a workspace (`FolderAddition`) serializes itself. The served
-   order is pinned by the tests. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`,
+   order is pinned by the tests. What the listeners tell is typed (`review_listen/event.rs`): `watch` and `inbox`
+   give `ReviewEvent`s (a `HeardComment` or a `HeardDecision`, served untagged as before), `wait` a
+   `ReviewSubmission { review, comments }`; each says itself in words (`line`, `headline`, `place`), which the CLI,
+   the unread line and the hook used to work out each on JSON. The hook's answer to Claude Code is a `HookAnswer`.
+   **Next, decided with the user:** an `Actor` in atm-common (`actor.rs`): `enum Actor { User(String),
+   Agent(AgentId) }`, `AgentId { harness: Harness, session }`, stored and served as the same string, replacing the
+   review model's `Actor(String)`, the `&str` actors across atm-lib and `is_agent`'s prefix check. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`,
    `others_version`, `reviews_stamp`, `live_page_stamp`), read by name in the routes for `ETag`s and the size limit:
    a `StoreStamp` is a slice of its own.
 5. ~~**atm-db's registry**~~ Done: a workspace's look is atm-common's `WorkspaceLook` (`look`, `edit_look`,
@@ -199,6 +205,8 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
 - A task in a closed sprint whose `id` or `status` isn't text: `atm db check`'s warning and the status report's
   `open_in_closed_sprints` now say `None` for it (they printed the JSON value), as any wrong-typed field reads.
 - A task whose `status` isn't text: a status change's line says `None ->` for it (it printed the JSON value).
+- `atm review watch` without `--json` prints a decision as `CR-1 (T-1): approved`, as the inbox does: it printed it
+  through the comment line, which had none of its fields (`CR-1 (T-1), : `). A bug fixed by the types.
 - A task file whose `meta` is truthy but not an object (a list, a number): the snapshot serves `meta: {}` for it (it
   served the value).
 
