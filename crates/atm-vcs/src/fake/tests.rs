@@ -3,7 +3,7 @@
 
 use atm_common::TASK_DIR;
 
-use super::{FakeRepository, MadeCommit, id, tree_id};
+use super::{CommitLogEntry, FakeRepository, id, tree_id};
 use crate::Rev;
 
 fn rev(text: &str) -> Rev {
@@ -151,8 +151,8 @@ fn a_commit_through_a_handle_moves_its_head_and_is_recorded() {
     assert!(vcs.in_history(&rev(&id("c"))));
     assert_eq!(vcs.tracked("c.md"), Some(true));
     assert_eq!(
-        repo.made_commits(),
-        [MadeCommit {
+        repo.commit_log(),
+        [CommitLogEntry {
             sha: sha.clone(),
             files: vec!["c.md".into()],
             message: "feat(T-3): c".into()
@@ -196,7 +196,7 @@ fn a_commit_or_its_files_is_refused_as_git_refuses_it() {
         ..FakeRepository::default()
     };
     assert!(outside.handle().commit(&[], "x").is_err());
-    assert_eq!(hooked.made_commits(), []);
+    assert_eq!(hooked.commit_log(), []);
 }
 
 #[test]

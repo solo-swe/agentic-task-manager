@@ -49,7 +49,7 @@ pub struct ReviewView {
 
 /// The round and lines a comment was made on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct MadeOn {
+pub struct CommentOrigin {
     pub round: u32,
     pub lines: Option<(u32, u32)>,
 }
@@ -60,7 +60,7 @@ pub struct ViewPlacement {
     /// Its lines in the round shown; none for the review's or a whole file's, or one drifted that can't be placed.
     pub placed: Option<(u32, u32)>,
     /// Where it was made, when its text is gone from the round shown (or that round can't be had here).
-    pub drifted: Option<MadeOn>,
+    pub drifted: Option<CommentOrigin>,
     /// Whether the view holds the increment of the round it was made on (ATM-725): one on another round is listed as
     /// such, not placed.
     pub in_view: bool,
@@ -283,7 +283,7 @@ fn placement<S: RoundDiffs + ?Sized>(
             lines,
         }) => (
             Some(last),
-            Some(MadeOn {
+            Some(CommentOrigin {
                 round: made_on,
                 lines: Some(lines),
             }),
@@ -291,7 +291,7 @@ fn placement<S: RoundDiffs + ?Sized>(
         // The round it was made on can't be had here (its base is gone from this clone): where it was made
         Err(_) => (
             None,
-            Some(MadeOn {
+            Some(CommentOrigin {
                 round: anchor.round,
                 lines: anchor.lines,
             }),

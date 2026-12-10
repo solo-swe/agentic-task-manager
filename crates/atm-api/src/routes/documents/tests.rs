@@ -3,7 +3,7 @@
 //! answer each class of result with its status, and tag and keep what they serve as they promise.
 
 use atm_lib::workspaces::Member;
-use atm_lib::{FakeRepository, WorkingFile};
+use atm_lib::{FakeRepository, WorkingCopyFile};
 use serde_json::{Value, json};
 
 use atm_lib::runtime::MemoryRuntime;
@@ -153,10 +153,10 @@ fn a_path_atm_docs_refuses_is_its_status_untagged() {
     repo.file("big.md").data = vec![b'a'; 1_000_001];
     repo.working.insert(
         "link.md".into(),
-        WorkingFile {
+        WorkingCopyFile {
             data: b"# Linked".to_vec(),
             not_regular: true,
-            ..WorkingFile::default()
+            ..WorkingCopyFile::default()
         },
     );
     let project = member(&repo);

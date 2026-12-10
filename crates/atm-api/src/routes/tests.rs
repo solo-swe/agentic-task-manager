@@ -165,11 +165,11 @@ fn assert_same(got: &Answer, expected: &Answer, what: &str) {
 /// answer is the one the route gives for that workspace's project
 #[test]
 fn each_project_path_answers_its_read_of_its_workspaces_project() {
-    type Read = fn(&Member, &Query, &HeaderMap) -> Response;
+    type ReadRoute = fn(&Member, &Query, &HeaderMap) -> Response;
     let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
-    let reads: [(&str, &str, &str, Read); 13] = [
+    let reads: [(&str, &str, &str, ReadRoute); 13] = [
         ("tasks", "tasks", "status=pending", tasks::get_tasks),
         ("stats", "stats", "", |p, q, _| stats::get_stats(p, q)),
         (

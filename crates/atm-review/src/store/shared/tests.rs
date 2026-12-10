@@ -8,13 +8,11 @@ use crate::model::{Actor, Anchor, Patch, ReviewHeader, RoundKind, Status};
 use crate::store::{NewReview, NewRound, ReviewStore};
 use crate::store_contract as contract;
 
-type Shared = Arc<Mutex<MemoryStore>>;
-
 fn boxed() -> Box<dyn ReviewStore> {
     Box::new(MemoryStore::new())
 }
 
-fn shared() -> Shared {
+fn shared() -> Arc<Mutex<MemoryStore>> {
     Arc::new(Mutex::new(MemoryStore::new()))
 }
 

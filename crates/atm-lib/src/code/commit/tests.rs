@@ -3,7 +3,7 @@
 
 use atm_common::TASK_DIR;
 use atm_vcs::Vcs;
-use atm_vcs::fake::{FakeRepository, MadeCommit};
+use atm_vcs::fake::{CommitLogEntry, FakeRepository};
 use serde_json::{Value, json};
 
 use super::super::test_support::{NOW, project, stored};
@@ -22,9 +22,9 @@ fn repository() -> FakeRepository {
 /// The files and message of each commit made in `repository`
 fn committed(repository: &FakeRepository) -> Vec<(Vec<String>, String)> {
     repository
-        .made_commits()
+        .commit_log()
         .into_iter()
-        .map(|MadeCommit { files, message, .. }| (files, message))
+        .map(|CommitLogEntry { files, message, .. }| (files, message))
         .collect()
 }
 
@@ -106,7 +106,7 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
     let task = stored(&p, "T-1");
     assert_eq!(task["commit"], json!(made.commit));
     assert_eq!(task["updated_at"], json!(NOW));
-    assert_eq!(vcs.made_commits()[0].sha, made.commit);
+    assert_eq!(vcs.commit_log()[0].sha, made.commit);
     // Without an inbox there, only the task file goes with the files
     let mut p = plain();
     let bare = repository();

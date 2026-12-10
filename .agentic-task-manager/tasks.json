@@ -22499,9 +22499,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T16:35:59Z",
+      "updated_at": "2026-12-10T16:36:45Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -22512,15 +22512,14 @@
       "number": 920,
       "started_at": "2026-12-10T09:36:51Z",
       "started_by": "claude:04883633",
-      "commit": "fa70d9a7317bf7e40bb9f42ca6d91423db6cadff",
+      "commit": "93aa72bd0b3e9b99d3d2044d78aa12ccc0811fea",
       "code_reviews": [
         {
           "id": "01a25f51-3052-706f-baf5-c136d410f475",
           "ref": "CR-283"
         }
       ],
-      "review_requested_at": "2026-12-10T09:38:06Z",
-      "review_state": "changes_requested",
+      "review_requested_at": "2026-12-10T16:36:45Z",
       "notes": [
         {
           "at": "2026-12-10T09:38:06Z",
@@ -22533,9 +22532,22 @@
           "kind": "rejection",
           "text": "CR-283 round 1: 1 open comment",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T16:36:45Z",
+          "kind": "review",
+          "text": "CR-283: round 2",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-10T16:35:59Z"
+      "reviews": [
+        {
+          "from": "2026-12-10T09:38:06Z",
+          "to": "2026-12-10T16:35:59Z",
+          "outcome": "changes_requested"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a25f46-63d9-748b-83a8-dd4a002230f9",
@@ -22551,9 +22563,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:49:23Z",
+      "updated_at": "2026-12-10T16:39:56Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -22572,15 +22584,22 @@
         }
       ],
       "review_requested_at": "2026-12-10T09:49:23Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-10T09:49:23Z",
           "kind": "review",
           "text": "CR-284: One FakeRepository",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T16:39:56Z",
+          "kind": "rejection",
+          "text": "CR-284 round 1: 1 open comment",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-10T16:39:56Z"
     },
     {
       "id": "01a25f46-6455-7497-a4af-c319eb443d2d",
@@ -22914,11 +22933,11 @@
       "description": "Follow-up of ATM-919 (ADR-013). ATM-919 moved `foreign::other_projects` and `registered_project` onto the runtime the project runs in. What is left in `foreign` still reads the file registry of the process's state folder (`home()`, `registry`, the cache of `ForeignProject` snapshots by folder):\n\n- the rules' `status` (installed once per process with `atm_common::rules::set_foreign_status`, called with no project in hand);\n- `label`, `version` and `named_version`;\n- the views' `Lookup::view`;\n- `find_uuid` and `resolve_in_other_project` (an edit naming another project's task by its key or UUID).\n\nSo a memory project's tasks can't depend on, or show, another memory project's task, and their tests are on a scratch state folder (`foreign/tests.rs`'s `Scene`, `TestStateFolder` in `project/references/tests.rs`).\n\n## Do\n- The lookups take the runtime the project runs in (or what it lists), not the process's state folder: the rules' foreign status passed in where the rules are run, not installed globally; the cache keyed by the runtime's projects (their addresses), not folders.\n- Keep the cross-project freshness design (docs/cross-project-freshness-design.md §5): a long-lived server reads a project again only when its stamp changes.\n- Unit tests on `MemoryRuntime`: found, missing, unregistered, archived, ambiguous key, a change seen on the next use; the file-backed cache's expiry and stamps stay tested where they are.\n\n## Typed strings\nThe references (`<project id>:<UUID>`), project IDs, keys and UUIDs this touches: give them their own types where they are domain values (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nNo `home()` or registry read in `foreign`; `TestStateFolder` gone; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:36:09Z",
-      "updated_at": "2026-12-10T15:25:07Z",
+      "updated_at": "2026-12-10T16:41:56Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22939,15 +22958,35 @@
         }
       ],
       "review_requested_at": "2026-12-10T15:25:07Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-10T15:25:07Z",
           "kind": "review",
           "text": "CR-288: Other projects' task lookups through the runtime",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T16:41:46Z",
+          "kind": "note",
+          "text": "Approved: in CR-288 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T16:41:56Z",
+          "kind": "outcome",
+          "text": "Approved in CR-288: other projects’ task lookups through the runtime’s ForeignProjectCache; nothing left.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-10T15:25:07Z",
+          "to": "2026-12-10T16:41:46Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-10T16:41:56Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a260c8-d79f-74fe-a99f-c600d564e138",
@@ -22959,11 +22998,11 @@
       "description": "Follow-up of ATM-918 and of CR-282's comments on ATM-919. Today a `Project` is opened from a folder (`Project::open(cwd)`), and its version control and reviews have a default from that folder that a \"given\" part replaces (`with_vcs`, `with_reviews`, used only by tests and the `memory` scheme). Its clock and environment are set after it is built (`in_runtime`, `with_clock`), so parts built at open would keep the wrong ones.\n\n## Decided with the user\n- Every project is formed the same way: its task store, its version control (or none) and its review store, given when it is made. A folder's are git (as its settings say) and the review store in its task folder; a test's or a memory project's are others. No default, no override, no \"opened from a folder\" state in `Project`.\n- A workspace's `ProjectEntry` opens its project (`open_project` or similar): its address's scheme reads the project's `ProjectConfig` and calls `Project::open(config, …)`. There is no folder in this picture: the folder exists only in the file scheme, which turns `file:<folder>` into a configuration. The CLI's own project (the folder it runs in) is an address opened the same way.\n- `ProjectConfig` is a key=value map, like `AtmConfig`, no more than that: which store, version control and review store, and where, as its keys.\n- `Project::open` is given a `ProjectRuntime` trait, implemented by `AtmRuntime`: only what a project needs of the atm it runs in (its clock, its environment, its state folder, the other projects its workspaces list for the foreign lookups). Never `AtmRuntime` itself: it has too much surface for a project and would invite bad connections.\n- Everything is built once, with the runtime's clock and environment: no clock or environment swapped in after the parts exist (`in_runtime`, `with_clock`).\n- A store's own rules about its configuration are its own: the folder review store may refuse a symlinked reviews folder when it is built; another store may allow it.\n\n## Do\n- The three parts made by their crates' factories (atm-db, atm-vcs, atm-review) from the configuration's keys; one constructor of parts that the file scheme and the memory scheme both end in.\n- What needs a location (the store's maintenance, the merge driver, joining the default workspace) asks the part that has one, not `Project::root()`.\n- Unit tests for each case: a configuration of each kind, a key missing or unknown, a store refusing its configuration; the schemes opening through it.\n\n## Typed strings\nEvery `str` this touches: the configuration's keys and values, addresses, paths. ATM-925 only audits for what is left at the end.\n\n## Done\nNo folder, `root()`, fallback or `given_` in `Project`; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T16:28:24Z",
-      "updated_at": "2026-12-10T16:28:24Z",
+      "updated_at": "2026-12-10T16:36:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22976,7 +23015,9 @@
       "related": [
         "01a25f46-62ca-7571-bfe6-146aaded1779"
       ],
-      "number": 929
+      "number": 929,
+      "started_at": "2026-12-10T16:36:47Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a260c8-df8b-7532-9f02-9ae22db8f3de",

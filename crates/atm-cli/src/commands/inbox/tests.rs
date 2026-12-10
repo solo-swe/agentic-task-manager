@@ -234,8 +234,8 @@ fn another_project_s_inbox_is_refused_without_one_registered() {
 
 #[test]
 fn an_item_names_its_project_by_its_key_or_key_colon_id() {
-    type Named<'a> = (&'a str, Option<&'a str>);
-    let cases: [(&str, Option<&str>, Option<&str>, Named); 6] = [
+    type ItemName<'a> = (&'a str, Option<&'a str>);
+    let cases: [(&str, Option<&str>, Option<&str>, ItemName); 6] = [
         ("IN-3", None, Some("ATM"), ("IN-3", None)),
         ("ATM-IN-3", None, Some("ATM"), ("ATM-IN-3", None)),
         ("atm-IN-3", None, Some("ATM"), ("atm-IN-3", None)),

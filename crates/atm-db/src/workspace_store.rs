@@ -97,7 +97,7 @@ impl LookEdit {
 /// What changing a workspace's projects found: where its record was moved when it couldn't be read (an empty one
 /// replaced it), for the user to look at.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Updated {
+pub struct WorkspaceChangeReport {
     pub damaged: Option<PathBuf>,
 }
 
@@ -158,7 +158,7 @@ pub trait WorkspaceStore: Send + Sync {
         &self,
         workspace: &WorkspaceId,
         change: &mut dyn FnMut(&mut WorkspaceRecord) -> Result<bool>,
-    ) -> Result<Updated>;
+    ) -> Result<WorkspaceChangeReport>;
 
     /// [`WorkspaceStore::update`] only if no other change is under way: none, without waiting, when one is (a
     /// command's cheap path never waits on another process).
@@ -169,7 +169,7 @@ pub trait WorkspaceStore: Send + Sync {
         &self,
         workspace: &WorkspaceId,
         change: &mut dyn FnMut(&mut WorkspaceRecord) -> Result<bool>,
-    ) -> Result<Option<Updated>> {
+    ) -> Result<Option<WorkspaceChangeReport>> {
         self.update(workspace, change).map(Some)
     }
 

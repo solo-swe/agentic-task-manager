@@ -29,7 +29,7 @@ pub fn tree_id(sha: &str) -> String {
 
 /// A file of the working copy: its bytes, mtime (seconds) and what git says of it.
 #[derive(Debug, Clone, Default)]
-pub struct WorkingFile {
+pub struct WorkingCopyFile {
     pub data: Vec<u8>,
     pub modified: u64,
     pub tracked: bool,
@@ -38,27 +38,27 @@ pub struct WorkingFile {
     pub not_regular: bool,
 }
 
-/// A commit: its files, its message and the commit before it.
+/// A commit the repository holds: its files, its message and the commit before it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FakeCommit {
+pub struct RepositoryCommit {
     pub files: Files,
     pub message: String,
     pub parent: Option<String>,
 }
 
-/// A commit made through a handle: its ID, the files named and its message.
+/// An entry of the handles' log of commits: a commit one made, its ID, the files it named and its message.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MadeCommit {
+pub struct CommitLogEntry {
     pub sha: String,
     pub files: Vec<String>,
     pub message: String,
 }
 
-/// What every handle of one repository shares: the trees made from a patch, the commits made.
+/// What the handles of one repository wrote, shared by all of them: the trees a patch was applied to, the commits.
 #[derive(Debug, Default)]
-struct Made {
+struct HandleLog {
     trees: HashMap<String, Files>,
-    commits: Vec<MadeCommit>,
+    commits: Vec<CommitLogEntry>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -66,9 +66,9 @@ pub struct FakeRepository {
     pub not_a_repository: bool,
     /// What `HEAD` is: a commit's ID, or one the repository holds no commit of (its history then empty)
     pub head: Option<String>,
-    pub working: HashMap<String, WorkingFile>,
+    pub working: HashMap<String, WorkingCopyFile>,
     /// Commits by ID
-    pub commits: HashMap<String, FakeCommit>,
+    pub commits: HashMap<String, RepositoryCommit>,
     /// Revision names (a branch, a tag, `HEAD`) to their commits' IDs
     pub names: HashMap<String, String>,
     /// Trees by their object ID, each its files
@@ -81,7 +81,7 @@ pub struct FakeRepository {
     pub remote: Option<String>,
     /// A hook refusing every commit, with what it says
     pub refusing_hook: Option<String>,
-    made: Arc<Mutex<Made>>,
+    log: Arc<Mutex<HandleLog>>,
 }
 
 impl FakeRepository {
@@ -95,11 +95,11 @@ impl FakeRepository {
                 .map(|(path, text)| {
                     (
                         (*path).to_owned(),
-                        WorkingFile {
+                        WorkingCopyFile {
                             data: text.as_bytes().to_vec(),
                             modified: 1_777_622_400,
                             tracked: true,
-                            ..WorkingFile::default()
+                            ..WorkingCopyFile::default()
                         },
                     )
                 })
@@ -109,7 +109,7 @@ impl FakeRepository {
     }
 
     /// The working copy's file `path`, made empty when it isn't there.
-    pub fn file(&mut self, path: &str) -> &mut WorkingFile {
+    pub fn file(&mut self, path: &str) -> &mut WorkingCopyFile {
         self.working.entry(path.to_owned()).or_default()
     }
 
@@ -117,7 +117,7 @@ impl FakeRepository {
     pub fn commit(&mut self, name: &str, files: &[(&str, &[u8])]) {
         self.commits.insert(
             id(name),
-            FakeCommit {
+            RepositoryCommit {
                 files: as_files(files),
                 message: name.to_owned(),
                 parent: None,
@@ -145,7 +145,7 @@ impl FakeRepository {
         let sha = id(name);
         self.commits.insert(
             sha.clone(),
-            FakeCommit {
+            RepositoryCommit {
                 files: tree,
                 message: message.to_owned(),
                 parent,
@@ -156,20 +156,20 @@ impl FakeRepository {
         sha
     }
 
-    /// The commits made through its handles, in order.
+    /// The commits its handles made, in order.
     #[must_use]
-    pub fn made_commits(&self) -> Vec<MadeCommit> {
-        self.made().commits.clone()
+    pub fn commit_log(&self) -> Vec<CommitLogEntry> {
+        self.log().commits.clone()
     }
 
-    /// The version control that reads and writes it: what it holds now, with what every handle made.
+    /// The version control that reads and writes it: what it holds now, with what every handle wrote.
     #[must_use]
     pub fn handle(&self) -> Vcs {
         Vcs::new(Arc::new(version_control::FakeGit::of(self.clone())))
     }
 
-    fn made(&self) -> MutexGuard<'_, Made> {
-        self.made.lock().unwrap_or_else(PoisonError::into_inner)
+    fn log(&self) -> MutexGuard<'_, HandleLog> {
+        self.log.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `HEAD`'s commit, when the repository holds it.

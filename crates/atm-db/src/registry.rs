@@ -25,7 +25,7 @@ use crate::jsongit::paths::{Paths, find_paths, main_worktree};
 use crate::workspace_store::files::{
     LEGACY_REGISTRY_FILE, read_record, registry_file, write_record,
 };
-use crate::workspace_store::{Updated, WorkspaceStore};
+use crate::workspace_store::{WorkspaceChangeReport, WorkspaceStore};
 
 /// Where the state folder notes the legacy registry it last took in: its size and modification time.
 pub const LEGACY_ADOPTED_FILE: &str = "legacy-adopted.txt";
@@ -211,8 +211,8 @@ fn registered_folder(paths: &Paths) -> Option<(PathBuf, ProjectRecord)> {
     Some((path, project))
 }
 
-fn damaged(updated: &Updated) -> Option<String> {
-    updated.damaged.as_deref().map(PathText::shown)
+fn damaged(report: &WorkspaceChangeReport) -> Option<String> {
+    report.damaged.as_deref().map(PathText::shown)
 }
 
 /// List the project of `paths` in `store`'s `default` workspace (its main worktree). With `wait` false the store is

@@ -22,5 +22,5 @@ pub use open::{ProjectConfig, ProjectStore, open};
 pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};
 pub use workspace_store::{
-    FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, Updated, WorkspaceStore,
+    FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, WorkspaceChangeReport, WorkspaceStore,
 };

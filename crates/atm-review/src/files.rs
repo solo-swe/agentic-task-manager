@@ -404,15 +404,15 @@ pub mod comments_md {
         out
     }
 
-    /// One chain as it is read: its heading's anchor, its quote and its comments, flat with their depths.
-    struct Reading {
+    /// One chain as far as it is read: its heading's anchor, its quote and its comments, flat with their depths.
+    struct PartialChain {
         anchor: Anchor,
         id: ChainId,
         quote: Vec<String>,
         items: Vec<(usize, Comment)>,
     }
 
-    impl Reading {
+    impl PartialChain {
         fn finish(mut self) -> Chain {
             for (_, comment) in &mut self.items {
                 comment.body = comment.body.trim_end().to_string();
@@ -433,7 +433,7 @@ pub mod comments_md {
     pub fn read(text: &str) -> CommentsFile {
         let text = text.replace("\r\n", "\n");
         let mut file = CommentsFile::default();
-        let mut current: Option<Reading> = None;
+        let mut current: Option<PartialChain> = None;
         let mut last_chain: Option<ChainId> = None;
         for (number, line) in text.lines().enumerate().map(|(i, l)| (i + 1, l)) {
             let unread = |file: &mut CommentsFile, after: Option<ChainId>| {
@@ -450,7 +450,7 @@ pub mod comments_md {
                 match read_heading(line) {
                     Some((anchor, id)) => {
                         last_chain = Some(id.clone());
-                        current = Some(Reading {
+                        current = Some(PartialChain {
                             anchor,
                             id,
                             quote: Vec::new(),

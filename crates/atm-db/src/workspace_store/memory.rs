@@ -10,8 +10,8 @@ use atm_common::{
 };
 
 use super::{
-    LookEdit, Updated, WorkspaceStore, accessed_first, check_deletable, check_renamable,
-    display_order, entry_id, moved, taken, unknown,
+    LookEdit, WorkspaceChangeReport, WorkspaceStore, accessed_first, check_deletable,
+    check_renamable, display_order, entry_id, moved, taken, unknown,
 };
 use crate::memory::{Listeners, lock};
 use crate::subscription::{OnChange, Subscription};
@@ -212,7 +212,7 @@ impl WorkspaceStore for MemoryWorkspaceStore {
         &self,
         workspace: &WorkspaceId,
         change: &mut dyn FnMut(&mut WorkspaceRecord) -> Result<bool>,
-    ) -> Result<Updated> {
+    ) -> Result<WorkspaceChangeReport> {
         self.change(|state| {
             let record = state
                 .records
@@ -225,7 +225,7 @@ impl WorkspaceStore for MemoryWorkspaceStore {
                 state.records.insert(workspace.clone(), next);
                 state.written(workspace);
             }
-            Ok((Updated::default(), changed))
+            Ok((WorkspaceChangeReport::default(), changed))
         })
     }
 

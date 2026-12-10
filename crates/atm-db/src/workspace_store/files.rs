@@ -15,8 +15,8 @@ use atm_common::{
 use serde_json::{Value, json};
 
 use super::{
-    LookEdit, Updated, WorkspaceStore, accessed_first, check_deletable, check_renamable,
-    display_order, entry_id, moved, taken, unknown,
+    LookEdit, WorkspaceChangeReport, WorkspaceStore, accessed_first, check_deletable,
+    check_renamable, display_order, entry_id, moved, taken, unknown,
 };
 use crate::jsongit::files::read_json;
 use crate::jsongit::lock::{Lock, lock};
@@ -216,7 +216,7 @@ impl FileWorkspaceStore {
         workspace: &WorkspaceId,
         held: Lock,
         change: &mut dyn FnMut(&mut WorkspaceRecord) -> Result<bool>,
-    ) -> Result<Updated> {
+    ) -> Result<WorkspaceChangeReport> {
         if !self.exists(workspace) {
             return Err(unknown(workspace));
         }
@@ -226,7 +226,7 @@ impl FileWorkspaceStore {
             write_record(&file, &record)?;
         }
         drop(held);
-        Ok(Updated { damaged })
+        Ok(WorkspaceChangeReport { damaged })
     }
 }
 
@@ -339,7 +339,7 @@ impl WorkspaceStore for FileWorkspaceStore {
         &self,
         workspace: &WorkspaceId,
         change: &mut dyn FnMut(&mut WorkspaceRecord) -> Result<bool>,
-    ) -> Result<Updated> {
+    ) -> Result<WorkspaceChangeReport> {
         self.adopt_moved_away_projects(workspace);
         let held = self.locked()?;
         self.change(workspace, held, change)
@@ -349,7 +349,7 @@ impl WorkspaceStore for FileWorkspaceStore {
         &self,
         workspace: &WorkspaceId,
         change: &mut dyn FnMut(&mut WorkspaceRecord) -> Result<bool>,
-    ) -> Result<Option<Updated>> {
+    ) -> Result<Option<WorkspaceChangeReport>> {
         self.adopt_moved_away_projects(workspace);
         ensure_home(&self.home)
             .map_err(|e| Error::failed(format!("{}: {e}", self.home.shown())))?;

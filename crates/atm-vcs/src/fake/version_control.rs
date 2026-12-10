@@ -8,7 +8,7 @@ use atm_common::document::DocumentSubmodule;
 use atm_common::{Error, FileStamp, Result};
 
 use super::patch::{self, Files};
-use super::{FakeCommit, FakeRepository, MadeCommit, id, tree_id};
+use super::{CommitLogEntry, FakeRepository, RepositoryCommit, id, tree_id};
 use crate::{Diff, ListedFile, ListedSubmodule, Listing, Rev, Vcs, VersionControl, WHOLE_TREE};
 
 /// The version control of a [`FakeRepository`].
@@ -66,7 +66,7 @@ impl FakeRepository {
         if let Some(files) = self.trees.get(rev) {
             return Some(files.clone());
         }
-        if let Some(files) = self.made().trees.get(rev) {
+        if let Some(files) = self.log().trees.get(rev) {
             return Some(files.clone());
         }
         if let Some(sha) = self.commits.keys().find(|sha| tree_id(sha) == rev) {
@@ -307,14 +307,14 @@ impl VersionControl for FakeGit {
         let sha = id(&format!("commit {parent:?} {message} {tree:?}"));
         repo.commits.insert(
             sha.clone(),
-            FakeCommit {
+            RepositoryCommit {
                 files: tree,
                 message: message.to_owned(),
                 parent,
             },
         );
         repo.head = Some(sha.clone());
-        repo.made().commits.push(MadeCommit {
+        repo.log().commits.push(CommitLogEntry {
             sha: sha.clone(),
             files: files.to_vec(),
             message: message.to_owned(),
@@ -336,7 +336,7 @@ impl VersionControl for FakeGit {
     fn resolve_tree(&self, rev: &Rev) -> Option<String> {
         let repo = self.repo();
         let rev = rev.as_str();
-        (repo.trees.contains_key(rev) || repo.made().trees.contains_key(rev) || rev == empty_tree())
+        (repo.trees.contains_key(rev) || repo.log().trees.contains_key(rev) || rev == empty_tree())
             .then(|| rev.to_owned())
     }
     fn in_history(&self, sha: &Rev) -> bool {
@@ -394,12 +394,12 @@ impl VersionControl for FakeGit {
     }
     fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>> {
         let repo = self.repo();
-        let made = repo.made().trees.values().cloned().collect::<Vec<_>>();
+        let patched = repo.log().trees.values().cloned().collect::<Vec<_>>();
         repo.commits
             .values()
             .map(|c| &c.files)
             .chain(repo.trees.values())
-            .chain(made.iter())
+            .chain(patched.iter())
             .flat_map(Files::values)
             .find(|data| blob_id(data) == blob.as_str())
             .cloned()
@@ -505,7 +505,7 @@ impl VersionControl for FakeGit {
         };
         let after = patch::apply(&before, patch, skip)?;
         let tree = id(&format!("tree {after:?}"));
-        repo.made().trees.insert(tree.clone(), after);
+        repo.log().trees.insert(tree.clone(), after);
         Ok(tree)
     }
     fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {

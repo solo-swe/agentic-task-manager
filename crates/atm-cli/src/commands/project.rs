@@ -392,7 +392,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                     inbox_questions: questions,
                     inbox_asked_elsewhere: asked_elsewhere
                         .iter()
-                        .map(|(project, questions)| AskedElsewhere {
+                        .map(|(project, questions)| QuestionsElsewhere {
                             project,
                             questions: *questions,
                         })
@@ -530,12 +530,12 @@ struct StatusOutput<'a> {
     forecast: &'a atm_lib::stats::StatsForecast,
     inbox_open: usize,
     inbox_questions: usize,
-    inbox_asked_elsewhere: Vec<AskedElsewhere<'a>>,
+    inbox_asked_elsewhere: Vec<QuestionsElsewhere<'a>>,
 }
 
 /// Another registered project's questions about what this one left there (ATM-810).
 #[derive(Serialize)]
-struct AskedElsewhere<'a> {
+struct QuestionsElsewhere<'a> {
     project: &'a str,
     questions: usize,
 }

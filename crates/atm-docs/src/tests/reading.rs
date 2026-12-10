@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::served::{read_document, read_document_at};
 use crate::*;
-use atm_vcs::fake::{FakeRepository, WorkingFile, id};
+use atm_vcs::fake::{FakeRepository, WorkingCopyFile, id};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
 
@@ -63,9 +63,9 @@ fn a_file_that_isnt_a_regular_one_there_or_that_git_ignores_isnt_read() {
 #[test]
 fn a_document_up_to_1_mb_and_an_image_up_to_5_mb_are_read_and_larger_ones_refused() {
     let mut vcs = FakeRepository::default();
-    let sized = |bytes: usize| WorkingFile {
+    let sized = |bytes: usize| WorkingCopyFile {
         data: [PNG, &vec![b'x'; bytes - PNG.len()]].concat(),
-        ..WorkingFile::default()
+        ..WorkingCopyFile::default()
     };
     for (path, at_limit) in [("a.txt", 1_000_000), ("a.png", 5_000_000)] {
         vcs.working.insert(path.into(), sized(at_limit));

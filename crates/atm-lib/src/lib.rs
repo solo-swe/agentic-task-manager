@@ -74,6 +74,6 @@ pub use atm_review::memory::MemoryStore as ReviewMemoryStore;
 /// [`schemes::MemoryProject::with_vcs`], for what reads a repository (documents, review rounds): a
 /// [`FakeRepository`]'s files and commits, or a mock's answers.
 #[cfg(feature = "memory")]
-pub use atm_vcs::fake::{FakeRepository, WorkingFile};
+pub use atm_vcs::fake::{FakeRepository, WorkingCopyFile};
 #[cfg(feature = "memory")]
 pub use atm_vcs::{MockVersionControl, Vcs};
