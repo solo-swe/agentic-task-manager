@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Sprint, SprintField, SprintState};
+use super::{Sprint, SprintField, SprintReport, SprintState};
 
 fn sprint(stored: Value) -> Sprint {
     match stored {
@@ -38,8 +38,13 @@ fn a_sprint_is_started_closed_and_renamed_where_it_is() {
     assert_eq!(s.stored().get("state"), None, "kept as the file has it");
     s.start(AT);
     assert_eq!((s.state(), s.started_at()), (SprintState::Active, Some(AT)));
-    let report = json!({"done": ["T-1"], "carried": ["T-2"], "added": [], "to": "Beta"});
-    s.close(AT, report.as_object().unwrap().clone());
+    let report = SprintReport {
+        done: vec!["T-1".into()],
+        carried: vec!["T-2".into()],
+        added: vec![],
+        to: Some("Beta".into()),
+    };
+    s.close(AT, &report);
     assert_eq!((s.state(), s.ended_at()), (SprintState::Closed, Some(AT)));
     assert_eq!(s.carried_to(), Some("Beta"));
     s.rename_carried_to("Gamma");
@@ -52,6 +57,23 @@ fn a_sprint_is_started_closed_and_renamed_where_it_is() {
         ),
         "its name stays first"
     );
+}
+
+#[test]
+fn a_report_that_carried_nothing_is_stored_without_where_to() {
+    let mut s = sprint(json!({"id": "A", "state": "active"}));
+    s.close(
+        AT,
+        &SprintReport {
+            done: vec!["T-1".into()],
+            ..SprintReport::default()
+        },
+    );
+    assert_eq!(
+        s.to_value()["report"],
+        json!({"done": ["T-1"], "carried": [], "added": []})
+    );
+    assert_eq!(s.carried_to(), None);
 }
 
 #[test]
@@ -109,7 +131,11 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
         ],
         ["Ship", "2026-12-01", "1.0", "a", "b"].map(Some)
     );
-    assert_eq!(full.report(), report.as_object());
+    assert_eq!(
+        full.to_value()["report"],
+        report,
+        "an older report kept as it is"
+    );
     let bare = sprint(json!({"id": "S"}));
     assert_eq!(
         [
@@ -121,5 +147,5 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
         ],
         [None; 5]
     );
-    assert_eq!(bare.report(), None);
+    assert_eq!(bare.to_value().get("report"), None);
 }

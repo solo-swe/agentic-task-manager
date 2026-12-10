@@ -62,7 +62,7 @@ flowchart TB
     AgentsRecord["agents.json, what install wrote: still a JSON map (kept whole for an atm newer or older than this one)"]:::todo
     Check["check: reads the stored JSON on purpose (it checks what may be malformed); DoctorReport typed"]:::kept
     Misc["edit, sprint views' settings, components/moving, served vocabulary"]:::todo
-    SprintReport["SprintReport (a sprint's close report)"]:::todo
+    SprintReport["SprintReport (atm-common): what closing a sprint records; SprintClosure carries it"]:::done
     Doctor["reviews doctor"]:::kept
   end
 
@@ -83,7 +83,8 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** a skill (`Skill`, in atm-common) and where it goes: a `SkillFolder` (`.claude/skills`,
+- **Done last:** what closing a sprint records (`SprintReport`, stored on the sprint as before; a report an older atm
+  stored is kept as it is, and nothing reads one back). Before it, a skill (`Skill`, in atm-common) and where it goes: a `SkillFolder` (`.claude/skills`,
   `.agents/skills`, …) read by `AgentHarness`es (Claude Code, Codex, Cursor, …), which says where it is, how a
   skill goes in it and the skill's text there; the reports refer to them (`FolderSkills`, `WrittenSkill`) and serve
   what they always did. Before it, what `atm db archive` and `atm agents status` and `install` report
@@ -98,6 +99,6 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** the rest of step 6 (red in atm-lib: edit, the sprint views' settings, components' moving,
-  `SprintReport`).
+- **Next:** the rest of step 6 (red in atm-lib: edit, the sprint views' settings, components' moving, the agents'
+  record).
 - **Then:** step 7 (the front ends on `Project` and `Workspaces`), the rename, the docs, coverage and the review.

@@ -55,7 +55,7 @@ pub use project_entry::ProjectEntry;
 pub use project_record::ProjectRecord;
 pub use recent_record::RecentRecord;
 pub use release::{Release, ReleaseField, ReleaseState};
-pub use sprint::{Sprint, SprintField, SprintState};
+pub use sprint::{Sprint, SprintField, SprintReport, SprintState};
 pub use stamp::{FileStamp, FolderStamp};
 pub use task::Task;
 pub use vocabulary::{Kind, Vocabulary};

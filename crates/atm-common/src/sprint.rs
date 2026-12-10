@@ -55,6 +55,18 @@ impl SprintField {
     }
 }
 
+/// What closing a sprint recorded on it, by the tasks' IDs: those done in it (archived ones too), those carried out of it
+/// unfinished and where to (`backlog` for none; absent when none were carried), and those added after it started.
+/// Stored on the sprint as `report`, its fields in this order; a report an older atm stored may have fewer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SprintReport {
+    pub done: Vec<String>,
+    pub carried: Vec<String>,
+    pub added: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
 /// A sprint as the project's vocabulary checked it, kept as the file has it: one without a state is planned, and
 /// says so where it is served, not in the file.
 #[derive(Debug, Clone, PartialEq)]
@@ -111,17 +123,18 @@ impl Sprint {
     }
 
     /// It is closed at `at`, with what closing it recorded.
-    pub fn close(&mut self, at: &str, report: Map<String, Value>) {
+    pub fn close(&mut self, at: &str, report: &SprintReport) {
         self.fields
             .insert("state".into(), Value::String("closed".into()));
         self.fields.insert("end".into(), Value::String(at.into()));
-        self.fields.insert("report".into(), Value::Object(report));
+        self.fields
+            .insert("report".into(), serde_json::json!(report));
     }
 
     /// The sprint its unfinished tasks were carried to when it closed (`backlog` for none), from its report.
     #[must_use]
     pub fn carried_to(&self) -> Option<&str> {
-        self.report()?.get("to").and_then(Value::as_str)
+        self.fields.get("report")?.get("to").and_then(Value::as_str)
     }
 
     /// The sprint its tasks were carried to is called `name` now. Nothing for a sprint that carried none.
@@ -187,12 +200,6 @@ impl Sprint {
     #[must_use]
     pub fn ended_at(&self) -> Option<&str> {
         self.text("end")
-    }
-
-    /// What closing it recorded (`{done, carried, added, to}`), as stored.
-    #[must_use]
-    pub fn report(&self) -> Option<&Map<String, Value>> {
-        self.fields.get("report").and_then(Value::as_object)
     }
 
     /// The sprint for what atm serves and prints of it: as the task file has it, with its state said.

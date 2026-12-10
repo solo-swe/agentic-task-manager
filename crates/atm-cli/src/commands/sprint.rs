@@ -4,7 +4,6 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use atm_common::py::py_str;
 use atm_common::{Kind, Result, SprintState};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
@@ -221,17 +220,11 @@ fn show_close(result: &SprintClosure, ctx: Context) {
         print_json(&json!({"sprint": result.sprint, "created": result.created}));
         return;
     }
-    let report = result.sprint.report();
-    let ids = |key: &str| -> Vec<String> {
-        report
-            .and_then(|r| r.get(key))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(py_str)
-            .collect()
-    };
-    let (done, carried, added) = (ids("done"), ids("carried"), ids("added"));
+    let (done, carried, added) = (
+        &result.report.done,
+        &result.report.carried,
+        &result.report.added,
+    );
     let mut line = format!(
         "Closed the sprint “{}”: {} done",
         result.sprint.id(),

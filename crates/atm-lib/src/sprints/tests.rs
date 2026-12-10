@@ -390,8 +390,17 @@ fn closing_carries_to_the_backlog_or_an_open_sprint_but_not_to_itself_or_a_close
     let closed = close_sprint(&mut p, "S", Some("next"), None, false).unwrap();
     assert_eq!(closed.target.as_deref(), Some("Next"));
     assert_eq!(
-        json!(closed.sprint.report()),
-        json!({"done": [], "carried": ["T-1", "T-2"], "added": [], "to": "Next"})
+        closed.report,
+        SprintReport {
+            carried: vec!["T-1".into(), "T-2".into()],
+            to: Some("Next".into()),
+            ..SprintReport::default()
+        }
+    );
+    assert_eq!(
+        json!(closed.sprint)["report"],
+        json!({"done": [], "carried": ["T-1", "T-2"], "added": [], "to": "Next"}),
+        "stored on the sprint"
     );
     let doc = document(&p);
     assert_eq!(
@@ -425,7 +434,15 @@ fn a_finished_sprints_report_counts_the_archive_and_the_tasks_added_mid_sprint()
     let closed = close_sprint(&mut p, "S", Some("backlog"), None, false).unwrap();
     // nothing carried: no "to"
     assert_eq!(
-        json!(closed.sprint.report()),
+        closed.report,
+        SprintReport {
+            done: vec!["T-1".into(), "T-2".into(), "T-0".into()],
+            added: vec!["T-1".into()],
+            ..SprintReport::default()
+        }
+    );
+    assert_eq!(
+        json!(closed.sprint)["report"],
         json!({"done": ["T-1", "T-2", "T-0"], "carried": [], "added": ["T-1"]})
     );
     assert_eq!(closed.sprint.state(), SprintState::Closed);
@@ -664,9 +681,10 @@ fn closing_carries_the_unfinished_tasks_and_records_the_report() {
     assert!(err.to_string().starts_with("T-2 isn't finished"), "{err}");
     let closed = close_sprint(&mut p, "S", Some("new"), Some("Later"), false).unwrap();
     assert_eq!(
-        json!(closed.sprint.report()),
+        json!(closed.sprint)["report"],
         json!({"done": ["T-1"], "carried": ["T-2"], "added": [], "to": "Later"})
     );
+    assert_eq!(closed.report.to.as_deref(), Some("Later"));
     assert!(closed.was_active);
     assert_eq!(closed.created.as_ref().map(Sprint::id), Some("Later"));
     let doc = p.store().document().unwrap().to_value();

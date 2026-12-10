@@ -10,11 +10,11 @@ use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{
     CoordinationRecord, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField,
-    SprintState, Task, Vocabulary,
+    SprintReport, SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
-use serde_json::{Map, json};
+use serde_json::json;
 
 use crate::edit::open_sprint;
 use crate::project::Project;
@@ -500,6 +500,8 @@ fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
 pub struct SprintClosure {
     /// The sprint, closed, with its report.
     pub sprint: Sprint,
+    /// What closing it recorded.
+    pub report: SprintReport,
     /// The new sprint the unfinished tasks went to, with `--carry-to new`.
     pub created: Option<Sprint>,
     /// Where the unfinished tasks went; none for the backlog.
@@ -615,7 +617,6 @@ pub fn close_sprint(
                 one_or_many(n, "it goes", "they go")
             )));
         }
-        let mut report = Map::new();
         let done: Vec<String> = own
             .iter()
             .map(task)
@@ -630,9 +631,12 @@ pub fn close_sprint(
             .filter(|t| added_mid_sprint(t, &sprint))
             .map(|t| t.id().unwrap_or_default().to_string())
             .collect();
-        report.insert("done".into(), json!(done));
-        report.insert("carried".into(), json!(task_ids_of(&unfinished, document)));
-        report.insert("added".into(), json!(added));
+        let mut report = SprintReport {
+            done,
+            carried: task_ids_of(&unfinished, document),
+            added,
+            to: None,
+        };
         let (mut target, mut created) = (None, None);
         if let Some(to) = carry_to.filter(|_| !unfinished.is_empty()) {
             if new_sprint.is_some_and(|n| !n.is_empty()) && to != "new" {
@@ -660,7 +664,7 @@ pub fn close_sprint(
                     target = Some(to);
                 }
             }
-            report.insert("to".into(), json!(target.clone().unwrap_or_else(|| "backlog".into())));
+            report.to = Some(target.clone().unwrap_or_else(|| "backlog".into()));
         }
         for i in &unfinished {
             move_task(&mut work.document, *i, target.as_deref(), actor.as_deref(), &stamp, true);
@@ -672,10 +676,10 @@ pub fn close_sprint(
         }
         // The new sprint, if any, came after the closing one: its position didn't change
         let was_active = sprint.state() == SprintState::Active;
-        sprints[at].close(&stamp, report);
+        sprints[at].close(&stamp, &report);
         let closed = sprints[at].clone();
         store_sprints(work, &sprints)?;
-        Ok(SprintClosure { sprint: closed, created, target, was_active })
+        Ok(SprintClosure { sprint: closed, report, created, target, was_active })
     })
 }
 
