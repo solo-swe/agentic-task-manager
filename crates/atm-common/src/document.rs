@@ -62,8 +62,28 @@ pub struct Document {
     /// The commit or tree it was read from, when one was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
-    /// For a file in a submodule: the submodule's folder, commit and web address (T-408).
-    pub submodule: Option<Value>,
+    /// For a file in a submodule, the innermost one it is in (T-408).
+    pub submodule: Option<DocumentSubmodule>,
+}
+
+/// The submodule a file of the viewer is in, so the page can link to the file where the submodule is hosted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DocumentSubmodule {
+    /// Its folder from the project's root, the folders of the submodules it is nested in first.
+    pub path: String,
+    /// Its checkout's `HEAD`; none when git can't say.
+    pub commit: Option<String>,
+    /// The web address of its `origin`; none without one, or one that isn't a web host's.
+    pub repository: Option<String>,
+}
+
+/// A submodule a repository records (mode 160000), and whether it is checked out here (its folder has a checkout of
+/// its own): one that isn't has no files to list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListedSubmodule {
+    /// Its folder: from the repository's root as git lists it, from the project's root in a [`DocumentList`].
+    pub path: String,
+    pub checked_out: bool,
 }
 
 impl Document {
@@ -97,8 +117,8 @@ pub struct DocumentList {
     pub more: usize,
     /// The documents, by path.
     pub documents: Vec<DocumentSummary>,
-    /// The project's submodules: `{path, checked_out}` each.
-    pub submodules: Vec<Value>,
+    /// The project's submodules, nested ones too, by path.
+    pub submodules: Vec<ListedSubmodule>,
 }
 
 impl DocumentList {

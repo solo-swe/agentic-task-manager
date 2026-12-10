@@ -8,9 +8,9 @@ fn a_working_copy_file_is_read_only_below_the_root_through_no_link() {
     let vcs = init(&dir.0.join("repo"));
     write(&vcs, "docs/a.md", "hello");
     assert_eq!(vcs.read_file("docs/a.md").unwrap(), b"hello");
-    let (size, mtime) = vcs.file_stamp("docs/a.md").unwrap();
-    assert_eq!(size, 5);
-    assert!(mtime > 0);
+    let stamp = vcs.file_stamp("docs/a.md").unwrap();
+    assert_eq!(stamp.size, 5);
+    assert!(stamp.modified > 0);
     for missing in ["docs/none.md", "docs", ""] {
         assert_eq!(vcs.file_stamp(missing), None, "{missing:?}");
         assert_eq!(
@@ -233,8 +233,8 @@ fn a_file_in_a_submodule_is_answered_by_the_submodules_own_repository() {
     assert!(vcs.ignored("lib/sub/new.tmp"), "the submodule's rules");
     assert!(!vcs.ignored("lib/sub/a.txt"));
     let of = vcs.submodule_of("lib/sub/a.txt").unwrap();
-    assert_eq!(of["path"], serde_json::json!("lib/sub"));
-    assert_eq!(of["commit"], serde_json::json!(sub_head));
+    assert_eq!(of.path, "lib/sub");
+    assert_eq!(of.commit.as_deref(), Some(sub_head.as_str()));
     assert_eq!(vcs.submodule_of("top.txt"), None);
     // A folder with a `.git` that this repository doesn't record as a submodule is no submodule
     let nested = init(&dir.0.join("repo/nested"));

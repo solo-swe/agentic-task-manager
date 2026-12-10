@@ -37,14 +37,11 @@ fn dry(ctx: Context, what: &str) -> bool {
 pub fn config(ctx: Context, cwd: &Path) -> Result<()> {
     let paths = crate::commands::db::maintenance(cwd)?.task_paths()?;
     if ctx.json {
-        print_json(&paths);
+        print_json(&serde_json::json!(paths));
         return Ok(());
     }
-    for key in ["root", "dir", "tasks", "dashboard"] {
-        println!("{key}: {}", py_str(&paths[key]));
-    }
-    if let Some(tasks) = paths["legacy"].get("tasks") {
-        println!("legacy: {}", py_str(tasks));
+    for line in paths.lines() {
+        println!("{line}");
     }
     Ok(())
 }

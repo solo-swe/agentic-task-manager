@@ -10,7 +10,7 @@
 use atm_common::document::{Document, DocumentKind};
 use atm_common::py::splitlines;
 use atm_common::time::format_iso;
-use atm_common::{Error, Result};
+use atm_common::{Error, FileStamp, Result};
 use atm_vcs::Vcs;
 
 mod listing;
@@ -198,12 +198,12 @@ fn document_kind(path: &str) -> (DocumentKind, Option<&'static str>) {
     }
 }
 
-/// A file the viewer may show: its path, kind, language or content type, and `(size, mtime)`.
+/// A file the viewer may show: its path, kind, language or content type, and stamp.
 struct ViewableFile<'p> {
     path: &'p str,
     kind: DocumentKind,
     detail: Option<&'static str>,
-    stamp: (u64, u128),
+    stamp: FileStamp,
 }
 
 /// The checks every read of a file passes: its path, a regular file reached through no symlink, not ignored by
@@ -229,7 +229,7 @@ fn checked<'p>(vcs: Option<&Vcs>, path: &'p str) -> Result<ViewableFile<'p>> {
     } else {
         DOC_MAX_BYTES
     };
-    if stamp.0 > limit {
+    if stamp.size > limit {
         return Err(Error::TooLarge(format!(
             "{path}: larger than {} MB",
             limit / 1_000_000
@@ -243,12 +243,12 @@ fn checked<'p>(vcs: Option<&Vcs>, path: &'p str) -> Result<ViewableFile<'p>> {
     })
 }
 
-/// `(size, nanosecond mtime)` of a file the viewer may show, after the same checks as [`read_document`]: for the
-/// REST API's `ETag`, so an unchanged file is answered without reading it.
+/// The stamp of a file the viewer may show, after the same checks as [`read_document`]: for the REST API's `ETag`,
+/// so an unchanged file is answered without reading it.
 ///
 /// # Errors
 /// As [`read_document`].
-pub fn document_stamp(vcs: Option<&Vcs>, path: &str) -> Result<(u64, u128)> {
+pub fn document_stamp(vcs: Option<&Vcs>, path: &str) -> Result<FileStamp> {
     checked(vcs, path).map(|c| c.stamp)
 }
 
@@ -315,7 +315,7 @@ pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Document> {
     let rendered = render(path, found.kind, found.detail, &data);
     #[allow(clippy::cast_possible_truncation)]
     // reason: nanoseconds since 1970 in seconds fit an i64
-    let modified = format_iso((found.stamp.1 / 1_000_000_000) as i64);
+    let modified = format_iso((found.stamp.modified / 1_000_000_000) as i64);
     Ok(Document {
         path: path.to_string(),
         kind: rendered.kind,

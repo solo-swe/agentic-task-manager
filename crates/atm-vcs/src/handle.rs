@@ -7,8 +7,8 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::Result;
-use serde_json::Value;
+use atm_common::document::DocumentSubmodule;
+use atm_common::{FileStamp, Result};
 
 use crate::{Diff, GitVcs, Listing, Rev};
 
@@ -22,9 +22,9 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn submodule_at(&self, folder: &str) -> Option<Vcs>;
     fn submodule_containing(&self, dir: &Path) -> Option<String>;
     fn in_submodule(&self, relative: &str) -> Option<(Vcs, String)>;
-    fn submodule_of(&self, relative: &str) -> Option<Value>;
+    fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule>;
     // The working copy
-    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)>;
+    fn file_stamp(&self, relative: &str) -> Option<FileStamp>;
     fn read_file(&self, relative: &str) -> Result<Vec<u8>>;
     fn read_file_start(&self, relative: &str, limit: usize) -> Option<Vec<u8>>;
     fn ignored(&self, relative: &str) -> bool;
@@ -121,10 +121,10 @@ impl VersionControl for GitVcs {
     fn in_submodule(&self, relative: &str) -> Option<(Vcs, String)> {
         GitVcs::in_submodule(self, relative).map(|(sub, inside)| (Vcs::from(sub), inside))
     }
-    fn submodule_of(&self, relative: &str) -> Option<Value> {
+    fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule> {
         GitVcs::submodule_of(self, relative)
     }
-    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
+    fn file_stamp(&self, relative: &str) -> Option<FileStamp> {
         GitVcs::file_stamp(self, relative)
     }
     fn read_file(&self, relative: &str) -> Result<Vec<u8>> {

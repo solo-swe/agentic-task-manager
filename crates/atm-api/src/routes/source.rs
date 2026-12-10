@@ -127,11 +127,11 @@ pub trait ProjectSource {
     /// Its logo's bytes.
     /// The logo's bytes; none when it can't be read (gone since it was found, or unreadable: ATM-671).
     fn read_logo(&self) -> Option<Vec<u8>>;
-    /// The size and mtime of the file at `path` in its working copy, once atm-docs has checked the path.
+    /// The stamp of the file at `path` in its working copy, once atm-docs has checked the path.
     ///
     /// # Errors
     /// No working copy (`NotFound`), or a path atm-docs refuses: malformed, not there, too large, not shown.
-    fn file_version(&self, path: &str) -> Result<(u64, u128)>;
+    fn file_version(&self, path: &str) -> Result<FileStamp>;
     /// Its working copy's current commit.
     fn head(&self) -> Option<String>;
     /// The document at `path`, as the viewer shows it.
@@ -456,7 +456,7 @@ impl ProjectSource for Member {
         Member::logo(self).and_then(|(file, _)| std::fs::read(file).ok())
     }
 
-    fn file_version(&self, path: &str) -> Result<(u64, u128)> {
+    fn file_version(&self, path: &str) -> Result<FileStamp> {
         let vcs = self
             .project()
             .ok()

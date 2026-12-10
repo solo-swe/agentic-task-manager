@@ -1,6 +1,8 @@
 //! The listing's integration tests (ATM-764, docs/documents-design.md §2–§3): which files, submodules, the cap, the
 //! query and the stamp, through git on throwaway repositories. A document's title, on its text, is `tests`.
 
+use serde_json::Value;
+
 use super::*;
 use crate::served::list_documents;
 use atm_vcs::Vcs;

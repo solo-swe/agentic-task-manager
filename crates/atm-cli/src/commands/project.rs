@@ -205,15 +205,15 @@ fn key(command: KeyCommand, ctx: Context, cwd: &Path) -> Result<()> {
                     "from": set.from,
                     "to": set.to,
                     "history": set.history,
-                    "migrated": migrated.as_ref().map(|(json, _)| json.clone()),
+                    "migrated": migrated,
                     "also_used_by": others
                         .iter()
                         .map(|(w, p)| serde_json::json!({"workspace": w, "project": p}))
                         .collect::<Vec<_>>(),
                 }));
             } else {
-                if let Some((_, lines)) = &migrated {
-                    for line in lines {
+                if let Some(migration) = &migrated {
+                    for line in &migration.lines {
                         println!("{line}");
                     }
                 } else {

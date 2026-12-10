@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use atm_common::{Error, Result};
+use atm_common::document::DocumentSubmodule;
+use atm_common::{Error, FileStamp, Result};
 use atm_vcs::{ListedFile, ListedSubmodule, Listing, MockVersionControl, Rev, Vcs};
-use serde_json::{Value, json};
 
 /// A full object ID made from `name`.
 pub(crate) fn id(name: &str) -> String {
@@ -138,12 +138,12 @@ impl FakeRepository {
     fn in_repository(&self) -> bool {
         !self.not_a_repository
     }
-    fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
+    fn file_stamp(&self, relative: &str) -> Option<FileStamp> {
         let file = self.working.get(relative).filter(|f| !f.not_regular)?;
-        Some((
-            file.data.len() as u64,
-            u128::from(file.modified) * 1_000_000_000,
-        ))
+        Some(FileStamp {
+            size: file.data.len() as u64,
+            modified: u128::from(file.modified) * 1_000_000_000,
+        })
     }
     fn ignored(&self, relative: &str) -> bool {
         self.working.get(relative).is_some_and(|f| f.ignored)
@@ -161,9 +161,13 @@ impl FakeRepository {
     fn tracked(&self, relative: &str) -> bool {
         self.working.get(relative).is_some_and(|f| f.tracked)
     }
-    fn submodule_of(&self, relative: &str) -> Option<Value> {
+    fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule> {
         self.submodule_part(relative)
-            .map(|(folder, _)| json!({"path": folder}))
+            .map(|(folder, _)| DocumentSubmodule {
+                path: folder.to_owned(),
+                commit: Some(id(folder)),
+                repository: None,
+            })
     }
     fn resolve(&self, rev: &Rev) -> Option<String> {
         let name = rev.as_str();

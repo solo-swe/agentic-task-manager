@@ -3,11 +3,11 @@
 //! own repository's rules; each with its title, size, time and whether git tracks it. At most [`LIST_MAX`], the first
 //! by path; a query matches titles and paths before that cut, so every document can be found.
 
-use atm_common::document::{DocumentKind, DocumentList, DocumentSummary};
+use atm_common::document::{DocumentKind, DocumentList, DocumentSummary, ListedSubmodule};
 use atm_common::time::format_iso;
-use atm_common::{Error, Result};
+use atm_common::{Error, FileStamp, Result};
 use atm_vcs::Vcs;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::{document_kind, document_path};
 
@@ -29,14 +29,14 @@ struct DocumentRecord {
     vcs: Vcs,
     inside: String,
     tracked: bool,
-    stamp: (u64, u128),
+    stamp: FileStamp,
 }
 
 /// What a walk of the project's repositories found: its documents (by path), its submodules (nested ones too), and
 /// each repository's `HEAD`, the project's first.
 struct Walk {
     documents: Vec<DocumentRecord>,
-    submodules: Vec<Value>,
+    submodules: Vec<ListedSubmodule>,
     heads: Vec<String>,
 }
 
@@ -67,8 +67,10 @@ fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
     }
     for sub in listing.submodules {
         let path = format!("{prefix}{}", sub.path);
-        into.submodules
-            .push(json!({"path": path, "checked_out": sub.checked_out}));
+        into.submodules.push(ListedSubmodule {
+            path: path.clone(),
+            checked_out: sub.checked_out,
+        });
         if sub.checked_out
             && depth < SUBMODULE_DEPTH
             && let Some(inner) = vcs.submodule_at(&sub.path)
@@ -89,8 +91,7 @@ fn found(vcs: Option<&Vcs>) -> Option<Walk> {
     walk(vcs, "", 0, &mut into);
     into.documents.sort_by(|a, b| a.path.cmp(&b.path));
     into.documents.dedup_by(|a, b| a.path == b.path);
-    into.submodules
-        .sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    into.submodules.sort_by(|a, b| a.path.cmp(&b.path));
     Some(into)
 }
 
@@ -231,8 +232,10 @@ pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<DocumentList> {
         .map(|(f, title)| DocumentSummary {
             path: f.path,
             title,
-            bytes: f.stamp.0,
-            modified_at: format_iso(i64::try_from(f.stamp.1 / 1_000_000_000).unwrap_or(i64::MAX)),
+            bytes: f.stamp.size,
+            modified_at: format_iso(
+                i64::try_from(f.stamp.modified / 1_000_000_000).unwrap_or(i64::MAX),
+            ),
             tracked: f.tracked,
         })
         .collect();
@@ -251,12 +254,11 @@ pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<DocumentList> {
 pub fn documents_stamp(vcs: Option<&Vcs>) -> Option<String> {
     let walk = found(vcs)?;
     let mut lines = vec![walk.heads.join(" ")];
-    lines.extend(
-        walk.documents
-            .iter()
-            .map(|f| format!("{}\t{}\t{}\t{}", f.path, f.stamp.0, f.stamp.1, f.tracked)),
-    );
-    lines.extend(walk.submodules.iter().map(Value::to_string));
+    lines.extend(walk.documents.iter().map(|f| {
+        let FileStamp { size, modified } = f.stamp;
+        format!("{}\t{size}\t{modified}\t{}", f.path, f.tracked)
+    }));
+    lines.extend(walk.submodules.iter().map(|s| json!(s).to_string()));
     Some(lines.join("\n"))
 }
 

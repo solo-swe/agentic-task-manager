@@ -1,6 +1,7 @@
 //! A project's files for the document viewer (docs/multi-project-api.md §2.6): through atm-lib (atm-docs), which
 //! checks the path and reads the file from the working copy.
 
+use atm_common::FileStamp;
 use atm_common::py::to_json;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -53,15 +54,11 @@ pub(super) fn get_document(
             Err(e) => error_response(&e),
         };
     }
-    let (size, modified) = match project.file_version(&path) {
+    let version = match project.file_version(&path) {
         Ok(version) => version,
         Err(e) => return error_response(&e),
     };
-    let tag = etag(&json!([
-        "document",
-        [size, modified.to_string()],
-        project.head()
-    ]));
+    let tag = etag(&json!(["document", version, project.head()]));
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
@@ -136,7 +133,7 @@ pub(super) fn get_file(project: &dyn ProjectSource, query: &str, request: &Heade
             Err(e) => error_response(&e),
         };
     }
-    let (size, modified) = match project.file_version(&path) {
+    let FileStamp { size, modified } = match project.file_version(&path) {
         Ok(version) => version,
         Err(e) => return error_response(&e),
     };
@@ -167,9 +164,9 @@ mod tests {
     };
     use super::*;
 
-    fn file(version: (u64, u128)) -> FakeFile {
+    fn file((size, modified): (u64, u128)) -> FakeFile {
         FakeFile {
-            version,
+            version: atm_common::FileStamp { size, modified },
             document: Ok(json!({"path": "docs/a b.md", "kind": "markdown"})),
             image: Ok((b"\x89PNG".to_vec(), "image/png")),
         }

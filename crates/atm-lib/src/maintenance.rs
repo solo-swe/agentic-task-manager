@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use atm_common::{Clock, PathText, Result, SystemClock};
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
+use serde::Serialize;
 
 /// The JSON-in-git store's own operations, for the project at `root`, at its clock's time.
 #[derive(Clone)]
@@ -43,6 +44,73 @@ pub struct Migration {
     pub tasks_exists: bool,
 }
 
+/// Where a project's task files are (`atm project config`), each path as text. `--json` prints it as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskPaths {
+    /// The project's root: the folder holding its task folder
+    pub root: String,
+    /// Its task folder
+    pub dir: String,
+    /// Its task file, there or not
+    pub tasks: String,
+    pub tasks_exists: bool,
+    /// Where the old, file-based dashboard was written
+    pub dashboard: String,
+    /// A task file an older atm left elsewhere, which `atm db migrate` moves
+    pub legacy: Option<LegacyTaskFile>,
+}
+
+/// A task file an older atm left outside the task folder, with its dashboard when one is beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LegacyTaskFile {
+    pub tasks: String,
+    pub dashboard: Option<String>,
+}
+
+impl TaskPaths {
+    /// What `atm project config` says: a `name: path` line each, the legacy task file last when there is one.
+    #[must_use]
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines: Vec<String> = [
+            ("root", &self.root),
+            ("dir", &self.dir),
+            ("tasks", &self.tasks),
+            ("dashboard", &self.dashboard),
+        ]
+        .iter()
+        .map(|(name, path)| format!("{name}: {path}"))
+        .collect();
+        lines.extend(self.legacy.iter().map(|l| format!("legacy: {}", l.tasks)));
+        lines
+    }
+}
+
+/// What the first task-keys migration did (ADR-007 §6): `--json` prints it as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeysMigration {
+    /// The project's key the tasks' keys start with
+    pub key: String,
+    /// The old IDs' prefix, kept as an earlier one (`T`), when they had one
+    pub old_prefix: Option<String>,
+    /// How many tasks it numbered, the archived ones too
+    pub tasks: usize,
+    /// How many of them were archived
+    pub archived: usize,
+    /// The tasks whose old ID didn't give their number, and the number each got (their old ID stays an alias)
+    pub renumbered: Vec<RenumberedTask>,
+    /// The same in words, a line each; not served
+    #[serde(skip)]
+    pub lines: Vec<String>,
+}
+
+/// A task the keys migration numbered apart from its old ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RenumberedTask {
+    /// Its old ID
+    pub from: String,
+    pub number: u64,
+}
+
 impl StoreMaintenance {
     /// The store's operations for the project at or above `folder`, on the system's clock.
     #[must_use]
@@ -64,28 +132,25 @@ impl StoreMaintenance {
         find_paths(&self.root)
     }
 
-    /// `atm project config`: where the task files are: root, dir, tasks (and whether it exists), the old dashboard's
-    /// place, and a task file left in a legacy location.
+    /// `atm project config`: where the task files are.
     ///
     /// # Errors
     /// The task folder's checks.
-    pub fn task_paths(&self) -> Result<serde_json::Value> {
+    pub fn task_paths(&self) -> Result<TaskPaths> {
         let paths = self.paths()?;
         let text = |p: &Path| p.shown();
-        let legacy = legacy_files(&paths.root).map(|l| {
-            serde_json::json!({
-                "tasks": text(&l.tasks),
-                "dashboard": l.dashboard.as_deref().map(text),
-            })
+        let legacy = legacy_files(&paths.root).map(|l| LegacyTaskFile {
+            tasks: text(&l.tasks),
+            dashboard: l.dashboard.as_deref().map(text),
         });
-        Ok(serde_json::json!({
-            "root": text(&paths.root),
-            "dir": text(&paths.dir),
-            "tasks": text(&paths.tasks),
-            "tasks_exists": paths.tasks.is_file(),
-            "dashboard": text(&paths.dir.join(DASHBOARD_FILE)),
-            "legacy": legacy,
-        }))
+        Ok(TaskPaths {
+            root: text(&paths.root),
+            dir: text(&paths.dir),
+            tasks: text(&paths.tasks),
+            tasks_exists: paths.tasks.is_file(),
+            dashboard: text(&paths.dir.join(DASHBOARD_FILE)),
+            legacy,
+        })
     }
 
     /// `atm db init`: in git, the merge driver for the task files (registered in the clone, `.gitattributes` staged).
@@ -124,29 +189,29 @@ impl StoreMaintenance {
     }
 
     /// The first task-keys migration (ADR-007 §6), which `atm project key set` runs on a project of IDs (`T-527`):
-    /// every task stored by UUID, numbered, the references and claims rewritten, the files staged. Its report as JSON
-    /// (`{key, old_prefix, tasks, archived, renumbered}`) and in words; none when the project has keys already.
+    /// every task stored by UUID, numbered, the references and claims rewritten, the files staged. None when the
+    /// project has keys already.
     ///
     /// # Errors
     /// The task folder's checks, files that can't be read or written.
-    pub fn migrate_to_keys(&self) -> Result<Option<(serde_json::Value, Vec<String>)>> {
+    pub fn migrate_to_keys(&self) -> Result<Option<KeysMigration>> {
         let paths = self.paths()?;
         let Some(r) = atm_db::jsongit::migrate::migrate_to_keys(&paths)? else {
             return Ok(None);
         };
-        let json = serde_json::json!({
-            "key": r.key,
-            "old_prefix": r.old_prefix,
-            "tasks": r.tasks,
-            "archived": r.archived,
-            "renumbered": r.renumbered.iter()
-                .map(|(old, n)| serde_json::json!({"from": old, "number": n}))
-                .collect::<Vec<_>>(),
-        });
-        Ok(Some((
-            json,
-            atm_db::jsongit::migrate::describe_keys_migration(&r),
-        )))
+        let lines = atm_db::jsongit::migrate::describe_keys_migration(&r);
+        Ok(Some(KeysMigration {
+            renumbered: r
+                .renumbered
+                .into_iter()
+                .map(|(from, number)| RenumberedTask { from, number })
+                .collect(),
+            key: r.key,
+            old_prefix: r.old_prefix,
+            tasks: r.tasks,
+            archived: r.archived,
+            lines,
+        }))
     }
 
     /// `atm _lock-test <seconds>`: hold the task folder's lock for `seconds`, logging `acquire <pid>` and

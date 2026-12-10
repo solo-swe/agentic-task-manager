@@ -121,7 +121,7 @@ impl Calls {
 /// A file of a fake project: its version, and what reading it as a document and as an image answer.
 #[derive(Clone)]
 pub(super) struct FakeFile {
-    pub version: (u64, u128),
+    pub version: FileStamp,
     pub document: Result<Value>,
     pub image: Result<(Vec<u8>, &'static str)>,
 }
@@ -605,7 +605,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
             .filter(|bytes| !bytes.is_empty())
     }
 
-    fn file_version(&self, path: &str) -> Result<(u64, u128)> {
+    fn file_version(&self, path: &str) -> Result<FileStamp> {
         self.calls.note(Call::FileVersion(path.into()));
         self.file(path).map(|f| f.version)
     }

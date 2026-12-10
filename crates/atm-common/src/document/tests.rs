@@ -2,7 +2,9 @@
 
 use serde_json::json;
 
-use super::{Document, DocumentKind, DocumentList, DocumentSummary};
+use super::{
+    Document, DocumentKind, DocumentList, DocumentSubmodule, DocumentSummary, ListedSubmodule,
+};
 
 fn working_copy_file() -> Document {
     Document {
@@ -59,7 +61,11 @@ fn a_file_read_from_a_commit_says_which_and_has_no_time_of_its_own() {
         line_offset: 1,
         modified_at: None,
         revision: Some("def".into()),
-        submodule: Some(json!({"path": "vendor/x"})),
+        submodule: Some(DocumentSubmodule {
+            path: "vendor/x".into(),
+            commit: Some("123".into()),
+            repository: None,
+        }),
         ..working_copy_file()
     };
     let served = at.to_value();
@@ -71,7 +77,10 @@ fn a_file_read_from_a_commit_says_which_and_has_no_time_of_its_own() {
         ),
         (&json!("def"), &json!(null), &json!("rust"))
     );
-    assert_eq!(served["submodule"], json!({"path": "vendor/x"}));
+    assert_eq!(
+        served["submodule"],
+        json!({"path": "vendor/x", "commit": "123", "repository": null})
+    );
     let names: Vec<&String> = served.as_object().unwrap().keys().collect();
     assert_eq!(
         names[names.len() - 3..],
@@ -91,7 +100,10 @@ fn a_list_is_served_with_its_documents_and_how_many_more_there_are() {
             modified_at: "2026-12-09T10:00:00Z".into(),
             tracked: false,
         }],
-        submodules: vec![json!({"path": "vendor/x", "checked_out": true})],
+        submodules: vec![ListedSubmodule {
+            path: "vendor/x".into(),
+            checked_out: true,
+        }],
     };
     assert_eq!(
         list.to_value(),

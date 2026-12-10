@@ -1,6 +1,8 @@
 //! The listing's unit tests (ATM-764, docs/documents-design.md §2): a document's title, on its text, and the listing's
 //! rules on a fake repository. The listing through git is `integration_tests`.
 
+use serde_json::Value;
+
 use super::*;
 use crate::served::list_documents;
 use crate::tests::fake::FakeRepository;

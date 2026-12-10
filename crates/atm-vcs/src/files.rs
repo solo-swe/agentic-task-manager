@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 
-use atm_common::{Error, Result};
+use atm_common::document::DocumentSubmodule;
+pub use atm_common::document::ListedSubmodule;
+use atm_common::{Error, FileStamp, Result};
 
 use crate::git::GitAnswer;
 use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
@@ -24,17 +26,10 @@ impl GitVcs {
         current.is_file().then_some(current)
     }
 
-    /// `(size, nanosecond mtime)` of a file of the working copy, or none when it isn't one atm reads.
+    /// The stamp of a file of the working copy, or none when it isn't one atm reads.
     #[must_use]
-    pub fn file_stamp(&self, relative: &str) -> Option<(u64, u128)> {
-        let meta = std::fs::metadata(self.file(relative)?).ok()?;
-        let mtime = meta
-            .modified()
-            .ok()?
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?
-            .as_nanos();
-        Some((meta.len(), mtime))
+    pub fn file_stamp(&self, relative: &str) -> Option<FileStamp> {
+        FileStamp::of(&self.file(relative)?)
     }
 
     /// The bytes of a file of the working copy.
@@ -264,24 +259,28 @@ impl GitVcs {
         Some(self.known(relative))
     }
 
-    /// For a file in a submodule (the innermost): `{path: its folder from the root, commit: its HEAD, repository: its
-    /// origin's web address or null}`; none for any other file.
+    /// For a file in a submodule, the innermost one it is in, by its folder from this root; none for any other file.
     #[must_use]
-    pub fn submodule_of(&self, relative: &str) -> Option<serde_json::Value> {
+    pub fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule> {
         if !self.in_repository() {
             return None;
         }
         let (folder, inside) = self.submodule(relative)?;
         let sub = self.beside(&self.root.join(&folder));
-        if let Some(mut nested) = sub.submodule_of(&inside) {
-            let path = format!("{folder}/{}", nested["path"].as_str().unwrap_or_default());
-            nested["path"] = serde_json::json!(path);
-            return Some(nested);
+        if let Some(nested) = sub.submodule_of(&inside) {
+            return Some(DocumentSubmodule {
+                path: format!("{folder}/{}", nested.path),
+                ..nested
+            });
         }
         let repository = sub
             .remote_url()
             .and_then(|r| atm_common::repository::repository_url(&r));
-        Some(serde_json::json!({"path": folder, "commit": sub.head(), "repository": repository}))
+        Some(DocumentSubmodule {
+            path: folder,
+            commit: sub.head(),
+            repository,
+        })
     }
 
     /// The working copy's files, as git has them (ATM-764, docs/documents-design.md §2): those it tracks (`ls-files`)
@@ -347,14 +346,6 @@ pub struct Listing {
 pub struct ListedFile {
     pub path: String,
     pub tracked: bool,
-}
-
-/// A submodule the repository records: its folder, and whether it is checked out (`git submodule status` says `-`
-/// for one that isn't).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListedSubmodule {
-    pub path: String,
-    pub checked_out: bool,
 }
 
 #[cfg(test)]

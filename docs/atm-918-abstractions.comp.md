@@ -54,6 +54,8 @@ flowchart TB
     ReviewListen["ReviewEvent, HeardComment, HeardDecision, ReviewSubmission; HookAnswer"]:::done
     Actor["Actor: User or Agent (AgentId, Harness), in atm-common; is_agent, the identities, the listeners"]:::done
     Commit["TaskCommit, RecordedCommit (code/commit, commit_record)"]:::done
+    Maintenance["TaskPaths, LegacyTaskFile, KeysMigration, RenumberedTask (maintenance)"]:::done
+    Documents["DocumentSubmodule, ListedSubmodule (atm-common); a working copy file's FileStamp (atm-vcs, atm-docs)"]:::done
     Misc["archive, check, edit, agents/status, agents/install, sprint views' settings, components/moving, served vocabulary"]:::todo
     SprintReport["SprintReport (a sprint's close report)"]:::todo
     Doctor["reviews doctor"]:::kept
@@ -76,8 +78,10 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** what changes when stored data does (`FileStamp`, `StoreStamp` and what is made of them, for the
-  `ETag`s and the caches); before it, what `atm vcs commit` makes and records (`TaskCommit`, `RecordedCommit`), `Actor` in
+- **Done last:** where the task files are and what the keys migration did (`TaskPaths`, `KeysMigration`), the
+  submodule a document is in and those a listing has (`DocumentSubmodule`, `ListedSubmodule`), a working copy
+  file's `FileStamp`; before them, what changes when stored data does (`FileStamp`, `StoreStamp` and what is made
+  of them, for the `ETag`s and the caches), what `atm vcs commit` makes and records (`TaskCommit`, `RecordedCommit`), `Actor` in
   atm-common (a user or an agent: who works on a project, who wrote a comment, whom the listeners tell), what the
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and

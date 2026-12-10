@@ -22,14 +22,20 @@ fn a_working_copy_file_is_read_with_its_size_time_tracking_commit_and_submodule(
     assert_eq!(read["commit"], json!(id("HEAD")));
     assert_eq!(read["submodule"], json!(null));
     let in_lib = read_document(Some(&vcs.handle()), "lib/b.rs").unwrap();
-    assert_eq!(in_lib["submodule"], json!({"path": "lib"}));
+    assert_eq!(
+        in_lib["submodule"],
+        json!({"path": "lib", "commit": id("lib"), "repository": null})
+    );
     assert_eq!(
         (in_lib["kind"].as_str(), in_lib["language"].as_str()),
         (Some("code"), Some("rust"))
     );
     assert_eq!(
         document_stamp(Some(&vcs.handle()), "a.md").unwrap(),
-        (4, 1_777_622_400_000_000_000)
+        atm_common::FileStamp {
+            size: 4,
+            modified: 1_777_622_400_000_000_000
+        }
     );
 }
 

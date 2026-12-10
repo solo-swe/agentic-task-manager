@@ -307,7 +307,7 @@ fn a_working_copy_file_is_read_with_its_size_time_tracking_and_commit() {
     assert_eq!(untracked["tracked"], false);
     assert_eq!(untracked["kind"], "text");
     // The stamp is the file's size, from the same checks
-    assert_eq!(document_stamp(Some(&vcs), "new.txt").unwrap().0, 2);
+    assert_eq!(document_stamp(Some(&vcs), "new.txt").unwrap().size, 2);
     assert!(matches!(
         document_stamp(Some(&vcs), ".env"),
         Err(Error::Refused(_))

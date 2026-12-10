@@ -106,8 +106,15 @@ impl FakeRepository {
         git.expect_tracked()
             .returning(move |relative| Some(tracked.iter().any(|t| t == relative)));
         let present = held.present.clone();
-        git.expect_file_stamp()
-            .returning(move |relative| present.iter().any(|p| p == relative).then_some((1, 1)));
+        git.expect_file_stamp().returning(move |relative| {
+            present
+                .iter()
+                .any(|p| p == relative)
+                .then_some(atm_common::FileStamp {
+                    size: 1,
+                    modified: 1,
+                })
+        });
         let (refuse, committed) = (held.refuse_commit.clone(), held.committed.clone());
         git.expect_commit().returning(move |files, message| {
             if let Some(why) = &refuse {

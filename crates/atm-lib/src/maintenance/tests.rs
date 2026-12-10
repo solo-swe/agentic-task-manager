@@ -10,7 +10,7 @@ use std::sync::Arc;
 use atm_common::{FixedClock, TASK_DIR};
 use serde_json::{Value, json};
 
-use super::{StoreMaintenance, StoreSetup, merge_versions_on};
+use super::{RenumberedTask, StoreMaintenance, StoreSetup, merge_versions_on};
 use crate::test_dir::TestDir;
 
 fn project(dir: &TestDir) -> StoreMaintenance {
@@ -34,29 +34,40 @@ fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
     let store = project(&dir);
     assert!(format!("{store:?}").starts_with("StoreMaintenance { root:"));
     let paths = store.task_paths().unwrap();
-    assert_eq!(paths["tasks_exists"], false);
-    assert_eq!(paths["legacy"], Value::Null);
-    assert!(
-        paths["dashboard"]
-            .as_str()
-            .unwrap()
-            .ends_with("tasks-dashboard.html")
+    assert!(!paths.tasks_exists);
+    assert_eq!(paths.legacy, None);
+    assert!(paths.dashboard.ends_with("tasks-dashboard.html"));
+    assert!(paths.tasks.ends_with("tasks.json") && paths.tasks.starts_with(&paths.dir));
+    // Served in this order
+    let keys: Vec<String> = json!(paths).as_object().unwrap().keys().cloned().collect();
+    assert_eq!(
+        keys,
+        [
+            "root",
+            "dir",
+            "tasks",
+            "tasks_exists",
+            "dashboard",
+            "legacy"
+        ]
     );
+    assert_eq!(paths.lines().len(), 4);
+    assert!(paths.lines()[0].starts_with("root: "));
     // A task file where an older atm kept it, its dashboard beside it
     write_json(&dir.path().join("docs/tasks.json"), &json!({"tasks": []}));
     fs::write(dir.path().join("docs/tasks-dashboard.html"), "").unwrap();
     let paths = store.task_paths().unwrap();
+    let legacy = paths.legacy.clone().expect("the legacy task file");
+    assert!(legacy.tasks.ends_with("docs/tasks.json"));
     assert!(
-        paths["legacy"]["tasks"]
-            .as_str()
-            .unwrap()
-            .ends_with("docs/tasks.json")
+        legacy
+            .dashboard
+            .is_some_and(|d| d.ends_with("docs/tasks-dashboard.html"))
     );
-    assert!(
-        paths["legacy"]["dashboard"]
-            .as_str()
-            .unwrap()
-            .ends_with("docs/tasks-dashboard.html")
+    // Said last
+    assert_eq!(
+        paths.lines().last(),
+        Some(&format!("legacy: {}", legacy.tasks))
     );
 }
 
@@ -101,17 +112,30 @@ fn the_keys_migration_numbers_a_projects_ids_once() {
         ]}),
     );
     let store = project(&dir);
-    let (report, lines) = store.migrate_to_keys().unwrap().expect("a project of IDs");
-    assert_eq!(report["tasks"], 2);
-    assert_eq!(report["old_prefix"], "T");
+    let report = store.migrate_to_keys().unwrap().expect("a project of IDs");
     assert_eq!(
-        report["renumbered"],
-        json!([]),
-        "T-001 and T-002 keep their numbers"
+        (report.tasks, report.archived, report.old_prefix.as_deref()),
+        (2, 0, Some("T"))
     );
-    assert_ne!(lines, Vec::<String>::new());
+    assert_eq!(report.renumbered, [], "T-001 and T-002 keep their numbers");
+    assert_ne!(report.lines, Vec::<String>::new());
+    // Served without its words
+    let served = json!(report);
+    assert_eq!(served.get("lines"), None);
+    assert_eq!(served["renumbered"], json!([]));
     // A project with keys already
     assert_eq!(store.migrate_to_keys().unwrap(), None);
+}
+
+#[test]
+fn a_renumbered_task_is_served_by_its_old_id_and_number() {
+    assert_eq!(
+        json!(RenumberedTask {
+            from: "X-9".into(),
+            number: 3
+        }),
+        json!({"from": "X-9", "number": 3})
+    );
 }
 
 #[test]
