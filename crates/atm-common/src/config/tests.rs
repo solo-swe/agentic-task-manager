@@ -19,6 +19,14 @@ fn a_file_is_key_value_lines_with_blank_lines_and_comments_between() {
     assert_eq!(values.get("empty"), None, "empty is unset");
     assert_eq!(values.get("other"), None);
     assert_eq!(ConfigValues::parse("").unwrap(), ConfigValues::default());
+    assert_eq!(
+        values.keys().collect::<Vec<_>>(),
+        ["empty", "state.dir", "url", "workspaces.store"]
+    );
+    assert_eq!(
+        values.unknown_keys(&["state.dir", "workspaces.store"]),
+        ["empty", "url"]
+    );
 }
 
 #[test]

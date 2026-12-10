@@ -19,6 +19,40 @@ use crate::{Project, Workspaces};
 pub const WORKSPACES_STORE_KEY: &str = "workspaces.store";
 /// The workspaces kept in the state folder's files.
 pub const FILES: &str = "files";
+/// The keys this atm reads from its config file.
+pub const KNOWN_KEYS: [&str; 2] = [STATE_DIR_KEY, WORKSPACES_STORE_KEY];
+
+/// What `atm doctor` says of the user's config file, as `environment` names it: why it can't be read, or the keys it
+/// has that this atm doesn't know. Nothing when there is none or all is well.
+#[must_use]
+pub fn config_file_warnings(environment: &dyn Environment) -> Vec<String> {
+    match ConfigFile::read_in(environment) {
+        Err(e) => vec![e.to_string()],
+        Ok(ConfigFile {
+            file: Some(file),
+            values,
+        }) => unknown_keys_warning(&file, &values.unknown_keys(&KNOWN_KEYS))
+            .into_iter()
+            .collect(),
+        Ok(_) => Vec::new(),
+    }
+}
+
+/// The warning for a config file's keys this atm doesn't know (a newer atm's, or a typo), which it ignores; none
+/// without any.
+#[must_use]
+pub fn unknown_keys_warning(file: &Path, keys: &[String]) -> Option<String> {
+    let (first, rest) = keys.split_first()?;
+    let (named, it) = if rest.is_empty() {
+        (format!("the key {first}"), "it")
+    } else {
+        (format!("the keys {}", keys.join(", ")), "them")
+    };
+    Some(format!(
+        "{}: atm doesn't know {named} (a newer atm's, or a typo?) and ignores {it}",
+        atm_common::PathText::shown(file)
+    ))
+}
 
 /// atm's configuration: what a project or a workspace opened through it is given.
 #[derive(Clone)]

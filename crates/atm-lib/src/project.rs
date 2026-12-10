@@ -1,6 +1,6 @@
 //! A project: its store, its version control and the actor working on it. The Python atm's `lib/project.py`.
 //!
-//! Opened from a folder in it (`Project::open`, ADR-003 §4, [`folder`]): the project's settings file says which store
+//! Opened from a folder in it (`Project::open`, ADR-003 §4, [`folder`]): the project's config file says which store
 //! and which version control it uses, and atm-db's and atm-vcs's factories build them. Tests give it a store of their
 //! own (`Project::with_store`). Its tasks are named by [`references`].
 
@@ -74,6 +74,12 @@ impl Project {
     pub fn with_environment(mut self, environment: Arc<dyn Environment>) -> Self {
         self.environment = environment;
         self
+    }
+
+    /// Its environment.
+    #[must_use]
+    pub fn environment(&self) -> &Arc<dyn Environment> {
+        &self.environment
     }
 
     /// Environment variable `name`, in its environment (none when unset or empty).

@@ -44,6 +44,38 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
 }
 
 #[test]
+fn a_project_without_a_config_file_gets_one_saying_the_defaults_and_one_there_is_kept() {
+    let (_dir, paths) = project(r#"{"tasks": []}"#);
+    let config = paths.dir.join(crate::open::CONFIG_FILE);
+    let result = migrate(&paths, atm_common::time::now()).unwrap();
+    assert_eq!(
+        result["config_created"],
+        json!({"staged": false}),
+        "outside git"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&config).unwrap(),
+        crate::open::default_config_text()
+    );
+    assert!(describe_migration(&result, &paths).contains(
+        &"Wrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the \
+          defaults."
+            .to_string()
+    ));
+    // Inside git it is staged, and said so
+    let staged = json!({"config_created": {"staged": true}});
+    assert!(
+        describe_migration(staged.as_object().unwrap(), &paths)[0]
+            .ends_with("(staged, not committed).")
+    );
+    // One the user wrote is theirs
+    std::fs::write(&config, "vcs = git\n").unwrap();
+    let again = migrate(&paths, atm_common::time::now()).unwrap();
+    assert_eq!(again["config_created"], json!(false));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "vcs = git\n");
+}
+
+#[test]
 fn finish_times_and_with_user_are_filled_in_once() {
     let (_dir, paths) = project(
         r#"{"tasks": [

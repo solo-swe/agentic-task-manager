@@ -583,6 +583,45 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
     Ok(moved)
 }
 
+/// The task folder's own files, each made or brought up to date: its `.gitignore`, its config file, git's merge driver
+/// and the claims snapshot. What changed goes in `result`.
+fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
+    let root = &paths.root;
+    if ensure_gitignore(&paths.dir)? {
+        result.insert("gitignore_updated".into(), json!(true));
+        if in_git(root) {
+            stage(root, &[&paths.dir.join(".gitignore")]);
+        }
+    }
+    if ensure_project_config(&paths.dir)? {
+        let staged = in_git(root);
+        if staged {
+            stage(root, &[&paths.dir.join(crate::open::CONFIG_FILE)]);
+        }
+        result.insert("config_created".into(), json!({"staged": staged}));
+    }
+    result.insert(
+        "merge_driver_updated".into(),
+        json!(ensure_merge_driver(paths)?),
+    );
+    if !paths.dir.join(CLAIMS_SNAPSHOT).exists() {
+        // So the dashboard finds the file from the start instead of logging a 404 on every refresh
+        write_claims_snapshot(paths, &read_store(paths))?;
+    }
+    Ok(())
+}
+
+/// Give the project its config file (ADR-013 §5) when it has none, saying the defaults, so its configuration has a
+/// place everyone working on it sees. One that is there is left as it is. Whether it was written.
+fn ensure_project_config(task_dir: &Path) -> Result<bool> {
+    let p = task_dir.join(crate::open::CONFIG_FILE);
+    if std::fs::symlink_metadata(&p).is_ok() {
+        return Ok(false);
+    }
+    write_text_atomic(&p, &crate::open::default_config_text()).map_err(|e| failed(&p, &e))?;
+    Ok(true)
+}
+
 /// Add any missing runtime entries to the folder's `.gitignore`, keeping the user's lines. Whether it changed.
 fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
     let p = task_dir.join(".gitignore");
@@ -608,7 +647,7 @@ fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
 }
 
 /// Move a legacy `tasks.json` into the task folder (staged with `git mv` when git tracks it), set the folder up, and
-/// bring the task data up to date. What it did: `{moved, removed_dashboard, warning, gitignore_updated,
+/// bring the task data up to date. What it did: `{moved, removed_dashboard, warning, gitignore_updated, config_created,
 /// merge_driver_updated, cleaned_up, finish_times_filled, sprints_from_phases, with_user_from_label,
 /// key_final_dropped, renumbered[, suggest]}`.
 ///
@@ -621,6 +660,7 @@ pub fn migrate(paths: &Paths, now: i64) -> Result<Map<String, Value>> {
         "removed_dashboard": null,
         "warning": null,
         "gitignore_updated": false,
+        "config_created": false,
         "merge_driver_updated": false,
         "cleaned_up": null,
         "finish_times_filled": 0,
@@ -670,20 +710,7 @@ pub fn migrate(paths: &Paths, now: i64) -> Result<Map<String, Value>> {
     if !paths.tasks.is_file() {
         return Ok(result);
     }
-    if ensure_gitignore(&paths.dir)? {
-        result.insert("gitignore_updated".into(), json!(true));
-        if in_git(root) {
-            stage(root, &[&paths.dir.join(".gitignore")]);
-        }
-    }
-    result.insert(
-        "merge_driver_updated".into(),
-        json!(ensure_merge_driver(paths)?),
-    );
-    if !paths.dir.join(CLAIMS_SNAPSHOT).exists() {
-        // So the dashboard finds the file from the start instead of logging a 404 on every refresh
-        write_claims_snapshot(paths, &read_store(paths))?;
-    }
+    set_up_folder(paths, &mut result)?;
     result.insert(
         "cleaned_up".into(),
         clean_up_old_dashboard(paths)?.unwrap_or(Value::Null),
@@ -725,6 +752,21 @@ fn some_tasks(n: u64) -> String {
     }
 }
 
+/// The line for the config file a migration wrote, if it wrote one.
+fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<String> {
+    let created = r.get("config_created").filter(|c| truthy(c))?;
+    let file = paths.dir.join(crate::open::CONFIG_FILE);
+    let staged = if created.get("staged").is_some_and(truthy) {
+        " (staged, not committed)"
+    } else {
+        ""
+    };
+    Some(format!(
+        "Wrote {}, this project's atm configuration: its store and version control, the defaults{staged}.",
+        rel(&paths.root, &file)
+    ))
+}
+
 /// What a migration did, in words, a line each ("Nothing to migrate." when nothing).
 #[must_use]
 pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> {
@@ -751,6 +793,7 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
     } else if !paths.tasks.is_file() {
         lines.push("No tasks.json found. Run /atm-create-tasks to create one.".into());
     }
+    lines.extend(describe_config_created(r, paths));
     if let Some(cleaned) = r.get("cleaned_up").filter(|c| truthy(c)) {
         let mut line = "Removed this project's old dashboard files".to_string();
         if let Some(pid) = cleaned.get("server").filter(|s| truthy(s)) {

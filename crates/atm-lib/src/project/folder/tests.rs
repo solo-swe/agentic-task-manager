@@ -50,10 +50,10 @@ fn a_malformed_task_file_is_refused_unless_read_tolerantly() {
 #[test]
 fn a_store_or_version_control_atm_doesnt_know_is_refused_on_open() {
     let dir = project_folder();
-    let settings = dir.path().join(TASK_DIR).join("settings.json");
-    std::fs::write(&settings, r#"{"store": "cloud"}"#).unwrap();
+    let config = dir.path().join(TASK_DIR).join(atm_db::open::CONFIG_FILE);
+    std::fs::write(&config, "store = cloud\n").unwrap();
     assert!(Project::open(dir.path()).is_err());
-    std::fs::write(&settings, r#"{"vcs": "svn"}"#).unwrap();
+    std::fs::write(&config, "vcs = svn\n").unwrap();
     assert!(Project::open(dir.path()).is_err());
 }
 

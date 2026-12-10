@@ -16,11 +16,12 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed); removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\n",
+      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed); removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
       "files": {
         "docs/tasks.json": false,
         "docs/tasks-dashboard.html": false,
         "docs/plan.md": "plans stay",
+        ".agentic-task-manager/config": "# This project's atm configuration (ADR-013): the same for everyone working on it.\n# Where its tasks are kept, and its version control.\nstore = json-git\nvcs = git\n",
         ".agentic-task-manager/tasks.json": {
           "meta": {
             "project": "P"
@@ -37,6 +38,7 @@
           "R docs/tasks.json .agentic-task-manager/tasks.json",
           "D docs/tasks-dashboard.html",
           "A .agentic-task-manager/.gitignore",
+          "A .agentic-task-manager/config",
           "A .agentic-task-manager/.gitattributes"
         ]
       }
@@ -64,6 +66,7 @@
         "removed_dashboard": "docs/tasks-dashboard.html",
         "warning": null,
         "gitignore_updated": true,
+        "config_created": { "staged": true },
         "merge_driver_updated": true,
         "cleaned_up": null,
         "finish_times_filled": 0,
@@ -87,7 +90,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Moved tasks.json to .agentic-task-manager/tasks.json.\n",
+      "stdout": "Moved tasks.json to .agentic-task-manager/tasks.json.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
       "files": {
         "tasks.json": false,
         ".agentic-task-manager/tasks.json": {
@@ -96,7 +99,11 @@
         ".agentic-task-manager/tasks-dashboard.html": false
       },
       "git": {
-        "staged": ["A .agentic-task-manager/.gitignore", "A .agentic-task-manager/.gitattributes"]
+        "staged": [
+          "A .agentic-task-manager/.gitignore",
+          "A .agentic-task-manager/config",
+          "A .agentic-task-manager/.gitattributes"
+        ]
       }
     }
   },
@@ -113,14 +120,15 @@
     "cwd": "docs",
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json; removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\n",
+      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json; removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults.\n",
       "files": {
         "docs/tasks.json": false,
         "docs/tasks-dashboard.html": false,
         ".agentic-task-manager/tasks.json": {
           "tasks": []
         },
-        ".agentic-task-manager/.gitignore": true
+        ".agentic-task-manager/.gitignore": true,
+        ".agentic-task-manager/config": true
       }
     }
   },
@@ -139,7 +147,7 @@
     },
     "args": ["db", "migrate"],
     "expect": {
-      "stdout": "warning: both docs/tasks.json and .agentic-task-manager/tasks.json exist; using .agentic-task-manager/tasks.json. Remove the old file when you no longer need it.\n",
+      "stdout": "warning: both docs/tasks.json and .agentic-task-manager/tasks.json exist; using .agentic-task-manager/tasks.json. Remove the old file when you no longer need it.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
       "files": {
         "docs/tasks.json": {
           "tasks": ["old"]
@@ -149,7 +157,11 @@
         }
       },
       "git": {
-        "staged": ["A .agentic-task-manager/.gitignore", "A .agentic-task-manager/.gitattributes"]
+        "staged": [
+          "A .agentic-task-manager/.gitignore",
+          "A .agentic-task-manager/config",
+          "A .agentic-task-manager/.gitattributes"
+        ]
       }
     }
   },
@@ -160,7 +172,8 @@
         ".agentic-task-manager/tasks.json": {
           "tasks": []
         },
-        ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n"
+        ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "# mine\nvcs = git\n"
       }
     },
     "args": ["db", "migrate"],
@@ -168,6 +181,7 @@
       "stdout": "Nothing to migrate.\n",
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "# mine\nvcs = git\n",
         ".agentic-task-manager/tasks-dashboard.html": false
       }
     }
@@ -179,7 +193,8 @@
         ".agentic-task-manager/tasks.json": {
           "tasks": []
         },
-        ".agentic-task-manager/.gitignore": "notes.txt\n.server.json"
+        ".agentic-task-manager/.gitignore": "notes.txt\n.server.json",
+        ".agentic-task-manager/config": "store = json-git\n"
       }
     },
     "args": ["db", "migrate"],
@@ -198,6 +213,7 @@
           "tasks": []
         },
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/tasks-dashboard.html": "<meta name=\"atm-dashboard-version\" content=\"0.14.0\">"
       }
     },
@@ -217,6 +233,7 @@
           "tasks": []
         },
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/.server.json": {
           "pid": 999999,
           "port": 1,
@@ -232,6 +249,7 @@
         "removed_dashboard": null,
         "warning": null,
         "gitignore_updated": false,
+        "config_created": false,
         "merge_driver_updated": false,
         "cleaned_up": { "dashboard": false, "server": null },
         "finish_times_filled": 0,

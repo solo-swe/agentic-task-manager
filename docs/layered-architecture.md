@@ -76,7 +76,7 @@ follows.
 **In the Rust port (ADR-003 §4, T-491 and T-492)** there is no boot layer: the front ends (`atm-cli`, `atm-api`, the
 app) depend on atm-lib and atm-common only, which their `Cargo.toml` files enforce. atm-lib opens a project with
 `Project::open(folder)`, through the factories `atm_db::open` and `atm_vcs::open`, which read the project's
-`.agentic-task-manager/settings.json` (`store`, `vcs`); `project.store_maintenance()` has what only the JSON-in-git
+config file, `.agentic-task-manager/config` (`store`, `vcs`; ADR-013 §5); `project.store_maintenance()` has what only the JSON-in-git
 store has; `Workspaces` and `Workspace` are the lists of projects; `atm_lib::actor` works out who works.
 
 **How the front ends are unit-tested (ATM-918).** Each front end takes what atm-lib opened, so its unit tests give it
@@ -134,7 +134,7 @@ flowchart TD
 - the REST API, the CLI and other tools depend on atm-lib;
 - atm-lib depends on the db and vcs **interfaces**, never on an implementation; the implementation is chosen once,
   when a project is opened, by the factories (`atm_db::open`, `atm_vcs::open`) that `Project::open` calls, from the
-  project's settings file;
+  project's config file;
 - the db and vcs implementations depend on their interfaces;
 - every Python layer may use common.
 

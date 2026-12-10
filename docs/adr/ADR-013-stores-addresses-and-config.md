@@ -18,7 +18,7 @@ Today:
 | What | Kept in | As a type |
 |---|---|---|
 | **Workspaces** | `workspaces/<id>.json` in the state folder | atm-db's `FileRegistry` and free functions on a `home: &Path`; atm-lib's `Workspaces` holds the path |
-| **Tasks** | `tasks.json` in the repository | `atm_db::Store`, one backend (`JsonGitStore`), chosen by `atm_db::open` from the project's `settings.json` |
+| **Tasks** | `tasks.json` in the repository | `atm_db::Store`, one backend (`JsonGitStore`), chosen by `atm_db::open` from the project's `settings.json` (its `config` since ADR-013) |
 | **Inbox** | `inbox.json` beside it | functions in atm-lib |
 | **Reviews** | the reviews folder | atm-review's store (a memory backend exists) |
 | **Documents** | the project folder, older revisions from git | atm-docs on version control; no store |
@@ -272,7 +272,7 @@ Two configurations, each kept where it belongs:
 | | `AtmConfig` | `ProjectConfig` |
 |---|---|---|
 | **What** | one atm, on one machine: global settings, and each workspace's | one project, the same for everyone working on it |
-| **Where** | a config file in the platform's config folder (`~/.config/atm/config` on Linux, its equivalents on macOS and Windows) | its repository's atm folder (`.agentic-task-manager/`, its `settings.json` today); a project without a repository, its workspace's section of `AtmConfig` |
+| **Where** | a config file in the platform's config folder (`~/.config/atm/config` on Linux, its equivalents on macOS and Windows) | its repository's atm folder (`.agentic-task-manager/config`, which `atm db migrate` writes with the defaults when there is none; the unused `settings.json` it replaces is no longer read); a project without a repository, its workspace's section of `AtmConfig` |
 | **Holds** | the state folder; the `WorkspaceStore`; the backends (connections, credential references); per workspace, its own overrides | which backend each of its stores uses and the parameters that pick out its data; its version control; its coordination's shared tier |
 
 - **The format is a plain file of `key = value` lines with dotted, hierarchical keys**, the same for both, so a person

@@ -187,6 +187,17 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         &raw.archive,
     );
     warnings.extend(shared_key_warning(project, &document));
+    // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)
+    if let (Some(root), Some(config)) = (project.root(), project.config()) {
+        let file = atm_db::open::config_path(root);
+        warnings.extend(crate::config::unknown_keys_warning(
+            &file,
+            &config.unknown_keys,
+        ));
+    }
+    warnings.extend(crate::config::config_file_warnings(
+        project.environment().as_ref(),
+    ));
     let mut errors: Vec<String> = raw.archive_error.into_iter().collect();
     errors.extend(found);
     let (review_errors, review_warnings) = crate::reviews::check(project, &document);

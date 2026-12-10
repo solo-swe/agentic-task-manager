@@ -70,7 +70,8 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": { "meta": { "id": "abcd1234", "project": "Demo" }, "tasks": [] },
-        ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n"
+        ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n"
       }
     },
     "args": ["db", "migrate"],
@@ -339,7 +340,11 @@
     "setup": {
       "files": { "conf/config": "workspaces.store = cloud\n" },
       "commands": [
-        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" ATM_WORKSPACES_STORE=sqlite \"$ATM\" workspace list 2> variable.txt; true"]
+        [
+          "sh",
+          "-c",
+          "ATM_HOME=\"$PWD/.atm-home\" ATM_WORKSPACES_STORE=sqlite \"$ATM\" workspace list 2> variable.txt; true"
+        ]
       ]
     },
     "env": { "ATM_CONFIG": "{root}/conf/config" },

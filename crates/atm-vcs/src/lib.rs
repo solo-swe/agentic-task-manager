@@ -42,7 +42,7 @@ const WHOLE_TREE: [&str; 7] = [".", "-A", "--all", "-u", "--update", ":/", "*"];
 /// git reads a path as a pattern (`*.env` is every .env file); with this, a path names exactly one file (F6).
 const LITERAL: &str = "--literal-pathspecs";
 
-/// The version controls atm knows, by the name a project's settings file gives them (ADR-003 §4).
+/// The version controls atm knows, by the name a project's config file gives them (ADR-003 §4, ADR-013 §5).
 pub const VCS_KINDS: [&str; 1] = ["git"];
 
 /// The version control `kind` (a project's settings say which) of the working copy at `root`.

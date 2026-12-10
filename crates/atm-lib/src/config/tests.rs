@@ -136,7 +136,7 @@ fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
     }
     assert_eq!(config.clock().now(), 1_000);
     // What opening refuses is refused through it too
-    dir.with_file(&format!("app/{TASK_DIR}/settings.json"), r#"{"store": "cloud"}"#);
+    dir.with_file(&format!("app/{TASK_DIR}/config"), "store = cloud\n");
     assert!(config.open_project(&dir.path().join("app")).is_err());
 }
 

@@ -109,7 +109,9 @@ flowchart TB
   plain `key = value` file at `ATM_CONFIG` or `atm/config` in the platform's config folder, then the defaults); a
   test builds it of its parts. `Workspaces` hold one, and every project a workspace opens is opened through it
   (`open_project`), with its clock, environment and state folder. The environment names the platform's config
-  folder, so a `FakeEnvironment` never reads the user's file. A project's settings are its `ProjectConfig` (atm-db).
+  folder, so a `FakeEnvironment` never reads the user's file. A project's settings are its `ProjectConfig` (atm-db), read from
+  `.agentic-task-manager/config` (`key = value`; `settings.json` is gone), which `atm db migrate` writes with the
+  defaults; `atm doctor` names the keys atm doesn't know in it and in the user's config file.
   **Next:** atm-api without its `Source` traits, its routes on atm-lib's types through an `AtmConfig`.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry

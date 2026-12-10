@@ -81,6 +81,20 @@ impl ConfigValues {
             .map(String::as_str)
             .filter(|v| !v.is_empty())
     }
+
+    /// The keys given, sorted.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
+    /// The keys given that aren't among `known`: a newer atm's, or a typo, for `atm doctor` to name.
+    #[must_use]
+    pub fn unknown_keys(&self, known: &[&str]) -> Vec<String> {
+        self.keys()
+            .filter(|key| !known.contains(key))
+            .map(String::from)
+            .collect()
+    }
 }
 
 /// Whether `key` is a configuration key: words of lowercase letters, digits, `_` and `-`, joined by dots.

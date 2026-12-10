@@ -5,6 +5,7 @@
       "commit": true,
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/.gitattributes": "# 'atm' is defined in each clone's git config (merge.atm.driver), registered by the atm plugin on every run.\n# Without it, git merges tasks.json line by line as usual.\ntasks.json merge=atm\n",
         ".agentic-task-manager/tasks.json": {
           "meta": {
@@ -186,6 +187,7 @@
         "removed_dashboard": null,
         "warning": null,
         "gitignore_updated": true,
+        "config_created": { "staged": false },
         "merge_driver_updated": false,
         "cleaned_up": null,
         "finish_times_filled": 0,
@@ -256,7 +258,8 @@
               "created_at": "2026-01-02T00:00:00Z"
             }
           ]
-        }
+        },
+        ".agentic-task-manager/config": "store = json-git\n"
       }
     },
     "args": ["db", "migrate"],
@@ -291,6 +294,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+        ".agentic-task-manager/config": "store = json-git\n",
         ".agentic-task-manager/tasks.json": {
           "tasks": [{ "id": "T-1", "status": "todo" }]
         }

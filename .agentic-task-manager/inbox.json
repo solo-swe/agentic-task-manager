@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 50,
+  "next": 51,
   "items": [
     {
       "id": "IN-1",
@@ -721,6 +721,14 @@
       "created_at": "2026-12-09T21:59:25Z",
       "created_by": "Hakan Serce",
       "updated_at": "2026-12-09T21:59:25Z"
+    },
+    {
+      "id": "IN-50",
+      "text": "I would like to be able to use atm service from local area network or tailscale/vpn from another machine. We can start with a --dangerously-accept-remote-connections flag, and then add auth into the mixture. For the second one, we can support auth via multiple methods: local connections auths currently logged in user, we can have a password store, and oauth as layers of oauth mechanisms.",
+      "state": "created",
+      "created_at": "2026-12-10T07:20:40Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-10T07:20:40Z"
     }
   ]
 }

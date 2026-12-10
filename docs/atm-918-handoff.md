@@ -244,6 +244,11 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
   workspace` and the app (whose start panics with it, until R4 shows it) rather than being passed over; the state
   folder's lookup elsewhere passes it over. `workspaces.store` other than `files` is refused. The CLI suite sets
   `ATM_CONFIG` to a file that isn't there, so a developer's own never changes a test.
+- The project's config (R2, the user's decision 2026-12-10): `.agentic-task-manager/config`, `key = value` (`store`,
+  `vcs`), replaces `settings.json`, which nothing ever wrote and is no longer read. `atm db migrate` (so every skill)
+  writes it with the defaults when it is missing, staged in git, and says so; one that is there is left alone.
+  `atm doctor` warns of keys atm doesn't know in it and in the user's config file, and of a user's config file it
+  can't read. For the release's changelog: all three.
 - A field that should hold a list and holds a text reads as no list (five tests had pinned the Python-style reading
   of a text as its characters).
 - `Task::rename_in` renames in place and keeps the first of `from` and `to` when a task had both.

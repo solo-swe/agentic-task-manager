@@ -15,7 +15,7 @@ impl Project {
     /// The project at or above `cwd`, on the store its settings name. Nothing is read until its data is asked for.
     ///
     /// # Errors
-    /// The task folder's checks, an unusable settings file, a store atm doesn't know.
+    /// The task folder's checks, an unusable config file, a store atm doesn't know.
     pub fn open(cwd: &Path) -> Result<Self> {
         Self::opened(atm_db::open(cwd, false)?)
     }
@@ -52,7 +52,7 @@ impl Project {
         self.opened.as_ref().map(|(root, _)| root.as_path())
     }
 
-    /// Its configuration (its settings file's; the defaults without one), when it was opened from a folder.
+    /// Its configuration (its config file's; the defaults without one), when it was opened from a folder.
     #[must_use]
     pub fn config(&self) -> Option<&ProjectConfig> {
         self.opened.as_ref().map(|(_, config)| config)

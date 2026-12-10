@@ -181,7 +181,9 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
         &Map::new(),
     )
     .unwrap();
-    let report = check_project(&Project::with_store(Box::new(store)), false).unwrap();
+    let project = Project::with_store(Box::new(store))
+        .with_environment(std::sync::Arc::new(atm_common::FakeEnvironment::default()));
+    let report = check_project(&project, false).unwrap();
     assert_eq!(
         report,
         DoctorReport {
@@ -189,5 +191,48 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
             warnings: Vec::new(),
             count: Some(2),
         }
+    );
+}
+
+#[test]
+fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() {
+    let dir = crate::test_dir::TestDir::new();
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        r#"{"meta": {}, "tasks": []}"#,
+    );
+    dir.with_file(
+        &format!("{}/config", atm_common::TASK_DIR),
+        "store = json-git\nvsc = git\n",
+    );
+    let users = dir.with_file(
+        "user/config",
+        "stat.dir = x\nfuture.key = y\nstate.dir = s\n",
+    );
+    let environment = atm_common::FakeEnvironment::of(&[("ATM_CONFIG", users.to_str().unwrap())]);
+    let project = Project::open(dir.path())
+        .unwrap()
+        .with_environment(std::sync::Arc::new(environment));
+    let warnings = check_project(&project, false).unwrap().warnings;
+    let shown = |file: &std::path::Path| atm_common::PathText::shown(file);
+    assert_eq!(
+        warnings,
+        [
+            format!(
+                "{}: atm doesn't know the key vsc (a newer atm's, or a typo?) and ignores it",
+                shown(&dir.path().join(atm_common::TASK_DIR).join("config"))
+            ),
+            format!(
+                "{}: atm doesn't know the keys future.key, stat.dir (a newer atm's, or a typo?) and ignores them",
+                shown(&users)
+            ),
+        ]
+    );
+    // A config file of the user's that can't be read is said too
+    std::fs::write(&users, "nonsense\n").unwrap();
+    let warnings = check_project(&project, false).unwrap().warnings;
+    assert!(
+        warnings[1].ends_with("line 1: not `key = value`"),
+        "{warnings:?}"
     );
 }
