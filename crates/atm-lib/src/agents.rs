@@ -13,6 +13,7 @@
 //! status says which harnesses read each folder, and which of them would list atm's skills twice.
 
 mod install;
+mod record;
 mod status;
 
 pub use install::{

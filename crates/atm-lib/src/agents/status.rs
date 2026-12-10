@@ -7,9 +7,9 @@ use atm_common::PathText;
 use atm_common::skills::{SKILLS, Skill};
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
-use serde_json::{Map, Value};
 
-use super::install::{entry_path, is_link, lexists, read_record, read_skill};
+use super::install::{is_link, lexists, read_skill};
+use super::record::{RecordedSkill, SkillRecord};
 use super::{AgentHarness, SKILL_FOLDERS, SkillFolder, SkillScope, UserFolders};
 
 /// A skill folder in one scope, and what is there (`atm agents status`). `--json` serves it as atm always has, for the
@@ -122,7 +122,7 @@ fn state_of(
     folder: &SkillFolder,
     skill: &Skill,
     path: &Path,
-    entry: Option<&Map<String, Value>>,
+    entry: Option<&RecordedSkill>,
 ) -> SkillState {
     if !lexists(path) {
         SkillState::Missing
@@ -144,7 +144,7 @@ pub fn skills_status(
     project_dir: Option<&Path>,
     version: &str,
 ) -> Vec<FolderSkills> {
-    let record = read_record(folders);
+    let record = SkillRecord::read(folders);
     let home = folders.home.as_path();
     let mut report: Vec<FolderSkills> = Vec::new();
     for skill_folder in SKILL_FOLDERS {
@@ -161,15 +161,12 @@ pub fn skills_status(
                 .map(|skill| {
                     let path = folder.join(skill.name);
                     let key = path.shown();
-                    let entry = record.iter().find(|e| entry_path(e) == key);
+                    let entry = record.at(&key);
                     PlacedSkill {
                         skill,
                         state: state_of(skill_folder, skill, &path, entry),
                         path: key,
-                        version: entry
-                            .and_then(|e| e.get("version"))
-                            .and_then(Value::as_str)
-                            .map(String::from),
+                        version: entry.and_then(RecordedSkill::version).map(String::from),
                     }
                 })
                 .collect();

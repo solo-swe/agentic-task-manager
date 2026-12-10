@@ -59,7 +59,7 @@ flowchart TB
     Archive["ArchiveReport, KeptTask, ArchivedId; UnarchiveReport (archive)"]:::done
     Skills["Skill (atm-common); SkillFolder, AgentHarness, SkillScope (agents): where skills go, who reads them"]:::done
     Agents["FolderSkills, PlacedSkill, SkillState, HarnessPresence; WrittenSkill, SkillCopy, SkillAction, RefusedFolder (agents)"]:::done
-    AgentsRecord["agents.json, what install wrote: still a JSON map (kept whole for an atm newer or older than this one)"]:::todo
+    AgentsRecord["SkillRecord, RecordedSkill (agents/record): what install wrote, each entry kept whole for an atm newer or older than this one"]:::done
     Check["check: reads the stored JSON on purpose (it checks what may be malformed); DoctorReport typed"]:::kept
     ListEdits["a task's list edits on Task (edit_list, add_to, remove_from; py_list in atm-common): atm task edit and components' moving hold no JSON"]:::done
     NewTask["atm task add's given fields (NewTaskFields): raw input, read as the Python atm did; typing it changes what is accepted, to decide on real cases"]:::kept
@@ -86,7 +86,8 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** what atm shows of a stored text field reads it as a text, a value of another type as missing (the
+- **Done last:** the agents' record (`SkillRecord` of `RecordedSkill`s, read by its fields, each entry kept whole when
+  written again). Step 6 is done. Before it, what atm shows of a stored text field reads it as a text, a value of another type as missing (the
   decision taken on real cases: a label falls back to the ID in words, a status to none, a person to nobody named;
   `atm doctor` names the file's problem); a task's problems are atm-db's texts. Before it, a task's lists are edited by `Task` (`edit_list` for `atm task edit`, `add_to` and `remove_from` for
   a component taking over a label), each keeping what a malformed list did before. Before it, what closing a sprint records (`SprintReport`, stored on the sprint as before; a report an older atm
@@ -105,5 +106,5 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** the agents' record, the last of step 6.
-- **Then:** step 7 (the front ends on `Project` and `Workspaces`), the rename, the docs, coverage and the review.
+- **Next:** step 7, the front ends on `Project` and `Workspaces`, tested on `MemoryStore`.
+- **Then:** the rename, the docs, coverage and the review.

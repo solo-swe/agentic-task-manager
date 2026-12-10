@@ -5,52 +5,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use atm_common::PathText;
-use atm_common::home::{absolute, ensure_home, write_text_atomic};
-use atm_common::py::to_json;
+use atm_common::home::absolute;
 use atm_common::skills::{SKILLS, Skill};
 use atm_common::{Error, Result};
 use serde::Serialize;
-use serde_json::{Map, Value, json};
 
+use super::record::{RecordedSkill, SkillRecord};
 use super::{SkillFolder, SkillScope, UserFolders, to_install, to_uninstall};
-
-/// Where atm records what it installed, in its state folder.
-const RECORD: &str = "agents.json";
-
-fn record_path(folders: &UserFolders) -> PathBuf {
-    folders.state.join(RECORD)
-}
-
-/// What install wrote: the record's entries, each with its `path`.
-pub(super) fn read_record(folders: &UserFolders) -> Vec<Map<String, Value>> {
-    let data = fs::read_to_string(record_path(folders))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    data.and_then(|d| d.get("installed").cloned())
-        .and_then(|i| i.as_array().cloned())
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.as_object().cloned())
-        .filter(|e| e.get("path").is_some_and(Value::is_string))
-        .collect()
-}
-
-pub(super) fn entry_path(entry: &Map<String, Value>) -> &str {
-    entry
-        .get("path")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-}
-
-fn write_record(folders: &UserFolders, mut entries: Vec<Map<String, Value>>) -> Result<()> {
-    ensure_home(&folders.state)
-        .map_err(|e| Error::failed(format!("can't make {}: {e}", folders.state.shown())))?;
-    entries.sort_by(|a, b| entry_path(a).cmp(entry_path(b)));
-    let installed: Vec<Value> = entries.into_iter().map(Value::Object).collect();
-    let path = record_path(folders);
-    write_text_atomic(&path, &(to_json(&json!({"installed": installed})) + "\n"))
-        .map_err(|e| Error::failed(format!("can't write {}: {e}", path.shown())))
-}
 
 fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
     move |e| Error::failed(format!("{}: {e}", path.shown()))
@@ -188,7 +149,7 @@ pub fn install_skills(
     copy: bool,
     version: &str,
 ) -> Result<SkillInstallReport> {
-    let mut record = read_record(folders);
+    let mut record = SkillRecord::read(folders);
     let mut written = Vec::new();
     let mut refused = Vec::new();
     for skill_folder in to_install(harness, &folders.home)? {
@@ -205,7 +166,7 @@ pub fn install_skills(
             let path = folder.join(skill.name);
             let key = path.shown();
             let mut how = skill_folder.copy_for(scope, copy);
-            let ours = record.iter().any(|e| entry_path(e) == key);
+            let ours = record.at(&key).is_some();
             let exists = lexists(&path);
             if exists && !ours {
                 refused.push(RefusedFolder {
@@ -236,9 +197,14 @@ pub fn install_skills(
                     SkillAction::Installed
                 }
             };
-            let entry = json!({"path": key, "harness": skill_folder, "skill": skill, "how": how, "scope": scope, "version": version});
-            record.retain(|e| entry_path(e) != key);
-            record.push(entry.as_object().cloned().unwrap_or_default());
+            record.put(RecordedSkill::new(
+                &key,
+                skill_folder,
+                skill,
+                how,
+                scope,
+                version,
+            ));
             written.push(WrittenSkill {
                 folder: skill_folder,
                 skill,
@@ -248,7 +214,7 @@ pub fn install_skills(
             });
         }
     }
-    write_record(folders, record)?;
+    record.write(folders)?;
     Ok(SkillInstallReport { written, refused })
 }
 
@@ -268,24 +234,21 @@ pub fn uninstall_skills(
         project_dir.map(|p| format!("{}/", absolute(p).shown()));
     let mut removed = Vec::new();
     let mut kept = Vec::new();
-    for entry in read_record(folders) {
-        let in_harness = entry
-            .get("harness")
-            .and_then(Value::as_str)
-            .is_some_and(|h| wanted.contains(&h));
-        let in_scope = in_harness
+    for entry in SkillRecord::read(folders).into_entries() {
+        let in_folder = entry.folder().is_some_and(|f| wanted.contains(&f));
+        let in_scope = in_folder
             && match &project {
-                None => entry.get("scope").and_then(Value::as_str) == Some(SkillScope::User.name()),
-                Some(prefix) => entry_path(&entry).starts_with(prefix.as_str()),
+                None => entry.scope() == Some(SkillScope::User.name()),
+                Some(prefix) => entry.path().starts_with(prefix.as_str()),
             };
         if !in_scope {
             kept.push(entry);
             continue;
         }
-        let path = PathBuf::from(entry_path(&entry));
+        let path = PathBuf::from(entry.path());
         if lexists(&path) {
             remove(&path)?;
-            removed.push(entry_path(&entry).to_string());
+            removed.push(entry.path().to_string());
         }
     }
     if project.is_none() {
@@ -296,7 +259,7 @@ pub fn uninstall_skills(
             }
         }
     }
-    write_record(folders, kept)?;
+    SkillRecord::of(kept).write(folders)?;
     Ok(removed)
 }
 
