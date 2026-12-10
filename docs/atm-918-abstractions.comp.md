@@ -57,7 +57,9 @@ flowchart TB
     Maintenance["TaskPaths, LegacyTaskFile, KeysMigration, RenumberedTask (maintenance)"]:::done
     Documents["DocumentSubmodule, ListedSubmodule (atm-common); a working copy file's FileStamp (atm-vcs, atm-docs)"]:::done
     Archive["ArchiveReport, KeptTask, ArchivedId; UnarchiveReport (archive)"]:::done
-    Agents["HarnessSkills, PlacedSkill, SkillState, ToolPresence; WrittenSkill, SkillCopy, SkillAction, RefusedFolder (agents)"]:::done
+    Skills["Skill (atm-common); SkillFolder, AgentHarness, SkillScope (agents): where skills go, who reads them"]:::done
+    Agents["FolderSkills, PlacedSkill, SkillState, HarnessPresence; WrittenSkill, SkillCopy, SkillAction, RefusedFolder (agents)"]:::done
+    AgentsRecord["agents.json, what install wrote: still a JSON map (kept whole for an atm newer or older than this one)"]:::todo
     Check["check: reads the stored JSON on purpose (it checks what may be malformed); DoctorReport typed"]:::kept
     Misc["edit, sprint views' settings, components/moving, served vocabulary"]:::todo
     SprintReport["SprintReport (a sprint's close report)"]:::todo
@@ -81,8 +83,11 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** what `atm db archive` and `atm agents status` and `install` report (`ArchiveReport` and `KeptTask`,
-  a task stored without an ID still reported as none; `HarnessSkills`, `WrittenSkill`); before them, the `Source`
+- **Done last:** a skill (`Skill`, in atm-common) and where it goes: a `SkillFolder` (`.claude/skills`,
+  `.agents/skills`, …) read by `AgentHarness`es (Claude Code, Codex, Cursor, …), which says where it is, how a
+  skill goes in it and the skill's text there; the reports refer to them (`FolderSkills`, `WrittenSkill`) and serve
+  what they always did. Before it, what `atm db archive` and `atm agents status` and `install` report
+  (`ArchiveReport` and `KeptTask`, a task stored without an ID still reported as none); before them, the `Source`
   traits return no JSON: a document and the documents' list, the inbox's page, what is
   asked of the project, and an inbox change's item or reply are atm-common's and atm-lib's types; before that,
   where the task files are and what the keys migration did (`TaskPaths`, `KeysMigration`), the

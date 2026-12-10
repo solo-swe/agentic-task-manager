@@ -1,12 +1,17 @@
-//! The harness table: the IDs `--harness` takes, a tool naming the folder it reads, which harnesses an install takes by
-//! default or by the tools found, and each harness's text of a skill.
+//! The skill folders and their harnesses: the IDs `--harness` takes, a harness naming the folder it reads, which
+//! folders an install takes by default or by the harnesses found, where each folder is, how a skill goes in it, and
+//! its text of a skill.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use atm_common::Error;
-use atm_common::skills::{SKILLS, claude_code_allowed_tools};
+use serde_json::json;
 
-use super::{HARNESSES, UserFolders, harness_ids, skill_text, to_install, to_uninstall};
+use super::{
+    SKILL_FOLDERS, SKILLS, SkillCopy, SkillFolder, SkillScope, UserFolders, harness_ids,
+    to_install, to_uninstall,
+};
 use crate::test_dir::TestDir;
 
 pub(super) fn folders(dir: &TestDir) -> UserFolders {
@@ -16,71 +21,67 @@ pub(super) fn folders(dir: &TestDir) -> UserFolders {
     }
 }
 
-fn ids(list: &[&super::Harness]) -> Vec<&'static str> {
-    list.iter().map(|h| h.id).collect()
+fn ids(list: &[&SkillFolder]) -> Vec<&'static str> {
+    list.iter().map(|f| f.id).collect()
+}
+
+fn folder(id: &str) -> &'static SkillFolder {
+    SkillFolder::named(id).unwrap()
 }
 
 #[test]
-fn claude_code_gets_its_pre_approvals_in_the_frontmatter() {
-    let (name, core) = SKILLS[0];
-    let text = skill_text(&HARNESSES[0], name, core);
-    let tools = claude_code_allowed_tools(name).unwrap();
-    assert!(text.contains(&format!("\nallowed-tools: {tools}\n---\n")));
-    assert!(text.starts_with(&format!("---\nname: {name}\n")));
-}
-
-#[test]
-fn a_skill_without_a_closing_frontmatter_is_left_as_it_is() {
+fn only_claude_codes_folder_gets_the_pre_approvals() {
+    let skill = &SKILLS[0];
     assert_eq!(
-        skill_text(&HARNESSES[0], SKILLS[0].0, "no frontmatter"),
-        "no frontmatter"
+        folder("claude").text_of(skill),
+        skill.text_with_allowed_tools()
     );
-}
-
-#[test]
-fn only_claude_code_gets_the_pre_approvals() {
-    let (name, core) = SKILLS[0];
-    for h in &HARNESSES[1..] {
-        assert_eq!(skill_text(h, name, core), core, "{}", h.id);
+    assert_ne!(folder("claude").text_of(skill), skill.text);
+    for f in &SKILL_FOLDERS[1..] {
+        assert_eq!(f.text_of(skill), skill.text, "{}", f.id);
     }
 }
 
 #[test]
 fn an_unknown_harness_names_the_known_ones() {
     assert_eq!(
-        to_install(Some("nope"), Path::new("/")).unwrap_err(),
+        SkillFolder::named("nope").unwrap_err(),
         Error::Invalid(
             "no harness 'nope' (atm knows: claude, agents, antigravity, codex, copilot, cursor, opencode, gemini)".into()
         )
     );
-    assert_eq!(to_uninstall(None).unwrap().len(), HARNESSES.len());
+    assert!(to_install(Some("nope"), Path::new("/")).is_err());
+    assert_eq!(to_uninstall(None).unwrap().len(), SKILL_FOLDERS.len());
     assert!(to_uninstall(Some("nope")).is_err());
 }
 
 #[test]
-fn a_tool_names_the_folder_it_reads() {
-    for (tool, harness) in [
+fn a_harness_names_the_folder_it_reads() {
+    for (harness, skill_folder) in [
         ("codex", "agents"),
         ("cursor", "agents"),
         ("agents", "agents"),
         ("antigravity", "antigravity"),
         ("claude", "claude"),
     ] {
+        assert_eq!(folder(harness).id, skill_folder, "{harness}");
         assert_eq!(
-            to_install(Some(tool), Path::new("/")).unwrap()[0].id,
-            harness,
-            "{tool}"
+            to_install(Some(harness), Path::new("/")).unwrap()[0].id,
+            skill_folder
         );
-        assert_eq!(to_uninstall(Some(tool)).unwrap()[0].id, harness, "{tool}");
+        assert_eq!(to_uninstall(Some(harness)).unwrap()[0].id, skill_folder);
     }
 }
 
 #[test]
-fn an_install_takes_the_default_harnesses_and_those_whose_tools_are_found() {
+fn an_install_takes_the_default_folders_and_those_whose_harnesses_are_found() {
     let dir = TestDir::new();
     let home = folders(&dir).home;
     assert_eq!(ids(&to_install(None, &home).unwrap()), ["claude", "agents"]);
+    assert!(!folder("antigravity").is_read_here(&home));
     std::fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
+    assert!(folder("antigravity").is_read_here(&home));
+    assert!(folder("antigravity").harnesses[0].is_installed(&home));
     assert_eq!(
         ids(&to_install(None, &home).unwrap()),
         ["claude", "agents", "antigravity"]
@@ -88,13 +89,68 @@ fn an_install_takes_the_default_harnesses_and_those_whose_tools_are_found() {
 }
 
 #[test]
-fn every_tool_id_is_unique_and_no_folder_is_written_twice_for_a_project() {
+fn a_folder_is_the_users_in_the_home_folder_or_a_projects_unless_another_is_the_same_there() {
+    let home = Path::new("/home/u");
+    let project = Path::new("/work/p");
+    assert_eq!(
+        folder("claude").place(None, home),
+        Some((home.join(".claude/skills"), SkillScope::User))
+    );
+    assert_eq!(
+        folder("agents").place(Some(project), home),
+        Some((project.join(".agents/skills"), SkillScope::Project))
+    );
+    assert_eq!(folder("antigravity").place(Some(project), home), None);
+    assert_eq!(
+        folder("antigravity").place(None, home),
+        Some((home.join(".gemini/config/skills"), SkillScope::User))
+    );
+}
+
+#[test]
+fn a_skill_is_linked_for_the_user_and_copied_for_a_project_or_when_asked() {
+    let claude = folder("claude");
+    for (scope, copy, how) in [
+        (SkillScope::User, false, SkillCopy::Link),
+        (SkillScope::User, true, SkillCopy::Copy),
+        (SkillScope::Project, false, SkillCopy::Copy),
+        (SkillScope::Project, true, SkillCopy::Copy),
+    ] {
+        assert_eq!(claude.copy_for(scope, copy), how, "{scope:?} {copy}");
+    }
+    let no_links = SkillFolder {
+        links: false,
+        ..*claude
+    };
+    assert_eq!(no_links.copy_for(SkillScope::User, false), SkillCopy::Copy);
+}
+
+#[test]
+fn folders_harnesses_and_scopes_are_served_by_their_ids() {
+    let agents = folder("agents");
+    assert_eq!(json!(agents), json!("agents"));
+    assert_eq!(json!(agents.harnesses[0]), json!("codex"));
+    for (scope, name) in [(SkillScope::User, "user"), (SkillScope::Project, "project")] {
+        assert_eq!((scope.name(), json!(scope)), (name, json!(name)));
+    }
+}
+
+#[test]
+fn every_harness_id_is_unique_and_no_folder_is_written_twice_for_a_project() {
     let ids: Vec<&str> = harness_ids().into_iter().map(|(id, _)| id).collect();
-    let unique: std::collections::BTreeSet<&str> = ids.iter().copied().collect();
+    let unique: BTreeSet<&str> = ids.iter().copied().collect();
     assert_eq!(unique.len(), ids.len());
-    let project: Vec<&str> = HARNESSES.iter().filter_map(|h| h.project_dir).collect();
-    let unique: std::collections::BTreeSet<&str> = project.iter().copied().collect();
+    let project: Vec<&str> = SKILL_FOLDERS.iter().filter_map(|f| f.project_dir).collect();
+    let unique: BTreeSet<&str> = project.iter().copied().collect();
     assert_eq!(unique.len(), project.len());
+    // A harness reading another folder names one atm knows
+    for f in SKILL_FOLDERS {
+        for h in f.harnesses {
+            for other in h.also {
+                assert!(SkillFolder::named(other).is_ok(), "{} reads {other}", h.id);
+            }
+        }
+    }
 }
 
 #[test]

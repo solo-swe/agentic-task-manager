@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use atm_common::PathText;
 use atm_common::home::{absolute, ensure_home, write_text_atomic};
 use atm_common::py::to_json;
-use atm_common::skills::SKILLS;
+use atm_common::skills::{SKILLS, Skill};
 use atm_common::{Error, Result};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Harness, UserFolders, skill_text, to_install, to_uninstall};
+use super::{SkillFolder, SkillScope, UserFolders, to_install, to_uninstall};
 
 /// Where atm records what it installed, in its state folder.
 const RECORD: &str = "agents.json";
@@ -98,21 +98,6 @@ fn link(source: &Path, path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Where a harness reads skills: the folder, and the scope (`user` or `project`); none for a project whose folder is
-/// another harness's.
-pub(super) fn target(
-    harness: &Harness,
-    project_dir: Option<&Path>,
-    home: &Path,
-) -> Option<(PathBuf, &'static str)> {
-    match project_dir {
-        Some(project) => harness
-            .project_dir
-            .map(|dir| (absolute(project).join(dir), "project")),
-        None => Some((home.join(harness.user_dir), "user")),
-    }
-}
-
 fn same_place(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -129,18 +114,19 @@ pub struct SkillInstallReport {
     pub refused: Vec<RefusedFolder>,
 }
 
-/// A skill where a harness reads it, after an install: `--json` serves it as it is.
+/// A skill in a skill folder, after an install: `--json` serves it as it is, the folder by its ID as `harness`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WrittenSkill {
-    pub harness: &'static str,
-    pub skill: &'static str,
+    #[serde(rename = "harness")]
+    pub folder: &'static SkillFolder,
+    pub skill: &'static Skill,
     pub path: String,
     pub how: SkillCopy,
     pub action: SkillAction,
 }
 
-/// How a skill is where a harness reads it: a link to the user's copy in atm's folder, or a copy of its own (a
-/// project's, `--copy`, or a harness that doesn't follow links).
+/// How a skill is in a skill folder: a link to the user's copy in atm's folder, or a copy of its own (a project's,
+/// `--copy`, or a folder whose harnesses don't follow links).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SkillCopy {
@@ -188,10 +174,10 @@ pub struct RefusedFolder {
     pub reason: &'static str,
 }
 
-/// Write the skills for the harnesses and link or copy them where each reads them: the user's folder, or
-/// `project_dir`'s with a project. `harness` names one (or a tool that reads it); without it, those installed by
-/// default and those whose tools are in the user's home folder. Idempotent; a folder in the way that atm didn't write
-/// is refused, not replaced.
+/// Write the skills for the skill folders and link or copy them there: the user's folders, or `project_dir`'s with a
+/// project. `harness` names a folder (or a harness that reads it); without it, those installed into by default and
+/// those whose harnesses are in the user's home folder. Idempotent; a folder in the way that atm didn't write is
+/// refused, not replaced.
 ///
 /// # Errors
 /// `Invalid` for a harness atm doesn't know; a folder or file that can't be written.
@@ -205,24 +191,20 @@ pub fn install_skills(
     let mut record = read_record(folders);
     let mut written = Vec::new();
     let mut refused = Vec::new();
-    for h in to_install(harness, &folders.home)? {
-        let Some((folder, scope)) = target(h, project_dir, &folders.home) else {
+    for skill_folder in to_install(harness, &folders.home)? {
+        let Some((folder, scope)) = skill_folder.place(project_dir, &folders.home) else {
             continue;
         };
-        let source_root = folders.state.join("skills").join(h.id);
-        for (name, core) in SKILLS {
-            let text = skill_text(h, name, core);
-            let source = source_root.join(name);
-            if scope == "user" && read_skill(&source).as_deref() != Some(text.as_str()) {
+        let source_root = folders.state.join("skills").join(skill_folder.id);
+        for skill in SKILLS {
+            let text = skill_folder.text_of(skill);
+            let source = source_root.join(skill.name);
+            if scope == SkillScope::User && read_skill(&source).as_deref() != Some(text.as_str()) {
                 write_skill(&source, &text)?;
             }
-            let path = folder.join(name);
+            let path = folder.join(skill.name);
             let key = path.shown();
-            let mut how = if copy || scope == "project" || !h.links {
-                SkillCopy::Copy
-            } else {
-                SkillCopy::Link
-            };
+            let mut how = skill_folder.copy_for(scope, copy);
             let ours = record.iter().any(|e| entry_path(e) == key);
             let exists = lexists(&path);
             if exists && !ours {
@@ -254,12 +236,12 @@ pub fn install_skills(
                     SkillAction::Installed
                 }
             };
-            let entry = json!({"path": key, "harness": h.id, "skill": name, "how": how.name(), "scope": scope, "version": version});
+            let entry = json!({"path": key, "harness": skill_folder, "skill": skill, "how": how, "scope": scope, "version": version});
             record.retain(|e| entry_path(e) != key);
             record.push(entry.as_object().cloned().unwrap_or_default());
             written.push(WrittenSkill {
-                harness: h.id,
-                skill: name,
+                folder: skill_folder,
+                skill,
                 path: key,
                 how,
                 action,
@@ -270,7 +252,7 @@ pub fn install_skills(
     Ok(SkillInstallReport { written, refused })
 }
 
-/// Remove what install wrote for the harnesses (and, with a project, only that project's): the links or copies, and
+/// Remove what install wrote in the skill folders (and, with a project, only that project's): the links or copies, and
 /// the user's copies in atm's folder. Returns the paths removed.
 ///
 /// # Errors
@@ -293,7 +275,7 @@ pub fn uninstall_skills(
             .is_some_and(|h| wanted.contains(&h));
         let in_scope = in_harness
             && match &project {
-                None => entry.get("scope").and_then(Value::as_str) == Some("user"),
+                None => entry.get("scope").and_then(Value::as_str) == Some(SkillScope::User.name()),
                 Some(prefix) => entry_path(&entry).starts_with(prefix.as_str()),
             };
         if !in_scope {

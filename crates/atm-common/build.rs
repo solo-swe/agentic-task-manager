@@ -36,13 +36,16 @@ fn main() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    let mut code = String::from(
-        "/// The skills, by name: each one's `SKILL.md`, the portable core.\npub static SKILLS: &[(&str, &str)] = &[\n",
-    );
+    let mut code = String::from("/// The skills, by name.\npub static SKILLS: &[Skill] = &[\n");
     for name in &names {
         let file = skills.join(name).join("SKILL.md");
         println!("cargo:rerun-if-changed={}", file.display());
-        writeln!(code, "    ({name:?}, {:?}),", text_of(&file)).expect("writing to a String");
+        writeln!(
+            code,
+            "    Skill {{ name: {name:?}, text: {:?} }},",
+            text_of(&file)
+        )
+        .expect("writing to a String");
     }
     code.push_str("];\n\n/// `skills/claude-code.json`: Claude Code's pre-approved commands for each skill.\n");
     let tools = skills.join("claude-code.json");

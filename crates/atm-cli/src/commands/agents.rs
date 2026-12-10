@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use atm_common::Result;
 use atm_lib::Project;
 use atm_lib::agents::{
-    HarnessSkills, SkillAction, UserFolders, install_skills, project_folder, skills_status,
+    FolderSkills, SkillAction, UserFolders, install_skills, project_folder, skills_status,
     uninstall_skills,
 };
 use clap::{Args, Subcommand};
@@ -154,38 +154,44 @@ fn project_dir(scope: &Scope, cwd: &Path) -> Result<Option<PathBuf>> {
     ))
 }
 
-/// One harness's report of `atm agents status`, for people: where it reads skills, the tools found here that read a
+/// One skill folder's report of `atm agents status`, for people: where it is, the harnesses found here that read a
 /// folder several share, those that list atm's skills twice, and each skill's state.
-fn status_lines(h: &HarnessSkills) -> Vec<String> {
-    let here = if h.detected {
+fn status_lines(f: &FolderSkills) -> Vec<String> {
+    let here = if f.detected {
         "installed here"
     } else {
         "not found here"
     };
-    let mut lines = vec![format!("{} ({here}), {}: {}", h.label, h.scope, h.folder)];
-    let found: Vec<&str> = h
-        .tools
+    let mut lines = vec![format!(
+        "{} ({here}), {}: {}",
+        f.folder.label,
+        f.scope.name(),
+        f.path
+    )];
+    let found: Vec<&str> = f
+        .harnesses
         .iter()
-        .filter(|t| t.detected)
-        .map(|t| t.label)
+        .filter(|p| p.detected)
+        .map(|p| p.harness.label)
         .collect();
-    if h.tools.len() > 1 && !found.is_empty() {
+    if f.harnesses.len() > 1 && !found.is_empty() {
         lines.push(format!("  read by {} here", found.join(", ")));
     }
-    if !h.duplicates.is_empty() {
+    if !f.duplicates.is_empty() {
+        let twice: Vec<&str> = f.duplicates.iter().map(|h| h.label).collect();
         lines.push(format!(
             "  listed twice in {} (it reads another folder atm is in too; --harness installs into fewer)",
-            h.duplicates.join(", ")
+            twice.join(", ")
         ));
     }
-    let width = h
+    let width = f
         .skills
         .iter()
-        .map(|s| s.skill.chars().count())
+        .map(|s| s.skill.name.chars().count())
         .max()
         .unwrap_or(0);
-    for s in &h.skills {
-        lines.push(format!("  {:<width$}  {}", s.skill, s.state.name()));
+    for s in &f.skills {
+        lines.push(format!("  {:<width$}  {}", s.skill.name, s.state.name()));
     }
     lines
 }

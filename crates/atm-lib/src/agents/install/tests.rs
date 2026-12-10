@@ -37,7 +37,7 @@ fn the_users_skills_are_linked_from_atms_copies_and_recorded() {
     assert_eq!(
         json!(report.written[0]),
         json!({
-            "harness": report.written[0].harness, "skill": report.written[0].skill,
+            "harness": report.written[0].folder.id, "skill": report.written[0].skill.name,
             "path": report.written[0].path, "how": "link", "action": "installed"
         })
     );
@@ -48,7 +48,7 @@ fn the_users_skills_are_linked_from_atms_copies_and_recorded() {
         .cloned()
         .collect();
     assert_eq!(keys, ["harness", "skill", "path", "how", "action"]);
-    let (name, _) = SKILLS[0];
+    let name = SKILLS[0].name;
     let linked = f.home.join(".claude/skills").join(name);
     assert!(
         std::fs::symlink_metadata(&linked)
@@ -106,7 +106,7 @@ fn a_copy_is_written_when_asked_or_for_a_project_and_a_stale_one_updated() {
             .iter()
             .all(|w| w.how == SkillCopy::Copy && w.action == SkillAction::Updated)
     );
-    let (name, _) = SKILLS[0];
+    let name = SKILLS[0].name;
     let path = f.home.join(".claude/skills").join(name);
     assert!(
         !std::fs::symlink_metadata(&path)
@@ -141,7 +141,7 @@ fn a_copy_is_written_when_asked_or_for_a_project_and_a_stale_one_updated() {
 fn a_folder_atm_didnt_write_is_left_alone() {
     let dir = TestDir::new();
     let f = folders(&dir);
-    let (name, _) = SKILLS[0];
+    let name = SKILLS[0].name;
     let theirs = f.home.join(".claude/skills").join(name);
     std::fs::create_dir_all(&theirs).unwrap();
     std::fs::write(theirs.join("SKILL.md"), "someone else's").unwrap();
@@ -184,7 +184,7 @@ fn uninstalling_removes_only_what_was_recorded_for_the_scope_asked() {
             .all(|p| p.starts_with(&project.to_string_lossy().to_string()))
     );
     assert!(
-        f.home.join(".claude/skills").join(SKILLS[0].0).exists(),
+        f.home.join(".claude/skills").join(SKILLS[0].name).exists(),
         "the user's stay"
     );
     // The user's: links and atm's copies

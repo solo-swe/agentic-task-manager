@@ -3,9 +3,20 @@
 
 use std::sync::LazyLock;
 
+use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 include!(concat!(env!("OUT_DIR"), "/skills.rs"));
+
+/// One of atm's skills: a folder of `skills/` at the repository's root, embedded in atm, which `atm agents install`
+/// writes where the agent harnesses read skills. Said and served by its name.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Skill {
+    /// Its folder's name, and its frontmatter's `name` (`atm-…`).
+    pub name: &'static str,
+    /// Its `SKILL.md` as every harness reads it: the portable core, with LF line ends.
+    pub text: &'static str,
+}
 
 static ALLOWED_TOOLS: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
     let data: Value =
@@ -18,37 +29,45 @@ static ALLOWED_TOOLS: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Claude Code's pre-approved commands for a skill (its `allowed-tools`), if it has any.
-#[must_use]
-pub fn claude_code_allowed_tools(skill: &str) -> Option<&'static str> {
-    ALLOWED_TOOLS
-        .iter()
-        .find(|(name, _)| name == skill)
-        .map(|(_, tools)| tools.as_str())
+impl Skill {
+    /// The skill called `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<&'static Self> {
+        SKILLS.iter().find(|s| s.name == name)
+    }
+
+    /// Claude Code's pre-approved commands for it (its `allowed-tools`, from `skills/claude-code.json`); none when
+    /// it has none, or an empty list.
+    #[must_use]
+    pub fn claude_code_allowed_tools(&self) -> Option<&'static str> {
+        ALLOWED_TOOLS
+            .iter()
+            .find(|(name, _)| name == self.name)
+            .map(|(_, tools)| tools.as_str())
+            .filter(|tools| !tools.is_empty())
+    }
+
+    /// Its `SKILL.md` for a harness that reads `allowed-tools`: Claude Code's pre-approved commands added at the end of
+    /// its frontmatter. As it is when it has none, or no frontmatter closed by a `---` line.
+    #[must_use]
+    pub fn text_with_allowed_tools(&self) -> String {
+        match (
+            self.claude_code_allowed_tools(),
+            self.text.split_once("\n---\n"),
+        ) {
+            (Some(tools), Some((head, body))) => {
+                format!("{head}\nallowed-tools: {tools}\n---\n{body}")
+            }
+            _ => self.text.to_string(),
+        }
+    }
+}
+
+impl Serialize for Skill {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_skill_is_built_in_by_name_in_order() {
-        assert!(SKILLS.len() >= 7);
-        assert!(SKILLS.windows(2).all(|w| w[0].0 < w[1].0));
-        for (name, text) in SKILLS {
-            assert!(name.starts_with("atm-"), "{name}");
-            assert!(text.starts_with(&format!("---\nname: {name}\n")), "{name}");
-        }
-    }
-
-    #[test]
-    fn each_skill_has_its_claude_code_pre_approvals() {
-        for (name, _) in SKILLS {
-            assert!(
-                claude_code_allowed_tools(name).is_some_and(|t| !t.is_empty()),
-                "{name}"
-            );
-        }
-        assert_eq!(claude_code_allowed_tools("nope"), None);
-    }
-}
+mod tests;
