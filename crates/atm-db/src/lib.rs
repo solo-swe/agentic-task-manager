@@ -20,7 +20,7 @@ mod test_dir;
 
 pub use interface::Store;
 pub use jsongit::JsonGitStore;
-pub use memory::MemoryStore;
+pub use memory::{MemoryStore, SharedMemoryStore};
 pub use open::{ProjectConfig, ProjectStore, open};
 pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};

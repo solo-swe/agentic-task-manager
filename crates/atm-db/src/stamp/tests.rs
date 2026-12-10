@@ -1,16 +1,16 @@
-use atm_common::FileStamp;
+use atm_common::Revision;
 use serde_json::json;
 
 use super::{CopyStamp, StoreStamp};
 use crate::working::WorkingCopy;
 
-/// A file of `size` bytes
-const fn at(size: u64) -> FileStamp {
-    FileStamp { size, modified: 7 }
+/// A part after `writes` writes
+fn at(writes: u64) -> Revision {
+    Revision::counted(writes)
 }
 
 #[test]
-fn a_store_without_files_has_no_task_data() {
+fn a_store_without_data_has_no_task_data() {
     let none = StoreStamp::default();
     assert!(!none.has_tasks());
     assert_eq!(none.task_data(), (None, None));
@@ -36,17 +36,19 @@ fn a_store_stamp_is_served_by_part_each_copy_as_a_pair() {
         tasks: Some(at(1)),
         head: Some(at(4)),
         copies: vec![CopyStamp(main, Some(at(1)))],
+        size: 10,
         ..StoreStamp::default()
     };
     assert_eq!(
         json!(stamp).to_string(),
         json!({
-            "tasks": [1, "7"],
+            "tasks": "1",
             "archive": null,
             "claims": null,
-            "head": [4, "7"],
-            "copies": [[{"path": "/p", "branch": "main", "main": true}, [1, "7"]]],
-            "inbox": null
+            "head": "4",
+            "copies": [[{"path": "/p", "branch": "main", "main": true}, "1"]],
+            "inbox": null,
+            "size": 10
         })
         .to_string()
     );

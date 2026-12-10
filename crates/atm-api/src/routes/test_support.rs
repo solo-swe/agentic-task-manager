@@ -8,7 +8,7 @@ use atm_common::ProjectEntry;
 use atm_common::document::{Document, DocumentKind, DocumentList, DocumentSummary};
 use atm_common::inbox::{ChangedItem, InboxItem, InboxReply, ReplyKind, ShownItem};
 use atm_common::workspace_record::{AddedProject, ListedProject, Registration, RemovedProject};
-use atm_common::{Claim, Error, FileStamp, Result};
+use atm_common::{Claim, Error, FileStamp, Result, Revision};
 use atm_lib::foreign::ProjectVersions;
 use atm_lib::inbox::{AskedItem, InboxPage, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
@@ -249,14 +249,6 @@ pub(super) fn document(path: &str) -> Document {
     }
 }
 
-/// A file's stamp at version `n`: one of `n` bytes
-pub(super) const fn file_at(n: u64) -> FileStamp {
-    FileStamp {
-        size: n,
-        modified: 1,
-    }
-}
-
 /// A store whose task file, archive and claims store are at these versions (none: not there), with one working copy
 pub(super) fn store_at(
     tasks: Option<u64>,
@@ -269,10 +261,11 @@ pub(super) fn store_at(
         main: true,
     };
     StoreStamp {
-        tasks: tasks.map(file_at),
-        archive: archive.map(file_at),
-        claims: claims.map(file_at),
-        copies: vec![CopyStamp(main, tasks.map(file_at))],
+        tasks: tasks.map(Revision::counted),
+        archive: archive.map(Revision::counted),
+        claims: claims.map(Revision::counted),
+        copies: vec![CopyStamp(main, tasks.map(Revision::counted))],
+        size: tasks.unwrap_or_default(),
         ..StoreStamp::default()
     }
 }

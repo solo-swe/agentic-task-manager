@@ -4,12 +4,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{CoordinationRecord, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
+use crate::stamp::{CopyStamp, StoreStamp};
+
+mod shared;
+
 use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation, WorkingCopy};
+pub use shared::SharedMemoryStore;
 
 /// Task data held in memory.
 #[derive(Debug, Clone)]
@@ -27,6 +32,17 @@ pub struct MemoryStore {
     exists: bool,
     /// The clone's other working copies (git worktrees): each one's folder, branch and task data
     copies: Vec<LinkedCopy>,
+    /// How many times each part was written: its revision ([`Store::stamp`])
+    writes: PartWrites,
+}
+
+/// How many times each part of a memory store was written since it was made.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct PartWrites {
+    tasks: u64,
+    archive: u64,
+    claims: u64,
+    inbox: u64,
 }
 
 /// Another working copy of the clone a memory store plays the main one of.
@@ -114,6 +130,7 @@ impl MemoryStore {
             inbox_archive: Inbox::empty(),
             exists: true,
             copies: Vec::new(),
+            writes: PartWrites::default(),
         })
     }
 
@@ -216,6 +233,7 @@ impl Store for MemoryStore {
         self.vocabulary = Vocabulary::of_record(&record)?;
         self.record = record;
         self.exists = true;
+        self.writes.tasks += 1;
         self.listeners.tell();
         Ok(())
     }
@@ -295,22 +313,55 @@ impl Store for MemoryStore {
         change(&mut work)?;
         if let Some(archive) = work.changed_archive() {
             self.archive = archive.tasks().to_vec();
+            self.writes.archive += 1;
         }
         if let Some(inbox) = work.changed_inbox() {
             self.inbox = inbox.clone();
+            self.writes.inbox += 1;
         }
         if let Some(archive) = work.changed_inbox_archive() {
             self.inbox_archive = archive.clone();
+            self.writes.inbox += 1;
         }
         self.vocabulary = Vocabulary::of_record(&work.record)?;
-        self.record = std::mem::take(&mut work.record);
-        self.coordination = std::mem::take(&mut work.coordination);
+        if work.record != self.record {
+            self.record = std::mem::take(&mut work.record);
+            self.writes.tasks += 1;
+        }
+        if work.coordination != self.coordination {
+            self.coordination = std::mem::take(&mut work.coordination);
+            self.writes.claims += 1;
+        }
         self.listeners.tell();
         work.take_deferred().map_or(Ok(()), Err)
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         Ok(self.listeners.add(on_change))
+    }
+
+    /// Each part's revision is how many times it was written; a store without task data has none.
+    fn stamp(&self) -> StoreStamp {
+        if !self.exists {
+            return StoreStamp::default();
+        }
+        let copies = self
+            .working_copies()
+            .into_iter()
+            .map(|copy| {
+                let writes = self.copy_at(&copy.path).map(|s| s.writes.tasks);
+                CopyStamp(copy, writes.map(Revision::counted))
+            })
+            .collect();
+        StoreStamp {
+            tasks: Some(Revision::counted(self.writes.tasks)),
+            archive: Some(Revision::counted(self.writes.archive)),
+            claims: Some(Revision::counted(self.writes.claims)),
+            head: None,
+            copies,
+            inbox: Some(Revision::counted(self.writes.inbox)),
+            size: atm_common::py::to_json(&self.record.to_value()).len() as u64,
+        }
     }
 }
 
@@ -353,6 +404,91 @@ mod tests {
         assert_eq!(
             store.read_coordination().claimed().collect::<Vec<_>>(),
             ["T-1"]
+        );
+    }
+
+    /// Each part's revision moves with that part's writes only, so what depends on one part (the claims' `ETag`) isn't
+    /// moved by another's; a store without data has none, and its size is its working tasks'.
+    #[test]
+    fn each_parts_revision_moves_with_its_own_writes_only() {
+        assert_eq!(MemoryStore::without_data().stamp(), StoreStamp::default());
+        let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        let at = |n| Some(Revision::counted(n));
+        let first = store.stamp();
+        assert_eq!(
+            (
+                first.tasks.clone(),
+                first.archive.clone(),
+                first.claims.clone(),
+                first.inbox.clone()
+            ),
+            (at(0), at(0), at(0), at(0))
+        );
+        assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
+        let stored = atm_common::py::to_json(&store.record().unwrap().to_value());
+        assert_eq!(first.size, stored.len() as u64);
+        store.change(&mut |_| Ok(())).unwrap();
+        assert_eq!(
+            store.stamp(),
+            first,
+            "a change that changes nothing moves nothing"
+        );
+        store
+            .change(&mut |work| {
+                work.coordination
+                    .set_claim("T-1", &atm_common::Claim::default());
+                Ok(())
+            })
+            .unwrap();
+        let claimed = store.stamp();
+        assert_eq!(
+            (claimed.tasks.clone(), claimed.claims.clone()),
+            (at(0), at(1))
+        );
+        store
+            .change(&mut |work| {
+                work.tasks().push(task(json!({"id": "T-1"})));
+                Ok(())
+            })
+            .unwrap();
+        let added = store.stamp();
+        assert_eq!((added.tasks, added.claims), (at(1), at(1)));
+        assert!(added.size > first.size);
+        let mut created = MemoryStore::without_data();
+        created.create(&json!({"tasks": []})).unwrap();
+        assert_eq!(
+            created.stamp().tasks,
+            at(1),
+            "its first data is its first write"
+        );
+    }
+
+    /// A clone's other working copies are stamped by their own task data, main first
+    #[test]
+    fn each_working_copy_is_stamped_by_its_own_task_writes() {
+        let empty = || MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
+        let mut other = empty();
+        other
+            .change(&mut |work| {
+                work.tasks().push(task(json!({"id": "T-2"})));
+                Ok(())
+            })
+            .unwrap();
+        let main = empty()
+            .with_here("/repo", "main")
+            .with_copy("/wt/a", Some("agent-a"), other);
+        let copies: Vec<(String, Option<Revision>)> = main
+            .stamp()
+            .copies
+            .into_iter()
+            .map(|CopyStamp(copy, revision)| (copy.path, revision))
+            .collect();
+        assert_eq!(
+            copies,
+            [
+                ("/repo".to_string(), Some(Revision::counted(0))),
+                ("/wt/a".to_string(), Some(Revision::counted(1)))
+            ]
         );
     }
 

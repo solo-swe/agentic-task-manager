@@ -48,9 +48,7 @@ mod tests {
     use atm_lib::workspaces::{CopyStamp, StoreStamp};
     use atm_lib::worktrees::{WorkingCopy, WorktreeCopy};
 
-    use super::super::test_support::{
-        Call, FakeProject, answer, bound, file_at, having, plain, store_at,
-    };
+    use super::super::test_support::{Call, FakeProject, answer, bound, having, plain, store_at};
     use super::*;
 
     fn claim(task: &str, agent: &str, worktree: &str) -> Claim {
@@ -73,9 +71,14 @@ mod tests {
     /// file at `copies` (none: not there)
     fn stamped(tasks: u64, claims: Option<u64>, copies: Option<u64>) -> StoreStamp {
         StoreStamp {
-            claims: claims.map(file_at),
+            claims: claims.map(atm_common::Revision::counted),
             copies: copies
-                .map(|at| CopyStamp(copy("/main", true).copy, Some(file_at(at))))
+                .map(|at| {
+                    CopyStamp(
+                        copy("/main", true).copy,
+                        Some(atm_common::Revision::counted(at)),
+                    )
+                })
                 .into_iter()
                 .collect(),
             ..store_at(Some(tasks), None, None)

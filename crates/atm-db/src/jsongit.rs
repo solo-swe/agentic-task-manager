@@ -20,7 +20,7 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::inbox::Inbox;
 use atm_common::py::to_json;
-use atm_common::{Error, FileStamp, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, FileStamp, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde_json::Value;
 
 use crate::git::checked_out_branch;
@@ -328,20 +328,23 @@ impl Store for JsonGitStore {
 
     fn stamp(&self) -> StoreStamp {
         let relative = self.relative_tasks();
+        let revision = |file: &std::path::Path| FileStamp::of(file).map(Revision::of_file);
         let copies = worktrees::worktrees(&self.paths.root)
             .into_iter()
             .map(|tree| {
-                let stamp = FileStamp::of(&std::path::Path::new(&tree.path).join(&relative));
+                let stamp = revision(&std::path::Path::new(&tree.path).join(&relative));
                 CopyStamp(tree, stamp)
             })
             .collect();
+        let tasks = FileStamp::of(&self.paths.tasks);
         StoreStamp {
-            tasks: FileStamp::of(&self.paths.tasks),
-            archive: FileStamp::of(&self.paths.archive()),
-            claims: FileStamp::of(&claims_store_path(&self.paths)),
-            head: FileStamp::of(&self.paths.root.join(".git").join("HEAD")),
+            tasks: tasks.map(Revision::of_file),
+            archive: revision(&self.paths.archive()),
+            claims: revision(&claims_store_path(&self.paths)),
+            head: revision(&self.paths.root.join(".git").join("HEAD")),
             copies,
-            inbox: FileStamp::of(&self.paths.inbox()),
+            inbox: revision(&self.paths.inbox()),
+            size: tasks.map_or(0, |t| t.size),
         }
     }
 

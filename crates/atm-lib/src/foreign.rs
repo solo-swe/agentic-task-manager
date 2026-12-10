@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use atm_common::keys::{key_of, keys_format, project_key, resolve};
-use atm_common::{Error, FileStamp, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -207,8 +207,8 @@ fn registry(home: &Path) -> Arc<Vec<ProjectRegistration>> {
     projects
 }
 
-/// What a project's task data is now: its task file's and archive's stamps.
-type TaskDataStamp = (Option<FileStamp>, Option<FileStamp>);
+/// What a project's task data is now: its working tasks' and archive's revisions.
+type TaskDataStamp = (Option<Revision>, Option<Revision>);
 
 /// What a project's task data is now, by its store's stamp.
 fn data_stamp(project: &Project) -> TaskDataStamp {

@@ -1,7 +1,7 @@
 //! One of a workspace's projects: found by its ID with its data there, its reads, and a revision a page names only by
 //! a full object ID.
 
-use atm_common::{Error, FileStamp};
+use atm_common::{Error, Revision};
 use serde_json::json;
 
 use super::super::test_support::a_project_with;
@@ -109,10 +109,11 @@ fn a_file_is_read_at_a_revision_only_by_its_full_object_id() {
     }
 }
 
-/// A store whose task file is `size` bytes, or none
+/// A store whose working tasks are `size` bytes, or that has none
 fn with_tasks(size: Option<u64>) -> StoreStamp {
     StoreStamp {
-        tasks: size.map(|size| FileStamp { size, modified: 1 }),
+        tasks: size.map(|_| Revision::counted(1)),
+        size: size.unwrap_or_default(),
         ..StoreStamp::default()
     }
 }
@@ -127,15 +128,12 @@ fn task_data_is_too_large_to_show_only_past_the_limit() {
     ] {
         assert_eq!(too_large(&with_tasks(size)), expected, "{size:?}");
     }
-    // Only the task file counts
-    let archive = StoreStamp {
-        archive: Some(FileStamp {
-            size: MAX_SERVED_BYTES + 1,
-            modified: 1,
-        }),
-        ..with_tasks(Some(1))
+    // A size without task data is none to read
+    let without = StoreStamp {
+        size: MAX_SERVED_BYTES + 1,
+        ..with_tasks(None)
     };
-    assert!(!too_large(&archive));
+    assert!(!too_large(&without));
 }
 
 #[test]

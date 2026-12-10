@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use atm_common::time::format_iso;
-use atm_common::{FileStamp, FolderStamp, ProjectEntry};
+use atm_common::{FileStamp, FolderStamp, ProjectEntry, Revision};
 use serde::{Serialize, Serializer};
 
 use super::workspace::{ProjectStamp, too_large};
@@ -138,26 +138,26 @@ pub(crate) fn par_map<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync)
 /// What a project's summary is worked out from, but the other projects its tasks name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SummaryStamp {
-    pub tasks: Option<FileStamp>,
-    pub claims: Option<FileStamp>,
+    pub tasks: Option<Revision>,
+    pub claims: Option<Revision>,
     /// The day, `YYYY-MM-DD`: the completions count by day
     pub day: String,
     /// What is checked out: the branch is on the card
-    pub head: Option<FileStamp>,
+    pub head: Option<Revision>,
     pub reviews: Option<FolderStamp>,
     /// Its open items are counted (ATM-761)
-    pub inbox: Option<FileStamp>,
+    pub inbox: Option<Revision>,
 }
 
 /// What the summary of the project made of `stamp` depends on, on the day of `now` (seconds since 1970).
 fn summary_stamp(stamp: &ProjectStamp, now: i64) -> SummaryStamp {
     SummaryStamp {
-        tasks: stamp.store.tasks,
-        claims: stamp.store.claims,
+        tasks: stamp.store.tasks.clone(),
+        claims: stamp.store.claims.clone(),
         day: format_iso(now)[..10].to_string(),
-        head: stamp.store.head,
+        head: stamp.store.head.clone(),
         reviews: stamp.reviews,
-        inbox: stamp.store.inbox,
+        inbox: stamp.store.inbox.clone(),
     }
 }
 

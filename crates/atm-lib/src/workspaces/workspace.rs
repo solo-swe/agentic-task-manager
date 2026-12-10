@@ -38,7 +38,7 @@ pub(super) fn logo_of(project: &Project) -> Option<(PathBuf, &'static str)> {
 /// [`MAX_SERVED_BYTES`].
 #[must_use]
 pub fn too_large(stamp: &StoreStamp) -> bool {
-    stamp.tasks.is_some_and(|t| t.size > MAX_SERVED_BYTES)
+    stamp.has_tasks() && stamp.size > MAX_SERVED_BYTES
 }
 
 /// What one of a workspace's projects is made of now: its store's data and its reviews (ATM-606: what waits on the

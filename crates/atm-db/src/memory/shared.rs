@@ -1,0 +1,148 @@
+//! A project's task data in memory that every open of the project shares (ADR-013 §5, the `memory` scheme), as the
+//! opens of a file store share its files: an open reads what the data is when it opens (as a file store reads its
+//! files once), a change is made on the data as it is then and is what the next open reads, and each subscription is
+//! told of every open's writes.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use atm_common::inbox::Inbox;
+use atm_common::{CoordinationRecord, ProjectRecord, Result, Task, Vocabulary};
+use serde_json::Value;
+
+use super::{Listeners, MemoryStore, lock};
+use crate::interface::Store;
+use crate::stamp::StoreStamp;
+use crate::subscription::{OnChange, Subscription};
+use crate::working::{ChangeData, WorkingCopy};
+
+/// One project's task data in memory, the same for every open of it.
+#[derive(Clone)]
+pub struct SharedMemoryStore {
+    data: Arc<Mutex<MemoryStore>>,
+    /// Told after each write, once the data's lock is let go: a subscriber may open the project again
+    listeners: Arc<Listeners>,
+}
+
+impl SharedMemoryStore {
+    /// `store`'s data, to be shared from now on.
+    #[must_use]
+    pub fn new(store: MemoryStore) -> Self {
+        Self {
+            data: Arc::new(Mutex::new(store)),
+            listeners: Arc::new(Listeners::default()),
+        }
+    }
+
+    /// The data opened: a store reading it as it is now, whose changes are made on it.
+    #[must_use]
+    pub fn open(&self) -> Box<dyn Store> {
+        Box::new(MemoryStoreOpening {
+            snapshot: lock(&self.data).clone(),
+            shared: self.clone(),
+        })
+    }
+
+    /// `write` made on the data as it is now; then this opening reads the data as written, and the subscriptions are
+    /// told when anything was.
+    fn write(
+        &self,
+        snapshot: &mut MemoryStore,
+        write: impl FnOnce(&mut MemoryStore) -> Result<()>,
+    ) -> Result<()> {
+        let written = {
+            let mut data = lock(&self.data);
+            let result = write(&mut data);
+            *snapshot = data.clone();
+            result
+        };
+        self.listeners.tell();
+        written
+    }
+}
+
+/// One open of a [`SharedMemoryStore`]: the data as it was when opened, and the shared data its changes are made on.
+struct MemoryStoreOpening {
+    snapshot: MemoryStore,
+    shared: SharedMemoryStore,
+}
+
+impl Store for MemoryStoreOpening {
+    fn vocabulary(&self) -> Result<&Vocabulary> {
+        self.snapshot.vocabulary()
+    }
+
+    fn list_tasks(&self) -> Result<Vec<&Task>> {
+        self.snapshot.list_tasks()
+    }
+
+    fn get_task(&self, id: &str) -> Result<Option<&Task>> {
+        self.snapshot.get_task(id)
+    }
+
+    fn get_archived_task(&self, id: &str) -> Result<Option<&Task>> {
+        self.snapshot.get_archived_task(id)
+    }
+
+    fn list_archived(&self) -> Result<Vec<&Task>> {
+        self.snapshot.list_archived()
+    }
+
+    fn working_copy(&self) -> Option<&Path> {
+        self.snapshot.working_copy()
+    }
+
+    fn record(&self) -> Result<&ProjectRecord> {
+        self.snapshot.record()
+    }
+
+    fn read_coordination(&self) -> CoordinationRecord {
+        self.snapshot.read_coordination()
+    }
+
+    fn sizes(&self) -> (u64, u64) {
+        self.snapshot.sizes()
+    }
+
+    fn inbox(&self, archived: bool) -> Result<Inbox> {
+        self.snapshot.inbox(archived)
+    }
+
+    fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
+        let shared = self.shared.clone();
+        shared.write(&mut self.snapshot, |data| data.change(change))
+    }
+
+    fn exists(&self) -> bool {
+        self.snapshot.exists()
+    }
+
+    fn create(&mut self, document: &Value) -> Result<()> {
+        let shared = self.shared.clone();
+        shared.write(&mut self.snapshot, |data| data.create(document))
+    }
+
+    /// What the data is made of now, not when it was opened: as a file store's stamp reads its files now
+    fn stamp(&self) -> StoreStamp {
+        lock(&self.shared.data).stamp()
+    }
+
+    fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
+        Ok(self.shared.listeners.add(on_change))
+    }
+
+    fn working_copies(&self) -> Vec<WorkingCopy> {
+        self.snapshot.working_copies()
+    }
+
+    fn copy_tasks(&self, folder: &str) -> Vec<Task> {
+        self.snapshot.copy_tasks(folder)
+    }
+
+    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
+        self.snapshot.copy_store(folder)
+    }
+}
+
+#[cfg(test)]
+mod tests;

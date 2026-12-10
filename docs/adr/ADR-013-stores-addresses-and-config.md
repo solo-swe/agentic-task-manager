@@ -293,17 +293,29 @@ Two configurations, each kept where it belongs:
   `ProjectConfig` is read from the project, and `AtmConfig`'s workspace section may override what is the machine's
   to decide (a credential, a local cache), never what is the project's (where its tasks are). With no file at all it
   is today's atm: files in the state folder, projects in their repositories, git.
+- **`AtmConfig` is only configuration** (decided in review, 10): what was resolved, as values. What one running atm
+  *has* is its **`AtmRuntime`**: its `AtmConfig`, its `WorkspaceStore`, its clock and environment, and its
+  **`ProjectSchemes`**. A front end builds the runtime from the config (`AtmRuntime::load`); a test builds it from
+  parts.
+- **Resolving a project is an extension point of its own** (decided in review, 10): a workspace entry is a reference
+  to a project, a `ProjectAddress` (a URI: `file:///home/me/app`, `memory:app`; a plain path is a `file` address, so
+  the workspace files written so far keep working). A `ProjectScheme` opens the addresses of one scheme into a
+  `Project`, and `ProjectSchemes` is the registry of them, by scheme, fixed in code: a workspace file can name only a
+  scheme atm has, any other is refused. The `file` scheme opens the folder as its `ProjectConfig` says (§2's
+  `local`); the `memory` scheme opens the projects a test built from memory stores, one shared project per address,
+  so every workspace listing it opens the same tasks, claims and reviews. §2's `remote` and `service` locators are
+  schemes to come.
 - **Built programmatically**, each part given: a test's memory workspace store, memory task, review and document
   stores, a memory coordination service, `FixedClock`, `FakeEnvironment`, `MockVersionControl`.
 - **An opened project keeps its `ProjectConfig` and only the parts of `AtmConfig` it uses** (its clock, its
   environment, the state folder, how to open the projects it references), not the whole, so what a project depends on
   is visible and a test builds only that.
-- **Each front end builds one where it starts and hands it down**: the CLI's `WorkingFolder`, `atm serve`'s router
+- **Each front end builds its `AtmRuntime` where it starts and hands it down**: the CLI's `WorkingFolder`, `atm serve`'s router
   state, the app's `AppState`. Below them nothing calls `state_dir()`, `Workspaces::open()`, `atm_db::open` or
   `SystemClock` itself.
 - **atm-api's `Source` traits and `AtmLib` are removed**: the routes take atm-lib's types, and the few lines of
   `AtmLib` that are more than a call move into atm-lib. The routes, the app's commands and the CLI's commands are
-  unit-tested on an `AtmConfig` built from memory parts, through the real atm-lib.
+  unit-tested on an `AtmRuntime` built from memory parts, through the real atm-lib.
 
 ## Consequences
 
@@ -336,3 +348,7 @@ Two configurations, each kept where it belongs:
 9. Every key can be set by an environment variable: `ATM_`, then the key in capitals with `_` for `.` and `-`
    (`workspace.work.coordination.shared` is `ATM_WORKSPACE_WORK_COORDINATION_SHARED`). Today's `ATM_STATE_DIR` is
    `state.dir`'s.
+10. `AtmConfig` is configuration only; the running atm is `AtmRuntime`, built from it or from parts. Workspaces hold
+    `ProjectAddress`es, which the runtime's `ProjectSchemes`, a registry of handlers by URI scheme, resolve into
+    projects (§5). It comes before the routes' slice, so their unit tests run on a memory workspace listing memory
+    projects.
