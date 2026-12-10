@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 937,
+    "next_number": 939,
     "review": "async"
   },
   "tasks": [
@@ -12464,7 +12464,7 @@
       "description": "Follow-up of ATM-918: the last of its follow-ups, an audit. Each follow-up (ATM-919 to ATM-924, ATM-926, ATM-927) types the strings in the code it changes; this task checks that nothing is left once they are done, and fixes what is.\n\n## Do\n- Go through every `str` and `String` in atm-lib's public API, and in the front ends' calls into it: is it any text (a message, a note, a name a person gave), or a value with its own type (a task's key and ID, a sprint's, release's and component's ID, a review's reference, a comment's ID, an agent, a status, a path in a project, a revision)?\n- Each that should have a type gets one, parsed at the front ends' edges as the workspace IDs are (a name looked up not found when it can't be one; a new one refused).\n- Each kept as text: a one-line reason where it isn't obvious.\n\n## Done\nNo `str` in atm-lib's API that is really an ID or another typed value; behavior changes listed for the changelog; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a25f46-62ca-7571-bfe6-146aaded1779",
         "01a25f46-64ce-71b5-92b3-23db9e2d670e",
@@ -12485,7 +12485,7 @@
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T22:34:33Z",
+      "updated_at": "2026-12-10T22:44:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12514,11 +12514,25 @@
           "kind": "note",
           "text": "From ATM-928: a project’s own `meta.id` is text inside `ForeignReference`, and in `foreign::referenced`/`named_by`/`version`; it needs its own type, not the workspace’s `ProjectId`.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T22:44:50Z",
+          "kind": "review",
+          "text": "CR-299: Typed strings: the audit of atm-lib's API",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-10T22:19:06Z",
       "started_by": "claude:04883633",
-      "commit": "b1e186057a8b339603ac6394ac208ba593532037"
+      "commit": "2d10f437d6142f1966dee7b667d5145b968adcd6",
+      "code_reviews": [
+        {
+          "id": "01a26221-76e9-77fa-9931-aedfbedb9162",
+          "ref": "CR-299"
+        }
+      ],
+      "review_requested_at": "2026-12-10T22:44:50Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a25f46-7065-71db-9f89-397c1517df14",
@@ -13358,6 +13372,71 @@
       ],
       "completed_at": "2026-12-10T22:19:01Z",
       "completed_by": "claude:04883633"
+    },
+    {
+      "id": "01a26221-e5ab-778b-9f69-8fca04a1b282",
+      "name": "Dependabot: minimatch 11.0.10 or later (GHSA-3924-r96c-gp9w)",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "security",
+        "dependencies"
+      ],
+      "description": "Dependabot alert GHSA-3924-r96c-gp9w (low): \"Proto Key Bypasses Cache-Key Weighting in minimatch's Shared Matcher Cache\".\n- Affected: minimatch >= 11.0.6, <= 11.0.9. Fixed in 11.0.10.\n- Here: `dashboard/pnpm-lock.yaml` has minimatch 11.0.8, a development dependency only, through eslint (`@eslint/config-array`) and `@typescript-eslint/typescript-estree`. Nothing in the built dashboard or in atm uses it.\n\n## Do\n- Move minimatch to 11.0.10 or later in the lockfile.\n- First, update the packages that bring it in (eslint, typescript-eslint) if a release already takes the fixed version.\n- Otherwise, add a security override in `pnpm-workspace.yaml`, as AGENTS.md says the security pins are kept, with a comment naming the advisory.\n- Then run `pnpm install` (the one deliberate lockfile change), and `pnpm install --frozen-lockfile` to confirm.\n\n## Done\n- `pnpm --dir dashboard why minimatch` shows only a fixed version.\n- `pnpm run check`, the unit tests and `test:checks` pass.\n- The alert closes once the branch reaches `main`.\n- `CHANGELOG.md` notes it.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/pnpm-lock.yaml",
+        "pnpm-workspace.yaml"
+      ],
+      "created_at": "2026-12-10T22:45:18Z",
+      "updated_at": "2026-12-10T22:45:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T22:45:18Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 937,
+      "started_at": "2026-12-10T22:45:20Z",
+      "started_by": "claude:04883633"
+    },
+    {
+      "id": "01a26221-e75d-71ef-a61d-21093f6ba29b",
+      "name": "Dependabot: glib 0.20 or later, or the alert dismissed (GHSA-wrw7-89jp-8q8g)",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "security",
+        "dependencies"
+      ],
+      "description": "Dependabot alert GHSA-wrw7-89jp-8q8g (medium; RUSTSEC-2024-0429): \"Unsoundness in `Iterator` and `DoubleEndedIterator` impls for `glib::VariantStrIter`\".\n- Affected: glib >= 0.15.0, < 0.20.0. Fixed in 0.20.0.\n- Here: `Cargo.lock` has glib 0.18.5, through gtk 0.18. That is Tauri 2's GTK 3 webview on Linux (wry, tao, webkit2gtk, muda), used by the app only.\n- `deny.toml` already ignores RUSTSEC-2024-0429, with its reason (ATM-782, `docs/security-architecture.md` §5): nothing in the tree calls `VariantStrIter`, and it goes once Tauri moves off gtk 0.18. The Dependabot alert stays open all the same.\n\n## Do\n- Check whether a Tauri, wry or tao release now uses gtk 0.19 or later (glib 0.20 or later).\n  - **If one does:** update to it (`cargo update`, or bump `app/src-tauri`'s dependencies). Check that glib 0.18 is gone from `cargo tree -i glib`, drop the ignore from `deny.toml`, and update `docs/security-architecture.md` §5. Run `cargo deny check`, the build, and the app's tests (Linux needs WebKitGTK's development packages).\n  - **If none does:** check again that nothing reachable calls `VariantStrIter` (grep the vendored sources of the crates that depend on glib). Then block the task on the user with the proposal to dismiss the Dependabot alert as \"tolerable risk\", giving the reason that `deny.toml` gives. Dismissing an alert is the user's decision, on GitHub.\n\n## Done\n- glib 0.20 or later in the lockfile, the ignore gone and the docs updated.\n- Or the alert dismissed by the user, with the reason, and the `deny.toml` comment naming what to watch for.\n- The checks pass.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "Cargo.lock",
+        "deny.toml",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-10T22:45:18Z",
+      "updated_at": "2026-12-10T22:45:18Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T22:45:18Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 938
     }
   ]
 }
