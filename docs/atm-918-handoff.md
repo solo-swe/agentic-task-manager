@@ -707,6 +707,29 @@ behind getters, no `Value` handled outside serde but at its edges (`from_value`,
   `Task::from_value`, `to_value` and `into_value` are gone: a task is read with `serde_json::from_value` (an error
   where `from_value` gave `None`) and written with `serde_json::to_value` or `json!`. `keys::label_of` takes the
   `&Task` (its key, else its ID, else `None`: an ID that isn't a text now labels `None`).
+- CR-295 (the review): no typed value turned back into text to be stored or served, and no `Map`/`Value` for a
+  command's input. The coordination records hold `Question`s (`WaitingEntry`, `Wait`) and `Answer`s and a `NoteText`
+  reason (`Resolution`, `Decision`); `WaitState.questions` and `BlockedTask.questions` are `Vec<Question>`;
+  `ReviewLink` is the task's `CodeReviewLink` (boxed, flattened) and its `status`. `state::Options`, `CommandTexts`,
+  `check_arguments` and `check_resolution` are one enum of each command's typed arguments, `StatusCommand` (`Start`,
+  `Review { note }`, `Done { note, commit }`, `Fail { reason }`, `Release { handoff }`, `Approve { note }`,
+  `RequestChanges { reason }`, `Reject { reason }`, `Drop { handoff }`, `Block { on: BlockedOn, cause: BlockCause }`,
+  `Unblock { answers, handoff }`, `Reopen { reason }`, `Skip { resolution: SkipResolution, reason }`), built by the
+  front ends (`atm task state`, `atm task review`, the reviews' lifecycle) and taken by `change_status`,
+  `change_task_status` and `move_task_status` with `--status` beside it; `Command` stays its discriminant
+  (`command()`). `StatusCommand::decision`, `given_note` (empty is none), `BlockedOn::parse`, `BlockCause::new`,
+  `SkipResolution::parse` and `Commit::of` make its parts; `lifecycle::decision_options` is `review_decision` and
+  `closing_rejection`, and `live_approval` gives a live review's two moves. `NewTaskFields` is `edit::NewTask`, read
+  from `--json-file` with serde (`TaskReference` for a placeholder of any JSON type, `ComponentChoice`, `SprintId`,
+  `ReleaseId`, `ComponentId`), its field of the wrong type refused as it is read (`files 5: expected a text`);
+  `components::component_ids(&[Value])` is `check_components(&[ComponentId])`, `open_sprint` takes a `&str`.
+  Behavior: an option's value (a note too long, a block without a cause, a resolution, a stray `--duplicate-of`, a
+  decision's missing reason) is refused before the task's state and guards, and in a dry run; a task added from a
+  file refuses a non-text name, type, priority, description, review or `with` (they were turned into text) and a text
+  or object given for a list (read as its characters or keys); an invalid sprint, release or component ID is the ID's
+  refusal; `task edit --add-component` with one that isn't an ID says so; a reopening or skip with an empty reason
+  notes `None`; a decision kept for another worktree drops a too-long answer or reason as it is read; a review link
+  without a `ref` is served without one (was `""`), its other stored fields passed through.
 
 ## ATM-933: time typed
 

@@ -2,6 +2,7 @@
 //! `derived` (`waiting`, `needs_you`, `agent_work`, `review`) and the project summary's needs-you count, so no front end
 //! works it out from the task's fields.
 
+use atm_common::task::{CodeReviewLink, Question};
 use atm_common::{Instant, Kind, Task, Vocabulary};
 use serde::Serialize;
 
@@ -28,7 +29,7 @@ pub struct WaitState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<Instant>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub questions: Vec<String>,
+    pub questions: Vec<Question>,
 }
 
 /// Why a task needs the user (the dashboard's needs-you chips, the summary's counts).
@@ -118,7 +119,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
             let blocked = WaitState {
                 on,
                 since: since(task.blocked_at(), None),
-                questions: task.questions().map(ToString::to_string).collect(),
+                questions: task.questions().cloned().collect(),
             };
             let needs = (on == WaitParty::User).then_some(UserNeed::Blocked);
             (Some(blocked), needs, false)
@@ -183,12 +184,13 @@ impl Serialize for CodeReviewStatuses {
     }
 }
 
-/// The code review a task waits on: `{id, ref, status?}`, without a status when this working copy doesn't have it.
+/// The code review a task waits on: the task's link to it (`{id, ref}`, as the task has it), and its `status` beside
+/// it, none when this working copy doesn't have the review. The link is boxed: a stored record keeps its layout, and a
+/// board card's facts hold one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewLink {
-    pub id: String,
-    #[serde(rename = "ref")]
-    pub reference: String,
+    #[serde(flatten)]
+    pub link: Box<CodeReviewLink>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<&'static str>,
 }
@@ -201,12 +203,11 @@ pub struct ReviewLink {
 pub fn review_of(task: &Task, statuses: &CodeReviewStatuses) -> Option<ReviewLink> {
     let links: Vec<ReviewLink> = task
         .code_reviews()
-        .filter_map(|l| {
-            let id = l.id()?;
+        .filter_map(|link| {
+            let status = statuses.get(link.id()?);
             Some(ReviewLink {
-                id: id.to_string(),
-                reference: l.reference().unwrap_or_default().to_string(),
-                status: statuses.get(id),
+                link: Box::new(link.clone()),
+                status,
             })
         })
         .collect();

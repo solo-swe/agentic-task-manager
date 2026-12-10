@@ -9,7 +9,7 @@ use super::{archived_tasks, last_archived, snapshot};
 use crate::leases::expire;
 use crate::loop_rules::{Selection, next_task};
 use crate::project::Project;
-use crate::state::{Command, Options, change_status};
+use crate::state::{StatusCommand, change_status};
 
 /// What `atm loop next` found: the task (after its start, with `--claim`), its new claim, why there is none, and the
 /// claims that expired on the way.
@@ -70,14 +70,10 @@ pub fn next_task_for(
         let mut new = None;
         if claim && let Some(t) = task.as_mut() {
             let task_id = id_of(t).unwrap_or_default().to_string();
-            let options = Options {
-                status: status.map(String::from),
-                ..Options::default()
-            };
             change_status(
                 t,
-                Command::Start,
-                &options,
+                &StatusCommand::Start,
+                status,
                 &vocab,
                 &refs,
                 actor.as_ref(),

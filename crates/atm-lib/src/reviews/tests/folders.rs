@@ -41,7 +41,8 @@ fn reopen(root: &Path, actor: &str) -> Project {
 /// ATM-670 (audit R7): a decision is checked against every task it changes before the review records it
 #[test]
 fn a_decision_is_checked_on_every_task_before_anything_is_written() {
-    use crate::state::{Command, Options};
+    use crate::state::test_support::plain;
+    use crate::state::{Command, StatusCommand};
     let dir = TestDir::new();
     project(dir.path(), "Hakan");
     let file = dir.path().join(".agentic-task-manager/tasks.json");
@@ -52,28 +53,25 @@ fn a_decision_is_checked_on_every_task_before_anything_is_written() {
     let before = std::fs::read_to_string(&file).unwrap();
     let p = reopen(dir.path(), "Hakan");
     let ids = ["T-1".to_string(), "T-2".to_string()];
-    // A request for changes without its reason: refused, naming the task in review it can't reach
-    let refused =
-        super::super::check_decision(&p, &ids, Command::RequestChanges, &Options::default())
-            .unwrap_err();
+    // A change its review's state doesn't allow (sent back without a rejection): refused, naming the task in review
+    // it can't reach
+    let refused = super::super::check_decision(&p, &ids, &plain(Command::Drop)).unwrap_err();
     assert!(
         refused
             .to_string()
             .starts_with("the decision can't reach T-2, so it isn't recorded"),
         "{refused}"
     );
-    // With it, fine; T-1, in progress, is left as it is
-    let options = Options {
-        reason: Some("CR-1 round 1: 1 open comment".into()),
-        ..Options::default()
+    // A decision, fine; T-1, in progress, is left as it is
+    let changes = StatusCommand::RequestChanges {
+        reason: "CR-1 round 1: 1 open comment".try_into().unwrap(),
     };
-    super::super::check_decision(&p, &ids, Command::RequestChanges, &options).unwrap();
-    super::super::check_decision(&p, &ids, Command::Approve, &options).unwrap();
+    let approve = plain(Command::Approve);
+    super::super::check_decision(&p, &ids, &changes).unwrap();
+    super::super::check_decision(&p, &ids, &approve).unwrap();
     // Checking writes nothing
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     // An unknown task is named
-    let missing =
-        super::super::check_decision(&p, &["T-9".to_string()], Command::Approve, &options)
-            .unwrap_err();
+    let missing = super::super::check_decision(&p, &["T-9".to_string()], &approve).unwrap_err();
     assert_eq!(missing.to_string(), "no task T-9");
 }

@@ -99,8 +99,7 @@ fn every_fact_is_served_in_its_order() {
         needs_you: Some(UserNeed::Review),
         agent_work: false,
         review: Some(ReviewLink {
-            id: "r1".into(),
-            reference: "CR-1".into(),
+            link: Box::new(atm_common::task::CodeReviewLink::new("r1", "CR-1")),
             status: Some("waiting"),
         }),
         review_statuses: statuses,

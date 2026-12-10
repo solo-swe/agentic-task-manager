@@ -4,10 +4,11 @@
 use std::path::Path;
 
 use atm_common::components::suggest_components;
-use atm_common::{Error, Result, Task, Vocabulary};
+use atm_common::{ComponentId, Error, ReleaseId, Result, SprintId, Task, Vocabulary};
 use atm_lib::changes::add_task_note;
-use atm_lib::edit::{NewTaskFields, add_new_tasks};
+use atm_lib::edit::{ComponentChoice, NewTask, TaskReference, add_new_tasks};
 use clap::Args;
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::commands::{Context, WorkingFolder, print_json};
@@ -96,55 +97,76 @@ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
     ))
 }
 
-/// The tasks of an `atm task add --json-file`: a list of task objects, or `{"tasks": [...]}`.
-fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTaskFields>> {
-    let refused = || {
+/// One of a file's entries: a JSON object.
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct Entry(Map<String, Value>);
+
+/// What a file of new tasks holds: a list of task objects, or `{"tasks": [...]}`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum EntryFile {
+    List(Vec<Entry>),
+    Tasks { tasks: Vec<Entry> },
+}
+
+/// The tasks of an `atm task add --json-file`: a list of task objects, or `{"tasks": [...]}`, each read as a new task
+/// (a field of the wrong type refused, saying which).
+fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTask>> {
+    let text = crate::option_file::read_option_file(cwd, "json-file", path)?;
+    let file: EntryFile = serde_json::from_str(&text).map_err(|_| {
         Error::Invalid(format!(
             "{path}: expected a JSON list of tasks (or {{\"tasks\": [...]}})"
         ))
-    };
-    let text = crate::option_file::read_option_file(cwd, "json-file", path)?;
-    let value: Value = serde_json::from_str(&text).map_err(|_| refused())?;
-    let value = match value {
-        Value::Object(mut map) => map.shift_remove("tasks").unwrap_or(Value::Null),
-        other => other,
-    };
-    match value {
-        Value::Array(items) => items
-            .into_iter()
-            .map(|e| match e {
-                Value::Object(given) => Ok(given),
-                _ => Err(refused()),
-            })
-            .collect(),
-        _ => Err(refused()),
-    }
+    })?;
+    let (EntryFile::List(entries) | EntryFile::Tasks { tasks: entries }) = file;
+    entries
+        .into_iter()
+        .map(|Entry(fields)| {
+            serde_json::from_value(Value::Object(fields)).map_err(|e| Error::Invalid(e.to_string()))
+        })
+        .collect()
 }
 
-/// The one entry the options describe.
-fn entry(args: AddArgs, description: Option<String>) -> NewTaskFields {
-    let list = |items: Vec<String>| json!(items);
-    let mut fields = Map::new();
-    fields.insert("name".into(), json!(args.name));
-    fields.insert("type".into(), json!(args.type_));
-    fields.insert("priority".into(), json!(args.priority));
-    fields.insert("labels".into(), list(args.label));
-    fields.insert("description".into(), json!(description.unwrap_or_default()));
-    fields.insert("dependencies".into(), list(args.dep));
-    fields.insert("files".into(), list(args.file));
-    fields.insert("requirements".into(), list(args.requirement));
-    fields.insert("sprint".into(), json!(args.sprint));
-    fields.insert("release".into(), json!(args.release));
+/// The one task the options describe.
+///
+/// # Errors
+/// A sprint, release or component that isn't an ID of one (exit code 2).
+fn entry(args: AddArgs, description: Option<String>) -> Result<NewTask> {
+    let named = |items: Vec<String>| items.into_iter().map(TaskReference::Text).collect();
+    let given = |o: Option<String>| o.filter(|v| !v.is_empty());
     let components = if args.components_auto.is_some() {
-        json!("auto")
+        ComponentChoice::Auto
     } else {
-        list(args.component)
+        ComponentChoice::Listed(
+            args.component
+                .iter()
+                .map(|c| ComponentId::parse(c))
+                .collect::<Result<Vec<_>>>()?,
+        )
     };
-    fields.insert("components".into(), components);
-    fields.insert("review".into(), json!(args.review));
-    fields.insert("with".into(), json!(args.with_user));
-    fields.insert("related".into(), list(args.related));
-    fields
+    Ok(NewTask {
+        placeholder: None,
+        name: args.name,
+        task_type: args.type_,
+        priority: args.priority,
+        description,
+        labels: args.label,
+        requirements: args.requirement,
+        use_cases: Vec::new(),
+        files: args.file,
+        dependencies: named(args.dep),
+        related: named(args.related),
+        sprint: given(args.sprint)
+            .map(|s| SprintId::parse(&s))
+            .transpose()?,
+        release: given(args.release)
+            .map(|r| ReleaseId::parse(&r))
+            .transpose()?,
+        components,
+        review: args.review,
+        with: args.with_user,
+    })
 }
 
 /// Run `atm task add` in `folder`.
@@ -181,7 +203,7 @@ pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()
             )?),
             None => args.description.clone(),
         };
-        vec![entry(args, description)]
+        vec![entry(args, description)?]
     };
     let added = add_new_tasks(folder.project_as(agent.as_deref())?, &entries)?;
     if ctx.json {

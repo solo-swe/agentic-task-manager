@@ -6,10 +6,10 @@ use crate::fixtures::{dir, open_review, project, reopen, task};
 use atm_lib::Project;
 use atm_lib::changes::change_task_status;
 use atm_lib::reviews::{ReviewStore, Status};
-use atm_lib::state::{Command, Options};
+use atm_lib::state::StatusCommand;
 
 fn ask(project: &mut Project, id: &str) -> atm_common::Result<()> {
-    change_task_status(project, Command::Review, id, &Options::default()).map(|_| ())
+    change_task_status(project, &StatusCommand::Review { note: None }, id, None).map(|_| ())
 }
 
 #[test]
@@ -60,11 +60,10 @@ fn opening_a_review_puts_the_task_in_review_as_before_and_a_round_after_changes_
     assert_eq!(task(&agent, "T-1")["status"], "in_review");
     // Changes asked for: the review is sent back, and the agent's next round asks for the review again
     let mut hakan = reopen(&dir.0, "Hakan");
-    let reason = Options {
-        reason: Some("CR-1 round 1: 1 open comment".into()),
-        ..Options::default()
+    let changes = StatusCommand::RequestChanges {
+        reason: "CR-1 round 1: 1 open comment".try_into().unwrap(),
     };
-    change_task_status(&mut hakan, Command::RequestChanges, "T-1", &reason).unwrap();
+    change_task_status(&mut hakan, &changes, "T-1", None).unwrap();
     atm_lib::reviews::store(&hakan)
         .unwrap()
         .set_status(&header.id, Status::ChangesRequested, &"Hakan".into())

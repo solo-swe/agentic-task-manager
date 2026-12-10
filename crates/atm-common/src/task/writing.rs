@@ -329,7 +329,7 @@ impl Task {
 
     /// It waits as `record` says another working copy left it (the clone's shared record of a task blocked or in
     /// review there): its status there, and who it waits on, its questions and its review's state when the record
-    /// has them. Questions longer than a note are left out.
+    /// has them. Questions longer than a note are left out (the record reads only those a question may be).
     pub fn wait_as(&mut self, record: &WaitingEntry) {
         if let Some(status) = record.status() {
             self.set_status(status);
@@ -338,10 +338,7 @@ impl Task {
         if let Some(on) = record.waiting_on().filter(|on| !on.is_empty()) {
             Self::put(&mut self.waiting_on, layout, "waiting_on", on.to_string());
         }
-        let questions: Vec<Question> = record
-            .questions()
-            .filter_map(|q| Question::try_from(q).ok())
-            .collect();
+        let questions: Vec<Question> = record.questions().cloned().collect();
         if !questions.is_empty() {
             Self::put(&mut self.questions, layout, "questions", questions);
         }

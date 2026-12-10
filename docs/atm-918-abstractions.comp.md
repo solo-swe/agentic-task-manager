@@ -97,7 +97,7 @@ flowchart TB
     TypedTime["time typed: atm-common's Instant (UTC, to the second, written as atm writes a time), Clock::now an Instant, spans Durations, in every crate (ATM-933)"]:::done
     ServerRecordNode["a dashboard server one ServerIdentity (atm-common): whoami's answer, the server's facts, and its ServerRecord (the identity plus plugin_root and started_at), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
     StoredRecords["atm-common's JSON records of typed fields (json_record), read and written with serde through one lenient reading and a Layout that writes a file back as it was, no serde_json::Value taken or given; ReleaseId, ComponentId, SprintId, Date; sprints, releases and components changed by typed setters from an edit of FieldChanges (ATM-935, CR-294)"]:::done
-    TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records (ATM-932)"]:::done
+    TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
     TypedRecords["the project's settings a ProjectInfo (ATM-934)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end

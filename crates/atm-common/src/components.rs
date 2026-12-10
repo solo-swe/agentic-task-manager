@@ -2,11 +2,9 @@
 //! the parts of a project (`meta.components`, each with globs over its files), the components a task's files suggest,
 //! and the IDs a task may name. Listing, defining and changing them is atm-lib's.
 
-use serde_json::Value;
-
 use crate::error::{Error, Result};
-use crate::ids::valid_short_id;
-use crate::py::py_repr;
+use crate::ids::ComponentId;
+use crate::py::repr_str;
 use crate::vocabulary::Vocabulary;
 
 /// One piece of a glob, as Python's `fnmatch` reads it.
@@ -141,37 +139,30 @@ pub fn suggest_components(vocab: &Vocabulary, files: &[impl AsRef<str>]) -> Vec<
         .collect()
 }
 
-/// The component IDs a task may have: in a project with components, only theirs; otherwise any ID of letters, digits,
-/// `.`, `-` and `_` (agents put them in shell commands).
+/// Whether a task may have the components `ids`: in a project with components, only theirs; otherwise any component
+/// ID (letters, digits, `.`, `-` and `_`: agents put them in shell commands, [`ComponentId`] says).
 ///
 /// # Errors
-/// The first bad one (exit code 2), with the components there are.
-pub fn component_ids(vocab: &Vocabulary, values: &[Value]) -> Result<Vec<String>> {
+/// The first the project doesn't have (exit code 2), with the components there are.
+pub fn check_components(vocab: &Vocabulary, ids: &[ComponentId]) -> Result<()> {
     let known: Vec<&str> = vocab.components.iter().map(|c| c.id().as_str()).collect();
-    let mut ids = Vec::new();
-    for value in values {
-        let Some(id) = value.as_str().filter(|id| valid_short_id(id)) else {
-            return Err(Error::Invalid(format!(
-                "component {}: use letters, digits, '.', '-' and '_' (at most 64)",
-                py_repr(value)
-            )));
-        };
-        if !known.is_empty() && !known.contains(&id) {
-            return Err(Error::Invalid(format!(
-                "no component {}; the components: {}",
-                py_repr(value),
-                known.join(", ")
-            )));
-        }
-        ids.push(id.to_string());
+    match ids
+        .iter()
+        .find(|id| !known.is_empty() && !known.contains(&id.as_str()))
+    {
+        Some(id) => Err(Error::Invalid(format!(
+            "no component {}; the components: {}",
+            repr_str(id.as_str()),
+            known.join(", ")
+        ))),
+        None => Ok(()),
     }
-    Ok(ids)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn globs_match_as_fnmatchcase_does() {
@@ -209,11 +200,13 @@ mod tests {
 
     #[test]
     fn component_ids_are_checked_against_the_projects() {
+        let id = |id: &str| ComponentId::parse(id).unwrap();
         let none = vocab(&json!({}));
-        assert!(component_ids(&none, &[json!("any.id")]).is_ok());
-        assert!(component_ids(&none, &[json!("a b")]).is_err());
+        assert!(check_components(&none, &[id("any.id")]).is_ok());
+        assert!(check_components(&none, &[]).is_ok());
         let v = vocab(&json!({"components": [{"id": "cli"}]}));
-        let err = component_ids(&v, &[json!("ui")]).unwrap_err();
+        assert!(check_components(&v, &[id("cli")]).is_ok());
+        let err = check_components(&v, &[id("cli"), id("ui")]).unwrap_err();
         assert_eq!(err.to_string(), "no component 'ui'; the components: cli");
     }
 }

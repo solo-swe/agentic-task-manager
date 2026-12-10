@@ -12,7 +12,7 @@ use atm_review::rules::{ReviewEvent, review_next};
 
 use crate::project::Project;
 use crate::reviews::{self, Actor, Opening, Review, ReviewRef, ReviewStore, Status, Verdict};
-use crate::state::{Command, Options};
+use crate::state::{Command, StatusCommand};
 
 /// What a review event asks for, as the commands ask it (ATM-633). The review's own events, and with them what they
 /// do to its tasks.
@@ -48,8 +48,7 @@ pub struct Outcome {
 /// first refusal, worded by `refused` with the task's key; nothing is written.
 fn check_moves(
     project: &Project,
-    moves: &[(String, Vec<Command>)],
-    options: &Options,
+    moves: &[(String, Vec<StatusCommand>)],
     refused: &dyn Fn(&str, &Error) -> Error,
 ) -> Result<()> {
     if moves.is_empty() {
@@ -64,11 +63,11 @@ fn check_moves(
             return Err(Error::NotFound(format!("no task {id}")));
         };
         let mut copy = task.clone();
-        for &command in commands {
+        for change in commands {
             crate::state::change_status(
                 &mut copy,
-                command,
-                options,
+                change,
+                None,
                 vocab,
                 &tasks,
                 project.actor(),
@@ -96,14 +95,17 @@ pub(crate) fn lapsed_for(task: &atm_common::Task, agent: &str) -> bool {
 /// The moves that put a task in review from where it is: in progress, into review; the author's own task whose claim
 /// lapsed (`take_back`), started again first (from to do; one still in progress, its claim run out but not dropped
 /// yet, goes straight in).
-fn into_review(project: &Project, id: &str, take_back: bool) -> Result<Vec<Command>> {
+fn into_review(project: &Project, id: &str, take_back: bool) -> Result<Vec<StatusCommand>> {
     let active = reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Active);
     Ok(if take_back && !active {
-        vec![Command::Start, Command::Review]
+        vec![StatusCommand::Start, REVIEW]
     } else {
-        vec![Command::Review]
+        vec![REVIEW]
     })
 }
+
+/// Into review, as a review's moves are tried (their note is the review's, written when they are made).
+const REVIEW: StatusCommand = StatusCommand::Review { note: None };
 
 /// What opening a review in `status` with the tasks `ids` does to them (§4.2's create, and tasks added to a review):
 /// an agent's review waiting on its reviewers has every task checked first (ATM-631's openings), and each one's move
@@ -126,11 +128,11 @@ pub fn check_open(project: &Project, status: Status, ids: &[String]) -> Result<V
                 take_back.push(id.clone());
                 moves.push((id.clone(), into_review(project, id, true)?));
             }
-            Opening::Review => moves.push((id.clone(), vec![Command::Review])),
+            Opening::Review => moves.push((id.clone(), vec![REVIEW])),
             Opening::Link => {}
         }
     }
-    check_moves(project, &moves, &Options::default(), &|key, e| {
+    check_moves(project, &moves, &|key, e| {
         Error::failed(format!(
             "{key} can't go in review, so the review isn't opened: {e}"
         ))
@@ -161,20 +163,36 @@ pub fn check_set_tasks(
     check_open(project, review.header.status, &fresh)
 }
 
-/// What a decision's note and reason say of the review: the round it was made on, and its open comments.
-#[must_use]
-pub fn decision_options(review: &Review) -> Options {
+/// The decision `command` (approve, request-changes or reject) a review makes for its tasks, its note or reason saying
+/// of the review the round it was made on, and its open comments.
+///
+/// # Errors
+/// A command that isn't a review's decision.
+pub fn review_decision(review: &Review, command: Command) -> Result<StatusCommand> {
     let round = review.rounds.last().map_or(1, |r| r.number);
     let open = review.open_comments().count();
-    Options {
-        note: Some(format!("in {} (round {round})", review.header.reference)),
-        reason: Some(format!(
-            "{} round {round}: {open} open comment{}",
-            review.header.reference,
-            if open == 1 { "" } else { "s" }
-        )),
-        ..Options::default()
-    }
+    let note = NoteText::try_from(format!("in {} (round {round})", review.header.reference))?;
+    let reason = NoteText::try_from(format!(
+        "{} round {round}: {open} open comment{}",
+        review.header.reference,
+        if open == 1 { "" } else { "s" }
+    ))?;
+    StatusCommand::decision(command, Some(note), Some(reason))
+}
+
+/// The rejection closing a review gives its tasks in review: `<review> closed`, and why when it says.
+///
+/// # Errors
+/// A reason too long for a note.
+pub fn closing_rejection(review: &Review, why: Option<&str>) -> Result<StatusCommand> {
+    let reference = &review.header.reference;
+    let reason = match why {
+        Some(why) => format!("{reference} closed: {why}"),
+        None => format!("{reference} closed"),
+    };
+    Ok(StatusCommand::Reject {
+        reason: NoteText::try_from(reason)?,
+    })
 }
 
 /// What `event` by `by` does to `review` and its tasks (§5.4's `check`): the review table's answer, then every task it
@@ -239,7 +257,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             let own = by.is_agent() && lapsed_for(task, &by.to_string());
             match reviews::kind_of(project, id)? {
                 Some((kind, state)) if reviews::asked_into_review(kind, state.as_deref()) => {
-                    moves.push((id.clone(), vec![Command::Review]));
+                    moves.push((id.clone(), vec![REVIEW]));
                 }
                 Some((Kind::Todo, _)) if own => {
                     take_back.push(id.clone());
@@ -248,7 +266,7 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
                 _ => {}
             }
         }
-        check_moves(project, &moves, &Options::default(), &|key, e| {
+        check_moves(project, &moves, &|key, e| {
             Error::failed(format!(
                 "{reference}'s round can't reach {key}, so it isn't added: {e}"
             ))
@@ -256,15 +274,12 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
     }
     let mut tasks = Vec::new();
     if let Some(command) = command {
-        let options = match event {
-            Event::Close { .. } => Options {
-                reason: Some(format!("{reference} closed")),
-                ..Options::default()
-            },
-            _ => decision_options(review),
+        let change = match event {
+            Event::Close { .. } => closing_rejection(review, None)?,
+            _ => review_decision(review, command)?,
         };
         // Every task the decision changes checked before the review records it (ATM-670): all or none
-        reviews::check_decision(project, &ids, command, &options)?;
+        reviews::check_decision(project, &ids, &change)?;
         for id in &ids {
             if reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Review) {
                 tasks.push((id.clone(), command));
@@ -279,18 +294,28 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
     })
 }
 
-/// Whether a live review's approval can reach task `id` (§3.5): into review, then approved, both tried before either
+/// A live review's approval of a task in progress (§3.5): into review, then approved, each with `note`.
+#[must_use]
+pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {
+    [
+        StatusCommand::Review {
+            note: Some(note.clone()),
+        },
+        StatusCommand::Approve {
+            note: Some(note.clone()),
+        },
+    ]
+}
+
+/// Whether a live review's approval (`moves`, [`live_approval`]) can reach task `id` (§3.5): both tried before either
 /// is written, so the task is never left in review without the approval (ATM-712). Writes nothing.
 ///
 /// # Errors
 /// The task table refuses one of the two moves.
-pub fn check_live_approval(project: &Project, id: &str, options: &Options) -> Result<()> {
-    check_moves(
-        project,
-        &[(id.to_string(), vec![Command::Review, Command::Approve])],
-        options,
-        &|key, e| Error::failed(format!("the live review's approval can't reach {key}: {e}")),
-    )
+pub fn check_live_approval(project: &Project, id: &str, moves: &[StatusCommand]) -> Result<()> {
+    check_moves(project, &[(id.to_string(), moves.to_vec())], &|key, e| {
+        Error::failed(format!("the live review's approval can't reach {key}: {e}"))
+    })
 }
 
 /// What a lapse at `now` does to a task in progress (§3.3): back to to do, with a failure note naming the agent whose

@@ -7,6 +7,12 @@ use serde_json::{Value, json};
 
 use super::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
 use crate::Instant;
+use crate::task::{Answer, NoteText, Question};
+
+/// The texts of typed texts, to compare with.
+fn texts<'a, T: std::fmt::Display + 'a>(items: impl Iterator<Item = &'a T>) -> Vec<String> {
+    items.map(ToString::to_string).collect()
+}
 
 const AT: &str = "2026-05-01T10:00:00Z";
 const UNTIL: &str = "2026-05-01T12:00:00Z";
@@ -160,7 +166,7 @@ fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
         task: Some("T-2"),
         status: Some("blocked"),
         waiting_on: Some("user"),
-        questions: &["why?".to_string()],
+        questions: &[Question::try_from("why?").unwrap()],
         review_state: None,
     };
     let entry = WaitingEntry::new(&wait, (Some("/w"), None), now(AT));
@@ -182,7 +188,7 @@ fn a_list_with_an_element_of_another_type_is_kept_until_it_changes_and_a_malform
  {
     let stored = json!({"task": "T-1", "questions": ["a?", 3], "answers": "yes"});
     let entry: WaitingEntry = read(&stored);
-    assert_eq!(entry.questions().collect::<Vec<_>>(), ["a?"]);
+    assert_eq!(texts(entry.questions()), ["a?"]);
     assert_eq!(written(&entry), stored);
     let resolution: Resolution = read(&stored);
     assert_eq!(resolution.answers().count(), 0);
@@ -238,7 +244,10 @@ fn a_completion_is_stored_in_its_fields_order() {
 
 #[test]
 fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
-    let questions = vec!["Which board?".to_string(), "When?".to_string()];
+    let questions = vec![
+        Question::try_from("Which board?").unwrap(),
+        Question::try_from("When?").unwrap(),
+    ];
     let entry = WaitingEntry::new(
         &Wait {
             task: Some("T-1"),
@@ -263,17 +272,15 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
         ),
         (Some("T-1"), Some("blocked"), Some("user"), None)
     );
-    assert_eq!(
-        entry.questions().collect::<Vec<_>>(),
-        ["Which board?", "When?"]
-    );
+    assert_eq!(texts(entry.questions()), ["Which board?", "When?"]);
     assert_eq!(
         (entry.worktree(), entry.branch(), entry.at()),
         (Some("/w"), Some("dev"), Some(now(AT)))
     );
-    // Only the questions that are texts; none when it has no list
-    let odd: WaitingEntry = read(&json!({"questions": ["a", 1, null, "b"]}));
-    assert_eq!(odd.questions().collect::<Vec<_>>(), ["a", "b"]);
+    // Only the questions that are texts a question may be; none when it has no list
+    let long = "q".repeat(crate::task::MAX_NOTE + 1);
+    let odd: WaitingEntry = read(&json!({"questions": ["a", 1, null, long, "b"]}));
+    assert_eq!(texts(odd.questions()), ["a", "b"]);
     for stored in [json!({}), json!({"questions": "a"})] {
         assert_eq!(
             read::<WaitingEntry>(&stored).questions().count(),
@@ -285,7 +292,7 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
 
 #[test]
 fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
-    let answers = vec!["yes".to_string()];
+    let answers = vec![Answer::try_from("yes").unwrap()];
     let decided = Resolution::new(
         &Decision {
             task: "T-1",
@@ -310,10 +317,18 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
         ),
         (Some("unblock"), None, Some("ada"), Some("/w"))
     );
-    assert_eq!(decided.answers().collect::<Vec<_>>(), ["yes"]);
+    assert_eq!(texts(decided.answers()), ["yes"]);
     let odd: Resolution = read(&json!({"answers": [1, "b"], "reason": "r", "worktree": null}));
-    assert_eq!(odd.answers().collect::<Vec<_>>(), ["b"]);
-    assert_eq!((odd.reason(), odd.worktree()), (Some("r"), None));
+    assert_eq!(texts(odd.answers()), ["b"]);
+    assert_eq!(
+        (odd.reason(), odd.worktree()),
+        (Some(&NoteText::try_from("r").unwrap()), None)
+    );
+    // A reason longer than a note reads as none, and is kept
+    let long = json!({"reason": "r".repeat(crate::task::MAX_NOTE + 1)});
+    let resolution: Resolution = read(&long);
+    assert_eq!(resolution.reason(), None);
+    assert_eq!(written(&resolution), long);
     assert_eq!(
         read::<Resolution>(&json!({"answers": "a"}))
             .answers()

@@ -23,7 +23,7 @@ use follow_ups::{archive_hint_once, newly_ready, stranded};
 
 use crate::leases::{check_holder, expire, own_lease_expired};
 use crate::project::Project;
-use crate::state::{Command, Options, change_status};
+use crate::state::{Command, StatusCommand, change_status};
 use crate::tasks::{TaskDetails, view_task};
 
 /// For a command an agent runs on its own claimed task (done, release, fail, review, block): the `atm task state` to
@@ -83,17 +83,19 @@ fn archived_tasks(work: &mut ChangeData) -> Result<Vec<Task>> {
     Ok(work.archive()?.tasks().to_vec())
 }
 
-/// One status command on a task, as the project's actor.
+/// One status command on a task, as the project's actor, into `status` when the kind it goes to has several
+/// (`--status`).
 ///
 /// # Errors
 /// What the state machine or the claims refuse; an unknown task (it says when the task is archived); a store error;
 /// an agent's move to review with no code review the task waits on (ATM-770).
 pub fn change_task_status(
     project: &mut Project,
-    command: Command,
+    change: &StatusCommand,
     task_id: &str,
-    options: &Options,
+    status: Option<&str>,
 ) -> Result<StatusChange> {
+    let command = change.command();
     // An agent's review is a code review (ATM-770): the dashboard decides a task through one, so a task asked into
     // review without one would wait on a decision nobody there can make. Opening the review puts the task in review
     // (`atm review create`, `atm review round`, which move it with [`move_task_status`]); a person may still ask for
@@ -109,7 +111,7 @@ pub fn change_task_status(
              (atm docs reviews)"
         )));
     }
-    move_task_status(project, command, task_id, options)
+    move_task_status(project, change, task_id, status)
 }
 
 /// [`change_task_status`] without the rule that an agent's review is a code review: the reviews' own moves, which
@@ -120,10 +122,11 @@ pub fn change_task_status(
 #[allow(clippy::too_many_lines)] // reason: one store change, one step per rule, in the order the Python atm runs them
 pub(crate) fn move_task_status(
     project: &mut Project,
-    command: Command,
+    change: &StatusCommand,
     task_id: &str,
-    options: &Options,
+    status: Option<&str>,
 ) -> Result<StatusChange> {
+    let command = change.command();
     let actor = project.actor().cloned();
     let name = actor.as_ref().map(ToString::to_string);
     let agent = name.as_deref();
@@ -153,7 +156,7 @@ pub(crate) fn move_task_status(
             return Ok(None);
         }
         check_holder(&work.coordination, task_id, agent, command.name())?;
-        if let Some(dup) = options.duplicate_of.as_deref().filter(|d| !d.is_empty())
+        if let Some(dup) = change.duplicate_of().map(atm_common::TaskId::as_str)
             && !tasks.iter().any(|t| id_of(t) == Some(dup))
             && !in_archive(dup)?
         {
@@ -172,8 +175,8 @@ pub(crate) fn move_task_status(
         let others: Vec<&Task> = tasks.iter().collect();
         let previous = change_status(
             &mut task,
-            command,
-            options,
+            change,
+            status,
             &vocab,
             &others,
             actor.as_ref(),
@@ -187,9 +190,8 @@ pub(crate) fn move_task_status(
             &mut work.coordination,
             &here,
             &record,
-            command,
+            change,
             &task,
-            options,
             waits_in,
             agent,
             now,

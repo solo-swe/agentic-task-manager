@@ -6,9 +6,9 @@ use serde_json::{Map, Value, json};
 
 use super::super::test_support::{field, project_with, records};
 use super::super::{change_task_status, next_task_for};
-use super::adopt_waiting;
+use super::{adopt_waiting, decided};
 use crate::loop_rules::Selection;
-use crate::state::{Command, Options};
+use crate::state::{Command, SkipResolution, StatusCommand};
 
 /// The records with T-1 waiting in `worktree` as `status`, on the user with a question
 fn waiting_in(worktree: &str, status: &str) -> Map<String, Value> {
@@ -106,11 +106,11 @@ fn a_task_blocked_in_another_worktree_is_answered_here_and_the_answer_kept_for_i
         "hakan",
         "here",
     );
-    let answer = Options {
-        answers: vec!["This one".into()],
-        ..Options::default()
+    let answer = StatusCommand::Unblock {
+        answers: vec!["This one".try_into().unwrap()],
+        handoff: None,
     };
-    let changed = change_task_status(&mut p, Command::Unblock, "T-1", &answer).unwrap();
+    let changed = change_task_status(&mut p, &answer, "T-1", None).unwrap();
     assert_eq!(changed.previous.as_deref(), Some("blocked"));
     assert_eq!(changed.task.status(), Some("todo"));
     assert!(records(&p, "waiting").is_empty());
@@ -123,6 +123,49 @@ fn a_task_blocked_in_another_worktree_is_answered_here_and_the_answer_kept_for_i
         ),
         (&json!("unblock"), &json!(["This one"]), &json!("/wt/other"))
     );
+}
+
+/// A decision kept for this worktree is the command it records: its answers and reason as kept, a skip as won't do;
+/// a block, or a decision that isn't approved kept without a reason, is none
+#[test]
+fn a_decision_kept_for_this_worktree_is_the_command_it_records() {
+    let record = |reason: Value| -> atm_common::coordination::Resolution {
+        serde_json::from_value(json!({
+            "task": "T-1", "command": "x", "answers": ["Yes"], "reason": reason, "worktree": "/wt/main"
+        }))
+        .unwrap()
+    };
+    let why = record(json!("why"));
+    let unexplained = record(Value::Null);
+    let note = |text: &str| Some(text.try_into().unwrap());
+    assert_eq!(
+        decided(Command::Unblock, &why),
+        Some(StatusCommand::Unblock {
+            answers: vec!["Yes".try_into().unwrap()],
+            handoff: None,
+        })
+    );
+    assert_eq!(
+        decided(Command::Skip, &why),
+        Some(StatusCommand::Skip {
+            resolution: SkipResolution::WontDo,
+            reason: note("why"),
+        })
+    );
+    assert_eq!(
+        decided(Command::Reject, &why),
+        Some(StatusCommand::Reject {
+            reason: "why".try_into().unwrap()
+        })
+    );
+    assert_eq!(
+        decided(Command::Approve, &unexplained),
+        Some(StatusCommand::Approve { note: None })
+    );
+    for refused in [Command::Reject, Command::RequestChanges] {
+        assert_eq!(decided(refused, &unexplained), None, "{refused:?}");
+    }
+    assert_eq!(decided(Command::Block, &why), None);
 }
 
 #[test]

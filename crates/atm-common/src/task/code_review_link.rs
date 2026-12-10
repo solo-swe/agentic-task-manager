@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::json_record::{Layout, json_record, lenient};
 
 /// A link to a code review, as the task file has it, each field read leniently.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct CodeReviewLink {
     /// The review's UUID: a CR's number can change on a clash, this can't.

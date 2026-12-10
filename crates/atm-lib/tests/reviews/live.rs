@@ -324,9 +324,12 @@ fn an_approved_live_review_covers_a_task_until_its_change_moves() {
     );
     atm_lib::changes::change_task_status(
         &mut agent,
-        atm_lib::state::Command::Done,
+        &atm_lib::state::StatusCommand::Done {
+            note: None,
+            commit: None,
+        },
         "T-1",
-        &atm_lib::state::Options::default(),
+        None,
     )
     .unwrap();
 }

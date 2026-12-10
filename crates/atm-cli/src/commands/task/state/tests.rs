@@ -158,6 +158,67 @@ fn an_option_the_command_doesnt_take_or_one_it_needs_missing_is_refused() {
     assert_eq!(status_of(&mut f, 0), json!("todo"));
 }
 
+/// CR-295: an option's value is checked as the command is made, before the task is looked at, and so in a dry run
+/// too; each refusal a usage error
+#[test]
+fn an_options_value_is_refused_before_the_tasks_state_and_in_a_dry_run() {
+    let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
+    for (words, message) in [
+        (
+            vec!["state", "T-1", "blocked", "--on", "user", "--reason", ""],
+            "say what it waits for: --question (repeatable) or --reason".to_string(),
+        ),
+        (
+            vec![
+                "state",
+                "T-1",
+                "skipped",
+                "--reason",
+                "r",
+                "--resolution",
+                "done",
+            ],
+            "--resolution must be one of wont_do, obsolete, duplicate".to_string(),
+        ),
+        (
+            vec![
+                "state",
+                "T-1",
+                "skipped",
+                "--reason",
+                "r",
+                "--duplicate-of",
+                "T-2",
+            ],
+            "--duplicate-of goes with --resolution duplicate".to_string(),
+        ),
+        (
+            vec![
+                "state",
+                "T-1",
+                "blocked",
+                "--on",
+                "user",
+                "--question",
+                &long,
+            ],
+            format!(
+                "a note is at most {} characters",
+                atm_common::task::MAX_NOTE
+            ),
+        ),
+    ] {
+        // T-1 is done: neither blocked nor skipped is a way out of it, yet the option is the refusal
+        let mut f = two("done");
+        let error = task(&mut f, &words, TEXT).unwrap_err();
+        assert_eq!(error.code(), 2, "{words:?}");
+        assert!(error.to_string().starts_with(&message), "{error}");
+        let dry = task(&mut f, &words, DRY).unwrap_err();
+        assert!(dry.to_string().starts_with(&message), "{dry}");
+        assert_eq!(status_of(&mut f, 0), json!("done"));
+    }
+}
+
 #[test]
 fn a_skip_as_a_duplicate_names_the_task_it_duplicates_which_must_be_one() {
     let mut f = two("todo");

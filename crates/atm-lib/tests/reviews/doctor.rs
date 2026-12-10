@@ -75,9 +75,9 @@ fn doctor_names_a_decided_review_whose_task_still_waits_and_the_command_that_rec
         let id = hakan.resolve_task(key).unwrap();
         atm_lib::changes::change_task_status(
             &mut hakan,
-            atm_lib::state::Command::Approve,
+            &atm_lib::state::StatusCommand::Approve { note: None },
             &id,
-            &atm_lib::state::Options::default(),
+            None,
         )
         .unwrap();
     }

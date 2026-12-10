@@ -14,7 +14,8 @@ use super::{add_round, check_decision, close, create, edit_summary, set_tasks, s
 use crate::project::Project;
 use crate::reviews::{Actor, ReviewRef, Status, Verdict};
 use crate::runtime::MemoryRuntime;
-use crate::state::{Command, Options};
+use crate::state::Command;
+use crate::state::test_support::plain;
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
@@ -133,7 +134,7 @@ fn opening_a_review_takes_back_the_authors_task_its_lapse_sent_to_to_do() {
         AGENT,
         runtime,
     );
-    crate::changes::change_task_status(&mut p, Command::Start, "T-1", &Options::default()).unwrap();
+    crate::changes::change_task_status(&mut p, &plain(Command::Start), "T-1", None).unwrap();
     clock.advance(Duration::from_hours(3));
     crate::claims::expire_claims(&mut p).unwrap();
     assert_eq!(task(&p, "T-1")["status"], "todo");
@@ -218,8 +219,7 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     )
     .unwrap();
     let mut agent = as_actor(hakan, AGENT);
-    crate::changes::change_task_status(&mut agent, Command::Start, "T-1", &Options::default())
-        .unwrap();
+    crate::changes::change_task_status(&mut agent, &plain(Command::Start), "T-1", None).unwrap();
     clock.advance(Duration::from_hours(3));
     crate::claims::expire_claims(&mut agent).unwrap();
     assert_eq!(task(&agent, "T-1")["status"], "todo");
@@ -336,21 +336,15 @@ fn a_decision_is_checked_on_each_task_in_review_before_any_is_written() {
     let p = opened();
     let ids = |list: &[&str]| list.iter().map(|i| (*i).to_owned()).collect::<Vec<_>>();
     // A task not in review is left out, as the decision leaves it
-    check_decision(
-        &p,
-        &ids(&["T-1", "T-2"]),
-        Command::Approve,
-        &Options::default(),
-    )
-    .unwrap();
+    let approve = plain(Command::Approve);
+    check_decision(&p, &ids(&["T-1", "T-2"]), &approve).unwrap();
     assert_eq!(
-        check_decision(&p, &ids(&["T-9"]), Command::Approve, &Options::default())
+        check_decision(&p, &ids(&["T-9"]), &approve)
             .unwrap_err()
             .to_string(),
         "no task T-9"
     );
-    let refused =
-        check_decision(&p, &ids(&["T-1"]), Command::Unblock, &Options::default()).unwrap_err();
+    let refused = check_decision(&p, &ids(&["T-1"]), &plain(Command::Unblock)).unwrap_err();
     assert!(
         refused
             .to_string()

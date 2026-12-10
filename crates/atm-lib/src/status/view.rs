@@ -83,7 +83,7 @@ pub struct BlockedTask {
     #[serde(flatten)]
     pub elsewhere: Option<OtherCopy>,
     pub waiting_on: Option<String>,
-    pub questions: Vec<String>,
+    pub questions: Vec<atm_common::task::Question>,
 }
 
 /// A task in review: here, or in another worktree.

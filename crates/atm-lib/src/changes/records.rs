@@ -7,7 +7,7 @@ use atm_db::working::WorkLocation;
 
 use super::worktrees::WaitingCopy;
 use crate::leases::{claim_record, completion_record, waiting_entry};
-use crate::state::{Command, Options};
+use crate::state::{Command, StatusCommand};
 
 /// The commands that leave a task waiting (blocked or in review) and record it for every worktree.
 const WAITING_COMMANDS: [Command; 5] = [
@@ -35,7 +35,7 @@ pub(super) fn record_start(
     claim
 }
 
-/// What a change made here at `now` by `agent` is to `command` on `task` (in `record`, as changed): its claim taken
+/// What a change made here at `now` by `agent` is to `change` on `task` (in `record`, as changed): its claim taken
 /// or dropped, done recorded, its wait recorded or ended (T-204). `waits_in` is the worktree it was decided for, when
 /// it waits there and not here: the decision is kept until that worktree applies it.
 #[allow(clippy::too_many_arguments)] // reason: the change as it was made: what, on which task, by whom, where and when
@@ -43,13 +43,13 @@ pub(super) fn record_change(
     store: &mut CoordinationRecord,
     here: &WorkLocation,
     record: &ProjectRecord,
-    command: Command,
+    change: &StatusCommand,
     task: &Task,
-    options: &Options,
     waits_in: Option<WaitingCopy>,
     agent: Option<&str>,
     now: Instant,
 ) {
+    let command = change.command();
     let task_id = id_of(task).unwrap_or_default();
     match command {
         Command::Start => {
@@ -77,8 +77,8 @@ pub(super) fn record_change(
         let decision = Decision {
             task: task_id,
             command: command.name(),
-            answers: &options.answers,
-            reason: options.reason.as_deref(),
+            answers: change.answers(),
+            reason: change.reason(),
             by: agent,
         };
         store.set_resolution(

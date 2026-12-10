@@ -4,20 +4,23 @@
 
 use std::collections::{HashMap, HashSet};
 
-use atm_common::components::{component_ids, suggest_components};
+use atm_common::components::{check_components, suggest_components};
 use atm_common::ids::{new_task_uuid, task_key};
 use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resolve};
-use atm_common::py::{py_list, py_repr, py_str, repr_str, truthy};
+use atm_common::py::repr_str;
 use atm_common::task::{ListField, TextField};
 use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{
-    Error, Instant, Kind, ProjectRecord, ReleaseId, Result, Sprint, SprintId, SprintState, Task,
-    Vocabulary,
+    ComponentId, Error, Instant, Kind, ProjectRecord, ReleaseId, Result, Sprint, SprintId,
+    SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
-use serde_json::{Map, Value, json};
 
 use crate::project::Project;
+
+mod new_task;
+
+pub use new_task::{ComponentChoice, NewTask, TaskReference};
 
 /// A project's ID pattern when it has no numbered task yet: `T-001`.
 const DEFAULT_ID: (&str, usize) = ("T-", 3);
@@ -83,46 +86,18 @@ fn label_refused(shown: &str) -> Error {
     ))
 }
 
-/// The labels given for a new task, as given: each a text the label rule allows.
-fn check_labels(labels: &[Value]) -> Result<()> {
-    match labels
-        .iter()
-        .find(|label| !label.as_str().is_some_and(valid_label))
-    {
-        Some(label) => Err(label_refused(&py_repr(label))),
-        None => Ok(()),
-    }
-}
-
-/// The labels `atm task edit` adds: each one the label rule allows.
-fn check_added_labels(labels: &[String]) -> Result<()> {
+/// The labels a task is given, by `atm task add` or `atm task edit`: each one the label rule allows.
+fn check_labels(labels: &[String]) -> Result<()> {
     match labels.iter().find(|label| !valid_label(label)) {
         Some(label) => Err(label_refused(&repr_str(label))),
         None => Ok(()),
     }
 }
 
-/// The entries of a list given for a new task (`key`), each a text.
-///
-/// # Errors
-/// An entry that isn't a text: a task's lists hold texts.
-fn texts(values: Vec<Value>, key: &str) -> Result<Vec<String>> {
-    values
-        .into_iter()
-        .map(|value| match value {
-            Value::String(text) => Ok(text),
-            other => Err(Error::Invalid(format!(
-                "{key} {}: expected a text",
-                py_repr(&other)
-            ))),
-        })
-        .collect()
-}
-
 /// The ID of the sprint called `name`, which a task can be put in: it must exist and not be closed (SR-2.5).
-pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<SprintId> {
+pub(crate) fn open_sprint(vocab: &Vocabulary, name: &str) -> Result<SprintId> {
     let closed = |s: &Sprint| s.state() == SprintState::Closed;
-    let Some(sprint) = name.as_str().and_then(|n| vocab.find_sprint(n)) else {
+    let Some(sprint) = vocab.find_sprint(name) else {
         let open: Vec<&str> = vocab
             .sprints
             .iter()
@@ -136,7 +111,7 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<SprintId> 
         };
         return Err(Error::Invalid(format!(
             "no sprint {}; the open sprints: {known}",
-            py_repr(name)
+            repr_str(name)
         )));
     };
     if closed(sprint) {
@@ -149,135 +124,122 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<SprintId> 
 }
 
 /// `with`: who the work is done together with; `user` for now (SR-6.5).
-fn check_with(value: &Value) -> Result<()> {
+fn check_with(value: &str) -> Result<()> {
     if value == "user" {
         return Ok(());
     }
     Err(Error::Invalid(format!(
         "with {}: use user (work done together with the user)",
-        py_repr(value)
+        repr_str(value)
     )))
 }
 
-fn check_review(value: &Value) -> Result<()> {
-    if value.as_str().is_some_and(|v| REVIEW_MODES.contains(&v)) {
+/// `review`: one of the review modes.
+fn check_review(value: &str) -> Result<()> {
+    if REVIEW_MODES.contains(&value) {
         return Ok(());
     }
     Err(Error::Invalid(format!(
         "review {}: use one of {}",
-        py_repr(value),
+        repr_str(value),
         REVIEW_MODES.join(", ")
     )))
 }
 
-/// What was given for a new task: its fields by name, as a person or an agent wrote them, not checked yet.
-pub type NewTaskFields = Map<String, Value>;
+/// `value`, one of the project's `known` IDs of `what` (`type`, `priority`).
+fn check_known<'a>(what: &str, value: &str, known: impl Iterator<Item = &'a str>) -> Result<()> {
+    let known: Vec<&str> = known.collect();
+    if known.contains(&value) {
+        return Ok(());
+    }
+    Err(Error::Invalid(format!(
+        "unknown {what} {}; use one of {}",
+        repr_str(value),
+        known.join(", ")
+    )))
+}
 
-/// A complete new task from the given fields, checked against the vocabularies; its ID comes later.
+/// A complete new task from what was given, checked against the vocabularies; its ID comes later. Its fields take
+/// the order the task file has always had them in.
 fn new_task(
     vocab: &Vocabulary,
-    fields: &NewTaskFields,
+    given: &NewTask,
     actor: Option<&str>,
     stamp: Instant,
 ) -> Result<Task> {
     // Tasks go into sprints (or the backlog): phases became sprints (SR-5.5, SR-8.3); a "phase" given is ignored
-    for key in ["name", "type"] {
-        if fields.get(key).is_none_or(|v| v.is_null() || v == "") {
-            return Err(Error::Invalid(format!("a new task needs a {key}")));
-        }
+    let required = |value: &Option<String>, what: &str| {
+        value
+            .clone()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| Error::Invalid(format!("a new task needs a {what}")))
+    };
+    let name = required(&given.name, "name")?;
+    let task_type = required(&given.task_type, "type")?;
+    check_known(
+        "type",
+        &task_type,
+        vocab.types.iter().map(|t| t.id.as_str()),
+    )?;
+    if let Some(priority) = &given.priority {
+        check_known(
+            "priority",
+            priority,
+            vocab.priorities.iter().map(|p| p.id.as_str()),
+        )?;
     }
-    let type_ = &fields["type"];
-    if !vocab.types.iter().any(|t| type_ == t.id.as_str()) {
-        let known: Vec<&str> = vocab.types.iter().map(|t| t.id.as_str()).collect();
-        return Err(Error::Invalid(format!(
-            "unknown type {}; use one of {}",
-            py_repr(type_),
-            known.join(", ")
-        )));
+    let mut task = Task::draft(&name);
+    task.set(TextField::Type, &task_type);
+    if let Some(priority) = &given.priority {
+        task.set(TextField::Priority, priority);
     }
-    let priority = fields.get("priority").filter(|p| !p.is_null());
-    if let Some(priority) = priority
-        && !vocab.priorities.iter().any(|p| priority == p.id.as_str())
-    {
-        let priorities: Vec<&str> = vocab.priorities.iter().map(|p| p.id.as_str()).collect();
-        return Err(Error::Invalid(format!(
-            "unknown priority {}; use one of {}",
-            py_repr(priority),
-            priorities.join(", ")
-        )));
+    check_labels(&given.labels)?;
+    if !given.labels.is_empty() {
+        task.set_list(ListField::Labels, given.labels.clone());
     }
-    // Each value below was checked to be one of the project's own, so it is text
-    let given = |value: &Value| value.as_str().unwrap_or_default().to_string();
-    let list = |field: ListField| py_list(fields.get(field.name()), field.name());
-    let mut task = Task::draft(&py_str(&fields["name"]));
-    task.set(TextField::Type, &given(type_));
-    if let Some(priority) = priority {
-        task.set(TextField::Priority, &given(priority));
-    }
-    let labels = list(ListField::Labels)?;
-    check_labels(&labels)?;
-    if !labels.is_empty() {
-        task.set_list(ListField::Labels, texts(labels, "labels")?);
-    }
-    let description = fields
-        .get("description")
-        .filter(|d| truthy(d))
-        .map(py_str)
-        .unwrap_or_default();
-    task.set(TextField::Description, &description);
-    for field in [ListField::Requirements, ListField::UseCases] {
-        task.set_list(field, texts(list(field)?, field.name())?);
-    }
+    task.set(
+        TextField::Description,
+        given.description.as_deref().unwrap_or_default(),
+    );
+    task.set_list(ListField::Requirements, given.requirements.clone());
+    task.set_list(ListField::UseCases, given.use_cases.clone());
     task.set_status(&vocab.status_for(Kind::Todo, None)?);
     // Its dependencies name tasks of the file or placeholders of the batch: resolved once the new IDs are known
     // (add_tasks); here they take their place in the task's order
-    list(ListField::Dependencies)?;
     task.set_list(ListField::Dependencies, Vec::new());
-    task.set_list(ListField::Files, texts(list(ListField::Files)?, "files")?);
+    task.set_list(ListField::Files, given.files.clone());
     task.mark_created(stamp, actor.filter(|a| !a.is_empty()));
-    if let Some(sprint) = fields.get("sprint").filter(|s| truthy(s)) {
-        task.set_sprint(Some(&open_sprint(vocab, sprint)?), stamp);
+    if let Some(sprint) = &given.sprint {
+        task.set_sprint(Some(&open_sprint(vocab, sprint.as_str())?), stamp);
     }
-    if let Some(release) = fields.get("release").filter(|r| truthy(r)) {
-        let release = py_str(release);
-        vocab.known_release(&release)?;
-        task.set_release(&ReleaseId::parse(&release)?);
+    if let Some(release) = &given.release {
+        vocab.known_release(release.as_str())?;
+        task.set_release(release);
     }
-    // "auto" (--components auto): the components its files are in (SR-2.7)
-    let requested = fields.get("components");
-    let components: Vec<String> = if requested.is_some_and(|r| r == "auto") {
-        suggest_components(vocab, task.list(ListField::Files))
-    } else {
-        component_ids(vocab, &py_list(requested, "components")?)?
+    // Auto (--components auto): the components its files are in (SR-2.7)
+    let components: Vec<String> = match &given.components {
+        ComponentChoice::Auto => suggest_components(vocab, task.list(ListField::Files)),
+        ComponentChoice::Listed(ids) => {
+            check_components(vocab, ids)?;
+            ids.iter().map(ToString::to_string).collect()
+        }
     };
     if !components.is_empty() {
         task.set_list(ListField::Components, components);
     }
-    if let Some(review) = fields.get("review").filter(|r| truthy(r)) {
+    if let Some(review) = given.review.as_deref().filter(|r| !r.is_empty()) {
         check_review(review)?;
-        task.set(TextField::ReviewMode, &given(review));
+        task.set(TextField::ReviewMode, review);
     }
-    if let Some(with) = fields.get("with").filter(|w| truthy(w)) {
+    if let Some(with) = given.with.as_deref().filter(|w| !w.is_empty()) {
         check_with(with)?;
-        task.set(TextField::With, &given(with));
+        task.set(TextField::With, with);
     }
-    if let Some(related) = fields.get("related").filter(|r| truthy(r)) {
+    if !given.related.is_empty() {
         // Resolved and checked once the new IDs are known (add_tasks); here it takes its place in the task's order
-        py_list(Some(related), "related")?;
         task.set_list(ListField::Related, Vec::new());
     }
     Ok(task)
-}
-
-/// The tasks a new task's entry names in `field` (dependencies or related), as given: IDs of the file or the batch's
-/// placeholders (any JSON value). Checked to be a list by [`new_task`].
-fn named_in(entry: &NewTaskFields, field: ListField) -> Result<Vec<Value>> {
-    py_list(entry.get(field.name()), field.name())
-}
-
-/// Whether the entry names related tasks (the field was given, and isn't empty).
-fn names_related(entry: &NewTaskFields) -> bool {
-    entry.get("related").is_some_and(truthy)
 }
 
 /// A dependency cycle among `tasks` (as a list of IDs), if there is one. Depth-first with an explicit stack, not
@@ -334,26 +296,35 @@ pub(crate) fn find_cycle(tasks: &[&Task]) -> Option<Vec<String>> {
 struct ArchiveIndex(Option<HashSet<String>>);
 
 impl ArchiveIndex {
-    fn has(&mut self, work: &mut ChangeData, id: &Value) -> Result<bool> {
+    fn has(&mut self, work: &mut ChangeData, id: &str) -> Result<bool> {
         if self.0.is_none() {
             let ids = task_ids(work.archive()?).map(String::from).collect();
             self.0 = Some(ids);
         }
-        Ok(id
-            .as_str()
-            .is_some_and(|id| self.0.as_ref().is_some_and(|ids| ids.contains(id))))
+        Ok(self.0.as_ref().is_some_and(|ids| ids.contains(id)))
     }
 }
 
-fn join(values: &[Value]) -> String {
-    values.iter().map(py_str).collect::<Vec<_>>().join(", ")
+fn join(references: &[TaskReference]) -> String {
+    references
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
-/// Add `entries` (task fields; an `id` there is a placeholder the other entries' dependencies and related may use) to
-/// the change's record at `stamp`, all or none. Returns the new tasks.
+/// Which entry of the batch `reference` names by its placeholder, if one does.
+fn placeholder_of(entries: &[NewTask], reference: &TaskReference) -> Option<usize> {
+    entries
+        .iter()
+        .position(|e| e.placeholder.as_ref() == Some(reference))
+}
+
+/// Add `entries` (an entry's placeholder is what the others' dependencies and related tasks may name it by) to the
+/// change's record at `stamp`, all or none. Returns the new tasks.
 fn add_tasks(
     work: &mut ChangeData,
-    entries: &[NewTaskFields],
+    entries: &[NewTask],
     actor: Option<&str>,
     stamp: Instant,
 ) -> Result<Vec<Task>> {
@@ -362,48 +333,43 @@ fn add_tasks(
         .iter()
         .map(|e| new_task(&vocab, e, actor, stamp))
         .collect::<Result<Vec<Task>>>()?;
-    let placeholders: Vec<&Value> = entries
-        .iter()
-        .map(|e| e.get("id").unwrap_or(&Value::Null))
-        .collect();
-    for p in placeholders.iter().filter(|p| !p.is_null()) {
-        if placeholders.iter().filter(|q| q == &p).count() > 1 {
+    for (n, entry) in entries.iter().enumerate() {
+        if let Some(p) = &entry.placeholder
+            && placeholder_of(entries, p) != Some(n)
+        {
+            let shown = match p {
+                TaskReference::Text(text) => repr_str(text),
+                TaskReference::Other(shown) => shown.clone(),
+            };
             return Err(Error::Invalid(format!(
-                "placeholder ID {} is used twice",
-                py_repr(p)
+                "placeholder ID {shown} is used twice"
             )));
         }
     }
     if keys_format(&work.record) {
-        return add_keyed_tasks(work, tasks, entries, &placeholders);
+        return add_keyed_tasks(work, tasks, entries);
     }
     let ids = allocate_ids(&mut work.record, tasks.len());
-    let rename = |value: &Value| -> Value {
-        placeholders
-            .iter()
-            .zip(&ids)
-            .find(|(p, _)| !p.is_null() && **p == value)
-            .map_or_else(|| value.clone(), |(_, real)| json!(real))
+    // A placeholder named: the ID its entry gets; else the task named, as given (none for a value that isn't text)
+    let rename = |reference: &TaskReference| -> Option<String> {
+        match placeholder_of(entries, reference) {
+            Some(i) => Some(ids[i].clone()),
+            None => reference.as_text().map(String::from),
+        }
     };
     let existing: HashSet<String> = task_ids(&work.record).map(String::from).collect();
-    let known = |id: &Value| {
-        id.as_str()
-            .is_some_and(|id| existing.contains(id) || ids.iter().any(|n| n == id))
-    };
+    let known = |id: &str| existing.contains(id) || ids.iter().any(|n| n == id);
     let mut archived = ArchiveIndex::default();
     for ((task, real), entry) in tasks.iter_mut().zip(&ids).zip(entries) {
         task.set_id(real);
-        let deps: Vec<Value> = named_in(entry, ListField::Dependencies)?
-            .iter()
-            .map(&rename)
-            .collect();
         let mut missing = Vec::new();
         let mut found = Vec::new();
-        for d in &deps {
+        for d in &entry.dependencies {
             // An archived task is done: depending on it is fine, as atm doctor says (T-356)
-            match d.as_str() {
-                Some(id) if known(d) || archived.has(work, d)? => found.push(id.to_string()),
-                _ => missing.push(d.clone()),
+            match rename(d) {
+                Some(id) if known(&id) || archived.has(work, &id)? => found.push(id),
+                Some(id) => missing.push(TaskReference::Text(id)),
+                None => missing.push(d.clone()),
             }
         }
         if !missing.is_empty() {
@@ -414,20 +380,18 @@ fn add_tasks(
             )));
         }
         task.set_list(ListField::Dependencies, found);
-        if names_related(entry) {
+        if !entry.related.is_empty() {
             let mut kept = Vec::new();
-            for other in named_in(entry, ListField::Related)?.iter().map(&rename) {
-                if other == real.as_str() {
+            for other in &entry.related {
+                let id = rename(other);
+                if id.as_deref() == Some(real.as_str()) {
                     return Err(Error::Invalid(format!("{real} can't be related to itself")));
                 }
-                match other.as_str() {
-                    Some(id) if known(&other) || archived.has(work, &other)? => {
-                        kept.push(id.to_string());
-                    }
+                match id {
+                    Some(id) if known(&id) || archived.has(work, &id)? => kept.push(id),
                     _ => {
                         return Err(Error::Invalid(format!(
-                            "{real} can't be related to {}, which doesn't exist",
-                            py_str(&other)
+                            "{real} can't be related to {other}, which doesn't exist"
                         )));
                     }
                 }
@@ -452,8 +416,7 @@ fn add_tasks(
 fn add_keyed_tasks(
     work: &mut ChangeData,
     mut tasks: Vec<Task>,
-    entries: &[NewTaskFields],
-    placeholders: &[&Value],
+    entries: &[NewTask],
 ) -> Result<Vec<Task>> {
     let archive: Vec<Task> = work.archive()?.tasks().to_vec();
     let first = next_task_number(&work.record, &archive)?;
@@ -465,14 +428,11 @@ fn add_keyed_tasks(
     let prefix = project_key(&work.record).unwrap_or_default().to_string();
     let label = |n: usize| task_key(&prefix, first + n as u64);
     // A placeholder's UUID, or the UUID of the task a reference names; None when it names none
-    let target = |value: &Value| -> Option<String> {
-        if let Some(i) = placeholders
-            .iter()
-            .position(|p| !p.is_null() && *p == value)
-        {
+    let target = |reference: &TaskReference| -> Option<String> {
+        if let Some(i) = placeholder_of(entries, reference) {
             return Some(uuids[i].clone());
         }
-        let found = resolve(&work.record, &archive, value.as_str()?).ok()?;
+        let found = resolve(&work.record, &archive, reference.as_text()?).ok()?;
         found.task.id().map(String::from)
     };
     for ((n, task), entry) in tasks.iter_mut().enumerate().zip(entries) {
@@ -480,10 +440,10 @@ fn add_keyed_tasks(
         task.set_number(first + n as u64);
         let mut deps = Vec::new();
         let mut missing = Vec::new();
-        for d in named_in(entry, ListField::Dependencies)? {
-            match target(&d) {
+        for d in &entry.dependencies {
+            match target(d) {
                 Some(uuid) => deps.push(uuid),
-                None => missing.push(d),
+                None => missing.push(d.clone()),
             }
         }
         if !missing.is_empty() {
@@ -495,14 +455,13 @@ fn add_keyed_tasks(
             )));
         }
         task.set_list(ListField::Dependencies, deps);
-        if names_related(entry) {
+        if !entry.related.is_empty() {
             let mut kept = Vec::new();
-            for other in &named_in(entry, ListField::Related)? {
+            for other in &entry.related {
                 let Some(uuid) = target(other) else {
                     return Err(Error::Invalid(format!(
-                        "{} can't be related to {}, which doesn't exist",
-                        label(n),
-                        py_str(other)
+                        "{} can't be related to {other}, which doesn't exist",
+                        label(n)
                     )));
                 };
                 if uuid == uuids[n] {
@@ -547,13 +506,13 @@ pub struct NewTasks {
     pub vocab: Vocabulary,
 }
 
-/// `atm task add`: the tasks `entries` describe (task fields; an `id` there is a placeholder the others'
-/// dependencies may use), with the next IDs, all or none, as the project's actor.
+/// `atm task add`: the tasks `entries` describe (an entry's placeholder is what the others' dependencies and related
+/// tasks may name it by), with the next IDs, all or none, as the project's actor.
 ///
 /// # Errors
-/// The first entry that can't be added (an unknown type, priority or sprint, a bad label, a dependency that doesn't
-/// exist, a cycle): nothing is written then.
-pub fn add_new_tasks(project: &mut Project, entries: &[NewTaskFields]) -> Result<NewTasks> {
+/// The first entry that can't be added (no name or type, an unknown type, priority, sprint, release or component, a bad
+/// label, review mode or `with`, a dependency that doesn't exist, a cycle): nothing is written then.
+pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTasks> {
     let actor = project.actor().map(ToString::to_string);
     let stamp = project.now();
     project.change(|work: &mut ChangeData| {
@@ -668,32 +627,22 @@ fn edit_task(
     if edit.sprint.is_some() || edit.backlog {
         let sprint = match (&edit.sprint, edit.backlog) {
             (_, true) | (None, _) => None,
-            (Some(name), false) => Some(open_sprint(&vocab, &json!(name))?),
+            (Some(name), false) => Some(open_sprint(&vocab, name)?),
         };
         if task.set_sprint(sprint.as_ref(), stamp) {
             changed.push("sprint".into());
         }
     }
     if let Some(type_) = &edit.type_ {
-        if !vocab.types.iter().any(|t| &t.id == type_) {
-            let known: Vec<&str> = vocab.types.iter().map(|t| t.id.as_str()).collect();
-            return Err(Error::Invalid(format!(
-                "unknown type {}; use one of {}",
-                py_repr(&json!(type_)),
-                known.join(", ")
-            )));
-        }
+        check_known("type", type_, vocab.types.iter().map(|t| t.id.as_str()))?;
         set_field(task, &mut changed, TextField::Type, type_);
     }
     if let Some(priority) = &edit.priority {
-        if !vocab.priorities.iter().any(|p| &p.id == priority) {
-            let known: Vec<&str> = vocab.priorities.iter().map(|p| p.id.as_str()).collect();
-            return Err(Error::Invalid(format!(
-                "unknown priority {}; use one of {}",
-                py_repr(&json!(priority)),
-                known.join(", ")
-            )));
-        }
+        check_known(
+            "priority",
+            priority,
+            vocab.priorities.iter().map(|p| p.id.as_str()),
+        )?;
         set_field(task, &mut changed, TextField::Priority, priority);
     }
     edit_list(
@@ -703,7 +652,7 @@ fn edit_task(
         &edit.add_files,
         &edit.remove_files,
     );
-    check_added_labels(&edit.add_labels)?;
+    check_labels(&edit.add_labels)?;
     edit_list(
         task,
         &mut changed,
@@ -757,8 +706,8 @@ fn edit_task(
             }
             Some(value) => {
                 match field {
-                    TextField::ReviewMode => check_review(&json!(value))?,
-                    _ => check_with(&json!(value))?,
+                    TextField::ReviewMode => check_review(value)?,
+                    _ => check_with(value)?,
                 }
                 set_field(task, &mut changed, field, value);
             }
@@ -769,13 +718,17 @@ fn edit_task(
         let suggested = suggest_components(&vocab, task.list(ListField::Files));
         edit_list(task, &mut changed, ListField::Components, &suggested, &[]);
     }
-    let given: Vec<Value> = edit.add_components.iter().map(|c| json!(c)).collect();
-    let components = component_ids(&vocab, &given)?;
+    let components = edit
+        .add_components
+        .iter()
+        .map(|c| ComponentId::parse(c))
+        .collect::<Result<Vec<_>>>()?;
+    check_components(&vocab, &components)?;
     edit_list(
         task,
         &mut changed,
         ListField::Components,
-        &components,
+        &edit.add_components,
         &edit.remove_components,
     );
     let known: HashSet<String> = task_ids(&work.record).map(String::from).collect();
@@ -788,7 +741,7 @@ fn edit_task(
         // Another project's task was found there when it was named by its key (ADR-007 §7)
         if !known.contains(other)
             && !atm_common::rules::is_foreign_reference(other)
-            && !archived.has(work, &json!(other))?
+            && !archived.has(work, other)?
         {
             return Err(Error::Invalid(format!(
                 "{task_id} can't be related to {other}, which doesn't exist"
@@ -809,7 +762,7 @@ fn edit_task(
     for dep in &edit.add_dependencies {
         if !known.contains(dep)
             && !atm_common::rules::is_foreign_reference(dep)
-            && !archived.has(work, &json!(dep))?
+            && !archived.has(work, dep)?
         {
             missing.push(dep.clone());
         }

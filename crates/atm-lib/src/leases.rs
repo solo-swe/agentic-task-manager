@@ -158,7 +158,7 @@ pub fn completion_record(
 /// The shared record of a task blocked or sent for review in this working copy at `now` (T-204).
 #[must_use]
 pub fn waiting_entry(here: &WorkLocation, task: &Task, now: Instant) -> WaitingEntry {
-    let questions: Vec<String> = task.questions().map(ToString::to_string).collect();
+    let questions: Vec<atm_common::task::Question> = task.questions().cloned().collect();
     WaitingEntry::new(
         &Wait {
             task: task.id(),

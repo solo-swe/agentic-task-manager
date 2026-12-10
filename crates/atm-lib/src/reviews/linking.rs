@@ -1,10 +1,10 @@
 //! A review's tasks: linked to it, and what opening a review does to each (ATM-631).
 
 use super::{
-    Actor, Command, Error, Kind, Options, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
-    Status, Task, Value, Vocabulary, change_task_status, review_keys, store,
+    Actor, Error, Kind, Project, Result, ReviewHeader, ReviewRef, ReviewStore, Status,
+    StatusCommand, Task, Value, Vocabulary, change_task_status, review_keys, store,
 };
-use atm_common::task::CodeReviewLink;
+use atm_common::task::{CodeReviewLink, NoteText};
 
 pub(super) fn id_of(task: &Value) -> Option<&str> {
     task.get("id").and_then(Value::as_str)
@@ -102,11 +102,9 @@ pub(super) fn ask_review(
         if kind_of(project, id)?
             .is_some_and(|(kind, state)| asked_into_review(kind, state.as_deref()))
         {
-            let options = Options {
-                note: Some(format!("{}: {what}", header.reference)),
-                ..Options::default()
-            };
-            change_task_status(project, Command::Review, id, &options)?;
+            let note = NoteText::try_from(format!("{}: {what}", header.reference))?;
+            let review = StatusCommand::Review { note: Some(note) };
+            change_task_status(project, &review, id, None)?;
         }
     }
     Ok(())

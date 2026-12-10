@@ -6,7 +6,7 @@
 
 use atm_lib::lifecycle::{Event, check};
 use atm_lib::reviews::{ReviewRef, ReviewStore, Status, Verdict};
-use atm_lib::state::{Command, Options};
+use atm_lib::state::StatusCommand;
 
 use crate::fixtures::{dir, keyed, lapse, open_review, project, renumber, reopen, round, task};
 
@@ -219,13 +219,8 @@ fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
     }
     if matches!(scene, TakenBack | Lapsed) {
         let mut agent = reopen(root, "claude:1");
-        atm_lib::changes::change_task_status(
-            &mut agent,
-            Command::Start,
-            "T-1",
-            &Options::default(),
-        )
-        .unwrap();
+        atm_lib::changes::change_task_status(&mut agent, &StatusCommand::Start, "T-1", None)
+            .unwrap();
         if scene == Lapsed {
             lapse(&mut agent, "T-1");
         }
@@ -410,17 +405,10 @@ fn the_bugs_are_rows_too() {
 
 /// T-1, in progress with the agent's claim, lapses: back in to do
 fn lapse_now(agent: &mut atm_lib::Project) {
-    atm_lib::changes::change_task_status(
-        agent,
-        Command::Fail,
-        "T-1",
-        &Options {
-            reason: Some("to start it with a claim".into()),
-            ..Options::default()
-        },
-    )
-    .unwrap();
-    atm_lib::changes::change_task_status(agent, Command::Start, "T-1", &Options::default())
-        .unwrap();
+    let fail = StatusCommand::Fail {
+        reason: Some("to start it with a claim".try_into().unwrap()),
+    };
+    atm_lib::changes::change_task_status(agent, &fail, "T-1", None).unwrap();
+    atm_lib::changes::change_task_status(agent, &StatusCommand::Start, "T-1", None).unwrap();
     lapse(agent, "T-1");
 }

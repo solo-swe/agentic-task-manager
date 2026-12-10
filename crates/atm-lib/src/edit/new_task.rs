@@ -1,0 +1,231 @@
+//! A new task as `atm task add` is given it: from its options, or an entry of a file of new tasks (`--json-file`), read
+//! with serde. Each field is what the task will have, typed; what the project knows (its types, priorities, sprints,
+//! releases, components, review modes) is checked as the task is added ([`super::add_new_tasks`]). An entry's field of
+//! the wrong type is refused, saying which and why (`files 5: expected a text`); a field atm doesn't know (an old
+//! `phase`) is ignored.
+
+use std::fmt;
+
+use atm_common::py::{py_repr, truthy};
+use atm_common::{ComponentId, ReleaseId, SprintId};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
+
+/// How a new task names another (a dependency, a related task). As text: a task of the project (its key, ID, alias or
+/// UUID; an archived one too), another project's (`<project id>:<UUID>`), or a placeholder of the batch. As another
+/// JSON value (`1`, `true`): only a placeholder of the batch, which a file of new tasks may name its entries by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskReference {
+    Text(String),
+    /// A placeholder that isn't text, as atm shows it (Python's `repr`: `1`, `True`, `None`).
+    Other(String),
+}
+
+impl TaskReference {
+    /// Its text, when it is text.
+    #[must_use]
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Other(_) => None,
+        }
+    }
+}
+
+impl fmt::Display for TaskReference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text(text) | Self::Other(text) => f.write_str(text),
+        }
+    }
+}
+
+impl From<&Value> for TaskReference {
+    fn from(value: &Value) -> Self {
+        match value {
+            Value::String(text) => Self::Text(text.clone()),
+            other => Self::Other(py_repr(other)),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TaskReference {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from(&Value::deserialize(deserializer)?))
+    }
+}
+
+/// The components a new task gets: those its files are in (`--components auto`), or the ones listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ComponentChoice {
+    Auto,
+    Listed(Vec<ComponentId>),
+}
+
+impl Default for ComponentChoice {
+    fn default() -> Self {
+        Self::Listed(Vec::new())
+    }
+}
+
+/// A new task, as given: none of it checked against the project yet. What isn't given is `None` or empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct NewTask {
+    /// What the batch calls it (`id` in a file of new tasks): the others' dependencies and related tasks may name it
+    /// so. It gets an ID of the project's.
+    #[serde(rename = "id")]
+    pub placeholder: Option<TaskReference>,
+    /// Required, not empty.
+    #[serde(deserialize_with = "name")]
+    pub name: Option<String>,
+    /// Required, one of the project's types.
+    #[serde(rename = "type", deserialize_with = "task_type")]
+    pub task_type: Option<String>,
+    #[serde(deserialize_with = "priority")]
+    pub priority: Option<String>,
+    #[serde(deserialize_with = "description")]
+    pub description: Option<String>,
+    #[serde(deserialize_with = "labels")]
+    pub labels: Vec<String>,
+    #[serde(deserialize_with = "requirements")]
+    pub requirements: Vec<String>,
+    #[serde(deserialize_with = "use_cases")]
+    pub use_cases: Vec<String>,
+    #[serde(deserialize_with = "files")]
+    pub files: Vec<String>,
+    #[serde(deserialize_with = "dependencies")]
+    pub dependencies: Vec<TaskReference>,
+    #[serde(deserialize_with = "related")]
+    pub related: Vec<TaskReference>,
+    #[serde(deserialize_with = "sprint")]
+    pub sprint: Option<SprintId>,
+    #[serde(deserialize_with = "release")]
+    pub release: Option<ReleaseId>,
+    #[serde(deserialize_with = "components")]
+    pub components: ComponentChoice,
+    /// How it is reviewed, one of the review modes.
+    #[serde(deserialize_with = "review")]
+    pub review: Option<String>,
+    /// Who it is done together with: `user`.
+    #[serde(deserialize_with = "with")]
+    pub with: Option<String>,
+}
+
+/// A field's text: none for null, else a text (`<field> <value>: expected a text`).
+fn text<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    field: &str,
+) -> Result<Option<String>, D::Error> {
+    match Value::deserialize(deserializer)? {
+        Value::Null => Ok(None),
+        Value::String(text) => Ok(Some(text)),
+        other => Err(D::Error::custom(format!(
+            "{field} {}: expected a text",
+            py_repr(&other)
+        ))),
+    }
+}
+
+/// A field's list's elements: none given for null or another empty value (`""`, `[]`, `false`), else a list
+/// (`<field> <value>: expected a list`).
+fn elements<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    field: &str,
+) -> Result<Vec<Value>, D::Error> {
+    match Value::deserialize(deserializer)? {
+        Value::Array(items) => Ok(items),
+        empty if !truthy(&empty) => Ok(Vec::new()),
+        other => Err(D::Error::custom(format!(
+            "{field} {}: expected a list",
+            py_repr(&other)
+        ))),
+    }
+}
+
+/// A field's list of texts (`<field> <element>: expected a text`).
+fn texts<'de, D: Deserializer<'de>>(deserializer: D, field: &str) -> Result<Vec<String>, D::Error> {
+    elements(deserializer, field)?
+        .into_iter()
+        .map(|element| match element {
+            Value::String(text) => Ok(text),
+            other => Err(D::Error::custom(format!(
+                "{field} {}: expected a text",
+                py_repr(&other)
+            ))),
+        })
+        .collect()
+}
+
+/// A field's list of tasks named (dependencies, related tasks): any JSON value each.
+fn references<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    field: &str,
+) -> Result<Vec<TaskReference>, D::Error> {
+    Ok(elements(deserializer, field)?
+        .iter()
+        .map(TaskReference::from)
+        .collect())
+}
+
+/// A field's ID, as `parse` reads it: none for null or an empty text.
+fn id<'de, D: Deserializer<'de>, T>(
+    deserializer: D,
+    field: &str,
+    parse: fn(&str) -> atm_common::Result<T>,
+) -> Result<Option<T>, D::Error> {
+    match text(deserializer, field)? {
+        Some(text) if !text.is_empty() => parse(&text).map(Some).map_err(D::Error::custom),
+        _ => Ok(None),
+    }
+}
+
+macro_rules! field {
+    ($name:ident, $field:literal, $read:ident -> $t:ty) => {
+        fn $name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<$t, D::Error> {
+            $read(deserializer, $field)
+        }
+    };
+}
+
+field!(name, "name", text -> Option<String>);
+field!(task_type, "type", text -> Option<String>);
+field!(priority, "priority", text -> Option<String>);
+field!(description, "description", text -> Option<String>);
+field!(review, "review", text -> Option<String>);
+field!(with, "with", text -> Option<String>);
+field!(labels, "labels", texts -> Vec<String>);
+field!(requirements, "requirements", texts -> Vec<String>);
+field!(use_cases, "use_cases", texts -> Vec<String>);
+field!(files, "files", texts -> Vec<String>);
+field!(dependencies, "dependencies", references -> Vec<TaskReference>);
+field!(related, "related", references -> Vec<TaskReference>);
+
+fn sprint<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SprintId>, D::Error> {
+    id(deserializer, "sprint", SprintId::parse)
+}
+
+fn release<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ReleaseId>, D::Error> {
+    id(deserializer, "release", ReleaseId::parse)
+}
+
+/// `"auto"`, or a list of component IDs.
+fn components<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ComponentChoice, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    if value == "auto" {
+        return Ok(ComponentChoice::Auto);
+    }
+    let ids = elements(value, "components")
+        .map_err(D::Error::custom)?
+        .iter()
+        .map(|element| match element.as_str() {
+            Some(id) => ComponentId::parse(id).map_err(D::Error::custom),
+            None => Err(D::Error::custom(format!(
+                "components {}: expected a text",
+                py_repr(element)
+            ))),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ComponentChoice::Listed(ids))
+}

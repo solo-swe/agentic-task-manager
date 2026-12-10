@@ -26,7 +26,7 @@ pub use atm_review::{
 use crate::changes::move_task_status as change_task_status;
 use crate::project::Project;
 use crate::review_keys;
-use crate::state::{Command, Options};
+use crate::state::StatusCommand;
 
 /// Where the project's reviews are kept: its review store ([`Project::review_store`]).
 ///

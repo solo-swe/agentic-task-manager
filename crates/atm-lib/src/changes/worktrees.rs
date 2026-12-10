@@ -9,7 +9,7 @@ use atm_common::{
 use atm_db::working::ChangeData;
 
 use super::snapshot;
-use crate::state::{Command, Options, change_status};
+use crate::state::{Command, SkipResolution, StatusCommand, change_status};
 
 /// The kinds a task waiting in another worktree must have there for a decision made here to apply to it.
 fn remote_kinds(command: Command) -> Option<&'static [Kind]> {
@@ -19,6 +19,36 @@ fn remote_kinds(command: Command) -> Option<&'static [Kind]> {
         Command::Done | Command::Drop => Some(&[Kind::Review]),
         _ => None,
     }
+}
+
+/// The command a decision made in another worktree records (`record`): its answers and its reason, as it kept them (a
+/// skip as won't do). None for a block, which a decision never is, or a decision that isn't approved without a reason.
+fn decided(command: Command, record: &Resolution) -> Option<StatusCommand> {
+    let reason = record.reason().cloned();
+    Some(match command {
+        Command::Start => StatusCommand::Start,
+        Command::Review => StatusCommand::Review { note: None },
+        Command::Done => StatusCommand::Done {
+            note: None,
+            commit: None,
+        },
+        Command::Fail => StatusCommand::Fail { reason },
+        Command::Release => StatusCommand::Release { handoff: None },
+        Command::Drop => StatusCommand::Drop { handoff: None },
+        Command::Unblock => StatusCommand::Unblock {
+            answers: record.answers().cloned().collect(),
+            handoff: None,
+        },
+        Command::Reopen => StatusCommand::Reopen { reason },
+        Command::Skip => StatusCommand::Skip {
+            resolution: SkipResolution::WontDo,
+            reason,
+        },
+        Command::Approve | Command::RequestChanges | Command::Reject => {
+            StatusCommand::decision(command, None, reason).ok()?
+        }
+        Command::Block => return None,
+    })
 }
 
 /// Apply what was decided in another worktree about a task waiting in this one (`resolved`): the answer, the passed
@@ -40,24 +70,20 @@ pub(super) fn apply_resolutions(
         let (tasks, Some(at)) = snapshot(&work.record, &task_id) else {
             continue;
         };
-        let Some(command) = record
+        let Some(change) = record
             .command()
             .and_then(|c| Command::ALL.into_iter().find(|k| k.name() == c))
+            .and_then(|command| decided(command, &record))
         else {
             continue;
-        };
-        let options = Options {
-            reason: record.reason().map(String::from),
-            answers: record.answers().map(String::from).collect(),
-            ..Options::default()
         };
         let mut task = tasks[at].clone();
         let others: Vec<&Task> = tasks.iter().collect();
         let by = record.by().map(Actor::named);
         if change_status(
             &mut task,
-            command,
-            &options,
+            &change,
+            None,
             vocab,
             &others,
             by.as_ref(),

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Instant;
 use crate::json_record::{Layout, json_record, lenient, lenient_elements};
+use crate::task::{Answer, NoteText, Question};
 
 /// An agent's claim on a task, from one working copy, until its lease runs out.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -202,7 +203,7 @@ pub struct Wait<'a> {
     pub task: Option<&'a str>,
     pub status: Option<&'a str>,
     pub waiting_on: Option<&'a str>,
-    pub questions: &'a [String],
+    pub questions: &'a [Question],
     pub review_state: Option<&'a str>,
 }
 
@@ -217,9 +218,9 @@ pub struct WaitingEntry {
     /// Who it waits on (`user`, `reviewer`, an agent).
     #[serde(default, deserialize_with = "lenient")]
     waiting_on: Option<String>,
-    /// The questions it asks, those that are texts.
+    /// The questions it asks, those that are texts a question may be.
     #[serde(default, deserialize_with = "lenient_elements")]
-    questions: Vec<String>,
+    questions: Vec<Question>,
     #[serde(default, deserialize_with = "lenient")]
     review_state: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
@@ -272,9 +273,9 @@ impl WaitingEntry {
         self.waiting_on.as_deref()
     }
 
-    /// The questions it asks, those that are texts.
-    pub fn questions(&self) -> impl Iterator<Item = &str> {
-        self.questions.iter().map(String::as_str)
+    /// The questions it asks, those that are texts a question may be.
+    pub fn questions(&self) -> impl Iterator<Item = &Question> {
+        self.questions.iter()
     }
 
     #[must_use]
@@ -317,11 +318,11 @@ pub struct Resolution {
         skip_serializing_if = "Option::is_none"
     )]
     command: Option<String>,
-    /// The answers it gave, those that are texts.
+    /// The answers it gave, those that are texts an answer may be.
     #[serde(default, deserialize_with = "lenient_elements")]
-    answers: Vec<String>,
+    answers: Vec<Answer>,
     #[serde(default, deserialize_with = "lenient")]
-    reason: Option<String>,
+    reason: Option<NoteText>,
     #[serde(default, deserialize_with = "lenient")]
     by: Option<String>,
     #[serde(
@@ -345,8 +346,8 @@ pub struct Decision<'a> {
     pub task: &'a str,
     /// The command that decided it (`approve`, `unblock`, …).
     pub command: &'a str,
-    pub answers: &'a [String],
-    pub reason: Option<&'a str>,
+    pub answers: &'a [Answer],
+    pub reason: Option<&'a NoteText>,
     pub by: Option<&'a str>,
 }
 
@@ -359,7 +360,7 @@ impl Resolution {
             task: Some(decision.task.to_string()),
             command: Some(decision.command.to_string()),
             answers: decision.answers.to_vec(),
-            reason: decision.reason.map(String::from),
+            reason: decision.reason.cloned(),
             by: decision.by.map(String::from),
             at: Some(at),
             worktree: worktree.map(String::from),
@@ -373,14 +374,15 @@ impl Resolution {
         self.command.as_deref()
     }
 
-    /// The answers it gave, those that are texts.
-    pub fn answers(&self) -> impl Iterator<Item = &str> {
-        self.answers.iter().map(String::as_str)
+    /// The answers it gave, those that are texts an answer may be.
+    pub fn answers(&self) -> impl Iterator<Item = &Answer> {
+        self.answers.iter()
     }
 
+    /// Why it was decided, when that is a text a note may say.
     #[must_use]
-    pub fn reason(&self) -> Option<&str> {
-        self.reason.as_deref()
+    pub fn reason(&self) -> Option<&NoteText> {
+        self.reason.as_ref()
     }
 
     #[must_use]

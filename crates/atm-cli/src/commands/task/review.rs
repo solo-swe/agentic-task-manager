@@ -5,7 +5,7 @@
 
 use atm_common::{Error, Result};
 use atm_lib::changes::change_task_status;
-use atm_lib::state::{Command, Options};
+use atm_lib::state::{Command, StatusCommand, given_note};
 use clap::{Args, Subcommand};
 
 use super::state::report;
@@ -65,56 +65,49 @@ mod tests;
 /// # Errors
 /// A task that isn't in review (or has no such decision to take), and what atm-lib refuses.
 pub fn run(command: ReviewCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
-    let filled = |v: Option<String>| v.filter(|t| !t.is_empty());
     // A usage error, as Click words it (the Python atm's message; the skills and tests read it)
     let required =
         |v: Option<String>| v.ok_or_else(|| Error::Invalid("Missing option '--reason'.".into()));
-    let (command, task_id, decider, options) = match command {
+    // An empty note or reason is none: a decision that isn't approved without one is refused before the task is found
+    let (change, task_id, decider) = match command {
         ReviewCommand::Approve {
             task_id,
             note,
             decider,
-        } => {
-            let options = Options {
-                note: filled(note),
-                ..Options::default()
-            };
-            (Command::Approve, task_id, decider, options)
-        }
+        } => (
+            StatusCommand::Approve {
+                note: given_note(note.as_deref())?,
+            },
+            task_id,
+            decider,
+        ),
         ReviewCommand::RequestChanges {
             task_id,
             reason,
             decider,
         } => {
-            let options = Options {
-                reason: filled(Some(required(reason)?)),
-                ..Options::default()
-            };
-            (Command::RequestChanges, task_id, decider, options)
+            let reason = given_note(Some(&required(reason)?))?;
+            let change = StatusCommand::decision(Command::RequestChanges, None, reason)?;
+            (change, task_id, decider)
         }
         ReviewCommand::Reject {
             task_id,
             reason,
             decider,
         } => {
-            let options = Options {
-                reason: filled(Some(required(reason)?)),
-                ..Options::default()
-            };
-            (Command::Reject, task_id, decider, options)
+            let reason = given_note(Some(&required(reason)?))?;
+            let change = StatusCommand::decision(Command::Reject, None, reason)?;
+            (change, task_id, decider)
         }
     };
+    let command = change.command();
     let project = folder.project_as(decider.agent.as_deref())?;
-    let options = Options {
-        status: decider.status,
-        ..options
-    };
     // The task is found first, so a dry run refuses an unknown one as the real run does (audit C17)
     let stored = project.working_task(&task_id)?;
     if ctx.dry(&format!("{} {task_id}", command.name())) {
         return Ok(());
     }
-    let result = change_task_status(project, command, &stored, &options)?;
+    let result = change_task_status(project, &change, &stored, decider.status.as_deref())?;
     report(command, &result, ctx, folder);
     Ok(())
 }

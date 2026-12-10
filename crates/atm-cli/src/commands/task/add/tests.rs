@@ -218,6 +218,55 @@ fn a_json_file_that_isnt_a_list_of_tasks_is_refused_and_adds_nothing() {
     assert_eq!(stored(&mut f), json!([]));
 }
 
+/// An entry's field of the wrong type refuses the file, saying which and why, a usage error; the options' sprint and
+/// release are read as IDs, empty for none
+#[test]
+fn an_entry_of_the_wrong_type_or_an_option_that_isnt_an_id_is_refused_and_adds_nothing() {
+    let dir = TestDir::new();
+    dir.with_file(
+        "bad.json",
+        r#"[{"name": "A", "type": "feature"}, {"name": "B", "type": "feature", "files": ["a", 5]}]"#,
+    );
+    let mut f = folder_in(&dir, json!([]));
+    let error = task(&mut f, &["add", "--json-file", "bad.json"], TEXT).unwrap_err();
+    assert_eq!(
+        (error.to_string(), error.code()),
+        ("files 5: expected a text".to_string(), 2)
+    );
+    for (option, value) in [
+        ("--sprint", " S"),
+        ("--release", "a b"),
+        ("--component", "a b"),
+    ] {
+        let error = task(
+            &mut f,
+            &["add", "--name", "x", "--type", "feature", option, value],
+            TEXT,
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), 2, "{option}: {error}");
+    }
+    assert_eq!(stored(&mut f), json!([]));
+    task(
+        &mut f,
+        &[
+            "add",
+            "--name",
+            "x",
+            "--type",
+            "feature",
+            "--sprint",
+            "",
+            "--release",
+            "",
+        ],
+        TEXT,
+    )
+    .unwrap();
+    let added = &stored(&mut f)[0];
+    assert!(added.get("sprint").is_none() && added.get("release").is_none());
+}
+
 #[test]
 fn a_note_is_added_by_its_writer_and_counted() {
     let mut f = folder(

@@ -3,7 +3,7 @@
 
 use atm_lib::lifecycle::{Event, Outcome, can, check};
 use atm_lib::reviews::{ReviewStore, Status, Verdict};
-use atm_lib::state::Command;
+use atm_lib::state::{Command, StatusCommand};
 
 use crate::fixtures::{
     dir, drop_task, lapse, open_review, project, project_of, reopen, round, task,
@@ -24,13 +24,7 @@ fn sent_back_then_lapsed(root: &std::path::Path) -> atm_lib::reviews::ReviewHead
     )
     .unwrap();
     let mut agent = reopen(root, "claude:1");
-    atm_lib::changes::change_task_status(
-        &mut agent,
-        Command::Start,
-        "T-1",
-        &atm_lib::state::Options::default(),
-    )
-    .unwrap();
+    atm_lib::changes::change_task_status(&mut agent, &StatusCommand::Start, "T-1", None).unwrap();
     lapse(&mut agent, "T-1");
     assert_eq!(task(&agent, "T-1")["status"], "todo");
     header
@@ -76,13 +70,7 @@ fn opening_a_review_takes_back_a_task_its_real_lapse_sent_to_to_do() {
     let tasks =
         serde_json::json!([{ "id": "T-1", "name": "One", "type": "feature", "status": "todo" }]);
     let mut agent = project_of(&dir.0, "claude:1", &tasks, &serde_json::json!({}));
-    atm_lib::changes::change_task_status(
-        &mut agent,
-        Command::Start,
-        "T-1",
-        &atm_lib::state::Options::default(),
-    )
-    .unwrap();
+    atm_lib::changes::change_task_status(&mut agent, &StatusCommand::Start, "T-1", None).unwrap();
     lapse(&mut agent, "T-1");
     assert!(task(&agent, "T-1").get("started_by").is_none());
     crate::fixtures::waiting(&mut agent, &["T-1"]).unwrap();
@@ -93,13 +81,7 @@ fn opening_a_review_takes_back_a_task_its_real_lapse_sent_to_to_do() {
     // Another agent's lapse isn't this one's to take back
     let dir = crate::fixtures::dir();
     let mut other = project_of(&dir.0, "claude:2", &tasks, &serde_json::json!({}));
-    atm_lib::changes::change_task_status(
-        &mut other,
-        Command::Start,
-        "T-1",
-        &atm_lib::state::Options::default(),
-    )
-    .unwrap();
+    atm_lib::changes::change_task_status(&mut other, &StatusCommand::Start, "T-1", None).unwrap();
     lapse(&mut other, "T-1");
     let mut agent = reopen(&dir.0, "claude:1");
     assert!(crate::fixtures::waiting(&mut agent, &["T-1"]).is_err());
@@ -159,11 +141,9 @@ fn a_live_approval_that_cant_reach_its_task_writes_nothing() {
         { "id": "T-1", "name": "One", "type": "feature", "status": "blocked" },
     ]);
     let project = project_of(&dir.0, "claude:1", &tasks, &serde_json::json!({}));
-    let options = atm_lib::state::Options {
-        note: Some("approved in the live review CR-1".into()),
-        ..atm_lib::state::Options::default()
-    };
-    assert!(atm_lib::lifecycle::check_live_approval(&project, "T-1", &options).is_err());
+    let note = "approved in the live review CR-1".try_into().unwrap();
+    let moves = atm_lib::lifecycle::live_approval(&note);
+    assert!(atm_lib::lifecycle::check_live_approval(&project, "T-1", &moves).is_err());
     assert_eq!(task(&project, "T-1")["status"], "blocked");
 }
 

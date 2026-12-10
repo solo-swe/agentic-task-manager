@@ -3,8 +3,8 @@
 use crate::lifecycle::Event;
 
 use super::{
-    Command, Error, Kind, NewReview, NewRound, Options, Project, Result, ReviewHeader, ReviewRef,
-    ReviewStore, Reviews, Status, Verdict, Vocabulary, agent_at_work, agent_of_tasks, ask_review,
+    Error, Kind, NewReview, NewRound, Project, Result, ReviewHeader, ReviewRef, ReviewStore,
+    Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work, agent_of_tasks, ask_review,
     change_task_status, checkpoint_now, key_of_id, link, resolve, review_keys, store,
 };
 
@@ -25,7 +25,7 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     // sandbox's red-team review): it is linked, as it is
     let taken_back = crate::lifecycle::check_open(project, new.status, &ids)?;
     for id in &taken_back {
-        change_task_status(project, Command::Start, id, &Options::default())?;
+        change_task_status(project, &StatusCommand::Start, id, None)?;
     }
     // A live review a person opens is of an agent's work (§3.5): the person reviews it; the change is the agent's at
     // work in this copy, else its tasks', else nobody's yet (an agent's first round, or a task linked later, names it)
@@ -100,7 +100,7 @@ pub fn add_round(
     // The author's own task its lapse sent back to to do, started again first (the design's hole 1); its review note
     // says so, as opening a review does
     for id in &outcome.take_back {
-        change_task_status(project, Command::Start, id, &Options::default())?;
+        change_task_status(project, &StatusCommand::Start, id, None)?;
     }
     let (back, rest): (Vec<String>, Vec<String>) = outcome
         .named
@@ -181,14 +181,15 @@ pub fn submit(
         checkpoint_now(project, reference)?;
     }
     Reviews::new(&mut reviews).submit(reference, verdict, body, overriding, &by)?;
-    let options = crate::lifecycle::decision_options(&reviews.get_review(reference)?);
+    let after = reviews.get_review(reference)?;
     for (id, command) in outcome.tasks {
-        change_task_status(project, command, &id, &options)?;
+        let change = crate::lifecycle::review_decision(&after, command)?;
+        change_task_status(project, &change, &id, None)?;
     }
     Ok(())
 }
 
-/// Whether `command` may change each of `ids` in review, checked through the state machine on a copy before anything
+/// Whether `change` may change each of `ids` in review, checked through the state machine on a copy before anything
 /// is written (ATM-670, audit R7): a decision was recorded on the review, then the second task's change failed, and
 /// the two were left split. A task not in review is left as it is, as [`submit`] does.
 ///
@@ -197,8 +198,7 @@ pub fn submit(
 pub(crate) fn check_decision(
     project: &Project,
     ids: &[String],
-    command: Command,
-    options: &Options,
+    change: &StatusCommand,
 ) -> Result<()> {
     let vocab: &Vocabulary = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
@@ -214,8 +214,8 @@ pub(crate) fn check_decision(
         let mut copy = task.clone();
         crate::state::change_status(
             &mut copy,
-            command,
-            options,
+            change,
+            None,
             vocab,
             &tasks,
             project.actor(),
@@ -249,13 +249,17 @@ pub fn close(
     // Checked whole first (ATM-633): with `reject`, every task it rejects found and able to move, before it closes
     let before = reviews.get_review(reference)?;
     let outcome = crate::lifecycle::check(project, &before, &Event::Close { reject }, &by)?;
-    Reviews::new(&mut reviews).close(reference, reason, &by)?;
-    let options = Options {
-        reason: Some(format!("{} closed: {reason}", before.header.reference)),
-        ..Options::default()
+    // The rejection its tasks get, worded before the review closes: a reason too long for their note refuses it
+    let rejection = if outcome.tasks.is_empty() {
+        None
+    } else {
+        Some(crate::lifecycle::closing_rejection(&before, Some(reason))?)
     };
-    for (id, command) in outcome.tasks {
-        change_task_status(project, command, &id, &options)?;
+    Reviews::new(&mut reviews).close(reference, reason, &by)?;
+    if let Some(rejection) = rejection {
+        for (id, _) in outcome.tasks {
+            change_task_status(project, &rejection, &id, None)?;
+        }
     }
     Ok(())
 }
@@ -307,7 +311,7 @@ pub fn set_tasks(
     }
     let header = reviews.get_review(reference)?.header;
     for id in &taken_back {
-        change_task_status(project, Command::Start, id, &Options::default())?;
+        change_task_status(project, &StatusCommand::Start, id, None)?;
     }
     link(project, &header, &added, true)?;
     link(project, &header, &removed, false)?;

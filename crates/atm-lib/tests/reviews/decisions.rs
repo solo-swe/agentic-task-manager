@@ -62,9 +62,9 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
     let mut agent = reopen(&dir.0, "claude:1");
     atm_lib::changes::change_task_status(
         &mut agent,
-        atm_lib::state::Command::Start,
+        &atm_lib::state::StatusCommand::Start,
         "T-1",
-        &atm_lib::state::Options::default(),
+        None,
     )
     .unwrap();
     atm_lib::reviews::add_round(&mut agent, &cr, round()).unwrap();

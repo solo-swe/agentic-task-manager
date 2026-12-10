@@ -1,9 +1,12 @@
 //! `atm task state <id> <state>`: a task to another state (the Python atm's `task_state` and `run_status`). The state
 //! names the target; the command that gets there is the one for the kind the task is in (back to to do differs by it).
 
-use atm_common::{Claim, Error, Result, Task};
+use atm_common::task::{Answer, Question};
+use atm_common::{Claim, Error, Result, Task, TaskId};
 use atm_lib::changes::{StatusChange, change_task_status, todo_command};
-use atm_lib::state::{Command, Options};
+use atm_lib::state::{
+    BlockCause, BlockedOn, Command, Commit, SkipResolution, StatusCommand, given_note,
+};
 use clap::Args;
 use serde::Serialize;
 
@@ -77,35 +80,58 @@ fn given(args: &StateArgs) -> [(&'static str, bool); 8] {
     ]
 }
 
-/// The command's options, only those it takes (as Python passes them to atm-lib).
-fn options(command: Command, args: &StateArgs) -> Options {
-    let has = |name: &str| takes(command).contains(&name);
-    let pick = |name: &str, value: &Option<String>| {
-        if has(name) {
-            value.clone().filter(|v| !v.is_empty())
-        } else {
-            None
+/// `command` with the options it takes ([`takes`]; an empty one is none), each checked: a note or a reason fits in a
+/// note, a block says who decides and what it waits for, a skip's resolution is one there is. `duplicate_of` is the
+/// task a duplicate duplicates, found already.
+///
+/// # Errors
+/// An option that doesn't fit (exit code 2), before the task is looked at.
+fn status_command(
+    command: Command,
+    args: &StateArgs,
+    duplicate_of: Option<TaskId>,
+) -> Result<StatusCommand> {
+    let note = || given_note(args.note.as_deref());
+    let reason = || given_note(args.reason.as_deref());
+    Ok(match command {
+        Command::Start => StatusCommand::Start,
+        Command::Review => StatusCommand::Review { note: note()? },
+        Command::Done => StatusCommand::Done {
+            note: note()?,
+            commit: args.commit.as_deref().and_then(Commit::of),
+        },
+        Command::Fail => StatusCommand::Fail { reason: reason()? },
+        Command::Release => StatusCommand::Release { handoff: note()? },
+        Command::Approve | Command::RequestChanges | Command::Reject => {
+            StatusCommand::decision(command, note()?, reason()?)?
         }
-    };
-    Options {
-        status: args.status.clone(),
-        note: pick("note", &args.note),
-        reason: pick("reason", &args.reason),
-        commit: pick("commit", &args.commit),
-        waiting_on: pick("on", &args.on),
-        questions: if has("question") {
-            args.question.clone()
-        } else {
-            Vec::new()
+        Command::Drop => StatusCommand::Drop { handoff: None },
+        Command::Block => {
+            let on = BlockedOn::parse(args.on.as_deref().filter(|o| !o.is_empty()))?;
+            let questions = args
+                .question
+                .iter()
+                .map(|q| Question::try_from(q.as_str()))
+                .collect::<Result<Vec<_>>>()?;
+            StatusCommand::Block {
+                on,
+                cause: BlockCause::new(questions, reason()?)?,
+            }
+        }
+        Command::Unblock => StatusCommand::Unblock {
+            answers: args
+                .answer
+                .iter()
+                .map(|a| Answer::try_from(a.as_str()))
+                .collect::<Result<Vec<_>>>()?,
+            handoff: None,
         },
-        answers: if has("answer") {
-            args.answer.clone()
-        } else {
-            Vec::new()
+        Command::Reopen => StatusCommand::Reopen { reason: reason()? },
+        Command::Skip => StatusCommand::Skip {
+            resolution: SkipResolution::parse(args.resolution.as_deref(), duplicate_of)?,
+            reason: reason()?,
         },
-        resolution: pick("resolution", &args.resolution),
-        duplicate_of: pick("duplicate_of", &args.duplicate_of),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -165,10 +191,11 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
             command.name()
         )));
     }
-    let mut opts = options(command, args);
-    if let Some(duplicate) = &opts.duplicate_of {
-        opts.duplicate_of = Some(project.resolve_task(duplicate)?);
-    }
+    let duplicate_of = match args.duplicate_of.as_deref().filter(|d| !d.is_empty()) {
+        Some(duplicate) => Some(TaskId::new(project.resolve_task(duplicate)?)),
+        None => None,
+    };
+    let change = status_command(command, args, duplicate_of)?;
     if ctx.dry(&format!("{} {task_id}", command.name())) {
         return Ok(());
     }
@@ -183,7 +210,7 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
             header.reference
         );
     }
-    let result = change_task_status(project, command, task_id, &opts)?;
+    let result = change_task_status(project, &change, task_id, args.status.as_deref())?;
     report(command, &result, ctx, folder);
     Ok(())
 }

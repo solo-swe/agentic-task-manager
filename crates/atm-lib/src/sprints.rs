@@ -637,7 +637,7 @@ pub fn close_sprint(
                     target = Some(fresh);
                 }
                 other => {
-                    let to = open_sprint(&vocab, &json!(other))?;
+                    let to = open_sprint(&vocab, other)?;
                     if to == id {
                         return Err(invalid(format!(
                             "the tasks can't be carried to the sprint that is closing ({})",
@@ -747,7 +747,7 @@ pub fn delete_sprint(
             )));
         }
         let to = move_to.filter(|m| !m.is_empty()).unwrap_or("backlog");
-        let target = if to == "backlog" { None } else { Some(open_sprint(&vocab, &json!(to))?) };
+        let target = if to == "backlog" { None } else { Some(open_sprint(&vocab, to)?) };
         if target.as_ref().is_some_and(|t| t.is_named(&id)) {
             return Err(invalid(format!(
                 "the tasks can't move to the sprint being deleted ({})",
@@ -799,7 +799,7 @@ fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<Sprin
                     ))
                 })
         }
-        other => open_sprint(vocab, &json!(other)).map(Some),
+        other => open_sprint(vocab, other).map(Some),
     }
 }
 

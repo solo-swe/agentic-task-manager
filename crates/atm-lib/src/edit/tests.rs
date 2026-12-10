@@ -1,5 +1,6 @@
+use atm_common::{ReleaseId, SprintId};
 use atm_db::MemoryStore;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
@@ -8,12 +9,24 @@ fn task(v: Value) -> Task {
     serde_json::from_value(v).expect("a task")
 }
 
-/// What a person or an agent gives for a new task.
-fn entry(v: Value) -> NewTaskFields {
+/// An object's fields.
+fn fields(v: Value) -> Map<String, Value> {
     match v {
         Value::Object(fields) => fields,
         other => panic!("not an object: {other}"),
     }
+}
+
+/// What a person or an agent gives for a new task, as an entry of a file of new tasks.
+fn entry(v: Value) -> NewTask {
+    serde_json::from_value(v).expect("an entry")
+}
+
+/// Why an entry of a file of new tasks can't be read.
+fn unreadable(v: Value) -> String {
+    serde_json::from_value::<NewTask>(v)
+        .expect_err("unreadable")
+        .to_string()
 }
 
 fn list(tasks: Value) -> Vec<Task> {
@@ -28,7 +41,7 @@ fn project(tasks: Value, meta: Value) -> Project {
 }
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
-    MemoryRuntime::of(MemoryStore::new(list(tasks), list(archive), &entry(meta)).unwrap())
+    MemoryRuntime::of(MemoryStore::new(list(tasks), list(archive), &fields(meta)).unwrap())
         .open("p1")
         .with_actor(Some("claude:a".into()))
 }
@@ -37,10 +50,10 @@ fn document(p: &Project) -> Value {
     p.store().record().unwrap().to_value()
 }
 
-fn feature(extra: Value) -> NewTaskFields {
-    let mut given = entry(json!({"name": "a", "type": "feature"}));
-    given.extend(entry(extra));
-    given
+fn feature(extra: Value) -> NewTask {
+    let mut given = fields(json!({"name": "a", "type": "feature"}));
+    given.extend(fields(extra));
+    entry(Value::Object(given))
 }
 
 /// The refusal's message, with the store left as it was.
@@ -196,8 +209,9 @@ fn a_new_tasks_optional_fields_are_kept_only_when_given() {
     );
 }
 
+/// An entry's field of the wrong type is refused as it is read, saying which and why
 #[test]
-fn a_new_tasks_lists_hold_texts_and_its_fields_keep_the_task_files_order() {
+fn an_entrys_field_of_the_wrong_type_is_refused_as_it_is_read() {
     for (field, given, message) in [
         ("files", json!(["a.rs", 5]), "files 5: expected a text"),
         (
@@ -210,19 +224,130 @@ fn a_new_tasks_lists_hold_texts_and_its_fields_keep_the_task_files_order() {
             json!([["UC-1"]]),
             "use_cases ['UC-1']: expected a text",
         ),
+        ("labels", json!([true]), "labels True: expected a text"),
         ("files", json!(5), "files 5: expected a list"),
+        ("files", json!("a.rs"), "files 'a.rs': expected a list"),
+        (
+            "related",
+            json!({"a": 1}),
+            "related {'a': 1}: expected a list",
+        ),
         ("dependencies", json!(5), "dependencies 5: expected a list"),
+        ("name", json!(5), "name 5: expected a text"),
+        (
+            "type",
+            json!(["feature"]),
+            "type ['feature']: expected a text",
+        ),
+        ("priority", json!(0), "priority 0: expected a text"),
+        (
+            "description",
+            json!(false),
+            "description False: expected a text",
+        ),
+        ("review", json!(1), "review 1: expected a text"),
+        ("with", json!(1), "with 1: expected a text"),
+        ("sprint", json!(1), "sprint 1: expected a text"),
+        ("release", json!([]), "release []: expected a text"),
+        ("components", json!(5), "components 5: expected a list"),
+        ("components", json!([5]), "components 5: expected a text"),
     ] {
-        let mut p = project(json!([]), json!({}));
         assert_eq!(
-            refused(&mut p, |p| add_new_tasks(
-                p,
-                &[feature(json!({field: given}))]
-            )),
+            unreadable(json!({"name": "a", "type": "feature", field: given})),
             message,
             "{field}"
         );
     }
+    // An ID that isn't one: its own refusal
+    for (field, given) in [
+        ("sprint", " a b"),
+        ("release", "a b"),
+        ("components", "a b"),
+    ] {
+        let given = if field == "components" {
+            json!([given])
+        } else {
+            json!(given)
+        };
+        let message = unreadable(json!({"name": "a", "type": "feature", field: given}));
+        assert!(message.contains("a b'"), "{field}: {message}");
+    }
+}
+
+/// What an entry doesn't give is none; empty lists, a null and an empty ID are none given; a placeholder may be any
+/// JSON value; a field atm doesn't know is ignored
+#[test]
+fn an_entry_reads_what_it_gives_and_nothing_else() {
+    assert_eq!(entry(json!({})), NewTask::default());
+    assert_eq!(
+        entry(json!({
+            "labels": null, "files": [], "dependencies": false, "requirements": "", "sprint": "", "release": null,
+            "components": null, "phase": 3
+        })),
+        NewTask::default()
+    );
+    let given = entry(json!({
+        "id": 1, "name": "a", "type": "feature", "priority": "P1", "description": "d", "labels": ["ui"],
+        "requirements": ["R"], "use_cases": ["UC"], "files": ["f"], "dependencies": ["T-1", 2], "related": [null],
+        "sprint": "S1", "release": "R1", "components": ["ui"], "review": "batch", "with": "user"
+    }));
+    assert_eq!(
+        given,
+        NewTask {
+            placeholder: Some(TaskReference::Other("1".into())),
+            name: Some("a".into()),
+            task_type: Some("feature".into()),
+            priority: Some("P1".into()),
+            description: Some("d".into()),
+            labels: vec!["ui".into()],
+            requirements: vec!["R".into()],
+            use_cases: vec!["UC".into()],
+            files: vec!["f".into()],
+            dependencies: vec![
+                TaskReference::Text("T-1".into()),
+                TaskReference::Other("2".into())
+            ],
+            related: vec![TaskReference::Other("None".into())],
+            sprint: Some(SprintId::parse("S1").unwrap()),
+            release: Some(ReleaseId::parse("R1").unwrap()),
+            components: ComponentChoice::Listed(vec![ComponentId::parse("ui").unwrap()]),
+            review: Some("batch".into()),
+            with: Some("user".into()),
+        }
+    );
+    assert_eq!(
+        entry(json!({"components": "auto"})).components,
+        ComponentChoice::Auto
+    );
+    assert_eq!(TaskReference::Text("x".into()).as_text(), Some("x"));
+    assert_eq!(TaskReference::Other("1".into()).as_text(), None);
+    assert_eq!(TaskReference::Other("True".into()).to_string(), "True");
+}
+
+/// Placeholders of any JSON value name the batch's entries; one used twice is refused, as atm shows it
+#[test]
+fn a_placeholder_that_isnt_text_names_its_entry() {
+    let mut p = project(json!([]), json!({}));
+    let added = add_new_tasks(
+        &mut p,
+        &[
+            feature(json!({"id": 1})),
+            feature(json!({"dependencies": [1]})),
+        ],
+    )
+    .unwrap();
+    assert_eq!(json!(added.tasks[1])["dependencies"], json!(["T-001"]));
+    assert_eq!(
+        refused(&mut p, |p| add_new_tasks(
+            p,
+            &[feature(json!({"id": true})), feature(json!({"id": true}))]
+        )),
+        "placeholder ID True is used twice"
+    );
+}
+
+#[test]
+fn a_new_tasks_fields_keep_the_task_files_order() {
     let mut p = project(json!([{"id": "T-001"}]), json!({}));
     let added = add_new_tasks(
         &mut p,

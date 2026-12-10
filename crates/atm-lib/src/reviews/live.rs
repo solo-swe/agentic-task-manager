@@ -1,10 +1,11 @@
 //! Live reviews (§3.5): the working copy as a round, checkpoints, and an approval that covers a task.
 
 use super::{
-    Command, Error, Kind, NewRound, Options, Project, Result, Review, ReviewFilter, ReviewHeader,
-    ReviewRef, ReviewStore, Reviews, RoundKind, Status, TASK_DIR, change_task_status, key_of_id,
-    kind_of, naming, rounds, store, vcs,
+    Error, Kind, NewRound, Project, Result, Review, ReviewFilter, ReviewHeader, ReviewRef,
+    ReviewStore, Reviews, RoundKind, Status, TASK_DIR, change_task_status, key_of_id, kind_of,
+    naming, rounds, store, vcs,
 };
+use atm_common::task::NoteText;
 
 /// Whether an approved live review covers a task's change now (§3.5): the review named the task, and the working
 /// tree's diff against the review's base is the approved checkpoint's. The review, when one does.
@@ -128,15 +129,13 @@ pub fn apply_live_approval(project: &mut Project, task: &str) -> Result<Option<R
     };
     let id = project.resolve_task(task)?;
     if kind_of(project, &id)?.is_some_and(|(kind, _)| kind == Kind::Active) {
-        let note = format!("approved in the live review {}", header.reference);
-        let options = Options {
-            note: Some(note),
-            ..Options::default()
-        };
+        let note = NoteText::try_from(format!("approved in the live review {}", header.reference))?;
+        let moves = crate::lifecycle::live_approval(&note);
         // Both moves tried first (ATM-712): never in review without the approval
-        crate::lifecycle::check_live_approval(project, &id, &options)?;
-        change_task_status(project, Command::Review, &id, &options)?;
-        change_task_status(project, Command::Approve, &id, &options)?;
+        crate::lifecycle::check_live_approval(project, &id, &moves)?;
+        for change in &moves {
+            change_task_status(project, change, &id, None)?;
+        }
     }
     Ok(Some(header))
 }

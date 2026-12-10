@@ -139,6 +139,8 @@ impl PartialEq for Layout {
     }
 }
 
+impl Eq for Layout {}
+
 impl Layout {
     /// The record `deserializer` gives, read by `typed` (the record's derived reading) from the file's object, its
     /// layout what `written` (its derived writing) doesn't give back of it.
