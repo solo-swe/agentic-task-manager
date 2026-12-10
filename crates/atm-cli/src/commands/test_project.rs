@@ -187,10 +187,9 @@ pub fn folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
 /// [`folder_in`], its project keeping its reviews in memory (a person's drafts, where an agent's review inbox is read
 /// to, in the state folder).
 pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
-    let reviews: atm_lib::project::GivenReviews = Arc::new(std::sync::Mutex::new(
+    let project = in_environment(dir, project(list)).with_reviews(Arc::new(std::sync::Mutex::new(
         atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(FixedClock::at_iso(NOW))),
-    ));
-    let project = in_environment(dir, project(list)).with_reviews(reviews);
+    )));
     WorkingFolder::with(dir.path(), project)
 }
 

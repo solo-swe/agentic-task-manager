@@ -34,8 +34,8 @@ use crate::state::{Command, Options};
 /// # Errors
 /// As [`folder`], for a project given none.
 pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
-    match project.given_reviews() {
-        Some(given) => Ok(Box::new(given)),
+    match project.review_store() {
+        Some(own) => Ok(Box::new(own)),
         None => Ok(Box::new(folder(project)?)),
     }
 }

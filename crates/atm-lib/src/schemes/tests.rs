@@ -95,18 +95,18 @@ fn a_memory_project_is_one_project_however_often_it_is_opened() {
     }
 }
 
-/// The reviews and version control it was given, the same ones each time it is opened
+/// Its review store and version control, the same ones each time it is opened
 #[test]
-fn a_memory_project_is_opened_with_the_reviews_and_version_control_it_was_given() {
+fn a_memory_project_is_opened_with_its_review_store_and_version_control() {
     let bare = MemoryProject::new(MemoryStore::without_data()).open();
-    assert!(bare.given_reviews().is_none() && bare.vcs().is_none());
-    let reviews: crate::project::GivenReviews =
+    assert!(bare.review_store().is_none() && bare.vcs().is_none());
+    let reviews: Arc<Mutex<dyn atm_review::ReviewStore + Send>> =
         Arc::new(Mutex::new(atm_review::memory::MemoryStore::new()));
     let vcs = atm_vcs::Vcs::new(Arc::new(atm_vcs::MockVersionControl::new()));
     let project = MemoryProject::new(MemoryStore::without_data())
         .with_reviews(Arc::clone(&reviews))
         .with_vcs(vcs);
     let opened = project.open();
-    assert!(Arc::ptr_eq(&opened.given_reviews().unwrap(), &reviews));
+    assert!(Arc::ptr_eq(&opened.review_store().unwrap(), &reviews));
     assert!(opened.vcs().is_some());
 }

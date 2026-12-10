@@ -20,7 +20,7 @@ fn a_project_given_its_store_has_no_folder_and_no_maintenance() {
     let project = bare();
     assert!(project.root().is_none() && project.vcs().is_none() && project.config().is_none());
     assert!(project.store_maintenance().is_none());
-    assert!(project.given_reviews().is_none());
+    assert!(project.review_store().is_none());
 }
 
 #[test]
@@ -65,10 +65,11 @@ fn a_reviewer_is_the_actor_or_someone() {
 }
 
 #[test]
-fn a_project_keeps_the_review_store_it_was_given() {
-    let reviews: super::GivenReviews = Arc::new(Mutex::new(atm_review::memory::MemoryStore::new()));
+fn a_project_keeps_its_own_review_store() {
+    let reviews: Arc<Mutex<dyn atm_review::ReviewStore + Send>> =
+        Arc::new(Mutex::new(atm_review::memory::MemoryStore::new()));
     let project = bare().with_reviews(Arc::clone(&reviews));
-    assert!(Arc::ptr_eq(&project.given_reviews().unwrap(), &reviews));
+    assert!(Arc::ptr_eq(&project.review_store().unwrap(), &reviews));
 }
 
 #[test]

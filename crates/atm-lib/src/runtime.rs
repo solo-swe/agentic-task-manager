@@ -68,7 +68,7 @@ impl AtmRuntime {
     #[must_use]
     pub fn of_project(project: &Project) -> Self {
         project
-            .given_runtime()
+            .runtime()
             .cloned()
             .unwrap_or_else(|| Self::of(AtmConfig::new(project.state_dir())))
             .with_clock(Arc::clone(project.clock()))

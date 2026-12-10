@@ -203,7 +203,7 @@ fn a_wait_ends_at_once_on_a_decided_review_and_on_its_timeout_with_none() {
 fn a_wait_for_a_submission_ends_on_a_persons_comment_on_the_whole_review() {
     let state = TestDir::new();
     let p = reviewed(&state);
-    let mut given = p.given_reviews().unwrap();
+    let mut given = p.review_store().unwrap();
     let header = crate::reviews::store(&p)
         .unwrap()
         .get_review(&cr1())

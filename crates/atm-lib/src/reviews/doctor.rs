@@ -17,7 +17,7 @@ const AWAITED: [Status; 3] = [Status::Waiting, Status::Live, Status::ChangesRequ
 /// # Errors
 /// The reviews can't be read.
 pub fn awaited_reviews(project: &Project, id: &str) -> atm_common::Result<Option<Vec<String>>> {
-    if project.root().is_none() && project.given_reviews().is_none() {
+    if project.root().is_none() && project.review_store().is_none() {
         return Ok(None);
     }
     let reviews = store(project)?;

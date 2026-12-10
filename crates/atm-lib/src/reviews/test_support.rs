@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::{
     Actor, NewReview, NewRound, Patch, Review, ReviewRef, ReviewStore, RoundKind, Status, store,
 };
-use crate::project::{GivenReviews, Project};
+use crate::project::Project;
 
 /// The tests' now: 2026-05-01T08:00:00Z
 pub(crate) const NOW: &str = "2026-05-01T08:00:00Z";
@@ -55,11 +55,12 @@ pub(crate) fn project_at(
     let store = atm_db::MemoryStore::new(list, Vec::new(), meta.as_object().unwrap())
         .unwrap()
         .with_claims(json!({"claims": claims}).as_object().unwrap());
-    let reviews: GivenReviews = Arc::new(Mutex::new(Reviews::new().with_clock(clock.clone())));
     Project::new(Box::new(store))
         .with_actor(Some(actor.into()))
         .with_clock(clock.clone())
-        .with_reviews(reviews)
+        .with_reviews(Arc::new(Mutex::new(
+            Reviews::new().with_clock(clock.clone()),
+        )))
 }
 
 /// [`project_at`] at [`NOW`], with no claims

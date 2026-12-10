@@ -151,7 +151,7 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
         .map(|s| status_named(s))
         .collect::<Result<Vec<_>>>()?
         .concat();
-    if project.root().is_none() && project.given_reviews().is_none() {
+    if project.root().is_none() && project.review_store().is_none() {
         return Err(Error::NotFound(
             "this project has no folder with reviews".into(),
         ));

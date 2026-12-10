@@ -3,14 +3,15 @@
 //! and version control the same ones.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use atm_common::{Error, ProjectAddress, Result};
 use atm_db::{MemoryStore, SharedMemoryStore};
+use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
 use super::ProjectScheme;
 use crate::Project;
-use crate::project::GivenReviews;
 
 /// The scheme of a project in memory: `memory:<name>`.
 pub const MEMORY_SCHEME: &str = "memory";
@@ -19,7 +20,7 @@ pub const MEMORY_SCHEME: &str = "memory";
 #[derive(Clone)]
 pub struct MemoryProject {
     tasks: SharedMemoryStore,
-    reviews: Option<GivenReviews>,
+    reviews: Option<Arc<Mutex<dyn ReviewStore + Send>>>,
     vcs: Option<Vcs>,
 }
 
@@ -36,7 +37,7 @@ impl MemoryProject {
 
     /// The same, keeping its reviews in `reviews`.
     #[must_use]
-    pub fn with_reviews(mut self, reviews: GivenReviews) -> Self {
+    pub fn with_reviews(mut self, reviews: Arc<Mutex<dyn ReviewStore + Send>>) -> Self {
         self.reviews = Some(reviews);
         self
     }

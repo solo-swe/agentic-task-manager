@@ -8,20 +8,17 @@ mod folder;
 mod references;
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use atm_common::{
     Actor, Clock, Environment, Error, ProjectAddress, Result, SystemClock, SystemEnvironment,
 };
 use atm_db::working::ChangeData;
 use atm_db::{ProjectConfig, Store};
+use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
 use crate::AtmRuntime;
-
-/// A review store a project was given, shared by everything that reads or writes its reviews (as file stores on one
-/// folder share it).
-pub type GivenReviews = Arc<std::sync::Mutex<dyn atm_review::ReviewStore + Send>>;
 
 /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
 /// clock's time.
@@ -37,8 +34,9 @@ pub struct Project {
     runtime: Option<(AtmRuntime, ProjectAddress)>,
     /// The version control it was given, over the one its settings name
     vcs: Option<Vcs>,
-    /// The review store it was given, over the folder under its task folder
-    reviews: Option<GivenReviews>,
+    /// Its own review store, in place of the folder under its task folder: shared by everything that reads or writes
+    /// its reviews, as file stores on one folder share it
+    reviews: Option<Arc<Mutex<dyn ReviewStore + Send>>>,
     /// Where it was opened from, and its configuration: none for a store given directly.
     opened: Option<(PathBuf, ProjectConfig)>,
 }
@@ -72,7 +70,7 @@ impl Project {
 
     /// The atm that opened it, if one did.
     #[must_use]
-    pub(crate) fn given_runtime(&self) -> Option<&AtmRuntime> {
+    pub(crate) fn runtime(&self) -> Option<&AtmRuntime> {
         self.runtime.as_ref().map(|(runtime, _)| runtime)
     }
 
@@ -211,14 +209,14 @@ impl Project {
 
     /// The same project keeping its reviews in `reviews` (ATM-918), not its task folder: a unit test's store in memory.
     #[must_use]
-    pub fn with_reviews(mut self, reviews: GivenReviews) -> Self {
+    pub fn with_reviews(mut self, reviews: Arc<Mutex<dyn ReviewStore + Send>>) -> Self {
         self.reviews = Some(reviews);
         self
     }
 
-    /// The review store it was given ([`Project::with_reviews`]), if any.
+    /// Its own review store ([`Project::with_reviews`]), when its reviews aren't kept in its task folder.
     #[must_use]
-    pub fn given_reviews(&self) -> Option<GivenReviews> {
+    pub fn review_store(&self) -> Option<Arc<Mutex<dyn ReviewStore + Send>>> {
         self.reviews.clone()
     }
 }

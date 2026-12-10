@@ -22789,11 +22789,11 @@
       "description": "Follow-up of ATM-918. What talks to Tauri or binds a port has no unit tests: the app's window commands (`app/src-tauri/src/commands/windows.rs`, 0%), its start (`lib.rs`, 18%), and atm-api's server start (`crates/atm-api/src/lib.rs`, 14%: choosing the port, serving).\n\n## Do\nFor each, decide with the user: its logic on a real seam and unit-tested there, every case; or what really needs a window or a socket, left to the integration tests and said so.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a window's label, a port, an address), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nEach one unit-tested or named as integration-only with its reason; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T15:10:28Z",
+      "updated_at": "2026-12-10T16:05:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22804,13 +22804,23 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 926,
-      "waiting_on": "user",
-      "questions": [
-        "App window commands (`app/src-tauri/src/commands/windows.rs`): I recommend unit tests on Tauri’s mock runtime (`tauri::test`, which `windows.rs` already uses), with a `MemoryRuntime` workspace: subscribe to each kind, a missing workspace or project, unsubscribe. `agents_status` and `connect_agents` read the user’s real folders (`UserFolders::of_user()`). Should those folders come from `AppState`, so a `TestDir` stands in? OK?",
-        "The app’s start (`app/src-tauri/src/lib.rs`, 18%) builds the real app and window. I recommend leaving it to the integration tests, with that reason stated in the handoff. OK?",
-        "atm-api’s `serve` (`crates/atm-api/src/lib.rs`, 14%): choosing the port (`listen`, `port_in_use`) and the serve loop need real sockets and signals, so I recommend leaving them integration-only. The server record (written at the start, `forget` at the end: only this process’s own) can be unit-tested in a `TestDir`. OK, or should the port choice go behind a seam?"
+      "blocks": [
+        {
+          "from": "2026-12-10T15:10:28Z",
+          "to": "2026-12-10T16:05:13Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-10T15:10:28Z"
+      "notes": [
+        {
+          "at": "2026-12-10T16:05:13Z",
+          "kind": "answer",
+          "text": "App window commands (`app/src-tauri/src/commands/windows.rs`): I recommend unit tests on Tauri’s mock runtime (`tauri::test`, which `windows.rs` already uses), with a `MemoryRuntime` workspace: subscribe to each kind, a missing workspace or project, unsubscribe. `agents_status` and `connect_agents` read the user’s real folders (`UserFolders::of_user()`). Should those folders come from `AppState`, so a `TestDir` stands in? OK? → Yes: unit tests on Tauri’s mock runtime; the skills’ folders from `AppState`.; The app’s start (`app/src-tauri/src/lib.rs`, 18%) builds the real app and window. I recommend leaving it to the integration tests, with that reason stated in the handoff. OK? → Yes: the app’s start left to the integration tests, the reason in the handoff.; atm-api’s `serve` (`crates/atm-api/src/lib.rs`, 14%): choosing the port (`listen`, `port_in_use`) and the serve loop need real sockets and signals, so I recommend leaving them integration-only. The server record (written at the start, `forget` at the end: only this process’s own) can be unit-tested in a `TestDir`. OK, or should the port choice go behind a seam? → Yes: the port choice and serve loop integration-only; the server record unit-tested in a `TestDir`.",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-10T16:05:13Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a25f46-7689-7163-a0d7-400d7be2386e",
@@ -22822,11 +22832,11 @@
       "description": "Follow-up of ATM-918. The CLI's commands still on the process's own folder have no unit tests: `atm service` and `atm _serve` (`commands/maintenance.rs`, 14% of lines), `process.rs` (0%), completion (20%), the auto heartbeat and the watch reminder, the claim watcher, `atm init`, the merge driver; and `main.rs` (8%).\n\n## Do\nFor each, decide with the user: its logic on a real seam (the runtime, a `WorkingFolder`) and unit-tested there, every case; or what really needs a process, a port or the user's shell, left to the CLI suite and said so.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a port, an address, a path, a shell's name), and give it one where it is, parsed where the command reads its arguments. ATM-925 only audits for what is left at the end.\n\n## Done\nEach one unit-tested or named as integration-only with its reason; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:23Z",
-      "updated_at": "2026-12-10T15:10:33Z",
+      "updated_at": "2026-12-10T16:05:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22837,13 +22847,21 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 927,
-      "waiting_on": "user",
-      "questions": [
-        "main.rs (8%): I recommend unit tests for its pure parts (`leading_dir`, `wants_json`, `agent_arg`, `as_someone_else`, `parse_error`, and the command table: `renews_claims`, `reminds_to_watch`, `refreshes_server`, `agent_is_a_filter`, one row per command), and moving `renew_own_claims` and `remind_to_watch` onto a `WorkingFolder`, so they are unit-tested in memory. `main` and `run` (the process’s arguments, exit code and cwd) stay with the CLI suite. OK?",
-        "`process.rs` (0%: pids, process start times, signals, the shell’s pid) and `atm service`/`atm _serve` starting and stopping a detached server need a real process and a port. I recommend leaving them to the CLI suite, with that reason stated, and unit-testing only the decisions around them (is the recorded server ours and current, what to restart) on the state folder in a `TestDir`. OK?",
-        "Completion (20%), `atm init`, the merge driver, the claim watcher and the heartbeat: I recommend running each as a command in a `WorkingFolder` (`atm init` and the merge driver on a `TestDir` folder; completion by the script text it prints per shell, with the shell’s name typed as an enum), all unit-tested. The claim watcher’s loop (it lives as long as a shell) stays with the CLI suite. OK?"
+      "blocks": [
+        {
+          "from": "2026-12-10T15:10:33Z",
+          "to": "2026-12-10T16:05:13Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-10T15:10:33Z"
+      "notes": [
+        {
+          "at": "2026-12-10T16:05:13Z",
+          "kind": "answer",
+          "text": "main.rs (8%): I recommend unit tests for its pure parts (`leading_dir`, `wants_json`, `agent_arg`, `as_someone_else`, `parse_error`, and the command table: `renews_claims`, `reminds_to_watch`, `refreshes_server`, `agent_is_a_filter`, one row per command), and moving `renew_own_claims` and `remind_to_watch` onto a `WorkingFolder`, so they are unit-tested in memory. `main` and `run` (the process’s arguments, exit code and cwd) stay with the CLI suite. OK? → Yes: unit tests for main.rs’s pure parts and the command table; the claim renewal and watch reminder on a `WorkingFolder`.; `process.rs` (0%: pids, process start times, signals, the shell’s pid) and `atm service`/`atm _serve` starting and stopping a detached server need a real process and a port. I recommend leaving them to the CLI suite, with that reason stated, and unit-testing only the decisions around them (is the recorded server ours and current, what to restart) on the state folder in a `TestDir`. OK? → Yes: process.rs and the service’s start and stop left to the CLI suite; the decisions around them unit-tested on a `TestDir` state folder.; Completion (20%), `atm init`, the merge driver, the claim watcher and the heartbeat: I recommend running each as a command in a `WorkingFolder` (`atm init` and the merge driver on a `TestDir` folder; completion by the script text it prints per shell, with the shell’s name typed as an enum), all unit-tested. The claim watcher’s loop (it lives as long as a shell) stays with the CLI suite. OK? → Yes: init, the merge driver, completion and the heartbeat as commands in a `WorkingFolder`, unit-tested, the shell an enum; the claim watcher’s loop with the CLI suite.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a25f4f-6933-7365-bd54-10be9b46a0ec",
@@ -22855,11 +22873,11 @@
       "description": "Follow-up of ATM-919 (ADR-013). ATM-919 moved `foreign::other_projects` and `registered_project` onto the runtime the project runs in. What is left in `foreign` still reads the file registry of the process's state folder (`home()`, `registry`, the cache of `ForeignProject` snapshots by folder):\n\n- the rules' `status` (installed once per process with `atm_common::rules::set_foreign_status`, called with no project in hand);\n- `label`, `version` and `named_version`;\n- the views' `Lookup::view`;\n- `find_uuid` and `resolve_in_other_project` (an edit naming another project's task by its key or UUID).\n\nSo a memory project's tasks can't depend on, or show, another memory project's task, and their tests are on a scratch state folder (`foreign/tests.rs`'s `Scene`, `TestStateFolder` in `project/references/tests.rs`).\n\n## Do\n- The lookups take the runtime the project runs in (or what it lists), not the process's state folder: the rules' foreign status passed in where the rules are run, not installed globally; the cache keyed by the runtime's projects (their addresses), not folders.\n- Keep the cross-project freshness design (docs/cross-project-freshness-design.md §5): a long-lived server reads a project again only when its stamp changes.\n- Unit tests on `MemoryRuntime`: found, missing, unregistered, archived, ambiguous key, a change seen on the next use; the file-backed cache's expiry and stamps stay tested where they are.\n\n## Typed strings\nThe references (`<project id>:<UUID>`), project IDs, keys and UUIDs this touches: give them their own types where they are domain values (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nNo `home()` or registry read in `foreign`; `TestStateFolder` gone; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:36:09Z",
-      "updated_at": "2026-12-10T15:10:46Z",
+      "updated_at": "2026-12-10T15:25:07Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22871,7 +22889,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 928,
       "started_at": "2026-12-10T15:10:46Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "bb62e85e5fcc08be67d8ea78f553bcc4a0af5a73",
+      "code_reviews": [
+        {
+          "id": "01a2608e-e4f5-768c-949a-3df0e22f33ea",
+          "ref": "CR-288"
+        }
+      ],
+      "review_requested_at": "2026-12-10T15:25:07Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T15:25:07Z",
+          "kind": "review",
+          "text": "CR-288: Other projects' task lookups through the runtime",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
