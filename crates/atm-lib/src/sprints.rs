@@ -5,6 +5,7 @@
 use atm_common::edits::{set_sprint, touch};
 use atm_common::py::{py_repr, repr_str};
 use atm_common::sprint_names::generate_sprint_name;
+use atm_common::task::HistoryEntry;
 use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{
@@ -105,7 +106,7 @@ fn taken_names(vocab: &Vocabulary, document: &ProjectRecord, archived: &[Task]) 
         names.extend(task.sprint().map(String::from));
         names.extend(
             task.sprint_history()
-                .filter_map(|e| e.get("sprint").and_then(Value::as_str).map(String::from)),
+                .filter_map(|e| e.sprint().map(String::from)),
         );
     }
     names
@@ -474,11 +475,10 @@ fn in_sprint(task: &Task, id: &str) -> bool {
 }
 
 /// The task's history entries for the sprint.
-fn history_in<'t>(task: &'t Task, id: &str) -> Vec<&'t Map<String, Value>> {
+fn history_in<'t>(task: &'t Task, id: &str) -> Vec<HistoryEntry<'t>> {
     task.sprint_history()
         .filter(|e| {
-            e.get("sprint")
-                .and_then(Value::as_str)
+            e.sprint()
                 .is_some_and(|s| s.to_lowercase() == id.to_lowercase())
         })
         .collect()
@@ -489,10 +489,7 @@ fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     let entries = history_in(task, sprint.id());
     let start = sprint.started_at().filter(|s| !s.is_empty());
     match (entries.last(), start) {
-        (Some(last), Some(start)) => last
-            .get("from")
-            .and_then(Value::as_str)
-            .is_some_and(|from| from > start),
+        (Some(last), Some(start)) => last.from().is_some_and(|from| from > start),
         _ => false,
     }
 }

@@ -4,6 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::Task;
+use crate::task::HistoryEntry;
 use crate::vocabulary::{Kind, Vocabulary};
 
 fn task(stored: Value) -> Task {
@@ -117,16 +118,18 @@ fn the_stretches_of_its_work_and_waits_are_read_as_stored() {
         "requirements": ["FR-1", 2], "use_cases": ["UC-1"]
     }));
     assert_eq!(
-        t.attempts().map(|a| &a["by"]).collect::<Vec<_>>(),
-        [&json!("x")]
+        t.attempts().map(HistoryEntry::by).collect::<Vec<_>>(),
+        [Some("x")]
     );
     assert_eq!(
-        t.blocks().map(|b| &b["on"]).collect::<Vec<_>>(),
-        [&json!("user")]
+        t.blocks().map(HistoryEntry::on).collect::<Vec<_>>(),
+        [Some("user")]
     );
     assert_eq!(
-        t.review_rounds().map(|r| &r["from"]).collect::<Vec<_>>(),
-        [&json!("e"), &json!("g")]
+        t.review_rounds()
+            .map(HistoryEntry::from)
+            .collect::<Vec<_>>(),
+        [Some("e"), Some("g")]
     );
     assert_eq!(t.requirements().collect::<Vec<_>>(), ["FR-1"]);
     assert_eq!(t.use_cases().collect::<Vec<_>>(), ["UC-1"]);
@@ -233,9 +236,9 @@ fn notes_and_sprint_history_give_their_entries_that_are_objects() {
     assert_eq!(t.notes().count(), 1);
     assert_eq!(
         t.sprint_history()
-            .filter_map(|e| e.get("sprint"))
+            .filter_map(HistoryEntry::sprint)
             .collect::<Vec<_>>(),
-        [&json!("S1"), &json!("S2")]
+        ["S1", "S2"]
     );
     assert_eq!(Task::new().notes().count(), 0);
 }
@@ -243,7 +246,8 @@ fn notes_and_sprint_history_give_their_entries_that_are_objects() {
 #[test]
 fn an_older_files_last_failure_is_read_when_it_says_something() {
     let failed = task(json!({"last_failure": {"at": "t", "reason": "r"}}));
-    assert_eq!(failed.last_failure().unwrap()["reason"], json!("r"));
+    let failure = failed.last_failure().unwrap();
+    assert_eq!((failure.at(), failure.reason()), (Some("t"), Some("r")));
     for odd in [json!({}), json!("r"), json!(null)] {
         assert_eq!(
             task(json!({"last_failure": odd})).last_failure(),

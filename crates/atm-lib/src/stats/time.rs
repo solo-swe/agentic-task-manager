@@ -61,24 +61,16 @@ fn waiting_intervals(item: &Item, now: i64) -> Vec<Interval> {
             out.push(Interval { start, end });
         }
     };
-    let ms = |v: Option<&Value>| {
-        v.and_then(Value::as_str)
-            .and_then(atm_common::time::parse_iso)
-            .map(|s| s * 1000)
-    };
     for r in item.task.review_rounds() {
-        add(ms(r.get("from")), ms(r.get("to")));
+        add(super::ms(r.from()), super::ms(r.to()));
     }
     for b in item.task.blocks() {
-        if b.get("on").and_then(Value::as_str) == Some("user") {
-            add(ms(b.get("from")), ms(b.get("to")));
+        if b.on() == Some("user") {
+            add(super::ms(b.from()), super::ms(b.to()));
         }
     }
     let requested = item.task.review_requested_at();
-    let recorded = item
-        .task
-        .review_rounds()
-        .any(|r| r.get("from").and_then(Value::as_str) == requested);
+    let recorded = item.task.review_rounds().any(|r| r.from() == requested);
     let on_you = matches!(item.waiting_on.as_deref(), Some("reviewer" | "user"));
     match item.kind {
         Some(Kind::Review) if on_you => add(super::ms(requested), Some(now)),

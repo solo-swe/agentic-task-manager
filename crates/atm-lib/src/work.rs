@@ -3,10 +3,10 @@
 //! waited: its review rounds (`reviews`, and the round open now) and its blocks (`blocks`, and the block now). The
 //! task views carry it (`derived.work`), and the summary's agent time is made of it.
 
-use atm_common::py::{py_str, truthy};
+use atm_common::task::HistoryEntry;
 use atm_common::time::{format_iso, parse_iso};
 use atm_common::{Kind, Task, Vocabulary};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 /// A stretch of work: (start, end) in seconds since 1970, and who did it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,19 +51,15 @@ impl Work {
     }
 }
 
-fn time(value: Option<&Value>) -> Option<i64> {
-    value.and_then(Value::as_str).and_then(parse_iso)
-}
-
 /// The `(from, to)` of each of a task's recorded stretches (its attempts, review rounds or blocks) that ended, with
-/// each one's `by`.
+/// each one's `by` (none when empty).
 fn intervals<'t>(
-    recorded: impl Iterator<Item = &'t Map<String, Value>>,
+    recorded: impl Iterator<Item = HistoryEntry<'t>>,
 ) -> Vec<(i64, i64, Option<String>)> {
     recorded
         .filter_map(|i| {
-            let (from, to) = (time(i.get("from"))?, time(i.get("to"))?);
-            let by = i.get("by").filter(|v| truthy(v)).map(py_str);
+            let (from, to) = (parse_iso(i.from()?)?, parse_iso(i.to()?)?);
+            let by = i.by().filter(|by| !by.is_empty()).map(String::from);
             (to >= from).then_some((from, to, by))
         })
         .collect()

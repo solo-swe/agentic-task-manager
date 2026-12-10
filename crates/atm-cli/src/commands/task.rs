@@ -538,8 +538,8 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
         lines.push(String::new());
         lines.push(format!(
             "  last failure: {}: {}",
-            py_str_opt(failure.get("at")),
-            py_str_opt(failure.get("reason"))
+            failure.at().unwrap_or("None"),
+            failure.reason().unwrap_or("None")
         ));
     }
     lines

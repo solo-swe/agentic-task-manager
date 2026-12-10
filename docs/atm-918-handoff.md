@@ -102,6 +102,16 @@ Left, roughly in the order I would take it:
    (`Lookup::view` returns `Value`), `workspaces.rs` (`summary`), `workspaces/listing.rs`, `workspaces/look.rs`,
    `leases.rs`, `work.rs`, `shown.rs`, `query.rs`, `review_pages/*`, `code/repository.rs`, `code/pull_requests.rs`.
    `crates/atm-common/schema/api.schema.json` describes these shapes and is the source for the structs.
+   Done of it so far: `code/repository.rs` (`set_repository` gives `RepositoryMove`), `code/pull_requests.rs`
+   (`record_merge` gives `MergeRecord`, its pending releases `PendingRelease`s served as the same map); a task's
+   histories (`attempts`, `blocks`, `review_rounds`, `sprint_history`, `last_failure`) are atm-common's borrowed
+   `HistoryEntry`, read by field, so `work.rs`, `stats/time.rs` and the sprints no longer parse them each their way.
+   An attempt's `by` that isn't text now reads as nobody (it was its JSON text), as any wrong-typed task field does.
+6. **The claims store** (`claims`, `completed`, `waiting`, `resolved`, `hints`): still a `Map<String, Value>` from
+   atm-db's `read_claims` / `ChangeData::claims_store` to some 40 files (`leases.rs`, `claims.rs`, `changes/*`,
+   `query.rs`, `shown.rs`, `status.rs`, `summary.rs`, `sprints.rs`, `delete.rs`, `worktrees.rs`, the API's and CLI's
+   claims). It becomes an entity like `Inbox`: a `ClaimsStore` in atm-common with typed `Claim`, completion and
+   waiting entries; expired claims are `Vec<Claim>`, not `Vec<Value>`.
 5. **atm-db's registry** still returns `Map<String, Value>` for a workspace's look (`look`, `edit_look`) and for
    `read_recent` / `write_recent`.
 

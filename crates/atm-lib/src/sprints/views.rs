@@ -25,11 +25,7 @@ fn history(task: &Task) -> impl DoubleEndedIterator<Item = (String, String)> + '
     task.sprint_history()
         .collect::<Vec<_>>()
         .into_iter()
-        .filter_map(|e| {
-            let sprint = e.get("sprint").and_then(Value::as_str)?;
-            let from = e.get("from").and_then(Value::as_str)?;
-            Some((sprint.to_string(), from.to_string()))
-        })
+        .filter_map(|e| Some((e.sprint()?.to_string(), e.from()?.to_string())))
 }
 
 /// Pulled into the sprint after it started: its entry for the sprint begins after the sprint's start (SR-4.5).

@@ -4,10 +4,12 @@
 //! are: a field of the wrong type reads as absent, and `atm doctor` reports it.
 
 mod editing;
+mod history_entry;
 mod reading;
 mod writing;
 
 pub use editing::{ListField, TextField};
+pub use history_entry::HistoryEntry;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

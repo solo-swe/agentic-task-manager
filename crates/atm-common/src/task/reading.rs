@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-use super::Task;
+use super::{HistoryEntry, Task};
 use crate::py::truthy;
 use crate::time::parse_iso;
 use crate::vocabulary::{Kind, Vocabulary};
@@ -200,31 +200,32 @@ impl Task {
 
     /// Why its last attempt failed, in a file from before notes (`{at, reason}`): a failure is a note now.
     #[must_use]
-    pub fn last_failure(&self) -> Option<&Map<String, Value>> {
+    pub fn last_failure(&self) -> Option<HistoryEntry<'_>> {
         self.fields
             .get("last_failure")
             .and_then(Value::as_object)
             .filter(|failure| !failure.is_empty())
+            .map(HistoryEntry::new)
     }
 
-    /// The sprints it was in, oldest first, each as stored (`{sprint, from, to}`).
-    pub fn sprint_history(&self) -> impl Iterator<Item = &Map<String, Value>> {
-        self.objects("sprint_history")
+    /// The sprints it was in, oldest first (`{sprint, from, to}`).
+    pub fn sprint_history(&self) -> impl Iterator<Item = HistoryEntry<'_>> {
+        self.objects("sprint_history").map(HistoryEntry::new)
     }
 
-    /// Each round of work on it, oldest first, as stored (`{from, to, by, outcome}`): one still going has no `to`.
-    pub fn attempts(&self) -> impl Iterator<Item = &Map<String, Value>> {
-        self.objects("attempts")
+    /// Each round of work on it, oldest first (`{from, to, by, outcome}`): one still going has no `to`.
+    pub fn attempts(&self) -> impl Iterator<Item = HistoryEntry<'_>> {
+        self.objects("attempts").map(HistoryEntry::new)
     }
 
-    /// Each time it was blocked, oldest first, as stored (`{from, to, on}`).
-    pub fn blocks(&self) -> impl Iterator<Item = &Map<String, Value>> {
-        self.objects("blocks")
+    /// Each time it was blocked, oldest first (`{from, to, on}`).
+    pub fn blocks(&self) -> impl Iterator<Item = HistoryEntry<'_>> {
+        self.objects("blocks").map(HistoryEntry::new)
     }
 
-    /// Each round of its review that ended, oldest first, as stored (`{from, to, decision}`).
-    pub fn review_rounds(&self) -> impl Iterator<Item = &Map<String, Value>> {
-        self.objects("reviews")
+    /// Each round of its review that ended, oldest first (`{from, to, decision}`).
+    pub fn review_rounds(&self) -> impl Iterator<Item = HistoryEntry<'_>> {
+        self.objects("reviews").map(HistoryEntry::new)
     }
 
     /// The requirements it meets, as written (an ID, or a link to where one is defined).
