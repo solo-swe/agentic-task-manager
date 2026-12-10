@@ -39,6 +39,27 @@ pub fn dumps(value: &Value) -> String {
     }
 }
 
+/// A field read as Python's `list(value or [])` reads it: a list's items, a text's characters, an object's keys; nothing
+/// for a missing or false value.
+///
+/// # Errors
+/// `Invalid` for a number or `true`, naming the field `key`: Python can't make a list of it.
+pub fn py_list(value: Option<&Value>, key: &str) -> crate::Result<Vec<Value>> {
+    match value {
+        None => Ok(Vec::new()),
+        Some(v) if !truthy(v) => Ok(Vec::new()),
+        Some(Value::Array(items)) => Ok(items.clone()),
+        Some(Value::String(text)) => {
+            Ok(text.chars().map(|c| Value::String(c.to_string())).collect())
+        }
+        Some(Value::Object(map)) => Ok(map.keys().map(|k| Value::String(k.clone())).collect()),
+        Some(other) => Err(crate::Error::Invalid(format!(
+            "{key} {}: expected a list",
+            py_repr(other)
+        ))),
+    }
+}
+
 /// Whether Python would take the value as true in `if value:`.
 #[must_use]
 pub fn truthy(value: &Value) -> bool {
@@ -284,6 +305,33 @@ mod tests {
             to_json(&json!({"a": [1, "é"], "b": {}, "c": []})),
             "{\n  \"a\": [\n    1,\n    \"é\"\n  ],\n  \"b\": {},\n  \"c\": []\n}"
         );
+    }
+
+    #[test]
+    fn a_list_field_is_read_as_python_reads_it() {
+        for (value, list) in [
+            (None, json!([])),
+            (Some(json!(null)), json!([])),
+            (Some(json!(false)), json!([])),
+            (Some(json!(0)), json!([])),
+            (Some(json!("")), json!([])),
+            (Some(json!([])), json!([])),
+            (Some(json!(["a", 1])), json!(["a", 1])),
+            (Some(json!("ab")), json!(["a", "b"])),
+            (Some(json!({"k": 1})), json!(["k"])),
+        ] {
+            assert_eq!(
+                json!(py_list(value.as_ref(), "files").unwrap()),
+                list,
+                "{value:?}"
+            );
+        }
+        for value in [json!(5), json!(true)] {
+            assert_eq!(
+                py_list(Some(&value), "files").unwrap_err().to_string(),
+                format!("files {}: expected a list", py_repr(&value))
+            );
+        }
     }
 
     #[test]

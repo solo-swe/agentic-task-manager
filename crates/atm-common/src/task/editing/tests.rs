@@ -157,3 +157,95 @@ fn a_list_field_is_read_as_stored_set_whole_and_dropped_when_empty() {
         Some(&Value::String("ux".into()))
     );
 }
+
+fn texts(list: &[&str]) -> Vec<String> {
+    list.iter().map(ToString::to_string).collect()
+}
+
+/// A list edit's case: the list stored, the entries added and removed, and the list after (none: unchanged, not
+/// written).
+type ListEditCase = (
+    Value,
+    &'static [&'static str],
+    &'static [&'static str],
+    Option<Value>,
+);
+
+#[test]
+fn an_edited_list_loses_what_is_removed_and_gains_what_it_lacked_at_the_end() {
+    let cases: [ListEditCase; 8] = [
+        (json!(["a", "b"]), &["c"], &[], Some(json!(["a", "b", "c"]))),
+        (json!(["a", "b"]), &["b"], &[], None),
+        (json!(["a", "b"]), &[], &["a"], Some(json!(["b"]))),
+        (json!(["a", "b"]), &[], &["z"], None),
+        (json!(["a", "b"]), &["a"], &["a"], Some(json!(["b"]))),
+        // a list emptied is written empty: whether it goes is the caller's
+        (json!(["a"]), &[], &["a"], Some(json!([]))),
+        // an entry that isn't a text stays
+        (json!([1, "a"]), &["b"], &["a"], Some(json!([1, "b"]))),
+        // read as Python reads it: a text is its characters
+        (json!("ab"), &[], &["a"], Some(json!(["b"]))),
+    ];
+    for (before, add, remove, after) in cases {
+        let mut task = Task::from_value(json!({"labels": before})).unwrap();
+        let changed = task
+            .edit_list(ListField::Labels, &texts(add), &texts(remove))
+            .unwrap();
+        assert_eq!(changed, after.is_some(), "{before} +{add:?} -{remove:?}");
+        assert_eq!(
+            task.to_value()["labels"],
+            after.unwrap_or(before.clone()),
+            "{before} +{add:?} -{remove:?}"
+        );
+    }
+    let mut none = Task::from_value(json!({})).unwrap();
+    assert!(
+        !none
+            .edit_list(ListField::Files, &[], &texts(&["a"]))
+            .unwrap()
+    );
+    assert_eq!(none.to_value().get("files"), None, "nothing written");
+    assert!(
+        none.edit_list(ListField::Files, &texts(&["a"]), &[])
+            .unwrap()
+    );
+    assert_eq!(none.to_value()["files"], json!(["a"]));
+}
+
+#[test]
+fn a_list_that_is_a_number_cant_be_edited() {
+    let mut task = Task::from_value(json!({"files": 5})).unwrap();
+    assert_eq!(
+        task.edit_list(ListField::Files, &texts(&["a"]), &[])
+            .unwrap_err()
+            .to_string(),
+        "files 5: expected a list"
+    );
+    assert_eq!(task.to_value()["files"], json!(5), "left as it was");
+}
+
+#[test]
+fn an_entry_is_added_once_and_a_field_that_isnt_a_list_becomes_one() {
+    let mut task = Task::from_value(json!({"components": ["api"], "labels": "ux"})).unwrap();
+    assert!(task.add_to(ListField::Components, "ui"));
+    assert!(!task.add_to(ListField::Components, "api"));
+    assert_eq!(task.to_value()["components"], json!(["api", "ui"]));
+    assert!(task.add_to(ListField::Labels, "a"));
+    assert_eq!(task.to_value()["labels"], json!(["a"]));
+    assert!(task.add_to(ListField::Related, "T-1"));
+    assert_eq!(task.to_value()["related"], json!(["T-1"]));
+}
+
+#[test]
+fn an_entry_removed_goes_everywhere_and_takes_the_emptied_field_with_it() {
+    let mut task =
+        Task::from_value(json!({"labels": ["a", "b", "a"], "files": ["x"], "related": "T-1"}))
+            .unwrap();
+    assert!(task.remove_from(ListField::Labels, "a"));
+    assert_eq!(task.to_value()["labels"], json!(["b"]));
+    assert!(!task.remove_from(ListField::Labels, "z"));
+    assert!(task.remove_from(ListField::Files, "x"));
+    assert_eq!(task.to_value().get("files"), None, "emptied: gone");
+    assert!(!task.remove_from(ListField::Related, "T-1"), "not a list");
+    assert!(!task.remove_from(ListField::UseCases, "u"), "not there");
+}

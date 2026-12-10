@@ -5,7 +5,6 @@ use atm_common::py::repr_str;
 use atm_common::task::ListField;
 use atm_common::{Component, Result, Task};
 use atm_db::working::ChangeData;
-use serde_json::Value;
 
 use super::invalid;
 
@@ -18,13 +17,6 @@ pub struct ComponentMove {
     pub by_files: Vec<String>,
 }
 
-fn list(task: &Task, field: ListField) -> Vec<Value> {
-    task.stored_list(field)
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-}
-
 /// One task of either file: the label (if given) becomes the component, and with `assign` a task whose files the
 /// component's globs match gets it too. Returns whether the label moved and whether the task changed.
 fn move_one(
@@ -33,24 +25,17 @@ fn move_one(
     label: Option<&str>,
     assign: bool,
 ) -> (bool, bool) {
-    let id = Value::from(component.id());
-    let labels = list(task, ListField::Labels);
-    let moved = label.is_some_and(|l| labels.iter().any(|x| x == l));
-    let mut current = list(task, ListField::Components);
-    let matched = assign && !current.contains(&id) && task.files().any(|f| component.holds(f));
-    if !(moved || matched) {
+    let moved = label.filter(|l| task.labels().any(|x| x == *l));
+    let held = task.components().any(|c| c == component.id());
+    let matched = assign && !held && task.files().any(|f| component.holds(f));
+    if moved.is_none() && !matched {
         return (false, false);
     }
-    if moved {
-        let kept: Vec<Value> = labels.into_iter().filter(|x| x.as_str() != label).collect();
-        task.set_list(ListField::Labels, kept);
-        task.drop_empty_list(ListField::Labels);
+    if let Some(label) = moved {
+        task.remove_from(ListField::Labels, label);
     }
-    if !current.contains(&id) {
-        current.push(id);
-        task.set_list(ListField::Components, current);
-    }
-    (moved, true)
+    task.add_to(ListField::Components, component.id());
+    (moved.is_some(), true)
 }
 
 /// Whether a task of `tasks` has `label`.

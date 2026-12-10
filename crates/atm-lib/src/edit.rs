@@ -8,7 +8,7 @@ use atm_common::components::{component_ids, suggest_components};
 use atm_common::edits::{set_sprint, status_for};
 use atm_common::ids::{new_task_uuid, task_key};
 use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resolve};
-use atm_common::py::{py_repr, py_str, repr_str, truthy};
+use atm_common::py::{py_list, py_repr, py_str, repr_str, truthy};
 use atm_common::task::{ListField, TextField};
 use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
@@ -72,34 +72,41 @@ fn allocate_ids(document: &mut ProjectRecord, count: usize) -> Vec<String> {
     ids
 }
 
-/// A field read as Python's `list(value or [])` reads it: a list's items, a text's characters, an object's keys.
-fn py_list(value: Option<&Value>, key: &str) -> Result<Vec<Value>> {
-    match value {
-        None => Ok(Vec::new()),
-        Some(v) if !truthy(v) => Ok(Vec::new()),
-        Some(Value::Array(items)) => Ok(items.clone()),
-        Some(Value::String(text)) => Ok(text.chars().map(|c| json!(c.to_string())).collect()),
-        Some(Value::Object(map)) => Ok(map.keys().map(|k| json!(k)).collect()),
-        Some(other) => Err(Error::Invalid(format!(
-            "{key} {}: expected a list",
-            py_repr(other)
-        ))),
-    }
-}
-
 /// The label rule: lowercase letters, digits, `-` and `_`, at most 32 characters.
 use atm_common::valid_label;
 
+fn label_refused(shown: &str) -> Error {
+    Error::Invalid(format!(
+        "label {shown}: use lowercase letters, digits, - and _ (at most 32 characters)"
+    ))
+}
+
+/// The labels given for a new task, as given: each a text the label rule allows.
 fn check_labels(labels: &[Value]) -> Result<()> {
-    for label in labels {
-        if !label.as_str().is_some_and(valid_label) {
-            return Err(Error::Invalid(format!(
-                "label {}: use lowercase letters, digits, - and _ (at most 32 characters)",
-                py_repr(label)
-            )));
-        }
+    match labels
+        .iter()
+        .find(|label| !label.as_str().is_some_and(valid_label))
+    {
+        Some(label) => Err(label_refused(&py_repr(label))),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// The labels `atm task edit` adds: each one the label rule allows.
+fn check_added_labels(labels: &[String]) -> Result<()> {
+    match labels.iter().find(|label| !valid_label(label)) {
+        Some(label) => Err(label_refused(&repr_str(label))),
+        None => Ok(()),
+    }
+}
+
+/// The components' IDs among `values`, each checked to be one of the project's (as [`component_ids`] checks them).
+fn component_names(vocab: &Vocabulary, values: &[Value]) -> Result<Vec<String>> {
+    Ok(component_ids(vocab, values)?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(String::from)
+        .collect())
 }
 
 /// The ID of the sprint called `name`, which a task can be put in: it must exist and not be closed (SR-2.5).
@@ -605,10 +612,6 @@ pub struct TaskEditReport {
     pub vocab: Vocabulary,
 }
 
-fn strings(values: &[String]) -> Vec<Value> {
-    values.iter().map(|v| json!(v)).collect()
-}
-
 /// Apply the edit to `task` (a copy: the caller writes it back only when this succeeds), at `stamp`. Returns the fields
 /// changed.
 #[allow(clippy::too_many_lines)] // reason: one step per option, in the order the Python edit_task applies them
@@ -630,18 +633,10 @@ fn edit_task(
     let edit_list = |task: &mut Task,
                      changed: &mut Vec<String>,
                      field: ListField,
-                     add: &[Value],
-                     remove: &[Value]|
+                     add: &[String],
+                     remove: &[String]|
      -> Result<()> {
-        let current = py_list(task.stored_list(field), field.name())?;
-        let mut updated: Vec<Value> = current
-            .iter()
-            .filter(|v| !remove.contains(v))
-            .cloned()
-            .collect();
-        updated.extend(add.iter().filter(|v| !current.contains(v)).cloned());
-        if updated != current {
-            task.set_list(field, updated);
+        if task.edit_list(field, add, remove)? {
             changed.push(field.name().into());
         }
         Ok(())
@@ -688,17 +683,16 @@ fn edit_task(
         task,
         &mut changed,
         ListField::Files,
-        &strings(&edit.add_files),
-        &strings(&edit.remove_files),
+        &edit.add_files,
+        &edit.remove_files,
     )?;
-    let labels = strings(&edit.add_labels);
-    check_labels(&labels)?;
+    check_added_labels(&edit.add_labels)?;
     edit_list(
         task,
         &mut changed,
         ListField::Labels,
-        &labels,
-        &strings(&edit.remove_labels),
+        &edit.add_labels,
+        &edit.remove_labels,
     )?;
     // An entry is an ID or a Markdown link to where it is defined (T-391): any text but an empty one
     for (field, what, add, remove) in [
@@ -718,7 +712,7 @@ fn edit_task(
         if add.iter().any(|v| atm_common::py::strip(v).is_empty()) {
             return Err(Error::Invalid(format!("an empty {what} can't be added")));
         }
-        edit_list(task, &mut changed, field, &strings(add), &strings(remove))?;
+        edit_list(task, &mut changed, field, add, remove)?;
     }
     for (field, value) in [
         (TextField::Release, &edit.release),
@@ -744,19 +738,17 @@ fn edit_task(
     }
     if edit.components_auto {
         let files = py_list(task.stored_list(ListField::Files), "files")?;
-        let suggested: Vec<Value> = suggest_components(&vocab, &files)
-            .into_iter()
-            .map(Value::String)
-            .collect();
+        let suggested = suggest_components(&vocab, &files);
         edit_list(task, &mut changed, ListField::Components, &suggested, &[])?;
     }
-    let components = component_ids(&vocab, &strings(&edit.add_components))?;
+    let given: Vec<Value> = edit.add_components.iter().map(|c| json!(c)).collect();
+    let components = component_names(&vocab, &given)?;
     edit_list(
         task,
         &mut changed,
         ListField::Components,
         &components,
-        &strings(&edit.remove_components),
+        &edit.remove_components,
     )?;
     let known: HashSet<String> = task_ids(&work.document).map(String::from).collect();
     for other in &edit.add_related {
@@ -779,8 +771,8 @@ fn edit_task(
         task,
         &mut changed,
         ListField::Related,
-        &strings(&edit.add_related),
-        &strings(&edit.remove_related),
+        &edit.add_related,
+        &edit.remove_related,
     )?;
     for field in [ListField::Components, ListField::Related] {
         task.drop_empty_list(field);
@@ -807,8 +799,8 @@ fn edit_task(
         task,
         &mut changed,
         ListField::Dependencies,
-        &strings(&edit.add_dependencies),
-        &strings(&edit.remove_dependencies),
+        &edit.add_dependencies,
+        &edit.remove_dependencies,
     )?;
     Ok(changed)
 }

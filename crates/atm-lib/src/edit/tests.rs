@@ -121,31 +121,6 @@ fn a_label_is_lowercase_letters_digits_dashes_and_underscores_up_to_32() {
 }
 
 #[test]
-fn a_list_field_is_read_as_python_reads_it() {
-    assert_eq!(py_list(None, "files").unwrap(), Vec::<Value>::new());
-    assert_eq!(
-        py_list(Some(&json!(null)), "files").unwrap(),
-        Vec::<Value>::new()
-    );
-    assert_eq!(
-        py_list(Some(&json!("")), "files").unwrap(),
-        Vec::<Value>::new()
-    );
-    assert_eq!(
-        py_list(Some(&json!("ab")), "files").unwrap(),
-        [json!("a"), json!("b")]
-    );
-    assert_eq!(
-        py_list(Some(&json!({"k": 1})), "files").unwrap(),
-        [json!("k")]
-    );
-    assert_eq!(
-        py_list(Some(&json!(5)), "files").unwrap_err().to_string(),
-        "files 5: expected a list"
-    );
-}
-
-#[test]
 fn a_new_task_needs_a_name_and_a_type_that_arent_empty() {
     for entry in [
         json!({"type": "feature"}),

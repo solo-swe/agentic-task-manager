@@ -61,7 +61,10 @@ flowchart TB
     Agents["FolderSkills, PlacedSkill, SkillState, HarnessPresence; WrittenSkill, SkillCopy, SkillAction, RefusedFolder (agents)"]:::done
     AgentsRecord["agents.json, what install wrote: still a JSON map (kept whole for an atm newer or older than this one)"]:::todo
     Check["check: reads the stored JSON on purpose (it checks what may be malformed); DoctorReport typed"]:::kept
-    Misc["edit, sprint views' settings, components/moving, served vocabulary"]:::todo
+    ListEdits["a task's list edits on Task (edit_list, add_to, remove_from; py_list in atm-common): atm task edit and components' moving hold no JSON"]:::done
+    NewTask["atm task add's given fields (NewTaskFields): raw input, read as the Python atm did; typing it changes what is accepted, to decide on real cases"]:::kept
+    SprintPlanned["sprint views of an unmigrated project: the phases migration runs on the stored format, on purpose"]:::kept
+    AsStored["shown as stored, to decide on real cases: a vocabulary label (the schema says text), a dependency's status, started_by, a tolerant read's problems, the agents' record"]:::todo
     SprintReport["SprintReport (atm-common): what closing a sprint records; SprintClosure carries it"]:::done
     Doctor["reviews doctor"]:::kept
   end
@@ -83,7 +86,8 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** what closing a sprint records (`SprintReport`, stored on the sprint as before; a report an older atm
+- **Done last:** a task's lists are edited by `Task` (`edit_list` for `atm task edit`, `add_to` and `remove_from` for
+  a component taking over a label), each keeping what a malformed list did before. Before it, what closing a sprint records (`SprintReport`, stored on the sprint as before; a report an older atm
   stored is kept as it is, and nothing reads one back). Before it, a skill (`Skill`, in atm-common) and where it goes: a `SkillFolder` (`.claude/skills`,
   `.agents/skills`, …) read by `AgentHarness`es (Claude Code, Codex, Cursor, …), which says where it is, how a
   skill goes in it and the skill's text there; the reports refer to them (`FolderSkills`, `WrittenSkill`) and serve
@@ -99,6 +103,6 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** the rest of step 6 (red in atm-lib: edit, the sprint views' settings, components' moving, the agents'
+- **Next:** the rest of step 6 (red in atm-lib: the sprint views' settings, the served vocabulary, the agents'
   record).
 - **Then:** step 7 (the front ends on `Project` and `Workspaces`), the rename, the docs, coverage and the review.

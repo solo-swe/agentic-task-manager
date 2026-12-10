@@ -6,7 +6,8 @@
 use serde_json::{Value, json};
 
 use super::Task;
-use crate::py::truthy;
+use crate::Result;
+use crate::py::{py_list, truthy};
 
 /// A field of a task that holds one text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +133,68 @@ impl Task {
     /// The list field becomes `entries`.
     pub fn set_list(&mut self, field: ListField, entries: Vec<Value>) {
         self.insert(field.name().into(), Value::Array(entries));
+    }
+
+    /// `atm task edit`'s change to the list field: the entries in `remove` go, then those in `add` it didn't hold come
+    /// last, in their order. What it held is read as Python's `list(value or [])` would ([`py_list`]), and an entry
+    /// that isn't a text stays. Whether that changed it; a list left as it was isn't written.
+    ///
+    /// # Errors
+    /// `Invalid` when the field holds a number or `true`, which isn't a list.
+    pub fn edit_list(
+        &mut self,
+        field: ListField,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<bool> {
+        let current = py_list(self.stored_list(field), field.name())?;
+        let named = |entry: &Value, names: &[String]| {
+            entry
+                .as_str()
+                .is_some_and(|text| names.iter().any(|n| n == text))
+        };
+        let mut updated: Vec<Value> = current
+            .iter()
+            .filter(|entry| !named(entry, remove))
+            .cloned()
+            .collect();
+        updated.extend(
+            add.iter()
+                .filter(|a| !current.iter().any(|entry| entry == a.as_str()))
+                .map(|a| json!(a)),
+        );
+        if updated == current {
+            return Ok(false);
+        }
+        self.set_list(field, updated);
+        Ok(true)
+    }
+
+    /// `entry` is added at the end of the list field, unless it holds it: a field that isn't a list becomes one with
+    /// `entry` alone. Whether it was added.
+    pub fn add_to(&mut self, field: ListField, entry: &str) -> bool {
+        let mut entries = match self.get(field.name()) {
+            Some(Value::Array(entries)) => entries.clone(),
+            _ => Vec::new(),
+        };
+        if entries.iter().any(|e| e == entry) {
+            return false;
+        }
+        entries.push(json!(entry));
+        self.set_list(field, entries);
+        true
+    }
+
+    /// Every `entry` leaves the list field; the field goes when that empties it. Whether it held one.
+    pub fn remove_from(&mut self, field: ListField, entry: &str) -> bool {
+        let Some(Value::Array(entries)) = self.get_mut(field.name()) else {
+            return false;
+        };
+        let before = entries.len();
+        entries.retain(|e| e != entry);
+        let removed = entries.len() < before;
+        self.drop_empty_list(field);
+        removed
     }
 
     /// What the text field holds when it is `from` becomes `to` (something the project renamed: a release, a type, a
