@@ -201,7 +201,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             let others =
                 atm_lib::workspaces::Workspaces::at(&project.state_dir()).key_users(&set.to, &root);
             let migrated = if legacy {
-                super::db::maintenance(cwd)?.migrate_to_keys()?
+                super::db::maintenance(project)?.migrate_to_keys()?
             } else {
                 None
             };
@@ -435,7 +435,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             }
             Ok(())
         }
-        ProjectCommand::Config => settings::config(ctx, cwd),
+        ProjectCommand::Config => settings::config(ctx, folder),
         ProjectCommand::Workflow(args) => settings::workflow(args, ctx, folder),
         ProjectCommand::Logo { action, path } => {
             settings::logo(action.as_deref(), path.as_deref(), ctx, folder)

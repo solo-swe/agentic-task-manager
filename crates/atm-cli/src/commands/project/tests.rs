@@ -499,6 +499,17 @@ fn the_logo_says_none_is_set_or_that_the_one_set_isnt_usable() {
 }
 
 #[test]
+fn the_config_is_where_the_task_files_are_and_a_store_without_files_says_so() {
+    let mut f = folder(json!([]), json!([]), json!({}));
+    assert_eq!(
+        run(ProjectCommand::Config, TEXT, &mut f)
+            .unwrap_err()
+            .to_string(),
+        "this project's store has no task files to maintain"
+    );
+}
+
+#[test]
 fn unsetting_the_logo_says_whether_one_was_set() {
     let mut f = folder(json!([]), json!([]), json!({"logo": "a.svg"}));
     run(logo(Some("unset"), None), TEXT, &mut f).unwrap();

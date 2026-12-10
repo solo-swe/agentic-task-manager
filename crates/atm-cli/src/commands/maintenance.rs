@@ -22,7 +22,7 @@ use atm_common::{Error, Result};
 use atm_lib::check::check_project;
 use serde_json::{Map, Value, json};
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// Held while one `atm service` checks for a server and starts one, so two at once start one.
 const SERVER_LOCK: &str = "server.lock";
@@ -37,13 +37,13 @@ const REAP_WAIT: Duration = Duration::from_secs(2);
 ///
 /// # Errors
 /// When there is no task data at all.
-pub fn doctor(files: bool, ctx: Context, cwd: &Path) -> Result<u8> {
-    let result = check_project(&Project::open(cwd)?, files)?;
+pub fn doctor(files: bool, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    let result = check_project(folder.project()?, files)?;
     // Messages name tasks as people know them, by key (ATM-557), in --json too (they are text, not data); before
     // grouping, so the lines of keys are packed by the keys' width
-    let labeler = super::Labeler::open(cwd);
-    let label =
-        |messages: &[String]| -> Vec<String> { messages.iter().map(|m| labeler.text(m)).collect() };
+    let mut label = |messages: &[String]| -> Vec<String> {
+        messages.iter().map(|m| folder.labeled(m)).collect()
+    };
     let (errors, warnings) = (&label(&result.errors), &label(&result.warnings));
     if ctx.json {
         print_json(&json!({"errors": errors, "warnings": warnings}));
@@ -328,7 +328,8 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
     let mut migrated = Vec::new();
     let mut listed = Value::Null;
     if !overview {
-        let migration = super::db::maintenance(cwd)?.migrate(false)?;
+        // Opened again after the migration, which may have moved the task file
+        let migration = super::db::maintenance(&Project::open(cwd)?)?.migrate(false)?;
         for line in &migration.lines {
             if line != "Nothing to migrate." {
                 lines.push(line.clone());

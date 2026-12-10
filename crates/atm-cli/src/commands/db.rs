@@ -11,7 +11,7 @@ use atm_lib::settings::{ProjectSetup, set_up_project};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// The task files' maintenance commands.
 #[derive(Debug, Subcommand)]
@@ -56,12 +56,12 @@ pub enum DbCommand {
     },
 }
 
-/// The store operations of the project at or above `cwd` (`project.store_maintenance()`).
+/// The store operations of `project` (`project.store_maintenance()`).
 ///
 /// # Errors
-/// The project can't be opened, or its store has no such operations.
-pub(crate) fn maintenance(cwd: &Path) -> Result<StoreMaintenance> {
-    Project::open(cwd)?
+/// Its store has no such operations (it keeps no task files).
+pub(crate) fn maintenance(project: &Project) -> Result<StoreMaintenance> {
+    project
         .store_maintenance()
         .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))
 }
@@ -101,7 +101,7 @@ fn describe_kept(kept: &[KeptTask]) -> String {
 
 fn archive(
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
     sprints: Vec<String>,
     before: Option<String>,
     keep_days: Option<f64>,
@@ -113,12 +113,12 @@ fn archive(
         dry_run: ctx.dry_run,
     };
     let whole = request.sprints.is_empty() && request.before.is_none();
-    let mut project = Project::open(cwd)?;
-    let result = archive_finished(&mut project, &request)?;
+    let project = folder.project()?;
+    let result = archive_finished(project, &request)?;
     // The inbox's decided items too (ATM-760, docs/inbox-design.md §4), by the same keep-days, when the archive isn't
     // limited to a sprint or a date (those are the tasks')
     let inbox_moved = if whole && !ctx.dry_run {
-        atm_lib::inbox::archive(&mut project, keep_days)?
+        atm_lib::inbox::archive(project, keep_days)?
     } else {
         Vec::new()
     };
@@ -178,12 +178,12 @@ fn archive(
     Ok(())
 }
 
-fn unarchive(ctx: Context, cwd: &Path, ids: &[String]) -> Result<()> {
+fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result<()> {
     if ctx.dry_run {
         println!("[dry-run] would unarchive {}", ids.join(", "));
         return Ok(());
     }
-    let mut project = Project::open(cwd)?;
+    let project = folder.project()?;
     // Inbox items (ATM-IN-3 or IN-3, ATM-831) come back into the inbox (ATM-760); the rest are tasks
     let (items, tasks): (Vec<String>, Vec<String>) = ids
         .iter()
@@ -192,13 +192,13 @@ fn unarchive(ctx: Context, cwd: &Path, ids: &[String]) -> Result<()> {
     let back = if items.is_empty() {
         Vec::new()
     } else {
-        atm_lib::inbox::unarchive(&mut project, &items)?
+        atm_lib::inbox::unarchive(project, &items)?
     };
     let result = if tasks.is_empty() {
         None
     } else {
         let stored = project.resolve_tasks(&tasks)?;
-        Some(unarchive_tasks(&mut project, &stored)?)
+        Some(unarchive_tasks(project, &stored)?)
     };
     let (restored, moves_back) =
         result.map_or_else(|| (Vec::new(), Vec::new()), |r| (r.restored, r.moves_back));
@@ -303,11 +303,12 @@ fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Run a `db` command in `cwd`; its exit code (1 when a merge kept conflicting edits).
+/// Run a `db` command in `folder`; its exit code (1 when a merge kept conflicting edits).
 ///
 /// # Errors
 /// What the store refuses.
-pub fn run(command: DbCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    let cwd = folder.path();
     match command {
         DbCommand::Migrate => {
             if ctx.dry_run {
@@ -316,7 +317,7 @@ pub fn run(command: DbCommand, ctx: Context, cwd: &Path) -> Result<u8> {
                 );
                 return Ok(0);
             }
-            let migration = maintenance(cwd)?.migrate(true)?;
+            let migration = maintenance(folder.project()?)?.migrate(true)?;
             if ctx.json {
                 print_json(&Value::Object(migration.result));
             } else {
@@ -355,8 +356,11 @@ pub fn run(command: DbCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             sprint,
             before,
             keep_days,
-        } => archive(ctx, cwd, sprint, before, keep_days).map(|()| 0),
-        DbCommand::Unarchive { ids } => unarchive(ctx, cwd, &ids).map(|()| 0),
+        } => archive(ctx, folder, sprint, before, keep_days).map(|()| 0),
+        DbCommand::Unarchive { ids } => unarchive(ctx, folder, &ids).map(|()| 0),
         DbCommand::Init { meta_file } => init(ctx, cwd, meta_file.as_deref()).map(|()| 0),
     }
 }
+
+#[cfg(test)]
+mod tests;

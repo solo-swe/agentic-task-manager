@@ -447,8 +447,8 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
         Command::Claim(command) => commands::claim::run(command, ctx, folder).map(|()| 0),
         Command::Review(command) => commands::review::run(command, ctx, &cwd),
         Command::Vcs(command) => commands::vcs::run(command, ctx, folder).map(|()| 0),
-        Command::Db(command) => commands::db::run(command, ctx, &cwd),
-        Command::Doctor { files } => commands::maintenance::doctor(files, ctx, &cwd),
+        Command::Db(command) => commands::db::run(command, ctx, folder),
+        Command::Doctor { files } => commands::maintenance::doctor(files, ctx, folder),
         Command::Service {
             action,
             open,
@@ -482,7 +482,9 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
             commands::meta::version(ctx);
             Ok(0)
         }
-        Command::LockTest { seconds } => commands::db::maintenance(&cwd)
+        Command::LockTest { seconds } => folder
+            .project()
+            .and_then(|p| commands::db::maintenance(p))
             .and_then(|m| m.hold_lock_for_test(seconds))
             .map(|()| 0),
         Command::ClaimWatch(args) => {

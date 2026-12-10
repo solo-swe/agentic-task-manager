@@ -1,7 +1,5 @@
 //! `atm project config|workflow|logo`, as the Python atm's `cli/commands/project.py` has them.
 
-use std::path::Path;
-
 use atm_common::py::{py_str, truthy};
 use atm_common::{Error, Result};
 use atm_lib::Project;
@@ -34,8 +32,8 @@ fn dry(ctx: Context, what: &str) -> bool {
 ///
 /// # Errors
 /// A task folder that fails its checks.
-pub fn config(ctx: Context, cwd: &Path) -> Result<()> {
-    let paths = crate::commands::db::maintenance(cwd)?.task_paths()?;
+pub fn config(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let paths = crate::commands::db::maintenance(folder.project()?)?.task_paths()?;
     if ctx.json {
         print_json(&serde_json::json!(paths));
         return Ok(());
