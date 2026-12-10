@@ -82,6 +82,25 @@ fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
     );
 }
 
+/// The runtime a project runs in: the workspaces of its state folder, its clock and its environment
+#[test]
+fn a_projects_runtime_is_its_state_folder_clock_and_environment() {
+    let dir = TestDir::new();
+    let project = of_parts()
+        .open_project(&memory("memory:app"), false)
+        .unwrap()
+        .with_state_dir(dir.path().to_path_buf());
+    let runtime = AtmRuntime::of_project(&project);
+    assert_eq!(runtime.config().state_dir(), dir.path());
+    assert_eq!(runtime.clock().now(), 1_000);
+    assert_eq!(
+        runtime.environment().var("ATM_AGENT").as_deref(),
+        Some("claude:x")
+    );
+    assert!(runtime.workspaces().create("work").unwrap());
+    assert!(dir.path().join("workspaces/work.json").is_file());
+}
+
 #[test]
 fn a_scheme_it_has_none_of_or_a_project_its_scheme_hasnt_is_refused() {
     let runtime = of_parts();

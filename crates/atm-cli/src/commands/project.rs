@@ -198,8 +198,9 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             } else {
                 atm_lib::settings::set_project_key(project, &key)?
             };
-            let others =
-                atm_lib::workspaces::Workspaces::at(&project.state_dir()).key_users(&set.to, &root);
+            let others = atm_lib::AtmRuntime::of_project(project)
+                .workspaces()
+                .key_users(&set.to, &root);
             let migrated = if legacy {
                 super::db::maintenance(project)?.migrate_to_keys()?
             } else {

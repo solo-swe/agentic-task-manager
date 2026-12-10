@@ -50,6 +50,15 @@ impl AtmRuntime {
         Self::new(config, workspaces)
     }
 
+    /// The runtime `project` runs in, as far as it holds it: its state folder's workspaces, its clock and environment
+    /// (a unit test's, so what it opens through them reads nothing of the user's).
+    #[must_use]
+    pub fn of_project(project: &Project) -> Self {
+        Self::of(AtmConfig::new(project.state_dir()))
+            .with_clock(Arc::clone(project.clock()))
+            .with_environment(Arc::clone(project.environment()))
+    }
+
     /// The runtime of these parts: `config`, and its workspaces in `workspaces`; its projects in folders, on the
     /// system's clock in the process's environment until given others.
     #[must_use]
