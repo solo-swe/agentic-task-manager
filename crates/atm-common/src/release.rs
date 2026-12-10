@@ -1,15 +1,18 @@
 //! A release of the project (`meta.releases`, docs/sprints-and-releases-design.md §3.3): what sprints and tasks
 //! deliver to. A [`Release`] is one the project's vocabulary checked, so its ID is a short ID, its state one of the
-//! three, its target a date and its name and release time texts; it owns its stored object, which a served view is
-//! made of ([`Release::to_value`]).
+//! three, its target a date and its name and release time texts; read leniently ([`crate::stored`]), it is written back
+//! as the task file had it, and served with its state said ([`Release::to_value`]).
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::Instant;
+use crate::ids::ReleaseId;
+use crate::stored::{StoredLayout, lenient, lenient_object, stored_record};
 
 /// Where a release stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ReleaseState {
     /// Still to come.
     Planned,
@@ -54,140 +57,186 @@ impl ReleaseField {
     }
 }
 
-/// A release as the project's vocabulary checked it, kept as the file has it: one without a state is planned, and
-/// says so where it is served, not in the file.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Release {
-    fields: Map<String, Value>,
+/// The pull request whose merge released a release: its number, and its address when it is known.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestRef {
+    pub number: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
+
+/// A release as the project's vocabulary checked it. One without a state is planned, and says so where it is served,
+/// not in the file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Release {
+    id: ReleaseId,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    state: Option<ReleaseState>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    name: Option<String>,
+    /// The day it is planned for, `YYYY-MM-DD` as the vocabulary checked it.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    target: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pr: Option<PullRequestRef>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    released_at: Option<Instant>,
+    #[serde(skip)]
+    layout: StoredLayout,
+}
+
+stored_record!(Release);
 
 impl Release {
     /// The release a checked `meta.releases` entry is: the vocabulary's to make, once the entry passed its checks.
-    pub(crate) fn checked(fields: Map<String, Value>) -> Self {
-        Self { fields }
+    ///
+    /// # Errors
+    /// When the entry has no ID that is a release's, which the vocabulary checks first.
+    pub(crate) fn checked(stored: Map<String, Value>) -> serde_json::Result<Self> {
+        Self::of_stored(stored)
     }
 
     /// A new release `id`, planned. Whether the ID may be used is the releases' rules' to check, and the vocabulary's
     /// when the project is read again.
     #[must_use]
-    pub fn planned(id: &str) -> Self {
-        let mut fields = Map::new();
-        fields.insert("id".into(), Value::String(id.into()));
-        fields.insert("state".into(), Value::String("planned".into()));
-        Self { fields }
+    pub fn planned(id: ReleaseId) -> Self {
+        Self {
+            id,
+            state: Some(ReleaseState::Planned),
+            name: None,
+            target: None,
+            pr: None,
+            released_at: None,
+            layout: StoredLayout::default(),
+        }
     }
 
     /// The entry as the task file keeps it.
-    pub(crate) fn stored(&self) -> &Map<String, Value> {
-        &self.fields
+    pub(crate) fn stored(&self) -> Map<String, Value> {
+        self.to_stored()
     }
 
-    fn put(&mut self, field: &str, value: &str) {
-        self.fields
-            .insert(field.into(), Value::String(value.into()));
+    fn field_mut(&mut self, field: ReleaseField) -> &mut Option<String> {
+        match field {
+            ReleaseField::Name => &mut self.name,
+            ReleaseField::Target => &mut self.target,
+        }
     }
 
     /// The field becomes `value`. Whether that changed it.
     pub fn set(&mut self, field: ReleaseField, value: &str) -> bool {
-        if self.text(field.name()) == Some(value) {
+        let own = self.field_mut(field);
+        if own.as_deref() == Some(value) {
             return false;
         }
-        self.put(field.name(), value);
+        *own = Some(value.to_string());
         true
     }
 
     /// The field goes. Whether the release had it.
     pub fn unset(&mut self, field: ReleaseField) -> bool {
-        self.fields.shift_remove(field.name()).is_some()
+        self.layout.forget(field.name());
+        self.field_mut(field).take().is_some()
     }
 
     /// Its ID is `id` from now on (the tasks and sprints that name it follow in the same change).
-    pub fn rename(&mut self, id: &str) {
-        self.put("id", id);
+    pub fn rename(&mut self, id: ReleaseId) {
+        self.id = id;
     }
 
     /// It is released, at `at`.
     pub fn release(&mut self, at: Instant) {
-        self.put("state", "released");
-        self.put("released_at", &at.to_string());
+        self.state = Some(ReleaseState::Released);
+        self.released_at = Some(at);
     }
 
     /// It is planned again: when it was released goes.
     pub fn plan_again(&mut self) {
-        self.put("state", "planned");
-        self.fields.shift_remove("released_at");
+        self.state = Some(ReleaseState::Planned);
+        self.released_at = None;
+        self.layout.forget("released_at");
     }
 
     /// It leaves the open releases, kept for the record.
     pub fn archive(&mut self) {
-        self.put("state", "archived");
+        self.state = Some(ReleaseState::Archived);
     }
 
     /// It is released by the merge of pull request `number` (at `url`, when its address is known), at `at`.
     pub fn release_by_pull_request(&mut self, number: i64, url: Option<&str>, at: Instant) {
-        self.put("state", "released");
         self.record_pull_request(number, url);
-        self.put("released_at", &at.to_string());
+        self.release(at);
     }
 
     /// The pull request that released it is `number`, at `url` when its address is known.
     pub fn record_pull_request(&mut self, number: i64, url: Option<&str>) {
-        let mut record = Map::new();
-        record.insert("number".into(), Value::from(number));
-        if let Some(url) = url {
-            record.insert("url".into(), Value::String(url.into()));
-        }
-        self.fields.insert("pr".into(), Value::Object(record));
-    }
-
-    fn text(&self, field: &str) -> Option<&str> {
-        self.fields.get(field).and_then(Value::as_str)
+        self.pr = Some(PullRequestRef {
+            number,
+            url: url.map(String::from),
+        });
     }
 
     /// What sprints and tasks name it by, exactly as written (`1.0`, `Beta`).
     #[must_use]
-    pub fn id(&self) -> &str {
-        self.text("id").unwrap_or_default()
+    pub fn id(&self) -> &ReleaseId {
+        &self.id
     }
 
     /// What people call it, when that isn't its ID.
     #[must_use]
     pub fn name(&self) -> Option<&str> {
-        self.text("name")
+        self.name.as_deref()
     }
 
     /// Where it stands.
     #[must_use]
     pub fn state(&self) -> ReleaseState {
-        match self.text("state") {
-            Some("released") => ReleaseState::Released,
-            Some("archived") => ReleaseState::Archived,
-            _ => ReleaseState::Planned,
-        }
+        self.state.unwrap_or(ReleaseState::Planned)
     }
 
     /// The day it is planned for (`YYYY-MM-DD`).
     #[must_use]
     pub fn target(&self) -> Option<&str> {
-        self.text("target")
+        self.target.as_deref()
     }
 
     /// When it was released; none when that isn't a time.
     #[must_use]
     pub fn released_at(&self) -> Option<Instant> {
-        self.text("released_at").and_then(Instant::parse)
+        self.released_at
     }
 
-    /// The pull request that released it (`{number, url}`), as stored.
+    /// The pull request that released it.
     #[must_use]
-    pub fn pull_request(&self) -> Option<&Map<String, Value>> {
-        self.fields.get("pr").and_then(Value::as_object)
+    pub fn pull_request(&self) -> Option<&PullRequestRef> {
+        self.pr.as_ref()
     }
 
     /// The release for what atm serves and prints of it: as the task file has it, with its state said.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        let mut served = self.fields.clone();
+        let mut served = self.to_stored();
         if !served.contains_key("state") {
             served.insert("state".into(), Value::String(self.state().name().into()));
         }

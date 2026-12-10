@@ -53,15 +53,15 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
     let active = vocab.active_sprint()?;
     let in_active: Vec<&&Task> = tasks
         .iter()
-        .filter(|t| vocab.sprint_id_of(t) == Some(active.id()))
+        .filter(|t| vocab.sprint_id_of(t) == Some(active.id().as_str()))
         .collect();
     let given = |value: Option<&str>| value.filter(|v| !v.is_empty()).map(String::from);
     let kind = |t: &Task| t.kind(vocab);
     Some(SprintStatus {
-        id: given(Some(active.id())),
+        id: Some(active.id().to_string()),
         goal: given(active.goal()),
         due: given(active.due()),
-        release: given(active.release()),
+        release: active.release().map(ToString::to_string),
         start: active.started_at(),
         done: in_active
             .iter()

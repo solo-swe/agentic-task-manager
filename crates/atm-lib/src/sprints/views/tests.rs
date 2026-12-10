@@ -114,7 +114,7 @@ fn each_sprint_in_order_with_its_figures_by_one_rule() {
         .iter()
         .map(|s| {
             (
-                s.sprint.id(),
+                s.sprint.id().as_str(),
                 s.progress.done,
                 s.progress.total,
                 s.progress.percent,
@@ -178,7 +178,7 @@ fn an_unmigrated_projects_phases_are_the_sprints_the_migration_would_make() {
         .iter()
         .map(|s| {
             (
-                s.sprint.id(),
+                s.sprint.id().as_str(),
                 s.sprint.state(),
                 s.progress.done,
                 s.progress.total,

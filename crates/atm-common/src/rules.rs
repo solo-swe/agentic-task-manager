@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use serde_json::Value;
 
 use crate::error::{Error, Result};
-use crate::ids::ForeignReference;
+use crate::ids::{ForeignReference, ReleaseId};
 use crate::py::repr_str;
 use crate::vocabulary::{Kind, REVIEW_MODES, Vocabulary};
 use crate::{Component, Release, Sprint, SprintState, Task};
@@ -47,7 +47,7 @@ impl Vocabulary {
     /// The ID of the sprint `task` is in, as the project writes it, if the project has that sprint.
     #[must_use]
     pub fn sprint_id_of(&self, task: &Task) -> Option<&str> {
-        self.sprint_of(task).map(Sprint::id)
+        self.sprint_of(task).map(|sprint| sprint.id().as_str())
     }
 
     /// The active sprint, if one is (ATM-681: the one lookup; the vocabulary allows one at most).
@@ -72,7 +72,7 @@ impl Vocabulary {
         if self.find_release(release).is_some() {
             return Ok(());
         }
-        let ids: Vec<&str> = self.releases.iter().map(Release::id).collect();
+        let ids: Vec<&str> = self.releases.iter().map(|r| r.id().as_str()).collect();
         let known = if ids.is_empty() {
             "none yet: atm release add <R>".to_string()
         } else {
@@ -87,9 +87,11 @@ impl Vocabulary {
     /// A task's release: its own, else its sprint's (SR-2.6), if any.
     #[must_use]
     pub fn effective_release<'a>(&'a self, task: &'a Task) -> Option<&'a str> {
-        task.release()
-            .filter(|own| !own.is_empty())
-            .or_else(|| self.sprint_of(task).and_then(Sprint::release))
+        task.release().filter(|own| !own.is_empty()).or_else(|| {
+            self.sprint_of(task)
+                .and_then(Sprint::release)
+                .map(ReleaseId::as_str)
+        })
     }
 
     /// The component whose ID is `id`, if the project has it.

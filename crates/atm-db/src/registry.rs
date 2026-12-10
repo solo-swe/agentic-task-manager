@@ -102,23 +102,26 @@ fn text(path: &Path) -> String {
 
 /// The ID for the project at `path`: `wanted` unless another project already has it or it isn't a valid ID; then one
 /// made from the path, so two projects never shadow each other (F18).
-fn unique_id(registry: &WorkspaceRecord, path: &str, wanted: &str) -> String {
+fn unique_id(registry: &WorkspaceRecord, path: &str, wanted: &str) -> ProjectId {
     let taken = registry
         .projects()
         .iter()
         .filter(|e| e.path() != path)
-        .any(|e| e.id() == Some(wanted));
-    let valid = ProjectId::parse(wanted).is_ok();
-    if valid && !taken {
-        return wanted.to_string();
+        .any(|e| e.id().is_some_and(|id| id == wanted));
+    let valid = ProjectId::parse(wanted);
+    if let Ok(id) = &valid
+        && !taken
+    {
+        return id.clone();
     }
     let suffix = &sha1_hex(path.as_bytes())[..7];
-    let base = if valid && wanted.len() <= 56 {
+    let base = if valid.is_ok() && wanted.len() <= 56 {
         wanted
     } else {
         "p"
     };
-    format!("{base}-{suffix}")
+    ProjectId::parse(&format!("{base}-{suffix}"))
+        .expect("an ID of at most 56 characters and 8 more is one")
 }
 
 /// What the project at `path` stores of itself, or none without a readable tasks.json (one with a list of tasks).
@@ -196,7 +199,7 @@ fn update_entry(
         registry.add(ProjectEntry::new(&id, &name, &key, stamp));
         return Registration::Added;
     };
-    let changed = entry.id() != Some(id.as_str()) || entry.name() != Some(name.as_str());
+    let changed = entry.id() != Some(&id) || entry.name() != Some(name.as_str());
     if !changed && !seen_long_ago(entry) {
         return Registration::Unchanged;
     }
@@ -259,8 +262,7 @@ pub fn registered_id(store: &dyn WorkspaceStore, paths: &Paths) -> (String, bool
         .projects(&WorkspaceId::default_workspace(), Order::Display)
         .into_iter()
         .find(|e| e.path() == key)
-        .and_then(|e| e.id().map(String::from))
-        .filter(|id| !id.is_empty());
+        .and_then(|e| e.id().map(|id| id.as_str().to_string()));
     (
         given.unwrap_or_else(|| project_id(&project, &key)),
         project.on_dashboard(),
@@ -411,7 +413,7 @@ pub fn remove_project(
         let at = record
             .projects()
             .iter()
-            .position(|e| e.id().is_some_and(named) || named(e.path()));
+            .position(|e| e.id().is_some_and(|id| named(id.as_str())) || named(e.path()));
         removed = at.map(|at| record.remove(at));
         Ok(removed.is_some())
     })?;

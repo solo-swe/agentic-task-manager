@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use atm_common::{ProjectEntry, WorkspaceId};
+use atm_common::{ProjectEntry, ProjectId, WorkspaceId};
 
 use super::FileWorkspaceStore;
 use crate::subscription::{quiet, told};
@@ -23,7 +23,7 @@ fn a_subscription_tells_when_a_list_or_the_workspaces_change() {
     store
         .update(&default, &mut |record| {
             record.add(ProjectEntry::new(
-                "one",
+                &ProjectId::parse("one").unwrap(),
                 "one",
                 "/w/one",
                 atm_common::Instant::parse("2026-12-10T00:00:00Z").unwrap(),

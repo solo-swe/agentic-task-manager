@@ -1,15 +1,17 @@
 //! One item of the inbox (docs/inbox-design.md §2–§3): what someone noted for later, open until it is discarded with a
 //! reason or injected into the tasks made from it, with the thread of replies under it (docs/inbox-replies-design.md).
-//! An [`InboxItem`] is one the inbox checked, so it has an `IN-<n>` ID and a state atm knows; it owns its stored
-//! object, and what this atm doesn't know of it is kept as it is.
+//! An [`InboxItem`] is one the inbox checked, so it has an `IN-<n>` ID and a state atm knows; read leniently
+//! ([`crate::stored`]), it is written back as the file had it, what this atm doesn't know of it kept.
 
-use serde::{Serialize, Serializer};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
 use super::{
     InboxState, ReplyKind, ThreadReply, item_id, item_key, item_number, reply_id, reply_number,
 };
 use crate::Instant;
+use crate::stored::{StoredLayout, lenient, lenient_list, stored_record};
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,17 +45,7 @@ impl InboxReply {
     /// The reply as the file keeps it and atm serves it: `answers` and `from_project` only when it has them.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        let mut stored = json!({
-            "id": self.id, "kind": self.kind.as_str(),
-            "by": self.by, "at": self.at, "body": self.body,
-        });
-        if let Some(question) = &self.answers {
-            stored["answers"] = json!(question);
-        }
-        if let Some(project) = &self.from_project {
-            stored["from_project"] = json!(project);
-        }
-        stored
+        Value::Object(ReplyRecord::of(self).to_stored())
     }
 }
 
@@ -63,79 +55,235 @@ impl Serialize for InboxReply {
     }
 }
 
-/// An inbox item as the inbox checked it, kept as the file has it.
-#[derive(Debug, Clone, PartialEq)]
+/// A reply as the thread's file has it, each field read leniently: one written elsewhere may lack any of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+struct ReplyRecord {
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    id: Option<String>,
+    /// None for a kind this atm doesn't know.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    kind: Option<ReplyKind>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    by: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    at: Option<Instant>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    body: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    answers: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    from_project: Option<String>,
+    #[serde(skip)]
+    layout: StoredLayout,
+}
+
+stored_record!(ReplyRecord, Serialize);
+
+impl ReplyRecord {
+    fn of(reply: &InboxReply) -> Self {
+        Self {
+            id: Some(reply.id.clone()),
+            kind: Some(reply.kind),
+            by: Some(reply.by.clone()),
+            at: Some(reply.at),
+            body: Some(reply.body.clone()),
+            answers: reply.answers.clone(),
+            from_project: reply.from_project.clone(),
+            layout: StoredLayout::default(),
+        }
+    }
+
+    fn is(&self, kind: ReplyKind) -> bool {
+        self.kind == Some(kind)
+    }
+}
+
+/// An inbox item as the inbox checked it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct InboxItem {
-    fields: Map<String, Value>,
+    /// `IN-12`, as the file keeps it (any case).
+    id: String,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    text: Option<String>,
+    state: InboxState,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    created_at: Option<Instant>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    created_by: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    updated_at: Option<Instant>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    from_project: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    updated_by: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    reason: Option<String>,
+    /// The keys of the tasks it became.
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    tasks: Option<Vec<String>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    decided_at: Option<Instant>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    decided_by: Option<String>,
+    /// Each of the thread's entries, one that isn't a reply object read as a reply with no fields.
+    #[serde(
+        default,
+        deserialize_with = "lenient_replies",
+        skip_serializing_if = "Option::is_none"
+    )]
+    replies: Option<Vec<ReplyRecord>>,
+    #[serde(skip)]
+    layout: StoredLayout,
+}
+
+stored_record!(InboxItem, Serialize);
+
+/// A thread as stored: every entry a reply, one that isn't an object one with no fields; none when it isn't a list.
+fn lenient_replies<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<ReplyRecord>>, D::Error> {
+    let Value::Array(entries) = Value::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        entries
+            .into_iter()
+            .map(|entry| match entry {
+                Value::Object(fields) => ReplyRecord::of_stored(fields),
+                _ => ReplyRecord::of_stored(Map::new()),
+            })
+            .collect::<serde_json::Result<_>>()
+            .map_err(D::Error::custom)?,
+    ))
 }
 
 impl InboxItem {
-    /// The item a checked entry of the inbox is: the inbox's to make, once the entry passed its checks.
-    pub(crate) fn checked(fields: Map<String, Value>) -> Self {
-        Self { fields }
-    }
-
     /// A new, open item number `number`: `text` as `by` noted it at `at`; `from` the project it comes from, when that
     /// isn't the inbox's own (ATM-772).
     #[must_use]
     pub fn new(number: u64, text: &str, by: &str, at: Instant, from: Option<&str>) -> Self {
-        let mut fields = Map::new();
-        fields.insert("id".into(), json!(item_id(number)));
-        fields.insert("text".into(), json!(text));
-        fields.insert("state".into(), json!(InboxState::Created.as_str()));
-        fields.insert("created_at".into(), json!(at));
-        fields.insert("created_by".into(), json!(by));
-        fields.insert("updated_at".into(), json!(at));
-        if let Some(from) = from {
-            fields.insert("from_project".into(), json!(from));
+        Self {
+            id: item_id(number),
+            text: Some(text.to_string()),
+            state: InboxState::Created,
+            created_at: Some(at),
+            created_by: Some(by.to_string()),
+            updated_at: Some(at),
+            from_project: from.map(String::from),
+            updated_by: None,
+            reason: None,
+            tasks: None,
+            decided_at: None,
+            decided_by: None,
+            replies: None,
+            layout: StoredLayout::default(),
         }
-        Self { fields }
-    }
-
-    fn text_field(&self, name: &str) -> Option<&str> {
-        self.fields.get(name).and_then(Value::as_str)
-    }
-
-    fn set(&mut self, name: &str, value: Value) {
-        self.fields.insert(name.into(), value);
     }
 
     /// Its ID in its project, as the file keeps it: `IN-12`.
     #[must_use]
     pub fn id(&self) -> &str {
-        self.text_field("id").unwrap_or_default()
+        &self.id
     }
 
     /// The number its ID names.
     #[must_use]
     pub fn number(&self) -> u64 {
-        item_number(self.id()).unwrap_or(0)
+        item_number(&self.id).unwrap_or(0)
     }
 
     /// Where it is: open, discarded or injected.
     #[must_use]
     pub fn state(&self) -> InboxState {
-        self.text_field("state")
-            .and_then(InboxState::parse)
-            .unwrap_or(InboxState::Created)
+        self.state
     }
 
     /// What was noted.
     #[must_use]
     pub fn text(&self) -> &str {
-        self.text_field("text").unwrap_or_default()
+        self.text.as_deref().unwrap_or_default()
     }
 
     /// Why it was discarded.
     #[must_use]
     pub fn reason(&self) -> Option<&str> {
-        self.text_field("reason")
+        self.reason.as_deref()
     }
 
     /// Who discarded or injected it.
     #[must_use]
     pub fn decided_by(&self) -> Option<&str> {
-        self.text_field("decided_by")
+        self.decided_by.as_deref()
     }
 
     /// Its thread as it reads now, oldest first: each reply, a question with whether it is still open.
@@ -145,17 +293,16 @@ impl InboxItem {
         self.replies()
             .iter()
             .map(|reply| {
-                let text = |name: &str| reply.get(name).and_then(Value::as_str);
-                let id = text("id").unwrap_or_default();
+                let id = reply.id.clone().unwrap_or_default();
                 ThreadReply {
-                    id: id.to_string(),
-                    kind: text("kind").and_then(ReplyKind::parse),
-                    by: text("by").unwrap_or_default().to_string(),
-                    at: text("at").and_then(Instant::parse),
-                    body: text("body").unwrap_or_default().to_string(),
-                    answers: text("answers").map(String::from),
-                    from_project: text("from_project").map(String::from),
-                    open: open.iter().any(|o| o == id),
+                    open: open.contains(&id),
+                    id,
+                    kind: reply.kind,
+                    by: reply.by.clone().unwrap_or_default(),
+                    at: reply.at,
+                    body: reply.body.clone().unwrap_or_default(),
+                    answers: reply.answers.clone(),
+                    from_project: reply.from_project.clone(),
                 }
             })
             .collect()
@@ -164,42 +311,34 @@ impl InboxItem {
     /// When it was noted; none when the file's stamp isn't a time.
     #[must_use]
     pub fn created_at(&self) -> Option<Instant> {
-        self.text_field("created_at").and_then(Instant::parse)
+        self.created_at
     }
 
     /// Who noted it.
     #[must_use]
     pub fn created_by(&self) -> Option<&str> {
-        self.text_field("created_by")
+        self.created_by.as_deref()
     }
 
     /// The project it came from, when that isn't the inbox's own.
     #[must_use]
     pub fn from_project(&self) -> Option<&str> {
-        self.text_field("from_project")
+        self.from_project.as_deref()
     }
 
     /// When it was discarded or injected; none when the file's stamp isn't a time.
     #[must_use]
     pub fn decided_at(&self) -> Option<Instant> {
-        self.text_field("decided_at").and_then(Instant::parse)
+        self.decided_at
     }
 
     /// The keys of the tasks it became, once injected.
     pub fn tasks(&self) -> impl Iterator<Item = &str> {
-        self.fields
-            .get("tasks")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
+        self.tasks.iter().flatten().map(String::as_str)
     }
 
-    fn replies(&self) -> &[Value] {
-        self.fields
-            .get("replies")
-            .and_then(Value::as_array)
-            .map_or(&[], Vec::as_slice)
+    fn replies(&self) -> &[ReplyRecord] {
+        self.replies.as_deref().unwrap_or_default()
     }
 
     /// How many replies its thread has.
@@ -211,10 +350,9 @@ impl InboxItem {
     /// Whether its thread has the question `id` (`r3`).
     #[must_use]
     pub fn asks(&self, id: &str) -> bool {
-        self.replies().iter().any(|r| {
-            r.get("id").and_then(Value::as_str) == Some(id)
-                && r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str())
-        })
+        self.replies()
+            .iter()
+            .any(|r| r.id.as_deref() == Some(id) && r.is(ReplyKind::Question))
     }
 
     /// The IDs of its questions no answer names yet, oldest first (derived: nothing is stored for it).
@@ -222,15 +360,14 @@ impl InboxItem {
     pub fn open_questions(&self) -> Vec<String> {
         let replies = self.replies();
         let answered = |id: &str| {
-            replies.iter().any(|r| {
-                r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Answer.as_str())
-                    && r.get("answers").and_then(Value::as_str) == Some(id)
-            })
+            replies
+                .iter()
+                .any(|r| r.is(ReplyKind::Answer) && r.answers.as_deref() == Some(id))
         };
         replies
             .iter()
-            .filter(|r| r.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str()))
-            .filter_map(|r| r.get("id").and_then(Value::as_str))
+            .filter(|r| r.is(ReplyKind::Question))
+            .filter_map(|r| r.id.as_deref())
             .filter(|id| !answered(id))
             .map(String::from)
             .collect()
@@ -244,37 +381,38 @@ impl InboxItem {
 
     /// Its text is `text` from now on, as `by` changed it at `at`.
     pub fn edit(&mut self, text: &str, by: &str, at: Instant) {
-        self.set("text", json!(text));
-        self.set("updated_at", json!(at));
-        self.set("updated_by", json!(by));
+        self.text = Some(text.to_string());
+        self.updated_at = Some(at);
+        self.updated_by = Some(by.to_string());
     }
 
     /// It is discarded: not to be done, for `reason`, as `by` decided at `at`.
     pub fn discard(&mut self, reason: &str, by: &str, at: Instant) {
-        self.set("state", json!(InboxState::Discarded.as_str()));
-        self.set("reason", json!(reason));
-        self.set("decided_at", json!(at));
-        self.set("decided_by", json!(by));
-        self.set("updated_at", json!(at));
+        self.state = InboxState::Discarded;
+        self.reason = Some(reason.to_string());
+        self.decided_at = Some(at);
+        self.decided_by = Some(by.to_string());
+        self.updated_at = Some(at);
     }
 
     /// It is open again, as `by` brought it back at `at`: its reason and its decision go.
     pub fn restore(&mut self, by: &str, at: Instant) {
+        (self.reason, self.decided_at, self.decided_by) = (None, None, None);
         for gone in ["reason", "decided_at", "decided_by"] {
-            self.fields.shift_remove(gone);
+            self.layout.forget(gone);
         }
-        self.set("state", json!(InboxState::Created.as_str()));
-        self.set("updated_at", json!(at));
-        self.set("updated_by", json!(by));
+        self.state = InboxState::Created;
+        self.updated_at = Some(at);
+        self.updated_by = Some(by.to_string());
     }
 
     /// It became the tasks `keys`, as `by` recorded at `at`: injected, for good.
     pub fn inject(&mut self, keys: &[String], by: &str, at: Instant) {
-        self.set("state", json!(InboxState::Injected.as_str()));
-        self.set("tasks", json!(keys));
-        self.set("decided_at", json!(at));
-        self.set("decided_by", json!(by));
-        self.set("updated_at", json!(at));
+        self.state = InboxState::Injected;
+        self.tasks = Some(keys.to_vec());
+        self.decided_at = Some(at);
+        self.decided_by = Some(by.to_string());
+        self.updated_at = Some(at);
     }
 
     /// `reply` goes at the end of its thread (its first, when it has none), numbered one past the thread's highest.
@@ -283,7 +421,7 @@ impl InboxItem {
         let number = self
             .replies()
             .iter()
-            .filter_map(|r| r.get("id").and_then(Value::as_str).and_then(reply_number))
+            .filter_map(|r| r.id.as_deref().and_then(reply_number))
             .max()
             .map_or(1, |n| n + 1);
         let added = InboxReply {
@@ -295,19 +433,17 @@ impl InboxItem {
             answers: reply.answers.map(String::from),
             from_project: reply.from_project.map(String::from),
         };
-        let stored = added.to_value();
-        match self.fields.get_mut("replies").and_then(Value::as_array_mut) {
-            Some(thread) => thread.push(stored),
-            None => self.set("replies", json!([stored])),
-        }
-        self.set("updated_at", json!(reply.at));
+        self.replies
+            .get_or_insert_with(Vec::new)
+            .push(ReplyRecord::of(&added));
+        self.updated_at = Some(reply.at);
         added
     }
 
     /// The item as the file has it.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        Value::Object(self.fields.clone())
+        Value::Object(self.to_stored())
     }
 
     /// The item as a command that changed it gives it out: as the file has it, with its name with its project's key
@@ -318,7 +454,7 @@ impl InboxItem {
     }
 
     fn named_fields(&self, project_key: Option<&str>) -> Map<String, Value> {
-        let mut named = self.fields.clone();
+        let mut named = self.to_stored();
         named.insert("key".into(), json!(item_key(project_key, self.number())));
         named
     }
@@ -333,13 +469,21 @@ impl InboxItem {
             served.insert("task_states".into(), Value::Array(states));
         }
         let open = self.open_questions();
-        if let Some(replies) = served.get_mut("replies").and_then(Value::as_array_mut) {
-            for reply in replies.iter_mut() {
-                if reply.get("kind").and_then(Value::as_str) == Some(ReplyKind::Question.as_str()) {
-                    let id = reply.get("id").and_then(Value::as_str).unwrap_or_default();
-                    reply["open"] = json!(open.iter().any(|o| o == id));
-                }
-            }
+        if let Some(replies) = served.get_mut("replies")
+            && self.replies.is_some()
+        {
+            *replies = self
+                .replies()
+                .iter()
+                .map(|reply| {
+                    let mut shown = reply.to_stored();
+                    if reply.is(ReplyKind::Question) {
+                        let id = reply.id.as_deref().unwrap_or_default();
+                        shown.insert("open".into(), json!(open.iter().any(|o| o == id)));
+                    }
+                    Value::Object(shown)
+                })
+                .collect();
         }
         served.insert(
             "waiting_on_requester".into(),
@@ -347,12 +491,6 @@ impl InboxItem {
         );
         served.insert("open_questions".into(), json!(open));
         Value::Object(served)
-    }
-}
-
-impl Serialize for InboxItem {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.fields.serialize(serializer)
     }
 }
 

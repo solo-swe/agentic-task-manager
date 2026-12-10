@@ -39,6 +39,133 @@ pub fn valid_short_id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
+/// A release's ID (`meta.releases`): what sprints and tasks name it by, exactly as written (`1.0`, `Beta`), a short ID
+/// ([`valid_short_id`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ReleaseId(String);
+
+impl ReleaseId {
+    /// `id` as a release's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: not a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if valid_short_id(id) {
+            Ok(Self(id.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: a release ID is letters, digits, '.', '-' and '_' (at most 64)",
+                crate::py::repr_str(id)
+            )))
+        }
+    }
+}
+
+/// A component's ID (`meta.components`): what tasks list it by, a short ID ([`valid_short_id`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ComponentId(String);
+
+impl ComponentId {
+    /// `id` as a component's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: not a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if valid_short_id(id) {
+            Ok(Self(id.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: a component ID is letters, digits, '.', '-' and '_' (at most 64)",
+                crate::py::repr_str(id)
+            )))
+        }
+    }
+}
+
+/// A sprint's ID (`meta.sprints`), which is its name: what tasks name it by, compared in any case
+/// ([`crate::vocabulary::sprint_name_problem`] says what a name may be).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SprintId(String);
+
+impl SprintId {
+    /// `name` as a sprint's ID.
+    ///
+    /// # Errors
+    /// `Invalid`, saying why it isn't a sprint's name.
+    pub fn parse(name: &str) -> crate::Result<Self> {
+        match crate::vocabulary::sprint_name_problem(name) {
+            None => Ok(Self(name.to_string())),
+            Some(problem) => Err(crate::Error::Invalid(problem)),
+        }
+    }
+
+    /// Whether `name` names it: a sprint's name is compared in any case.
+    #[must_use]
+    pub fn is_named(&self, name: &str) -> bool {
+        self.0.to_lowercase() == name.to_lowercase()
+    }
+}
+
+macro_rules! text_id {
+    ($id:ident) => {
+        impl $id {
+            /// Its text.
+            #[must_use]
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $id {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                // Padded, so a width or an alignment holds as for the text
+                f.pad(&self.0)
+            }
+        }
+
+        impl AsRef<str> for $id {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl PartialEq<str> for $id {
+            fn eq(&self, other: &str) -> bool {
+                self.0 == other
+            }
+        }
+
+        impl PartialEq<&str> for $id {
+            fn eq(&self, other: &&str) -> bool {
+                self.0 == *other
+            }
+        }
+
+        impl PartialEq<String> for $id {
+            fn eq(&self, other: &String) -> bool {
+                &self.0 == other
+            }
+        }
+
+        impl serde::Serialize for $id {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(&self.0)
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $id {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+                Self::parse(&text).map_err(serde::de::Error::custom)
+            }
+        }
+    };
+}
+
+text_id!(ReleaseId);
+text_id!(ComponentId);
+text_id!(SprintId);
+
 /// Whether a task file may hold this task ID.
 #[must_use]
 pub fn valid_task_id(value: &str) -> bool {

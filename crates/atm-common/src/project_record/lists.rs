@@ -12,7 +12,7 @@ impl ProjectRecord {
     pub fn set_components(&mut self, components: &[Component]) {
         let stored = components
             .iter()
-            .map(|component| Value::Object(component.stored().clone()))
+            .map(|component| Value::Object(component.stored()))
             .collect();
         self.meta_mut()
             .insert("components".into(), Value::Array(stored));
@@ -22,7 +22,7 @@ impl ProjectRecord {
     pub fn set_releases(&mut self, releases: &[Release]) {
         let stored = releases
             .iter()
-            .map(|release| Value::Object(release.stored().clone()))
+            .map(|release| Value::Object(release.stored()))
             .collect();
         self.meta_mut()
             .insert("releases".into(), Value::Array(stored));
@@ -32,7 +32,7 @@ impl ProjectRecord {
     pub fn set_sprints(&mut self, sprints: &[Sprint]) {
         let stored = sprints
             .iter()
-            .map(|sprint| Value::Object(sprint.stored().clone()))
+            .map(|sprint| Value::Object(sprint.stored()))
             .collect();
         self.meta_mut()
             .insert("sprints".into(), Value::Array(stored));

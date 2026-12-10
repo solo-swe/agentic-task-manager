@@ -32,7 +32,8 @@ pub const MAX_REPLIES: usize = 200;
 const REPLY_PREFIX: &str = "r";
 
 /// What a reply on an item is (docs/inbox-replies-design.md §1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ReplyKind {
     /// What the one triaging decided, or has in mind.
     Note,
@@ -100,7 +101,8 @@ pub fn checked_body(body: &str) -> Result<String> {
 }
 
 /// Where an item is (docs/inbox-design.md §3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum InboxState {
     /// Waiting to be looked at.
     Created,

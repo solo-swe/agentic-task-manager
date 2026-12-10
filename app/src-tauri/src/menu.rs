@@ -511,7 +511,7 @@ pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&str>) -> P
                 .entries()
                 .iter()
                 .filter_map(|p| {
-                    let id = p.id()?;
+                    let id = p.id()?.as_str();
                     let name = p.name().unwrap_or(id);
                     Some((id.to_owned(), name.to_owned()))
                 })

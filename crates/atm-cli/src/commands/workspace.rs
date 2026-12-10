@@ -106,7 +106,7 @@ fn workspace(workspaces: &Workspaces, id: Option<&str>) -> Result<Arc<Workspace>
 fn describe_entry(entry: &ProjectEntry) -> String {
     format!(
         "{}  {}  {}",
-        entry.id().unwrap_or("None"),
+        entry.id().map_or("None", |id| id.as_str()),
         entry.name().unwrap_or("None"),
         entry.path()
     )

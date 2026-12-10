@@ -122,7 +122,12 @@ fn each_workspace_lists_its_projects_in_order_each_its_own_under_the_same_id() {
         .default_workspace()
         .entries()
         .iter()
-        .map(|e| (e.id().unwrap_or_default().into(), e.path().to_string()))
+        .map(|e| {
+            (
+                e.id().map(ToString::to_string).unwrap_or_default(),
+                e.path().to_string(),
+            )
+        })
         .collect();
     assert_eq!(
         listed,

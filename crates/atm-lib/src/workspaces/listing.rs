@@ -98,15 +98,17 @@ impl Listing<'_> {
             .map(|((entry, summary), (tree, logo))| {
                 let shown = summary.is_some();
                 ProjectListEntry {
-                    id: entry.id().map(String::from),
+                    id: entry.id().map(ToString::to_string),
                     name: entry.name().map(String::from),
                     path: entry.path().to_string(),
                     missing: !shown,
                     summary,
                     worktrees: if shown { tree.clone() } else { Vec::new() },
                     // A new one shows as a new ETag
-                    logo: (logo.is_some() && shown)
-                        .then(|| self.workspace.logo_route(entry.id().unwrap_or_default())),
+                    logo: entry
+                        .id()
+                        .filter(|_| logo.is_some() && shown)
+                        .map(|id| self.workspace.logo_route(id)),
                 }
             })
             .collect()
@@ -285,7 +287,7 @@ impl Workspace {
                 .unwrap_or_default();
             if !ids.is_empty() {
                 // A project listed twice under one ID: the last one's, in the first one's place, as an object kept it
-                let id = entry.id().unwrap_or_default().to_string();
+                let id = entry.id().map(ToString::to_string).unwrap_or_default();
                 let found: Vec<String> = ids.into_iter().take(SEARCH_RESULTS_CAP).collect();
                 match results.0.iter_mut().find(|(p, _)| *p == id) {
                     Some((_, kept)) => *kept = found,

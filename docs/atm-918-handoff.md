@@ -584,6 +584,49 @@ From CR-290 (ATM-927's review).
 - Behavior: a record whose pid or port isn't a number is no record now (it was a record of pid none, port 0, which
   nothing could reach); a record's time with an offset is read (it was refused). Files and output unchanged.
 
+## ATM-935: atm-common's stored records typed
+
+Every stored record in atm-common is a struct of typed fields read and written with serde, no `Map` behind getters.
+- `stored.rs` (crate-private): the lenient readers (`lenient`, `lenient_rfc3339`, `lenient_object`,
+  `lenient_elements`, `lenient_list`; server_record's moved here) and `StoredLayout`, a record's `#[serde(skip)]
+  layout`: the stored fields it didn't read back identically (unknown, of the wrong type, a list with elements dropped)
+  with what it read each as, the defaults it gained, and the file's key order. Written: the typed fields, each unread
+  field as stored while the record still gives what it read it as, the file's order first, gained fields after in
+  declaration order. A file atm wrote reads and writes back byte for byte; `forget` drops a field a record unsets.
+  `stored_record!(T)` gives a `#[serde(remote = "Self")]` record its `Deserialize`, `to_stored`, `of_stored`;
+  `stored_record!(T, Serialize)` its stored `Serialize` too.
+- New IDs (`ids.rs`): `ReleaseId`, `ComponentId` (short IDs), `SprintId` (a sprint's name, `is_named` in any case),
+  each parsed where it comes in and serialized as its text.
+- `ProjectEntry`: `id: Option<ProjectId>`, `name`, `path` (required, text as stored), `added_at`/`seen_at: Instant`;
+  `new`/`refresh` take a `&ProjectId`. `WorkspaceRecord`: `version`, `projects: Vec<ProjectEntry>` (required), the look
+  (`name`, `icon`, `color`); `WorkspaceLook` read with serde. `AccessRecord`: `workspace: Option<WorkspaceId>`, the
+  legacy `projects`, `accessed` (`AccessLists` of `WorkspaceId`s and, by workspace, `ProjectId`s).
+- `Release`: `ReleaseId`, `state: Option<ReleaseState>` (none is planned, as served), `name`, `target` (a date's
+  text), `pr: PullRequestRef { number, url }`, `released_at: Instant`; `checked` gives a `serde_json::Result`,
+  `planned`/`rename` take a `ReleaseId`, `stored()` an owned map. `Sprint`: `SprintId`, `SprintState`, `goal`,
+  `release: Option<ReleaseId>`, `due`, `started_at`/`ended_at` (`start`/`end`), `report: SprintReport` (a stored
+  record, `SprintReport::new`); `set` is a `Result` (a release is parsed). `Component`: `ComponentId`, `label`, `paths`,
+  `review` (text checked against `REVIEW_MODES`). The vocabulary's `checked(...)` builds them and names the list on a
+  refusal. Release, Sprint and Component serialize as served (state said, paths given); `stored()` is the file's.
+- `InboxItem`: typed fields, `state: InboxState` required, `tasks`, `replies` (a private `ReplyRecord` each);
+  `Inbox`: `version`, `next`, `items`, its checks before the typed read kept.
+- `CoordinationRecord`: five typed sections (`Section<T>`, keyed, in order, every one written, the rest of the file
+  dropped as before); `Claim`, `Completion`, `WaitingEntry`, `Resolution` stored records (`new` writes nulls for what
+  it lacks, `without_lease` forgets the lease's fields).
+- `ProjectRecord`: `meta` (a `Value`, ATM-934's), its task list (tasks and the strays in their places), the rest
+  kept in its order; its `tasks` written when the file had the list or the record has tasks.
+- Callers in every crate take the typed values; `Workspace::logo_route` takes a `&ProjectId`;
+  `FolderAddition::Added` boxes its `AddedProject`.
+- Behavior (for the changelog): files atm wrote are unchanged. A field of the wrong type reads as absent and is written
+  back as stored until changed (it was mostly read as absent and kept already); a list's bad elements are dropped once
+  the list changes (a component's paths, an inbox item's tasks, a waiting entry's questions, a resolution's answers,
+  the access lists). A coordination entry that isn't an object is written as `{}`, a hint that isn't a text dropped
+  (both were kept); an inbox reply that isn't an object is served as `{}`, and written so once the thread changes. An
+  ID that isn't one reads as absent and is kept: a project entry's (it gets no logo address, where it got
+  `p//logo`), a sprint's release (`atm db doctor` named it as not one of `meta.releases`; it now says nothing), a release
+  PR whose number isn't an integer (`atm release list` showed it). Doctor names no malformed field of these records
+  yet: a layout doesn't tell an unknown field from a malformed one.
+
 ## ATM-933: time typed
 
 From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".

@@ -182,7 +182,7 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
                 },
             ),
             Cell::styled(s.state().name(), kind_style(state_kind)),
-            Cell::new(text(s.release(), "")),
+            Cell::new(text(s.release().map(atm_common::ReleaseId::as_str), "")),
             Cell::new(text(s.due(), "due ")),
             Cell::new(format!("{tasks} task{}", plural(tasks))),
             Cell::new(each.join(" · ")),

@@ -32,7 +32,7 @@ fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
     let Some(start) = sprint.started_at() else {
         return false;
     };
-    entered(task, sprint.id()).is_some_and(|from| from > start)
+    entered(task, sprint.id().as_str()).is_some_and(|from| from > start)
 }
 
 /// How many sprints the task was carried through before `sprint`: the other sprints it was in before it entered this
@@ -123,7 +123,7 @@ pub struct SprintView {
 }
 
 fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instant) -> SprintView {
-    let id = sprint.id();
+    let id = sprint.id().as_str();
     let own: Vec<&&Task> = tasks
         .iter()
         .filter(|t| vocab.sprint_id_of(t) == Some(id))

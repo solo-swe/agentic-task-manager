@@ -61,6 +61,6 @@ pub(super) fn ids_in(workspace: &Workspace) -> Vec<String> {
     workspace
         .entries()
         .iter()
-        .filter_map(|e| e.id().map(String::from))
+        .filter_map(|e| e.id().map(ToString::to_string))
         .collect()
 }

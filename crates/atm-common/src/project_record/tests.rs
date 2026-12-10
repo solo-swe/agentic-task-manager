@@ -77,6 +77,25 @@ fn what_the_task_list_holds_that_is_no_task_is_no_task_and_keeps_its_place() {
 }
 
 #[test]
+fn settings_that_arent_an_object_are_kept_until_changed_and_an_emptied_task_list_stays() {
+    let stored = r#"{"x":1,"meta":"odd","tasks":[{"id":"T-1"}]}"#;
+    let mut read = record(serde_json::from_str(stored).unwrap());
+    assert_eq!(serde_json::to_string(&read).unwrap(), stored);
+    read.tasks_mut().clear();
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        r#"{"x":1,"meta":"odd","tasks":[]}"#
+    );
+    read.meta_mut().insert("key".into(), json!("ATM"));
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        r#"{"x":1,"meta":{"key":"ATM"},"tasks":[]}"#
+    );
+    // A record with no tasks list and no tasks writes none
+    assert_eq!(serde_json::to_string(&ProjectRecord::new()).unwrap(), "{}");
+}
+
+#[test]
 fn a_record_of_settings_and_tasks_stores_them_in_that_order() {
     let meta = json!({"key": "ATM"}).as_object().unwrap().clone();
     let made = ProjectRecord::of(meta, vec![Task::from_value(json!({"id": "T-1"})).unwrap()]);

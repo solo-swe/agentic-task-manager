@@ -115,13 +115,12 @@ fn labels(meta: &Map<String, Value>) -> Vec<LabelTerm> {
 /// The components as the dashboard shows them.
 fn components(list: &[Component]) -> Vec<ComponentTerm> {
     list.iter()
-        .filter(|c| !c.id().is_empty())
         .map(|c| ComponentTerm {
             id: c.id().to_string(),
             label: c
                 .label()
                 .filter(|l| !l.is_empty())
-                .unwrap_or(c.id())
+                .unwrap_or(c.id().as_str())
                 .to_string(),
             paths: c.paths().map(String::from).collect(),
             review: c.review().map(String::from),

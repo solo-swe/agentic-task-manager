@@ -79,7 +79,7 @@ fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
     let removed = workspaces
         .remove_listed_project(&home_id, &project_named("app-id"))
         .unwrap();
-    assert_eq!(removed.removed.id(), Some("app-id"));
+    assert_eq!(removed.removed.id(), Some(&project_named("app-id")));
     assert_eq!(
         ids_in(&workspaces.get(&home_id).unwrap()),
         Vec::<String>::new()

@@ -9,7 +9,7 @@ use atm_common::task::HistoryEntry;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{
     Actor, CoordinationRecord, Error, Instant, Kind, KindCounts, ProjectRecord, Result, Sprint,
-    SprintField, SprintReport, SprintState, Task, Vocabulary,
+    SprintField, SprintId, SprintReport, SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -82,7 +82,7 @@ fn sprint_overview(
         .map(|s| {
             let own: Vec<&&Task> = tasks
                 .iter()
-                .filter(|task| vocab.sprint_id_of(task) == Some(s.id()))
+                .filter(|task| vocab.sprint_id_of(task) == Some(s.id().as_str()))
                 .collect();
             let by_kind: KindCounts = own.iter().filter_map(|task| task.kind(vocab)).collect();
             SprintOverview {
@@ -141,7 +141,7 @@ fn apply_fields(
         let did = if value.is_empty() {
             sprint.unset(field)
         } else {
-            sprint.set(field, value)
+            sprint.set(field, value)?
         };
         if did {
             changed.push(field.name().to_string());
@@ -299,7 +299,7 @@ pub fn add_sprint(
             now,
             seed.as_deref(),
         )?;
-        let mut sprint = Sprint::planned(&sprint_name);
+        let mut sprint = Sprint::planned(SprintId::parse(&sprint_name)?);
         apply_fields(&mut sprint, &vocab, goal, release, due)?;
         let mut sprints = vocab.sprints.clone();
         let mut position = sprints.len();
@@ -397,7 +397,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
                 repr_str(&taken)
             )));
         }
-        sprints[at].rename(&to);
+        sprints[at].rename(SprintId::parse(&to)?);
         let tasks = work
             .tasks()
             .iter_mut()
@@ -444,13 +444,13 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
             SprintState::Closed => {
                 return Err(invalid(format!(
                     "the sprint {} is closed; closed sprints aren't started again",
-                    repr_str(sprint.id())
+                    repr_str(sprint.id().as_str())
                 )));
             }
             SprintState::Active => {
                 return Err(invalid(format!(
                     "the sprint {} is already active",
-                    repr_str(sprint.id())
+                    repr_str(sprint.id().as_str())
                 )));
             }
             SprintState::Planned => {}
@@ -458,7 +458,7 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
         if let Some(active) = vocab.active_sprint() {
             return Err(invalid(format!(
                 "the sprint {} is active; close it first (one active sprint at a time)",
-                repr_str(active.id())
+                repr_str(active.id().as_str())
             )));
         }
         sprint.start(stamp);
@@ -485,7 +485,7 @@ fn history_in<'t>(task: &'t Task, id: &str) -> Vec<HistoryEntry<'t>> {
 
 /// Whether the task joined the sprint after it started: its last history entry for it begins after the start (SR-2.5).
 fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
-    let entries = history_in(task, sprint.id());
+    let entries = history_in(task, sprint.id().as_str());
     let start = sprint.started_at();
     match (entries.last(), start) {
         (Some(last), Some(start)) => last.from().is_some_and(|from| from > start),
@@ -629,12 +629,7 @@ pub fn close_sprint(
             .filter(|t| added_mid_sprint(t, &sprint))
             .map(|t| t.id().unwrap_or_default().to_string())
             .collect();
-        let mut report = SprintReport {
-            done,
-            carried: task_ids_of(&unfinished, record),
-            added,
-            to: None,
-        };
+        let mut report = SprintReport::new(done, task_ids_of(&unfinished, record), added, None);
         let (mut target, mut created) = (None, None);
         if let Some(to) = carry_to.filter(|_| !unfinished.is_empty()) {
             if new_sprint.is_some_and(|n| !n.is_empty()) && to != "new" {
@@ -646,7 +641,7 @@ pub fn close_sprint(
                     let taken = taken_names(&vocab, record, &archived);
                     let fresh =
                         checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
-                    let new = Sprint::planned(&fresh);
+                    let new = Sprint::planned(SprintId::parse(&fresh)?);
                     created = Some(new.clone());
                     sprints.insert(at + 1, new);
                     target = Some(fresh);

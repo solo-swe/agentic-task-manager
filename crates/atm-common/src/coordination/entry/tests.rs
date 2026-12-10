@@ -129,6 +129,46 @@ fn a_field_of_another_type_reads_as_absent_and_is_kept() {
 }
 
 #[test]
+fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
+    let claim = Claim::new("T-1", Some("a"), (None, Some("main")), now(AT), now(UNTIL));
+    let text = serde_json::to_string(&claim).unwrap();
+    let read: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        serde_json::to_string(&Claim::from_value(&read)).unwrap(),
+        text
+    );
+    let wait = Wait {
+        task: Some("T-2"),
+        status: Some("blocked"),
+        waiting_on: Some("user"),
+        questions: &["why?".to_string()],
+        review_state: None,
+    };
+    let entry = WaitingEntry::new(&wait, (Some("/w"), None), now(AT));
+    let text = serde_json::to_string(&entry).unwrap();
+    let read: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        serde_json::to_string(&WaitingEntry::from_value(&read)).unwrap(),
+        text
+    );
+}
+
+#[test]
+fn a_list_with_an_element_of_another_type_is_kept_until_it_changes_and_a_malformed_lease_goes_when_shown()
+ {
+    let stored = json!({"task": "T-1", "questions": ["a?", 3], "answers": "yes"});
+    let entry = WaitingEntry::from_value(&stored);
+    assert_eq!(entry.questions().collect::<Vec<_>>(), ["a?"]);
+    assert_eq!(entry.to_value(), stored);
+    let resolution = Resolution::from_value(&stored);
+    assert_eq!(resolution.answers().count(), 0);
+    assert_eq!(resolution.to_value(), stored);
+    let claim =
+        Claim::from_value(&json!({"task": "T-1", "lease_expires_at": 5, "renewed_at": "x"}));
+    assert_eq!(claim.without_lease().to_value(), json!({"task": "T-1"}));
+}
+
+#[test]
 fn a_renewal_moves_the_lease_and_records_when_keeping_the_rest() {
     let mut claim = Claim::from_value(&json!({
         "task": "T-1", "agent": "a", "lease_expires_at": UNTIL, "other": 1

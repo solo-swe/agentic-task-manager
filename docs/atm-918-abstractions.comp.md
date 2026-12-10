@@ -96,7 +96,8 @@ flowchart TB
     OpenProjects["kept open projects (ATM-930): skipped, opening a project is cheap since ATM-929"]:::kept
     TypedTime["time typed: atm-common's Instant (UTC, to the second, written as atm writes a time), Clock::now an Instant, spans Durations, in every crate (ATM-933)"]:::done
     ServerRecordNode["the dashboard server's record a ServerRecord, its whoami answer a ServerIdentity (atm-common), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
-    TypedRecords["a task of typed fields, JSON only in serde (ATM-932); the stored records of typed fields (ATM-935); the project's settings a ProjectInfo (ATM-934)"]:::todo
+    StoredRecords["atm-common's stored records of typed fields, read and written with serde through one lenient reading and a StoredLayout that writes a file back as it was; ReleaseId, ComponentId, SprintId (ATM-935)"]:::done
+    TypedRecords["a task of typed fields, JSON only in serde (ATM-932); the project's settings a ProjectInfo (ATM-934)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -188,7 +189,12 @@ flowchart TB
   a time given on the command line parsed at the CLI's edge; files written unchanged.
 - **ATM-930 skipped** with the user: opening a project is cheap since ATM-929; no kept projects.
 - **ATM-931 done (in review):** the server's record a `ServerRecord`, whoami's answer a `ServerIdentity`.
-  **Next:** ATM-932, ATM-935, ATM-934 (typed records); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
+- **ATM-935 done (in review):** atm-common's stored records (the workspaces' entries and records, the access record,
+  releases, sprints, components, the inbox, the coordination record and its entries, the project record but its
+  `meta`) are structs of typed fields read with serde, leniently (`stored.rs`); each keeps what it didn't read and its
+  file's order in a `StoredLayout`, so a file atm wrote is written back byte for byte; release, component and sprint
+  IDs typed.
+  **Next:** ATM-932, ATM-934 (typed records); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
   and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry

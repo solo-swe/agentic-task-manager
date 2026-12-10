@@ -28,7 +28,7 @@ pub enum FolderAddition {
     /// The folder has no project yet: its root, for the page to offer setting one up there.
     NoProject(PathBuf),
     /// Its project joined the workspace.
-    Added(AddedProject),
+    Added(Box<AddedProject>),
 }
 
 impl Serialize for FolderAddition {
@@ -123,7 +123,7 @@ impl Workspaces {
             return Ok(FolderAddition::NoProject(root));
         }
         to.add_project(Some(&folder.to_string_lossy()), folder)
-            .map(FolderAddition::Added)
+            .map(|added| FolderAddition::Added(Box::new(added)))
     }
 
     /// Set up a project in `folder` (`atm db init`'s work, the project named after its folder) and add it to workspace
@@ -180,7 +180,10 @@ impl Workspaces {
                 if atm_common::keys::project_key(record)
                     .is_some_and(|k| k.eq_ignore_ascii_case(key))
                 {
-                    let name = entry.name().or(entry.id()).unwrap_or_default();
+                    let name = entry
+                        .name()
+                        .or(entry.id().map(ProjectId::as_str))
+                        .unwrap_or_default();
                     found.push((id.clone(), name.to_string()));
                 }
             }

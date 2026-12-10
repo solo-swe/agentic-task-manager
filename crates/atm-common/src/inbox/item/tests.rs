@@ -16,7 +16,7 @@ fn at(text: &str) -> Instant {
 
 fn item(stored: Value) -> InboxItem {
     match stored {
-        Value::Object(fields) => InboxItem::checked(fields),
+        Value::Object(fields) => InboxItem::of_stored(fields).unwrap(),
         other => panic!("not an object: {other}"),
     }
 }
@@ -212,6 +212,49 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
     assert_eq!(gapped.to_value()["replies"][3], answer.to_value());
     assert_eq!(gapped.reply_count(), 4);
     assert_eq!(gapped.open_questions(), Vec::<String>::new());
+}
+
+#[test]
+fn an_item_atm_wrote_is_written_back_byte_for_byte() {
+    let mut item = InboxItem::new(1, "an idea", "Ada", at(AT), Some("LFB"));
+    item.add_reply(&note("looked at it"));
+    item.discard("a duplicate", "claude:1", at(LATER));
+    item.restore("Ada", at(LATER));
+    item.edit("a better idea", "Grace", at(LATER));
+    let text = serde_json::to_string(&item).unwrap();
+    let read: InboxItem = serde_json::from_str(&text).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), text);
+    let older = format!(
+        r#"{{"state":"injected","id":"in-3","tasks":["ATM-7"],"x":{{"y":1}},"decided_at":"{AT}","replies":[{{"body":"b","id":"r1","kind":"note","z":2}}]}}"#
+    );
+    let read: InboxItem = serde_json::from_str(&older).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), older);
+}
+
+/// A field of the wrong type reads as absent and is written back as it was, until a change writes it; a restore
+/// forgets a reason and a decision of the wrong type too
+#[test]
+fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
+    let text = r#"{"id":"IN-1","state":"discarded","text":7,"created_at":"soon","reason":["x"],"decided_by":1,"replies":[{"id":"r1","kind":"riddle","at":3}]}"#;
+    let mut read = item(serde_json::from_str(text).unwrap());
+    assert_eq!(
+        (
+            read.text(),
+            read.created_at(),
+            read.reason(),
+            read.decided_by()
+        ),
+        ("", None, None, None)
+    );
+    assert_eq!(read.thread()[0].kind, None, "a kind atm doesn't know");
+    assert_eq!(serde_json::to_string(&read).unwrap(), text);
+    read.restore("Ada", at(AT));
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        format!(
+            r#"{{"id":"IN-1","state":"created","text":7,"created_at":"soon","replies":[{{"id":"r1","kind":"riddle","at":3}}],"updated_at":"{AT}","updated_by":"Ada"}}"#
+        )
+    );
 }
 
 #[test]

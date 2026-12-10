@@ -79,6 +79,38 @@ fn a_workspace_renamed_keeps_its_place_and_projects_and_one_deleted_drops_them()
 }
 
 #[test]
+fn a_file_atm_wrote_is_written_back_byte_for_byte() {
+    let mut record = AccessRecord::default();
+    record.open(&w("lab"), Some(&p("x")));
+    record.open(&w("work"), Some(&p("a")));
+    let text = serde_json::to_string(&record).unwrap();
+    assert_eq!(
+        text,
+        r#"{"workspace":"work","projects":{"lab":"x","work":"a"},"accessed":{"workspaces":["work","lab"],"projects":{"lab":["x"],"work":["a"]}}}"#
+    );
+    let read: AccessRecord = serde_json::from_str(&text).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), text);
+    let older = r#"{"extra":[1],"projects":{"home":"p2"},"workspace":"home"}"#;
+    let read: AccessRecord = serde_json::from_str(older).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), older);
+}
+
+/// A field of the wrong type reads as absent, is written back until what was opened is written over it, and goes
+/// when nothing is left to write there
+#[test]
+fn a_malformed_field_reads_as_absent_and_is_kept_until_written_over() {
+    let text = r#"{"workspace":7,"projects":"all","accessed":[]}"#;
+    let mut record: AccessRecord = serde_json::from_str(text).unwrap();
+    assert_eq!(record.workspaces(), Vec::<WorkspaceId>::new());
+    assert_eq!(serde_json::to_string(&record).unwrap(), text);
+    record.moved(&w("lab"), None);
+    assert_eq!(
+        serde_json::to_string(&record).unwrap(),
+        r#"{"projects":{},"accessed":{"workspaces":[],"projects":{}}}"#
+    );
+}
+
+#[test]
 fn ids_that_arent_ids_are_left_out_and_old_ones_fall_off_the_end() {
     let record = AccessRecord::from_value(json!({"accessed": {"workspaces": [".x", "work", 3]}}));
     assert_eq!(record.workspaces(), vec![w("work")]);

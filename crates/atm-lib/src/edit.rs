@@ -118,7 +118,7 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<String> {
             .sprints
             .iter()
             .filter(|s| !closed(s))
-            .map(Sprint::id)
+            .map(|s| s.id().as_str())
             .collect();
         let known = if open.is_empty() {
             "none yet: atm sprint add".to_string()
@@ -133,7 +133,7 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &Value) -> Result<String> {
     if closed(sprint) {
         return Err(Error::Invalid(format!(
             "the sprint {} is closed; a task can only go into a planned or active sprint",
-            repr_str(sprint.id())
+            repr_str(sprint.id().as_str())
         )));
     }
     Ok(sprint.id().to_string())

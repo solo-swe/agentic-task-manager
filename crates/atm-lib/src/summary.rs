@@ -86,7 +86,7 @@ pub(crate) fn sprint_numbers(sprint: &Sprint, own: &[Option<Kind>], now: Instant
         id: sprint.id().to_string(),
         state: sprint.state().name(),
         due: sprint.due().map(String::from),
-        release: sprint.release().map(String::from),
+        release: sprint.release().map(ToString::to_string),
         progress: crate::sprints::SprintProgress::of(own),
         // Days to its due date, by the one rule (ATM-720)
         deadline: crate::sprints::SprintDeadline::of(sprint, now),

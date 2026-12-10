@@ -25,14 +25,14 @@ fn ids(list: &[&str]) -> Vec<WorkspaceId> {
 
 fn entry(id: &str) -> ProjectEntry {
     let at = atm_common::Instant::parse("2026-12-10T00:00:00Z").unwrap();
-    ProjectEntry::new(id, id, &format!("/w/{id}"), at)
+    ProjectEntry::new(&p(id), id, &format!("/w/{id}"), at)
 }
 
 fn listed(store: &dyn WorkspaceStore, workspace: &str, order: Order) -> Vec<String> {
     store
         .projects(&w(workspace), order)
         .iter()
-        .map(|e| e.id().unwrap_or_default().to_string())
+        .map(|e| e.id().map(ToString::to_string).unwrap_or_default())
         .collect()
 }
 
@@ -266,7 +266,7 @@ fn projects_are_changed_in_one_step_and_a_failed_change_keeps_nothing(store: &dy
     );
     let tried = store
         .try_update(&w("default"), &mut |record| {
-            record.take(|e| e.id() == Some("one"));
+            record.take(|e| e.id() == Some(&p("one")));
             Ok(true)
         })
         .unwrap();

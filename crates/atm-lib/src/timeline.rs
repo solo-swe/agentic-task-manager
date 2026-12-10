@@ -350,7 +350,7 @@ fn sprints_in(sprints: &[Sprint], window: Window, now: Instant) -> Vec<SprintSpa
                 start,
                 end,
                 due: s.due().map(String::from),
-                release: s.release().map(String::from),
+                release: s.release().map(ToString::to_string),
             });
         }
     }
@@ -368,7 +368,7 @@ fn releases_in(releases: &[Release], window: Window) -> Vec<ReleaseMark> {
             };
             window.holds(when).then(|| ReleaseMark {
                 id: r.id().to_string(),
-                name: r.name().unwrap_or(r.id()).to_string(),
+                name: r.name().unwrap_or(r.id().as_str()).to_string(),
                 state: r.state().name(),
                 at: when,
                 planned,

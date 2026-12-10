@@ -12,10 +12,9 @@ pub use edit::{EditedComponent, edit_component};
 pub use moving::ComponentMove;
 pub use rename::{RenamedComponent, rename_component};
 
-use atm_common::ids::valid_short_id;
 use atm_common::py::repr_str;
 use atm_common::vocabulary::REVIEW_MODES;
-use atm_common::{Component, ComponentField, Error, Result, Vocabulary};
+use atm_common::{Component, ComponentField, ComponentId, Error, Result, Vocabulary};
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -33,7 +32,7 @@ fn component_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
         .iter()
         .position(|c| c.id() == id)
         .ok_or_else(|| {
-            let ids: Vec<&str> = vocab.components.iter().map(Component::id).collect();
+            let ids: Vec<&str> = vocab.components.iter().map(|c| c.id().as_str()).collect();
             let listed = if ids.is_empty() {
                 "none yet".to_string()
             } else {
@@ -70,7 +69,7 @@ pub fn list_components(project: &Project) -> Result<Vec<ListedComponent>> {
             component: c.clone(),
             tasks: tasks
                 .iter()
-                .filter(|t| t.components().any(|own| own == c.id()))
+                .filter(|t| t.components().any(|own| c.id() == own))
                 .count(),
         })
         .collect())
@@ -105,12 +104,7 @@ pub fn add_component(
     from_label: Option<&str>,
     assign: bool,
 ) -> Result<(Component, ComponentMove)> {
-    if !valid_short_id(id) {
-        return Err(invalid(format!(
-            "{}: a component ID is letters, digits, '.', '-' and '_' (at most 64)",
-            repr_str(id)
-        )));
-    }
+    let new_id = ComponentId::parse(id)?;
     check_options(paths, review)?;
     if assign && paths.is_empty() {
         return Err(invalid(
@@ -135,7 +129,7 @@ pub fn add_component(
                     .and_then(|l| work.record.label_text(l))
                     .map(String::from)
             });
-        let mut component = Component::new(id, shown.as_deref(), paths);
+        let mut component = Component::new(new_id.clone(), shown.as_deref(), paths);
         if let Some(review) = review.filter(|r| !r.is_empty()) {
             component.set(ComponentField::Review, review);
         }

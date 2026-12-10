@@ -3,22 +3,39 @@
 //! state; it owns what the file holds, and what this atm doesn't know is written back as it was. The archive of an
 //! inbox is one too.
 
-use serde::ser::SerializeMap;
-use serde::{Serialize, Serializer};
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::{INBOX_VERSION, InboxItem, InboxState, item_number};
+use crate::stored::{StoredLayout, lenient, stored_record};
 use crate::{Error, Result};
 
 const ITEMS: &str = "items";
 
 /// A project's inbox, or the archive of one.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Inbox {
-    /// The stored fields in their order; `items` keeps its place here and the items are held apart.
-    fields: Map<String, Value>,
+    /// The file format's version: none in a file from before versions.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    version: Option<u64>,
+    /// The next free number, as stored; none when the file gives none that is one.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    next: Option<u64>,
     items: Vec<InboxItem>,
+    #[serde(skip)]
+    layout: StoredLayout,
 }
+
+stored_record!(Inbox, Serialize);
 
 impl Default for Inbox {
     fn default() -> Self {
@@ -30,13 +47,11 @@ impl Inbox {
     /// An inbox with nothing in it, as a file that isn't there reads.
     #[must_use]
     pub fn empty() -> Self {
-        let mut fields = Map::new();
-        fields.insert("version".into(), json!(INBOX_VERSION));
-        fields.insert("next".into(), json!(1));
-        fields.insert(ITEMS.into(), Value::Null);
         Self {
-            fields,
+            version: Some(INBOX_VERSION),
+            next: Some(1),
             items: Vec::new(),
+            layout: StoredLayout::default(),
         }
     }
 
@@ -47,7 +62,7 @@ impl Inbox {
     /// `Invalid`, naming what is wrong.
     pub fn from_value(value: Value) -> Result<Self> {
         let bad = |what: &str| Error::Invalid(format!("the inbox: {what}"));
-        let Value::Object(mut fields) = value else {
+        let Value::Object(fields) = value else {
             return Err(bad("not an object"));
         };
         if let Some(version) = fields.get("version")
@@ -57,11 +72,10 @@ impl Inbox {
                 "version {version}, which this atm doesn't know"
             )));
         }
-        let Some(Value::Array(entries)) = fields.get_mut(ITEMS).map(Value::take) else {
+        let Some(Value::Array(entries)) = fields.get(ITEMS) else {
             return Err(bad("no list of items"));
         };
         let mut seen = std::collections::HashSet::new();
-        let mut items = Vec::with_capacity(entries.len());
         for entry in entries {
             let Some(id) = entry.get("id").and_then(Value::as_str) else {
                 return Err(bad("an item without an ID"));
@@ -82,20 +96,14 @@ impl Inbox {
                     "{id}'s state isn't created, discarded or injected"
                 )));
             }
-            if let Value::Object(item) = entry {
-                items.push(InboxItem::checked(item));
-            }
         }
-        Ok(Self { fields, items })
+        Self::of_stored(fields).map_err(|e| bad(&e.to_string()))
     }
 
     /// The inbox as the value its file stores.
-    ///
-    /// # Panics
-    /// Never: an inbox holds JSON values only, which always serialize.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        serde_json::to_value(self).expect("an inbox of JSON values serializes")
+        Value::Object(self.to_stored())
     }
 
     /// Its items, in the file's order.
@@ -112,7 +120,7 @@ impl Inbox {
     /// The next free number: the file's `next`, or past every item's (an inbox merged or edited by hand).
     #[must_use]
     pub fn next_number(&self) -> u64 {
-        let stored = self.fields.get("next").and_then(Value::as_u64).unwrap_or(1);
+        let stored = self.next.unwrap_or(1);
         let past = self
             .items
             .iter()
@@ -124,7 +132,7 @@ impl Inbox {
 
     /// The next new item gets the number `next`.
     pub fn set_next_number(&mut self, next: u64) {
-        self.fields.insert("next".into(), json!(next));
+        self.next = Some(next);
     }
 
     /// `item` is its newest: after the others, the next number one past its own, in a file of the version this atm
@@ -152,21 +160,7 @@ impl Inbox {
 
     /// The file is of the version this atm writes.
     pub fn mark_version(&mut self) {
-        self.fields.insert("version".into(), json!(INBOX_VERSION));
-    }
-}
-
-impl Serialize for Inbox {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(self.fields.len()))?;
-        for (name, value) in &self.fields {
-            if name == ITEMS {
-                map.serialize_entry(name, &self.items)?;
-            } else {
-                map.serialize_entry(name, value)?;
-            }
-        }
-        map.end()
+        self.version = Some(INBOX_VERSION);
     }
 }
 

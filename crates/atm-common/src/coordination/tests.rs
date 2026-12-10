@@ -255,17 +255,46 @@ fn a_resolution_taken_and_set_again_goes_last() {
     assert_eq!(tasks(&s), ["T-2", "T-1"]);
 }
 
+/// A hint that isn't a text is left out (ATM-935: it was kept and written back)
 #[test]
 fn a_hint_is_read_as_written_and_set_as_text() {
-    let mut s = store(&json!({"hints": {"odd": 3}}));
+    let mut s = store(&json!({"hints": {"old": "2026-04-01", "odd": 3}}));
     assert_eq!(s.hint("archive"), None);
     assert_eq!(s.hint("odd"), None);
     s.set_hint("archive", "2026-05-01");
     assert_eq!(s.hint("archive"), Some("2026-05-01"));
     assert_eq!(
         s.to_map()["hints"],
-        json!({"odd": 3, "archive": "2026-05-01"})
+        json!({"old": "2026-04-01", "archive": "2026-05-01"})
     );
+}
+
+/// An entry that isn't an object is written back as one with no fields (ATM-935: it was written back as it was)
+#[test]
+fn an_entry_that_isnt_an_object_is_written_as_one_with_no_fields() {
+    let s = store(&json!({"claims": {"d": "not a claim"}, "waiting": {"T-2": 3}}));
+    assert_eq!(s.to_map()["claims"], json!({"d": {}}));
+    assert_eq!(s.to_map()["waiting"], json!({"T-2": {}}));
+}
+
+#[test]
+fn a_record_atm_wrote_is_written_back_byte_for_byte() {
+    let mut s = CoordinationRecord::default();
+    s.set_claim(
+        "T-1",
+        &Claim::new("T-1", Some("a"), (Some("/w"), None), now(AT), now(UNTIL)),
+    );
+    s.set_completion(
+        "T-2",
+        &Completion::new("T-2", None, (None, Some("dev")), now(AT)),
+    );
+    s.set_hint("archive", "2026-05-01");
+    let text = serde_json::to_string(&s).unwrap();
+    let read: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(serde_json::to_string(&store(&read)).unwrap(), text);
+    let older = r#"{"claims":{"T-1":{"agent":"a","task":"T-1","x":1}},"completed":{},"waiting":{},"resolved":{},"hints":{}}"#;
+    let read: Value = serde_json::from_str(older).unwrap();
+    assert_eq!(serde_json::to_string(&store(&read)).unwrap(), older);
 }
 
 #[test]

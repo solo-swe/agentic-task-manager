@@ -8,13 +8,13 @@ use serde_json::Value;
 /// A sprint naming a release that isn't one of `meta.releases` is an error.
 pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>) {
     for sprint in &vocab.sprints {
-        if let Some(release) = sprint.release().filter(|r| !r.is_empty())
-            && vocab.find_release(release).is_none()
+        if let Some(release) = sprint.release()
+            && vocab.find_release(release.as_str()).is_none()
         {
             errors.push(format!(
                 "the sprint {}: the release {} is not one of meta.releases",
-                repr_str(sprint.id()),
-                repr_str(release)
+                repr_str(sprint.id().as_str()),
+                repr_str(release.as_str())
             ));
         }
     }
@@ -28,7 +28,7 @@ pub(super) fn check_merged_releases(
     warnings: &mut Vec<String>,
 ) {
     for release in &vocab.releases {
-        let id = release.id();
+        let id = release.id().as_str();
         if release.state() != ReleaseState::Planned {
             continue;
         }

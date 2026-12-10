@@ -28,7 +28,7 @@ fn member(home: &TestDir) -> Member {
 fn a_member_is_found_by_its_id_with_its_data_there() {
     let home = TestDir::new();
     let found = member(&home);
-    assert_eq!(found.entry.id(), Some("app-id"));
+    assert_eq!(found.entry.id(), Some(&project_named("app-id")));
     assert!(found.stamp.has_tasks());
     let workspace = Workspaces::at(home.path()).default_workspace();
     assert_eq!(
@@ -134,9 +134,10 @@ fn a_logo_is_served_at_the_v1_address_in_default_and_the_v2_one_elsewhere() {
     let workspaces = Workspaces::at(home.path());
     let work = workspace_named("work");
     workspaces.create(&work).unwrap();
-    assert_eq!(workspaces.default_workspace().logo_route("p1"), "p/p1/logo");
+    let p1 = project_named("p1");
+    assert_eq!(workspaces.default_workspace().logo_route(&p1), "p/p1/logo");
     assert_eq!(
-        workspaces.get(&work).unwrap().logo_route("p1"),
+        workspaces.get(&work).unwrap().logo_route(&p1),
         "api/v2/workspaces/work/projects/p1/logo"
     );
 }

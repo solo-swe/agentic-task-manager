@@ -286,7 +286,7 @@ pub(crate) fn moved(
 
 /// The project ID an entry gives, when it gives a valid one.
 pub(crate) fn entry_id(entry: &ProjectEntry) -> Option<ProjectId> {
-    entry.id().and_then(|id| ProjectId::parse(id).ok())
+    entry.id().cloned()
 }
 
 #[cfg(test)]

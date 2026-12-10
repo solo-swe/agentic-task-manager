@@ -5,10 +5,11 @@
 //! Both are read leniently, as another atm's server may have written them: a field of the wrong type reads as absent
 //! (never as a refusal of the whole), and only what identifies a server (its process, where it listens) is required.
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Instant;
+use crate::stored::{lenient, lenient_rfc3339};
 
 /// The running server's record: written by the server, read by `atm service`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,7 +50,7 @@ pub struct ServerRecord {
     /// second.
     #[serde(
         default,
-        deserialize_with = "lenient_time",
+        deserialize_with = "lenient_rfc3339",
         skip_serializing_if = "Option::is_none"
     )]
     pub started_at: Option<Instant>,
@@ -126,20 +127,6 @@ impl ServerIdentity {
         }
         serde_json::from_value(value).ok()
     }
-}
-
-/// A field read as what it should be, or absent when it is anything else.
-fn lenient<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    let value = Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).ok())
-}
-
-/// A time as RFC 3339 has it (a fraction of a second dropped), or absent when it isn't one.
-fn lenient_time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Instant>, D::Error> {
-    let value = Value::deserialize(deserializer)?;
-    Ok(value.as_str().and_then(Instant::parse_rfc3339))
 }
 
 #[cfg(test)]

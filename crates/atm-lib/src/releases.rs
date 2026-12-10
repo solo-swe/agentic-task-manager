@@ -2,13 +2,12 @@
 //! their tasks by kind and stage, add one (with pull requests, giving it their tasks, archived ones too), edit and
 //! archive one, and draft its notes. A task's release is its own, else its sprint's.
 
-use atm_common::ids::valid_short_id;
 use atm_common::py::repr_str;
 use atm_common::task::TextField;
 use atm_common::vocabulary::is_date;
 use atm_common::{
-    Error, Instant, Kind, KindCounts, Release, ReleaseField, ReleaseState, Result, Sprint,
-    SprintField, Task, Vocabulary,
+    Error, Instant, Kind, KindCounts, Release, ReleaseField, ReleaseId, ReleaseState, Result,
+    Sprint, SprintField, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -68,7 +67,7 @@ fn find_release<'v>(vocab: &'v Vocabulary, id: &str) -> Option<&'v Release> {
 
 /// No such release, naming the releases (exit code 2).
 fn unknown_release(vocab: &Vocabulary, id: &str) -> Error {
-    let ids: Vec<&str> = vocab.releases.iter().map(Release::id).collect();
+    let ids: Vec<&str> = vocab.releases.iter().map(|r| r.id().as_str()).collect();
     let known = if ids.is_empty() {
         "none yet: atm release add <R>".to_string()
     } else {
@@ -94,7 +93,7 @@ fn release_overview(
             let (mut by_kind, mut by_stage) = (KindCounts::default(), StageCounts::default());
             for task in tasks
                 .iter()
-                .filter(|t| vocab.effective_release(t) == Some(r.id()))
+                .filter(|t| vocab.effective_release(t) == Some(r.id().as_str()))
             {
                 if let Some(kind) = task.kind(vocab) {
                     by_kind.add(kind);
@@ -219,12 +218,7 @@ pub fn add_release(
     prs: &[i64],
     released_at: Option<Instant>,
 ) -> Result<AddedRelease> {
-    if !valid_short_id(id) {
-        return Err(invalid(format!(
-            "{}: a release ID is letters, digits, '.', '-' and '_' (at most 64)",
-            repr_str(id)
-        )));
-    }
+    let new_id = ReleaseId::parse(id)?;
     if prs.iter().any(|n| *n <= 0) {
         return Err(invalid("--pr needs a pull request number"));
     }
@@ -236,7 +230,7 @@ pub fn add_release(
                 repr_str(id)
             )));
         }
-        let mut release = Release::planned(id);
+        let mut release = Release::planned(new_id.clone());
         release_fields(&mut release, name, target)?;
         let mut given = Vec::new();
         // A release recovered from pull requests (SR-8.2): their tasks, in both files, go into it; the release records
@@ -416,13 +410,16 @@ fn rename_tasks_release(list: &mut [Task], from: &str, to: &str) -> usize {
 }
 
 /// The sprints delivering to `from` deliver to `to`; how many.
-fn rename_sprints_release(sprints: &mut [Sprint], from: &str, to: &str) -> usize {
+fn rename_sprints_release(sprints: &mut [Sprint], from: &str, to: &ReleaseId) -> Result<usize> {
     let mut n = 0;
-    for sprint in sprints.iter_mut().filter(|s| s.release() == Some(from)) {
-        sprint.set(SprintField::Release, to);
+    for sprint in sprints
+        .iter_mut()
+        .filter(|s| s.release().is_some_and(|r| r == from))
+    {
+        sprint.set(SprintField::Release, to.as_str())?;
         n += 1;
     }
-    n
+    Ok(n)
 }
 
 /// `atm release rename` (T-497): a release's ID; the tasks (in tasks.json and the archive) and the sprints that name it
@@ -431,12 +428,7 @@ fn rename_sprints_release(sprints: &mut [Sprint], from: &str, to: &str) -> usize
 /// # Errors
 /// An unknown release, a new ID that isn't one or is another release's.
 pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<RenamedRelease> {
-    if !valid_short_id(new) {
-        return Err(invalid(format!(
-            "{}: a release ID is letters, digits, '.', '-' and '_' (at most 64)",
-            repr_str(new)
-        )));
-    }
+    let new_id = ReleaseId::parse(new)?;
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
@@ -450,11 +442,11 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
             )));
         }
         let mut releases = vocab.releases.clone();
-        releases[at].rename(new);
+        releases[at].rename(new_id.clone());
         let (tasks, archived) =
             crate::lookup::in_both(work, |list| rename_tasks_release(list, id, new))?;
         let mut delivering = vocab.sprints.clone();
-        let sprints = rename_sprints_release(&mut delivering, id, new);
+        let sprints = rename_sprints_release(&mut delivering, id, &new_id)?;
         if sprints > 0 {
             work.record.set_sprints(&delivering);
         }
@@ -482,7 +474,7 @@ pub fn archive_release(project: &mut Project, id: &str) -> Result<Release> {
         if release.state() == ReleaseState::Archived {
             return Err(invalid(format!(
                 "the release {} is already archived",
-                repr_str(release.id())
+                repr_str(release.id().as_str())
             )));
         }
         release.archive();
@@ -653,7 +645,7 @@ pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
         .iter()
         .map(|r| {
             let id = r.id();
-            let own = own_tasks(vocab, &tasks, id);
+            let own = own_tasks(vocab, &tasks, id.as_str());
             let counted: Vec<&&Task> = own
                 .iter()
                 .filter(|t| t.kind(vocab) != Some(Kind::Skipped))

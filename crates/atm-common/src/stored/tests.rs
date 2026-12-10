@@ -1,0 +1,179 @@
+//! A record read leniently and written back as its file had it: its fields' order, what it doesn't know, what was of
+//! the wrong type, and what its reading defaulted.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{StoredLayout, lenient, lenient_elements, lenient_rfc3339};
+use crate::Instant;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+struct Note {
+    id: String,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    text: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    by: Option<String>,
+    #[serde(default, deserialize_with = "lenient_elements")]
+    tags: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    at: Option<Instant>,
+    #[serde(skip)]
+    layout: StoredLayout,
+}
+
+stored_record!(Note, Serialize);
+
+fn read(text: &str) -> Note {
+    serde_json::from_str(text).unwrap()
+}
+
+fn written(note: &Note) -> String {
+    serde_json::to_string(note).unwrap()
+}
+
+#[test]
+fn a_file_reads_and_writes_back_byte_for_byte_whatever_its_order() {
+    for text in [
+        r#"{"id":"n1","text":"hi","by":"me","tags":["a"],"at":"2026-01-01T00:00:00Z"}"#,
+        r#"{"at":"2026-01-01T00:00:00Z","tags":[],"by":null,"text":"hi","id":"n1"}"#,
+        r#"{"id":"n1"}"#,
+    ] {
+        assert_eq!(written(&read(text)), text);
+    }
+}
+
+#[test]
+fn unknown_fields_are_kept_in_their_place() {
+    let text = r#"{"pinned":true,"id":"n1","extra":{"x":1},"text":"hi"}"#;
+    assert_eq!(written(&read(text)), text);
+}
+
+#[test]
+fn a_field_of_the_wrong_type_reads_as_absent_and_is_written_back() {
+    let text = r#"{"id":"n1","text":7,"by":["me"],"tags":"a","at":"yesterday"}"#;
+    let note = read(text);
+    assert_eq!(
+        (&note.text, &note.by, &note.tags, note.at),
+        (&None, &None, &Vec::<String>::new(), None)
+    );
+    assert_eq!(written(&note), text);
+    assert_eq!(
+        note.layout.unread_names().collect::<Vec<_>>(),
+        ["text", "by", "tags", "at"]
+    );
+}
+
+/// A list is read as the elements that are what they should be, and written back whole until it changes
+#[test]
+fn a_list_keeps_the_elements_that_are_what_they_should_be() {
+    let text = r#"{"id":"n1","tags":["a",1,"b"]}"#;
+    let mut note = read(text);
+    assert_eq!(note.tags, ["a", "b"]);
+    assert_eq!(written(&note), text);
+    note.tags.push("c".into());
+    assert_eq!(written(&note), r#"{"id":"n1","tags":["a","b","c"]}"#);
+}
+
+#[test]
+fn a_field_set_over_a_wrong_one_is_written_in_its_place() {
+    let mut note = read(r#"{"id":"n1","text":7,"by":3}"#);
+    note.text = Some("hi".into());
+    note.by = Some("me".into());
+    assert_eq!(written(&note), r#"{"id":"n1","text":"hi","by":"me"}"#);
+}
+
+#[test]
+fn a_field_unset_and_forgotten_is_gone_even_when_it_was_of_the_wrong_type() {
+    let mut note = read(r#"{"id":"n1","text":7,"at":"2026-01-01T00:00:00Z"}"#);
+    note.at = None;
+    note.layout.forget("text");
+    assert_eq!(written(&note), r#"{"id":"n1"}"#);
+}
+
+#[test]
+fn a_field_gained_goes_after_those_the_file_had_in_the_order_declared() {
+    let mut note = read(r#"{"text":"hi","id":"n1"}"#);
+    note.at = Some(Instant::EPOCH);
+    note.tags = vec!["a".into()];
+    assert_eq!(
+        written(&note),
+        r#"{"text":"hi","id":"n1","tags":["a"],"at":"1970-01-01T00:00:00Z"}"#
+    );
+}
+
+#[test]
+fn a_default_the_file_didnt_have_is_written_only_once_it_changes() {
+    let mut note = read(r#"{"id":"n1"}"#);
+    assert_eq!(written(&note), r#"{"id":"n1"}"#, "no by: null, no tags: []");
+    note.by = Some("me".into());
+    assert_eq!(written(&note), r#"{"id":"n1","by":"me"}"#);
+}
+
+#[test]
+fn a_new_record_writes_every_field_it_has_in_the_order_declared() {
+    let note = Note {
+        id: "n1".into(),
+        text: None,
+        by: None,
+        tags: Vec::new(),
+        at: None,
+        layout: StoredLayout::default(),
+    };
+    assert_eq!(written(&note), r#"{"id":"n1","by":null,"tags":[]}"#);
+}
+
+#[test]
+fn a_record_without_what_identifies_it_or_not_an_object_is_none() {
+    for text in [r#"{"text":"hi"}"#, r#"{"id":3}"#, "[]", r#""n1""#] {
+        assert!(serde_json::from_str::<Note>(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn records_are_the_same_whatever_order_their_files_had() {
+    assert_eq!(
+        read(r#"{"id":"n1","text":"hi"}"#),
+        read(r#"{"text":"hi","id":"n1"}"#)
+    );
+    assert_ne!(read(r#"{"id":"n1","x":1}"#), read(r#"{"id":"n1","x":2}"#));
+}
+
+#[test]
+fn a_record_is_read_from_and_gives_its_stored_object() {
+    let Value::Object(stored) = json!({"id": "n1", "x": 1, "text": "hi"}) else {
+        unreachable!()
+    };
+    let note = Note::of_stored(stored.clone()).unwrap();
+    assert_eq!(note.to_stored(), stored);
+}
+
+#[derive(Debug, Deserialize)]
+struct Stamp {
+    #[serde(default, deserialize_with = "lenient_rfc3339")]
+    at: Option<Instant>,
+}
+
+#[test]
+fn a_time_another_program_wrote_is_read_to_the_second_or_absent() {
+    let at = |value: Value| {
+        serde_json::from_value::<Stamp>(json!({"at": value}))
+            .unwrap()
+            .at
+    };
+    assert_eq!(
+        at(json!("2026-01-01T00:00:00.5+00:00")),
+        Instant::parse("2026-01-01T00:00:00Z")
+    );
+    assert_eq!(at(json!("soon")), None);
+    assert_eq!(at(json!(1)), None);
+}

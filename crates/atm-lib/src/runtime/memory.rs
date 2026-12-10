@@ -225,7 +225,7 @@ impl MemoryRuntime {
                     }
                     ListedProject::Folder(folder) => folder.to_string_lossy().into_owned(),
                 };
-                entries.push(ProjectEntry::new(id.as_str(), id.as_str(), &path, JOINED));
+                entries.push(ProjectEntry::new(id, id.as_str(), &path, JOINED));
             }
             store = store.with_projects(workspace, entries);
         }

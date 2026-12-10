@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 936,
+    "next_number": 937,
     "review": "async"
   },
   "tasks": [
@@ -12898,7 +12898,7 @@
       "description": "From CR-290 (ATM-927's review), on `started_as_recorded`: \"completely untyped … started -> Instant, record -> ???\".\n\n`atm service` (`crates/atm-cli/src/commands/maintenance.rs`) reads the dashboard server's record, the file the server writes in atm's state folder when it listens, as a `serde_json::Map` and picks each field by key wherever it is needed: its pid, port, version, build, state folder and `started_at` (an ISO text cut to the second and parsed again). A process's start time is a `u64` of seconds since 1970.\n\n## Do\n- A `ServerRecord` type (a concrete noun: what the record is), read once with serde where the record is read and written by atm-api's server (`ServerFacts::write_record`), with typed fields: the pid, the port (`u16`), the version and build, the state folder (a path), when it started (a time type, below). A record that can't be read as one is no record, as a missing one is today, and `atm doctor` or the service's status says so where it says so now.\n- A process's start time and the record's `started_at` as a time, not seconds or text. `std::time::Instant` can't be compared across processes or written down, so the type is `SystemTime` (or atm-common's time type if one exists by then); `started_as_recorded` compares two of them with its slack as a `Duration`.\n- Every function in `maintenance.rs` that takes `&Map<String, Value>` for the record takes a `ServerRecord`; its unit tests (`maintenance/tests.rs`) on a `TestDir` state folder keep every case (missing, not JSON, not an object, each field's absence, fractions of a second).\n- Check what else in the CLI reads the record by key (`refresh_server`, `serve_status`, `stop_server`, the unrecorded servers).\n\n## Done\nNo record read by key in the CLI; the start times are times; the checks pass, the CLI suite too.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
       ],
@@ -12907,9 +12907,9 @@
         "crates/atm-api/src/lib.rs"
       ],
       "created_at": "2026-12-10T17:00:09Z",
-      "updated_at": "2026-12-10T18:39:28Z",
+      "updated_at": "2026-12-10T18:52:25Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -12919,7 +12919,31 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 931,
       "started_at": "2026-12-10T18:39:28Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "147ccdcb7e2dcd10fd4e811a62405bea3b85b8a1",
+      "code_reviews": [
+        {
+          "id": "01a26145-cf9e-7642-8605-63d32440e6ca",
+          "ref": "CR-293"
+        }
+      ],
+      "review_requested_at": "2026-12-10T18:44:54Z",
+      "review_state": "changes_requested",
+      "notes": [
+        {
+          "at": "2026-12-10T18:44:54Z",
+          "kind": "review",
+          "text": "CR-293: The dashboard server’s record and whoami answer typed",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T18:52:25Z",
+          "kind": "rejection",
+          "text": "CR-293 round 1: 2 open comments",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviewed_at": "2026-12-10T18:52:25Z"
     },
     {
       "id": "01a260e6-c13d-72d8-9e35-19c24be24449",
@@ -13064,7 +13088,7 @@
       "description": "From CR-291 c7 (`ProjectEntry`: \"turn these into typed fields\") and c8 (`Release`: \"typed fields here as well\").\n\nEvery stored record in atm-common is a struct of typed fields, read and written by serde, rather than a `Map<String, Value>` behind getters. Fields that only atm writes are typed: IDs are `ProjectId`, `ReleaseId`, …, times are `Instant`, states are enums, addresses are `ProjectAddress`, a pull request is a `PullRequestRef`, and so on.\n\nThe records:\n- `ProjectEntry`\n- `WorkspaceRecord`\n- `AccessRecord`\n- `Release`\n- `Sprint`\n- `Component`\n- `InboxItem` and `Inbox`\n- `CoordinationRecord` and its entries: `Claim`, `Completion`, `WaitingEntry`, `Resolution`\n- `ProjectRecord`, except `meta`, which is ATM-934's\n\n`Task` is ATM-932's.\n\nRules (as ATM-932's):\n- A file atm wrote reads and writes back byte for byte the same: the same field order, and its unknown fields kept, after the known ones (`#[serde(flatten)]`).\n- A stored field of the wrong type is read as absent, and `atm db doctor` names it.\n- The vocabulary's checks stay where they are and build the typed record.\n- Each record's tests cover a round trip, unknown fields, malformed fields, and each change it makes.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
       ],
@@ -13079,7 +13103,7 @@
         "crates/atm-common/src/access_record.rs"
       ],
       "created_at": "2026-12-10T18:30:37Z",
-      "updated_at": "2026-12-10T18:30:37Z",
+      "updated_at": "2026-12-10T18:45:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13090,7 +13114,42 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
-      "number": 935
+      "number": 935,
+      "started_at": "2026-12-10T18:45:02Z",
+      "started_by": "claude:04883633"
+    },
+    {
+      "id": "01a26160-9cf7-76cb-ad58-e86dc09d13ff",
+      "name": "atm db doctor names the stored records' malformed fields",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-935. The stored records (`ProjectEntry`, `Release`, `Sprint`, `Component`, the inbox, the coordination record, the workspaces) now read a field of the wrong type as absent and keep it, unread, in their `StoredLayout`. `atm db doctor` doesn't name these fields yet, and one check went quiet: a sprint whose `release` isn't a release's ID is no longer reported as \"not one of meta.releases\" (it used to be).\n\n## Do\n- A record can say which of its known fields it kept unread because they were malformed, as opposed to fields this atm doesn't know. Each record's known field names come from its own declaration, not from a hand-kept list.\n- `atm db doctor` names each malformed field: the record, the field, and what it holds. A malformed sprint release is reported again.\n- Unit tests for each record and for the doctor's report.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26138-bc84-7049-9ef0-dd950a4816f4"
+      ],
+      "files": [
+        "crates/atm-common/src/stored.rs",
+        "crates/atm-lib/src/check.rs"
+      ],
+      "created_at": "2026-12-10T19:14:11Z",
+      "updated_at": "2026-12-10T19:14:11Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T19:14:11Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 936
     }
   ]
 }

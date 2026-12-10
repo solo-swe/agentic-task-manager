@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Claim, Error, ForeignReference, Instant, Kind, Result, Sprint, Task, Vocabulary};
+use atm_common::{Claim, Error, ForeignReference, Instant, Kind, Result, Task, Vocabulary};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -103,7 +103,7 @@ fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<String>> {
                 .find_sprint(name)
                 .map(|s| s.id().to_string())
                 .ok_or_else(|| {
-                    let ids: Vec<&str> = vocab.sprints.iter().map(Sprint::id).collect();
+                    let ids: Vec<&str> = vocab.sprints.iter().map(|s| s.id().as_str()).collect();
                     let known = if ids.is_empty() {
                         "none".to_string()
                     } else {

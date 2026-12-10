@@ -1,3 +1,4 @@
+use atm_common::ReleaseId;
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -59,7 +60,7 @@ fn refused<T: std::fmt::Debug>(
 fn a_new_sprint_without_a_name_gets_one_no_sprint_has() {
     let mut p = project(json!([]), json!({"sprints": [{"id": "A"}]}));
     let added = add_sprint(&mut p, Some("  "), None, None, None, None).unwrap();
-    let name = added.id();
+    let name = added.id().as_str();
     assert!(!name.is_empty() && name != "A", "{name}");
 }
 
@@ -127,7 +128,7 @@ fn a_sprints_release_must_be_one_the_project_has() {
         "no release '2.0'; the releases: 1.0"
     );
     let added = add_sprint(&mut p, Some("A"), None, Some("1.0"), None, None).unwrap();
-    assert_eq!(added.release(), Some("1.0"));
+    assert_eq!(added.release().map(ReleaseId::as_str), Some("1.0"));
 }
 
 #[test]
@@ -393,11 +394,12 @@ fn closing_carries_to_the_backlog_or_an_open_sprint_but_not_to_itself_or_a_close
     assert_eq!(closed.target.as_deref(), Some("Next"));
     assert_eq!(
         closed.report,
-        SprintReport {
-            carried: vec!["T-1".into(), "T-2".into()],
-            to: Some("Next".into()),
-            ..SprintReport::default()
-        }
+        SprintReport::new(
+            Vec::new(),
+            vec!["T-1".into(), "T-2".into()],
+            Vec::new(),
+            Some("Next".into())
+        )
     );
     assert_eq!(
         json!(closed.sprint)["report"],
@@ -437,11 +439,12 @@ fn a_finished_sprints_report_counts_the_archive_and_the_tasks_added_mid_sprint()
     // nothing carried: no "to"
     assert_eq!(
         closed.report,
-        SprintReport {
-            done: vec!["T-1".into(), "T-2".into(), "T-0".into()],
-            added: vec!["T-1".into()],
-            ..SprintReport::default()
-        }
+        SprintReport::new(
+            vec!["T-1".into(), "T-2".into(), "T-0".into()],
+            Vec::new(),
+            vec!["T-1".into()],
+            None
+        )
     );
     assert_eq!(
         json!(closed.sprint)["report"],
@@ -688,7 +691,10 @@ fn closing_carries_the_unfinished_tasks_and_records_the_report() {
     );
     assert_eq!(closed.report.to.as_deref(), Some("Later"));
     assert!(closed.was_active);
-    assert_eq!(closed.created.as_ref().map(Sprint::id), Some("Later"));
+    assert_eq!(
+        closed.created.as_ref().map(|s| s.id().as_str()),
+        Some("Later")
+    );
     let doc = p.store().record().unwrap().to_value();
     assert_eq!(doc["tasks"][1]["sprint"], json!("Later"));
     assert_eq!(doc["meta"]["sprints"][1]["id"], json!("Later"));

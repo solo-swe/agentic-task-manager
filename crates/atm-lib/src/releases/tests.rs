@@ -1,3 +1,4 @@
+use atm_common::PullRequestRef;
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -114,8 +115,11 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
     assert_eq!(added.tasks, ["T-1", "T-0", "T-2"]);
     // the PR recorded is the last one with an address
     assert_eq!(
-        added.release.pull_request().cloned().map(Value::Object),
-        Some(json!({"number": 7, "url": "https://x/7"}))
+        added.release.pull_request(),
+        Some(&PullRequestRef {
+            number: 7,
+            url: Some("https://x/7".into())
+        })
     );
     let doc = document(&p);
     assert_eq!(doc["tasks"][1]["release"], json!("1.0"));
@@ -380,8 +384,11 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
     let added = add_release(&mut p, "1.0", Some("One"), None, &[7], None).unwrap();
     assert_eq!(added.tasks, ["T-1"]);
     assert_eq!(
-        added.release.pull_request().cloned().map(Value::Object),
-        Some(json!({"number": 7, "url": "https://x/7"}))
+        added.release.pull_request(),
+        Some(&PullRequestRef {
+            number: 7,
+            url: Some("https://x/7".into())
+        })
     );
     assert!(add_release(&mut p, "1.0", None, None, &[], None).is_err());
     let (listed, any) = list_releases(&p, false).unwrap();
@@ -474,7 +481,7 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
         .iter()
         .map(|r| {
             (
-                r.release.id(),
+                r.release.id().as_str(),
                 r.release.state(),
                 r.sprints.clone(),
                 r.total,

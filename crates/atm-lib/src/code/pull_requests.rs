@@ -111,7 +111,7 @@ fn release_with_merge(
     let (mut released, mut pending) = (Vec::new(), Vec::new());
     let mut all = vocab.releases.clone();
     for release in &mut all {
-        if !touched.contains(&release.id()) || release.state() != ReleaseState::Planned {
+        if !touched.contains(&release.id().as_str()) || release.state() != ReleaseState::Planned {
             continue;
         }
         let id = release.id().to_string();

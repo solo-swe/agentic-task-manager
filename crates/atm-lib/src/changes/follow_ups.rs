@@ -34,7 +34,7 @@ pub(super) fn stranded(vocab: &Vocabulary, task: &Task, task_id: &str) -> Option
     let sprint = vocab
         .sprint_of(task)
         .filter(|s| s.state() == atm_common::SprintState::Closed)?;
-    let name = sprint.id();
+    let name = sprint.id().as_str();
     Some(format!(
         "{task_id} is now open in the closed sprint {}, where the loop won't take it: atm sprint move {task_id} --to \
          backlog (or --to active)",

@@ -490,7 +490,10 @@ fn check_sprints(meta: &Map<String, Value>) -> Result<Vec<Sprint>> {
                 )));
             }
         }
-        checked.push(Sprint::checked(s.clone()));
+        checked.push(
+            Sprint::checked(s.clone())
+                .map_err(|e| fail(format!("meta.sprints: {}: {e}", repr_str(name))))?,
+        );
     }
     if active.len() > 1 {
         return Err(fail(format!(
@@ -551,7 +554,10 @@ fn check_releases(meta: &Map<String, Value>) -> Result<Vec<Release>> {
                 )));
             }
         }
-        checked.push(Release::checked(r.clone()));
+        checked.push(
+            Release::checked(r.clone())
+                .map_err(|e| fail(format!("meta.releases: {}: {e}", repr_str(id))))?,
+        );
     }
     Ok(checked)
 }
@@ -606,7 +612,10 @@ fn check_components(meta: &Map<String, Value>) -> Result<Vec<Component>> {
                 repr_str(name)
             )));
         }
-        checked.push(Component::checked(c.clone()));
+        checked.push(
+            Component::checked(c.clone())
+                .map_err(|e| fail(format!("meta.components: {}: {e}", repr_str(name))))?,
+        );
     }
     Ok(checked)
 }

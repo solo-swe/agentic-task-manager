@@ -51,7 +51,7 @@ fn also_listing(runtime: &AtmRuntime, workspace: &str, id: &str, address: &str) 
     runtime
         .workspace_store()
         .update(&workspace_named(workspace), &mut |record| {
-            record.add(ProjectEntry::new(id, id, address, AT));
+            record.add(ProjectEntry::new(&project_named(id), id, address, AT));
             Ok(true)
         })
         .unwrap();
@@ -230,8 +230,10 @@ fn a_workspace_lists_whether_each_memory_project_is_there() {
     let runtime = MemoryRuntime::of(app()).runtime();
     also_listing(&runtime, "default", "gone-id", "memory:gone");
     let members = runtime.workspaces().default_workspace().members();
-    let missing: Vec<(Option<&str>, bool)> =
-        members.iter().map(|m| (m.entry.id(), m.missing)).collect();
+    let missing: Vec<(Option<&str>, bool)> = members
+        .iter()
+        .map(|m| (m.entry.id().map(ProjectId::as_str), m.missing))
+        .collect();
     assert_eq!(missing, [(Some("p1"), false), (Some("gone-id"), true)]);
     let gone = runtime
         .workspaces()

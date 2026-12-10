@@ -20,7 +20,10 @@ fn the_components_are_listed_in_order_with_their_tasks_in_both_files() {
         &meta,
     );
     let listed = list_components(&p).unwrap();
-    let counts: Vec<(&str, usize)> = listed.iter().map(|c| (c.component.id(), c.tasks)).collect();
+    let counts: Vec<(&str, usize)> = listed
+        .iter()
+        .map(|c| (c.component.id().as_str(), c.tasks))
+        .collect();
     assert_eq!(counts, [("ui", 3), ("cli", 1)]);
     // Served as the component with its count beside its fields
     assert_eq!(

@@ -45,7 +45,7 @@ fn listed_in(projects: &Projects, workspace: &str) -> Vec<String> {
         .map(|w| {
             w.members()
                 .iter()
-                .filter_map(|m| m.entry.id().map(String::from))
+                .filter_map(|m| m.entry.id().map(ToString::to_string))
                 .collect()
         })
         .unwrap_or_default()

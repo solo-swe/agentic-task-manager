@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{LookField, WorkspaceLook, WorkspaceRecord};
-use crate::{Instant, ProjectEntry};
+use crate::{Instant, ProjectEntry, ProjectId};
 
 const AT: &str = "2026-12-09T10:00:00Z";
 
@@ -16,12 +16,20 @@ fn record(stored: Value) -> WorkspaceRecord {
     WorkspaceRecord::from_value(stored).expect("a record")
 }
 
+fn project_id(id: &str) -> ProjectId {
+    ProjectId::parse(id).unwrap()
+}
+
 fn entry(id: &str) -> ProjectEntry {
-    ProjectEntry::new(id, id, &format!("/work/{id}"), at())
+    ProjectEntry::new(&project_id(id), id, &format!("/work/{id}"), at())
 }
 
 fn ids_of(entries: &[ProjectEntry]) -> Vec<&str> {
-    entries.iter().filter_map(ProjectEntry::id).collect()
+    entries
+        .iter()
+        .filter_map(ProjectEntry::id)
+        .map(ProjectId::as_str)
+        .collect()
 }
 
 fn ids(record: &WorkspaceRecord) -> Vec<&str> {
@@ -74,6 +82,31 @@ fn a_record_read_and_written_again_is_unchanged_with_what_atm_doesnt_know() {
     assert_eq!(ids(&read), ["b", "a"]);
 }
 
+/// A field of the wrong type reads as absent and is written back as it was; a look field set over one is written in
+/// its place, and one unset is gone
+#[test]
+fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
+    let text = r#"{"version":"one","projects":[],"name":7,"icon":["x"],"color":false}"#;
+    let mut read: WorkspaceRecord = serde_json::from_str(text).unwrap();
+    assert!(read.look().is_empty());
+    assert_eq!(serde_json::to_string(&read).unwrap(), text);
+    read.set_look(LookField::Name, "Work");
+    read.unset_look(LookField::Icon);
+    assert_eq!(
+        serde_json::to_string(&read).unwrap(),
+        r#"{"version":"one","projects":[],"name":"Work","color":false}"#
+    );
+}
+
+#[test]
+fn a_file_atm_wrote_is_written_back_byte_for_byte() {
+    let text = format!(
+        r#"{{"version":1,"projects":[{{"id":"a","name":"A","path":"/work/a","added_at":"{AT}","seen_at":"{AT}"}}],"color":"blue","name":"Work"}}"#
+    );
+    let read: WorkspaceRecord = serde_json::from_str(&text).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), text);
+}
+
 #[test]
 fn a_reader_that_never_writes_sees_the_entries_with_a_folder_of_any_file() {
     let damaged =
@@ -101,12 +134,12 @@ fn projects_are_added_last_found_by_their_folder_and_removed_keeping_the_order()
     workspace
         .project_mut(2)
         .expect("the third")
-        .refresh("c2", "C", at());
+        .refresh(&project_id("c2"), "C", at());
     assert_eq!(workspace.projects()[2].name(), Some("C"));
     assert!(workspace.project_mut(9).is_none());
-    assert_eq!(workspace.remove(0).id(), Some("a"));
+    assert_eq!(workspace.remove(0).id(), Some(&project_id("a")));
     assert_eq!(ids(&workspace), ["b", "c2", "d"]);
-    let gone = workspace.take(|e| e.id() != Some("c2"));
+    let gone = workspace.take(|e| e.id() != Some(&project_id("c2")));
     assert_eq!(ids_of(&gone), ["b", "d"]);
     assert_eq!(ids(&workspace), ["c2"]);
     assert_eq!(workspace.take(|_| false), []);

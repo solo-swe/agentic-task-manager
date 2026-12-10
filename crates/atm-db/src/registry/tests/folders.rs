@@ -151,14 +151,16 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
         remove_project(&store, &w("work"), "one", Path::new("/"))
             .unwrap()
             .removed
-            .id(),
+            .id()
+            .map(ProjectId::as_str),
         Some("one")
     );
     assert_eq!(
         remove_project(&store, &w("work"), "two", dir.path())
             .unwrap()
             .removed
-            .id(),
+            .id()
+            .map(ProjectId::as_str),
         Some("two")
     );
     assert_eq!(listed(&store, "work"), Vec::<Value>::new());
@@ -182,7 +184,7 @@ fn removing_by_path_finds_the_project_by_a_folder_inside_it() {
     // Listed under another ID, so only its path finds it
     let store = work_listing(&[json!({"id": "x", "path": path})]);
     let removed = remove_project(&store, &w("work"), TASK_DIR, &dir.path().join("one")).unwrap();
-    assert_eq!(removed.removed.id(), Some("x"));
+    assert_eq!(removed.removed.id().map(ProjectId::as_str), Some("x"));
 }
 
 #[test]

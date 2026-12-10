@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use atm_common::py::{py_str, repr_str, truthy};
+use atm_common::py::repr_str;
 use atm_common::{Error, Instant, Kind, Release, ReleaseState, Result};
 use atm_lib::releases::{
     Mark, ReleaseNotes, ReleaseOverview, add_release, archive_release, edit_release, list_releases,
@@ -105,9 +105,9 @@ fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
     let mut sorted: Vec<&ReleaseOverview> = releases.iter().collect();
     sorted.sort_by(|a, b| {
         let planned = |r: &ReleaseOverview| r.release.state() != ReleaseState::Released;
-        planned(a)
-            .cmp(&planned(b))
-            .then_with(|| version_key(a.release.id()).cmp(&version_key(b.release.id())))
+        planned(a).cmp(&planned(b)).then_with(|| {
+            version_key(a.release.id().as_str()).cmp(&version_key(b.release.id().as_str()))
+        })
     });
     let mut table = Table::new().right(4);
     for listed in sorted {
@@ -121,9 +121,8 @@ fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
         }
         let pr = r
             .pull_request()
-            .and_then(|p| p.get("number"))
-            .filter(|n| truthy(n))
-            .map_or_else(String::new, |n| format!("PR #{}", py_str(n)));
+            .filter(|p| p.number != 0)
+            .map_or_else(String::new, |p| format!("PR #{}", p.number));
         // Done first, then the kinds in their order
         let mut kinds: Vec<(Kind, usize)> = listed.by_kind.present().collect();
         kinds.sort_by_key(|(kind, _)| *kind != Kind::Done);

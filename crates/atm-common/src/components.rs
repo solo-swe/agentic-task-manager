@@ -4,7 +4,6 @@
 
 use serde_json::Value;
 
-use crate::Component;
 use crate::error::{Error, Result};
 use crate::ids::valid_short_id;
 use crate::py::{py_repr, py_str};
@@ -148,7 +147,7 @@ pub fn suggest_components(vocab: &Vocabulary, files: &[Value]) -> Vec<String> {
 /// # Errors
 /// The first bad one (exit code 2), with the components there are.
 pub fn component_ids(vocab: &Vocabulary, values: &[Value]) -> Result<Vec<Value>> {
-    let known: Vec<&str> = vocab.components.iter().map(Component::id).collect();
+    let known: Vec<&str> = vocab.components.iter().map(|c| c.id().as_str()).collect();
     for value in values {
         if !value.as_str().is_some_and(valid_short_id) {
             return Err(Error::Invalid(format!(

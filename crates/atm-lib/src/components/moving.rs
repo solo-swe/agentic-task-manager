@@ -26,7 +26,7 @@ fn move_one(
     assign: bool,
 ) -> (bool, bool) {
     let moved = label.filter(|l| task.labels().any(|x| x == *l));
-    let held = task.components().any(|c| c == component.id());
+    let held = task.components().any(|c| component.id() == c);
     let matched = assign && !held && task.files().any(|f| component.holds(f));
     if moved.is_none() && !matched {
         return (false, false);
@@ -34,7 +34,7 @@ fn move_one(
     if let Some(label) = moved {
         task.remove_from(ListField::Labels, label);
     }
-    task.add_to(ListField::Components, component.id());
+    task.add_to(ListField::Components, component.id().as_str());
     (moved.is_some(), true)
 }
 

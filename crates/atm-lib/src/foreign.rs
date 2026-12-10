@@ -160,7 +160,7 @@ impl ForeignProjectCache {
                 let real = same_place(address.clone());
                 let place = ProjectPlace {
                     workspace: workspace.id.to_string(),
-                    project: entry.id().map(String::from),
+                    project: entry.id().map(ToString::to_string),
                 };
                 match projects.iter_mut().find(|p| p.real == real) {
                     Some(known) => known.places.push(place),

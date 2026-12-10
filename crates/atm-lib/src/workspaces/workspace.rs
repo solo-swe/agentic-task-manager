@@ -83,7 +83,7 @@ impl Workspace {
     /// Where its project `id`'s logo is served, relative to the dashboard: `p/<id>/logo` in `default` (the v1
     /// address), `api/v2/workspaces/<w>/projects/<id>/logo` in another.
     #[must_use]
-    pub fn logo_route(&self, id: &str) -> String {
+    pub fn logo_route(&self, id: &ProjectId) -> String {
         if self.id.is_default() {
             format!("p/{id}/logo")
         } else {
@@ -130,9 +130,7 @@ impl Workspace {
     /// The entry of its project `id`.
     #[must_use]
     pub fn find(&self, id: &ProjectId) -> Option<ProjectEntry> {
-        self.entries()
-            .into_iter()
-            .find(|e| e.id() == Some(id.as_str()))
+        self.entries().into_iter().find(|e| e.id() == Some(id))
     }
 
     /// The project of `entry`, opened by its address's scheme ([`AtmRuntime::open_project`]).
