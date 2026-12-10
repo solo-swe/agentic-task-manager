@@ -12,7 +12,7 @@
 use atm_lib::timeline::{Bucket, Window, across, window_of};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::query::parameter;
 use super::source::{ProjectSource, WorkspaceSource};
@@ -69,7 +69,7 @@ fn get_timeline_at(
         Err(e) => return error_response(&e),
     };
     match project.timeline(window, bucket, now) {
-        Ok(timeline) => tagged(&timeline, request, project.now()),
+        Ok(timeline) => tagged(&json!(timeline), request, project.now()),
         Err(e) => error_response(&e),
     }
 }
@@ -121,7 +121,7 @@ fn get_all_timeline_at(
             Some((id.to_owned(), name.to_owned(), timeline))
         })
         .collect();
-    tagged(&across(window, projects), request, workspace.now())
+    tagged(&json!(across(window, projects)), request, workspace.now())
 }
 
 #[cfg(test)]

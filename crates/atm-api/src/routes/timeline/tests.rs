@@ -3,10 +3,47 @@
 //! over the workspace's projects.
 
 use atm_common::Error;
-use serde_json::json;
+use atm_lib::timeline::{ReleaseMark, SprintSpan, TaskEvent, TaskEventKind, TaskEvents, Timeline};
 
 use super::super::test_support::{Call, Fake, FakeProject, answer, bound, having, plain, refusals};
 use super::*;
+
+fn sprint(id: &str) -> SprintSpan {
+    SprintSpan {
+        id: id.into(),
+        name: id.into(),
+        state: "active",
+        start: NOVEMBER,
+        end: NOW,
+        due: None,
+        release: None,
+    }
+}
+
+fn release(id: &str) -> ReleaseMark {
+    ReleaseMark {
+        id: id.into(),
+        name: id.into(),
+        state: "planned",
+        at: NOW,
+        planned: true,
+    }
+}
+
+/// A timeline with these sprints and releases, and a task's event
+fn timeline(sprints: Vec<SprintSpan>, releases: Vec<ReleaseMark>) -> Timeline {
+    Timeline {
+        sprints,
+        releases,
+        tasks: TaskEvents::Each(vec![TaskEvent {
+            at: NOW,
+            kind: TaskEventKind::Done,
+            key: "A-1".into(),
+            name: "One".into(),
+        }]),
+        ..Timeline::default()
+    }
+}
 
 /// Now: 2026-11-20T12:00:00Z, a minute's start
 const NOW: i64 = NOVEMBER + 19 * DAY + 12 * 3_600;
@@ -60,13 +97,13 @@ fn a_window_or_bucket_that_isnt_one_is_a_bad_request_before_atm_lib_is_asked() {
 
 #[test]
 fn the_timeline_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
-    let timeline = json!({"sprints": [{"id": "S1"}], "tasks": [{"key": "A-1"}]});
+    let timeline = timeline(vec![sprint("S1")], Vec::new());
     let (project, _) = bound(FakeProject {
         timeline: Ok(timeline.clone()),
         ..FakeProject::default()
     });
     let got = answer(get_timeline_at(project.as_ref(), "", &plain(), NOW));
-    assert_eq!(got.unstamped(), timeline);
+    assert_eq!(got.unstamped(), json!(timeline));
     let tag = got.tag();
     assert_eq!(
         answer(get_timeline_at(project.as_ref(), "", &having(&tag), NOW)).status,
@@ -96,7 +133,7 @@ fn each_refusal_of_the_timeline_is_its_status() {
 /// A workspace listing `p1` (its key ATM), `p2` (no key: its name), `gone` (missing) and `broken` (refused to open)
 fn workspace() -> Fake {
     let one = FakeProject {
-        timeline: Ok(json!({"sprints": [{"id": "S1"}], "releases": [], "tasks": [{"key": "A-1"}]})),
+        timeline: Ok(timeline(vec![sprint("S1")], Vec::new())),
         ..FakeProject::default()
     };
     let mut fake = Fake::with(one.clone());
@@ -112,7 +149,7 @@ fn workspace() -> Fake {
         (
             "p2".into(),
             Ok(FakeProject {
-                timeline: Ok(json!({"sprints": [], "releases": [{"id": "1.0"}]})),
+                timeline: Ok(timeline(Vec::new(), vec![release("1.0")])),
                 ..FakeProject::default()
             }),
         ),
@@ -135,11 +172,12 @@ fn all_projects_have_each_listed_project_s_sprints_and_releases_the_missing_and_
     assert_eq!(got.status, StatusCode::OK);
     let body = got.unstamped();
     assert_eq!(body["from"], "2026-11-01T00:00:00Z");
+    // Their sprints and releases only, each named
     assert_eq!(
         body["projects"],
         json!([
-            {"id": "p1", "name": "ATM", "sprints": [{"id": "S1"}], "releases": []},
-            {"id": "p2", "name": "Second", "sprints": [], "releases": [{"id": "1.0"}]},
+            {"id": "p1", "name": "ATM", "sprints": [sprint("S1")], "releases": []},
+            {"id": "p2", "name": "Second", "sprints": [], "releases": [release("1.0")]},
         ])
     );
     // Each project asked for the window, without a bucket

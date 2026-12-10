@@ -128,12 +128,12 @@ fn timeline(
         .transpose()?;
     let shown = timeline(&project, window, bucket, now)?;
     if ctx.json {
-        print_json(&shown);
+        print_json(&serde_json::json!(shown));
         return Ok(());
     }
     let (start, end) = (
-        shown["from"].as_str().unwrap_or(""),
-        shown["to"].as_str().unwrap_or(""),
+        atm_common::time::format_iso(shown.from),
+        atm_common::time::format_iso(shown.to),
     );
     let listed = lines(&shown);
     if listed.is_empty() {

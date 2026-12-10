@@ -2,7 +2,7 @@
 //! timeline in a window, and All projects' (each project's sprints and releases). Read only.
 
 use atm_lib::timeline::{self, Bucket, across, window_of};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::State;
 
 use super::reads::{listed_projects, member};
@@ -36,7 +36,9 @@ pub async fn project_timeline(
         .map(|b| Bucket::parse(&b))
         .transpose()?;
     let project = member(&state.workspaces, &workspace, &project)?.project()?;
-    Ok(Json(timeline::timeline(&project, window, bucket, now)?))
+    Ok(Json(json!(timeline::timeline(
+        &project, window, bucket, now
+    )?)))
 }
 
 /// `GET <w>/timeline?from=&to=`: All projects' timeline, each listed project's sprints and releases in the window; a
@@ -74,5 +76,5 @@ pub async fn timeline(
             Some((id.to_owned(), name.to_owned(), shown))
         })
         .collect();
-    Ok(Json(across(window, projects)))
+    Ok(Json(json!(across(window, projects))))
 }

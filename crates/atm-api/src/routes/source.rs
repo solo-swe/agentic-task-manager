@@ -16,7 +16,7 @@ use atm_lib::review_requests::{
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
 use atm_lib::stats::{ProjectStats, StatsQuery};
-use atm_lib::timeline::{Bucket, Window};
+use atm_lib::timeline::{Bucket, Timeline, Window};
 use atm_lib::workspaces::{
     KnownProject, Member, NewWorkspace, Workspace, WorkspaceChange, Workspaces, file_stamp,
 };
@@ -203,7 +203,7 @@ pub trait ProjectSource {
     ///
     /// # Errors
     /// The project or its data can't be read.
-    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value>;
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Timeline>;
     /// Its inbox, to change as the user at the machine (never an agent's identity).
     ///
     /// # Errors
@@ -534,7 +534,7 @@ impl ProjectSource for Member {
         Ok(asked.iter().map(|item| serde_json::json!(item)).collect())
     }
 
-    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Timeline> {
         atm_lib::timeline::timeline(&self.project()?, window, bucket, now)
     }
 }

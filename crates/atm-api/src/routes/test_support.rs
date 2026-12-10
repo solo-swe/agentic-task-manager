@@ -15,7 +15,7 @@ use atm_lib::review_requests::{
 };
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewId, ReviewRef, Status};
 use atm_lib::stats::{ProjectStats, StatsQuery};
-use atm_lib::timeline::{Bucket, Window};
+use atm_lib::timeline::{Bucket, Timeline, Window};
 use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
 use atm_lib::worktrees::WorktreeCopy;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -191,7 +191,7 @@ pub(super) struct FakeProject {
     /// What *Asked of you* answers (ATM-814)
     pub asked: Result<Vec<Value>>,
     /// What its timeline answers (ATM-816)
-    pub timeline: Result<Value>,
+    pub timeline: Result<Timeline>,
     /// What listing its documents answers (ATM-765)
     pub documents: Result<Value>,
     /// What its documents' listing is made from: none without git
@@ -220,9 +220,7 @@ impl Default for FakeProject {
             inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
             inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
             asked: Ok(Vec::new()),
-            timeline: Ok(
-                json!({"sprints": [], "releases": [], "tasks": [], "reviews": [], "inbox": []}),
-            ),
+            timeline: Ok(Timeline::default()),
             documents: Ok(
                 json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
             ),
@@ -569,7 +567,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.asked.clone()
     }
 
-    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Value> {
+    fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Timeline> {
         self.calls
             .note(Call::Timeline(self.id.clone(), window, bucket, now));
         self.fake.timeline.clone()

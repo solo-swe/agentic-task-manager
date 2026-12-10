@@ -129,6 +129,10 @@ Left, roughly in the order I would take it:
    `SprintRow` serialize themselves (their `to_json`s are gone), and a test pins the served order. `ProjectStats`'
    default is a project without tasks', which atm-api's fake answers. The project's numbers read `meta.created` and
    the workflow's type through the record. `atm project status`'s forecast line reads the typed forecast.
+   The timeline is typed: `timeline::timeline` and `events_in` give a `Timeline` (`SprintSpan`s, `ReleaseMark`s,
+   `TaskEvents` either `Each(TaskEvent)` or `Counted(TaskCount)`, `ReviewSpan`s, `InboxEvent`s), its times seconds
+   served as ISO 8601; `across` takes `Timeline`s and gives a `ProjectsTimeline`, and `lines` reads a `Timeline`
+   (the window's edges compared as times, not text). Its default is an empty one, which atm-api's fake answers.
 6. ~~**The claims store**~~ Done, as atm-common's **`CoordinationRecord`** (`coordination.rs`): how a clone's
    working copies coordinate, shared outside git so each sees a change at once. Its sections are `claims`,
    `completed`, `waiting`, `resolved` and `hints`; its entries `Claim`, `Completion`, `WaitingEntry` and
