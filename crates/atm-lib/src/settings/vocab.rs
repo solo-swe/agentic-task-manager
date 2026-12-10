@@ -17,7 +17,7 @@ pub struct RenamedTerm {
     /// Its ID now (the same when only its label changed).
     pub to: String,
     /// Its label now.
-    pub label: Value,
+    pub label: String,
     /// The tasks in tasks.json that use it.
     pub tasks: usize,
     /// The archived tasks that use it.
@@ -42,10 +42,10 @@ fn rename_field(list: &mut [Task], field: VocabList, from: &str, to: &str) -> us
 /// The list `list` as it is in effect, each entry an object (`id`, `label`, a status's `kind`): `meta`'s, else the
 /// defaults.
 fn entries_in_effect(vocab: &atm_common::Vocabulary, list: VocabList) -> Vec<Map<String, Value>> {
-    let entry = |id: &str, label: &Value| {
+    let entry = |id: &str, label: &str| {
         let mut m = Map::new();
         m.insert("id".into(), json!(id));
-        m.insert("label".into(), label.clone());
+        m.insert("label".into(), json!(label));
         m
     };
     match list {
@@ -114,7 +114,11 @@ pub fn rename_term(
         if let Some(label) = label {
             entries[at].insert("label".into(), json!(label));
         }
-        let renamed_label = entries[at].get("label").cloned().unwrap_or(Value::Null);
+        let renamed_label = entries[at]
+            .get("label")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         // A project on the defaults gets the list as it is in effect, the entry renamed in it
         if !work.document.rename_term(list, from, &to, label) {
             work.document.set_terms(list, entries);

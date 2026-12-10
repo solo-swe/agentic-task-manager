@@ -528,8 +528,8 @@ pub struct UnfinishedTask {
 pub struct NoteGroup {
     #[serde(rename = "type")]
     pub task_type: Option<String>,
-    /// The type's label: the project's, else its ID. Any value, as a vocabulary's labels are.
-    pub label: Value,
+    /// The type's label: the project's, else its ID; none for the tasks without a type.
+    pub label: Option<String>,
     pub tasks: Vec<NoteTask>,
 }
 
@@ -582,15 +582,15 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
         .copied()
         .filter(|t| t.kind(vocab) == Some(Kind::Done))
         .collect();
-    let mut types: Vec<(Option<String>, Value)> = vocab
+    let mut types: Vec<(Option<String>, Option<String>)> = vocab
         .types
         .iter()
-        .map(|t| (Some(t.id.clone()), t.label.clone()))
+        .map(|t| (Some(t.id.clone()), Some(t.label.clone())))
         .collect();
     for task in &done {
         let own_type = owned(task.task_type());
         if !types.iter().any(|(id, _)| *id == own_type) {
-            types.push((own_type.clone(), json!(own_type)));
+            types.push((own_type.clone(), own_type));
         }
     }
     let groups = types

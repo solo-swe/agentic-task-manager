@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use atm_common::{Error, Result, Task, TaskId, Vocabulary};
-use serde_json::Value;
 
 use crate::project::Project;
 
@@ -12,8 +11,8 @@ use crate::project::Project;
 pub struct Dependency {
     /// The dependency's ID.
     pub id: String,
-    /// Its status; None when there is no such task (or it has no status).
-    pub status: Option<Value>,
+    /// Its status; None when there is no such task (or it has no status, or one that isn't text).
+    pub status: Option<String>,
     /// Whether it was found in the archive.
     pub archived: bool,
 }
@@ -27,8 +26,8 @@ pub struct TaskDetails {
     pub archived: bool,
     /// Its effective priority.
     pub priority: String,
-    /// Who started it (`started_by`, or `agent` in older files).
-    pub started_by: Option<Value>,
+    /// Who started it (`started_by`, or `agent` in older files); none when neither is a text.
+    pub started_by: Option<String>,
     /// Its dependencies' statuses.
     pub dependencies: Vec<Dependency>,
     /// The tasks related to it, either way (`related` is stored on one side, SR-2.8): its own first.
@@ -129,13 +128,13 @@ pub fn view_task(
         let dependency = if let Some(live) = tasks.iter().rev().find(|t| id_of(t) == Some(d)) {
             Dependency {
                 id: d.into(),
-                status: live.status().map(Value::from),
+                status: live.status().map(String::from),
                 archived: false,
             }
         } else if let Some(old) = archived(d)?.filter(|t| !t.is_empty()) {
             Dependency {
                 id: d.into(),
-                status: old.status().map(Value::from),
+                status: old.status().map(String::from),
                 archived: true,
             }
         } else if let Some((_, status)) = atm_common::rules::is_foreign_reference(d)
@@ -145,7 +144,7 @@ pub fn view_task(
             // Another project's task, its status there (ADR-007 §7)
             Dependency {
                 id: d.into(),
-                status: Some(status),
+                status,
                 archived: false,
             }
         } else {
@@ -166,7 +165,7 @@ pub fn view_task(
         task: task.clone(),
         archived: is_archived,
         priority: vocab.priority_of(task),
-        started_by: task.worker().map(Value::from),
+        started_by: task.worker().map(String::from),
         dependencies,
         related: own.into_iter().chain(others).collect(),
         duplicated_by,

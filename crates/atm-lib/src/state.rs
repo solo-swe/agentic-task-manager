@@ -246,7 +246,7 @@ fn check_guards(
             if !blocking.is_empty() {
                 let each: Vec<String> = blocking
                     .iter()
-                    .map(|(d, s)| format!("{d} ({})", atm_common::py::py_str_opt(s.as_ref())))
+                    .map(|(d, s)| format!("{d} ({})", s.as_deref().unwrap_or("None")))
                     .collect();
                 return Err(fail(format!(
                     "can't start {id}: waiting on {}",

@@ -1,5 +1,5 @@
 use atm_db::MemoryStore;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::*;
 

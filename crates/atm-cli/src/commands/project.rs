@@ -5,7 +5,6 @@ use std::fmt::Write;
 use std::path::Path;
 
 use atm_common::Result;
-use atm_common::py::py_str;
 use atm_lib::Project;
 use atm_lib::query::Filters;
 use atm_lib::stats::{StatsQuery, project_stats};
@@ -307,17 +306,11 @@ fn vocab(command: VocabCommand, ctx: Context, cwd: &Path) -> Result<()> {
         String::new()
     };
     let what = if renamed.from == renamed.to {
-        format!(
-            "Relabelled the {list} {} “{}”",
-            renamed.from,
-            py_str(&renamed.label)
-        )
+        format!("Relabelled the {list} {} “{}”", renamed.from, renamed.label)
     } else {
         format!(
             "Renamed the {list} {} to {} (“{}”)",
-            renamed.from,
-            renamed.to,
-            py_str(&renamed.label)
+            renamed.from, renamed.to, renamed.label
         )
     };
     println!(

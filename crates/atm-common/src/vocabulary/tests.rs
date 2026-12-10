@@ -62,6 +62,35 @@ fn a_document_without_a_meta_object_has_the_defaults() {
 }
 
 #[test]
+fn a_label_that_isnt_text_or_is_empty_is_the_id_in_words_as_a_missing_one_is() {
+    for label in [
+        json!(3),
+        json!(null),
+        json!(""),
+        json!(["x"]),
+        json!({"a": 1}),
+        json!(true),
+    ] {
+        let vocab = Vocabulary::of_meta(&meta(
+            json!({"types": [{"id": "big_bang", "label": label}]}),
+        ))
+        .unwrap();
+        assert_eq!(vocab.types[0].label, "Big bang", "{label}");
+    }
+    let vocab =
+        Vocabulary::of_meta(&meta(json!({"types": [{"id": "x", "label": "Mine"}]}))).unwrap();
+    assert_eq!(vocab.types[0].label, "Mine");
+    // Every default has its label
+    assert!(
+        Vocabulary::of_meta(&Map::new())
+            .unwrap()
+            .statuses
+            .iter()
+            .all(|s| !s.label.is_empty())
+    );
+}
+
+#[test]
 fn own_statuses_need_the_kinds_todo_active_and_done() {
     assert_eq!(
         error(json!({"statuses": [{"id": "a", "kind": "todo"}, {"id": "b", "kind": "done"}]})),
@@ -71,7 +100,7 @@ fn own_statuses_need_the_kinds_todo_active_and_done() {
         {"id": "new_one", "kind": "todo"}, {"id": "doing", "label": "Doing", "kind": "active"}, {"id": "end", "kind": "done"}
     ]})))
     .unwrap();
-    assert_eq!(vocab.statuses[0].label, json!("New one"));
+    assert_eq!(vocab.statuses[0].label, "New one");
     assert_eq!(vocab.kind_of(Some(&json!("doing"))), Some(Kind::Active));
     // A default status the project doesn't list keeps its kind; anything else has none
     assert_eq!(vocab.kind_of(Some(&json!("blocked"))), Some(Kind::Blocked));

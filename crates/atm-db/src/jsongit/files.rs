@@ -244,12 +244,12 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
             ));
             continue;
         };
-        let mut own = Vec::new();
+        let mut own: Vec<String> = Vec::new();
         if !valid_task_id(&id) {
-            own.push(Value::String(format!(
+            own.push(format!(
                 "the ID {} has characters atm doesn't allow (letters, digits, '.', '_' and '-')",
                 repr_str(&id)
-            )));
+            ));
         }
         let deps = task.get("dependencies").cloned();
         let deps_ok = deps
@@ -263,18 +263,18 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
                 .map(|d| d.iter().filter(|x| x.is_string()).cloned().collect())
                 .unwrap_or_default();
             task["dependencies"] = Value::Array(readable);
-            own.push(Value::String(
+            own.push(
                 "its dependencies aren't a list of task IDs (shown with the IDs that can be read)"
                     .into(),
-            ));
+            );
         }
         if format == KEYS_FORMAT
             && let Some(problem) = keys_problem(&task)
         {
-            own.push(Value::String(problem.into()));
+            own.push(problem.into());
         }
         if !own.is_empty() {
-            problems.tasks.insert(id, Value::Array(own));
+            problems.tasks.insert(id, own);
         }
         kept.push(task);
     }

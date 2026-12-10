@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 use atm_common::keys::{key_of, keys_format, project_key, resolve};
 use atm_common::{Error, FileStamp, Kind, ProjectRecord, Result, Task, Vocabulary};
 use serde::Serialize;
-use serde_json::{Value, json};
 
 use crate::project::Project;
 use crate::workspaces::Workspaces;
@@ -397,12 +396,12 @@ fn with_key(key: &str, except: Option<&Path>) -> Vec<ForeignProject> {
 /// What another project's task is, for the rules (`atm_common::rules::ForeignStatus`): done (its status's kind, or
 /// archived), and its status; None when it can't be found. As its project is now (see the module's cache).
 #[must_use]
-pub fn status(reference: &str) -> Option<(bool, Value)> {
+pub fn status(reference: &str) -> Option<(bool, Option<String>)> {
     let (id, uuid) = reference.split_once(':')?;
     let other = project_by_id(id)?;
     let snapshot = &other.snapshot;
     let found = resolve(&snapshot.document, &snapshot.archive, uuid).ok()?;
-    let status = json!(found.task.status());
+    let status = found.task.status().map(String::from);
     // The one rule (ATM-667, `rules::dependency_met`), on that project's tasks: an archived task is finished, done
     // unless skipped; a skipped one is met only as a done task's duplicate
     let kind_of = |task: &Task, archived: bool| {

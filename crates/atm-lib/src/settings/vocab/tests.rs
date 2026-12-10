@@ -19,7 +19,7 @@ fn a_type_renamed_is_followed_by_the_tasks_of_both_files_and_the_defaults_are_wr
         RenamedTerm {
             from: "bugfix".into(),
             to: "bug".into(),
-            label: json!("Bug"),
+            label: "Bug".into(),
             tasks: 1,
             archived: 1,
         }

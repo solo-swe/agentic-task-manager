@@ -184,7 +184,7 @@ fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
     for group in groups {
         lines.extend([
             String::new(),
-            format!("## {}", py_str(&group.label)),
+            format!("## {}", shown(&group.label)),
             String::new(),
         ]);
         for t in &group.tasks {

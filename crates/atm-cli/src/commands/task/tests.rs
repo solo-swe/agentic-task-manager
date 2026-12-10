@@ -51,7 +51,7 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
         "notes": [{"at": "2026-05-01T08:30:00Z", "by": "alice", "kind": "outcome", "text": "Shipped"}]
     }));
     v.priority = "P1".into();
-    v.started_by = Some(json!("alice"));
+    v.started_by = Some("alice".into());
     assert_eq!(
         render(&v),
         "T-1  One\n  done · backlog · feature · P1\n\n  labels     api\n  files      src/a.ts\n  started    \
@@ -70,12 +70,12 @@ fn dependencies_resolution_and_relations_one_per_line() {
     v.dependencies = vec![
         Dependency {
             id: "T-1".into(),
-            status: Some(json!("done")),
+            status: Some("done".into()),
             archived: false,
         },
         Dependency {
             id: "T-0".into(),
-            status: Some(json!("done")),
+            status: Some("done".into()),
             archived: true,
         },
         Dependency {
@@ -83,9 +83,10 @@ fn dependencies_resolution_and_relations_one_per_line() {
             status: None,
             archived: false,
         },
+        // One whose status isn't text reads as none too
         Dependency {
             id: "T-8".into(),
-            status: Some(Value::Null),
+            status: None,
             archived: false,
         },
     ];

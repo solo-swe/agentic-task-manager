@@ -142,7 +142,7 @@ fn a_keys_format_files_problems_are_shown_not_refused_on_the_dashboard() {
     assert_eq!(loaded.tasks().count(), 1);
     assert_eq!(
         problems.tasks["T-1"],
-        json!(["its id isn't a UUID (a format-2 file stores tasks by UUID)"])
+        ["its id isn't a UUID (a format-2 file stores tasks by UUID)"]
     );
     assert!(
         problems

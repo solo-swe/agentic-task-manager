@@ -363,7 +363,7 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
     // the last outcome note; none without one
     assert_eq!(groups[1].tasks[0].outcome.as_deref(), Some("last"));
     assert_eq!(groups[0].tasks[0].outcome, None);
-    assert_eq!(groups[2].label, json!("odd"));
+    assert_eq!(groups[2].label.as_deref(), Some("odd"));
     // Served as the release, its groups and its open tasks; a task without a key has none
     let served = serde_json::to_value(&notes).unwrap();
     assert_eq!(served["release"]["id"], json!("1.0"));

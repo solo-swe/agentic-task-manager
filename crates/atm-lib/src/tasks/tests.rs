@@ -65,12 +65,12 @@ fn dependencies_have_their_status_where_they_are() {
         [
             Dependency {
                 id: "T-2".into(),
-                status: Some(json!("todo")),
+                status: Some("todo".into()),
                 archived: false
             },
             Dependency {
                 id: "T-1".into(),
-                status: Some(json!("done")),
+                status: Some("done".into()),
                 archived: true
             },
             Dependency {
@@ -108,7 +108,21 @@ fn the_priority_and_who_started_it() {
     );
     let views = show_tasks(&p, &ids(&["T-1", "T-2"])).unwrap();
     assert_eq!(views[0].priority, "P0");
-    assert_eq!(views[0].started_by, Some(json!("old")));
+    assert_eq!(views[0].started_by.as_deref(), Some("old"));
     assert_eq!(views[1].priority, "P2");
     assert_eq!(views[1].started_by, None);
+}
+
+#[test]
+fn a_status_or_a_starter_that_isnt_text_is_none() {
+    let p = project(
+        json!([
+            {"id": "T-1", "dependencies": ["T-2"], "started_by": {"name": "x"}},
+            {"id": "T-2", "status": 5}
+        ]),
+        json!([]),
+    );
+    let view = &show_tasks(&p, &ids(&["T-1"])).unwrap()[0];
+    assert_eq!(view.dependencies[0].status, None);
+    assert_eq!(view.started_by, None);
 }

@@ -392,12 +392,11 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
         let deps: Vec<String> = view
             .dependencies
             .iter()
-            .map(|d| match d.status.as_ref().filter(|s| !s.is_null()) {
+            .map(|d| match &d.status {
                 None => format!("{} (missing)", d.id),
                 Some(status) => format!(
-                    "{} ({}{})",
+                    "{} ({status}{})",
                     d.id,
-                    py_str(status),
                     if d.archived { ", archived" } else { "" }
                 ),
             })
@@ -482,7 +481,7 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
 /// When it was created, started, sent for review and completed, and by whom: a field each.
 fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     let task = &view.task;
-    let started_by = view.started_by.as_ref().and_then(Value::as_str);
+    let started_by = view.started_by.as_deref();
     [
         ("created", task.created_at(), task.created_by()),
         ("started", task.started_at(), started_by),

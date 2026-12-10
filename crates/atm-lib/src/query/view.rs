@@ -4,7 +4,6 @@
 
 use atm_common::{Kind, Task};
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::foreign::ForeignTasks;
 use crate::waiting::{CodeReviewStatuses, ReviewLink, UserNeed, WaitState};
@@ -59,7 +58,7 @@ pub struct DerivedFacts {
     pub waiting_for: Vec<String>,
     /// What a tolerant read found wrong with it (T-377), as atm-db reports it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub problems: Option<Value>,
+    pub problems: Option<Vec<String>>,
     /// Who a blocked task waits on, as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<String>,

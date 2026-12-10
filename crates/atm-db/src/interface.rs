@@ -1,11 +1,12 @@
 //! The store's interface (docs/layered-architecture.md §3.1): what atm-lib reads a project's task data through,
 //! whatever holds it. The Python atm's `db/interface.py`; this slice has its reads.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use atm_common::inbox::Inbox;
 use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task, Vocabulary};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::stamp::StoreStamp;
 use crate::subscription::{OnChange, Subscription};
@@ -155,8 +156,8 @@ pub trait Store {
 pub struct Problems {
     /// About the file as a whole: entries left out, vocabularies that fell back to their defaults.
     pub file: Vec<String>,
-    /// About single tasks, by ID.
-    pub tasks: Map<String, Value>,
+    /// About single tasks, by ID: each one's, in the order found.
+    pub tasks: HashMap<String, Vec<String>>,
 }
 
 /// The task data as stored ([`Store::raw`]).

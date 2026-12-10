@@ -185,7 +185,10 @@ fn a_change_in_the_other_project_is_seen_by_the_rules_and_the_display_without_a_
     let scene = Scene::new("done");
     let reference = scene.reference();
     let a = scene.a();
-    assert_eq!(status(&reference), Some((false, json!("in_progress"))));
+    assert_eq!(
+        status(&reference),
+        Some((false, Some("in_progress".to_string())))
+    );
     let before = derived(&a);
     assert_eq!(before["ready"], json!(false));
     assert_eq!(before["waiting_for"], json!([reference]));
@@ -193,7 +196,7 @@ fn a_change_in_the_other_project_is_seen_by_the_rules_and_the_display_without_a_
     assert_eq!(label(&reference).as_deref(), Some("ATM-1"));
 
     scene.write_b("done");
-    assert_eq!(status(&reference), Some((true, json!("done"))));
+    assert_eq!(status(&reference), Some((true, Some("done".to_string()))));
     let after = derived(&a);
     assert_eq!(after["ready"], json!(true), "{after}");
     assert_eq!(after["waiting_for"], json!([]));

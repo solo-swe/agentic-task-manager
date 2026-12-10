@@ -83,7 +83,7 @@ fn every_fact_is_served_in_its_order() {
         duplicated_by: vec!["T-4".into()],
         ready: false,
         waiting_for: vec!["T-5".into()],
-        problems: Some(json!(["bad"])),
+        problems: Some(vec!["bad".into()]),
         waiting_on: Some("user".into()),
         priority: "p1".into(),
         effective_review: "agent".into(),

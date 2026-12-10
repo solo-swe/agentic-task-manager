@@ -7,7 +7,7 @@ use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{Claim, Error, Kind, Result, Sprint, Task, Vocabulary};
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::foreign::{ForeignTask, ForeignTasks};
 use crate::project::Project;
@@ -321,7 +321,7 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     let archived = |id: &str| archived_task(store, id);
     // A task a tolerant read found wrong (T-377) says so; what its broken fields would decide isn't decided
     let troubled = if filters.archived {
-        Map::new()
+        std::collections::HashMap::new()
     } else {
         store.problems()?.tasks
     };

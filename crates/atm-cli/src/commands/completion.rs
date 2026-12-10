@@ -5,11 +5,9 @@
 //! prints the line that turns it on.
 
 use atm_common::Vocabulary;
-use atm_common::py::py_str;
 use atm_lib::Project;
 use atm_lib::query::{Filters, task_views};
 use clap_complete::engine::{ArgValueCandidates, CompletionCandidate};
-use serde_json::Value;
 
 /// The targets of `atm task state`, with what each runs.
 const STATE_TARGETS: [(&str, &str); 6] = [
@@ -34,13 +32,6 @@ fn here() -> Option<atm_lib::Project> {
 fn with_vocabulary(pick: fn(&Vocabulary) -> Vec<(String, String)>) -> Vec<(String, String)> {
     here()
         .and_then(|p| p.store().vocabulary().ok().map(pick))
-        .unwrap_or_default()
-}
-
-fn text(value: Option<&Value>) -> String {
-    value
-        .filter(|v| atm_common::py::truthy(v))
-        .map(py_str)
         .unwrap_or_default()
 }
 
@@ -107,7 +98,7 @@ fn statuses() -> Vec<(String, String)> {
     with_vocabulary(|v| {
         v.statuses
             .iter()
-            .map(|s| (s.id.clone(), text(Some(&s.label))))
+            .map(|s| (s.id.clone(), s.label.clone()))
             .collect()
     })
 }
@@ -116,7 +107,7 @@ fn types() -> Vec<(String, String)> {
     with_vocabulary(|v| {
         v.types
             .iter()
-            .map(|t| (t.id.clone(), text(Some(&t.label))))
+            .map(|t| (t.id.clone(), t.label.clone()))
             .collect()
     })
 }
@@ -125,7 +116,7 @@ fn priorities() -> Vec<(String, String)> {
     with_vocabulary(|v| {
         v.priorities
             .iter()
-            .map(|p| (p.id.clone(), text(Some(&p.label))))
+            .map(|p| (p.id.clone(), p.label.clone()))
             .collect()
     })
 }

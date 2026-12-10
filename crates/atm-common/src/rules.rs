@@ -122,10 +122,10 @@ impl Vocabulary {
     }
 }
 
-/// What another project's task is (ADR-007 §7): `Some((done, status))` when it can be found, None when it can't (a
-/// project not registered, missing, a task not there). atm-lib installs it ([`set_foreign_status`]), which reads the
-/// other project; this crate does no IO.
-pub type ForeignStatus = fn(&str) -> Option<(bool, Value)>;
+/// What another project's task is (ADR-007 §7): `Some((done, status))` when it can be found (its status none when it has
+/// no text one), None when it can't (a project not registered, missing, a task not there). atm-lib installs it
+/// ([`set_foreign_status`]), which reads the other project; this crate does no IO.
+pub type ForeignStatus = fn(&str) -> Option<(bool, Option<String>)>;
 
 static FOREIGN_STATUS: std::sync::OnceLock<ForeignStatus> = std::sync::OnceLock::new();
 
@@ -165,7 +165,7 @@ pub fn dependency_met(
 }
 
 /// The dependencies a task still waits for: those not met ([`dependency_met`]), with their status (None for one
-/// without), and unknown IDs (status "missing"). A dependency only in the archive (DM-3.1, `archived(id)` returns it)
+/// without, or one that isn't text), and unknown IDs (status "missing"). A dependency only in the archive (DM-3.1, `archived(id)` returns it)
 /// is a finished task: met unless it was skipped other than as a done task's duplicate. Another project's task
 /// (`<project id>:<UUID>`, ADR-007 §7) is looked up there, read only: met by the same rule there, or waited for with
 /// its status, or missing when it can't be found.
@@ -177,7 +177,9 @@ pub fn unfinished_dependencies(
     tasks: &[&Task],
     task: &Task,
     archived: &ArchivedTask,
-) -> Result<Vec<(String, Option<Value>)>> {
+) -> Result<Vec<(String, Option<String>)>> {
+    let status_of = |t: &Task| t.status().map(String::from);
+    let missing = || Some("missing".to_string());
     // The last task with the ID, as a dict of the statuses by ID has it
     let live = |id: &str| {
         tasks
@@ -211,14 +213,14 @@ pub fn unfinished_dependencies(
         match live(dep) {
             Some(t) => {
                 if !dependency_met(vocab.kind_of(t.get("status")), t, &duplicate_done) {
-                    found.push((dep.to_string(), t.get("status").cloned()));
+                    found.push((dep.to_string(), status_of(t)));
                 }
             }
             None if is_foreign_reference(dep) => {
                 match FOREIGN_STATUS.get().and_then(|lookup| lookup(dep)) {
                     Some((true, _)) => {}
-                    Some((false, status)) => found.push((dep.to_string(), Some(status))),
-                    None => found.push((dep.to_string(), Some(Value::String("missing".into())))),
+                    Some((false, status)) => found.push((dep.to_string(), status)),
+                    None => found.push((dep.to_string(), missing())),
                 }
             }
             None => match archived(dep)? {
@@ -229,10 +231,10 @@ pub fn unfinished_dependencies(
                         _ => Some(Kind::Done),
                     };
                     if !dependency_met(kind, &t, &duplicate_done) {
-                        found.push((dep.to_string(), t.get("status").cloned()));
+                        found.push((dep.to_string(), status_of(&t)));
                     }
                 }
-                None => found.push((dep.to_string(), Some(Value::String("missing".into())))),
+                None => found.push((dep.to_string(), missing())),
             },
         }
     }
@@ -385,19 +387,23 @@ mod tests {
     #[test]
     fn unfinished_dependencies_skip_done_and_archived_ones() {
         let v = vocab(json!({}));
-        let (done, todo, me) = (
+        let (done, todo, odd, me) = (
             task(json!({"id": "T-1", "status": "done"})),
             task(json!({"id": "T-2", "status": "todo"})),
-            task(json!({"id": "T-4", "dependencies": ["T-1", "T-2", "T-3", "T-9"]})),
+            // A status that isn't text (a bad merge): waited for, with none
+            task(json!({"id": "T-5", "status": 5})),
+            task(json!({"id": "T-4", "dependencies": ["T-1", "T-2", "T-3", "T-9", "T-5"]})),
         );
         let archived =
             |id: &str| Ok((id == "T-3").then(|| task(json!({"id": "T-3", "status": "done"}))));
-        let found = unfinished_dependencies(&v, &[&done, &todo, &me], &me, &archived).unwrap();
+        let found =
+            unfinished_dependencies(&v, &[&done, &todo, &odd, &me], &me, &archived).unwrap();
         assert_eq!(
             found,
             [
-                ("T-2".into(), Some(json!("todo"))),
-                ("T-9".into(), Some(json!("missing")))
+                ("T-2".to_string(), Some("todo".to_string())),
+                ("T-9".to_string(), Some("missing".to_string())),
+                ("T-5".to_string(), None)
             ]
         );
     }

@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
 use crate::ids::{valid_branch, valid_short_id};
-use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip, truthy};
+use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip};
 use crate::{Component, Release, Sprint};
 
 /// The vocabularies' one source, shared with the dashboard.
@@ -79,8 +79,8 @@ impl serde::Serialize for Kind {
 pub struct Term {
     /// Its ID, as tasks name it.
     pub id: String,
-    /// Its label: the one `meta` gives, else the ID in words. Any value: `meta` may hold a label that isn't text.
-    pub label: Value,
+    /// Its label: the one `meta` gives, else (none, empty, or not a text) the ID in words.
+    pub label: String,
 }
 
 /// A status: a term with its kind.
@@ -89,7 +89,7 @@ pub struct Status {
     /// Its ID, as tasks name it.
     pub id: String,
     /// Its label (see [`Term::label`]).
-    pub label: Value,
+    pub label: String,
     /// What it means.
     pub kind: Kind,
 }
@@ -134,7 +134,10 @@ static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
             .iter()
             .map(|t| Term {
                 id: t["id"].as_str().expect("each term has an id").to_string(),
-                label: t["label"].clone(),
+                label: t["label"]
+                    .as_str()
+                    .expect("each term has a label")
+                    .to_string(),
             })
             .collect()
     };
@@ -144,7 +147,10 @@ static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
         .iter()
         .map(|s| Status {
             id: s["id"].as_str().expect("each status has an id").to_string(),
-            label: s["label"].clone(),
+            label: s["label"]
+                .as_str()
+                .expect("each status has a label")
+                .to_string(),
             kind: Kind::parse(s["kind"].as_str().expect("each status has a kind"))
                 .expect("each status's kind is a kind"),
         })
@@ -290,11 +296,12 @@ fn terms(meta: &Map<String, Value>, key: &str, need_kind: bool) -> Result<Option
             )));
         }
         seen.push(id);
+        // A label that isn't text (a hand edit: the schema says text) is read as none, as atm doctor's check names it
         let label = item
             .get("label")
-            .filter(|l| truthy(l))
-            .cloned()
-            .unwrap_or_else(|| Value::String(capitalize(&id.replace('_', " "))));
+            .and_then(Value::as_str)
+            .filter(|l| !l.is_empty())
+            .map_or_else(|| capitalize(&id.replace('_', " ")), String::from);
         let kind = if need_kind {
             let given = item.get("kind");
             let parsed = given
