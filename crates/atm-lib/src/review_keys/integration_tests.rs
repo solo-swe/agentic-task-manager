@@ -41,6 +41,14 @@ fn write_tasks(root: &Path, tasks: &Value) {
 fn task(id: &str, number: u64, aliases: &[&str]) -> Value {
     json!({ "id": id, "number": number, "aliases": aliases, "name": id, "type": "feature", "status": "todo" })
 }
+/// The project in `root`, opened in an atm of memory parts whose state folder (never written here) is in it
+fn opened(root: &Path) -> Project {
+    crate::runtime::MemoryRuntime::default()
+        .with_state_dir(root)
+        .runtime()
+        .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+        .unwrap()
+}
 /// A review of files (no commit of its own) naming ATM-12
 fn review_of_files(store: &mut FileStore) -> ReviewHeader {
     review(store, RoundKind::Files)
@@ -81,7 +89,7 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     // The merge: A moved to 13, B holds 12 (uncommitted, as a merge leaves it before its commit)
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
     let never_committed = review_of_files(&mut store);
-    let project = Project::open(root).unwrap();
+    let project = opened(root);
     let of =
         |header: &ReviewHeader, key: &str| task_of(&project, Some(&store), header, key).unwrap();
     assert_eq!(of(&committed, "ATM-12"), A, "the task that held 12 then");
@@ -117,7 +125,7 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
     git(&["commit", "-q", "-m", "A held 12"], root);
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
     let mut store = FileStore::open(&root.join(TASK_DIR)).unwrap();
-    let project = Project::open(root).unwrap();
+    let project = opened(root);
     for head in ["HEAD", "main", "--output=x", "HEAD~0"] {
         let header = review(
             &mut store,
@@ -161,7 +169,7 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
     git(&["add", "-A"], root);
     git(&["commit", "-q", "-m", "another task held 12"], root);
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
-    let project = Project::open(root).unwrap();
+    let project = opened(root);
     assert_eq!(
         task_of(&project, Some(&store), &header, "ATM-12").unwrap(),
         B

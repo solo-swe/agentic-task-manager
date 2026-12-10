@@ -183,8 +183,8 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
     let tasks = store.list_tasks()?;
     let vocab = store.vocabulary()?;
     let archived = |id: &str| store.get_archived_task(id).map(Option::<&Task>::cloned);
-    let runtime = crate::AtmRuntime::of_project(project);
-    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
+    let runtime = project.runtime();
+    let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut views = Vec::new();
     for id in ids {
         // The store's own task, not a copy: a task is never related to itself
@@ -205,7 +205,7 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
                     // Another project's task by its key there (ADR-007 §7)
                     |_| {
                         ForeignReference::parse(id)
-                            .and_then(|other| crate::foreign::label(&runtime, &other))
+                            .and_then(|other| crate::foreign::label(runtime, &other))
                             .unwrap_or_else(|| id.to_string())
                     },
                     |f| {

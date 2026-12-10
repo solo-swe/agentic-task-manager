@@ -53,7 +53,7 @@ impl Project {
         // Already another project's task (`<project id>:<UUID>`): kept when that task can be found (ADR-007 §8, the
         // way to name one whose key two projects share)
         if let Some(other) = ForeignReference::parse(reference) {
-            return match crate::foreign::status(&crate::AtmRuntime::of_project(self), &other) {
+            return match crate::foreign::status(self.runtime(), &other) {
                 Some(_) => Ok(other.to_string()),
                 None => Err(atm_common::Error::NotFound(format!(
                     "no task {reference} among your registered projects"

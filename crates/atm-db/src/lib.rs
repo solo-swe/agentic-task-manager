@@ -18,7 +18,7 @@ pub mod workspace_store;
 pub use interface::Store;
 pub use jsongit::JsonGitStore;
 pub use memory::{MemoryStore, SharedMemoryStore};
-pub use open::{ProjectConfig, ProjectStore, open};
+pub use open::{StoreKind, folder_config, open_store};
 pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};
 pub use workspace_store::{

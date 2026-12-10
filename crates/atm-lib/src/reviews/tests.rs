@@ -1,5 +1,5 @@
-//! Where a project's reviews are kept: the review store it was given, shared by every reader and writer, else its
-//! task folder, which a project given no folder doesn't have.
+//! Where a project's reviews are kept: its review store, shared by every reader and writer; a project in memory has one
+//! of its own unless it was given one.
 
 use std::sync::{Arc, Mutex};
 
@@ -7,9 +7,10 @@ use atm_review::memory::MemoryStore as Reviews;
 
 use super::{
     Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status,
-    awaited_reviews, folder, store,
+    awaited_reviews, store,
 };
-use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 mod folders;
 
@@ -45,7 +46,8 @@ fn review_of(tasks: &[&str], status: Status) -> NewReview {
 #[test]
 fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
     let own: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(Reviews::new()));
-    let project = Project::new(Box::new(tasks())).with_reviews(Arc::clone(&own));
+    let project =
+        MemoryRuntime::of(MemoryProject::new(tasks()).with_reviews(Arc::clone(&own))).open("p1");
     let header = store(&project)
         .unwrap()
         .create_review(review_of(&["T-1"], Status::Waiting))
@@ -63,24 +65,51 @@ fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
     assert_eq!(own.list_reviews(&ReviewFilter::default()).unwrap().len(), 1);
 }
 
+/// ATM-929: a project in memory given no review store has one of its own, empty at first, shared by every open of it
+/// and by no other project
 #[test]
-fn a_project_with_no_review_store_and_no_folder_keeps_reviews_nowhere() {
-    let project = Project::new(Box::new(tasks()));
-    assert_eq!(
-        store(&project).err().unwrap().to_string(),
-        "this project has no folder to keep reviews in"
+fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
+    let atm = MemoryRuntime::of(MemoryProject::new(tasks())).listing(
+        "default",
+        "p2",
+        MemoryProject::new(tasks()),
     );
-    assert_eq!(awaited_reviews(&project, "T-1").unwrap(), None);
-    // A review store of its own is no folder: what reads the folder itself still has none
-    let with_store = project.with_reviews(Arc::new(Mutex::new(Reviews::new())));
-    assert!(folder(&with_store).is_err());
+    let project = atm.open("p1");
+    assert_eq!(
+        awaited_reviews(&project, "T-1").unwrap(),
+        Vec::<String>::new()
+    );
+    let header = store(&project)
+        .unwrap()
+        .create_review(review_of(&["T-1"], Status::Waiting))
+        .unwrap();
+    let again = atm.open("p1");
+    assert_eq!(
+        store(&again)
+            .unwrap()
+            .get_review(&header.reference)
+            .unwrap()
+            .header
+            .id,
+        header.id
+    );
+    assert_eq!(
+        store(&atm.open("p2"))
+            .unwrap()
+            .list_reviews(&ReviewFilter::default())
+            .unwrap()
+            .len(),
+        0
+    );
 }
 
 #[test]
 fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it() {
-    let project =
-        Project::new(Box::new(tasks())).with_reviews(Arc::new(Mutex::new(Reviews::new())));
-    assert_eq!(awaited_reviews(&project, "T-1").unwrap(), Some(Vec::new()));
+    let project = MemoryRuntime::of(MemoryProject::new(tasks())).open("p1");
+    assert_eq!(
+        awaited_reviews(&project, "T-1").unwrap(),
+        Vec::<String>::new()
+    );
     let mut reviews = store(&project).unwrap();
     for status in [
         Status::Waiting,
@@ -97,6 +126,6 @@ fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it(
         .unwrap();
     assert_eq!(
         awaited_reviews(&project, "T-1").unwrap(),
-        Some(vec!["CR-3".into(), "CR-2".into(), "CR-1".into()])
+        ["CR-3", "CR-2", "CR-1"]
     );
 }

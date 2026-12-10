@@ -98,8 +98,9 @@ fn each_workspace_lists_its_projects_in_order_each_its_own_under_the_same_id() {
 fn a_memory_project_is_one_however_often_it_is_opened() {
     let shared = holding("T-1");
     let runtime = MemoryRuntime::of(shared.clone());
-    shared
-        .open()
+    // Changed through another atm listing the same project
+    MemoryRuntime::of(shared.clone())
+        .open("p1")
         .change(|work| {
             work.tasks().clear();
             Ok(())

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::workspace_record::{AddedProject, RemovedProject};
-use atm_common::{Error, ProjectId, Result, WorkspaceId};
+use atm_common::{Error, ProjectAddress, ProjectId, Result, WorkspaceId};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
@@ -144,7 +144,7 @@ impl Workspaces {
                 .unwrap_or_default();
             let mut meta = Map::new();
             meta.insert("project".into(), json!(name));
-            crate::settings::set_up_project(&root, Some(&meta))?;
+            crate::settings::set_up_project(self.runtime(), &root, Some(&meta))?;
         }
         let mut added = to.add_project(Some(&root.to_string_lossy()), &root)?;
         added.set_up = Some(set_up);
@@ -152,19 +152,23 @@ impl Workspaces {
     }
 
     /// The registered projects, in any workspace, whose short name (`meta.key`, ADR-007 §2) is `key` in any case, other
-    /// than the one in `except`: `(workspace, project's name)`, for `atm project key set`'s warning. A project that
-    /// can't be read is left out.
+    /// than the one at `except` (the project asking, by where its runtime found it; a folder's however it is spelled):
+    /// `(workspace, project's name)`, for `atm project key set`'s warning. A project that can't be read is left out.
     #[must_use]
-    pub fn key_users(&self, key: &str, except: &Path) -> Vec<(WorkspaceId, String)> {
-        let except = std::fs::canonicalize(except).unwrap_or_else(|_| except.to_path_buf());
+    pub fn key_users(
+        &self,
+        key: &str,
+        except: Option<&ProjectAddress>,
+    ) -> Vec<(WorkspaceId, String)> {
+        let except = except.cloned().map(crate::foreign::same_place);
         let mut found = Vec::new();
         for id in self.ids() {
             let Some(workspace) = self.get(&id) else {
                 continue;
             };
             for entry in workspace.entries() {
-                let path = entry.folder();
-                if std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()) == except {
+                let here = entry.address().ok().map(crate::foreign::same_place);
+                if here.is_some() && here == except {
                     continue;
                 }
                 let Ok(project) = workspace.project_tolerant(&entry) else {

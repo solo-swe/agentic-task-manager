@@ -61,8 +61,7 @@ pub(super) fn claim(project: &MemoryProject, task: &str, agent: &str, worktree: 
         "task": task, "agent": agent, "worktree": worktree,
         "claimed_at": "2026-05-01T07:00:00Z", "lease_expires_at": until,
     }));
-    project
-        .open()
+    opened(project)
         .change(|work| {
             work.coordination.set_claim(task, &claim);
             Ok(())
@@ -72,13 +71,17 @@ pub(super) fn claim(project: &MemoryProject, task: &str, agent: &str, worktree: 
 
 /// `task` added to the project's working tasks.
 pub(super) fn add_task(project: &MemoryProject, value: &Value) {
-    project
-        .open()
+    opened(project)
         .change(|work| {
             work.tasks().push(task(value));
             Ok(())
         })
         .expect("added");
+}
+
+/// `project` opened to be written to, in an atm of its own: its task data is shared with every runtime listing it.
+fn opened(project: &MemoryProject) -> atm_lib::Project {
+    MemoryRuntime::of(project.clone()).open("p1")
 }
 
 /// `id` as a workspace's ID, which a test gives as a valid one

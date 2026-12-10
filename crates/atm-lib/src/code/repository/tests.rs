@@ -8,6 +8,8 @@ use atm_vcs::fake::FakeRepository;
 use super::super::test_support::{project, stored};
 use super::{RepositoryMove, default_base, ensure_repository, get_repository, set_repository};
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 fn with(meta: Value, tasks: Value, archived: Value) -> Project {
     project(meta, tasks, archived, json!({}), "claude:me")
@@ -171,7 +173,11 @@ fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
 fn the_default_base_is_the_one_the_version_control_names_and_main_without_one() {
     let mut git = atm_vcs::MockVersionControl::new();
     git.expect_default_base().return_const("trunk".to_string());
-    let with_git = bare(json!({})).with_vcs(atm_vcs::Vcs::new(std::sync::Arc::new(git)));
+    let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
+    let with_git = MemoryRuntime::of(
+        MemoryProject::new(store).with_vcs(atm_vcs::Vcs::new(std::sync::Arc::new(git))),
+    )
+    .open("p1");
     assert_eq!(default_base(&with_git), "trunk");
     assert_eq!(default_base(&bare(json!({}))), "main");
 }

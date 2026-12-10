@@ -65,7 +65,7 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<String, TaskView> {
     let Ok(store) = project.store().copy_store(folder) else {
         return HashMap::new();
     };
-    let copy = Project::new(store);
+    let copy = project.on_store(store);
     let Ok(views) = task_views(&copy, &Filters::default()) else {
         return HashMap::new();
     };

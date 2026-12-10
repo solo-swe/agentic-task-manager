@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 931,
+    "next_number": 934,
     "review": "async"
   },
   "tasks": [
@@ -22450,11 +22450,11 @@
       "description": "Follow-up of ATM-918 (ADR-013). `foreign::other_projects` (the inbox's asked-of-you, a task's links to other projects, the key warning) finds the projects beside one by reading the registry in the project's state folder, not through its `AtmRuntime`'s workspaces. So a front end's unit test on `MemoryRuntime` can't list other projects there, and a memory project has none.\n\n## Do\n- Other projects come from the runtime the project runs in (its workspaces' entries, opened by their scheme), as every other project is opened since R2b.\n- Unit tests on `MemoryRuntime`: none, one, many; one that can't be opened left out; the project itself never listed.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (an ID, a key, a path, a revision, a status, an actor), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nNo registry read in `foreign`; the inbox's asked-of-you and the other-project links unit-tested in memory; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T16:28:06Z",
+      "updated_at": "2026-12-10T17:07:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22475,15 +22475,41 @@
         }
       ],
       "review_requested_at": "2026-12-10T09:36:49Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-10T09:36:49Z",
           "kind": "review",
           "text": "CR-282: Other projects through the runtime",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T16:53:02Z",
+          "kind": "rejection",
+          "text": "CR-282 round 2: 5 open comments",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:07:07Z",
+          "kind": "note",
+          "text": "Approved: in CR-282 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:07:11Z",
+          "kind": "outcome",
+          "text": "Approved in CR-282; what its second round asked for is ATM-929, ATM-930 and ATM-932.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-10T09:36:49Z",
+          "to": "2026-12-10T17:07:07Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-10T17:07:11Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a25f46-6358-77bc-8e10-b3e5657df21b",
@@ -22495,11 +22521,11 @@
       "description": "Follow-up of ATM-918 (ADR-013). `Workspace` (`crates/atm-lib/src/workspaces/workspace.rs`) keeps a `clock` of its own, copied from its runtime when it is made: two places say what time it is.\n\n## Do\n- A workspace reads the time from its runtime; its own `clock` field goes.\n- Its callers (the timeline, the routes' `now_in`, the app's commands) unchanged in what they answer.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (an ID, a key, a path, a revision, a status, an actor), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nOne clock per runtime; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T16:36:45Z",
+      "updated_at": "2026-12-10T17:14:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22538,6 +22564,24 @@
           "kind": "review",
           "text": "CR-283: round 2",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T17:03:14Z",
+          "kind": "rejection",
+          "text": "CR-283 round 2: 2 open comments",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:11:09Z",
+          "kind": "note",
+          "text": "Approved: in CR-283 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:14:49Z",
+          "kind": "outcome",
+          "text": "Approved in CR-283; the typed time it asked for is ATM-933.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -22545,9 +22589,15 @@
           "from": "2026-12-10T09:38:06Z",
           "to": "2026-12-10T16:35:59Z",
           "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-10T16:36:45Z",
+          "to": "2026-12-10T17:11:09Z",
+          "outcome": "approved"
         }
       ],
-      "review_state": "waiting"
+      "completed_at": "2026-12-10T17:14:49Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a25f46-63d9-748b-83a8-dd4a002230f9",
@@ -22559,13 +22609,13 @@
       "description": "Follow-up of ATM-918. atm-vcs has the shared `FakeRepository` (`fake`, its `mock` feature: a repository's files, commits and names, as a `MockVersionControl` answers them), used by atm-docs' and atm-api's tests. Two more fakes of that name remain: atm-review's `rounds/tests/repository.rs` and atm-lib's `code/test_support.rs`.\n\n## Do\n- Their tests on atm-vcs's `FakeRepository`, extended where they need something it can't answer yet (each addition a real repository behavior, tested in atm-vcs).\n- The two copies removed.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a revision is an `ObjectId`, a path in the repository, a branch name), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nOne `FakeRepository`; the tests test what they tested; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T16:39:56Z",
+      "updated_at": "2026-12-10T17:14:53Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -22576,15 +22626,14 @@
       "number": 921,
       "started_at": "2026-12-10T09:38:08Z",
       "started_by": "claude:04883633",
-      "commit": "ea638720654d7b799d43d15a65079486917be3c3",
+      "commit": "4e540429cf7cfa220b977ae57437ef28a8d1c782",
       "code_reviews": [
         {
           "id": "01a25f5b-8689-744a-8866-e4df9eb817e9",
           "ref": "CR-284"
         }
       ],
-      "review_requested_at": "2026-12-10T09:49:23Z",
-      "review_state": "changes_requested",
+      "review_requested_at": "2026-12-10T16:43:33Z",
       "notes": [
         {
           "at": "2026-12-10T09:49:23Z",
@@ -22597,9 +22646,40 @@
           "kind": "rejection",
           "text": "CR-284 round 1: 1 open comment",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T16:43:33Z",
+          "kind": "review",
+          "text": "CR-284: round 2",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T17:12:45Z",
+          "kind": "note",
+          "text": "Approved: in CR-284 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:14:53Z",
+          "kind": "outcome",
+          "text": "Approved in CR-284.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-10T16:39:56Z"
+      "reviews": [
+        {
+          "from": "2026-12-10T09:49:23Z",
+          "to": "2026-12-10T16:39:56Z",
+          "outcome": "changes_requested"
+        },
+        {
+          "from": "2026-12-10T16:43:33Z",
+          "to": "2026-12-10T17:12:45Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-10T17:14:53Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a25f46-6455-7497-a4af-c319eb443d2d",
@@ -22611,11 +22691,11 @@
       "description": "Follow-up of ATM-918. A test's own folder (`TestDir`, removed when dropped) is written six times: `crates/atm-fs/src/test_dir.rs`, `atm-db`, `atm-review`, `atm-lib`, `atm-api` (each `src/test_dir.rs`) and the CLI's `commands/test_project.rs`.\n\n## Do\n- One `TestDir`, in the lowest crate the others' tests can reach (a dev-only test-support crate, or atm-common behind a feature), with the union of what the copies offer.\n- The copies removed; each crate's tests on it.\n\n## Done\nOne `TestDir`; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T15:02:00Z",
+      "updated_at": "2026-12-10T17:14:53Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22646,6 +22726,18 @@
           "kind": "review",
           "text": "CR-285: One TestDir (its claim had lapsed: taken back to open this review)",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T17:14:33Z",
+          "kind": "note",
+          "text": "Approved: in CR-285 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:14:53Z",
+          "kind": "outcome",
+          "text": "Approved in CR-285.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-10T15:02:00Z",
@@ -22657,7 +22749,15 @@
         }
       ],
       "review_requested_at": "2026-12-10T15:02:00Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-10T15:02:00Z",
+          "to": "2026-12-10T17:14:33Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-10T17:14:53Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a25f46-64ce-71b5-92b3-23db9e2d670e",
@@ -22771,11 +22871,14 @@
         "01a25f46-7689-7163-a0d7-400d7be2386e",
         "01a25f4f-6933-7365-bd54-10be9b46a0ec",
         "01a260c8-d79f-74fe-a99f-c600d564e138",
-        "01a260c8-df8b-7532-9f02-9ae22db8f3de"
+        "01a260c8-df8b-7532-9f02-9ae22db8f3de",
+        "01a260e5-e86e-7536-94a3-2f8ebdff18f9",
+        "01a260e6-c13d-72d8-9e35-19c24be24449",
+        "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T16:28:27Z",
+      "updated_at": "2026-12-10T17:03:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22821,9 +22924,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T16:29:32Z",
+      "updated_at": "2026-12-10T16:56:40Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -22851,6 +22954,12 @@
           "kind": "review",
           "text": "CR-289: The app's window commands and the server's start: unit-tested where they aren't process-bound",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T16:56:40Z",
+          "kind": "rejection",
+          "text": "CR-289 round 1: 2 open comments",
+          "by": "Hakan Serce"
         }
       ],
       "started_at": "2026-12-10T16:05:13Z",
@@ -22863,7 +22972,8 @@
         }
       ],
       "review_requested_at": "2026-12-10T16:29:32Z",
-      "review_state": "waiting"
+      "review_state": "changes_requested",
+      "reviewed_at": "2026-12-10T16:56:40Z"
     },
     {
       "id": "01a25f46-7689-7163-a0d7-400d7be2386e",
@@ -22875,11 +22985,11 @@
       "description": "Follow-up of ATM-918. The CLI's commands still on the process's own folder have no unit tests: `atm service` and `atm _serve` (`commands/maintenance.rs`, 14% of lines), `process.rs` (0%), completion (20%), the auto heartbeat and the watch reminder, the claim watcher, `atm init`, the merge driver; and `main.rs` (8%).\n\n## Do\nFor each, decide with the user: its logic on a real seam (the runtime, a `WorkingFolder`) and unit-tested there, every case; or what really needs a process, a port or the user's shell, left to the CLI suite and said so.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a port, an address, a path, a shell's name), and give it one where it is, parsed where the command reads its arguments. ATM-925 only audits for what is left at the end.\n\n## Done\nEach one unit-tested or named as integration-only with its reason; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:23Z",
-      "updated_at": "2026-12-10T16:36:04Z",
+      "updated_at": "2026-12-10T17:05:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22909,6 +23019,24 @@
           "kind": "review",
           "text": "CR-290: The CLI’s process-bound commands: unit-tested where they decide, the processes integration-only",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T16:59:49Z",
+          "kind": "rejection",
+          "text": "CR-290 round 1: 1 open comment",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:05:13Z",
+          "kind": "note",
+          "text": "Approved: in CR-290 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T17:05:17Z",
+          "kind": "outcome",
+          "text": "Approved in CR-290; the server record and start time typing it asked for is ATM-931.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-10T16:29:34Z",
@@ -22921,7 +23049,15 @@
         }
       ],
       "review_requested_at": "2026-12-10T16:36:04Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-10T16:36:04Z",
+          "to": "2026-12-10T17:05:13Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-10T17:05:17Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a25f4f-6933-7365-bd54-10be9b46a0ec",
@@ -23049,6 +23185,98 @@
         "01a25f46-62ca-7571-bfe6-146aaded1779"
       ],
       "number": 930
+    },
+    {
+      "id": "01a260e5-e86e-7536-94a3-2f8ebdff18f9",
+      "name": "The dashboard server’s record and a process’s start time, typed",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "From CR-290 (ATM-927's review), on `started_as_recorded`: \"completely untyped … started -> Instant, record -> ???\".\n\n`atm service` (`crates/atm-cli/src/commands/maintenance.rs`) reads the dashboard server's record, the file the server writes in atm's state folder when it listens, as a `serde_json::Map` and picks each field by key wherever it is needed: its pid, port, version, build, state folder and `started_at` (an ISO text cut to the second and parsed again). A process's start time is a `u64` of seconds since 1970.\n\n## Do\n- A `ServerRecord` type (a concrete noun: what the record is), read once with serde where the record is read and written by atm-api's server (`ServerFacts::write_record`), with typed fields: the pid, the port (`u16`), the version and build, the state folder (a path), when it started (a time type, below). A record that can't be read as one is no record, as a missing one is today, and `atm doctor` or the service's status says so where it says so now.\n- A process's start time and the record's `started_at` as a time, not seconds or text. `std::time::Instant` can't be compared across processes or written down, so the type is `SystemTime` (or atm-common's time type if one exists by then); `started_as_recorded` compares two of them with its slack as a `Duration`.\n- Every function in `maintenance.rs` that takes `&Map<String, Value>` for the record takes a `ServerRecord`; its unit tests (`maintenance/tests.rs`) on a `TestDir` state folder keep every case (missing, not JSON, not an object, each field's absence, fractions of a second).\n- Check what else in the CLI reads the record by key (`refresh_server`, `serve_status`, `stop_server`, the unrecorded servers).\n\n## Done\nNo record read by key in the CLI; the start times are times; the checks pass, the CLI suite too.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
+      ],
+      "files": [
+        "crates/atm-cli/src/commands/maintenance.rs",
+        "crates/atm-api/src/lib.rs"
+      ],
+      "created_at": "2026-12-10T17:00:09Z",
+      "updated_at": "2026-12-10T17:03:37Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T17:00:09Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 931
+    },
+    {
+      "id": "01a260e6-c13d-72d8-9e35-19c24be24449",
+      "name": "A task of typed fields, JSON only in serde; SprintId, a stored time, Note, Question, Answer",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "From CR-282 (the review of ATM-919, whose range holds ATM-923's commit), on `Task::set_sprint` and the notes (`crates/atm-common/src/task/editing.rs`, `task/notes.rs`):\n- \"str -> SprintId, second one -> ?\" (`set_sprint(sprint: Option<&str>, at: &str)`);\n- \"why are we json processing here, instead of actually using fields? json should be just the to_json/from_json/serde methods, shouldn't appear anywhere else in the code\";\n- \"can we introduce a Note type? This could be the TryFrom implementation from string to Note then?\" (`check_note`);\n- \"Introduce Question and Answer types\" (`answer_note`);\n- \"strong typing Question, Answer, at -> Instant?\" (`add_answers`).\n\nToday a `Task` owns the JSON object the task file stores (`fields: Map<String, Value>`) and every method reads and writes it by key, on purpose: a task read and written again is unchanged (its fields' order, the fields a newer atm or another tool wrote), and a field of the wrong JSON type reads as absent (`atm doctor` names it).\n\n## Do\n- `Task` as a struct of typed fields, read and written by serde only (`Deserialize`, `Serialize`, its `from_value`/`to_value`): no `serde_json::Value` handled outside them.\n  - Unknown fields kept, in their place: a flattened map of the rest, written back in the order read (serde_json's `preserve_order` is on). Check what that does to the field order of a task read and written again, against the CLI suite's byte-for-byte scenarios, and keep the order the task file has always had.\n  - A field of the wrong type still reads as absent and is still named by `atm doctor`: a per-field tolerant deserializer, the wrongly typed value kept so it is written back unchanged (as now).\n- The values with types of their own, each parsed once where it comes in:\n  - `SprintId` (a sprint's ID, as `set_sprint`, `Task::sprint` and the sprints' records name it);\n  - a stored time: the task file's ISO 8601 UTC time (`at`, `created_at`, `started_at`, `completed_at`, `updated_at`, the history's and notes' `at`): one type, compared and written as atm writes it. `std::time::Instant` can't be written down or compared across processes, so not that;\n  - `Note` (its text, at most `MAX_NOTE` characters: `TryFrom<String>`/`TryFrom<&str>`, `check_note` gone), with its `NoteKind`, `at` and `by`;\n  - `Question` and `Answer` (a block's), and the answer note made of their pairs.\n- The rest of `Task`'s API (`edits` as methods since ATM-923, `reading.rs`, `writing.rs`, `history_entry.rs`) on those fields; the callers in atm-lib, the front ends and the tests on the types.\n- `ProjectRecord`, `Sprint`, `Release`, `Component` hold JSON the same way: list what each holds as JSON and say whether it goes with this task or a follow-up of its own (ask in the review).\n\n## Done\nNo JSON handled outside serde in `Task`; the typed values above; a task file read and written again unchanged (the CLI suite's scenarios, the merge driver's tests); the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
+      ],
+      "files": [
+        "crates/atm-common/src/task.rs",
+        "crates/atm-common/src/task/editing.rs",
+        "crates/atm-common/src/task/notes.rs"
+      ],
+      "created_at": "2026-12-10T17:01:05Z",
+      "updated_at": "2026-12-10T17:03:37Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T17:01:05Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 932
+    },
+    {
+      "id": "01a260e9-0135-7432-beb5-f0b47fb4dc6b",
+      "name": "Time typed: atm-common’s Instant from the clock, everywhere, not i64 seconds or ISO text",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "From CR-283 (ATM-920's review), on `Clock` (`crates/atm-common/src/clock.rs`): \"This should all turn to typed. i64 -> Instant and used as such everywhere\".\n\nToday a time is an `i64` of seconds since 1970 (UTC) from the clock, and an ISO 8601 `String` where it is written (`now_iso`, the task file's `at`/`*_at`, the coordination record, the reviews, the workspaces' records), parsed back with `time::parse_iso` where it is compared.\n\n## Do\n- atm-common's own `Instant`: a point in time, UTC, to the second as atm writes it (`YYYY-MM-DDTHH:MM:SSZ`). Not `std::time::Instant`, which is a monotonic reading inside one process: it can't be written down, read back or compared with another process's. Name clash: say in its doc comment that it isn't std's, and import std's by its path where both are needed.\n  - Made from the ISO text (`FromStr`/`TryFrom<&str>`, reading fractions of a second as atm does now) and from seconds where the system gives them; written by `Display` and serde as atm writes it, so every file is unchanged.\n  - Arithmetic with `std::time::Duration` (`+`, `-`, `duration_since`), ordering, the local time zone's day (`local_now`'s use).\n- `Clock::now() -> Instant`; `now_iso` and `local_now` go or become `Instant`'s; `FixedClock::at(Instant)`, `at_iso` stays for tests.\n- Every caller (atm-common's time helpers, the coordination record's leases, atm-db's claims and registry, atm-fs's locks, atm-review's stores, every atm-lib module, atm-api's routes, the CLI, the app) takes and gives `Instant` and `Duration`, not `i64` seconds and not ISO text; `time::parse_iso`/`format_iso` remain only inside `Instant`.\n- ATM-932's stored time and ATM-931's start time are this type.\n\n## Done\nNo time as `i64` or ISO `String` outside `Instant`; files written byte for byte as before; the checks pass, the CLI suite too.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-common/src/clock.rs",
+        "crates/atm-common/src/time.rs"
+      ],
+      "created_at": "2026-12-10T17:03:32Z",
+      "updated_at": "2026-12-10T17:03:32Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T17:03:32Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 933
     }
   ]
 }

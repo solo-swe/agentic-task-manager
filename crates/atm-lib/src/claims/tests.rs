@@ -1,11 +1,10 @@
-use std::sync::Arc;
-
-use atm_common::FixedClock;
 use atm_common::time::format_iso;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The tests' now: 2026-05-01T08:00:00Z
 const NOW: i64 = 1_777_622_400;
@@ -20,9 +19,10 @@ fn project(claims: Value, actor: &str) -> Project {
     )
     .unwrap()
     .with_claims(json!({ "claims": claims }).as_object().unwrap());
-    Project::new(Box::new(store))
+    MemoryRuntime::of(MemoryProject::new(store))
+        .at(NOW)
+        .open("p1")
         .with_actor(Some(actor.into()))
-        .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
 /// A claim taken `claimed` seconds from now, its lease running out `until` seconds from now

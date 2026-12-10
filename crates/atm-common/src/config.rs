@@ -87,6 +87,17 @@ impl ConfigValues {
         self.0.keys().map(String::as_str)
     }
 
+    /// The same, `key` set to `value` (in the place of what it had).
+    ///
+    /// # Panics
+    /// `key` isn't a configuration key: the caller's constant is wrong.
+    #[must_use]
+    pub fn with(mut self, key: &'static str, value: &str) -> Self {
+        assert!(valid_key(key), "{key:?} isn't a configuration key");
+        self.0.insert(key.to_string(), value.to_string());
+        self
+    }
+
     /// The keys given that aren't among `known`: a newer atm's, or a typo, for `atm doctor` to name.
     #[must_use]
     pub fn unknown_keys(&self, known: &[&str]) -> Vec<String> {

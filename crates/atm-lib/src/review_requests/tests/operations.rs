@@ -13,7 +13,7 @@ use super::repository;
 use crate::project::Project;
 use crate::review_drafts::{Drafts, NewDraft, add_draft_in, list_drafts_in};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, project, review, tasks,
+    AGENT, HAKAN, as_actor, in_progress, new_review, project, project_on, review, tasks,
 };
 use crate::reviews::{CommentId, ReviewRef, RoundKind, Side, Status, create};
 use atm_common::test_dir::TestDir;
@@ -24,8 +24,11 @@ fn cr1() -> ReviewRef {
 
 /// T-1 and T-2, the agent's in progress, on the mock repository; CR-1 of T-1 open, by the agent; Hakan's turn
 fn reviewed() -> Project {
-    let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), AGENT)
-        .with_vcs(Vcs::new(Arc::new(repository())));
+    let mut p = project_on(
+        &tasks(&[in_progress("T-1"), in_progress("T-2")]),
+        AGENT,
+        Vcs::new(Arc::new(repository())),
+    );
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
     as_actor(p, HAKAN)
 }
@@ -113,8 +116,11 @@ fn a_comment_goes_on_the_round_named_else_the_latest() {
 
 #[test]
 fn a_comment_on_a_live_review_about_what_is_there_now_makes_it_a_checkpoint_first() {
-    let mut hakan =
-        project(&tasks(&[in_progress("T-1")]), HAKAN).with_vcs(Vcs::new(Arc::new(repository())));
+    let mut hakan = project_on(
+        &tasks(&[in_progress("T-1")]),
+        HAKAN,
+        Vcs::new(Arc::new(repository())),
+    );
     let mut live = new_review(&["T-1"], Status::Live, Some(HAKAN));
     live.first.kind = RoundKind::Working {
         base: "main".into(),

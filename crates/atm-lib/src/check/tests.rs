@@ -7,7 +7,6 @@ use serde_json::{Map, Value, json};
 
 use super::test_support::task;
 use super::{DoctorReport, check_data, check_project};
-use crate::project::Project;
 
 /// The errors and warnings for a document with these tasks (and `meta`), nothing archived
 fn checked(meta: &Value, tasks: &Value) -> (Vec<String>, Vec<String>) {
@@ -194,8 +193,8 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
         &Map::new(),
     )
     .unwrap();
-    let project = Project::with_store(Box::new(store))
-        .with_environment(std::sync::Arc::new(atm_common::FakeEnvironment::default()));
+    let project =
+        crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(store)).open("p1");
     let report = check_project(&project, false).unwrap();
     assert_eq!(
         report,
@@ -223,9 +222,12 @@ fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() 
         "stat.dir = x\nfuture.key = y\nstate.dir = s\n",
     );
     let environment = atm_common::FakeEnvironment::of(&[("ATM_CONFIG", users.to_str().unwrap())]);
-    let project = Project::open(dir.path())
-        .unwrap()
-        .with_environment(std::sync::Arc::new(environment));
+    let project = crate::runtime::MemoryRuntime::default()
+        .in_environment(environment)
+        .with_state_dir(dir.path())
+        .runtime()
+        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+        .unwrap();
     let warnings = check_project(&project, false).unwrap().warnings;
     let shown = |file: &std::path::Path| atm_common::PathText::shown(file);
     assert_eq!(

@@ -3,6 +3,7 @@
 //! down; below it, workspaces and projects are opened through it, so a test builds one of its own parts (workspaces in
 //! memory listing memory projects, a fixed clock, a fake environment) and nothing it runs reads or writes the user's.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::{
@@ -11,6 +12,7 @@ use atm_common::{
 use atm_db::{FileWorkspaceStore, WorkspaceStore};
 
 use crate::foreign::ForeignProjectCache;
+use crate::project::{ListedWorkspace, ProjectRuntime};
 use crate::schemes::{ProjectScheme, ProjectSchemes};
 use crate::{AtmConfig, Project, Workspaces};
 
@@ -61,18 +63,6 @@ impl AtmRuntime {
             foreign,
             ..Self::new(config, workspaces)
         }
-    }
-
-    /// The runtime `project` runs in: the one that opened it, else its state folder's workspaces in files; on its clock
-    /// and in its environment either way (a unit test's, so what is opened through them reads nothing of the user's).
-    #[must_use]
-    pub fn of_project(project: &Project) -> Self {
-        project
-            .runtime()
-            .cloned()
-            .unwrap_or_else(|| Self::of(AtmConfig::new(project.state_dir())))
-            .with_clock(Arc::clone(project.clock()))
-            .with_environment(Arc::clone(project.environment()))
     }
 
     /// The runtime of these parts: `config`, and its workspaces in `workspaces`; its projects in folders, on the
@@ -134,26 +124,55 @@ impl AtmRuntime {
         &self.environment
     }
 
-    /// What it has read of the projects its workspaces list, for other projects' tasks (`foreign`).
-    #[must_use]
-    pub(crate) fn foreign_cache(&self) -> &ForeignProjectCache {
-        &self.foreign
-    }
-
     /// The workspaces. Each call is a set of its own, with its own summaries: a front end keeps one.
     #[must_use]
     pub fn workspaces(&self) -> Workspaces {
         Workspaces::of(self.clone())
     }
 
-    /// The project at `address`, opened by its scheme, on this clock and environment and with this state folder; with
-    /// `tolerant`, a malformed task file is read as far as it can be (to show it).
+    /// The project at `address`, opened by its scheme in this runtime: on this clock and environment and with this
+    /// state folder; with `tolerant`, a malformed task file is read as far as it can be (to show it).
     ///
     /// # Errors
     /// A scheme it has none of; what the scheme refuses.
     pub fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
-        let project = self.schemes.open(address, tolerant)?;
-        Ok(project.in_runtime(self.clone(), address.clone()))
+        self.schemes.open(address, Arc::new(self.clone()), tolerant)
+    }
+}
+
+impl ProjectRuntime for AtmRuntime {
+    fn clock(&self) -> &Arc<dyn Clock> {
+        &self.clock
+    }
+
+    fn environment(&self) -> &Arc<dyn Environment> {
+        &self.environment
+    }
+
+    fn state_dir(&self) -> &Path {
+        self.config.state_dir()
+    }
+
+    fn listed_workspaces(&self) -> Vec<ListedWorkspace> {
+        let workspaces = self.workspaces();
+        workspaces
+            .ids()
+            .iter()
+            .filter_map(|id| workspaces.get(id))
+            .map(|workspace| ListedWorkspace {
+                id: workspace.id().clone(),
+                stamp: workspace.stamp(),
+                entries: workspace.entries(),
+            })
+            .collect()
+    }
+
+    fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
+        Self::open_project(self, address, tolerant)
+    }
+
+    fn foreign_cache(&self) -> &ForeignProjectCache {
+        &self.foreign
     }
 }
 

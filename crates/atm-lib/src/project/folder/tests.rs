@@ -1,11 +1,13 @@
 //! A project opened from a folder in it, a test's own (outside git): its settings, root, version control and
 //! maintenance, a malformed task file read tolerantly, and a settings file it can't work with refused.
 
-use atm_common::TASK_DIR;
-use atm_db::ProjectConfig;
+use std::path::Path;
+
+use atm_common::test_dir::TestDir;
+use atm_common::{ProjectAddress, ProjectConfig, Result, TASK_DIR};
 
 use super::Project;
-use atm_common::test_dir::TestDir;
+use crate::runtime::MemoryRuntime;
 
 fn project_folder() -> TestDir {
     let dir = TestDir::new();
@@ -13,18 +15,28 @@ fn project_folder() -> TestDir {
     dir
 }
 
+/// The project at or above `folder`, opened by an atm of memory parts whose state folder is in `dir` (`tolerant` as
+/// asked).
+fn open(dir: &TestDir, folder: &Path, tolerant: bool) -> Result<Project> {
+    MemoryRuntime::default()
+        .with_state_dir(dir.path())
+        .runtime()
+        .open_project(&ProjectAddress::of_folder(folder), tolerant)
+}
+
 #[test]
 fn a_project_opened_from_its_folder_is_json_git_on_git() {
     let dir = project_folder();
     let deep = dir.path().join("src/lib");
     std::fs::create_dir_all(&deep).unwrap();
-    let project = Project::open(&deep).unwrap();
+    let project = open(&dir, &deep, false).unwrap();
     assert_eq!(
         project.root(),
         Some(dir.path()),
         "found above where it was opened"
     );
-    assert_eq!(project.config(), Some(&ProjectConfig::default()));
+    // No config file: the defaults, at its root
+    assert_eq!(project.config(), &ProjectConfig::default().at(dir.path()));
     assert!(project.vcs().is_some() && project.store_maintenance().is_some());
 }
 
@@ -37,13 +49,13 @@ fn a_malformed_task_file_is_refused_unless_read_tolerantly() {
     )
     .unwrap();
     assert!(
-        Project::open(dir.path())
+        open(&dir, dir.path(), false)
             .unwrap()
             .store()
             .list_tasks()
             .is_err()
     );
-    let tolerant = Project::open_tolerant(dir.path()).unwrap();
+    let tolerant = open(&dir, dir.path(), true).unwrap();
     assert_eq!(tolerant.store().list_tasks().unwrap().len(), 0);
 }
 
@@ -52,14 +64,17 @@ fn a_store_or_version_control_atm_doesnt_know_is_refused_on_open() {
     let dir = project_folder();
     let config = dir.path().join(TASK_DIR).join(atm_db::open::CONFIG_FILE);
     std::fs::write(&config, "store = cloud\n").unwrap();
-    assert!(Project::open(dir.path()).is_err());
+    assert!(open(&dir, dir.path(), false).is_err());
     std::fs::write(&config, "vcs = svn\n").unwrap();
-    assert!(Project::open(dir.path()).is_err());
+    assert!(open(&dir, dir.path(), false).is_err());
 }
 
 #[test]
 fn a_project_without_a_folder_joins_no_workspace() {
-    let project = Project::with_store(Box::new(atm_db::MemoryStore::without_data()));
+    let project = MemoryRuntime::of(crate::schemes::MemoryProject::new(
+        atm_db::MemoryStore::without_data(),
+    ))
+    .open("p1");
     let refused = project.join_default_workspace().unwrap_err();
     assert_eq!(
         refused.to_string(),

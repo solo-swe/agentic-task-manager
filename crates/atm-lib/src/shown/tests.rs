@@ -9,6 +9,7 @@ use atm_db::MemoryStore;
 use serde_json::{Map, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
 use crate::schemes::MemoryProject;
 
 /// A project with one task, claimed by `claude:a` until `until`
@@ -20,14 +21,18 @@ fn project(until: &str) -> MemoryProject {
     project
 }
 
+/// `project`, opened in an atm in memory, as a front end opens it
+fn opened(project: &MemoryProject) -> crate::Project {
+    MemoryRuntime::of(project.clone()).open("p1")
+}
+
 /// `T-1` claimed by `agent` until `until`, written as an agent's command does
 fn claim(project: &MemoryProject, agent: &str, until: &str) {
     let claim = Claim::from_value(&json!({
         "task": "T-1", "agent": agent, "claimed_at": "2026-11-24T08:00:00Z",
         "lease_expires_at": until, "renewed_at": until,
     }));
-    project
-        .open()
+    opened(project)
         .change(|work| {
             work.coordination.set_claim("T-1", &claim);
             Ok(())
@@ -51,8 +56,8 @@ fn counted() -> (OnChange, Arc<AtomicUsize>) {
 fn a_lease_renewed_tells_nothing_a_new_holder_or_a_task_changed_tells_once_each() {
     let project = project("2026-11-24T10:00:00Z");
     let (on_change, count) = counted();
-    let opened = project.clone();
-    let shown = on_shown_change(move || Some(opened.open()), on_change);
+    let watched = project.clone();
+    let shown = on_shown_change(move || Some(opened(&watched)), on_change);
     // A renewal: the claims store rewritten, only the lease moved
     claim(&project, "claude:a", "2026-11-24T10:05:00Z");
     shown();
@@ -63,8 +68,7 @@ fn a_lease_renewed_tells_nothing_a_new_holder_or_a_task_changed_tells_once_each(
     shown();
     assert_eq!(count.load(Ordering::SeqCst), 1);
     // The tasks changed
-    project
-        .open()
+    opened(&project)
         .change(|work| {
             work.tasks()
                 .push(Task::from_value(json!({"id": "T-2", "name": "Two"})).unwrap());
@@ -80,10 +84,7 @@ fn a_project_that_appears_is_a_change() {
     let there = Arc::new(Mutex::new(None::<MemoryProject>));
     let (on_change, count) = counted();
     let seen = Arc::clone(&there);
-    let shown = on_shown_change(
-        move || seen.lock().unwrap().as_ref().map(MemoryProject::open),
-        on_change,
-    );
+    let shown = on_shown_change(move || seen.lock().unwrap().as_ref().map(opened), on_change);
     shown();
     assert_eq!(count.load(Ordering::SeqCst), 0, "still none");
     *there.lock().unwrap() = Some(project("2026-11-24T10:00:00Z"));

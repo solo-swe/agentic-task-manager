@@ -53,12 +53,12 @@ pub mod worktrees;
 /// Being told of changes (a workspace's, a project's): the store's subscriptions, how it hears of them its own.
 pub use atm_db::subscription::{OnChange, Subscription};
 pub use config::AtmConfig;
-pub use project::Project;
+pub use project::{Project, ProjectParts, ProjectRuntime};
 pub use runtime::AtmRuntime;
 pub use workspaces::{Workspace, Workspaces};
 
-/// A project's task data in memory: a front end's unit tests run its commands on a [`Project::with_store`] of it, or
-/// list it in a memory workspace as a [`schemes::MemoryProject`].
+/// A project's task data in memory: a front end's unit tests list it in a memory workspace as a
+/// [`schemes::MemoryProject`] and run their commands on the project opened from it.
 #[cfg(feature = "memory")]
 pub use atm_db::MemoryStore;
 
@@ -66,7 +66,7 @@ pub use atm_db::MemoryStore;
 #[cfg(feature = "memory")]
 pub use atm_db::MemoryWorkspaceStore;
 
-/// A project's reviews in memory: given to a front end's test project with [`Project::with_reviews`].
+/// A project's reviews in memory: given to a front end's test project with [`schemes::MemoryProject::with_reviews`].
 #[cfg(feature = "memory")]
 pub use atm_review::memory::MemoryStore as ReviewMemoryStore;
 

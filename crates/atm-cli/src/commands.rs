@@ -47,11 +47,14 @@ impl Context {
     }
 }
 
-/// The folder a command runs in, and the project there, opened the first time the command asks for it: a command that
-/// refuses what it was given, or only says what it would do, opens none, and one that asks again gets the same
-/// project. A unit test gives it a project in memory, and reads it back after the command.
+/// The folder a command runs in, the atm it runs in, and the project there, opened the first time the command asks for
+/// it: a command that refuses what it was given, or only says what it would do, opens none, and one that asks again
+/// gets the same project. A unit test gives it a runtime of memory parts and a project in it, and reads the project
+/// back after the command.
 pub struct WorkingFolder<'a> {
     path: &'a std::path::Path,
+    /// The atm it runs in, as its configuration has it, loaded when first needed; a unit test's
+    runtime: std::cell::OnceCell<atm_lib::AtmRuntime>,
     project: Option<atm_lib::Project>,
     /// Who runs atm here, once asked: `ATM_AGENT`, the agent harness's session, git's user
     /// ([`atm_lib::actor::agent_identity`]); in a unit test, its project's actor
@@ -59,21 +62,27 @@ pub struct WorkingFolder<'a> {
 }
 
 impl<'a> WorkingFolder<'a> {
-    /// The folder at `path`, its project not opened yet.
+    /// The folder at `path`, its runtime not loaded and its project not opened yet.
     #[must_use]
     pub fn new(path: &'a std::path::Path) -> Self {
         Self {
             path,
+            runtime: std::cell::OnceCell::new(),
             project: None,
             runner: None,
         }
     }
 
-    /// The folder at `path`, with `project` as its project, run in by its actor.
+    /// The folder at `path`, in `runtime`, with `project` (one of the runtime's) as its project, run in by its actor.
     #[cfg(test)]
-    pub fn with(path: &'a std::path::Path, project: atm_lib::Project) -> Self {
+    pub fn with(
+        path: &'a std::path::Path,
+        runtime: atm_lib::AtmRuntime,
+        project: atm_lib::Project,
+    ) -> Self {
         Self {
             path,
+            runtime: std::cell::OnceCell::from(runtime),
             runner: project.actor().cloned(),
             project: Some(project),
         }
@@ -85,6 +94,32 @@ impl<'a> WorkingFolder<'a> {
         self.path
     }
 
+    /// The atm it runs in, loaded now as atm's configuration has it if it wasn't yet.
+    ///
+    /// # Errors
+    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
+    pub fn runtime(&self) -> atm_common::Result<&atm_lib::AtmRuntime> {
+        if let Some(runtime) = self.runtime.get() {
+            return Ok(runtime);
+        }
+        let loaded = atm_lib::AtmRuntime::load(&atm_common::ConfigValues::default())?;
+        Ok(self.runtime.get_or_init(|| loaded))
+    }
+
+    /// The project at or above `folder`, opened in its runtime; with `tolerant`, a task file with problems is read as
+    /// the dashboard does.
+    ///
+    /// # Errors
+    /// atm's configuration can't be read; a folder that holds no project, or one whose task file can't be read.
+    pub fn open(
+        &self,
+        folder: &std::path::Path,
+        tolerant: bool,
+    ) -> atm_common::Result<atm_lib::Project> {
+        self.runtime()?
+            .open_project(&atm_common::ProjectAddress::of_folder(folder), tolerant)
+    }
+
     /// Its project, opened now if it wasn't yet.
     ///
     /// # Errors
@@ -92,20 +127,20 @@ impl<'a> WorkingFolder<'a> {
     pub fn project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
         let project = match self.project.take() {
             Some(project) => project,
-            None => atm_lib::Project::open(self.path)?,
+            None => self.open(self.path, false)?,
         };
         Ok(self.project.insert(project))
     }
 
     /// Its project, opened now if it wasn't yet, reading a task file with problems as the dashboard does rather than
-    /// refusing it ([`atm_lib::Project::open_tolerant`]).
+    /// refusing it.
     ///
     /// # Errors
     /// A folder that holds no project, or one whose task file can't be read at all.
     pub fn tolerant_project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
         let project = match self.project.take() {
             Some(project) => project,
-            None => atm_lib::Project::open_tolerant(self.path)?,
+            None => self.open(self.path, true)?,
         };
         Ok(self.project.insert(project))
     }
@@ -120,17 +155,12 @@ impl<'a> WorkingFolder<'a> {
         )
     }
 
-    /// The user's workspaces: those of the runtime its project runs in when it has one open (a unit test's own state
-    /// folder, clock and environment), else as atm's configuration has them, which is the same as an opened project's
-    /// in a real run.
+    /// The user's workspaces: its runtime's (a unit test's own state folder, clock and environment).
     ///
     /// # Errors
     /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
     pub fn workspaces(&self) -> atm_common::Result<atm_lib::Workspaces> {
-        match &self.project {
-            Some(project) => Ok(atm_lib::AtmRuntime::of_project(project).workspaces()),
-            None => atm_lib::Workspaces::open(),
-        }
+        Ok(self.runtime()?.workspaces())
     }
 
     /// Who a command run here works as: `agent` when it names one (`--agent`), else whoever runs atm here.
@@ -150,7 +180,7 @@ impl<'a> WorkingFolder<'a> {
     pub fn project_as(&mut self, agent: Option<&str>) -> atm_common::Result<&mut atm_lib::Project> {
         let project = match self.project.take() {
             Some(project) => project,
-            None => atm_lib::Project::open(self.path)?,
+            None => self.open(self.path, false)?,
         };
         let actor = self.actor(agent);
         Ok(self.project.insert(project.with_actor(Some(actor))))
@@ -283,17 +313,21 @@ fn task_file_stamp(project: &atm_lib::Project) -> Option<(u64, std::time::System
 }
 
 impl Labeler {
-    /// The labeler of the project in `cwd` (one that can't be opened leaves texts as they are).
+    /// The labeler of the project in `cwd`, opened in atm's runtime as its configuration has it (one that can't be
+    /// opened leaves texts as they are).
     #[must_use]
     pub fn open(cwd: &std::path::Path) -> Self {
-        let project = atm_lib::Project::open(cwd).ok().map(|project| {
-            let archive: Vec<atm_common::Task> = project
-                .store()
-                .list_archived()
-                .map(|a| a.into_iter().cloned().collect())
-                .unwrap_or_default();
-            (project, archive)
-        });
+        let project = WorkingFolder::new(cwd)
+            .open(cwd, false)
+            .ok()
+            .map(|project| {
+                let archive: Vec<atm_common::Task> = project
+                    .store()
+                    .list_archived()
+                    .map(|a| a.into_iter().cloned().collect())
+                    .unwrap_or_default();
+                (project, archive)
+            });
         let read = project.as_ref().and_then(|(p, _)| task_file_stamp(p));
         Labeler { project, read }
     }

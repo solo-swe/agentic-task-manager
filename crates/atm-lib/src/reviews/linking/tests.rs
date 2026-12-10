@@ -1,9 +1,7 @@
 //! A review's tasks: what opening a review waiting on its reviewers does to each kind of task, linking and unlinking,
 //! which tasks a review asks into review, and whose change a review is.
 
-use std::sync::Arc;
-
-use atm_common::{FixedClock, Kind};
+use atm_common::Kind;
 use serde_json::json;
 
 use super::super::test_support::{
@@ -13,6 +11,7 @@ use super::super::test_support::{
 use super::{Opening, agent_of_tasks, asked_into_review, link, openings};
 use crate::project::Project;
 use crate::reviews::{Status, create};
+use crate::runtime::MemoryRuntime;
 
 fn ids(list: &[&str]) -> Vec<String> {
     list.iter().map(|i| (*i).to_owned()).collect()
@@ -43,7 +42,7 @@ fn the_authors_own_lapsed_claim_takes_its_task_back() {
         &tasks(&[in_progress("T-1")]),
         &lapsing,
         AGENT,
-        &Arc::new(FixedClock::at_iso(NOW)),
+        MemoryRuntime::default().at_iso(NOW),
     );
     assert_eq!(opening_of(&p, "T-1").unwrap(), Opening::TakeBack);
     // Dropped: to do, its lapse's note saying whose it was
@@ -66,7 +65,7 @@ fn each_task_that_cant_follow_the_review_says_what_to_do_instead() {
         ]),
         &held,
         AGENT,
-        &Arc::new(FixedClock::at_iso(NOW)),
+        MemoryRuntime::default().at_iso(NOW),
     );
     let refused = opening_of(&p, "T-1").unwrap_err();
     assert_eq!(

@@ -3,34 +3,39 @@
 //! and version control the same ones.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use atm_common::{Error, ProjectAddress, Result};
+use atm_common::project_config::STORE_KEY;
+use atm_common::{Error, ProjectAddress, ProjectConfig, Result};
 use atm_db::{MemoryStore, SharedMemoryStore};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
 use super::ProjectScheme;
 use crate::Project;
+use crate::project::{ProjectParts, ProjectRuntime};
 
 /// The scheme of a project in memory: `memory:<name>`.
 pub const MEMORY_SCHEME: &str = "memory";
 
-/// A project in memory: its task data, and the reviews and version control it was given, if any.
+/// A project in memory: its task data, its reviews, and the version control it was given, if any.
 #[derive(Clone)]
 pub struct MemoryProject {
     tasks: SharedMemoryStore,
-    reviews: Option<Arc<Mutex<dyn ReviewStore + Send>>>,
+    /// Its review store: the one it was given, else one of its own, made when it is first opened, stamped by the
+    /// clock of the runtime that opened it, and kept for every open after.
+    reviews: Arc<OnceLock<Arc<Mutex<dyn ReviewStore + Send>>>>,
     vcs: Option<Vcs>,
 }
 
 impl MemoryProject {
-    /// A project holding `tasks`, without reviews or version control.
+    /// A project holding `tasks`, its reviews in a review store in memory of its own (none yet), without version
+    /// control.
     #[must_use]
     pub fn new(tasks: MemoryStore) -> Self {
         Self {
             tasks: SharedMemoryStore::new(tasks),
-            reviews: None,
+            reviews: Arc::new(OnceLock::new()),
             vcs: None,
         }
     }
@@ -38,7 +43,7 @@ impl MemoryProject {
     /// The same, keeping its reviews in `reviews`.
     #[must_use]
     pub fn with_reviews(mut self, reviews: Arc<Mutex<dyn ReviewStore + Send>>) -> Self {
-        self.reviews = Some(reviews);
+        self.reviews = Arc::new(OnceLock::from(reviews));
         self
     }
 
@@ -49,17 +54,21 @@ impl MemoryProject {
         self
     }
 
-    /// The project opened: its task data as it is now, its reviews and version control.
+    /// The project opened in `runtime`, found at `address`: its task data as it is now, its reviews and version
+    /// control; its configuration says its store is in memory.
     #[must_use]
-    pub fn open(&self) -> Project {
-        let mut project = Project::with_store(self.tasks.open());
-        if let Some(reviews) = &self.reviews {
-            project = project.with_reviews(reviews.clone());
-        }
-        if let Some(vcs) = &self.vcs {
-            project = project.with_vcs(vcs.clone());
-        }
-        project
+    pub fn open(&self, runtime: Arc<dyn ProjectRuntime>, address: ProjectAddress) -> Project {
+        let parts = ProjectParts {
+            store: self.tasks.open(),
+            vcs: self.vcs.clone(),
+            reviews: Arc::clone(self.reviews.get_or_init(|| {
+                Arc::new(Mutex::new(
+                    atm_review::memory::MemoryStore::new().with_clock(Arc::clone(runtime.clock())),
+                ))
+            })),
+        };
+        let config = ProjectConfig::default().with(STORE_KEY, MEMORY_SCHEME);
+        Project::of_parts(parts, config, runtime, Some(address))
     }
 }
 
@@ -82,11 +91,16 @@ impl ProjectScheme for MemoryScheme {
     }
 
     /// A memory project has no file to read tolerantly: it is opened the same either way.
-    fn open(&self, address: &ProjectAddress, _tolerant: bool) -> Result<Project> {
+    fn open(
+        &self,
+        address: &ProjectAddress,
+        runtime: Arc<dyn ProjectRuntime>,
+        _tolerant: bool,
+    ) -> Result<Project> {
         self.0
             .get(address.location())
             .filter(|_| address.scheme() == MEMORY_SCHEME)
-            .map(MemoryProject::open)
+            .map(|project| project.open(runtime, address.clone()))
             .ok_or_else(|| Error::NotFound(format!("{address}: no such project")))
     }
 }

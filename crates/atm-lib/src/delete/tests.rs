@@ -2,6 +2,8 @@ use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 fn object(v: Value) -> Map<String, Value> {
     match v {
@@ -27,11 +29,12 @@ fn project(tasks: Value, archived: Value, claims: Value) -> Project {
     let meta: Value = serde_json::from_str(META).unwrap();
     let mut store = Map::new();
     store.insert("claims".into(), claims);
-    Project::new(Box::new(
+    MemoryRuntime::of(MemoryProject::new(
         MemoryStore::new(list(tasks), list(archived), &object(meta))
             .unwrap()
             .with_claims(&store),
     ))
+    .open("p1")
     .with_actor(Some("Hakan Serce".into()))
 }
 

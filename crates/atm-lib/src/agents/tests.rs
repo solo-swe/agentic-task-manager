@@ -161,22 +161,21 @@ fn the_users_folders_are_their_home_and_atms_state_folder() {
 }
 
 #[test]
-fn a_projects_folders_are_those_its_environment_names_else_the_users_home() {
-    use std::sync::Arc;
+fn a_projects_folders_are_the_home_its_environment_names_else_the_users_and_its_atms_state_folder()
+{
     let in_env = |vars: &[(&str, &str)]| {
         let store =
             atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
         UserFolders::of_project(
-            &crate::Project::with_store(Box::new(store))
-                .with_environment(Arc::new(atm_common::environment::FakeEnvironment::of(vars))),
+            &crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(store))
+                .in_environment(atm_common::environment::FakeEnvironment::of(vars))
+                .with_state_dir(Path::new("/s"))
+                .open("p1"),
         )
     };
-    let folders = in_env(&[("HOME", "/h"), ("ATM_STATE_DIR", "/s")]);
+    let folders = in_env(&[("HOME", "/h")]);
     assert_eq!(folders.home, Path::new("/h"));
-    assert_eq!(folders.state, atm_common::home::absolute(Path::new("/s")));
+    assert_eq!(folders.state, Path::new("/s/state"));
     // No HOME in it: the user's home folder, as of_user has it
-    assert_eq!(
-        in_env(&[("ATM_STATE_DIR", "/s")]).home,
-        UserFolders::of_user().home
-    );
+    assert_eq!(in_env(&[]).home, UserFolders::of_user().home);
 }

@@ -2,6 +2,8 @@ use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 fn task(value: Value) -> Task {
     match value {
@@ -18,9 +20,8 @@ fn project(tasks: Value, archive: Value) -> Project {
             .map(|t| task(t.clone()))
             .collect()
     };
-    Project::new(Box::new(
-        MemoryStore::new(list(tasks), list(archive), &Map::new()).unwrap(),
-    ))
+    let store = MemoryStore::new(list(tasks), list(archive), &Map::new()).unwrap();
+    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
 }
 
 fn ids(list: &[&str]) -> Vec<TaskId> {

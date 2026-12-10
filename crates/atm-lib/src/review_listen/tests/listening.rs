@@ -2,10 +2,8 @@
 //! own (the project's environment names it): its inbox and the line every command says while something is unread,
 //! whether a watch runs and the reminder when none does, a wait for a reviewer, and a watch that ends once it told.
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use atm_common::{FakeEnvironment, FixedClock};
 use serde_json::json;
 
 use super::super::{
@@ -19,6 +17,7 @@ use crate::reviews::test_support::{
 use crate::reviews::{
     Actor, Anchor, ReviewRef, ReviewStore, Side, Status, Verdict, create, submit,
 };
+use crate::runtime::MemoryRuntime;
 use atm_common::test_dir::TestDir;
 
 fn cr1() -> ReviewRef {
@@ -36,13 +35,14 @@ fn comment(body: &str) -> NewComment {
     }
 }
 
-/// The agent's T-1 under review in CR-1, its watch's files in `state`; the agent's turn. Its reviews' clock runs ahead
-/// of the files' (the system's): a review changes after the cursor a look keeps, as it does in time
+/// The agent's T-1 under review in CR-1, its watch's files in atm's state folder in `state`; the agent's turn. Its
+/// reviews' clock runs ahead of the files' (the system's): a review changes after the cursor a look keeps, as it does
+/// in time
 fn reviewed(state: &TestDir) -> Project {
-    let env = FakeEnvironment::of(&[("ATM_STATE_DIR", state.path().to_str().unwrap())]);
-    let ahead = Arc::new(FixedClock::at_iso("2099-01-01T00:00:00Z"));
-    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, &ahead)
-        .with_environment(Arc::new(env));
+    let runtime = MemoryRuntime::default()
+        .at_iso("2099-01-01T00:00:00Z")
+        .with_state_dir(state.path());
+    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
     p
 }
@@ -203,7 +203,7 @@ fn a_wait_ends_at_once_on_a_decided_review_and_on_its_timeout_with_none() {
 fn a_wait_for_a_submission_ends_on_a_persons_comment_on_the_whole_review() {
     let state = TestDir::new();
     let p = reviewed(&state);
-    let mut given = p.review_store().unwrap();
+    let given = p.review_store();
     let header = crate::reviews::store(&p)
         .unwrap()
         .get_review(&cr1())
@@ -212,6 +212,8 @@ fn a_wait_for_a_submission_ends_on_a_persons_comment_on_the_whole_review() {
     let writer = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(50));
         given
+            .lock()
+            .unwrap()
             .add_comment(
                 &header.id,
                 Anchor::default(),

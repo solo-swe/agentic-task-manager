@@ -5,12 +5,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use atm_common::{FakeEnvironment, FixedClock, ProjectEntry, ProjectId, WorkspaceId};
+use atm_common::{
+    FakeEnvironment, FixedClock, ProjectAddress, ProjectEntry, ProjectId, WorkspaceId,
+};
 use atm_db::MemoryWorkspaceStore;
 
 use crate::schemes::{MemoryProject, MemoryScheme};
 use crate::workspaces::Member;
-use crate::{AtmConfig, AtmRuntime, Workspaces};
+use crate::{AtmConfig, AtmRuntime, Project, Workspaces};
 
 /// When each listed project joined its workspace
 const JOINED: &str = "2026-05-01T08:00:00Z";
@@ -27,7 +29,9 @@ enum ListedProject {
 pub struct MemoryRuntime {
     listed: Vec<(WorkspaceId, Vec<(ProjectId, ListedProject)>)>,
     state: PathBuf,
-    now: i64,
+    /// Its clock, shared by every runtime it builds, so a test moves their time together
+    clock: Arc<FixedClock>,
+    environment: FakeEnvironment,
 }
 
 impl Default for MemoryRuntime {
@@ -35,7 +39,8 @@ impl Default for MemoryRuntime {
         Self {
             listed: vec![(WorkspaceId::default_workspace(), Vec::new())],
             state: "/nonexistent/atm-state".into(),
-            now: Self::NOW,
+            clock: Arc::new(FixedClock::at(Self::NOW)),
+            environment: FakeEnvironment::default(),
         }
     }
 }
@@ -50,11 +55,27 @@ impl MemoryRuntime {
         Self::default().listing("default", "p1", project)
     }
 
-    /// The same, its clock at `now`.
+    /// The same, on a clock of its own at `now`.
     #[must_use]
     pub fn at(mut self, now: i64) -> Self {
-        self.now = now;
+        self.clock = Arc::new(FixedClock::at(now));
         self
+    }
+
+    /// The same, on a clock of its own at `iso` (`2026-01-02T03:04:05Z`).
+    ///
+    /// # Panics
+    /// `iso` isn't an ISO 8601 time.
+    #[must_use]
+    pub fn at_iso(mut self, iso: &str) -> Self {
+        self.clock = Arc::new(FixedClock::at_iso(iso));
+        self
+    }
+
+    /// Its clock, for a test to move.
+    #[must_use]
+    pub fn clock(&self) -> &Arc<FixedClock> {
+        &self.clock
     }
 
     /// The same, atm's state folder in `dir` (`dir/state`), for what is kept there: a reviewer's drafts, the app's
@@ -62,6 +83,13 @@ impl MemoryRuntime {
     #[must_use]
     pub fn with_state_dir(mut self, dir: &Path) -> Self {
         self.state = dir.join("state");
+        self
+    }
+
+    /// The same, its environment `environment` (an empty one unless a test gives it one).
+    #[must_use]
+    pub fn in_environment(mut self, environment: FakeEnvironment) -> Self {
+        self.environment = environment;
         self
     }
 
@@ -134,9 +162,35 @@ impl MemoryRuntime {
             store = store.with_projects(workspace, entries);
         }
         AtmRuntime::new(AtmConfig::new(self.state.clone()), Arc::new(store))
-            .with_clock(Arc::new(FixedClock::at(self.now)))
-            .with_environment(Arc::new(FakeEnvironment::default()))
+            .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)
+            .with_environment(Arc::new(self.environment.clone()))
             .with_scheme(Arc::new(scheme))
+    }
+
+    /// The project `id` of `default`, opened in [`Self::runtime`], as a command or a rule works on it.
+    ///
+    /// # Panics
+    /// It isn't there, or can't be opened.
+    #[must_use]
+    pub fn open(&self, id: &str) -> Project {
+        let default = WorkspaceId::default_workspace();
+        let id = project_named(id);
+        let listed = self
+            .listed
+            .iter()
+            .find(|(w, _)| *w == default)
+            .and_then(|(_, projects)| projects.iter().find(|(p, _)| *p == id))
+            .map(|(_, listed)| listed)
+            .expect("the project");
+        let address = match listed {
+            ListedProject::Memory(_) => {
+                ProjectAddress::parse(&format!("memory:{default}.{id}")).expect("an address")
+            }
+            ListedProject::Folder(folder) => ProjectAddress::of_folder(folder),
+        };
+        self.runtime()
+            .open_project(&address, false)
+            .expect("the project opened")
     }
 
     /// Its workspaces.

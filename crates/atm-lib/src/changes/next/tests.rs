@@ -7,7 +7,8 @@ use serde_json::{Map, json};
 use super::super::test_support::{held, project, project_in, project_with, records};
 use super::next_task_for;
 use crate::loop_rules::Selection;
-use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 #[test]
 fn next_shows_or_claims_the_loops_next_task_and_says_why_there_is_none() {
@@ -105,7 +106,9 @@ fn a_task_done_in_another_worktree_is_not_handed_out_here_before_the_branches_me
             .unwrap(),
         )
         .with_here("/wt/agent-2", "agent-2");
-    let mut bob = Project::new(Box::new(store)).with_actor(Some("bob".into()));
+    let mut bob = MemoryRuntime::of(MemoryProject::new(store))
+        .open("p1")
+        .with_actor(Some("bob".into()));
     let next = next_task_for(&mut bob, &Selection::default(), false, true, None).unwrap();
     assert!(next.task.is_none());
     assert!(

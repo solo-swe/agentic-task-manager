@@ -3,14 +3,17 @@
 
 use std::sync::{Arc, Mutex};
 
-use atm_common::{FixedClock, Task};
+use atm_common::{Clock, Task};
 use atm_review::memory::MemoryStore as Reviews;
+use atm_vcs::Vcs;
 use serde_json::{Value, json};
 
 use super::{
     Actor, NewReview, NewRound, Patch, Review, ReviewRef, ReviewStore, RoundKind, Status, store,
 };
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The tests' now: 2026-05-01T08:00:00Z
 pub(crate) const NOW: &str = "2026-05-01T08:00:00Z";
@@ -37,14 +40,9 @@ pub(crate) fn claim(task: &str, agent: &str, until: &str) -> Value {
     json!({"task": task, "agent": agent, "claimed_at": NOW, "lease_expires_at": until})
 }
 
-/// A project of `tasks` (reviewed `blocker`), its claims `claims` (by task ID), worked on by `actor` at `clock`'s time,
-/// keeping its reviews in memory
-pub(crate) fn project_at(
-    tasks: &Value,
-    claims: &Value,
-    actor: &str,
-    clock: &Arc<FixedClock>,
-) -> Project {
+/// A project in memory of `tasks` (reviewed `blocker`), its claims `claims` (by task ID), keeping its reviews in memory,
+/// stamped by `runtime`'s clock
+fn memory_project(tasks: &Value, claims: &Value, runtime: &MemoryRuntime) -> MemoryProject {
     let list: Vec<Task> = tasks
         .as_array()
         .unwrap()
@@ -55,17 +53,58 @@ pub(crate) fn project_at(
     let store = atm_db::MemoryStore::new(list, Vec::new(), meta.as_object().unwrap())
         .unwrap()
         .with_claims(json!({"claims": claims}).as_object().unwrap());
-    Project::new(Box::new(store))
+    let clock: Arc<dyn Clock> = Arc::clone(runtime.clock()) as Arc<dyn Clock>;
+    MemoryProject::new(store).with_reviews(Arc::new(Mutex::new(Reviews::new().with_clock(clock))))
+}
+
+/// A project of `tasks` (reviewed `blocker`), its claims `claims` (by task ID), worked on by `actor`, opened as `p1` of
+/// `runtime` (an atm in memory listing no project yet: its clock and environment the test's), keeping its reviews in
+/// memory, stamped by the runtime's clock
+pub(crate) fn project_at(
+    tasks: &Value,
+    claims: &Value,
+    actor: &str,
+    runtime: MemoryRuntime,
+) -> Project {
+    let project = memory_project(tasks, claims, &runtime);
+    runtime
+        .listing("default", "p1", project)
+        .open("p1")
         .with_actor(Some(actor.into()))
-        .with_clock(clock.clone())
-        .with_reviews(Arc::new(Mutex::new(
-            Reviews::new().with_clock(clock.clone()),
-        )))
 }
 
 /// [`project_at`] at [`NOW`], with no claims
 pub(crate) fn project(tasks: &Value, actor: &str) -> Project {
-    project_at(tasks, &json!({}), actor, &Arc::new(FixedClock::at_iso(NOW)))
+    project_at(
+        tasks,
+        &json!({}),
+        actor,
+        MemoryRuntime::default().at_iso(NOW),
+    )
+}
+
+/// [`project`], keeping its reviews in `reviews`
+pub(crate) fn project_keeping(
+    tasks: &Value,
+    actor: &str,
+    reviews: Arc<Mutex<dyn ReviewStore + Send>>,
+) -> Project {
+    let runtime = MemoryRuntime::default().at_iso(NOW);
+    let project = memory_project(tasks, &json!({}), &runtime).with_reviews(reviews);
+    runtime
+        .listing("default", "p1", project)
+        .open("p1")
+        .with_actor(Some(actor.into()))
+}
+
+/// [`project`], on version control `vcs`
+pub(crate) fn project_on(tasks: &Value, actor: &str, vcs: Vcs) -> Project {
+    let runtime = MemoryRuntime::default().at_iso(NOW);
+    let project = memory_project(tasks, &json!({}), &runtime).with_vcs(vcs);
+    runtime
+        .listing("default", "p1", project)
+        .open("p1")
+        .with_actor(Some(actor.into()))
 }
 
 /// The same project, worked on by `actor` now

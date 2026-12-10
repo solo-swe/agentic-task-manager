@@ -541,8 +541,8 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let archived = |id: &str| crate::query::archived_task(store, id);
-    let runtime = crate::AtmRuntime::of_project(project);
-    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
+    let runtime = project.runtime();
+    let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let kinds: Vec<Option<Kind>> = tasks.iter().map(|t| t.kind(vocab)).collect();
     let (done, skipped) = (count(&kinds, Kind::Done), count(&kinds, Kind::Skipped));
     let counted = tasks.len() - skipped;
@@ -602,7 +602,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
             (Some(t), _) => label_of(&with_key(record, &t).into_value()),
             // One that can't be found there: its project's ID and the UUID's first 8 characters, as the dashboard
             // shortens it
-            (None, Some(other)) => crate::foreign::label(&runtime, &other).unwrap_or_else(|| {
+            (None, Some(other)) => crate::foreign::label(runtime, &other).unwrap_or_else(|| {
                 format!(
                     "{}:{}",
                     other.project(),

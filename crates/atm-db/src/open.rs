@@ -1,10 +1,12 @@
-//! Opening a project's store from a folder in it (ADR-003 §4): the project's config file says which store it uses,
-//! and this factory builds it. Finding the project (walking up to `.agentic-task-manager/`, a linked worktree's main
-//! copy) is the store's own business, so it happens here, behind the factory.
+//! A project's store (ADR-003 §4, ADR-013 §5, ATM-929): which one its configuration names ([`StoreKind`], by its
+//! `store` key), built by [`open_store`]; and the configuration of the project in a folder, as its config file says
+//! ([`folder_config`]), for the scheme that opens projects in folders. Finding the project (walking up to
+//! `.agentic-task-manager/`, a linked worktree's main copy) is the JSON-in-git store's own business, so it happens here.
 
 use std::path::{Path, PathBuf};
 
-use atm_common::{ConfigValues, Error, PathText, Result, TASK_DIR};
+use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
+use atm_common::{ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
 
 use crate::Store;
 use crate::jsongit::JsonGitStore;
@@ -13,39 +15,46 @@ use crate::jsongit::paths::{check_task_folder, find_paths};
 /// The project's config file (ADR-013 §5), in its `.agentic-task-manager/` folder: `key = value` lines, read before
 /// any store is chosen, the same for everyone working on the project.
 pub const CONFIG_FILE: &str = "config";
-/// The key naming the project's store.
-pub const STORE_KEY: &str = "store";
-/// The key naming the project's version control.
-pub const VCS_KEY: &str = "vcs";
-/// The store a project uses when its config file names none.
-pub const DEFAULT_STORE: &str = "json-git";
-/// The version control a project uses when its config file names none.
-pub const DEFAULT_VCS: &str = "git";
-/// The stores atm knows.
-pub const STORES: [&str; 1] = [DEFAULT_STORE];
 /// A config file larger than this is refused unread.
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
-/// A project's configuration (ADR-013 §5), the same for everyone working on it: which store and which version control
-/// it uses, as its config file says (the defaults without one).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectConfig {
-    /// The store (`json-git`).
-    pub store: String,
-    /// The version control (`git`).
-    pub vcs: String,
-    /// The keys its file has that this atm doesn't know (a newer atm's, or a typo): kept out of the way, named by
-    /// `atm doctor`.
-    pub unknown_keys: Vec<String>,
+/// The stores atm knows, by the name a project's configuration gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreKind {
+    /// The task files in the project's folder, carried by git (`json-git`): the default.
+    JsonGit,
 }
 
-impl Default for ProjectConfig {
-    fn default() -> Self {
-        Self {
-            store: DEFAULT_STORE.into(),
-            vcs: DEFAULT_VCS.into(),
-            unknown_keys: Vec::new(),
+impl StoreKind {
+    /// Every kind, by name.
+    pub const ALL: [Self; 1] = [Self::JsonGit];
+
+    /// Its name in a configuration.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::JsonGit => "json-git",
         }
+    }
+
+    /// The kind `config` names (its `store` key), the default when it names none.
+    ///
+    /// # Errors
+    /// `Invalid` for a name atm doesn't know, naming those it does.
+    pub fn of(config: &ProjectConfig) -> Result<Self> {
+        let Some(name) = config.get(STORE_KEY) else {
+            return Ok(Self::JsonGit);
+        };
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.name() == name)
+            .ok_or_else(|| {
+                let known: Vec<&str> = Self::ALL.iter().map(|k| k.name()).collect();
+                Error::Invalid(format!(
+                    "the store {name:?} isn't one atm knows ({})",
+                    known.join(", ")
+                ))
+            })
     }
 }
 
@@ -54,13 +63,15 @@ impl Default for ProjectConfig {
 pub fn default_config_text() -> String {
     format!(
         "# This project's atm configuration (ADR-013): the same for everyone working on it.\n\
-         # Where its tasks are kept, and its version control.\n\
-         {STORE_KEY} = {DEFAULT_STORE}\n\
-         {VCS_KEY} = {DEFAULT_VCS}\n"
+         # Where its tasks are kept, its version control, and where its reviews are kept.\n\
+         {STORE_KEY} = {}\n\
+         {VCS_KEY} = git\n\
+         {REVIEWS_KEY} = folder\n",
+        StoreKind::JsonGit.name()
     )
 }
 
-/// The configuration in the task folder `dir`, the defaults when it has no config file.
+/// The configuration in the task folder `dir`: its config file's values; none without one.
 ///
 /// # Errors
 /// A config file that is a link, too large, unreadable, or not `key = value` lines.
@@ -80,54 +91,46 @@ pub fn read_config(dir: &Path) -> Result<ProjectConfig> {
     }
     let text = std::fs::read_to_string(&file).map_err(|e| refuse(&e.to_string()))?;
     let values = ConfigValues::parse(&text).map_err(|e| refuse(&e.to_string()))?;
-    Ok(ProjectConfig {
-        store: values.get(STORE_KEY).unwrap_or(DEFAULT_STORE).to_string(),
-        vcs: values.get(VCS_KEY).unwrap_or(DEFAULT_VCS).to_string(),
-        unknown_keys: values.unknown_keys(&[STORE_KEY, VCS_KEY]),
-    })
+    Ok(ProjectConfig::of(values))
 }
 
-/// A project's store, opened from a folder in it, with where the project is and what its settings say.
-pub struct ProjectStore {
-    /// The store its configuration names, opened on the project's root.
-    pub store: Box<dyn Store>,
-    /// The project's root: its working copy's top folder.
-    pub root: PathBuf,
-    /// Its configuration.
-    pub config: ProjectConfig,
-}
-
-/// Open the store of the project at or above `cwd`, as its config file says (JSON-in-git without one). With
-/// `tolerant`, a malformed task file is read as far as it can be, saying what is wrong instead of refusing it (T-377).
-/// Nothing is read but the configuration until the project's data is asked for.
+/// The configuration of the project at or above `folder`: its config file's (the defaults without one), and its root.
+/// The task folder's checks run here, so a project in a symlinked task folder is refused before anything of it is
+/// built; and a store its file names that atm doesn't know is refused naming the file.
 ///
 /// # Errors
-/// The task folder's checks (a symlink, or one leading outside the project), an unusable config file, a store atm
-/// doesn't know.
-pub fn open(cwd: &Path, tolerant: bool) -> Result<ProjectStore> {
-    let paths = find_paths(cwd)?;
-    // The folder's checks run on every open, so a file linked after the paths were found is refused too
+/// No project there, the task folder's checks (a symlink, or one leading outside the project), an unusable config
+/// file, a store atm doesn't know.
+pub fn folder_config(folder: &Path) -> Result<ProjectConfig> {
+    let paths = find_paths(folder)?;
     check_task_folder(&paths.root, &paths.dir)?;
     let config = read_config(&paths.dir)?;
-    if !STORES.contains(&config.store.as_str()) {
-        return Err(Error::Invalid(format!(
-            "{}: the store {:?} isn't one atm knows ({})",
-            paths.dir.join(CONFIG_FILE).shown(),
-            config.store,
-            STORES.join(", ")
-        )));
+    StoreKind::of(&config)
+        .map_err(|e| Error::Invalid(format!("{}: {e}", paths.dir.join(CONFIG_FILE).shown())))?;
+    Ok(config.at(&paths.root))
+}
+
+/// The store `config` names, of the project at its root; with `tolerant`, a malformed task file is read as far as it
+/// can be, saying what is wrong instead of refusing it (T-377). Nothing is read until the project's data is asked for.
+///
+/// # Errors
+/// A store atm doesn't know; a configuration that says no root; the task folder's checks (run on every open, so a file
+/// linked after the configuration was read is refused too).
+pub fn open_store(config: &ProjectConfig, tolerant: bool) -> Result<Box<dyn Store>> {
+    match StoreKind::of(config)? {
+        StoreKind::JsonGit => {
+            let root = config.root().ok_or_else(|| {
+                Error::Invalid("a json-git store's configuration says no root".into())
+            })?;
+            let paths = find_paths(&root)?;
+            check_task_folder(&paths.root, &paths.dir)?;
+            Ok(if tolerant {
+                Box::new(JsonGitStore::tolerant(paths))
+            } else {
+                Box::new(JsonGitStore::new(paths))
+            })
+        }
     }
-    let root = paths.root.clone();
-    let store: Box<dyn Store> = if tolerant {
-        Box::new(JsonGitStore::tolerant(paths))
-    } else {
-        Box::new(JsonGitStore::new(paths))
-    };
-    Ok(ProjectStore {
-        store,
-        root,
-        config,
-    })
 }
 
 /// Where the project at `root` keeps its config file.

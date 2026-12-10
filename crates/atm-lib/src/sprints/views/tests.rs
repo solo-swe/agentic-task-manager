@@ -1,12 +1,12 @@
-use std::sync::Arc;
-
 use atm_common::time::{civil, format_iso, local_of, parse_iso};
-use atm_common::{FixedClock, SprintState, Task};
+use atm_common::{SprintState, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::{SprintViews, sprint_views};
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The views' now, in these tests: 2026-05-01T08:00:00Z
 const NOW: i64 = 1_777_622_400;
@@ -27,7 +27,14 @@ fn tasks(v: Value) -> Vec<Task> {
 fn views(working: Value, archive: Value, meta: &Value) -> SprintViews {
     let store =
         MemoryStore::new(tasks(working), tasks(archive), meta.as_object().unwrap()).unwrap();
-    sprint_views(&Project::new(Box::new(store)).with_clock(Arc::new(FixedClock::at(NOW)))).unwrap()
+    sprint_views(&in_memory(store)).unwrap()
+}
+
+/// The project of `store`, opened in an atm in memory at [`NOW`]
+fn in_memory(store: MemoryStore) -> Project {
+    MemoryRuntime::of(MemoryProject::new(store))
+        .at(NOW)
+        .open("p1")
 }
 
 /// The local day `by` days from the tests' today, as `YYYY-MM-DD`
@@ -180,7 +187,7 @@ fn an_unmigrated_projects_phases_are_the_sprints_the_migration_would_make() {
     assert_eq!(v.backlog, 1);
     // Each task's sprint, as the views count them; the backlog's isn't listed
     let store = MemoryStore::new(tasks(working), Vec::new(), meta.as_object().unwrap()).unwrap();
-    let by_task = super::task_sprints(&Project::new(Box::new(store))).unwrap();
+    let by_task = super::task_sprints(&in_memory(store)).unwrap();
     let sprint = |id: &str| by_task.get(id).map(|p| p.sprint.as_str());
     assert_eq!(sprint("T-1"), Some("Phase 0"));
     assert_eq!(sprint("T-2"), Some("Core"));
@@ -203,7 +210,7 @@ fn a_tasks_sprint_is_its_sprints_name_as_the_project_writes_it_with_how_often_it
     ]);
     let meta = json!({"sprints": [{"id": "A"}, {"id": "B"}, {"id": "Now"}]});
     let store = MemoryStore::new(tasks(working), Vec::new(), meta.as_object().unwrap()).unwrap();
-    let by_task = super::task_sprints(&Project::new(Box::new(store))).unwrap();
+    let by_task = super::task_sprints(&in_memory(store)).unwrap();
     // Carried through A and B (A twice counts once)
     assert_eq!(
         by_task.get("T-1"),

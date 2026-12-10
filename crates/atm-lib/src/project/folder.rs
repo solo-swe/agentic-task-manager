@@ -1,77 +1,19 @@
-//! A project opened from a folder in it: the store and version control its settings name, its root, the default
-//! workspace it joins, and what only its store has.
+//! What only a project in a folder has: the default workspace it joins, and what only its store has.
 
-use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::{Result, SystemClock, SystemEnvironment};
-use atm_db::ProjectConfig;
-use atm_vcs::Vcs;
+use atm_common::Result;
+use atm_db::StoreKind;
 
 use super::Project;
 use crate::maintenance::StoreMaintenance;
 
 impl Project {
-    /// The project at or above `cwd`, on the store its settings name. Nothing is read until its data is asked for.
-    ///
-    /// # Errors
-    /// The task folder's checks, an unusable config file, a store atm doesn't know.
-    pub fn open(cwd: &Path) -> Result<Self> {
-        Self::opened(atm_db::open(cwd, false)?)
-    }
-
-    /// The project at or above `cwd`, its task file read as far as it can be, saying what is wrong instead of refusing
-    /// it (T-377): for showing it (the REST API, `atm task list --derived --tolerant`).
-    ///
-    /// # Errors
-    /// As [`Project::open`].
-    pub fn open_tolerant(cwd: &Path) -> Result<Self> {
-        Self::opened(atm_db::open(cwd, true)?)
-    }
-
-    fn opened(opened: atm_db::ProjectStore) -> Result<Self> {
-        // The version control is checked on open, so a project naming one atm doesn't know is refused at once
-        atm_vcs::open(&opened.root, &opened.config.vcs)?;
-        Ok(Self {
-            store: opened.store,
-            actor: None,
-            clock: Arc::new(SystemClock),
-            environment: Arc::new(SystemEnvironment),
-            runtime: None,
-            vcs: None,
-            reviews: None,
-            opened: Some((opened.root, opened.config)),
-        })
-    }
-
-    /// Its root folder, when it was opened from one.
-    #[must_use]
-    pub fn root(&self) -> Option<&Path> {
-        self.opened.as_ref().map(|(root, _)| root.as_path())
-    }
-
-    /// Its configuration (its config file's; the defaults without one), when it was opened from a folder.
-    #[must_use]
-    pub fn config(&self) -> Option<&ProjectConfig> {
-        self.opened.as_ref().map(|(_, config)| config)
-    }
-
-    /// Its version control: the one it was given ([`Project::with_vcs`]), else as its settings name it when it was
-    /// opened from a folder.
-    #[must_use]
-    pub fn vcs(&self) -> Option<Vcs> {
-        if let Some(given) = &self.vcs {
-            return Some(given.clone());
-        }
-        let (root, config) = self.opened.as_ref()?;
-        atm_vcs::open(root, &config.vcs).ok().map(Vcs::from)
-    }
-
     /// List it in the `default` workspace, which every project atm meets joins (refreshing its entry), and say the ID
     /// it has there (`meta.id`, or another when that one is taken) and whether it is listed (`meta.dashboard.listed`).
     ///
     /// # Errors
-    /// A project given its store (no folder), the task folder's checks, the state folder's lock or file.
+    /// A project nowhere on disk (in memory), the task folder's checks, the state folder's lock or file.
     pub fn join_default_workspace(&self) -> Result<(String, bool)> {
         let root = self.root().ok_or_else(|| {
             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
@@ -102,9 +44,9 @@ impl Project {
     /// store without such things.
     #[must_use]
     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
-        let (root, config) = self.opened.as_ref()?;
-        (config.store == atm_db::open::DEFAULT_STORE)
-            .then(|| StoreMaintenance::at(root).with_clock(Arc::clone(&self.clock)))
+        let root = self.root()?;
+        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit))
+            .then(|| StoreMaintenance::at(root).with_clock(Arc::clone(self.clock())))
     }
 }
 

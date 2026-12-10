@@ -22,10 +22,11 @@ fn project() -> MemoryProject {
     MemoryProject::new(MemoryStore::new(vec![task], Vec::new(), &serde_json::Map::new()).unwrap())
 }
 
-/// `project` given a second task, T-2, as another process would write it: its store tells its subscribers
+/// `project` given a second task, T-2, as another process would write it (in an atm of its own): its store tells its
+/// subscribers
 fn add_task(project: &MemoryProject) {
-    project
-        .open()
+    MemoryRuntime::of(project.clone())
+        .open("p1")
         .change(|work| {
             work.tasks().push(
                 Task::from_value(json!({"id": "T-2", "name": "two", "status": "todo"})).unwrap(),

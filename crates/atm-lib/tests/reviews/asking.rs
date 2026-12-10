@@ -2,8 +2,6 @@
 //! on is refused to an agent (the dashboard decides a task only through a review, so the task would wait on nobody);
 //! a person may still ask, and `atm doctor` names a task stranded so.
 
-use serde_json::json;
-
 use crate::fixtures::{dir, open_review, project, reopen, task};
 use atm_lib::Project;
 use atm_lib::changes::change_task_status;
@@ -77,27 +75,11 @@ fn opening_a_review_puts_the_task_in_review_as_before_and_a_round_after_changes_
 }
 
 #[test]
-fn a_person_may_ask_for_a_review_without_one_and_a_project_without_a_folder_has_nothing_to_say() {
+fn a_person_may_ask_for_a_review_without_one() {
     let dir = dir();
     let mut hakan = project(&dir.0, "Hakan");
     ask(&mut hakan, "T-2").unwrap();
     assert_eq!(task(&hakan, "T-2")["status"], "in_review");
-    // No folder to keep reviews in: atm can't tell, so it doesn't refuse
-    let mut memory = Project::new(Box::new(
-        atm_db::MemoryStore::new(
-            vec![
-                atm_common::Task::from_value(
-                    json!({"id": "T-1", "name": "One", "status": "in_progress"}),
-                )
-                .unwrap(),
-            ],
-            Vec::new(),
-            &serde_json::Map::new(),
-        )
-        .unwrap(),
-    ))
-    .with_actor(Some("claude:1".into()));
-    ask(&mut memory, "T-1").unwrap();
 }
 
 #[test]

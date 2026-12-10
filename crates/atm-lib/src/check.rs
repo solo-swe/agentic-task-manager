@@ -152,8 +152,8 @@ pub fn shared_key_warning(project: &Project, document: &Value) -> Option<String>
         .get("meta")
         .and_then(|m| m.get("key"))
         .and_then(Value::as_str)?;
-    let root = project.root()?;
-    let others = crate::workspaces::Workspaces::at(&project.state_dir()).key_users(key, root);
+    let others = crate::workspaces::Workspaces::at(&project.state_dir())
+        .key_users(key, project.address().as_ref());
     if others.is_empty() {
         return None;
     }
@@ -184,21 +184,21 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
             count: None,
         });
     };
-    let runtime = crate::AtmRuntime::of_project(project);
+    let runtime = project.runtime();
     let (found, mut warnings) = check_data(
         &document,
         project.store().working_copy(),
         files,
         &raw.archive,
-        &|other| crate::foreign::status(&runtime, other),
+        &|other| crate::foreign::status(runtime, other),
     );
     warnings.extend(shared_key_warning(project, &document));
     // The configuration's keys this atm doesn't know: the project's, and the user's own (ADR-013 §5)
-    if let (Some(root), Some(config)) = (project.root(), project.config()) {
+    if let Some(root) = project.root() {
         let file = atm_db::open::config_path(root);
         warnings.extend(crate::config::unknown_keys_warning(
             &file,
-            &config.unknown_keys,
+            &project.config().unknown_keys(),
         ));
     }
     warnings.extend(crate::config::config_file_warnings(

@@ -1,6 +1,6 @@
 //! Other projects' tasks (ADR-007 §7): a dependency or related task in another project, stored as
 //! `<project id>:<UUID>` ([`ForeignReference`]) and written by its key (`ATM-978`). Found among the projects the
-//! workspaces of the atm a project runs in list ([`AtmRuntime::of_project`]), opened by their schemes, read only,
+//! workspaces of the atm a project runs in list ([`Project::runtime`]), opened by their schemes, read only,
 //! through the same store and its checks: only their status, name and key are used, and nothing in them is run or
 //! followed further (docs/security-architecture.md).
 //!
@@ -32,8 +32,7 @@ use atm_common::{
 };
 use serde::Serialize;
 
-use crate::AtmRuntime;
-use crate::project::Project;
+use crate::project::{Project, ProjectRuntime};
 
 /// How long a cached project or registry stands without being read again, even when its stamp is unchanged.
 pub const FRESH_FOR: Duration = Duration::from_secs(5);
@@ -140,16 +139,11 @@ impl ForeignProjectCache {
 
     /// The projects `runtime`'s workspaces list, every one once (a project in several workspaces is one), as they list
     /// them now.
-    fn registry(&self, runtime: &AtmRuntime) -> Arc<Vec<ProjectRegistration>> {
-        let workspaces = runtime.workspaces();
-        let listed: Vec<_> = workspaces
-            .ids()
-            .iter()
-            .filter_map(|id| workspaces.get(id))
-            .collect();
+    fn registry(&self, runtime: &dyn ProjectRuntime) -> Arc<Vec<ProjectRegistration>> {
+        let listed = runtime.listed_workspaces();
         let stamp: Vec<(String, Option<Revision>)> = listed
             .iter()
-            .map(|w| (w.id().to_string(), w.stamp()))
+            .map(|w| (w.id.to_string(), w.stamp.clone()))
             .collect();
         if let Some(known) = &self.lock().registry
             && known.stamp == stamp
@@ -159,13 +153,13 @@ impl ForeignProjectCache {
         }
         let mut projects: Vec<ProjectRegistration> = Vec::new();
         for workspace in &listed {
-            for entry in workspace.entries() {
+            for entry in &workspace.entries {
                 let Ok(address) = entry.address() else {
                     continue;
                 };
                 let real = same_place(address.clone());
                 let place = ProjectPlace {
-                    workspace: workspace.id().to_string(),
+                    workspace: workspace.id.to_string(),
                     project: entry.id().map(String::from),
                 };
                 match projects.iter_mut().find(|p| p.real == real) {
@@ -193,7 +187,11 @@ impl ForeignProjectCache {
 
     /// The task data of the project listed at `address`: as cached while its stamp is unchanged and the entry fresh,
     /// else read again. None when the project can't be opened (its folder gone, refused) or its task data read.
-    fn snapshot(&self, runtime: &AtmRuntime, address: &ProjectAddress) -> Option<Arc<Snapshot>> {
+    fn snapshot(
+        &self,
+        runtime: &dyn ProjectRuntime,
+        address: &ProjectAddress,
+    ) -> Option<Arc<Snapshot>> {
         let Ok(project) = runtime.open_project(address, true) else {
             self.lock().projects.remove(address);
             return None;
@@ -226,7 +224,7 @@ impl ForeignProjectCache {
     /// Every listed project that can be read, but the one at `except` (the place it really is).
     fn registered(
         &self,
-        runtime: &AtmRuntime,
+        runtime: &dyn ProjectRuntime,
         except: Option<&ProjectAddress>,
     ) -> Vec<ForeignProject> {
         self.registry(runtime)
@@ -243,7 +241,7 @@ impl ForeignProjectCache {
     }
 
     /// The listed project whose `meta.id` is `id`: where it was found last first, else each in turn.
-    fn project_by_id(&self, runtime: &AtmRuntime, id: &str) -> Option<ForeignProject> {
+    fn project_by_id(&self, runtime: &dyn ProjectRuntime, id: &str) -> Option<ForeignProject> {
         let projects = self.registry(runtime);
         let found = |p: &ProjectRegistration| {
             let snapshot = self.snapshot(runtime, &p.address)?;
@@ -269,7 +267,7 @@ impl ForeignProjectCache {
     /// The listed projects whose key is `key`, in any case, but the one at `except`.
     fn with_key(
         &self,
-        runtime: &AtmRuntime,
+        runtime: &dyn ProjectRuntime,
         key: &str,
         except: Option<&ProjectAddress>,
     ) -> Vec<ForeignProject> {
@@ -324,7 +322,7 @@ fn own_place(project: &Project) -> Option<ProjectAddress> {
 ///
 /// # Errors
 /// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID); as
-/// [`AtmRuntime::open_project`] for the one found.
+/// [`ProjectRuntime::open_project`] for the one found.
 pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
     let name = name.trim();
     let others = listed_others(project);
@@ -338,7 +336,7 @@ pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
         })
         .collect();
     match found.as_slice() {
-        [one] => AtmRuntime::of_project(project).open_project(&one.address, false),
+        [one] => project.runtime().open_project(&one.address, false),
         [] => {
             let mut names: Vec<&str> = others
                 .iter()
@@ -368,7 +366,7 @@ pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
     }
 }
 
-/// Every project the workspaces of the atm `project` runs in list ([`AtmRuntime::of_project`]), each once (a project
+/// Every project the workspaces of the atm `project` runs in list ([`Project::runtime`]), each once (a project
 /// in several workspaces is one), but itself, opened by its scheme as far as it can be; one that can't be opened is
 /// left out, as is one whose task data can't be read (ATM-810: the questions other projects' inboxes ask about what
 /// this one left there).
@@ -389,12 +387,11 @@ struct OtherProject {
 }
 
 fn listed_others(project: &Project) -> Vec<OtherProject> {
-    let runtime = AtmRuntime::of_project(project);
-    let workspaces = runtime.workspaces();
+    let runtime = project.runtime();
     let mut seen: Vec<ProjectAddress> = own_place(project).into_iter().collect();
     let mut others = Vec::new();
-    for workspace in workspaces.ids().iter().filter_map(|id| workspaces.get(id)) {
-        for entry in workspace.entries() {
+    for workspace in runtime.listed_workspaces() {
+        for entry in &workspace.entries {
             let Ok(address) = entry.address() else {
                 continue;
             };
@@ -427,7 +424,7 @@ fn real(path: &Path) -> PathBuf {
 }
 
 /// `address`, a folder's as the folder it really is: two addresses of one place are one.
-fn same_place(address: ProjectAddress) -> ProjectAddress {
+pub(crate) fn same_place(address: ProjectAddress) -> ProjectAddress {
     match address.folder() {
         Some(folder) => ProjectAddress::of_folder(&real(&folder)),
         None => address,
@@ -436,9 +433,12 @@ fn same_place(address: ProjectAddress) -> ProjectAddress {
 
 /// What another project's task is, for the rules ([`atm_common::rules::unfinished_dependencies`]): whether a dependency
 /// on it is met (its status's kind, or archived) and its status; None when it can't be found. As its project is now
-/// (see the module's cache), among those `runtime`'s workspaces list (a project's: [`AtmRuntime::of_project`]).
+/// (see the module's cache), among those `runtime`'s workspaces list (a project's: [`Project::runtime`]).
 #[must_use]
-pub fn status(runtime: &AtmRuntime, reference: &ForeignReference) -> Option<ForeignDependency> {
+pub fn status(
+    runtime: &dyn ProjectRuntime,
+    reference: &ForeignReference,
+) -> Option<ForeignDependency> {
     let other = runtime
         .foreign_cache()
         .project_by_id(runtime, reference.project())?;
@@ -470,7 +470,7 @@ pub fn status(runtime: &AtmRuntime, reference: &ForeignReference) -> Option<Fore
 /// listed project uses the same key too, as the key would be ambiguous (ADR-007 §8); None when it can't be found. Among
 /// the projects `runtime`'s workspaces list.
 #[must_use]
-pub fn label(runtime: &AtmRuntime, reference: &ForeignReference) -> Option<String> {
+pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Option<String> {
     let cache = runtime.foreign_cache();
     let other = cache.project_by_id(runtime, reference.project())?;
     let snapshot = &other.snapshot;
@@ -511,8 +511,7 @@ pub fn referenced(project: &Project) -> Vec<String> {
 /// stamp, so it is never missed).
 #[must_use]
 pub fn named_by(project: &Project) -> Vec<String> {
-    let runtime = AtmRuntime::of_project(project);
-    let cache = runtime.foreign_cache();
+    let cache = project.runtime().foreign_cache();
     let address = project.address();
     let stamp = data_stamp(project);
     if let Some(address) = &address
@@ -559,13 +558,13 @@ pub struct ProjectVersions(pub Vec<Option<u64>>);
 /// `ETag`s of what shows them (the tasks route, the workspace's list).
 #[must_use]
 pub fn named_version(project: &Project) -> ProjectVersions {
-    version(&AtmRuntime::of_project(project), &named_by(project))
+    version(project.runtime(), &named_by(project))
 }
 
 /// What the projects with these IDs, among those `runtime`'s workspaces list, are now: for a cache of what was worked
 /// out from them (a project's summary).
 #[must_use]
-pub fn version(runtime: &AtmRuntime, ids: &[String]) -> ProjectVersions {
+pub fn version(runtime: &dyn ProjectRuntime, ids: &[String]) -> ProjectVersions {
     let cache = runtime.foreign_cache();
     ProjectVersions(
         ids.iter()
@@ -720,18 +719,18 @@ impl Serialize for ForeignTasks {
 
 /// Other projects' tasks as a task's view shows them (ADR-007 §7), looked up once each for one read of a project: the
 /// listed projects are checked once, and each reference looked up once.
-pub struct Lookup {
-    runtime: AtmRuntime,
+pub struct Lookup<'a> {
+    runtime: &'a dyn ProjectRuntime,
     projects: Option<Vec<ForeignProject>>,
     seen: HashMap<ForeignReference, ForeignTask>,
 }
 
-impl Lookup {
+impl<'a> Lookup<'a> {
     /// The lookups of `project`'s views: among the projects the workspaces of the atm it runs in list.
     #[must_use]
-    pub fn of(project: &Project) -> Self {
+    pub fn of(project: &'a Project) -> Self {
         Self {
-            runtime: AtmRuntime::of_project(project),
+            runtime: project.runtime(),
             projects: None,
             seen: HashMap::new(),
         }
@@ -742,7 +741,7 @@ impl Lookup {
         if let Some(known) = self.seen.get(reference) {
             return known.clone();
         }
-        let runtime = &self.runtime;
+        let runtime = self.runtime;
         let projects = self
             .projects
             .get_or_insert_with(|| runtime.foreign_cache().registered(runtime, None));
@@ -806,10 +805,10 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
 /// Another listed project's task by its UUID alone, never `project`'s own.
 #[must_use]
 pub fn find_uuid(project: &Project, uuid: &str) -> Option<ForeignReference> {
-    let runtime = AtmRuntime::of_project(project);
+    let runtime = project.runtime();
     runtime
         .foreign_cache()
-        .registered(&runtime, own_place(project).as_ref())
+        .registered(runtime, own_place(project).as_ref())
         .into_iter()
         .find_map(|other| {
             let snapshot = &other.snapshot;
@@ -830,10 +829,10 @@ pub fn resolve_in_other_project(
     let Some((prefix, _)) = reference.trim().rsplit_once('-') else {
         return Ok(None);
     };
-    let runtime = AtmRuntime::of_project(project);
+    let runtime = project.runtime();
     let projects = runtime
         .foreign_cache()
-        .with_key(&runtime, prefix, own_place(project).as_ref());
+        .with_key(runtime, prefix, own_place(project).as_ref());
     let other = match projects.as_slice() {
         [] => return Ok(None),
         [one] => one,

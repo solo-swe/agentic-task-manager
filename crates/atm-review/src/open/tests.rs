@@ -1,0 +1,94 @@
+//! The review store a configuration names (ATM-929), in a test's own folder: the folder store by default, on the clock
+//! given; a kind atm doesn't know, one nowhere, and a symlinked reviews folder refused.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use atm_common::test_dir::TestDir;
+use atm_common::{ConfigValues, FixedClock, ProjectConfig};
+
+use super::*;
+use crate::folder::REVIEWS_DIR;
+use crate::model::{Actor, Patch, RoundKind, Status};
+use crate::store::{NewReview, NewRound};
+
+fn new_review() -> NewReview {
+    NewReview {
+        title: "A".into(),
+        summary: String::new(),
+        tasks: Vec::new(),
+        author: Some(Actor::from("Ann")),
+        reviewers: Vec::new(),
+        status: Status::Waiting,
+        first: NewRound {
+            kind: RoundKind::Range {
+                base: "a1".repeat(20),
+                head: "b2".repeat(20),
+            },
+            submodule: None,
+            files: Vec::new(),
+            patch: Patch(String::new()),
+            by: Actor::from("Ann"),
+        },
+    }
+}
+
+fn named(kind: &str, root: &Path) -> ProjectConfig {
+    ProjectConfig::of(ConfigValues::of(&[(REVIEWS_KEY, kind)]).unwrap()).at(root)
+}
+
+#[test]
+fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given() {
+    let dir = TestDir::new();
+    assert_eq!(
+        ReviewStoreKind::of(&ProjectConfig::default()).unwrap(),
+        ReviewStoreKind::Folder
+    );
+    assert_eq!(ReviewStoreKind::ALL.map(ReviewStoreKind::name), ["folder"]);
+    let clock = Arc::new(FixedClock::at_iso("2026-05-01T08:00:00Z"));
+    for config in [
+        ProjectConfig::default().at(dir.path()),
+        named("folder", dir.path()),
+    ] {
+        let store = open(&config, clock.clone()).unwrap();
+        let header = store.lock().unwrap().create_review(new_review()).unwrap();
+        assert_eq!(header.created, "2026-05-01T08:00:00Z");
+        assert!(dir.path().join(TASK_DIR).join(REVIEWS_DIR).is_dir());
+    }
+}
+
+#[test]
+fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
+    let dir = TestDir::new();
+    let clock = || -> Arc<dyn Clock> { Arc::new(FixedClock::at(0)) };
+    assert_eq!(
+        open(&named("cloud", dir.path()), clock()).err(),
+        Some(Error::Invalid(
+            "the review store \"cloud\" isn't one atm knows (folder)".into()
+        ))
+    );
+    assert_eq!(
+        open(&ProjectConfig::default(), clock()).err(),
+        Some(Error::Invalid(
+            "a review folder's configuration says no root".into()
+        ))
+    );
+}
+
+/// The folder store's own rule (I6): it keeps reviews only in a real folder, so it refuses to be built on a symlink
+#[cfg(unix)]
+#[test]
+fn the_folder_store_refuses_a_symlinked_reviews_folder() {
+    let dir = TestDir::new();
+    let elsewhere = TestDir::new();
+    std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
+    std::os::unix::fs::symlink(
+        elsewhere.path(),
+        dir.path().join(TASK_DIR).join(REVIEWS_DIR),
+    )
+    .unwrap();
+    let refused = open(&named("folder", dir.path()), Arc::new(FixedClock::at(0)))
+        .err()
+        .unwrap();
+    assert!(matches!(refused, Error::Refused(_)), "{refused}");
+}

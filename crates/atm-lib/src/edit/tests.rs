@@ -2,6 +2,8 @@ use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 fn task(v: Value) -> Task {
     Task::from_value(v).expect("a task")
@@ -27,9 +29,10 @@ fn project(tasks: Value, meta: Value) -> Project {
 }
 
 fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
-    Project::new(Box::new(
+    MemoryRuntime::of(MemoryProject::new(
         MemoryStore::new(list(tasks), list(archive), &entry(meta)).unwrap(),
     ))
+    .open("p1")
     .with_actor(Some("claude:a".into()))
 }
 

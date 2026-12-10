@@ -2,6 +2,8 @@ use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 fn task(value: Value) -> Task {
     match value {
@@ -15,14 +17,19 @@ fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
         Value::Array(items) => items.into_iter().map(task).collect(),
         other => panic!("not a list: {other}"),
     };
-    Project::new(Box::new(
+    in_memory(
         MemoryStore::new(
             list(tasks),
             list(archive),
             &serde_json::from_value(meta).expect("settings"),
         )
         .unwrap(),
-    ))
+    )
+}
+
+/// The project of `store`, opened in an atm in memory
+fn in_memory(store: MemoryStore) -> Project {
+    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
 }
 
 fn project(tasks: Value) -> Project {
@@ -75,11 +82,11 @@ fn claims_are_listed_by_task_and_entries_without_a_task_are_left_out() {
         "c": {"agent": "no task"},
         "d": {"task": 7}
     }});
-    let p = Project::new(Box::new(
+    let p = in_memory(
         MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
             .unwrap()
             .with_claims(store.as_object().unwrap()),
-    ));
+    );
     let claims = list_claims(&p);
     let tasks: Vec<Option<&str>> = claims.iter().map(Claim::task).collect();
     // A task that isn't text is no task
@@ -97,11 +104,11 @@ fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
         "c": {"task": "T-3", "lease_expires_at": "2026-11-01T12:00:00Z"},
         "d": {"task": "T-4", "agent": "claude:d"}
     }});
-    let p = Project::new(Box::new(
+    let p = in_memory(
         MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
             .unwrap()
             .with_claims(store.as_object().unwrap()),
-    ));
+    );
     let at = |iso: &str| atm_common::time::parse_iso(iso).unwrap();
     let held = |now: i64| -> Vec<Value> {
         held_claims(&p, now)

@@ -9,6 +9,8 @@ use serde_json::{Map, Value, json};
 use super::super::test_support::{meta, project_with};
 use super::{get_logo, relative_to, set_logo, unset_logo};
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 use atm_common::test_dir::TestDir;
 
 /// A project whose working copy is `folder`
@@ -16,7 +18,7 @@ fn in_folder(folder: &Path) -> Project {
     let store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
         .unwrap()
         .with_here(folder.to_str().unwrap(), "main");
-    Project::new(Box::new(store))
+    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
 }
 
 const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>"#;

@@ -43,8 +43,8 @@ pub fn next_task_for(
     let name = actor.as_ref().map(ToString::to_string);
     let agent = name.as_deref();
     let now = project.now();
-    let runtime = crate::AtmRuntime::of_project(project);
-    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
+    let runtime = project.shared_runtime();
+    let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;

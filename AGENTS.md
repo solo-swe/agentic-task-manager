@@ -169,15 +169,18 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   and headers. The rules below (who may claim a task,
   from which worktree) are that layer's own unit tests. Going through the layers together is what the integration
   tests are for: a crate's `tests/`, the CLI suite (`tests/scripts/`) for behavior as users run it, e2e for the
-  dashboard's flows. The seams atm has: the task store (`MemoryStore`), the review store (`Project::with_reviews`:
-  atm-review's `MemoryStore`, or `MockReviewStore` with its `mock` feature), the clock (`FixedClock`), the
-  environment (`FakeEnvironment`, which also names atm's state folder: `Project::state_dir`), version control
-  (`VersionControl`, mocked with mockall's `MockVersionControl`, atm-vcs's `mock` feature), and the projects a
-  workspace lists (`AtmRuntime` with `ProjectSchemes`: `MemoryScheme`'s `MemoryProject`s, atm-lib's `memory` feature). A
-  fake is hand-written where it is small; a trait's mock is mockall's. A front end reaches the stores in memory
-  through atm-lib's `memory` feature (`MemoryStore`, `ReviewMemoryStore`), turned on in its dev-dependency only. A CLI
-  command runs in a `WorkingFolder` (`crates/atm-cli/src/commands.rs`: the folder, its project opened when first asked
-  for, who runs it); its unit tests give it one from `commands/test_project.rs` and read what it printed
+  dashboard's flows. A project is its parts (ATM-929: its task store, version control and review store) run in an
+  atm, so the seams are its parts and its runtime's: the task store (`MemoryStore`), the review store
+  (`MemoryProject::with_reviews`: atm-review's `MemoryStore`, or `MockReviewStore` with its `mock` feature; a memory
+  project has an empty one of its own otherwise), version control (`VersionControl`, mocked with mockall's
+  `MockVersionControl`, atm-vcs's `mock` feature, or atm-vcs's `FakeRepository`), and the runtime's clock
+  (`FixedClock`), environment (`FakeEnvironment`), state folder and the projects its workspaces list: atm-lib's
+  `MemoryRuntime` (its `memory` feature) builds an `AtmRuntime` of memory parts, `MemoryScheme`'s `MemoryProject`s, and
+  opens them (`MemoryRuntime::open`). A fake is hand-written where it is small; a trait's mock is mockall's. A front end
+  reaches the stores in memory through atm-lib's `memory` feature (`MemoryStore`, `ReviewMemoryStore`), turned on in
+  its dev-dependency only. A CLI command runs in a `WorkingFolder` (`crates/atm-cli/src/commands.rs`: the folder, the
+  atm it runs in, its project opened through it when first asked for, who runs it); its unit tests give it one from
+  `commands/test_project.rs` and read what it printed
   (`printed()`), and a folder on disk, for a file an option names, is a `TestDir` there
   (`docs/layered-architecture.md` §1).
 - **No abstraction only for a test (ATM-918).** A trait earns its place when it names something real that the code

@@ -1,11 +1,12 @@
 //! What the review tests share: a scratch folder, git, and projects of a few tasks.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use atm_lib::Project;
 use atm_lib::reviews::{NewReview, NewRound, Patch, ReviewRef, ReviewStore, RoundKind, Status};
+use atm_lib::{AtmConfig, AtmRuntime, Project};
 
 pub const LATER: &str = "2999-01-01T00:00:00Z";
 
@@ -51,11 +52,21 @@ pub fn project(root: &Path, actor: &str) -> Project {
         tasks.to_string(),
     )
     .unwrap();
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    reopen(root, actor)
 }
 
+/// The project in `root`, opened by an atm of its own (its workspaces in memory, its state folder in `root`'s git
+/// folder, in an empty environment), as `actor`.
 pub fn reopen(root: &Path, actor: &str) -> Project {
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    let state = root.join(".git").join("atm-state");
+    AtmRuntime::new(
+        AtmConfig::new(state),
+        Arc::new(atm_db::MemoryWorkspaceStore::new()),
+    )
+    .with_environment(Arc::new(atm_common::FakeEnvironment::default()))
+    .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+    .unwrap()
+    .with_actor(Some(actor.into()))
 }
 
 pub fn round() -> NewRound {
@@ -245,5 +256,5 @@ pub fn keyed(root: &Path, actor: &str) -> Project {
         tasks.to_string(),
     )
     .unwrap();
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    reopen(root, actor)
 }

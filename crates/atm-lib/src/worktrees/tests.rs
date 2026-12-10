@@ -8,6 +8,8 @@ use serde_json::{Map, Value, json};
 
 use super::{CopyBoard, CopyTask, WorktreeCopy, working_copies, worktree_copies};
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 fn store(tasks: &Value) -> MemoryStore {
     let tasks: Vec<Task> = tasks
@@ -33,7 +35,12 @@ fn project(main: &Value, others: &[(&str, Value)]) -> Project {
             self::store(tasks),
         );
     }
-    Project::new(Box::new(store))
+    in_memory(store)
+}
+
+/// The project of `store`, opened in an atm in memory
+fn in_memory(store: MemoryStore) -> Project {
+    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
 }
 
 fn board(copy: &WorktreeCopy) -> &CopyBoard {
@@ -50,7 +57,7 @@ fn task_ids(copy: &WorktreeCopy) -> Vec<&str> {
 
 #[test]
 fn a_store_without_working_copies_lists_none() {
-    let project = Project::new(Box::new(store(&json!([task("T-1", "todo")]))));
+    let project = in_memory(store(&json!([task("T-1", "todo")])));
     assert_eq!(working_copies(&project), Vec::new());
     assert_eq!(worktree_copies(&project), Vec::new());
 }
@@ -179,7 +186,7 @@ fn a_copy_of_a_task_decided_in_another_working_copy_is_left_out() {
         .with_claims(&claims)
         .with_copy("/wt/a", Some("a"), store(&other))
         .with_copy("/wt/b", Some("b"), store(&other));
-    let listed = worktree_copies(&Project::new(Box::new(store)));
+    let listed = worktree_copies(&in_memory(store));
     assert_eq!(
         task_ids(&listed[1]),
         ["T-2"],

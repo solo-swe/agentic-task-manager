@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use atm_common::{Error, ProjectId, WorkspaceId};
+use atm_common::{Error, ProjectAddress, ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 
 use super::super::Workspaces;
@@ -264,15 +264,16 @@ fn the_projects_sharing_a_short_name_are_found_in_every_workspace_but_the_one_as
             .unwrap();
     }
     workspaces.add_folder(&work, &other).unwrap();
+    let mine = ProjectAddress::of_folder(&mine);
     assert_eq!(
-        workspaces.key_users("ATM", &mine),
+        workspaces.key_users("ATM", Some(&mine)),
         [
             (workspace_named("default"), "other".to_string()),
             (work, "other".to_string())
         ]
     );
     assert_eq!(
-        workspaces.key_users("NONE", &mine),
+        workspaces.key_users("NONE", Some(&mine)),
         Vec::<(WorkspaceId, String)>::new()
     );
 }

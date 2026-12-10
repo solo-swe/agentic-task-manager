@@ -5,6 +5,8 @@ use atm_db::MemoryStore;
 use serde_json::{Map, Value};
 
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 fn tasks_of(tasks: &Value) -> Vec<Task> {
     tasks
@@ -17,14 +19,13 @@ fn tasks_of(tasks: &Value) -> Vec<Task> {
 
 /// A project with `tasks`, `archived` and `meta`
 pub(super) fn project(tasks: &Value, archived: &Value, meta: &Value) -> Project {
-    Project::new(Box::new(
-        MemoryStore::new(
-            tasks_of(tasks),
-            tasks_of(archived),
-            meta.as_object().unwrap_or(&Map::new()),
-        )
-        .unwrap(),
-    ))
+    let store = MemoryStore::new(
+        tasks_of(tasks),
+        tasks_of(archived),
+        meta.as_object().unwrap_or(&Map::new()),
+    )
+    .unwrap();
+    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
 }
 
 /// The project's task document as stored now: `{meta, tasks}`

@@ -224,7 +224,12 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
     Ok(())
 }
 
-fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
+fn init(
+    ctx: Context,
+    folder: &mut WorkingFolder,
+    cwd: &Path,
+    meta_file: Option<&str>,
+) -> Result<()> {
     if ctx.dry_run {
         println!("[dry-run] would give tasks.json a meta.id and register the merge driver");
         return Ok(());
@@ -247,9 +252,9 @@ fn init(ctx: Context, cwd: &Path, meta_file: Option<&str>) -> Result<()> {
         repository,
         git,
         gitattributes_added,
-    } = set_up_project(cwd, new.as_ref())?;
+    } = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
     // The dashboard lists every project atm runs in
-    Project::open(cwd)?.join_default_workspace()?;
+    folder.open(cwd, false)?.join_default_workspace()?;
     if ctx.json {
         // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
         let meta = meta.map_or(
@@ -358,7 +363,7 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
             keep_days,
         } => archive(ctx, folder, sprint, before, keep_days).map(|()| 0),
         DbCommand::Unarchive { ids } => unarchive(ctx, folder, &ids).map(|()| 0),
-        DbCommand::Init { meta_file } => init(ctx, cwd, meta_file.as_deref()).map(|()| 0),
+        DbCommand::Init { meta_file } => init(ctx, folder, cwd, meta_file.as_deref()).map(|()| 0),
     }
 }
 

@@ -59,7 +59,7 @@ fn check_moves(
     let vocab = project.store().vocabulary()?;
     let tasks = project.store().list_tasks()?;
     let stamp = project.now_iso();
-    let runtime = crate::AtmRuntime::of_project(project);
+    let runtime = project.runtime();
     for (id, commands) in moves {
         let Some(task) = project.store().get_task(id)? else {
             return Err(Error::NotFound(format!("no task {id}")));
@@ -75,7 +75,7 @@ fn check_moves(
                 project.actor(),
                 &stamp,
                 &|id| crate::query::archived_task(project.store(), id),
-                &|other| crate::foreign::status(&runtime, other),
+                &|other| crate::foreign::status(runtime, other),
             )
             .map_err(|e| refused(&project.task_key(task), &e))?;
         }

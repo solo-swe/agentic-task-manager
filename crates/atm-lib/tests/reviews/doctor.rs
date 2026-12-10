@@ -3,25 +3,27 @@
 use serde_json::json;
 
 use crate::fixtures::{dir, keyed, open_review, project, reopen};
-use atm_lib::Project;
 use atm_lib::reviews::{ReviewStore, Status};
 
 #[test]
-fn a_project_without_a_folder_or_git_has_no_reviews() {
-    let memory = Project::new(Box::new(
-        atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),
-    ));
+fn a_project_outside_git_reviews_no_change_and_has_no_reviews_to_check() {
+    let dir = dir();
+    let outside = project(&dir.0, "claude:1");
     assert_eq!(
-        atm_lib::reviews::store(&memory).err().unwrap().to_string(),
-        "this project has no folder to keep reviews in"
+        atm_lib::reviews::vcs(&outside).unwrap_err().to_string(),
+        "reviews are of changes in git: this project isn't in a git repository"
     );
     assert_eq!(
-        atm_lib::reviews::vcs(&memory).unwrap_err().to_string(),
-        "reviews are of changes in git: this project isn't in a git repository"
+        atm_lib::reviews::store(&outside)
+            .unwrap()
+            .list_reviews(&atm_lib::reviews::ReviewFilter::default())
+            .unwrap()
+            .len(),
+        0
     );
     // nothing to check either
     assert_eq!(
-        atm_lib::reviews::check(&memory, &json!({"tasks": []})),
+        atm_lib::reviews::check(&outside, &json!({"tasks": []})),
         (Vec::new(), Vec::new())
     );
 }

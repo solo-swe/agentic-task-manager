@@ -1,147 +1,171 @@
-//! A project: its store, its version control and the actor working on it. The Python atm's `lib/project.py`.
+//! A project: its parts (its store, its version control, its review store), its configuration, the atm it runs in, and
+//! the actor working on it. The Python atm's `lib/project.py`.
 //!
-//! Opened from a folder in it (`Project::open`, ADR-003 §4, [`folder`]): the project's config file says which store
-//! and which version control it uses, and atm-db's and atm-vcs's factories build them. Tests give it a store of their
-//! own (`Project::with_store`). Its tasks are named by [`references`].
+//! Built of its parts (ADR-003 §4, ATM-929): opened from its configuration ([`Project::open`]: atm-db's, atm-vcs's and
+//! atm-review's factories each build the part its key names), or given them ([`Project::of_parts`]: the memory
+//! scheme's projects). A runtime's scheme opens it ([`crate::AtmRuntime::open_project`]), so every project runs in
+//! one, on its clock and in its environment. Its tasks are named by [`references`].
 
 mod folder;
 mod references;
+mod runtime;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use atm_common::{
-    Actor, Clock, Environment, Error, ProjectAddress, Result, SystemClock, SystemEnvironment,
-};
+use atm_common::{Actor, Clock, Environment, Error, ProjectAddress, ProjectConfig, Result};
+use atm_db::Store;
 use atm_db::working::ChangeData;
-use atm_db::{ProjectConfig, Store};
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
-use crate::AtmRuntime;
+pub use runtime::{ListedWorkspace, ProjectRuntime};
+
+/// What a project is made of.
+pub struct ProjectParts {
+    /// Where its tasks are kept.
+    pub store: Box<dyn Store>,
+    /// Its version control: none for a project outside one.
+    pub vcs: Option<Vcs>,
+    /// Where its reviews are kept: shared by everything that reads or writes them.
+    pub reviews: Arc<Mutex<dyn ReviewStore + Send>>,
+}
 
 /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
-/// clock's time.
+/// runtime's clock's time.
 pub struct Project {
     store: Box<dyn Store>,
     actor: Option<Actor>,
-    /// Where the time comes from (ATM-918): the system's, a fixed one in the unit tests
-    clock: Arc<dyn Clock>,
-    /// Where its environment variables come from (ATM-918): the process's, a fake in the unit tests
-    environment: Arc<dyn Environment>,
-    /// The atm it runs in and where that atm found it, when one opened it ([`AtmRuntime::open_project`]): its state
-    /// folder, and the other projects its workspaces list
-    runtime: Option<(AtmRuntime, ProjectAddress)>,
-    /// The version control it was given, over the one its settings name
+    /// The atm it runs in: its clock, environment and state folder, and the other projects its workspaces list
+    runtime: Arc<dyn ProjectRuntime>,
+    /// Where its runtime found it; none for a copy of it on another working copy's data
+    address: Option<ProjectAddress>,
     vcs: Option<Vcs>,
-    /// Its own review store, in place of the folder under its task folder: shared by everything that reads or writes
-    /// its reviews, as file stores on one folder share it
-    reviews: Option<Arc<Mutex<dyn ReviewStore + Send>>>,
-    /// Where it was opened from, and its configuration: none for a store given directly.
-    opened: Option<(PathBuf, ProjectConfig)>,
+    reviews: Arc<Mutex<dyn ReviewStore + Send>>,
+    config: ProjectConfig,
+    /// Its working copy's top folder, as its configuration says: none for a project nowhere on disk
+    root: Option<PathBuf>,
 }
 
 impl Project {
-    /// The project whose task data `store` holds, with no actor (reads need none), on the system's clock and in the
-    /// process's environment.
+    /// The project of these parts, as `config` says it is, run in `runtime`, which found it at `address`; with no
+    /// actor (reads need none).
     #[must_use]
-    pub fn new(store: Box<dyn Store>) -> Self {
+    pub fn of_parts(
+        parts: ProjectParts,
+        config: ProjectConfig,
+        runtime: Arc<dyn ProjectRuntime>,
+        address: Option<ProjectAddress>,
+    ) -> Self {
         Self {
-            store,
+            store: parts.store,
             actor: None,
-            clock: Arc::new(SystemClock),
-            environment: Arc::new(SystemEnvironment),
-            runtime: None,
-            vcs: None,
-            reviews: None,
-            opened: None,
+            runtime,
+            address,
+            vcs: parts.vcs,
+            reviews: parts.reviews,
+            root: config.root(),
+            config,
         }
     }
 
-    /// The same project, run in `runtime`, which found it at `address`: on its clock, in its environment, with its
-    /// state folder.
-    #[must_use]
-    pub(crate) fn in_runtime(mut self, runtime: AtmRuntime, address: ProjectAddress) -> Self {
-        self.clock = Arc::clone(runtime.clock());
-        self.environment = Arc::clone(runtime.environment());
-        self.runtime = Some((runtime, address));
-        self
+    /// The project `config` says, its parts built by their factories, run in `runtime`, which found it at `address`;
+    /// with `tolerant`, a malformed task file is read as far as it can be (to show it, T-377). Nothing is read until its
+    /// data is asked for.
+    ///
+    /// # Errors
+    /// A part atm doesn't know, or one its factory refuses (the task folder's checks, a symlinked reviews folder).
+    pub fn open(
+        config: ProjectConfig,
+        runtime: Arc<dyn ProjectRuntime>,
+        address: Option<ProjectAddress>,
+        tolerant: bool,
+    ) -> Result<Self> {
+        let parts = ProjectParts {
+            store: atm_db::open_store(&config, tolerant)?,
+            vcs: Some(atm_vcs::open(&config)?),
+            reviews: atm_review::open::open(&config, Arc::clone(runtime.clock()))?,
+        };
+        Ok(Self::of_parts(parts, config, runtime, address))
     }
 
-    /// The atm that opened it, if one did.
+    /// The same project on `store`, another working copy's task data: run in the same atm, its reviews the same, its
+    /// place none (it isn't where its runtime found it).
     #[must_use]
-    pub(crate) fn runtime(&self) -> Option<&AtmRuntime> {
-        self.runtime.as_ref().map(|(runtime, _)| runtime)
+    pub(crate) fn on_store(&self, store: Box<dyn Store>) -> Self {
+        let parts = ProjectParts {
+            store,
+            vcs: None,
+            reviews: Arc::clone(&self.reviews),
+        };
+        Self::of_parts(parts, self.config.clone(), self.shared_runtime(), None)
     }
 
-    /// Where it is: the address the atm that opened it found it at, else its root folder's; none for a store given
-    /// directly.
+    /// The atm it runs in.
+    #[must_use]
+    pub fn runtime(&self) -> &dyn ProjectRuntime {
+        &*self.runtime
+    }
+
+    /// The atm it runs in, to keep beyond a borrow of the project: a change's rules read other projects while the
+    /// project is changed.
+    #[must_use]
+    pub(crate) fn shared_runtime(&self) -> Arc<dyn ProjectRuntime> {
+        Arc::clone(&self.runtime)
+    }
+
+    /// Where its runtime found it; none for a copy of it on another working copy's data.
     #[must_use]
     pub fn address(&self) -> Option<ProjectAddress> {
-        match &self.runtime {
-            Some((_, address)) => Some(address.clone()),
-            None => self.root().map(ProjectAddress::of_folder),
-        }
+        self.address.clone()
     }
 
-    /// The same project, on `clock`.
+    /// Its configuration: as its config file says, and where it is.
     #[must_use]
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = clock;
-        self
+    pub fn config(&self) -> &ProjectConfig {
+        &self.config
     }
 
-    /// The same project, in `environment`.
+    /// Its working copy's top folder, as its configuration says: none for a project nowhere on disk.
     #[must_use]
-    pub fn with_environment(mut self, environment: Arc<dyn Environment>) -> Self {
-        self.environment = environment;
-        self
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
     }
 
-    /// Its environment.
+    /// Its runtime's environment.
     #[must_use]
     pub fn environment(&self) -> &Arc<dyn Environment> {
-        &self.environment
+        self.runtime.environment()
     }
 
-    /// Environment variable `name`, in its environment (none when unset or empty).
+    /// Environment variable `name`, in its runtime's environment (none when unset or empty).
     #[must_use]
     pub fn var(&self, name: &str) -> Option<String> {
-        self.environment.var(name)
+        self.runtime.environment().var(name)
     }
 
-    /// atm's state folder: the configuration's of the atm that opened it, else as its environment names it
-    /// ([`atm_common::home::state_dir_in`]).
+    /// atm's state folder, its runtime's.
     #[must_use]
     pub fn state_dir(&self) -> PathBuf {
-        match &self.runtime {
-            Some((runtime, _)) => runtime.config().state_dir().to_path_buf(),
-            None => atm_common::home::state_dir_in(&*self.environment),
-        }
+        self.runtime.state_dir().to_path_buf()
     }
 
-    /// Its clock.
+    /// Its runtime's clock.
     #[must_use]
     pub fn clock(&self) -> &Arc<dyn Clock> {
-        &self.clock
+        self.runtime.clock()
     }
 
     /// The current time, by its clock: seconds since 1970.
     #[must_use]
     pub fn now(&self) -> i64 {
-        self.clock.now()
+        self.clock().now()
     }
 
     /// The current time, by its clock, as atm writes it.
     #[must_use]
     pub fn now_iso(&self) -> String {
-        self.clock.now_iso()
-    }
-
-    /// The project on `store`, without a folder: tests' way in, on the in-memory store.
-    #[must_use]
-    pub fn with_store(store: Box<dyn Store>) -> Self {
-        Self::new(store)
+        self.clock().now_iso()
     }
 
     /// The same project, worked on by `actor` (who changes are recorded as, DM-4.5).
@@ -200,24 +224,16 @@ impl Project {
         })
     }
 
-    /// The same project on `vcs` (ATM-918): a unit test's fake version control.
+    /// Its version control: none for a project outside one.
     #[must_use]
-    pub fn with_vcs(mut self, vcs: Vcs) -> Self {
-        self.vcs = Some(vcs);
-        self
+    pub fn vcs(&self) -> Option<Vcs> {
+        self.vcs.clone()
     }
 
-    /// The same project keeping its reviews in `reviews` (ATM-918), not its task folder: a unit test's store in memory.
+    /// Its review store, shared by everything that reads or writes its reviews.
     #[must_use]
-    pub fn with_reviews(mut self, reviews: Arc<Mutex<dyn ReviewStore + Send>>) -> Self {
-        self.reviews = Some(reviews);
-        self
-    }
-
-    /// Its own review store ([`Project::with_reviews`]), when its reviews aren't kept in its task folder.
-    #[must_use]
-    pub fn review_store(&self) -> Option<Arc<Mutex<dyn ReviewStore + Send>>> {
-        self.reviews.clone()
+    pub fn review_store(&self) -> Arc<Mutex<dyn ReviewStore + Send>> {
+        Arc::clone(&self.reviews)
     }
 }
 

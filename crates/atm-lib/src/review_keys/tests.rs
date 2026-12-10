@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 use super::task_of;
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The task that keeps 12, and the one whose 12 a merge moved to 13 (its old key its alias now)
 const KEPT: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001";
@@ -22,15 +24,26 @@ fn task(id: &str, number: u64, aliases: &[&str]) -> Value {
     json!({"id": id, "number": number, "aliases": aliases, "name": id, "type": "feature", "status": "todo"})
 }
 
-fn keyed_project() -> Project {
+/// A project in memory keyed ATM, of the task keeping 12 and the one whose 12 moved
+fn keyed() -> MemoryProject {
     let meta = json!({"format": 2, "key": "ATM", "next_number": 14});
     let tasks = [task(KEPT, 12, &[]), task(MOVED, 13, &["ATM-12"])]
         .into_iter()
         .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect();
-    Project::new(Box::new(
+    MemoryProject::new(
         atm_db::MemoryStore::new(tasks, Vec::new(), meta.as_object().unwrap()).unwrap(),
-    ))
+    )
+}
+
+/// [`keyed`], opened without version control
+fn keyed_project() -> Project {
+    MemoryRuntime::of(keyed()).open("p1")
+}
+
+/// [`keyed`], opened on version control `vcs`
+fn keyed_on(vcs: Vcs) -> Project {
+    MemoryRuntime::of(keyed().with_vcs(vcs)).open("p1")
 }
 
 /// A history where `tasks.json` at [`HEAD`] gave 12 to `holder`
@@ -93,16 +106,16 @@ fn without_a_review_store_a_key_means_what_it_means_to_every_command() {
 #[test]
 fn an_ambiguous_key_means_the_task_that_held_it_when_the_review_was_made() {
     let (store, header) = reviews(range());
-    let p = keyed_project().with_vcs(history(MOVED));
+    let p = keyed_on(history(MOVED));
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
-    let p = keyed_project().with_vcs(history(KEPT));
+    let p = keyed_on(history(KEPT));
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
 }
 
 #[test]
 fn a_working_rounds_base_is_its_commit_too() {
     let (store, header) = reviews(RoundKind::Working { base: HEAD.into() });
-    let p = keyed_project().with_vcs(history(MOVED));
+    let p = keyed_on(history(MOVED));
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
 }
 
@@ -110,7 +123,7 @@ fn a_working_rounds_base_is_its_commit_too() {
 fn with_no_history_to_read_the_key_means_what_it_means_now() {
     // Files reviewed whole have no commit, and a store in memory no file git added
     let (store, header) = reviews(RoundKind::Files);
-    let p = keyed_project().with_vcs(history(MOVED));
+    let p = keyed_on(history(MOVED));
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
     // No version control
     let (store, header) = reviews(range());
@@ -119,7 +132,7 @@ fn with_no_history_to_read_the_key_means_what_it_means_now() {
         KEPT
     );
     // History naming a task that is neither
-    let p = keyed_project().with_vcs(history("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8099"));
+    let p = keyed_on(history("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8099"));
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
 }
 
@@ -127,7 +140,7 @@ fn with_no_history_to_read_the_key_means_what_it_means_now() {
 fn a_key_no_other_task_answers_to_reads_no_history() {
     let (store, header) = reviews(range());
     // A mock with nothing expected: reading git would panic
-    let p = keyed_project().with_vcs(Vcs::new(Arc::new(MockVersionControl::new())));
+    let p = keyed_on(Vcs::new(Arc::new(MockVersionControl::new())));
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-13").unwrap(), MOVED);
     assert_eq!(
         task_of(&p, Some(&store), &header, MOVED).unwrap(),
@@ -180,7 +193,7 @@ fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() 
         Some(round(RoundKind::Files, None)),
         Some("reviews/CR-1/review.md"),
     );
-    let p = keyed_project().with_vcs(history_adding_review(MOVED));
+    let p = keyed_on(history_adding_review(MOVED));
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
     // Its file never added: the holder now
     let store = mock_reviews(None, Some("reviews/CR-9/review.md"));
@@ -195,7 +208,7 @@ fn a_commits_round_is_read_at_its_head_and_a_submodules_round_not_at_all() {
         head: HEAD.into(),
         commits: vec![HEAD.into()],
     };
-    let p = keyed_project().with_vcs(history(MOVED));
+    let p = keyed_on(history(MOVED));
     let store = mock_reviews(Some(round(commits.clone(), None)), None);
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
     // The submodule's commits have no tasks.json of the project's
@@ -212,13 +225,13 @@ fn a_tasks_file_at_the_commit_that_isnt_task_data_tells_nothing() {
             .returning(|_, _| Some((1, BLOB.to_owned())));
         git.expect_blob_bytes()
             .returning(move |_| Ok(bytes.clone()));
-        let p = keyed_project().with_vcs(Vcs::new(Arc::new(git)));
+        let p = keyed_on(Vcs::new(Arc::new(git)));
         assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
     }
     // A blob that isn't named by a full SHA is never read
     let mut git = MockVersionControl::new();
     git.expect_blob_in()
         .returning(|_, _| Some((1, "HEAD:tasks.json".to_owned())));
-    let p = keyed_project().with_vcs(Vcs::new(Arc::new(git)));
+    let p = keyed_on(Vcs::new(Arc::new(git)));
     assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
 }

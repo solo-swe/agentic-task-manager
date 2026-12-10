@@ -4,13 +4,32 @@
 use super::*;
 use crate::paths::normalize;
 
+/// ATM-929: the version control a configuration names (git when it names none), of the working copy at its root;
+/// one atm doesn't know, or one nowhere, refused
 #[test]
 fn only_git_is_a_version_control_atm_knows() {
-    assert!(open(Path::new("."), "git").is_ok());
-    let error = open(Path::new("."), "hg").unwrap_err();
+    let config = |vcs: &str| {
+        ProjectConfig::of(atm_common::ConfigValues::of(&[(VCS_KEY, vcs)]).unwrap())
+            .at(Path::new("/work/app"))
+    };
     assert_eq!(
-        error,
-        Error::Invalid("the version control \"hg\" isn't one atm knows (git)".into())
+        VcsKind::of(&ProjectConfig::default()).unwrap(),
+        VcsKind::Git
+    );
+    assert_eq!(VcsKind::of(&config("git")).unwrap(), VcsKind::Git);
+    assert_eq!(VcsKind::ALL.map(VcsKind::name), ["git"]);
+    assert!(open(&config("git")).is_ok());
+    assert_eq!(
+        open(&config("hg")).err(),
+        Some(Error::Invalid(
+            "the version control \"hg\" isn't one atm knows (git)".into()
+        ))
+    );
+    assert_eq!(
+        open(&ProjectConfig::default()).err(),
+        Some(Error::Invalid(
+            "git's configuration says no working copy (no root)".into()
+        ))
     );
 }
 

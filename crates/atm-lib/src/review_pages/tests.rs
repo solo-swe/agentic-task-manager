@@ -249,9 +249,10 @@ fn a_round_the_review_doesnt_have_is_not_found() {
 
 #[test]
 fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
-    let memory = Project::new(Box::new(
+    let memory = crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(
         atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),
-    ));
+    ))
+    .open("p1");
     let query = ReviewQuery {
         status: vec!["open".into(), "merged".into()],
         ..ReviewQuery::default()
@@ -260,15 +261,12 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
         list_reviews(&memory, &query),
         Err(Error::Invalid(_))
     ));
-    // valid statuses, no folder: not found
+    // valid statuses: its review store is read, holding none
     let query = ReviewQuery {
         status: vec!["open".into()],
         ..ReviewQuery::default()
     };
-    assert!(matches!(
-        list_reviews(&memory, &query),
-        Err(Error::NotFound(_))
-    ));
+    assert_eq!(list_reviews(&memory, &query).unwrap().reviews.len(), 0);
 }
 
 /// A project without a folder (one in memory) lists its store's reviews, on no branch, the query's filters applied

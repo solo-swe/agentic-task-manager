@@ -143,7 +143,7 @@ pub struct ReviewList {
 /// The reviews of every working copy the query keeps.
 ///
 /// # Errors
-/// A status that isn't one; the project has neither a folder nor reviews given; a review that can't be read.
+/// A status that isn't one; a review that can't be read.
 pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList> {
     let statuses = query
         .status
@@ -151,11 +151,6 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
         .map(|s| status_named(s))
         .collect::<Result<Vec<_>>>()?
         .concat();
-    if project.root().is_none() && project.review_store().is_none() {
-        return Err(Error::NotFound(
-            "this project has no folder with reviews".into(),
-        ));
-    }
     let store = reviews::store(project)?;
     let filter = ReviewFilter {
         statuses,

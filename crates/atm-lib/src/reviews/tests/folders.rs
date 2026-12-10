@@ -3,10 +3,12 @@
 
 use std::path::Path;
 
+use atm_common::ProjectAddress;
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
 
 /// A project in git with tasks T-1 and T-2 (in progress, `blocker`), as `actor`.
 fn project(root: &Path, actor: &str) -> Project {
@@ -23,10 +25,17 @@ fn project(root: &Path, actor: &str) -> Project {
         tasks.to_string(),
     )
     .unwrap();
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    reopen(root, actor)
 }
+
+/// The project in `root`, opened in an atm of memory parts (its state folder in `root`), as `actor`.
 fn reopen(root: &Path, actor: &str) -> Project {
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    MemoryRuntime::default()
+        .with_state_dir(root)
+        .runtime()
+        .open_project(&ProjectAddress::of_folder(root), false)
+        .unwrap()
+        .with_actor(Some(actor.into()))
 }
 
 /// ATM-670 (audit R7): a decision is checked against every task it changes before the review records it

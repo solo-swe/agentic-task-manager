@@ -11,27 +11,19 @@ use super::{
 const AWAITED: [Status; 3] = [Status::Waiting, Status::Live, Status::ChangesRequested];
 
 /// The references of the reviews a task waits on (ATM-770): those waiting, live or sent back that name task `id` (as
-/// stored), by whatever key they were written with. None when the project keeps its reviews nowhere (no review store
-/// given, no folder: nothing to say either way).
+/// stored), by whatever key they were written with.
 ///
 /// # Errors
 /// The reviews can't be read.
-pub fn awaited_reviews(project: &Project, id: &str) -> atm_common::Result<Option<Vec<String>>> {
-    if project.root().is_none() && project.review_store().is_none() {
-        return Ok(None);
-    }
+pub fn awaited_reviews(project: &Project, id: &str) -> atm_common::Result<Vec<String>> {
     let reviews = store(project)?;
     let key = task_reference(project, id);
-    Ok(Some(
-        reviews
-            .list_reviews(&ReviewFilter::default())?
-            .into_iter()
-            .filter(|h| {
-                AWAITED.contains(&h.status) && names_task(project, Some(&*reviews), h, &key)
-            })
-            .map(|h| h.reference.0)
-            .collect(),
-    ))
+    Ok(reviews
+        .list_reviews(&ReviewFilter::default())?
+        .into_iter()
+        .filter(|h| AWAITED.contains(&h.status) && names_task(project, Some(&*reviews), h, &key))
+        .map(|h| h.reference.0)
+        .collect())
 }
 
 /// The tasks stranded in review (ATM-770): in review, their review not decided, and no review they wait on (`headers`

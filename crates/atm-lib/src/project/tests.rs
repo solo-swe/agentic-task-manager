@@ -1,52 +1,65 @@
-//! A project given its store: its clock, environment, actor, version control and reviews, and a change made through it.
+//! A project of its parts, in the atm it runs in: its clock, environment and state folder (its runtime's), actor,
+//! version control and reviews, and a change made through it.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Actor, Error, FakeEnvironment, FixedClock};
+use atm_common::project_config::STORE_KEY;
+use atm_common::{Actor, Error, FakeEnvironment};
 use atm_db::MemoryStore;
 use atm_vcs::Vcs;
 use serde_json::{Map, json};
 
 use super::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::{MEMORY_SCHEME, MemoryProject};
+
+fn tasks() -> MemoryProject {
+    MemoryProject::new(MemoryStore::new(vec![], vec![], &Map::new()).unwrap())
+}
 
 fn bare() -> Project {
-    Project::with_store(Box::new(
-        MemoryStore::new(vec![], vec![], &Map::new()).unwrap(),
-    ))
+    MemoryRuntime::of(tasks()).open("p1")
 }
 
 #[test]
-fn a_project_given_its_store_has_no_folder_and_no_maintenance() {
+fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in_memory() {
     let project = bare();
-    assert!(project.root().is_none() && project.vcs().is_none() && project.config().is_none());
+    assert!(project.root().is_none() && project.vcs().is_none());
+    assert_eq!(project.config().get(STORE_KEY), Some(MEMORY_SCHEME));
     assert!(project.store_maintenance().is_none());
-    assert!(project.review_store().is_none());
 }
 
 #[test]
-fn a_project_tells_the_time_by_its_clock() {
-    let project = bare().with_clock(Arc::new(FixedClock::at_iso("2026-05-01T08:00:00Z")));
+fn a_project_tells_the_time_by_its_runtimes_clock() {
+    let atm = MemoryRuntime::of(tasks()).at_iso("2026-05-01T08:00:00Z");
+    let project = atm.open("p1");
     assert_eq!(project.now_iso(), "2026-05-01T08:00:00Z");
     assert_eq!(project.now(), project.clock().now());
+    atm.clock().advance(std::time::Duration::from_secs(60));
+    assert_eq!(project.now_iso(), "2026-05-01T08:01:00Z");
 }
 
 #[test]
 fn a_project_works_through_the_version_control_it_was_given() {
     let mut git = atm_vcs::MockVersionControl::new();
     git.expect_head().return_const(Some("abc".to_owned()));
-    let project = bare().with_vcs(Vcs::new(Arc::new(git)));
+    let project = MemoryRuntime::of(tasks().with_vcs(Vcs::new(Arc::new(git)))).open("p1");
     assert_eq!(project.vcs().and_then(|v| v.head()).as_deref(), Some("abc"));
 }
 
 #[test]
-fn a_project_reads_variables_and_its_state_folder_from_its_environment() {
-    let project = bare().with_environment(Arc::new(FakeEnvironment::of(&[
-        ("ATM_SEED", "7"),
-        ("ATM_STATE_DIR", "/state/atm"),
-    ])));
+fn a_project_reads_variables_from_its_runtimes_environment_and_its_state_folder_is_the_runtimes() {
+    let project = MemoryRuntime::of(tasks())
+        .in_environment(FakeEnvironment::of(&[
+            ("ATM_SEED", "7"),
+            ("ATM_STATE_DIR", "/elsewhere"),
+        ]))
+        .with_state_dir(Path::new("/atm"))
+        .open("p1");
     assert_eq!(project.var("ATM_SEED").as_deref(), Some("7"));
     assert_eq!(project.var("HOME"), None);
-    assert_eq!(project.state_dir(), std::path::Path::new("/state/atm"));
+    assert_eq!(project.state_dir(), Path::new("/atm/state"));
 }
 
 #[test]
@@ -65,11 +78,11 @@ fn a_reviewer_is_the_actor_or_someone() {
 }
 
 #[test]
-fn a_project_keeps_its_own_review_store() {
+fn a_project_keeps_the_review_store_it_was_given() {
     let reviews: Arc<Mutex<dyn atm_review::ReviewStore + Send>> =
         Arc::new(Mutex::new(atm_review::memory::MemoryStore::new()));
-    let project = bare().with_reviews(Arc::clone(&reviews));
-    assert!(Arc::ptr_eq(&project.review_store().unwrap(), &reviews));
+    let project = MemoryRuntime::of(tasks().with_reviews(Arc::clone(&reviews))).open("p1");
+    assert!(Arc::ptr_eq(&project.review_store(), &reviews));
 }
 
 #[test]

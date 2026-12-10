@@ -3,6 +3,8 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 fn task(v: &Value) -> atm_common::Task {
     Task::from_value(v.clone()).unwrap()
@@ -15,7 +17,7 @@ fn project(working: &[Value], archived: &[Value]) -> Project {
         &Map::new(),
     )
     .unwrap();
-    Project::new(Box::new(store))
+    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
 }
 
 #[test]

@@ -45,6 +45,45 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
     assert_eq!(field(&p, "T-1", "status"), json!("done"));
 }
 
+/// ATM-770, in a project in memory (ATM-929: it keeps its reviews in a store of its own): an agent's move to review
+/// waits on a code review; a person's doesn't
+#[test]
+fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
+    use crate::reviews::test_support::new_review;
+    use crate::reviews::{ReviewStore, Status};
+    let tasks =
+        json!([{"id": "T-1", "status": "in_progress"}, {"id": "T-2", "status": "in_progress"}]);
+    let mut agent = project(&tasks, "claude:a");
+    let refused =
+        change_task_status(&mut agent, Command::Review, "T-1", &Options::default()).unwrap_err();
+    assert!(
+        matches!(refused, atm_common::Error::Refused(_)),
+        "{refused}"
+    );
+    assert!(
+        refused
+            .to_string()
+            .starts_with("T-1 is reviewed through a code review"),
+        "{refused}"
+    );
+    assert_eq!(
+        field(&agent, "T-1", "status"),
+        json!("in_progress"),
+        "nothing changed"
+    );
+    // A review waiting on it, in the project's review store: the move is made
+    crate::reviews::store(&agent)
+        .unwrap()
+        .create_review(new_review(&["T-1"], Status::Waiting, Some("claude:a")))
+        .unwrap();
+    change_task_status(&mut agent, Command::Review, "T-1", &Options::default()).unwrap();
+    assert_eq!(field(&agent, "T-1", "status"), json!("in_review"));
+    // A person may ask without one
+    let mut person = project(&tasks, "hakan");
+    change_task_status(&mut person, Command::Review, "T-2", &Options::default()).unwrap();
+    assert_eq!(field(&person, "T-2", "status"), json!("in_review"));
+}
+
 #[test]
 fn a_change_other_than_done_makes_nothing_ready() {
     let mut p = project(

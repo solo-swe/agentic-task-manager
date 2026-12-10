@@ -21,7 +21,7 @@ fn review_page(
 }
 use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, project, tasks,
+    AGENT, HAKAN, as_actor, in_progress, new_review, project, project_on, tasks,
 };
 use crate::reviews::{ReviewRef, RoundKind, Side, Status, create};
 
@@ -70,7 +70,7 @@ fn cr1() -> ReviewRef {
 /// CR-1, the agent's range review of T-1, open; Hakan reading it
 fn opened() -> Project {
     let working = Arc::new(Mutex::new(String::new()));
-    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT).with_vcs(repository(&working));
+    let mut p = project_on(&tasks(&[in_progress("T-1")]), AGENT, repository(&working));
     let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
     range.first.kind = RoundKind::Range {
         base: BASE.into(),
@@ -204,7 +204,7 @@ fn a_projects_page_outside_git_is_refused() {
 /// CR-1, Hakan's live review of the agent's T-1, its checkpoint the working copy at "one"; and that working copy
 fn live() -> (Project, Arc<Mutex<String>>) {
     let working = Arc::new(Mutex::new("one".to_owned()));
-    let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN).with_vcs(repository(&working));
+    let mut p = project_on(&tasks(&[in_progress("T-1")]), HAKAN, repository(&working));
     let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
     opening.first.kind = RoundKind::Working { base: BASE.into() };
     opening.first.patch = crate::reviews::Patch("one".into());

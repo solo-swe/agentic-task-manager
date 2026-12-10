@@ -1,13 +1,13 @@
 //! What the code module's tests share (ATM-918): a project on the in-memory store at a fixed time. Their repository is
 //! atm-vcs's `FakeRepository`.
 
-use std::sync::Arc;
-
-use atm_common::{FixedClock, Task};
+use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The tests' now: 2026-05-01T08:00:00Z
 pub(super) const NOW: &str = "2026-05-01T08:00:00Z";
@@ -35,9 +35,10 @@ pub(super) fn project(
     )
     .unwrap()
     .with_claims(json!({ "claims": claims }).as_object().unwrap());
-    Project::new(Box::new(store))
+    MemoryRuntime::of(MemoryProject::new(store))
+        .at_iso(NOW)
+        .open("p1")
         .with_actor(Some(actor.into()))
-        .with_clock(Arc::new(FixedClock::at_iso(NOW)))
 }
 
 /// Task `id` as the project's task file has it now.

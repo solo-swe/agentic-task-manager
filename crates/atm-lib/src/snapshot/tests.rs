@@ -1,15 +1,15 @@
 //! The project's task data in one snapshot: what it holds, filtered as asked, and the archive hint only for the
 //! working tasks.
 
-use std::sync::Arc;
-
-use atm_common::{FixedClock, Task};
+use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use super::TaskSnapshot;
 use crate::project::Project;
 use crate::query::Filters;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The snapshot of `project` the filters keep, as it is served
 fn task_snapshot(project: &Project, filters: &Filters) -> atm_common::Result<Value> {
@@ -60,7 +60,9 @@ fn project(tasks: &Value, archived: &Value, meta: &Value) -> Project {
         meta.as_object().unwrap_or(&Map::new()),
     )
     .unwrap();
-    Project::new(Box::new(store)).with_clock(Arc::new(FixedClock::at_iso("2026-05-01T08:00:00Z")))
+    MemoryRuntime::of(MemoryProject::new(store))
+        .at_iso("2026-05-01T08:00:00Z")
+        .open("p1")
 }
 
 fn ids(snapshot: &Value) -> Vec<Value> {

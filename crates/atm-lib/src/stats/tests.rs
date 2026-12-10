@@ -4,6 +4,8 @@ use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// 2026-11-01T00:00:00Z in ms, and n minutes after it as ISO text
 const T0: i64 = 1_793_491_200_000;
@@ -16,14 +18,13 @@ fn task(v: &Value) -> atm_common::Task {
 }
 
 fn project(meta: &Value, tasks: &[Value], archive: &[Value]) -> Project {
-    Project::new(Box::new(
-        MemoryStore::new(
-            tasks.iter().map(task).collect(),
-            archive.iter().map(task).collect(),
-            meta.as_object().unwrap(),
-        )
-        .unwrap(),
-    ))
+    let store = MemoryStore::new(
+        tasks.iter().map(task).collect(),
+        archive.iter().map(task).collect(),
+        meta.as_object().unwrap(),
+    )
+    .unwrap();
+    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
 }
 
 /// A done task with `minutes` of work, finished at minute `end`, by `by`

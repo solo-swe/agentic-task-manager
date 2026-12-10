@@ -84,7 +84,7 @@ flowchart TB
     Revisions["StoreStamp: a Revision per part (a file's, or a memory store's write count); SharedMemoryStore: one project's data every open shares"]:::done
     Runtime["AtmRuntime (its config, WorkspaceStore, clock, environment, ProjectSchemes): Workspaces and projects opened through it; ProjectAddress (atm-common); ProjectScheme: FileScheme, MemoryScheme of MemoryProjects"]:::done
     NoSource["atm-api on atm-lib's own types (Member, Workspace, Query of a QueryString, ObjectId), no Source traits or AtmLib adapter; routes unit-tested on fixtures: an AtmRuntime of memory projects, FakeRepository (atm-vcs) where git is read"]:::done
-    AppCli["the server, the app and the CLI on AtmRuntime (AtmRuntime::of_project for a project's own); atm-lib's workspace API on WorkspaceId and ProjectId, parsed at each front end's edge"]:::done
+    AppCli["the server, the app and the CLI on AtmRuntime (a project's own: Project::runtime, since ATM-929); atm-lib's workspace API on WorkspaceId and ProjectId, parsed at each front end's edge"]:::done
     OtherProjects["other projects through the runtime: a Project keeps the AtmRuntime that opened it and its ProjectAddress; foreign::other_projects and registered_project list its workspaces (ATM-919)"]:::done
     OneClock["one clock per runtime: Workspace reads its runtime's (ATM-920)"]:::done
     OneFake["one FakeRepository (atm-vcs): a VersionControl over a repository's data, diffs and trees worked out from its files; atm-review's and atm-lib's copies gone (ATM-921)"]:::done
@@ -92,7 +92,8 @@ flowchart TB
     FollowUps["other projects' task lookups through the runtime: its ForeignProjectCache (one per state folder's files), the rules given the lookup of a ForeignReference, no process-wide hook (ATM-928)"]:::done
     AppServer["the app's window commands on Tauri's mock runtime and MemoryRuntime, the skills' folders the state's; the server's facts, requests and record unit-tested, its port and loop integration-only (ATM-926)"]:::done
     Seams["the CLI's process-bound commands: main.rs's line, its command table, its reports and the claims and reminder around a command in a WorkingFolder; completion in a WorkingFolder, its shell a Shell; the service's decisions on a TestDir state folder; the hook's call a HookCall; processes, the service's start and stop, the claim watcher's loop integration-only (ATM-927)"]:::done
-    ProjectParts["a project made of its parts from a key=value ProjectConfig by its scheme, a narrow ProjectRuntime trait (ATM-929); the runtime's workspaces keep their open projects (ATM-930)"]:::todo
+    ProjectParts["a project made of its parts (ProjectParts: store, version control, review store), opened from a key=value ProjectConfig (atm-common) by its scheme, each part by its crate's factory (StoreKind, VcsKind, ReviewStoreKind); run in a narrow ProjectRuntime trait, which AtmRuntime implements; the CLI's WorkingFolder on an AtmRuntime (ATM-929)"]:::done
+    OpenProjects["the runtime's workspaces keep their open projects, opened once; the actor given per command (ATM-930)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -169,8 +170,17 @@ flowchart TB
   `TestDir` state folder (a process's start time given, not looked up); the hook's call a `HookCall`, its renewal in a
   `WorkingFolder`. The processes themselves, the service's start and stop and the claim watcher's loop stay the CLI
   suite's; `atm db init` and the watcher open a project by its folder, ATM-929's to change.
-  **Next:** ATM-929, ATM-930; then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends,
-  the report and the code review.
+- **ATM-929 done (in review):** a `Project` is its parts (`ProjectParts`: its store, its version control, its review
+  store), its `ProjectConfig` (atm-common: key=value, the config file's keys and `root`, the place its opener found)
+  and the atm it runs in, a `ProjectRuntime` trait (clock, environment, state folder, the listed workspaces, opening a
+  project, the foreign cache) that `AtmRuntime` implements. `Project::open(config, runtime, address, tolerant)` builds
+  the parts by the crates' factories (`atm_db::open_store`, `atm_vcs::open`, `atm_review::open::open`, each reading
+  its key into a kind: `StoreKind`, `VcsKind`, `ReviewStoreKind`); the file scheme reads the folder's config file and
+  calls it, the memory scheme gives its parts (`Project::of_parts`). No folder, clock or environment is given to a
+  project any more, and every project has a review store. The CLI's `WorkingFolder` holds its `AtmRuntime` and opens
+  folders through it; `AtmRuntime::of_project` is gone.
+  **Next:** ATM-930; then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
+  and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

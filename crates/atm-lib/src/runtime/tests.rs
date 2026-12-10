@@ -97,50 +97,35 @@ fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
     );
 }
 
-/// The runtime a project runs in: the one that opened it, its workspaces and where it found it; on the project's
-/// clock and in its environment
+/// The runtime a project runs in: the one that opened it, its workspaces, its clock and environment, and the other
+/// projects it opens; the project is where the runtime found it
 #[test]
 fn a_projects_runtime_is_the_one_that_opened_it() {
     let project = of_parts()
         .open_project(&memory("memory:app"), false)
-        .unwrap()
-        .with_clock(Arc::new(FixedClock::at(2_000)));
+        .unwrap();
     assert_eq!(project.address(), Some(memory("memory:app")));
-    let runtime = AtmRuntime::of_project(&project);
+    let runtime = project.runtime();
+    let listed: Vec<WorkspaceId> = runtime
+        .listed_workspaces()
+        .into_iter()
+        .map(|w| w.id)
+        .collect();
     assert_eq!(
-        runtime.workspaces().ids(),
+        listed,
         [WorkspaceId::default_workspace(), workspace_named("work")]
     );
-    assert_eq!(runtime.clock().now(), 2_000);
+    assert_eq!(runtime.clock().now(), 1_000);
+    assert_eq!(
+        runtime.state_dir(),
+        std::path::Path::new("/nonexistent/atm-state")
+    );
     assert_eq!(
         runtime.environment().var("ATM_AGENT").as_deref(),
         Some("claude:x")
     );
-}
-
-/// A project no runtime opened runs in the atm of its state folder: its workspaces in files there, its clock and
-/// environment; it is where its root folder is
-#[test]
-fn a_project_no_runtime_opened_runs_in_its_state_folders_atm() {
-    let dir = TestDir::new();
-    let environment = FakeEnvironment::of(&[("ATM_STATE_DIR", dir.path().to_str().unwrap())]);
-    let project = crate::Project::new(Box::new(
-        MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap(),
-    ))
-    .with_environment(Arc::new(environment))
-    .with_clock(Arc::new(FixedClock::at(3_000)));
-    assert_eq!(project.address(), None, "a store given directly is nowhere");
-    assert_eq!(project.state_dir(), dir.path());
-    let runtime = AtmRuntime::of_project(&project);
-    assert_eq!(runtime.config().state_dir(), dir.path());
-    assert_eq!(runtime.clock().now(), 3_000);
-    assert!(
-        runtime
-            .workspaces()
-            .create(&workspace_named("work"))
-            .unwrap()
-    );
-    assert!(dir.path().join("workspaces/work.json").is_file());
+    let again = runtime.open_project(&memory("memory:app"), false).unwrap();
+    assert!(again.store().get_task("T-1").unwrap().is_some());
 }
 
 #[test]

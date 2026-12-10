@@ -1,13 +1,13 @@
 //! What the status changes' tests share: a project on the in-memory store at a fixed time, in a worktree of its own
 //! sharing the clone's records with the others, and a claim held there.
 
-use std::sync::Arc;
-
-use atm_common::{FixedClock, Task};
+use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The changes' now, in these tests: 2026-05-01T08:00:00Z
 pub(super) const NOW: i64 = 1_777_622_400;
@@ -44,9 +44,10 @@ pub(super) fn project_with(
     .unwrap()
     .with_claims(store_records.as_object().unwrap())
     .with_here(&format!("/wt/{branch}"), branch);
-    Project::new(Box::new(store))
+    MemoryRuntime::of(MemoryProject::new(store))
+        .at(NOW)
+        .open("p1")
         .with_actor(Some(actor.into()))
-        .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
 /// A project with `tasks` and nothing else, worked on by `actor` in the main worktree

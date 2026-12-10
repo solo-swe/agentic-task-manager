@@ -1,14 +1,15 @@
 //! A project in memory, for the commands' unit tests (ATM-918): a command runs on it as it would on the project in its
-//! folder, with no files, no git and no other process, worked on by an agent at a fixed time; what it printed is
-//! [`crate::output::printed`].
+//! folder, in an atm of memory parts ([`MemoryRuntime`]), with no files, no git and no other process, worked on by an
+//! agent at a fixed time; what it printed is [`crate::output::printed`].
 
 use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::Task;
-use atm_common::clock::FixedClock;
 use atm_common::environment::FakeEnvironment;
 use atm_common::test_dir::TestDir;
+use atm_lib::runtime::MemoryRuntime;
+use atm_lib::schemes::MemoryProject;
 use atm_lib::{MemoryStore, Project};
 use serde_json::{Map, Value, json};
 
@@ -39,15 +40,12 @@ pub const DRY: Context = Context {
 };
 
 /// A path where there is no project, nor anything else: a test's folder is there, so what would open the project from
-/// the folder again, or read the state folder, finds nothing rather than this repository's or the user's.
+/// the folder again finds nothing rather than this repository's.
 const NOWHERE: &str = "/no/project/here";
-
-/// atm's state folder in a test project's environment: not there either.
-pub const STATE: &str = "/no/state/here";
 
 /// A folder whose project holds `list` and `meta`, and whose archive holds `archive`.
 pub fn folder(list: Value, archive: Value, meta: Value) -> WorkingFolder<'static> {
-    WorkingFolder::with(Path::new(NOWHERE), project_with(list, archive, meta))
+    in_memory(Path::new(NOWHERE), &runtime_of(store(list, archive, meta)))
 }
 
 /// A folder whose project holds `list`, in the worktree `/wt/main` on `main`, its clone's records (claims, completed,
@@ -57,7 +55,7 @@ pub fn folder_with_records(list: Value, records: Value) -> WorkingFolder<'static
         .expect("a store")
         .with_claims(&object(records))
         .with_here("/wt/main", "main");
-    WorkingFolder::with(Path::new(NOWHERE), on(store))
+    in_memory(Path::new(NOWHERE), &runtime_of(store))
 }
 
 /// A folder whose project holds `list` and `meta`, its inbox `items` (its archive empty).
@@ -70,7 +68,7 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
     let store = MemoryStore::new(tasks(list), Vec::new(), &object(meta))
         .expect("a store")
         .with_inbox(inbox, Inbox::empty());
-    WorkingFolder::with(Path::new(NOWHERE), on(store))
+    in_memory(Path::new(NOWHERE), &runtime_of(store))
 }
 
 /// A claim on `task` by `agent` in `/wt/main`, its lease running out at `until`.
@@ -121,15 +119,26 @@ pub fn project(list: Value) -> Project {
 
 /// The project whose task file holds `list` and `meta`, and whose archive holds `archive`.
 pub fn project_with(list: Value, archive: Value, meta: Value) -> Project {
-    on(MemoryStore::new(tasks(list), tasks(archive), &object(meta)).expect("a store"))
+    opened(&runtime_of(store(list, archive, meta)))
 }
 
-/// The project on `store`.
-pub fn on(store: MemoryStore) -> Project {
-    Project::with_store(Box::new(store))
-        .with_actor(Some(AGENT.into()))
-        .with_clock(Arc::new(FixedClock::at_iso(NOW)))
-        .with_environment(Arc::new(FakeEnvironment::of(&[("ATM_STATE_DIR", STATE)])))
+fn store(list: Value, archive: Value, meta: Value) -> MemoryStore {
+    MemoryStore::new(tasks(list), tasks(archive), &object(meta)).expect("a store")
+}
+
+/// An atm of memory parts at [`NOW`], its `default` workspace listing the project on `store` as `p1`.
+fn runtime_of(store: MemoryStore) -> MemoryRuntime {
+    MemoryRuntime::of(MemoryProject::new(store)).at_iso(NOW)
+}
+
+/// `runtime`'s project, worked on by [`AGENT`].
+fn opened(runtime: &MemoryRuntime) -> Project {
+    runtime.open("p1").with_actor(Some(AGENT.into()))
+}
+
+/// `path` as a command's folder, in `runtime`, its project `runtime`'s.
+fn in_memory<'a>(path: &'a Path, runtime: &MemoryRuntime) -> WorkingFolder<'a> {
+    WorkingFolder::with(path, runtime.runtime(), opened(runtime))
 }
 
 /// The tasks the project's task file holds now, as stored.
@@ -181,23 +190,36 @@ pub fn command<C: clap::Subcommand>(words: &[&str]) -> C {
 /// holding `list`, in an environment whose home folder and atm's state folder are in `dir` (`home`, `state`), so a
 /// command never reads or writes the user's.
 pub fn folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
-    WorkingFolder::with(dir.path(), in_environment(dir, project(list)))
+    in_dir(dir, MemoryProject::new(store(list, json!([]), json!({}))))
 }
 
-/// [`folder_in`], its project keeping its reviews in memory (a person's drafts, where an agent's review inbox is read
-/// to, in the state folder).
+/// [`folder_in`], its project keeping its reviews in memory on the test's clock (a person's drafts, where an agent's
+/// review inbox is read to, in the state folder).
 pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
-    let project = in_environment(dir, project(list)).with_reviews(Arc::new(std::sync::Mutex::new(
-        atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(FixedClock::at_iso(NOW))),
-    )));
-    WorkingFolder::with(dir.path(), project)
+    let reviews =
+        atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(atm_common::FixedClock::at_iso(NOW)));
+    let project = MemoryProject::new(store(list, json!([]), json!({})))
+        .with_reviews(Arc::new(std::sync::Mutex::new(reviews)));
+    in_dir(dir, project)
 }
 
-fn in_environment(dir: &TestDir, project: Project) -> Project {
+/// `dir` as a command's folder, in an atm at [`NOW`] whose workspaces are kept in the files of its state folder in
+/// `dir` (`state`, none listed yet) and whose environment names its home folder there too (`home`); its project
+/// `project`, in memory.
+fn in_dir(dir: &TestDir, project: MemoryProject) -> WorkingFolder<'_> {
     let home = dir.path().join("home").to_string_lossy().into_owned();
-    let state = dir.path().join("state").to_string_lossy().into_owned();
-    project.with_environment(Arc::new(FakeEnvironment::of(&[
-        ("HOME", &home),
-        ("ATM_STATE_DIR", &state),
-    ])))
+    let state = dir.path().join("state");
+    let environment =
+        FakeEnvironment::of(&[("HOME", &home), ("ATM_STATE_DIR", &state.to_string_lossy())]);
+    let scheme = atm_lib::schemes::MemoryScheme::default().with("p1", project);
+    let runtime = atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(state))
+        .with_clock(Arc::new(atm_common::FixedClock::at_iso(NOW)))
+        .with_environment(Arc::new(environment))
+        .with_scheme(Arc::new(scheme));
+    let address = atm_common::ProjectAddress::parse("memory:p1").expect("an address");
+    let project = runtime
+        .open_project(&address, false)
+        .expect("the project")
+        .with_actor(Some(AGENT.into()));
+    WorkingFolder::with(dir.path(), runtime, project)
 }

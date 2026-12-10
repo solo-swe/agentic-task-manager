@@ -80,8 +80,8 @@ fn ready_ids_of(project: &Project) -> Result<HashSet<String>> {
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let archived = |id: &str| archived_task(store, id);
-    let runtime = crate::AtmRuntime::of_project(project);
-    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
+    let runtime = project.runtime();
+    let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut ready = HashSet::new();
     for t in &tasks {
         if t.kind(vocab) == Some(Kind::Todo)
@@ -330,8 +330,8 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     } else {
         store.problems()?.tasks
     };
-    let runtime = crate::AtmRuntime::of_project(project);
-    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
+    let runtime = project.runtime();
+    let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut lookup = crate::foreign::Lookup::of(project);
     let statuses = ReviewStatuses::of(project);
     // The sprint each task is in, as the sprints served with the tasks count them (ATM-720): phases too, unmigrated

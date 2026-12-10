@@ -4,7 +4,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use atm_common::FixedClock;
 use serde_json::json;
 
 use super::super::test_support::{
@@ -14,6 +13,7 @@ use super::super::test_support::{
 use super::{add_round, check_decision, close, create, edit_summary, set_tasks, submit};
 use crate::project::Project;
 use crate::reviews::{Actor, ReviewRef, Status, Verdict};
+use crate::runtime::MemoryRuntime;
 use crate::state::{Command, Options};
 
 fn cr1() -> ReviewRef {
@@ -125,12 +125,13 @@ fn an_unknown_task_or_one_that_cant_go_in_review_refuses_the_review_and_writes_n
 
 #[test]
 fn opening_a_review_takes_back_the_authors_task_its_lapse_sent_to_to_do() {
-    let clock = Arc::new(FixedClock::at_iso(NOW));
+    let runtime = MemoryRuntime::default().at_iso(NOW);
+    let clock = Arc::clone(runtime.clock());
     let mut p = project_at(
         &tasks(&[with_status("T-1", "todo")]),
         &json!({}),
         AGENT,
-        &clock,
+        runtime,
     );
     crate::changes::change_task_status(&mut p, Command::Start, "T-1", &Options::default()).unwrap();
     clock.advance(Duration::from_hours(3));
@@ -154,7 +155,7 @@ fn a_task_another_agent_holds_refuses_the_review() {
         &tasks(&[in_progress("T-1")]),
         &claims,
         AGENT,
-        &Arc::new(FixedClock::at_iso(NOW)),
+        MemoryRuntime::default().at_iso(NOW),
     );
     let error = create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap_err();
     assert_eq!(error.code(), 4);
@@ -203,8 +204,9 @@ fn a_drafts_round_leaves_its_tasks_and_only_its_author_adds_one() {
 
 #[test]
 fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
-    let clock = Arc::new(FixedClock::at_iso(NOW));
-    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, &clock);
+    let runtime = MemoryRuntime::default().at_iso(NOW);
+    let clock = Arc::clone(runtime.clock());
+    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
     let mut hakan = as_actor(p, HAKAN);
     submit(

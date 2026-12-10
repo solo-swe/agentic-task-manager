@@ -21,7 +21,7 @@
         "docs/tasks.json": false,
         "docs/tasks-dashboard.html": false,
         "docs/plan.md": "plans stay",
-        ".agentic-task-manager/config": "# This project's atm configuration (ADR-013): the same for everyone working on it.\n# Where its tasks are kept, and its version control.\nstore = json-git\nvcs = git\n",
+        ".agentic-task-manager/config": "# This project's atm configuration (ADR-013): the same for everyone working on it.\n# Where its tasks are kept, its version control, and where its reviews are kept.\nstore = json-git\nvcs = git\nreviews = folder\n",
         ".agentic-task-manager/tasks.json": {
           "meta": {
             "project": "P"

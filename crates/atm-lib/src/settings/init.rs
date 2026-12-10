@@ -3,10 +3,11 @@
 
 use std::path::Path;
 
-use atm_common::{Error, Result};
+use atm_common::{Error, ProjectAddress, Result};
 use atm_db::working::ChangeData;
 use serde_json::{Map, Value, json};
 
+use crate::AtmRuntime;
 use crate::project::Project;
 
 /// What changes a `meta` key `--meta-file` may not set on an existing project.
@@ -148,13 +149,18 @@ pub struct ProjectSetup {
 /// # Errors
 /// What [`init_meta`] refuses, a task folder that is a symlink or leads outside the project (I6), a project whose store
 /// has no task files to maintain, a store or git error.
-pub fn set_up_project(cwd: &Path, meta: Option<&Map<String, Value>>) -> Result<ProjectSetup> {
-    let mut project = Project::open(cwd)?;
+pub fn set_up_project(
+    runtime: &AtmRuntime,
+    cwd: &Path,
+    meta: Option<&Map<String, Value>>,
+) -> Result<ProjectSetup> {
+    let address = ProjectAddress::of_folder(cwd);
+    let mut project = runtime.open_project(&address, false)?;
     let meta = match meta {
         Some(new) => {
             let done = init_meta(&mut project, new)?;
             // The task data as it is now
-            project = Project::open(cwd)?;
+            project = runtime.open_project(&address, false)?;
             Some(done)
         }
         None => None,

@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::*;
 use crate::commands::test_project::{
-    AGENT, NOW, claim, folder, folder_with_records, nowhere, printed, printed_err, project,
+    AGENT, NOW, claim, folder, folder_with_records, nowhere, printed, printed_err,
 };
 
 fn args(list: &[&str]) -> Vec<OsString> {
@@ -223,9 +223,13 @@ fn a_command_renews_its_callers_due_claims() {
 /// unread is told nothing
 #[test]
 fn only_an_agent_with_something_to_watch_is_reminded() {
+    let memory = atm_lib::runtime::MemoryRuntime::of(atm_lib::schemes::MemoryProject::new(
+        atm_lib::MemoryStore::without_data(),
+    ));
     let mut as_person = commands::WorkingFolder::with(
         Path::new("/no/project/here"),
-        project(json!([])).with_actor(Some("Hakan".into())),
+        memory.runtime(),
+        memory.open("p1").with_actor(Some("Hakan".into())),
     );
     remind_to_watch(&mut as_person);
     remind_to_watch(&mut nowhere());

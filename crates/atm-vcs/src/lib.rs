@@ -11,7 +11,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use atm_common::{Error, Result};
+use atm_common::project_config::VCS_KEY;
+use atm_common::{Error, ProjectConfig, Result};
 
 mod commit;
 pub mod diff;
@@ -44,21 +45,59 @@ const WHOLE_TREE: [&str; 7] = [".", "-A", "--all", "-u", "--update", ":/", "*"];
 /// git reads a path as a pattern (`*.env` is every .env file); with this, a path names exactly one file (F6).
 const LITERAL: &str = "--literal-pathspecs";
 
-/// The version controls atm knows, by the name a project's config file gives them (ADR-003 §4, ADR-013 §5).
-pub const VCS_KINDS: [&str; 1] = ["git"];
+/// The version controls atm knows, by the name a project's configuration gives them (ADR-003 §4, ADR-013 §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VcsKind {
+    /// git (`git`): the default.
+    Git,
+}
 
-/// The version control `kind` (a project's settings say which) of the working copy at `root`.
+impl VcsKind {
+    /// Every kind, by name.
+    pub const ALL: [Self; 1] = [Self::Git];
+
+    /// Its name in a configuration.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Git => "git",
+        }
+    }
+
+    /// The kind `config` names (its `vcs` key), the default when it names none.
+    ///
+    /// # Errors
+    /// `Invalid` for a name atm doesn't know, naming those it does.
+    pub fn of(config: &ProjectConfig) -> Result<Self> {
+        let Some(name) = config.get(VCS_KEY) else {
+            return Ok(Self::Git);
+        };
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.name() == name)
+            .ok_or_else(|| {
+                let known: Vec<&str> = Self::ALL.iter().map(|k| k.name()).collect();
+                Error::Invalid(format!(
+                    "the version control {name:?} isn't one atm knows ({})",
+                    known.join(", ")
+                ))
+            })
+    }
+}
+
+/// The version control `config` names (ATM-929), of the working copy at its root.
 ///
 /// # Errors
-/// A kind atm doesn't know.
-pub fn open(root: &Path, kind: &str) -> Result<GitVcs> {
-    if !VCS_KINDS.contains(&kind) {
-        return Err(Error::Invalid(format!(
-            "the version control {kind:?} isn't one atm knows ({})",
-            VCS_KINDS.join(", ")
-        )));
+/// A kind atm doesn't know; a configuration that says no root.
+pub fn open(config: &ProjectConfig) -> Result<Vcs> {
+    match VcsKind::of(config)? {
+        VcsKind::Git => {
+            let root = config.root().ok_or_else(|| {
+                Error::Invalid("git's configuration says no working copy (no root)".into())
+            })?;
+            Ok(Vcs::from(GitVcs::new(&root)))
+        }
     }
-    Ok(GitVcs::new(root))
 }
 
 /// Git as a project's version control, at its working copy's root.

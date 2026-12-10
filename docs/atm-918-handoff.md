@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 and ATM-926 to ATM-928 in review (see their sections below); ATM-929 and ATM-930 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 and ATM-926 to ATM-929 in review (see their sections below); ATM-930 to ATM-933 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -495,12 +495,51 @@ As decided with the user: what decides something is unit-tested, what only runs 
   environment stay the CLI suite's.
 - Integration-only: the claim watcher's loop (`claim::watch`: real time, another process's life), `hold`'s watcher
   start, `atm db init`'s setup (it writes a new project's files and git config; its refusals and dry run were
-  unit-tested already). The watcher and `init` open a project by its folder (`Project::open`): ATM-929's to change.
+  unit-tested already). The watcher and `init` opened a project by its folder (`Project::open`); since ATM-929, through
+  the `WorkingFolder`'s runtime.
 - Typed strings: the shell is a `Shell`; the hook's folder a `PathBuf`. Left for ATM-925: the server record's fields
   (a JSON map read by key, its pid, port, version and build), the session ID, `ServiceArgs::action` (text matched
   against `start` and `stop`).
 - Behavior: none. An error's JSON line is the same; `atm completion` refuses the same shells, with clap's value-enum
   message.
+- From CR-290: ATM-931, the server's record a `ServerRecord` read by serde and a process's start a time.
+
+## ATM-929: a project is its parts, opened from its configuration in a runtime
+
+As agreed on CR-282 (ATM-919's review): every project is made the same way, of its parts, and runs in a narrow view of
+the atm that opened it.
+- `ProjectConfig` (atm-common, `project_config.rs`): `key = value`s and nothing more, as `AtmConfig`'s are
+  (`ConfigValues`): the config file's `store`, `vcs`, `reviews`, and `root`, where its opener found it (the file
+  scheme adds it). Its `unknown_keys` are the file's keys atm doesn't know (for `atm doctor`).
+- Each part's factory reads its own key into a kind of its own crate and builds the part, refusing a name it doesn't
+  know: atm-db's `open_store(config, tolerant)` (`StoreKind::JsonGit`), atm-vcs's `open(config)` (`VcsKind::Git`),
+  atm-review's `open::open(config, clock)` (`ReviewStoreKind::Folder`: the task folder's `reviews/`, stamped by the
+  runtime's clock). A kind is the default when its key is missing. atm-db's `folder_config(folder)` is the file
+  scheme's reading of a folder: the project at or above it (the task folder's checks), its config file, its root.
+- `Project` is `ProjectParts` (its store, its version control, its review store: every project has one), its
+  `ProjectConfig`, the `ProjectRuntime` it runs in and the address it was found at. `Project::open(config, runtime,
+  address, tolerant)` builds the parts by the factories; `Project::of_parts` is given them (the memory scheme). Gone:
+  `Project::new`, `with_store`, `with_clock`, `with_environment`, `with_vcs`, `with_reviews`, `open(folder)`,
+  `open_tolerant`, `AtmRuntime::of_project`, `reviews::folder`.
+- `ProjectRuntime` (atm-lib `project/runtime.rs`): what a project has of its atm: its clock, environment and state
+  folder, the workspaces it lists (`ListedWorkspace`: ID, stamp, entries), opening a project by address, and the
+  foreign cache. `AtmRuntime` implements it; nothing else does. `foreign`'s functions take `&dyn ProjectRuntime`.
+- The schemes open a project in the runtime given (`ProjectScheme::open(address, runtime, tolerant)`): the file
+  scheme reads the folder's configuration and calls `Project::open`, the project's address its root's; the memory
+  scheme gives a `MemoryProject`'s parts, its configuration `store = memory`, its review store its own (empty unless a
+  test gives one).
+- The CLI's `WorkingFolder` holds the `AtmRuntime` it runs in (loaded when first needed, `AtmRuntime::load`; a test's
+  given) and opens folders through it (`WorkingFolder::open`); the claim watcher, the hook, the labeler, `atm db
+  init` and `atm service` do too. `set_up_project` takes the runtime.
+- atm-review's `FileStore::open` no longer runs git: the counter's folder (in the git common dir) is found when a
+  review is first numbered, so opening a project for a read runs no process.
+- Tests: `MemoryRuntime` opens its projects (`open(id)`), takes an environment (`in_environment`) and an ISO time
+  (`at_iso`), and shares its `FixedClock` (`clock()`) so a test moves the time of every project it opened. The CLI's
+  fixture opens its project in a `MemoryRuntime` (`folder_in` in an `AtmRuntime` whose workspaces are the test
+  folder's state files); atm-api's and the app's write through a runtime of their own.
+- Typed strings: the kinds are enums; the configuration's keys are constants; `reviews::store` still returns a
+  `Result` it never fails with, its callers' `?` left for ATM-925.
+- Behavior: see "Behavior changes made on the way".
 
 ## The stores' contracts
 
@@ -567,6 +606,12 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
 - `atm task list --json` and `atm sprint backlog --json`, on a task field of the wrong type: a `sprint` or `name`
   that isn't text reads as absent, and a label that isn't text is left out (they were copied as stored); a `pr` that
   isn't an object was already left out.
+- ATM-929: a project whose `reviews/` folder is a symlink is refused when it is opened, by every command (only the
+  review commands refused it). A project's state folder is its runtime's, as atm's configuration has it (its config
+  file's `state.dir` too) for every command, where a project the CLI opened from its folder read only `ATM_STATE_DIR`
+  and `ATM_HOME`. A project's config file may name its review store (`reviews = folder`, the default; another is
+  refused), and `atm db migrate` writes that line in a new config file. A project in memory (a test's) always has a
+  review store, so an agent's move to review there needs a review, as in a folder.
 
 ## How each step is checked
 

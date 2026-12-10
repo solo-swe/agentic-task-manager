@@ -2,7 +2,6 @@
 //! `cli/commands/project.py` has them. The lists of projects are `atm workspace`'s (ADR-003 §3).
 
 use std::fmt::Write;
-use std::path::Path;
 
 use atm_common::Result;
 use atm_lib::query::Filters;
@@ -151,7 +150,6 @@ fn timeline(
 }
 
 fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
-    let cwd = folder.path();
     match command {
         KeyCommand::Show => {
             let project = folder.project()?;
@@ -180,11 +178,8 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
                 println!("[dry-run] would set the project's key to {key}");
                 return Ok(());
             }
+            let workspaces = folder.workspaces()?;
             let project = folder.project()?;
-            let root = project
-                .store()
-                .working_copy()
-                .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf);
             // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
             let legacy = !atm_common::keys::keys_format(project.store().record()?);
             let current =
@@ -198,9 +193,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             } else {
                 atm_lib::settings::set_project_key(project, &key)?
             };
-            let others = atm_lib::AtmRuntime::of_project(project)
-                .workspaces()
-                .key_users(&set.to, &root);
+            let others = workspaces.key_users(&set.to, project.address().as_ref());
             let migrated = if legacy {
                 super::db::maintenance(project)?.migrate_to_keys()?
             } else {

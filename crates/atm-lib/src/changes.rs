@@ -101,8 +101,7 @@ pub fn change_task_status(
     // it, and decide it, themselves
     if command == Command::Review
         && project.by_agent()
-        && crate::reviews::awaited_reviews(project, task_id)?
-            .is_some_and(|awaited| awaited.is_empty())
+        && crate::reviews::awaited_reviews(project, task_id)?.is_empty()
     {
         let key = crate::reviews::task_reference(project, task_id);
         return Err(Error::Refused(format!(
@@ -131,8 +130,8 @@ pub(crate) fn move_task_status(
     let agent = name.as_deref();
     let now = project.now();
     let stamp = format_iso(now);
-    let runtime = crate::AtmRuntime::of_project(project);
-    let foreign = |other: &ForeignReference| crate::foreign::status(&runtime, other);
+    let runtime = project.shared_runtime();
+    let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;

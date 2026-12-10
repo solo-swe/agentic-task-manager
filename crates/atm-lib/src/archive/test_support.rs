@@ -1,13 +1,13 @@
 //! What the archive's tests share: a project on the in-memory store with tasks in both files, at a fixed time.
 
-use std::sync::Arc;
-
-use atm_common::{FixedClock, Task};
+use atm_common::Task;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value};
 
 use super::ArchivedId;
 use crate::project::Project;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The tests' now: 2026-05-01T08:00:00Z, so the default 14 days kept reach back to 2026-04-17
 pub(super) const NOW: &str = "2026-05-01T08:00:00Z";
@@ -35,7 +35,9 @@ pub(super) fn project_with(tasks: &Value, archived: &Value, meta: &Value) -> Pro
         meta.as_object().unwrap_or(&Map::new()),
     )
     .unwrap();
-    Project::new(Box::new(store)).with_clock(Arc::new(FixedClock::at_iso(NOW)))
+    MemoryRuntime::of(MemoryProject::new(store))
+        .at_iso(NOW)
+        .open("p1")
 }
 
 /// A project with `tasks` and `archived`, and nothing in its meta

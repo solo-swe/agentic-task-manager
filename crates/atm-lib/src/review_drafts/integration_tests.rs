@@ -101,8 +101,14 @@ fn setup(status: Status) -> Setup {
     }
 }
 
+/// The project in `root`, opened in an atm of memory parts whose state folder is beside it, as `actor`
 fn open(root: &Path, actor: &str) -> Project {
-    Project::open(root).unwrap().with_actor(Some(actor.into()))
+    crate::runtime::MemoryRuntime::default()
+        .with_state_dir(root.parent().unwrap())
+        .runtime()
+        .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+        .unwrap()
+        .with_actor(Some(actor.into()))
 }
 fn cr() -> ReviewRef {
     ReviewRef("CR-1".into())

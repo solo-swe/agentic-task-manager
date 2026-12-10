@@ -1,10 +1,9 @@
-use std::sync::Arc;
-
-use atm_common::FixedClock;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 /// The project's summary as it is served
 fn served(project: &Project) -> Result<Value> {
@@ -26,10 +25,14 @@ fn project(tasks: &Value, meta: &Value) -> Project {
         .iter()
         .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect();
-    Project::new(Box::new(
-        MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap(),
-    ))
-    .with_clock(Arc::new(FixedClock::at(NOW)))
+    in_memory(MemoryStore::new(list, Vec::new(), meta.as_object().unwrap()).unwrap())
+}
+
+/// The project of `store`, opened in an atm in memory at [`NOW`]
+fn in_memory(store: MemoryStore) -> Project {
+    MemoryRuntime::of(MemoryProject::new(store))
+        .at(NOW)
+        .open("p1")
 }
 
 #[test]
@@ -458,7 +461,7 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
     );
     assert_eq!(
         s["needs_you"],
-        // No code reviews in a project without a folder (ATM-606: reviews.rs's tests count them)
+        // No code reviews in a project whose review store holds none (ATM-606: reviews.rs's tests count them)
         json!({"review": 2, "blocked_on_user": 1, "together": 1, "code_reviews": 0})
     );
 }
@@ -482,7 +485,7 @@ fn only_live_claims_are_work_in_progress_oldest_first() {
     )
     .unwrap()
     .with_claims(claims.as_object().unwrap());
-    let s = served(&Project::new(Box::new(store))).unwrap();
+    let s = served(&in_memory(store)).unwrap();
     assert_eq!(s["agents_working"], json!(2));
     assert_eq!(
         s["working"],
@@ -621,7 +624,7 @@ fn the_stats_start_with_the_first_task_or_the_project_and_count_the_archive_once
         &Map::new(),
     )
     .unwrap();
-    let s = served(&Project::new(Box::new(store))).unwrap();
+    let s = served(&in_memory(store)).unwrap();
     // the archive's copy of a working task isn't counted, nor its time
     assert_eq!(
         s["stats"],

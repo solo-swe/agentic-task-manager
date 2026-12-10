@@ -354,6 +354,7 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(real_now() as f64, |d| d.as_secs_f64())
     };
+    let folder = WorkingFolder::new(cwd);
     let mut project: Option<Project> = None;
     loop {
         let left = args.until - clock();
@@ -365,7 +366,8 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
             return;
         }
         if project.is_none() {
-            project = Project::open(cwd)
+            project = folder
+                .open(cwd, false)
                 .ok()
                 .map(|p| p.with_actor(Some(args.agent.as_str().into())));
         }

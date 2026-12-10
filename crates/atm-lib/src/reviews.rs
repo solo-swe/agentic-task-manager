@@ -28,28 +28,12 @@ use crate::project::Project;
 use crate::review_keys;
 use crate::state::{Command, Options};
 
-/// Where the project's reviews are kept: the review store it was given ([`Project::with_reviews`]), else the folder
-/// under its task folder ([`folder`]).
+/// Where the project's reviews are kept: its review store ([`Project::review_store`]).
 ///
 /// # Errors
-/// As [`folder`], for a project given none.
+/// None since every project has its review store (ATM-929): the callers' `?` goes with ATM-925's audit.
 pub fn store(project: &Project) -> Result<Box<dyn ReviewStore>> {
-    match project.review_store() {
-        Some(own) => Ok(Box::new(own)),
-        None => Ok(Box::new(folder(project)?)),
-    }
-}
-
-/// The project's reviews' folder, in its task folder: for what reads the folder itself (the files a review watch
-/// keeps its place in, other working copies' folders, the folders atm can't read).
-///
-/// # Errors
-/// The project wasn't opened from a folder, or its reviews' folder is a symlink.
-pub fn folder(project: &Project) -> Result<FileStore> {
-    let root = project
-        .root()
-        .ok_or_else(|| Error::failed("this project has no folder to keep reviews in"))?;
-    Ok(FileStore::open(&root.join(TASK_DIR))?.with_clock(std::sync::Arc::clone(project.clock())))
+    Ok(Box::new(project.review_store()))
 }
 
 mod commands;

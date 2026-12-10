@@ -17,6 +17,7 @@
 //! temporary file renamed into place. Nothing is read or written through a symlink (I6).
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
@@ -61,15 +62,17 @@ pub struct UnreadableFolder {
 #[derive(Clone)]
 pub struct FileStore {
     reviews_dir: PathBuf,
-    counter_dir: PathBuf,
-    clock: std::sync::Arc<dyn atm_common::Clock>,
+    /// The folder of the counter of review numbers, found when a review is first numbered: finding it runs git, which
+    /// a store opened only to be read never needs
+    counter_dir: Arc<OnceLock<PathBuf>>,
+    clock: Arc<dyn atm_common::Clock>,
 }
 
 impl std::fmt::Debug for FileStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FileStore")
             .field("reviews_dir", &self.reviews_dir)
-            .field("counter_dir", &self.counter_dir)
+            .field("counter_dir", &self.counter_dir.get())
             .finish_non_exhaustive()
     }
 }
@@ -153,23 +156,31 @@ impl FileStore {
                 )));
             }
         }
-        let root = task_dir.parent().unwrap_or(task_dir);
-        let counter_dir = match atm_fs::git::where_in_git("--git-common-dir", root) {
-            Some(common) => root.join(common).join("atm").join(REVIEWS_DIR),
-            None => reviews_dir.clone(),
-        };
         Ok(Self {
             reviews_dir,
-            counter_dir,
-            clock: std::sync::Arc::new(atm_common::SystemClock),
+            counter_dir: Arc::default(),
+            clock: Arc::new(atm_common::SystemClock),
         })
     }
 
     /// The same store, stamping by `clock`.
     #[must_use]
-    pub fn with_clock(mut self, clock: std::sync::Arc<dyn atm_common::Clock>) -> Self {
+    pub fn with_clock(mut self, clock: Arc<dyn atm_common::Clock>) -> Self {
         self.clock = clock;
         self
+    }
+
+    /// The folder of the counter the clone's worktrees share (`<git common dir>/atm/reviews/`), the reviews' folder
+    /// outside git: found the first time it is needed.
+    fn counter_dir(&self) -> &Path {
+        self.counter_dir.get_or_init(|| {
+            let task_dir = self.reviews_dir.parent().unwrap_or(&self.reviews_dir);
+            let root = task_dir.parent().unwrap_or(task_dir);
+            match atm_fs::git::where_in_git("--git-common-dir", root) {
+                Some(common) => root.join(common).join("atm").join(REVIEWS_DIR),
+                None => self.reviews_dir.clone(),
+            }
+        })
     }
 
     /// The folder the reviews are in.
@@ -442,9 +453,10 @@ impl FileStore {
 
     /// The next number, from the counter the clone's worktrees share, never below what this folder already has.
     fn take_number(&self) -> Result<u32> {
-        std::fs::create_dir_all(&self.counter_dir).map_err(io(&self.counter_dir))?;
-        let _lock = atm_fs::lock::lock(&self.counter_dir, None)?;
-        let path = self.counter_dir.join(COUNTER_FILE);
+        let counter_dir = self.counter_dir();
+        std::fs::create_dir_all(counter_dir).map_err(io(counter_dir))?;
+        let _lock = atm_fs::lock::lock(counter_dir, None)?;
+        let path = counter_dir.join(COUNTER_FILE);
         let counted = atm_fs::read_json(&path)
             .and_then(|v| v.get("next_number").and_then(serde_json::Value::as_u64))
             .and_then(|n| u32::try_from(n).ok())

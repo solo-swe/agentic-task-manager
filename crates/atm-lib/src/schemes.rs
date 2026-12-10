@@ -10,6 +10,7 @@ use atm_common::project_address::FILE_SCHEME;
 use atm_common::{Error, ProjectAddress, Result};
 
 use crate::Project;
+use crate::project::ProjectRuntime;
 
 #[cfg(any(test, feature = "memory"))]
 mod memory;
@@ -22,15 +23,21 @@ pub trait ProjectScheme: Send + Sync {
     /// The scheme its addresses have.
     fn scheme(&self) -> &'static str;
 
-    /// The project at `address`, of this scheme; with `tolerant`, a malformed task file is read as far as it can be
-    /// (to show it, T-377).
+    /// The project at `address`, of this scheme, run in `runtime`; with `tolerant`, a malformed task file is read as far
+    /// as it can be (to show it, T-377).
     ///
     /// # Errors
     /// No project there, or one that can't be opened.
-    fn open(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project>;
+    fn open(
+        &self,
+        address: &ProjectAddress,
+        runtime: Arc<dyn ProjectRuntime>,
+        tolerant: bool,
+    ) -> Result<Project>;
 }
 
-/// The projects in folders: each opened as its config file says ([`Project::open`]).
+/// The projects in folders: the one at or above the folder, opened as its config file says ([`Project::open`]), its
+/// address its root's.
 pub struct FileScheme;
 
 impl ProjectScheme for FileScheme {
@@ -38,15 +45,18 @@ impl ProjectScheme for FileScheme {
         FILE_SCHEME
     }
 
-    fn open(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
+    fn open(
+        &self,
+        address: &ProjectAddress,
+        runtime: Arc<dyn ProjectRuntime>,
+        tolerant: bool,
+    ) -> Result<Project> {
         let folder = address
             .folder()
             .ok_or_else(|| Error::Invalid(format!("{address}: not a folder's address")))?;
-        if tolerant {
-            Project::open_tolerant(&folder)
-        } else {
-            Project::open(&folder)
-        }
+        let config = atm_db::folder_config(&folder)?;
+        let root = config.root().map(|root| ProjectAddress::of_folder(&root));
+        Project::open(config, runtime, root, tolerant)
     }
 }
 
@@ -68,18 +78,23 @@ impl ProjectSchemes {
         self
     }
 
-    /// The project at `address`, opened by its scheme.
+    /// The project at `address`, opened by its scheme, run in `runtime`.
     ///
     /// # Errors
     /// `Invalid` for a scheme there is none of; else what the scheme refuses.
-    pub fn open(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
+    pub fn open(
+        &self,
+        address: &ProjectAddress,
+        runtime: Arc<dyn ProjectRuntime>,
+        tolerant: bool,
+    ) -> Result<Project> {
         let scheme = self.0.get(address.scheme()).ok_or_else(|| {
             Error::Invalid(format!(
                 "{address}: atm opens no {}: projects",
                 address.scheme()
             ))
         })?;
-        scheme.open(address, tolerant)
+        scheme.open(address, runtime, tolerant)
     }
 }
 

@@ -201,7 +201,12 @@ pub(super) fn look(
         return Ok(Vec::new());
     }
     // The tasks as they are now: the agent may have taken another meanwhile
-    let fresh = root.and_then(|r| Project::open(r).ok());
+    let fresh = root.and_then(|r| {
+        project
+            .runtime()
+            .open_project(&atm_common::ProjectAddress::of_folder(r), false)
+            .ok()
+    });
     let now = fresh.as_ref().unwrap_or(project);
     let work = work_of(now, me);
     // Told in the order they were written, oldest first, whichever review they are in

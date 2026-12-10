@@ -186,7 +186,7 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
     let folder = input["cwd"]
         .as_str()
         .map_or_else(|| cwd.to_path_buf(), std::path::PathBuf::from);
-    let Ok(project) = atm_lib::Project::open(&folder) else {
+    let Ok(project) = crate::commands::WorkingFolder::new(&folder).open(&folder, false) else {
         return 0;
     };
     // The session's identity, as its own commands have it: from the input, as a hook's environment may not name it

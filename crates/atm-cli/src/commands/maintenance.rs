@@ -9,8 +9,6 @@ use atm_common::PathText;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use atm_lib::Project;
-
 use crate::process::{ProcessIdentity, is_atm_server, pid_exists};
 use atm_common::dashboard::{
     PAGE, SCAN_PORTS, SERVER_LOG, SERVER_RECORD, home_id, page_tags, parse_version, whoami,
@@ -329,7 +327,8 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
     let mut listed = Value::Null;
     if !overview {
         // Opened again after the migration, which may have moved the task file
-        let migration = super::db::maintenance(&Project::open(cwd)?)?.migrate(false)?;
+        let folder = super::WorkingFolder::new(cwd);
+        let migration = super::db::maintenance(&folder.open(cwd, false)?)?.migrate(false)?;
         for line in &migration.lines {
             if line != "Nothing to migrate." {
                 lines.push(line.clone());
@@ -341,7 +340,7 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
                 "no tasks.json to serve. Run /atm-create-tasks first.",
             ));
         }
-        let (id, shown) = Project::open(cwd)?.join_default_workspace()?;
+        let (id, shown) = folder.open(cwd, false)?.join_default_workspace()?;
         listed = Value::Bool(shown);
         if shown {
             project = Some(id);

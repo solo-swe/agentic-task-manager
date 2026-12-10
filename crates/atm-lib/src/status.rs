@@ -92,8 +92,8 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let claims = store.read_coordination();
     let (file_bytes, archive_bytes) = store.sizes();
     let archived = |id: &str| crate::query::archived_task(store, id);
-    let runtime = crate::AtmRuntime::of_project(project);
-    let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(&runtime, other);
+    let runtime = project.runtime();
+    let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
     let in_scope = Scope::new(vocab, scope)?;
     let tasks: Vec<&Task> = all
         .iter()

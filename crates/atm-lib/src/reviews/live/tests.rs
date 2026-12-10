@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use atm_vcs::{Diff, MockVersionControl, Vcs};
 
 use super::super::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, notes, project, review, task, tasks,
+    AGENT, HAKAN, as_actor, in_progress, new_review, notes, project, project_on, review, task,
+    tasks,
 };
 use super::{
     apply_live_approval, checkpoint_now, live_approval_for, subscribe_working_copy, working_now,
@@ -36,7 +37,7 @@ fn working_copy(diff: &Arc<Mutex<String>>) -> Vcs {
 /// T-1, the agent's in progress; CR-1, Hakan's live review of it, its first round the working copy at "one"
 fn live() -> (Project, Arc<Mutex<String>>) {
     let diff = Arc::new(Mutex::new("one".to_owned()));
-    let mut p = project(&tasks(&[in_progress("T-1")]), HAKAN).with_vcs(working_copy(&diff));
+    let mut p = project_on(&tasks(&[in_progress("T-1")]), HAKAN, working_copy(&diff));
     let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
     opening.first.kind = RoundKind::Working { base: BASE.into() };
     opening.first.patch = Patch("one".into());

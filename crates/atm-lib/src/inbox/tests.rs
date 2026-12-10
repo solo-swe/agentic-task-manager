@@ -1,11 +1,11 @@
-use std::sync::Arc;
-
+use atm_common::Task;
 use atm_common::time::format_iso;
-use atm_common::{FixedClock, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
 
 const PERSON: &str = "Hakan Serce";
 const AGENT: &str = "claude:ab12";
@@ -31,9 +31,10 @@ fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
     )
     .unwrap()
     .with_inbox(read(inbox), read(archive));
-    Project::new(Box::new(store))
+    MemoryRuntime::of(MemoryProject::new(store))
+        .at(NOW)
+        .open("p1")
         .with_actor(Some(actor.into()))
-        .with_clock(Arc::new(FixedClock::at(NOW)))
 }
 
 /// The inbox a stored value is
@@ -147,7 +148,9 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
     )
     .unwrap()
     .with_inbox(Inbox::empty(), Inbox::empty());
-    let mut p = Project::new(Box::new(store)).with_actor(Some(PERSON.into()));
+    let mut p = MemoryRuntime::of(MemoryProject::new(store))
+        .open("p1")
+        .with_actor(Some(PERSON.into()));
     let added = add(&mut p, "An idea", None).unwrap();
     assert_eq!(
         (&added["id"], &added["key"]),
@@ -252,7 +255,7 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
 fn a_project_is_named_by_its_key_else_its_id() {
     let named = |meta: Value| {
         let store = MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap();
-        project_name(&Project::new(Box::new(store)))
+        project_name(&MemoryRuntime::of(MemoryProject::new(store)).open("p1"))
     };
     assert_eq!(
         named(json!({"key": "ATM", "id": "abcd1234"})).unwrap(),
@@ -610,7 +613,9 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
         read(inbox(&[injected, item("IN-2", "created", None)])),
         Inbox::empty(),
     );
-    let p = Project::new(Box::new(store)).with_actor(Some(AGENT.into()));
+    let p = MemoryRuntime::of(MemoryProject::new(store))
+        .open("p1")
+        .with_actor(Some(AGENT.into()));
     let shown = show(&p, "IN-1").unwrap();
     assert_eq!(
         shown["tasks"],
