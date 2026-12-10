@@ -26,8 +26,6 @@ mod test_support;
 mod timeline;
 mod workspaces;
 
-use std::path::Path;
-
 use atm_common::py::to_json;
 use atm_common::sha1::sha1_hex;
 use atm_common::time::format_iso;
@@ -63,12 +61,6 @@ pub struct Projects {
 }
 
 impl Projects {
-    /// The workspaces of the state folder `home`, kept in its files.
-    #[must_use]
-    pub fn new(home: &Path) -> Self {
-        Self::of(Workspaces::at(home))
-    }
-
     /// The workspaces `workspaces` are: a real run's, or a unit test's of memory parts.
     #[must_use]
     pub fn of(workspaces: Workspaces) -> Self {

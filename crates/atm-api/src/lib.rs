@@ -450,12 +450,13 @@ fn forget(record_path: &Path) {
     }
 }
 
-/// The detached server process: serve on the first free port from `first_port`, record it in `home`, run until
-/// stopped (SIGTERM or SIGINT, which remove the record).
+/// The detached server process: serve `runtime`'s workspaces on the first free port from `first_port`, record it in
+/// its state folder, run until stopped (SIGTERM or SIGINT, which remove the record).
 ///
 /// # Errors
 /// No free port, the record can't be written, or the server can't run.
-pub fn serve(home: &Path, first_port: u16) -> Result<(), String> {
+pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), String> {
+    let home = runtime.config().state_dir();
     let (version, build) = page_tags(PAGE);
     let Some((v4, v6)) = listen(first_port) else {
         return Err(format!(
@@ -471,7 +472,7 @@ pub fn serve(home: &Path, first_port: u16) -> Result<(), String> {
         build: build.clone(),
         home: home_id(home),
         hashes: script_hashes(PAGE),
-        projects: routes::Projects::new(home),
+        projects: routes::Projects::of(runtime.workspaces()),
         page: with_session(PAGE, &session),
         session,
     });

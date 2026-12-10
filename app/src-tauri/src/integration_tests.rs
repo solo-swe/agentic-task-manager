@@ -103,7 +103,7 @@ fn head_of(home: &Path) -> String {
 /// What the REST API answers for `path?query`: its status, and its body (as JSON, without `generated_at`, when
 /// it is JSON).
 fn rest(home: &Path, path: &str, query: &str) -> (u16, Value, Vec<u8>) {
-    let projects = atm_api::routes::Projects::new(home);
+    let projects = atm_api::routes::Projects::of(atm_lib::Workspaces::at(home));
     let response = atm_api::routes::serve(
         &projects,
         path,

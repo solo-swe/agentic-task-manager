@@ -324,8 +324,31 @@ fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
     assert_eq!(drafts().unstamped()["drafts"], json!([]));
 }
 
-/// Each change, as the user: what it wrote, and its answer (201 with what it made, 200 with what it changed), never
-/// kept
+/// A change's answer: `status`, never kept, untagged.
+fn check(got: &Answer, status: StatusCode) {
+    assert_eq!(got.status, status, "{}", got.json());
+    assert_eq!(got.header("cache-control"), "no-store");
+    assert_eq!(got.tag(), "");
+}
+
+/// Review `cr`'s status, as atm-lib lists it now.
+fn listed_status(fixture: &Fixture, cr: &str) -> Option<Value> {
+    let listed = json!(
+        fixture
+            .member("p1")
+            .reviews(&ReviewQuery::default())
+            .unwrap()
+    );
+    listed["reviews"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["review"]["reference"] == cr)
+        .map(|e| e["review"]["status"].clone())
+}
+
+/// Each change to a review's tasks and comments, as the user: what it wrote, and its answer (201 with what it made,
+/// 200 with what it changed)
 #[test]
 fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     let dir = TestDir::new();
@@ -339,11 +362,6 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         )
     };
     let page = || json!(fixture.member("p1").review(&r("CR-1"), None, None).unwrap()).to_string();
-    let check = |got: &Answer, status: StatusCode| {
-        assert_eq!(got.status, status, "{}", got.json());
-        assert_eq!(got.header("cache-control"), "no-store");
-        assert_eq!(got.tag(), "");
-    };
 
     let tasks = send(
         &fixture,
@@ -415,7 +433,13 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
         json!({"review": "CR-1", "comment": id})
     );
     assert!(!page().contains(r#""resolved":false"#), "{}", page());
+}
 
+/// A decision, and closing: their answers, and the status they leave
+#[test]
+fn a_decision_and_closing_answer_the_status_they_leave() {
+    let dir = TestDir::new();
+    let fixture = with_review(&dir);
     // The author decides their own review only overriding who decides
     let decided = send(
         &fixture,
@@ -425,7 +449,7 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     );
     check(&decided, StatusCode::CREATED);
     assert_eq!(decided.unstamped()["status"], "approved");
-    assert_eq!(reviews()["reviews"][0]["review"]["status"], "approved");
+    assert_eq!(listed_status(&fixture, "CR-1"), Some(json!("approved")));
 
     // An approved review has ended: another is closed
     let opened = send(
@@ -444,16 +468,8 @@ fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
     );
     check(&closed, StatusCode::OK);
     assert_eq!(closed.unstamped()["status"], "closed");
-    let status = |cr: &str| {
-        reviews()["reviews"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|e| e["review"]["reference"] == cr)
-            .map(|e| e["review"]["status"].clone())
-    };
-    assert_eq!(status("CR-1"), Some(json!("approved")));
-    assert_eq!(status("CR-2"), Some(json!("closed")));
+    assert_eq!(listed_status(&fixture, "CR-1"), Some(json!("approved")));
+    assert_eq!(listed_status(&fixture, "CR-2"), Some(json!("closed")));
 }
 
 /// What atm-lib refuses (the rules, a malformed text, no such review or comment, nothing to review): its status and

@@ -15,7 +15,7 @@ use crate::process::{ProcessIdentity, is_atm_server, pid_exists};
 use atm_common::dashboard::{
     PAGE, SCAN_PORTS, SERVER_LOG, SERVER_RECORD, home_id, page_tags, parse_version, whoami,
 };
-use atm_common::home::{ensure_home, legacy_folder_of, state_dir};
+use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of, state_dir};
 use atm_common::py::py_str_opt;
 use atm_common::time::{parse_iso, real_now};
 use atm_common::{Error, Result};
@@ -790,9 +790,15 @@ pub fn service(args: &ServiceArgs, ctx: Context, cwd: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `atm _serve <home> <port>`: the server process itself (atm-api), until it is stopped.
+/// `atm _serve <home> <port>`: the server process itself (atm-api), until it is stopped: atm's runtime as its
+/// configuration has it, in the state folder `home` (the one `atm service` records it in).
 pub fn serve(home: &Path, port: u16) -> u8 {
-    match atm_api::serve(&atm_common::home::absolute(home), port) {
+    let home = atm_common::home::absolute(home);
+    let served = atm_common::ConfigValues::of(&[(STATE_DIR_KEY, &home.to_string_lossy())])
+        .and_then(|parameters| atm_lib::AtmRuntime::load(&parameters))
+        .map_err(|e| e.to_string())
+        .and_then(|runtime| atm_api::serve(&runtime, port));
+    match served {
         Ok(()) => 0,
         Err(message) => {
             eprintln!("atm: {message}");

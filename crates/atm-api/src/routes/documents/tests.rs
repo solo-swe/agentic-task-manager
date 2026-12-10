@@ -418,7 +418,7 @@ fn the_listing_is_a_304_until_its_documents_or_query_change() {
     );
     let edits: [RepositoryEdit; 3] = [
         ("a document added", |r| {
-            r.file("new.md").data = b"# New".to_vec()
+            r.file("new.md").data = b"# New".to_vec();
         }),
         ("a document changed", |r| r.file("README.md").modified += 1),
         ("the commit", |r| r.head = Some("c".repeat(40))),
