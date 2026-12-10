@@ -39,7 +39,7 @@ impl Project {
             actor: None,
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
-            state_dir: None,
+            runtime: None,
             vcs: None,
             reviews: None,
             opened: Some((opened.root, opened.config)),

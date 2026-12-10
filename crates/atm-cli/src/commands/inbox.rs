@@ -242,11 +242,7 @@ fn print_thread(item: &InboxItem) {
 
 /// The user's registered project `name` names (its key or ID, never a path), other than `here` (ATM-773).
 fn other_project(here: &Project, name: &str) -> Result<Project> {
-    Project::open(&atm_lib::foreign::registered_project(
-        &here.state_dir(),
-        name,
-        here.root(),
-    )?)
+    atm_lib::foreign::registered_project(here, name)
 }
 
 /// An item as `atm inbox show` and `reply` take it: `ATM-IN-3` or `IN-3`; another registered project's by its key

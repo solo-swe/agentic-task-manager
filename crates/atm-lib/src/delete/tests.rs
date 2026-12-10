@@ -162,6 +162,55 @@ fn each_refusal_deletes_nothing_and_every_reason_is_given() {
     assert!(!ids(&p).contains(&"u5".to_string()));
 }
 
+/// ATM-919: a task another project's task waits for (working or archived there), among the projects its atm's
+/// workspaces list, is refused, named by that task's key; a reference to another task of it doesn't count
+#[test]
+fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
+    let here = |tasks: Value| {
+        let meta = json!({"id": "here", "key": "ATM", "next_number": 6, "format": 2});
+        crate::schemes::MemoryProject::new(
+            MemoryStore::new(list(tasks), Vec::new(), &object(meta)).unwrap(),
+        )
+    };
+    let there = |tasks: Value, archived: Value| {
+        let meta = json!({"id": "there", "key": "LFB", "next_number": 9, "format": 2});
+        crate::schemes::MemoryProject::new(
+            MemoryStore::new(list(tasks), list(archived), &object(meta)).unwrap(),
+        )
+    };
+    let fixture = crate::runtime::MemoryRuntime::of(here(json!([
+        t(1, "todo", json!({})),
+        t(2, "todo", json!({})),
+        t(3, "todo", json!({})),
+    ])))
+    .listing(
+        "work",
+        "p2",
+        there(
+            json!([
+                t(7, "todo", json!({"dependencies": ["here:u1"]})),
+                t(8, "todo", json!({"related": ["here:u3"]}))
+            ]),
+            json!([t(6, "done", json!({"dependencies": ["here:u2"]}))]),
+        ),
+    );
+    let mut p = fixture
+        .member("p1")
+        .project()
+        .unwrap()
+        .with_actor(Some("Hakan Serce".into()));
+    let error = ask(&mut p, &["u1", "u2"], false).unwrap_err();
+    assert!(
+        matches!(&error, Error::Refused(m)
+            if m.contains("ATM-1 is waited for by LFB-7") && m.contains("ATM-2 is waited for by LFB-6")),
+        "{error:?}"
+    );
+    assert_eq!(ids(&p), ["u1", "u2", "u3"], "nothing deleted");
+    // Only related there: deleted
+    ask(&mut p, &["u3"], false).unwrap();
+    assert_eq!(ids(&p), ["u1", "u2"]);
+}
+
 #[test]
 fn an_unknown_task_or_none_is_refused() {
     let mut p = project(json!([t(1, "todo", json!({}))]), json!([]), json!({}));

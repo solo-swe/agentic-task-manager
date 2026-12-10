@@ -1209,6 +1209,79 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
     );
 }
 
+/// A project in memory keyed `key` (`meta.id` its lowercase), its inbox of `items`
+fn keyed(key: &str, items: &[Value]) -> crate::schemes::MemoryProject {
+    let meta = json!({"id": key.to_lowercase(), "key": key, "format": 2, "next_number": 1});
+    crate::schemes::MemoryProject::new(
+        MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap())
+            .unwrap()
+            .with_inbox(read(inbox(items)), read(empty_inbox())),
+    )
+}
+
+/// An open item left by `from`, its question waiting on it
+fn asking(id: &str, from: &str) -> Value {
+    let mut it = item(id, "created", None);
+    it["from_project"] = json!(from);
+    it["replies"] = json!([{"id": "r1", "kind": "question", "body": "?"}]);
+    it
+}
+
+/// ATM-919: across the other projects its atm's workspaces list, what they ask of this one, each from the project it
+/// is in; none when nothing is asked or there are no others
+#[test]
+fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
+    let fixture = crate::runtime::MemoryRuntime::of(keyed("LFB", &[asking("IN-1", "ATM")]))
+        .listing(
+            "default",
+            "p2",
+            keyed("ATM", &[asking("IN-1", "LFB"), asking("IN-2", "OTHER")]),
+        )
+        .listing(
+            "work",
+            "p3",
+            keyed("WEB", &[asking("IN-4", "lfb"), asking("IN-5", "LFB")]),
+        )
+        .listing("work", "p4", keyed("DOC", &[]));
+    let lfb = fixture.member("p1").project().unwrap();
+    let asked: Vec<(String, String, String)> = asked_of(&lfb)
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.project, a.project_name, a.item.item.id().to_string()))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            ("atm".into(), "ATM".into(), "IN-1".into()),
+            ("web".into(), "WEB".into(), "IN-4".into()),
+            ("web".into(), "WEB".into(), "IN-5".into()),
+        ]
+    );
+    assert_eq!(
+        asked_elsewhere(&lfb).unwrap(),
+        [("ATM".to_string(), 1), ("WEB".to_string(), 2)]
+    );
+    // Its own inbox's questions aren't asked elsewhere; nothing asked of DOC
+    let doc = fixture.workspaces();
+    let doc = doc
+        .get(&atm_common::WorkspaceId::parse("work").unwrap())
+        .unwrap()
+        .member(&atm_common::ProjectId::parse("p4").unwrap())
+        .unwrap()
+        .project()
+        .unwrap();
+    assert_eq!(asked_of(&doc).unwrap().len(), 0);
+    assert_eq!(asked_elsewhere(&doc).unwrap(), []);
+    // Alone: none
+    let alone = crate::runtime::MemoryRuntime::of(keyed("LFB", &[]));
+    assert_eq!(
+        asked_of(&alone.member("p1").project().unwrap())
+            .unwrap()
+            .len(),
+        0
+    );
+}
+
 // The page's reply (ATM-811, docs/inbox-replies-design.md §5)
 
 #[test]

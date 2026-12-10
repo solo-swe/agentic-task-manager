@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::query::{Filters, task_views};
+use crate::runtime::MemoryRuntime;
+use crate::schemes::MemoryProject;
+use crate::test_dir::TestDir;
 
 const API: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
 const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
@@ -336,50 +339,135 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
     assert_eq!(states(&a)[0]["kind"], json!("done"));
 }
 
-/// ATM-772: another registered project, by its key (any case) or its ID; never the one asking; none or two of a key
-/// refused, saying which there are
+/// A project in memory, its `meta.id` `id` and its key `key` (none for "")
+fn keyed(id: &str, key: &str) -> MemoryProject {
+    let mut meta = json!({"id": id, "format": 2, "next_number": 1});
+    if !key.is_empty() {
+        meta["key"] = json!(key);
+    }
+    MemoryProject::new(MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap())
+}
+
+/// The project `workspace` lists as `id`, opened by the runtime, as a front end opens it
+fn opened(fixture: &MemoryRuntime, workspace: &str, id: &str) -> Project {
+    fixture
+        .runtime()
+        .open_project(
+            &ProjectAddress::parse(&format!("memory:{workspace}.{id}")).unwrap(),
+            false,
+        )
+        .unwrap()
+}
+
+/// The `meta.id`s of the projects [`other_projects`] lists beside `project`, in order
+fn others_of(project: &Project) -> Vec<String> {
+    other_projects(project)
+        .iter()
+        .map(|p| {
+            p.store()
+                .record()
+                .unwrap()
+                .project_id()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect()
+}
+
+/// ATM-919: the other projects are those the workspaces of the atm the project runs in list, each once, never itself;
+/// one that can't be opened left out
+#[test]
+fn other_projects_are_those_its_atms_workspaces_list_but_itself() {
+    // None: it is the only one
+    let alone = MemoryRuntime::of(keyed("a-id", "LFB"));
+    assert_eq!(
+        others_of(&opened(&alone, "default", "p1")),
+        Vec::<String>::new()
+    );
+    // Many, in the workspaces' order (default first, then by ID); a folder two workspaces list, once; one that can't be
+    // opened left out
+    let dir = TestDir::new();
+    dir.with_file(
+        &format!("d/{TASK_DIR}/tasks.json"),
+        r#"{"meta": {"id": "d-id", "format": 2}, "tasks": []}"#,
+    );
+    let d = dir.path().join("d");
+    let fixture = MemoryRuntime::of(keyed("a-id", "LFB"))
+        .listing("default", "p2", keyed("b-id", "ATM"))
+        .listing_folder("arts", "d", &d)
+        .listing("work", "p3", keyed("c-id", ""))
+        .listing_folder("work", "d", &d)
+        .listing_folder("work", "gone", &dir.path().join("gone"));
+    let a = opened(&fixture, "default", "p1");
+    assert_eq!(others_of(&a), ["b-id", "d-id", "c-id"]);
+    // Opened by its runtime, on its clock
+    assert!(
+        other_projects(&a)
+            .iter()
+            .all(|p| p.now() == MemoryRuntime::NOW)
+    );
+    // Itself is never listed, whichever workspace it was opened from
+    assert_eq!(
+        others_of(&opened(&fixture, "default", "p2")),
+        ["a-id", "d-id", "c-id"]
+    );
+    let from_work = fixture
+        .runtime()
+        .open_project(&ProjectAddress::of_folder(&d), false)
+        .unwrap();
+    assert_eq!(others_of(&from_work), ["a-id", "b-id", "c-id"]);
+}
+
+/// ATM-772: another registered project, by its key (any case) or its ID, opened; never the one asking; none or two of
+/// a key refused, saying which there are
 #[test]
 fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
-    let scene = Scene::new("named");
-    for name in ["ATM", "atm", " atm ", scene.id.as_str()] {
+    let id_of = |p: Project| {
+        p.store()
+            .record()
+            .unwrap()
+            .project_id()
+            .unwrap()
+            .to_string()
+    };
+    let fixture =
+        MemoryRuntime::of(keyed("a-id", "LFB")).listing("work", "p2", keyed("b-id", "ATM"));
+    let a = opened(&fixture, "default", "p1");
+    for name in ["ATM", "atm", " atm ", "b-id"] {
         assert_eq!(
-            registered_project(&home(), name, None).unwrap(),
-            scene.b,
+            id_of(registered_project(&a, name).unwrap()),
+            "b-id",
             "{name}"
         );
     }
     // The one asking isn't another project
-    let found = registered_project(&home(), "ATM", Some(&scene.b)).unwrap_err();
-    assert!(matches!(found, Error::NotFound(_)), "{found}");
-    // None of that name: the registered ones named
-    let missing = registered_project(&home(), "LFB", None).unwrap_err();
-    assert!(matches!(missing, Error::NotFound(_)));
-    assert!(missing.to_string().contains("registered: ATM"), "{missing}");
-    // A second project of the same key: refused, by their IDs
-    let c = scene.dir.join("c");
-    std::fs::create_dir_all(c.join(TASK_DIR)).unwrap();
-    std::fs::write(
-        c.join(TASK_DIR).join("tasks.json"),
-        json!({"meta": {"id": "c-id", "key": "ATM", "format": 2}, "tasks": []}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        scene.dir.join("home/workspaces/default.json"),
-        json!({"version": 1, "projects": [
-            {"id": "b", "name": "atm", "path": scene.b.to_string_lossy()},
-            {"id": "c", "name": "other", "path": c.to_string_lossy()},
-        ]})
-        .to_string(),
-    )
-    .unwrap();
-    let both = registered_project(&home(), "ATM", None).unwrap_err();
-    assert!(matches!(both, Error::Invalid(_)), "{both}");
-    assert!(both.to_string().contains("c-id"), "{both}");
-    // Named by its ID, either one
-    assert_eq!(registered_project(&home(), "c-id", None).unwrap(), c);
-    // Nothing registered: says how to register one
-    scene.register(false);
-    let none = registered_project(&home(), "ATM", None).unwrap_err();
+    let own = registered_project(&a, "LFB").err().unwrap();
+    assert!(
+        matches!(&own, Error::NotFound(m) if m.contains("registered: ATM")),
+        "{own}"
+    );
+    // None of that name: the others named, by key, else ID
+    let fixture = fixture.listing("work", "p3", keyed("c-id", ""));
+    let a = opened(&fixture, "default", "p1");
+    let missing = registered_project(&a, "XYZ").err().unwrap();
+    assert!(
+        matches!(&missing, Error::NotFound(m) if m.contains("registered: ATM, c-id")),
+        "{missing}"
+    );
+    // A second project of the same key: refused, by their IDs; each found by its ID
+    let fixture = fixture.listing("work", "p4", keyed("d-id", "atm"));
+    let a = opened(&fixture, "default", "p1");
+    let both = registered_project(&a, "ATM").err().unwrap();
+    assert!(
+        matches!(&both, Error::Invalid(m) if m.contains("b-id, d-id")),
+        "{both}"
+    );
+    assert_eq!(id_of(registered_project(&a, "d-id").unwrap()), "d-id");
+    // Nothing else registered: says how to register one
+    let alone = MemoryRuntime::of(keyed("a-id", "LFB"));
+    let none = registered_project(&opened(&alone, "default", "p1"), "ATM")
+        .err()
+        .unwrap();
     assert!(
         none.to_string().contains("atm workspace add-project"),
         "{none}"

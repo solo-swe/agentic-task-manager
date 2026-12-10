@@ -10,10 +10,14 @@ mod references;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use atm_common::{Actor, Clock, Environment, Error, Result, SystemClock, SystemEnvironment};
+use atm_common::{
+    Actor, Clock, Environment, Error, ProjectAddress, Result, SystemClock, SystemEnvironment,
+};
 use atm_db::working::ChangeData;
 use atm_db::{ProjectConfig, Store};
 use atm_vcs::Vcs;
+
+use crate::AtmRuntime;
 
 /// A review store a project was given, shared by everything that reads or writes its reviews (as file stores on one
 /// folder share it).
@@ -28,8 +32,9 @@ pub struct Project {
     clock: Arc<dyn Clock>,
     /// Where its environment variables come from (ATM-918): the process's, a fake in the unit tests
     environment: Arc<dyn Environment>,
-    /// atm's state folder, as the `AtmRuntime` that opened it gave it; else as its environment names it
-    state_dir: Option<PathBuf>,
+    /// The atm it runs in and where that atm found it, when one opened it ([`AtmRuntime::open_project`]): its state
+    /// folder, and the other projects its workspaces list
+    runtime: Option<(AtmRuntime, ProjectAddress)>,
     /// The version control it was given, over the one its settings name
     vcs: Option<Vcs>,
     /// The review store it was given, over the folder under its task folder
@@ -48,18 +53,37 @@ impl Project {
             actor: None,
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
-            state_dir: None,
+            runtime: None,
             vcs: None,
             reviews: None,
             opened: None,
         }
     }
 
-    /// The same project, with atm's state folder `state_dir` (its `AtmRuntime`'s configuration's).
+    /// The same project, run in `runtime`, which found it at `address`: on its clock, in its environment, with its
+    /// state folder.
     #[must_use]
-    pub fn with_state_dir(mut self, state_dir: PathBuf) -> Self {
-        self.state_dir = Some(state_dir);
+    pub(crate) fn in_runtime(mut self, runtime: AtmRuntime, address: ProjectAddress) -> Self {
+        self.clock = Arc::clone(runtime.clock());
+        self.environment = Arc::clone(runtime.environment());
+        self.runtime = Some((runtime, address));
         self
+    }
+
+    /// The atm that opened it, if one did.
+    #[must_use]
+    pub(crate) fn given_runtime(&self) -> Option<&AtmRuntime> {
+        self.runtime.as_ref().map(|(runtime, _)| runtime)
+    }
+
+    /// Where it is: the address the atm that opened it found it at, else its root folder's; none for a store given
+    /// directly.
+    #[must_use]
+    pub fn address(&self) -> Option<ProjectAddress> {
+        match &self.runtime {
+            Some((_, address)) => Some(address.clone()),
+            None => self.root().map(ProjectAddress::of_folder),
+        }
     }
 
     /// The same project, on `clock`.
@@ -88,13 +112,14 @@ impl Project {
         self.environment.var(name)
     }
 
-    /// atm's state folder: the one it was given, else as its environment names it
+    /// atm's state folder: the configuration's of the atm that opened it, else as its environment names it
     /// ([`atm_common::home::state_dir_in`]).
     #[must_use]
     pub fn state_dir(&self) -> PathBuf {
-        self.state_dir
-            .clone()
-            .unwrap_or_else(|| atm_common::home::state_dir_in(&*self.environment))
+        match &self.runtime {
+            Some((runtime, _)) => runtime.config().state_dir().to_path_buf(),
+            None => atm_common::home::state_dir_in(&*self.environment),
+        }
     }
 
     /// Its clock.

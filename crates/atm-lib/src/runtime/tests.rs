@@ -97,21 +97,43 @@ fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
     );
 }
 
-/// The runtime a project runs in: the workspaces of its state folder, its clock and its environment
+/// The runtime a project runs in: the one that opened it, its workspaces and where it found it; on the project's
+/// clock and in its environment
 #[test]
-fn a_projects_runtime_is_its_state_folder_clock_and_environment() {
-    let dir = TestDir::new();
+fn a_projects_runtime_is_the_one_that_opened_it() {
     let project = of_parts()
         .open_project(&memory("memory:app"), false)
         .unwrap()
-        .with_state_dir(dir.path().to_path_buf());
+        .with_clock(Arc::new(FixedClock::at(2_000)));
+    assert_eq!(project.address(), Some(memory("memory:app")));
     let runtime = AtmRuntime::of_project(&project);
-    assert_eq!(runtime.config().state_dir(), dir.path());
-    assert_eq!(runtime.clock().now(), 1_000);
+    assert_eq!(
+        runtime.workspaces().ids(),
+        [WorkspaceId::default_workspace(), workspace_named("work")]
+    );
+    assert_eq!(runtime.clock().now(), 2_000);
     assert_eq!(
         runtime.environment().var("ATM_AGENT").as_deref(),
         Some("claude:x")
     );
+}
+
+/// A project no runtime opened runs in the atm of its state folder: its workspaces in files there, its clock and
+/// environment; it is where its root folder is
+#[test]
+fn a_project_no_runtime_opened_runs_in_its_state_folders_atm() {
+    let dir = TestDir::new();
+    let environment = FakeEnvironment::of(&[("ATM_STATE_DIR", dir.path().to_str().unwrap())]);
+    let project = crate::Project::new(Box::new(
+        MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap(),
+    ))
+    .with_environment(Arc::new(environment))
+    .with_clock(Arc::new(FixedClock::at(3_000)));
+    assert_eq!(project.address(), None, "a store given directly is nowhere");
+    assert_eq!(project.state_dir(), dir.path());
+    let runtime = AtmRuntime::of_project(&project);
+    assert_eq!(runtime.config().state_dir(), dir.path());
+    assert_eq!(runtime.clock().now(), 3_000);
     assert!(
         runtime
             .workspaces()
@@ -154,6 +176,7 @@ fn a_folders_project_is_opened_as_its_config_file_says() {
     let folder = ProjectAddress::of_folder(&dir.path().join("app"));
     let project = runtime.open_project(&folder, false).unwrap();
     assert_eq!(project.root(), Some(dir.path().join("app").as_path()));
+    assert_eq!(project.address(), Some(folder.clone()));
     assert_eq!(project.now(), 1_000);
     // What opening a folder refuses is refused through it too
     dir.with_file(&format!("app/{TASK_DIR}/config"), "store = cloud\n");

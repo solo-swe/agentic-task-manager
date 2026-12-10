@@ -56,11 +56,14 @@ impl AtmRuntime {
         Self::new(config, workspaces)
     }
 
-    /// The runtime `project` runs in, as far as it holds it: its state folder's workspaces, its clock and environment
-    /// (a unit test's, so what it opens through them reads nothing of the user's).
+    /// The runtime `project` runs in: the one that opened it, else its state folder's workspaces in files; on its clock
+    /// and in its environment either way (a unit test's, so what is opened through them reads nothing of the user's).
     #[must_use]
     pub fn of_project(project: &Project) -> Self {
-        Self::of(AtmConfig::new(project.state_dir()))
+        project
+            .given_runtime()
+            .cloned()
+            .unwrap_or_else(|| Self::of(AtmConfig::new(project.state_dir())))
             .with_clock(Arc::clone(project.clock()))
             .with_environment(Arc::clone(project.environment()))
     }
@@ -136,10 +139,7 @@ impl AtmRuntime {
     /// A scheme it has none of; what the scheme refuses.
     pub fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
         let project = self.schemes.open(address, tolerant)?;
-        Ok(project
-            .with_clock(Arc::clone(&self.clock))
-            .with_environment(Arc::clone(&self.environment))
-            .with_state_dir(self.config.state_dir().to_path_buf()))
+        Ok(project.in_runtime(self.clone(), address.clone()))
     }
 }
 

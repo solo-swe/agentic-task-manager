@@ -23,9 +23,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use atm_common::keys::{key_of, keys_format, project_key, resolve};
-use atm_common::{Error, Kind, ProjectRecord, Result, Revision, Task, Vocabulary};
+use atm_common::{Error, Kind, ProjectAddress, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde::Serialize;
 
+use crate::AtmRuntime;
 use crate::project::Project;
 use crate::workspaces::Workspaces;
 
@@ -307,39 +308,34 @@ fn project_by_id(id: &str) -> Option<ForeignProject> {
     Some(other)
 }
 
-/// How a project is named to another: its key, else its `meta.id`.
-fn name_of(snapshot: &Snapshot) -> String {
-    snapshot
-        .key()
-        .map(String::from)
-        .or_else(|| snapshot.meta_id.clone())
-        .unwrap_or_default()
-}
-
-/// The folder of the project registered in the state folder `home` (but the one at `except`) that `name` names: its
-/// key in any case, or its `meta.id` (ATM-772: `atm inbox add --project`). Only the user's registered projects, as
-/// ADR-007 §7 finds another project's task.
+/// The other project that `name` names among those [`other_projects`] lists: its key in any case, or its `meta.id`
+/// (ATM-772: `atm inbox add --project`), opened to be changed. Only the user's registered projects, as ADR-007 §7 finds
+/// another project's task.
 ///
 /// # Errors
-/// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID).
-pub fn registered_project(home: &Path, name: &str, except: Option<&Path>) -> Result<PathBuf> {
+/// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID); as
+/// [`AtmRuntime::open_project`] for the one found.
+pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
     let name = name.trim();
-    let others = registered(home, except);
-    let found: Vec<&ForeignProject> = others
+    let others = listed_others(project);
+    let found: Vec<&OtherProject> = others
         .iter()
         .filter(|o| {
-            o.snapshot
-                .key()
+            o.key
+                .as_deref()
                 .is_some_and(|k| k.eq_ignore_ascii_case(name))
-                || o.snapshot.meta_id.as_deref() == Some(name)
+                || o.id.as_deref() == Some(name)
         })
         .collect();
     match found.as_slice() {
-        [one] => Ok(one.folder.clone()),
+        [one] => AtmRuntime::of_project(project).open_project(&one.address, false),
         [] => {
-            let mut names: Vec<String> = others.iter().map(|o| name_of(&o.snapshot)).collect();
-            names.retain(|n| !n.is_empty());
-            names.sort();
+            let mut names: Vec<&str> = others
+                .iter()
+                .filter_map(|o| o.key.as_deref().or(o.id.as_deref()))
+                .filter(|n| !n.is_empty())
+                .collect();
+            names.sort_unstable();
             Err(Error::NotFound(format!(
                 "no registered project {name:?}{}",
                 if names.is_empty() {
@@ -355,30 +351,73 @@ pub fn registered_project(home: &Path, name: &str, except: Option<&Path>) -> Res
             several.len(),
             several
                 .iter()
-                .filter_map(|o| o.snapshot.meta_id.clone())
+                .filter_map(|o| o.id.as_deref())
                 .collect::<Vec<_>>()
                 .join(", ")
         ))),
     }
 }
 
-/// Every project registered beside `project` (in its state folder) but itself, opened as far as it can be; one that
-/// can't be is left out (ATM-810: the questions other projects' inboxes ask about what this one left there).
+/// Every project the workspaces of the atm `project` runs in list ([`AtmRuntime::of_project`]), each once (a project
+/// in several workspaces is one), but itself, opened by its scheme as far as it can be; one that can't be opened is
+/// left out, as is one whose task data can't be read (ATM-810: the questions other projects' inboxes ask about what
+/// this one left there).
 #[must_use]
 pub fn other_projects(project: &Project) -> Vec<Project> {
-    registered(&project.state_dir(), project.root())
+    listed_others(project)
         .into_iter()
-        .filter_map(|o| Project::open_tolerant(&o.folder).ok())
+        .map(|o| o.project)
         .collect()
 }
 
-/// The projects registered in `home` (but the one at `except`) whose key (`meta.key`) is `key`, in any case.
-#[must_use]
-pub fn projects_with_key(home: &Path, key: &str, except: Option<&Path>) -> Vec<Project> {
-    with_key(home, key, except)
-        .into_iter()
-        .filter_map(|o| Project::open_tolerant(&o.folder).ok())
-        .collect()
+/// Another project as [`other_projects`] finds it: where, its key and ID, and the project.
+struct OtherProject {
+    address: ProjectAddress,
+    key: Option<String>,
+    id: Option<String>,
+    project: Project,
+}
+
+fn listed_others(project: &Project) -> Vec<OtherProject> {
+    let runtime = AtmRuntime::of_project(project);
+    let workspaces = runtime.workspaces();
+    let mut seen: Vec<ProjectAddress> = project.address().map(same_place).into_iter().collect();
+    let mut others = Vec::new();
+    for workspace in workspaces.ids().iter().filter_map(|id| workspaces.get(id)) {
+        for entry in workspace.entries() {
+            let Ok(address) = entry.address() else {
+                continue;
+            };
+            let place = same_place(address.clone());
+            if seen.contains(&place) {
+                continue;
+            }
+            seen.push(place);
+            let Ok(other) = runtime.open_project(&address, true) else {
+                continue;
+            };
+            let Ok(record) = other.store().record() else {
+                continue;
+            };
+            let key = project_key(record).map(String::from);
+            let id = record.project_id().map(String::from);
+            others.push(OtherProject {
+                address,
+                key,
+                id,
+                project: other,
+            });
+        }
+    }
+    others
+}
+
+/// `address`, a folder's as the folder it really is: two addresses of one place are one.
+fn same_place(address: ProjectAddress) -> ProjectAddress {
+    match address.folder() {
+        Some(folder) => ProjectAddress::of_folder(&real(&folder)),
+        None => address,
+    }
 }
 
 fn with_key(home: &Path, key: &str, except: Option<&Path>) -> Vec<ForeignProject> {
