@@ -265,34 +265,27 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 Project::open(cwd)?.with_actor(Some(agent_identity(agent.as_deref(), cwd)));
             let result = record_merge(&mut project, pr, at.as_deref())?;
             if ctx.json {
-                print_json(&result);
+                print_json(&json!(result));
                 return Ok(());
             }
-            let ids: Vec<String> = result["tasks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(py_str)
-                .collect();
-            if ids.is_empty() {
+            if result.tasks.is_empty() {
                 println!("PR #{pr}: already recorded as merged");
             } else {
-                println!("PR #{pr} merged: {}", ids.join(", "));
+                println!("PR #{pr} merged: {}", result.tasks.join(", "));
             }
-            for release in result["released"].as_array().into_iter().flatten() {
-                println!("Released {}: all its tasks are merged.", py_str(release));
+            for release in &result.released {
+                println!("Released {release}: all its tasks are merged.");
             }
-            for (release, waiting) in result["pending"].as_object().into_iter().flatten() {
-                let waiting: Vec<String> = waiting
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(py_str)
-                    .collect();
-                let verb = if waiting.len() == 1 { "is" } else { "are" };
+            for pending in &result.pending {
+                let verb = if pending.waiting.len() == 1 {
+                    "is"
+                } else {
+                    "are"
+                };
                 println!(
-                    "{release} stays planned: {} {verb} not merged yet.",
-                    waiting.join(", ")
+                    "{} stays planned: {} {verb} not merged yet.",
+                    pending.release,
+                    pending.waiting.join(", ")
                 );
             }
         }
@@ -326,23 +319,20 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 return Ok(());
             };
             let result = set_repository(&mut project, &url, old.as_deref())?;
-            let moved = result["moved_links"].as_u64().unwrap_or(0);
+            let moved = result.moved_links;
             if ctx.json {
-                print_json(&json!({"repository": result["repository"], "moved_links": moved}));
+                print_json(&json!({"repository": result.repository, "moved_links": moved}));
             } else {
                 let links = if moved > 0 {
                     format!(
                         " ({moved} PR link{} moved from {})",
                         if moved == 1 { "" } else { "s" },
-                        py_str(&result["previous"])
+                        result.previous.as_deref().unwrap_or("None")
                     )
                 } else {
                     String::new()
                 };
-                println!(
-                    "Repository address set: {}{links}",
-                    py_str(&result["repository"])
-                );
+                println!("Repository address set: {}{links}", result.repository);
             }
         }
     }

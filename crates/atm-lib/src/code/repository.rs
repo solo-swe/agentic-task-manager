@@ -6,7 +6,7 @@ use atm_common::repository::{move_pr_links, repository_url};
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::project::Project;
 
@@ -18,13 +18,27 @@ pub fn get_repository(project: &Project) -> Result<Option<String>> {
     Ok(project.store().document()?.repository())
 }
 
+/// The repository's address once set, and the tasks' PR links that moved with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RepositoryMove {
+    pub repository: String,
+    /// How many PR links moved, in tasks.json and the archive.
+    pub moved_links: usize,
+    /// The address it moved from: the one given, else the one set before; none when there was none.
+    pub previous: Option<String>,
+}
+
 /// `atm vcs repository URL [--from OLD]`: set `meta.repository` to the web address of `url` (an http(s) URL or a git
 /// remote). When the repository moved (from `previous`, else the address set before), the tasks' PR links move with
-/// it, in tasks.json and the archive (T-273). Returns `{repository, moved_links, previous}`.
+/// it, in tasks.json and the archive (T-273).
 ///
 /// # Errors
 /// An address that isn't one.
-pub fn set_repository(project: &mut Project, url: &str, previous: Option<&str>) -> Result<Value> {
+pub fn set_repository(
+    project: &mut Project,
+    url: &str,
+    previous: Option<&str>,
+) -> Result<RepositoryMove> {
     let address = repository_url(url).ok_or_else(|| {
         Error::Invalid(format!(
             "{} is not a repository address: give an http(s) URL or a git remote",
@@ -49,7 +63,11 @@ pub fn set_repository(project: &mut Project, url: &str, previous: Option<&str>) 
             moved += move_pr_links(work.tasks(), before, &address);
             moved += move_pr_links(work.archive()?.tasks_mut(), before, &address);
         }
-        Ok(json!({"repository": address, "moved_links": moved, "previous": before}))
+        Ok(RepositoryMove {
+            repository: address.clone(),
+            moved_links: moved,
+            previous: before,
+        })
     })
 }
 

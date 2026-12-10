@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::super::test_support::{NOW, project, stored};
-use super::{record_merge, record_pr};
+use super::{MergeRecord, PendingRelease, record_merge, record_pr};
 use crate::project::Project;
 
 const URL: &str = "https://github.com/solo/atm/pull/7";
@@ -67,6 +67,17 @@ fn a_merge_is_recorded_once_on_each_task_of_its_pr() {
     let merged = record_merge(&mut p, 7, Some("2026-04-30T12:00:00Z")).unwrap();
     assert_eq!(
         merged,
+        MergeRecord {
+            pr: 7,
+            tasks: vec!["T-1".into()],
+            already: vec!["T-2".into()],
+            released: vec![],
+            pending: vec![],
+        }
+    );
+    // Served with no release pending as an empty map
+    assert_eq!(
+        serde_json::to_value(&merged).unwrap(),
         json!({"pr": 7, "tasks": ["T-1"], "already": ["T-2"], "released": [], "pending": {}})
     );
     assert_eq!(
@@ -108,7 +119,7 @@ fn a_merge_needs_a_time_and_a_task_in_its_pr() {
 #[test]
 fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_merged() {
     let meta = json!({
-        "releases": [{"id": "1.0"}, {"id": "2.0"}, {"id": "0.9", "state": "released"}],
+        "releases": [{"id": "1.0"}, {"id": "2.0"}, {"id": "0.9", "state": "released"}, {"id": "10.0"}],
         "sprints": [{"id": "S1", "release": "2.0"}]
     });
     let mut p = with(
@@ -122,12 +133,42 @@ fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_m
             {"id": "T-4", "status": "done", "sprint": "S1", "pr": {"number": 7}},
             {"id": "T-5", "status": "in_progress", "sprint": "S1"},
             // 0.9 is released already: left as it is
-            {"id": "T-6", "status": "done", "release": "0.9", "pr": {"number": 7}}
+            {"id": "T-6", "status": "done", "release": "0.9", "pr": {"number": 7}},
+            // 10.0: two of its tasks aren't merged
+            {"id": "T-7", "status": "done", "release": "10.0", "pr": {"number": 7}},
+            {"id": "T-8", "status": "todo", "release": "10.0"},
+            {"id": "T-9", "status": "in_review", "release": "10.0", "pr": {"number": 8}}
         ]),
     );
     let merged = record_merge(&mut p, 7, Some("2026-05-02T00:00:00Z")).unwrap();
-    assert_eq!(merged["released"], json!(["1.0"]));
-    assert_eq!(merged["pending"], json!({"2.0": ["T-5"]}));
+    assert_eq!(merged.released, ["1.0"]);
+    assert_eq!(
+        merged.pending,
+        [
+            PendingRelease {
+                release: "2.0".into(),
+                waiting: vec!["T-5".into()]
+            },
+            PendingRelease {
+                release: "10.0".into(),
+                waiting: vec!["T-8".into(), "T-9".into()]
+            },
+        ]
+    );
+    // Served as a map, in the releases' order
+    let served = serde_json::to_value(&merged).unwrap();
+    assert_eq!(
+        served["pending"],
+        json!({"2.0": ["T-5"], "10.0": ["T-8", "T-9"]})
+    );
+    assert_eq!(
+        served["pending"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["2.0", "10.0"]
+    );
     let stored = p.store().document().unwrap().to_value();
     let releases = &stored["meta"]["releases"];
     assert_eq!(
@@ -158,8 +199,5 @@ fn a_project_without_releases_releases_nothing() {
         json!([{"id": "T-1", "status": "done", "release": "1.0", "pr": {"number": 7}}]),
     );
     let merged = record_merge(&mut p, 7, None).unwrap();
-    assert_eq!(
-        (merged["released"].clone(), merged["pending"].clone()),
-        (json!([]), json!({}))
-    );
+    assert_eq!((merged.released, merged.pending), (vec![], vec![]));
 }

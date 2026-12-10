@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::super::test_support::{FakeRepository, project, stored};
-use super::{ensure_repository, get_repository, set_repository};
+use super::{RepositoryMove, ensure_repository, get_repository, set_repository};
 use crate::project::Project;
 
 fn with(meta: Value, tasks: Value, archived: Value) -> Project {
@@ -45,7 +45,11 @@ fn a_new_address_moves_the_pr_links_of_the_old_one_in_both_files() {
     let set = set_repository(&mut p, "git@github.com:new/atm.git", None).unwrap();
     assert_eq!(
         set,
-        json!({"repository": "https://github.com/new/atm", "moved_links": 2, "previous": "https://github.com/old/atm"})
+        RepositoryMove {
+            repository: "https://github.com/new/atm".into(),
+            moved_links: 2,
+            previous: Some("https://github.com/old/atm".into()),
+        }
     );
     assert_eq!(
         stored(&p, "T-1")["pr"]["url"],
@@ -78,11 +82,34 @@ fn the_old_address_can_be_named_and_the_same_address_moves_nothing() {
         Some("https://gitlab.com/a/b"),
     )
     .unwrap();
-    assert_eq!(set["moved_links"], json!(1));
+    assert_eq!(set.moved_links, 1);
     let again = set_repository(&mut p, "https://github.com/a/b", None).unwrap();
     assert_eq!(
         again,
-        json!({"repository": "https://github.com/a/b", "moved_links": 0, "previous": "https://github.com/a/b"})
+        RepositoryMove {
+            repository: "https://github.com/a/b".into(),
+            moved_links: 0,
+            previous: Some("https://github.com/a/b".into()),
+        }
+    );
+}
+
+#[test]
+fn a_first_address_moves_nothing_and_comes_from_nowhere() {
+    let mut p = with(
+        json!({}),
+        json!([{"id": "T-1", "status": "done", "pr": {"number": 1, "url": "https://github.com/a/b/pull/1"}}]),
+        json!([]),
+    );
+    let set = set_repository(&mut p, "https://github.com/a/b", None).unwrap();
+    assert_eq!((set.moved_links, set.previous), (0, None));
+    // Serialized with no previous address as null
+    assert_eq!(
+        serde_json::to_value(
+            set_repository(&mut bare(json!({})), "https://github.com/c/d", None).unwrap()
+        )
+        .unwrap(),
+        json!({"repository": "https://github.com/c/d", "moved_links": 0, "previous": null})
     );
 }
 
