@@ -1,0 +1,266 @@
+//! The claims store: made of a file's object (its sections in order, what isn't one emptied, anything else dropped),
+//! each section read and changed by key in insertion order, its expired claims taken, and the copies the loop's rule
+//! and a page read.
+
+use serde_json::{Map, Value, json};
+
+use super::{Claim, ClaimsStore, Completion, Decision, Resolution, Wait, WaitingEntry};
+use crate::time::parse_iso;
+
+const AT: &str = "2026-05-01T10:00:00Z";
+const UNTIL: &str = "2026-05-01T12:00:00Z";
+const LATER: &str = "2026-05-01T13:00:00Z";
+
+fn store(stored: &Value) -> ClaimsStore {
+    ClaimsStore::from_map(stored.as_object().unwrap())
+}
+
+fn now(at: &str) -> i64 {
+    parse_iso(at).unwrap()
+}
+
+fn claim(task: &str, agent: &str, until: &str) -> Value {
+    json!({"task": task, "agent": agent, "lease_expires_at": until})
+}
+
+fn keys(store: &ClaimsStore) -> Vec<String> {
+    store.to_map().keys().cloned().collect()
+}
+
+#[test]
+fn a_store_has_every_section_in_order_and_nothing_else() {
+    let empty = ClaimsStore::default();
+    assert_eq!(
+        empty.to_map(),
+        json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}})
+            .as_object()
+            .cloned()
+            .unwrap()
+    );
+    assert_eq!(ClaimsStore::from_map(&Map::new()), empty);
+    let given = store(&json!({
+        "hints": {"archive": "2026-05-01"}, "other": 1, "claims": {"T-1": claim("T-1", "a", UNTIL)}
+    }));
+    assert_eq!(
+        keys(&given),
+        ["claims", "completed", "waiting", "resolved", "hints"]
+    );
+    assert_eq!(given.hint("archive"), Some("2026-05-01"));
+    assert_eq!(given.claimed().collect::<Vec<_>>(), ["T-1"]);
+}
+
+#[test]
+fn a_section_that_isnt_an_object_is_empty() {
+    for odd in [
+        json!([1]),
+        json!("x"),
+        json!(5),
+        json!(true),
+        json!(null),
+        json!(false),
+    ] {
+        let s = store(&json!({
+            "claims": odd, "completed": odd, "waiting": odd, "resolved": odd, "hints": odd
+        }));
+        assert_eq!(s, ClaimsStore::default(), "{odd}");
+    }
+}
+
+#[test]
+fn stores_with_the_same_entries_in_another_order_are_equal() {
+    let one = store(
+        &json!({"claims": {"T-1": claim("T-1", "a", UNTIL), "T-2": claim("T-2", "b", UNTIL)}}),
+    );
+    let other = store(
+        &json!({"claims": {"T-2": claim("T-2", "b", UNTIL), "T-1": claim("T-1", "a", UNTIL)}}),
+    );
+    assert_eq!(one, other);
+    assert_ne!(one, ClaimsStore::default());
+}
+
+#[test]
+fn claims_are_read_set_and_removed_by_task_in_the_order_taken() {
+    let mut s = store(&json!({"claims": {"T-2": claim("T-2", "b", UNTIL), "d": "not a claim"}}));
+    let new = Claim::new("T-1", Some("a"), (None, None), AT, UNTIL);
+    s.set_claim("T-1", &new);
+    assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d", "T-1"]);
+    assert_eq!(s.claim("T-1"), Some(new.clone()));
+    assert_eq!(s.claim("T-9"), None);
+    // An entry that isn't a claim object reads as one with no fields
+    assert_eq!(s.claim("d"), Some(Claim::default()));
+    assert_eq!(
+        s.claims().iter().map(Claim::task).collect::<Vec<_>>(),
+        [Some("T-2"), None, Some("T-1")]
+    );
+    assert_eq!(s.remove_claim("T-1"), Some(new));
+    assert_eq!(s.remove_claim("T-1"), None);
+    assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d"]);
+    // Set again on a task claimed: replaced where it was
+    s.set_claim(
+        "T-2",
+        &Claim::new("T-2", Some("c"), (None, None), AT, LATER),
+    );
+    assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d"]);
+    assert_eq!(s.claim("T-2").unwrap().agent(), Some("c"));
+}
+
+#[test]
+fn the_expired_claims_are_taken_in_the_order_taken_and_the_rest_kept() {
+    let mut s = store(&json!({"claims": {
+        "T-1": claim("T-1", "a", AT),
+        "T-2": claim("T-2", "b", LATER),
+        "T-3": {"task": "T-3", "agent": "c"},
+        "T-4": "not a claim",
+        "T-5": claim("T-5", "e", UNTIL)
+    }}));
+    let expired = s.take_expired(now(UNTIL));
+    assert_eq!(
+        expired
+            .iter()
+            .map(|(key, claim)| (key.as_str(), claim.task()))
+            .collect::<Vec<_>>(),
+        [
+            ("T-1", Some("T-1")),
+            ("T-3", Some("T-3")),
+            ("T-4", None),
+            ("T-5", Some("T-5"))
+        ]
+    );
+    assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2"]);
+    assert_eq!(s.take_expired(now(UNTIL)), []);
+    assert_eq!(ClaimsStore::default().take_expired(0), []);
+}
+
+#[test]
+fn the_live_store_keeps_only_the_claims_held_and_the_rest_whole() {
+    let s = store(&json!({
+        "claims": {
+            "T-1": claim("T-1", "a", LATER),
+            "T-2": claim("T-2", "b", AT),
+            "T-3": {"task": "T-3", "agent": null, "lease_expires_at": LATER}
+        },
+        "waiting": {"T-4": {"task": "T-4"}},
+        "hints": {"archive": "x"}
+    }));
+    let live = s.live(now(UNTIL));
+    assert_eq!(live.claimed().collect::<Vec<_>>(), ["T-1"]);
+    assert_eq!(live.waiting("T-4"), s.waiting("T-4"));
+    assert_eq!(live.hint("archive"), Some("x"));
+    // The store itself is unchanged
+    assert_eq!(s.claimed().count(), 3);
+}
+
+#[test]
+fn the_shown_store_has_no_lease_ends_nor_renewals() {
+    let mut renewed = Claim::new("T-1", Some("a"), (None, None), AT, UNTIL);
+    renewed.renew(LATER, AT);
+    let mut s = ClaimsStore::default();
+    s.set_claim("T-1", &renewed);
+    let mut other = renewed.clone();
+    other.renew("2026-05-02T00:00:00Z", UNTIL);
+    let mut later = ClaimsStore::default();
+    later.set_claim("T-1", &other);
+    assert_ne!(s, later);
+    assert_eq!(s.without_leases(), later.without_leases());
+    assert_eq!(
+        s.without_leases().claim("T-1"),
+        Some(renewed.without_lease())
+    );
+    // An entry that isn't a claim is left as it is, and so is every other section
+    let odd = store(&json!({
+        "claims": {"d": "not a claim"},
+        "waiting": {"T-2": {"lease_expires_at": "kept: not a claim"}}
+    }));
+    assert_eq!(odd.without_leases(), odd);
+}
+
+#[test]
+fn completions_are_set_checked_and_removed_by_task() {
+    let mut s = ClaimsStore::default();
+    assert!(!s.is_completed("T-1"));
+    s.set_completion("T-1", &Completion::new("T-1", Some("a"), (None, None), AT));
+    s.set_completion("T-2", &Completion::default());
+    assert!(s.is_completed("T-1"));
+    assert_eq!(s.completed().collect::<Vec<_>>(), ["T-1", "T-2"]);
+    s.remove_completion("T-1");
+    s.remove_completion("T-9");
+    assert_eq!(s.completed().collect::<Vec<_>>(), ["T-2"]);
+    assert!(store(&json!({"completed": {"T-3": "odd"}})).is_completed("T-3"));
+}
+
+#[test]
+fn waiting_entries_are_set_read_and_removed_by_task_in_order() {
+    let mut s = store(&json!({"waiting": {"T-2": "odd"}}));
+    let entry = WaitingEntry::new(
+        &Wait {
+            task: Some("T-1"),
+            status: Some("in_review"),
+            waiting_on: None,
+            questions: &[],
+            review_state: Some("pending"),
+        },
+        (Some("/w"), None),
+        AT,
+    );
+    s.set_waiting("T-1", &entry);
+    assert_eq!(s.waiting("T-1"), Some(entry.clone()));
+    assert_eq!(s.waiting("T-2"), Some(WaitingEntry::default()));
+    assert_eq!(s.waiting("T-9"), None);
+    assert_eq!(
+        s.waiting_entries(),
+        [
+            ("T-2".to_string(), WaitingEntry::default()),
+            ("T-1".to_string(), entry)
+        ]
+    );
+    s.remove_waiting("T-2");
+    assert_eq!(s.waiting_entries().len(), 1);
+}
+
+#[test]
+fn a_resolution_taken_and_set_again_goes_last() {
+    let decision = |task: &'static str| Decision {
+        task,
+        command: "approve",
+        answers: &[],
+        reason: None,
+        by: None,
+    };
+    let mut s = ClaimsStore::default();
+    s.set_resolution("T-1", &Resolution::new(&decision("T-1"), AT, Some("/a")));
+    s.set_resolution("T-2", &Resolution::new(&decision("T-2"), AT, Some("/b")));
+    let tasks = |s: &ClaimsStore| {
+        s.resolutions()
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tasks(&s), ["T-1", "T-2"]);
+    let kept = s.take_resolution("T-1").unwrap();
+    assert_eq!(kept.worktree(), Some("/a"));
+    assert_eq!(s.take_resolution("T-1"), None);
+    s.set_resolution("T-1", &kept);
+    assert_eq!(tasks(&s), ["T-2", "T-1"]);
+}
+
+#[test]
+fn a_hint_is_read_as_written_and_set_as_text() {
+    let mut s = store(&json!({"hints": {"odd": 3}}));
+    assert_eq!(s.hint("archive"), None);
+    assert_eq!(s.hint("odd"), None);
+    s.set_hint("archive", "2026-05-01");
+    assert_eq!(s.hint("archive"), Some("2026-05-01"));
+    assert_eq!(
+        s.to_map()["hints"],
+        json!({"odd": 3, "archive": "2026-05-01"})
+    );
+}
+
+#[test]
+fn the_store_serializes_as_its_file_keeps_it() {
+    let s = store(&json!({"claims": {"T-1": claim("T-1", "a", UNTIL)}, "hints": {"archive": "x"}}));
+    assert_eq!(
+        serde_json::to_string(&s).unwrap(),
+        r#"{"claims":{"T-1":{"task":"T-1","agent":"a","lease_expires_at":"2026-05-01T12:00:00Z"}},"completed":{},"waiting":{},"resolved":{},"hints":{"archive":"x"}}"#
+    );
+}

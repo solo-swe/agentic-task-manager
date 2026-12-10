@@ -2,9 +2,10 @@
 //! skipped) as one change, its fields written in the order the task file has always had them. Whether a step may
 //! happen is the state machine's to say (atm-lib's `state`); these only record it.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::Task;
+use crate::claims_store::WaitingEntry;
 use crate::edits::add_interval;
 use crate::py::truthy;
 
@@ -175,15 +176,17 @@ impl Task {
     /// It waits as `record` says another working copy left it (the clone's shared record of a task blocked or in
     /// review there): its status there, and who it waits on, its questions and its review's state when the record
     /// has them.
-    pub fn wait_as(&mut self, record: &Map<String, Value>) {
-        self.insert(
-            "status".into(),
-            record.get("status").cloned().unwrap_or(Value::Null),
-        );
-        for field in ["waiting_on", "questions", "review_state"] {
-            if let Some(value) = record.get(field).filter(|v| truthy(v)) {
-                self.insert(field.into(), value.clone());
-            }
+    pub fn wait_as(&mut self, record: &WaitingEntry) {
+        self.insert("status".into(), json!(record.status()));
+        if let Some(on) = record.waiting_on().filter(|on| !on.is_empty()) {
+            self.insert("waiting_on".into(), json!(on));
+        }
+        let questions: Vec<&str> = record.questions().collect();
+        if !questions.is_empty() {
+            self.insert("questions".into(), json!(questions));
+        }
+        if let Some(state) = record.review_state().filter(|s| !s.is_empty()) {
+            self.insert("review_state".into(), json!(state));
         }
     }
 }

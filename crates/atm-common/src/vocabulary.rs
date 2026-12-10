@@ -728,11 +728,16 @@ impl Vocabulary {
         })
     }
 
-    /// The kind of a status. One the project doesn't list keeps its default kind if it is a default status; any
-    /// other has none.
+    /// The kind of a status, as [`Vocabulary::kind_of_name`] reads a text; any other value has none.
     #[must_use]
     pub fn kind_of(&self, status: Option<&Value>) -> Option<Kind> {
-        let status = status?.as_str()?;
+        self.kind_of_name(status?.as_str()?)
+    }
+
+    /// The kind of the status named `status`. One the project doesn't list keeps its default kind if it is a default
+    /// status; any other has none.
+    #[must_use]
+    pub fn kind_of_name(&self, status: &str) -> Option<Kind> {
         self.statuses
             .iter()
             .chain(DEFAULTS.statuses.iter())

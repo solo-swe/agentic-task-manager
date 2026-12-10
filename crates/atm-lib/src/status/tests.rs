@@ -17,7 +17,7 @@ fn project(meta: Value, tasks: Value, claims: Value) -> Project {
     };
     let store = MemoryStore::new(list, Vec::new(), &object(meta))
         .unwrap()
-        .with_claims(object(claims));
+        .with_claims(&object(claims));
     Project::new(Box::new(store))
 }
 

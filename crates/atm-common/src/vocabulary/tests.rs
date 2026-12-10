@@ -64,6 +64,14 @@ fn own_statuses_need_the_kinds_todo_active_and_done() {
     assert_eq!(vocab.kind_of(Some(&json!("blocked"))), Some(Kind::Blocked));
     assert_eq!(vocab.kind_of(Some(&json!("nope"))), None);
     assert_eq!(vocab.kind_of(None), None);
+    assert_eq!(
+        vocab.kind_of(Some(&json!(3))),
+        None,
+        "a status that isn't text"
+    );
+    assert_eq!(vocab.kind_of_name("doing"), Some(Kind::Active));
+    assert_eq!(vocab.kind_of_name("blocked"), Some(Kind::Blocked));
+    assert_eq!(vocab.kind_of_name("nope"), None);
 }
 
 #[test]

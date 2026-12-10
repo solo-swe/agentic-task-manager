@@ -94,17 +94,13 @@ pub fn worktree_copies(project: &Project) -> Vec<Value> {
 /// The working copies with the tasks that differ in each other one, as views.
 fn copies(project: &Project) -> Vec<Value> {
     let store = project.store();
-    let claims = store.read_claims();
-    let stale: Vec<(Option<&Value>, &str)> = claims
-        .get("resolved")
-        .and_then(Value::as_object)
-        .map(|r| {
-            r.iter()
-                .filter(|(_, v)| v.is_object())
-                .map(|(id, v)| (v.get("worktree"), id.as_str()))
-                .collect()
-        })
-        .unwrap_or_default();
+    // A decision still to be applied where its task waits: that copy's task is stale until it is
+    let stale: Vec<(Option<String>, String)> = store
+        .read_claims()
+        .resolutions()
+        .into_iter()
+        .map(|(id, r)| (r.worktree().map(String::from), id))
+        .collect();
     let mut listed = Vec::new();
     let mut main: Map<String, Value> = Map::new();
     for tree in store.working_copies() {
@@ -126,7 +122,7 @@ fn copies(project: &Project) -> Vec<Value> {
                 main.get(id) != Some(t)
                     && !stale
                         .iter()
-                        .any(|(w, s)| *s == id && w.and_then(Value::as_str) == Some(path.as_str()))
+                        .any(|(w, s)| s == id && w.as_deref() == Some(path.as_str()))
             })
             .collect();
         let views = if differing.is_empty() {

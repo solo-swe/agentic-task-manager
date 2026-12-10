@@ -246,7 +246,7 @@ impl Store for JsonGitStore {
         Ok(&self.loaded()?.document)
     }
 
-    fn read_claims(&self) -> serde_json::Map<String, Value> {
+    fn read_claims(&self) -> atm_common::ClaimsStore {
         read_store(&self.paths)
     }
 

@@ -15,13 +15,13 @@ pub use note::add_task_note;
 pub use todo::todo_command;
 
 use atm_common::time::format_iso;
-use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{Claim, Error, ProjectRecord, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
 use serde_json::Value;
 
 use follow_ups::{archive_hint_once, newly_ready, stranded};
 
-use crate::leases::{check_holder, expire, own_lease_expired, section};
+use crate::leases::{check_holder, expire, own_lease_expired};
 use crate::project::Project;
 use crate::state::{Command, Options, change_status};
 use crate::tasks::{TaskView, view_task};
@@ -57,8 +57,8 @@ pub struct StatusChange {
     pub task: Task,
     /// Its status before.
     pub previous: Value,
-    /// Its claim now (null without one).
-    pub claim: Value,
+    /// Its claim now, if it has one.
+    pub claim: Option<Claim>,
     /// The tasks now ready (after done).
     pub unblocked: Vec<String>,
     /// The archive hint (after done, at most once a day per clone).
@@ -66,7 +66,7 @@ pub struct StatusChange {
     /// What to do about a task reopened in a closed sprint (T-330).
     pub stranded: Option<String>,
     /// The claims whose lease ran out on the way.
-    pub expired: Vec<Value>,
+    pub expired: Vec<Claim>,
     /// The task with what is derived for it.
     pub view: Option<TaskView>,
 }
@@ -157,12 +157,7 @@ pub(crate) fn move_task_status(
             work.defer(own);
             return Ok(None);
         }
-        check_holder(
-            section(&mut work.claims_store, "claims"),
-            task_id,
-            agent,
-            command.name(),
-        )?;
+        check_holder(&work.claims_store, task_id, agent, command.name())?;
         if let Some(dup) = options.duplicate_of.as_deref().filter(|d| !d.is_empty())
             && !tasks.iter().any(|t| id_of(t) == Some(dup))
             && !in_archive(dup)?
@@ -218,10 +213,7 @@ pub(crate) fn move_task_status(
             Ok(archive.iter().rev().find(|t| id_of(t) == Some(id)).cloned())
         };
         let view = view_task(&all[at], false, &all_refs, &lookup, &vocab)?;
-        let claim = section(&mut work.claims_store, "claims")
-            .get(task_id)
-            .cloned()
-            .unwrap_or(Value::Null);
+        let claim = work.claims_store.claim(task_id);
         // The task as it is shown: its key with it (ATM-557), never stored
         let task = atm_common::keys::with_key(&work.document, &task);
         Ok(Some(StatusChange {

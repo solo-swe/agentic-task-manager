@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use atm_common::py::py_str_opt;
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
@@ -119,8 +118,8 @@ fn next(args: NextArgs, ctx: Context, cwd: &Path) -> Result<u8> {
     for claim in &result.expired {
         eprintln!(
             "atm: lease of {} by {} expired; it is available again",
-            py_str_opt(claim.get("task")),
-            py_str_opt(claim.get("agent"))
+            claim.task().unwrap_or("None"),
+            claim.agent().unwrap_or("None")
         );
     }
     if ctx.json {

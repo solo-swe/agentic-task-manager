@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Error, Kind, Result, Sprint, Task, Vocabulary};
+use atm_common::{Claim, Error, Kind, Result, Sprint, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
@@ -487,35 +487,26 @@ pub fn search_tasks(project: &Project, query: &str, also: &str) -> Result<Vec<St
 }
 
 /// The claims held at `now` (s): [`list_claims`] without those whose lease has run out, by the loop's rule
-/// (ATM-724, `leases::holder`), so the dashboard shows who works on what as atm sees it, by atm's clock.
+/// (ATM-724, [`Claim::holder`]), so the dashboard shows who works on what as atm sees it, by atm's clock.
 #[must_use]
-pub fn held_claims(project: &Project, now: i64) -> Vec<Value> {
+pub fn held_claims(project: &Project, now: i64) -> Vec<Claim> {
     list_claims(project)
         .into_iter()
-        .filter(|claim| crate::leases::holder(claim, now).is_some())
+        .filter(|claim| claim.holder(now).is_some())
         .collect()
 }
 
-/// The project's claims, from every working copy, by task.
+/// The project's claims that name their task, from every working copy, by task.
 #[must_use]
-pub fn list_claims(project: &Project) -> Vec<Value> {
-    let store = project.store().read_claims();
-    let mut listed: Vec<Value> = store
-        .get("claims")
-        .and_then(Value::as_object)
-        .map(|c| {
-            c.values()
-                .filter(|c| c.get("task").is_some_and(Value::is_string))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
-    listed.sort_by(|a, b| {
-        a["task"]
-            .as_str()
-            .unwrap_or_default()
-            .cmp(b["task"].as_str().unwrap_or_default())
-    });
+pub fn list_claims(project: &Project) -> Vec<Claim> {
+    let mut listed: Vec<Claim> = project
+        .store()
+        .read_claims()
+        .claims()
+        .into_iter()
+        .filter(|c| c.task().is_some())
+        .collect();
+    listed.sort_by(|a, b| a.task().cmp(&b.task()));
     listed
 }
 

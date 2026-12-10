@@ -1,11 +1,12 @@
 //! What a status change writes to the clone's shared records: the claim taken or dropped, done recorded until the
 //! branches merge, a wait recorded for every worktree or ended, and a decision kept for the worktree it waits in.
 
-use atm_common::{ProjectRecord, Task};
+use atm_common::{ClaimsStore, ProjectRecord, Task};
 use atm_db::working::WorkLocation;
 use serde_json::{Map, Value, json};
 
 use super::super::test_support::NOW;
+use super::super::worktrees::WaitingCopy;
 use super::{record_change, record_start};
 use crate::state::{Command, Options};
 
@@ -25,16 +26,20 @@ fn store_with(sections: &[&str]) -> Map<String, Value> {
     store.as_object().unwrap().clone()
 }
 
-/// The records after `command` on T-1 (`status` after it) by claude:a, decided for `waits_in`
+/// The records after `command` on T-1 (`status` after it) by claude:a, decided for a wait in `waits_in`, as stored
 fn after(
-    mut store: Map<String, Value>,
+    stored: &Map<String, Value>,
     command: Command,
     status: &str,
     options: &Options,
-    waits_in: Option<Value>,
+    waits_in: Option<&str>,
 ) -> Map<String, Value> {
     let task = Task::from_value(json!({"id": "T-1", "status": status})).unwrap();
     let document = ProjectRecord::from_value(json!({"tasks": [task]})).unwrap();
+    let mut store = ClaimsStore::from_map(stored);
+    let waits_in = waits_in.map(|worktree| WaitingCopy {
+        worktree: Some(worktree.into()),
+    });
     record_change(
         &mut store,
         &here(),
@@ -46,7 +51,7 @@ fn after(
         Some("claude:a"),
         NOW,
     );
-    store
+    store.to_map()
 }
 
 fn has(store: &Map<String, Value>, section: &str) -> bool {
@@ -55,7 +60,7 @@ fn has(store: &Map<String, Value>, section: &str) -> bool {
 
 #[test]
 fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
-    let mut store = store_with(&["completed", "waiting"]);
+    let mut store = ClaimsStore::from_map(&store_with(&["completed", "waiting"]));
     let claim = record_start(
         &mut store,
         &here(),
@@ -64,18 +69,19 @@ fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
         Some("claude:a"),
         NOW,
     );
-    assert_eq!(store["claims"]["T-1"], claim);
+    assert_eq!(store.claim("T-1").as_ref(), Some(&claim));
     assert_eq!(
-        (&claim["agent"], &claim["worktree"], &claim["branch"]),
-        (&json!("claude:a"), &json!("/wt/main"), &json!("main"))
+        (claim.agent(), claim.worktree(), claim.branch()),
+        (Some("claude:a"), Some("/wt/main"), Some("main"))
     );
-    assert!(!has(&store, "completed") && !has(&store, "waiting"));
+    let stored = store.to_map();
+    assert!(!has(&stored, "completed") && !has(&stored, "waiting"));
 }
 
 #[test]
 fn done_drops_the_claim_and_is_recorded_for_the_other_worktrees() {
     let store = after(
-        store_with(&["claims"]),
+        &store_with(&["claims"]),
         Command::Done,
         "done",
         &Options::default(),
@@ -89,7 +95,7 @@ fn done_drops_the_claim_and_is_recorded_for_the_other_worktrees() {
 #[test]
 fn a_reopened_task_is_no_longer_claimed_or_done_anywhere() {
     let store = after(
-        store_with(&["claims", "completed"]),
+        &store_with(&["claims", "completed"]),
         Command::Reopen,
         "todo",
         &Options::default(),
@@ -108,7 +114,7 @@ fn the_commands_that_leave_a_task_waiting_record_it_for_every_worktree() {
         (Command::Reject, "in_review"),
     ] {
         let store = after(
-            store_with(&["claims"]),
+            &store_with(&["claims"]),
             command,
             status,
             &Options::default(),
@@ -137,7 +143,7 @@ fn any_other_change_ends_the_wait() {
         Command::Release,
     ] {
         let store = after(
-            store_with(&["waiting"]),
+            &store_with(&["waiting"]),
             command,
             "todo",
             &Options::default(),
@@ -156,11 +162,11 @@ fn a_decision_on_a_task_waiting_in_another_worktree_is_kept_for_it() {
         ..Options::default()
     };
     let store = after(
-        store_with(&["waiting"]),
+        &store_with(&["waiting"]),
         Command::Unblock,
         "todo",
         &answers,
-        Some(json!("/wt/other")),
+        Some("/wt/other"),
     );
     assert!(!has(&store, "waiting"));
     assert_eq!(
@@ -176,7 +182,7 @@ fn a_decision_on_a_task_waiting_in_another_worktree_is_kept_for_it() {
 fn a_decision_still_to_be_applied_elsewhere_is_kept_and_one_for_here_is_dropped() {
     // Decided for another worktree before: still to be applied there
     let kept = after(
-        store_with(&["resolved"]),
+        &store_with(&["resolved"]),
         Command::Release,
         "todo",
         &Options::default(),
@@ -189,6 +195,6 @@ fn a_decision_still_to_be_applied_elsewhere_is_kept_and_one_for_here_is_dropped(
         .as_object_mut()
         .unwrap()
         .insert("T-1".into(), json!({"task": "T-1", "worktree": "/wt/main"}));
-    let dropped = after(store, Command::Release, "todo", &Options::default(), None);
+    let dropped = after(&store, Command::Release, "todo", &Options::default(), None);
     assert!(!has(&dropped, "resolved"));
 }

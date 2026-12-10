@@ -9,12 +9,12 @@ use atm_common::task::HistoryEntry;
 use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{
-    Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField, SprintState, Task,
-    Vocabulary,
+    ClaimsStore, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField, SprintState,
+    Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
 use crate::edit::open_sprint;
 use crate::project::Project;
@@ -817,12 +817,12 @@ fn move_target(vocab: &Vocabulary, task: &Task, to: &str) -> Result<Option<Strin
 
 /// Whether `task` is being worked on: in progress in this copy, or with a live claim in the claims store, which every
 /// worktree of the clone shares (ATM-668, audit L8: a task claimed in another worktree is still to do here).
-fn worked_on(task: &Task, kind: Option<Kind>, claims_store: &Map<String, Value>, now: i64) -> bool {
+fn worked_on(task: &Task, kind: Option<Kind>, claims_store: &ClaimsStore, now: i64) -> bool {
     kind == Some(Kind::Active)
         || task
             .id()
-            .and_then(|id| claims_store.get("claims")?.get(id))
-            .is_some_and(|claim| crate::leases::holder(claim, now).is_some())
+            .and_then(|id| claims_store.claim(id))
+            .is_some_and(|claim| claim.holder(now).is_some())
 }
 
 /// A task `atm sprint move` moved: from its sprint to another (`None`: the backlog).

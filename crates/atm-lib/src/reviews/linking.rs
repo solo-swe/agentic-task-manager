@@ -28,9 +28,9 @@ pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {
     crate::query::list_claims(project)
         .into_iter()
         .find_map(|claim| {
-            let worktree = claim.get("worktree").and_then(Value::as_str)?;
+            let worktree = claim.worktree()?;
             let there = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.into());
-            let agent = claim.get("agent").and_then(Value::as_str)?;
+            let agent = claim.agent()?;
             (there == here && is_agent(Some(agent))).then(|| Actor(agent.to_string()))
         })
 }
@@ -122,8 +122,6 @@ pub(crate) enum Opening {
     Link,
 }
 
-use crate::leases::holder;
-
 /// The open review, other than a draft or a live one, that already carries `task`'s review, if one does.
 pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<String>> {
     let reviews = store(project)?;
@@ -161,19 +159,15 @@ pub(crate) fn openings(project: &Project, ids: &[String]) -> Result<Vec<Opening>
             return Err(Error::NotFound(format!("no task {id}")));
         };
         let key = project.task_key(task);
-        let claim = claims
-            .iter()
-            .find(|c| c.get("task").and_then(Value::as_str) == Some(id.as_str()));
-        let held_by = claim.and_then(|c| holder(c, now));
+        let claim = claims.iter().find(|c| c.task() == Some(id.as_str()));
+        let held_by = claim.and_then(|c| c.holder(now));
         if let Some(other) = held_by.filter(|agent| Some(*agent) != me.as_deref()) {
             return Err(Error::Conflict(format!(
                 "can't open a review of {key}: it is claimed by {other}, who opens its review"
             )));
         }
         // The author's own claim, run out but not yet dropped: the task is about to go back to to do
-        let own_lapsed = claim.is_some_and(|c| {
-            held_by.is_none() && c.get("agent").and_then(Value::as_str) == me.as_deref()
-        });
+        let own_lapsed = claim.is_some_and(|c| held_by.is_none() && c.agent() == me.as_deref());
         // Its lapse cleared `started_by`: the lapse's note says whose it was (ATM-712)
         let started_by_me = me
             .as_deref()

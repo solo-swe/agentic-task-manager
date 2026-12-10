@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::{Error, Result};
+use atm_common::{Claim, Error, Result};
 use atm_lib::Project;
 use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
@@ -113,8 +113,8 @@ pub trait ProjectSource {
     fn stats(&self, query: &StatsQuery) -> Result<Value>;
     /// What the other projects its tasks name are now, for the tasks' `ETag`.
     fn others_version(&self) -> Value;
-    /// The claims of all its worktrees.
-    fn claims(&self) -> Vec<Value>;
+    /// The claims of all its worktrees held now.
+    fn claims(&self) -> Vec<Claim>;
     /// Its working copies, main first.
     fn worktrees(&self) -> Vec<Value>;
     /// Its logo's version (null when the file isn't there) and content type, when it names one.
@@ -437,7 +437,7 @@ impl ProjectSource for Member {
         Member::others_version(self)
     }
 
-    fn claims(&self) -> Vec<Value> {
+    fn claims(&self) -> Vec<Claim> {
         Member::claims(self)
     }
 

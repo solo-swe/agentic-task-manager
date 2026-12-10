@@ -39,7 +39,7 @@ pub(super) fn project(
         meta.as_object().unwrap_or(&Map::new()),
     )
     .unwrap()
-    .with_claims(json!({ "claims": claims }).as_object().unwrap().clone());
+    .with_claims(json!({ "claims": claims }).as_object().unwrap());
     Project::new(Box::new(store))
         .with_actor(Some(actor.into()))
         .with_clock(Arc::new(FixedClock::at_iso(NOW)))

@@ -3,9 +3,10 @@
 
 use atm_common::PathText;
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
-use atm_common::py::{dumps, truthy};
+use atm_common::claims_store::WaitingEntry;
+use atm_common::py::dumps;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Kind, Result, Task, Vocabulary};
+use atm_common::{Claim, Kind, Result, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::loop_rules::{Selection, next_task};
@@ -124,20 +125,16 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         }
     }
 
-    let claim_of = |t: &Task| {
-        claims
-            .get("claims")
-            .and_then(|c| id_of(t).and_then(|id| c.get(id)))
-    };
     let in_progress: Vec<Value> = tasks
         .iter()
         .filter(|t| kind(t) == Some(Kind::Active))
         .map(|t| {
-            let by = claim_of(t)
-                .and_then(|c| c.get("agent"))
-                .filter(|a| truthy(a))
-                .cloned()
-                .unwrap_or_else(|| json!(t.worker()));
+            let claim = id_of(t).and_then(|id| claims.claim(id));
+            let by = claim
+                .as_ref()
+                .and_then(Claim::agent)
+                .filter(|a| !a.is_empty())
+                .or_else(|| t.worker());
             json!({"id": t.id(), "name": name_of(t), "by": by})
         })
         .collect();
@@ -173,60 +170,43 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .chain(&in_review)
         .map(|i| i["id"].clone())
         .collect();
-    let here = store
-        .working_copy()
-        .map_or(Value::Null, |p| Value::String(p.shown()));
-    for record in claims
-        .get("waiting")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flat_map(|w| w.values())
-    {
-        let Some(r) = record.as_object() else {
-            continue;
-        };
-        let task = r.get("task").cloned().unwrap_or(Value::Null);
-        if r.get("worktree").unwrap_or(&Value::Null) == &here || listed.contains(&task) {
+    let here = store.working_copy().map(PathText::shown);
+    for (_, r) in claims.waiting_entries() {
+        // An entry that isn't an object says nothing of a task
+        if r == WaitingEntry::default() {
             continue;
         }
-        let name = task
-            .as_str()
+        let task = json!(r.task());
+        if r.worktree() == here.as_deref() || listed.contains(&task) {
+            continue;
+        }
+        let name = r
+            .task()
             .and_then(|id| tasks.iter().rev().find(|t| id_of(t) == Some(id)))
             .map_or_else(|| json!(""), |t| name_of(t));
         let mut item = Map::new();
         item.insert("id".into(), task);
         item.insert("name".into(), name);
-        item.insert(
-            "branch".into(),
-            r.get("branch").cloned().unwrap_or(Value::Null),
-        );
-        if vocab.kind_of(r.get("status")) == Some(Kind::Review) {
-            item.insert("since".into(), r.get("at").cloned().unwrap_or(Value::Null));
+        item.insert("branch".into(), json!(r.branch()));
+        if r.status().and_then(|s| vocab.kind_of_name(s)) == Some(Kind::Review) {
+            item.insert("since".into(), json!(r.at()));
             in_review.push(Value::Object(item));
         } else {
-            item.insert(
-                "waiting_on".into(),
-                r.get("waiting_on").cloned().unwrap_or(Value::Null),
-            );
-            let questions = r
-                .get("questions")
-                .filter(|q| truthy(q))
-                .cloned()
-                .unwrap_or_else(|| json!([]));
-            item.insert("questions".into(), questions);
+            item.insert("waiting_on".into(), json!(r.waiting_on()));
+            item.insert("questions".into(), json!(r.questions().collect::<Vec<_>>()));
             blocked.push(Value::Object(item));
         }
     }
 
     // Live claims only, as `atm loop next` reads them (ATM-667)
     let now = project.now();
-    let live = crate::leases::live_claims(&claims, now);
+    let live = claims.live(now);
     let (next, reason) = next_task(
         vocab,
         document,
         &all,
         &live,
-        here.as_str(),
+        here.as_deref(),
         &Selection::default(),
         None,
         false,

@@ -107,11 +107,40 @@ Left, roughly in the order I would take it:
    histories (`attempts`, `blocks`, `review_rounds`, `sprint_history`, `last_failure`) are atm-common's borrowed
    `HistoryEntry`, read by field, so `work.rs`, `stats/time.rs` and the sprints no longer parse them each their way.
    An attempt's `by` that isn't text now reads as nobody (it was its JSON text), as any wrong-typed task field does.
-6. **The claims store** (`claims`, `completed`, `waiting`, `resolved`, `hints`): still a `Map<String, Value>` from
-   atm-db's `read_claims` / `ChangeData::claims_store` to some 40 files (`leases.rs`, `claims.rs`, `changes/*`,
-   `query.rs`, `shown.rs`, `status.rs`, `summary.rs`, `sprints.rs`, `delete.rs`, `worktrees.rs`, the API's and CLI's
-   claims). It becomes an entity like `Inbox`: a `ClaimsStore` in atm-common with typed `Claim`, completion and
-   waiting entries; expired claims are `Vec<Claim>`, not `Vec<Value>`.
+6. ~~**The claims store**~~ Done (`claims`, `completed`, `waiting`, `resolved`, `hints`): atm-common's
+   `ClaimsStore` (`claims_store.rs`), its entries `Claim`, `Completion`, `WaitingEntry` and `Resolution`
+   (`claims_store/entry.rs`; a wait and a decision are built from the borrowed `Wait` and `Decision`). atm-db's
+   `read_claims`, `ChangeData::claims_store` and the memory store give it (`MemoryStore::with_claims` takes the file's
+   object by reference); `leases::holder`, `live_claims` and `shown_claims` are gone (`Claim::holder`,
+   `ClaimsStore::live`, `ClaimsStore::without_leases`); the loop's rules, the status report, the summary, the sprints,
+   delete, commit's `--dir` check, the worktrees and the review links read it by method; `StatusChange.claim` and
+   `NextTask.claim` are `Option<Claim>`, every `expired` a `Vec<Claim>`; atm-api's `ProjectSource::claims`, the CLI
+   and the app serialize the claims whole, so what is served and printed is unchanged.
+
+   The design (from an inventory of every access):
+   - `atm_common::claims_store::ClaimsStore` owns the file's object. `ClaimsStore::from_map` is atm-db's
+     `sections_of` moved there: all five sections, in their order, and unknown keys dropped. `to_value` and
+     `Serialize` give the object back. `PartialEq` stays order-insensitive, which `store_changed` relies on.
+   - Entries are owned entities over their stored object, each with `to_value` and `Serialize`, and each keeps the
+     fields it doesn't know:
+     - `Claim`: task, agent, branch, worktree, claimed_at, lease_expires_at, renewed_at; `holder(now)`, `renew`.
+     - `WaitingEntry`: task, status, waiting_on, questions, review_state, worktree, branch, at.
+     - `Resolution`: task, command, answers, reason, by, at, worktree.
+     - A completion is only ever inserted, removed or checked by key.
+   - A non-object entry reads as an entry with no fields: a claim with no lease, so it has expired.
+   - The store's methods go by section:
+     - by key: get, insert, remove, contains
+     - iteration in insertion order
+     - claims: take the expired ones
+     - hints: `hint(name)` and `set_hint`
+   - The constructors `claim_record`, `completion_record` and `waiting_entry` move from `leases.rs` onto the
+     entities.
+   - atm-db's `read_claims`, `load_store`, `write_store`, `ChangeData::claims_store` and the memory store take or
+     give a `ClaimsStore`. The key migration (`to_keys_format`) keeps working on the raw object, as migrations do,
+     through `to_value` and `from_map`.
+   - What is served keeps its shape:
+     - `list_claims` / `held_claims` / `Member::claims` give `Vec<Claim>`, serialized whole.
+     - the snapshot file and the API's and the app's claims lists serialize the same objects.
 5. **atm-db's registry** still returns `Map<String, Value>` for a workspace's look (`look`, `edit_look`) and for
    `read_recent` / `write_recent`.
 
@@ -130,6 +159,12 @@ Each was reported when it was made; none was objected to, and none was explicitl
 - Clearing a workspace's name, icon or color keeps the order of the other fields in its file (`shift_remove`).
 - The edit commands for sprints and releases return the entity as it is served (with `state`); the file is unchanged.
 - Timeline inbox events always carry `key` (they did in production already; only test fixtures lacked it).
+- The claims store, on data atm never writes: a section that isn't an object (even a truthy one) reads as empty; a
+  claim that isn't an object reads as one with no fields (no lease: expired); a claim's or wait's field of the wrong
+  type reads as absent (a `renewed_at` that isn't text falls back to `claimed_at` for the auto-heartbeat, an answer
+  or question that isn't text is dropped, a branch that isn't text lists as `-`); `atm claim list` and the claims
+  snapshot sort a claim without a task first (it sorted as "None"); an empty `{}` decision outside git is kept for
+  its worktree rather than dropped.
 
 ## How each step is checked
 

@@ -294,21 +294,23 @@ pub fn check_live_approval(project: &Project, id: &str, options: &Options) -> Re
 
 /// What a lapse at `now` does to a task in progress (§3.3): back to to do, with a failure note naming the agent whose
 /// claim ran out, its commit kept. An event, never refused; `drop_expired_claims` applies it as it drops the claim.
-pub fn lapse(task: &mut atm_common::Task, vocab: &atm_common::Vocabulary, claim: &Value, now: i64) {
+pub fn lapse(
+    task: &mut atm_common::Task,
+    vocab: &atm_common::Vocabulary,
+    claim: &atm_common::Claim,
+    now: i64,
+) {
     let stamp = atm_common::time::format_iso(now);
     // Its work ended when it was last touched (ATM-721), else at the latest when its lease ran out: never now, which
     // would count the time nobody worked on it
     let last = task
         .updated_at()
-        .or_else(|| claim.get("lease_expires_at").and_then(Value::as_str))
+        .or_else(|| claim.lease_expires_at())
         .unwrap_or(&stamp)
         .to_string();
     atm_common::edits::end_attempt(task, &last, Some("lapsed"));
     atm_common::edits::back_to_todo(task, vocab, None, &stamp, true);
-    let text = format!(
-        "lease expired ({})",
-        atm_common::py::py_str_opt(claim.get("agent"))
-    );
+    let text = format!("lease expired ({})", claim.agent().unwrap_or("None"));
     // A note built by atm, short by construction
     let _ = atm_common::edits::add_note(task, "failure", &text, None, &stamp, false);
 }

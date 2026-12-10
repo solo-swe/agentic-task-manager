@@ -7,9 +7,7 @@ use atm_common::rules::{ArchivedTask, unfinished_dependencies};
 use atm_common::time::format_iso;
 use atm_common::{Kind, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
-
-use crate::leases::section;
+use serde_json::Value;
 
 /// The to-do tasks waiting on `task_id` whose dependencies are now all done.
 pub(super) fn newly_ready(
@@ -54,10 +52,9 @@ pub(super) fn archive_hint_once(
 ) -> Option<Value> {
     let hint = archive_hint(&work.document, vocab, work.size(), now)?;
     let today: String = format_iso(now).chars().take(10).collect();
-    let hints = section(&mut work.claims_store, "hints");
-    if hints.get("archive").and_then(Value::as_str) == Some(today.as_str()) {
+    if work.claims_store.hint("archive") == Some(today.as_str()) {
         return None;
     }
-    hints.insert("archive".into(), json!(today));
+    work.claims_store.set_hint("archive", &today);
     Some(hint)
 }

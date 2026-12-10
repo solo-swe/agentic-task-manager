@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use atm_common::inbox::Inbox;
-use atm_common::{ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{ClaimsStore, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::interface::Store;
@@ -16,7 +16,7 @@ use crate::working::{ChangeData, WorkLocation};
 pub struct MemoryStore {
     document: ProjectRecord,
     archive: Vec<Task>,
-    claims_store: Map<String, Value>,
+    claims_store: ClaimsStore,
     vocabulary: Vocabulary,
     listeners: Listeners,
     here: WorkLocation,
@@ -99,10 +99,7 @@ impl MemoryStore {
     /// # Errors
     /// When `meta`'s vocabularies can't work.
     pub fn new(tasks: Vec<Task>, archive: Vec<Task>, meta: &Map<String, Value>) -> Result<Self> {
-        let claims_store = ["claims", "completed", "waiting", "resolved", "hints"]
-            .into_iter()
-            .map(|k| (k.to_string(), Value::Object(Map::new())))
-            .collect();
+        let claims_store = ClaimsStore::default();
         Ok(Self {
             document: ProjectRecord::of(meta.clone(), tasks),
             archive,
@@ -174,17 +171,11 @@ impl MemoryStore {
             .map(|c| &c.store)
     }
 
-    /// The same store with this claims store.
+    /// The same store with the claims store a file holding `stored` would give.
     #[must_use]
-    pub fn with_claims(mut self, claims_store: Map<String, Value>) -> Self {
-        self.claims_store = claims_store;
+    pub fn with_claims(mut self, stored: &Map<String, Value>) -> Self {
+        self.claims_store = ClaimsStore::from_map(stored);
         self
-    }
-
-    /// The claims store as the last change left it.
-    #[must_use]
-    pub fn claims_store(&self) -> &Map<String, Value> {
-        &self.claims_store
     }
 
     fn tasks(&self) -> impl Iterator<Item = &Task> {
@@ -241,7 +232,7 @@ impl Store for MemoryStore {
         Ok(&self.document)
     }
 
-    fn read_claims(&self) -> Map<String, Value> {
+    fn read_claims(&self) -> ClaimsStore {
         self.claims_store.clone()
     }
 
@@ -350,12 +341,12 @@ mod tests {
             .change(&mut |work| {
                 work.tasks().push(task(json!({"id": "T-1"})));
                 work.claims_store
-                    .insert("claims".into(), json!({"T-1": {}}));
+                    .set_claim("T-1", &atm_common::Claim::default());
                 Ok(())
             })
             .unwrap();
         assert!(store.get_task("T-1").unwrap().is_some());
-        assert_eq!(store.read_claims()["claims"], json!({"T-1": {}}));
+        assert_eq!(store.read_claims().claimed().collect::<Vec<_>>(), ["T-1"]);
     }
 
     #[test]

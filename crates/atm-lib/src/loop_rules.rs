@@ -9,8 +9,9 @@ use atm_common::keys::task_order;
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::time::parse_iso;
-use atm_common::{Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
-use serde_json::{Map, Value};
+use atm_common::{
+    ClaimsStore, Error, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary,
+};
 
 pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
 
@@ -219,17 +220,13 @@ pub struct LoopOrder<'t> {
 /// The tasks blocked or in review in another worktree than `here` (T-204): this worktree's copy doesn't say so until
 /// the branches merge. A wait recorded here is the task's own status here, which the loop reads from the task itself
 /// (ATM-657: a review decided here left a record that kept the task from its agent).
-fn waiting_elsewhere<'s>(
-    store: &'s Map<String, Value>,
-    here: Option<&str>,
-) -> impl Iterator<Item = &'s String> {
+fn waiting_elsewhere(store: &ClaimsStore, here: Option<&str>) -> HashSet<String> {
     store
-        .get("waiting")
-        .and_then(Value::as_object)
+        .waiting_entries()
         .into_iter()
-        .flatten()
-        .filter(move |(_, record)| record.get("worktree").and_then(Value::as_str) != here)
+        .filter(|(_, record)| record.worktree() != here)
         .map(|(id, _)| id)
+        .collect()
 }
 
 /// Every task the loop could take now, in the order it takes them (tasks back from review first, then the
@@ -243,7 +240,7 @@ pub fn loop_order<'t>(
     vocab: &Vocabulary,
     document: &ProjectRecord,
     tasks: &[&'t Task],
-    store: &Map<String, Value>,
+    store: &ClaimsStore,
     here: Option<&str>,
     sel: &Selection,
     agent: Option<&str>,
@@ -288,18 +285,8 @@ pub fn loop_order<'t>(
     if !with_user {
         candidates.retain(|c| !is_together(c.0));
     }
-    let section = |key: &str| {
-        store
-            .get(key)
-            .and_then(Value::as_object)
-            .map(|m| m.keys().cloned().collect::<Vec<_>>())
-            .unwrap_or_default()
-    };
-    let taken: HashSet<String> = [section("claims"), section("completed")]
-        .concat()
-        .into_iter()
-        .chain(waiting_elsewhere(store, here).cloned())
-        .collect();
+    let mut taken = waiting_elsewhere(store, here);
+    taken.extend(store.claimed().chain(store.completed()).map(String::from));
     let mut ready = Vec::new();
     for c in &candidates {
         if id_of(c.0).is_some_and(|id| taken.contains(id))
@@ -337,7 +324,7 @@ pub fn next_task<'t>(
     vocab: &Vocabulary,
     document: &ProjectRecord,
     tasks: &[&'t Task],
-    store: &Map<String, Value>,
+    store: &ClaimsStore,
     here: Option<&str>,
     sel: &Selection,
     agent: Option<&str>,
@@ -419,28 +406,18 @@ pub fn next_task<'t>(
         }
         return Ok((None, Some("nothing left to do".into())));
     }
-    let in_section = |key: &str, t: &Task| {
-        store
-            .get(key)
-            .and_then(Value::as_object)
-            .is_some_and(|m| id_of(t).is_some_and(|id| m.contains_key(id)))
-    };
-    let pick = |key: &str| {
+    let pick = |held: &dyn Fn(&str) -> bool| {
         order
             .candidates
             .iter()
-            .filter(|t| in_section(key, t))
+            .filter(|t| id_of(t).is_some_and(held))
             .copied()
             .collect::<Vec<_>>()
     };
-    let elsewhere: HashSet<&String> = waiting_elsewhere(store, here).collect();
-    let (claimed, done_elsewhere) = (pick("claims"), pick("completed"));
-    let waiting_elsewhere: Vec<&Task> = order
-        .candidates
-        .iter()
-        .filter(|t| id_of(t).is_some_and(|id| elsewhere.contains(&id.to_string())))
-        .copied()
-        .collect();
+    let elsewhere = waiting_elsewhere(store, here);
+    let claimed = pick(&|id| store.claimed().any(|c| c == id));
+    let done_elsewhere = pick(&|id| store.is_completed(id));
+    let waiting_elsewhere = pick(&|id| elsewhere.contains(id));
     let mut parts = vec![format!(
         "{} todo task(s) waiting on dependencies",
         order.candidates.len()

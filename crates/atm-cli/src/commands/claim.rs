@@ -5,7 +5,7 @@ use std::io::{IsTerminal, Read};
 use std::path::Path;
 use std::process::Stdio;
 
-use atm_common::py::{py_str, py_str_opt, truthy};
+use atm_common::py::{py_str, truthy};
 use atm_common::time::{format_iso, now, parse_iso, real_now};
 use atm_common::{Error, Result};
 use atm_lib::Project;
@@ -122,7 +122,7 @@ pub(crate) fn format_duration(seconds: i64) -> String {
 fn list(ctx: Context, cwd: &Path) -> Result<()> {
     let live = expire_claims(&mut Project::open(cwd)?)?.claims;
     if ctx.json {
-        print_json(&Value::Array(live));
+        print_json(&json!(live));
         return Ok(());
     }
     if live.is_empty() {
@@ -131,21 +131,14 @@ fn list(ctx: Context, cwd: &Path) -> Result<()> {
     }
     let current = now();
     for c in &live {
-        let until = c
-            .get("lease_expires_at")
-            .and_then(Value::as_str)
-            .and_then(parse_iso)
-            .unwrap_or(current);
-        let branch = c
-            .get("branch")
-            .filter(|b| truthy(b))
-            .map_or_else(|| "-".to_string(), py_str);
+        let until = c.lease_expires_at().and_then(parse_iso).unwrap_or(current);
+        let branch = c.branch().filter(|b| !b.is_empty()).unwrap_or("-");
         println!(
             "{}  {}  {branch}  {} left  ({})",
-            py_str_opt(c.get("task")),
-            py_str_opt(c.get("agent")),
+            c.task().unwrap_or("None"),
+            c.agent().unwrap_or("None"),
             format_duration(until - current),
-            py_str_opt(c.get("worktree"))
+            c.worktree().unwrap_or("None")
         );
     }
     Ok(())
@@ -227,13 +220,13 @@ fn heartbeat(
     let mut project = Project::open(cwd)?.with_actor(Some(actor));
     let claim = renew_lease(&mut project, task_id, true)?.claim;
     if ctx.json {
-        print_json(&claim);
+        print_json(&claim.to_value());
     } else {
         super::say(
             cwd,
             &format!(
                 "{task_id}: lease extended to {}",
-                py_str_opt(claim.get("lease_expires_at"))
+                claim.lease_expires_at().unwrap_or("None")
             ),
         );
     }
@@ -326,7 +319,7 @@ fn hold(args: &HoldArgs, ctx: Context, cwd: &Path) -> Result<()> {
             &format!(
                 "{}: holding the claim while this shell runs (pid {shell}), until {until} at most; lease now to {}",
                 args.task_id,
-                py_str_opt(renewed.claim.get("lease_expires_at"))
+                renewed.claim.lease_expires_at().unwrap_or("None")
             ),
         );
     }

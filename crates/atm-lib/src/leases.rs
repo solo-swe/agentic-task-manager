@@ -2,34 +2,11 @@
 //! who holds a claim, an agent's own lease that just expired, and the records a change leaves in the claims store
 //! (a claim, a completion, a task waiting in this working copy).
 
-use atm_common::py::py_str_opt;
-use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::claims_store::{Completion, Wait, WaitingEntry};
+use atm_common::time::format_iso;
+use atm_common::{Claim, ClaimsStore, Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::{ChangeData, WorkLocation};
-use serde_json::{Map, Value, json};
-
-/// A claim's agent while its lease runs, none once it has run out.
-pub(crate) fn holder(claim: &Value, now: i64) -> Option<&str> {
-    let until = claim
-        .get("lease_expires_at")
-        .and_then(Value::as_str)
-        .and_then(atm_common::time::parse_iso)?;
-    (until > now)
-        .then(|| claim.get("agent").and_then(Value::as_str))
-        .flatten()
-}
-
-/// The claims store as the loop's rule reads it (ATM-667, audit L7): its claims whose lease still runs at `now`, the
-/// rest of the store as it is. Read only: `atm project status` and the dashboard's Next up name the task `atm loop
-/// next` would, which drops expired claims first (and writes that it did).
-#[must_use]
-pub fn live_claims(store: &Map<String, Value>, now: i64) -> Map<String, Value> {
-    let mut live = store.clone();
-    if let Some(Value::Object(claims)) = live.get_mut("claims") {
-        claims.retain(|_, claim| holder(claim, now).is_some());
-    }
-    live
-}
+use serde_json::json;
 
 /// When a lease taken at `now` runs out.
 #[must_use]
@@ -58,83 +35,53 @@ fn task_at<'a>(document: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut
         .find(|t| t.id() == Some(task_id))
 }
 
-/// A section of the claims store (`claims`, `completed`, `waiting`, `resolved`, `hints`), made a map when it isn't one.
-pub(crate) fn section<'a>(
-    store: &'a mut Map<String, Value>,
-    key: &str,
-) -> &'a mut Map<String, Value> {
-    let entry = store.entry(key).or_insert_with(|| json!({}));
-    if !entry.is_object() {
-        *entry = json!({});
-    }
-    entry
-        .as_object_mut()
-        .expect("the section was made an object just above")
-}
-
 /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
 /// are dropped, their tasks back to to do. Returns the expired claims.
-pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: i64) -> Vec<Value> {
-    drop_expired_claims(
-        &mut work.document,
-        section(&mut work.claims_store, "claims"),
-        vocab,
-        now,
-    )
+pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: i64) -> Vec<Claim> {
+    drop_expired_claims(&mut work.document, &mut work.claims_store, vocab, now)
 }
 
 /// Drop the claims whose lease ran out by `now`; their tasks in this working copy go back to to do, with a failure
-/// note. Returns the expired claims.
+/// note. Returns the expired claims, in the order they were taken.
 pub fn drop_expired_claims(
     document: &mut ProjectRecord,
-    claims: &mut Map<String, Value>,
+    store: &mut ClaimsStore,
     vocab: &Vocabulary,
     now: i64,
-) -> Vec<Value> {
-    let current = now;
-    let ids: Vec<String> = claims.keys().cloned().collect();
-    let mut expired = Vec::new();
-    for task_id in ids {
-        let alive = claims
-            .get(&task_id)
-            .and_then(|c| c.get("lease_expires_at"))
-            .and_then(Value::as_str)
-            .and_then(parse_iso)
-            .is_some_and(|until| until > current);
-        if alive {
-            continue;
-        }
-        let Some(claim) = claims.shift_remove(&task_id) else {
-            continue;
-        };
-        // The lapse's transition is the machine's (ATM-712, docs/task-review-state-machine.md §3.3)
-        if let Some(task) = task_at(document, &task_id)
-            && task.kind(vocab) == Some(Kind::Active)
-        {
-            crate::lifecycle::lapse(task, vocab, &claim, now);
-        }
-        expired.push(claim);
-    }
-    expired
+) -> Vec<Claim> {
+    store
+        .take_expired(now)
+        .into_iter()
+        .map(|(task_id, claim)| {
+            // The lapse's transition is the machine's (ATM-712, docs/task-review-state-machine.md §3.3)
+            if let Some(task) = task_at(document, &task_id)
+                && task.kind(vocab) == Some(Kind::Active)
+            {
+                crate::lifecycle::lapse(task, vocab, &claim, now);
+            }
+            claim
+        })
+        .collect()
 }
 
-/// Refuse a change by an agent other than the one holding the task's claim (exit code 4).
+/// Refuse a change by an agent other than the one holding the task's claim (exit code 4). Expired claims are
+/// dropped first ([`expire`]), so a claim here is one whose lease runs.
 ///
 /// # Errors
 /// When another agent holds the claim.
 pub fn check_holder(
-    claims: &Map<String, Value>,
+    store: &ClaimsStore,
     task_id: &str,
     agent: Option<&str>,
     command: &str,
 ) -> Result<()> {
-    if let Some(claim) = claims.get(task_id).filter(|c| atm_common::py::truthy(c))
-        && claim.get("agent").and_then(Value::as_str) != agent
+    if let Some(claim) = store.claim(task_id)
+        && claim.agent() != agent
     {
         return Err(Error::Conflict(format!(
             "can't {command} {task_id}: it is claimed by {} until {}",
-            py_str_opt(claim.get("agent")),
-            py_str_opt(claim.get("lease_expires_at"))
+            claim.agent().unwrap_or("None"),
+            claim.lease_expires_at().unwrap_or("None")
         )));
     }
     Ok(())
@@ -144,25 +91,21 @@ pub fn check_holder(
 /// error that says so and how to go on (`then`, the command to run after starting it again). Exit code 4.
 #[must_use]
 pub fn own_lease_expired(
-    expired: &[Value],
+    expired: &[Claim],
     document: &ProjectRecord,
     vocab: &Vocabulary,
     task_id: &str,
     agent: Option<&str>,
     then: Option<&str>,
 ) -> Option<Error> {
-    let claim = expired.iter().find(|c| {
-        c.get("task").and_then(Value::as_str) == Some(task_id)
-            && c.get("agent").and_then(Value::as_str) == agent
-    })?;
+    let claim = expired
+        .iter()
+        .find(|c| c.task() == Some(task_id) && c.agent() == agent)?;
     let task = document.task(task_id)?;
     if task.kind(vocab) != Some(Kind::Todo) {
         return None;
     }
-    let until = claim
-        .get("lease_expires_at")
-        .map(atm_common::py::py_str)
-        .unwrap_or_default();
+    let until = claim.lease_expires_at().unwrap_or_default().to_string();
     let at = if until.chars().count() >= 16 {
         format!("{} UTC", until.chars().skip(11).take(5).collect::<String>())
     } else {
@@ -191,15 +134,19 @@ pub fn claim_record(
     task_id: &str,
     agent: Option<&str>,
     now: i64,
-) -> Value {
-    json!({
-        "task": task_id,
-        "agent": agent,
-        "branch": here.branch,
-        "worktree": here.worktree,
-        "claimed_at": format_iso(now),
-        "lease_expires_at": lease_until(document, now),
-    })
+) -> Claim {
+    Claim::new(
+        task_id,
+        agent,
+        place(here),
+        &format_iso(now),
+        &lease_until(document, now),
+    )
+}
+
+/// The working copy's folder and branch, as the claims store's entries record them.
+fn place(here: &WorkLocation) -> (Option<&str>, Option<&str>) {
+    (here.worktree.as_deref(), here.branch.as_deref())
 }
 
 /// Done in this working copy at `now`: so `loop next` doesn't hand the task out again in another before the branches
@@ -210,34 +157,41 @@ pub fn completion_record(
     task_id: &str,
     agent: Option<&str>,
     now: i64,
-) -> Value {
-    json!({"task": task_id, "agent": agent, "branch": here.branch, "worktree": here.worktree, "completed_at": format_iso(now)})
+) -> Completion {
+    Completion::new(task_id, agent, place(here), &format_iso(now))
 }
 
 /// The shared record of a task blocked or sent for review in this working copy at `now` (T-204).
 #[must_use]
-pub fn waiting_entry(here: &WorkLocation, task: &Task, now: i64) -> Value {
-    json!({
-        "task": task.id(),
-        "status": task.status(),
-        "waiting_on": task.waiting_on(),
-        "questions": task.questions().collect::<Vec<_>>(),
-        "review_state": task.review_state(),
-        "worktree": here.worktree,
-        "branch": here.branch,
-        "at": format_iso(now),
-    })
+pub fn waiting_entry(here: &WorkLocation, task: &Task, now: i64) -> WaitingEntry {
+    let questions: Vec<String> = task.questions().map(String::from).collect();
+    WaitingEntry::new(
+        &Wait {
+            task: task.id(),
+            status: task.status(),
+            waiting_on: task.waiting_on(),
+            questions: &questions,
+            review_state: task.review_state(),
+        },
+        place(here),
+        &format_iso(now),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Map, Value};
 
     fn map(v: Value) -> Map<String, Value> {
         match v {
             Value::Object(m) => m,
             other => panic!("not an object: {other}"),
         }
+    }
+
+    fn claims(claims: &Value) -> ClaimsStore {
+        ClaimsStore::from_map(&map(json!({ "claims": claims })))
     }
 
     /// The tests' now: 2026-05-01T08:00:00Z
@@ -251,15 +205,18 @@ mod tests {
         )
         .unwrap();
         // T-1's lease ran out at 07:30, T-3's runs out now (gone too), T-2's at 08:01
-        let mut claims = map(json!({
+        let mut store = claims(&json!({
             "T-1": {"task": "T-1", "agent": "a", "lease_expires_at": "2026-05-01T07:30:00Z"},
             "T-2": {"task": "T-2", "agent": "b", "lease_expires_at": "2026-05-01T08:01:00Z"},
             "T-3": {"task": "T-3", "agent": "b", "lease_expires_at": "2026-05-01T08:00:00Z"}
         }));
-        let expired = drop_expired_claims(&mut document, &mut claims, &vocab, NOW);
-        assert_eq!(expired.len(), 2);
+        let expired = drop_expired_claims(&mut document, &mut store, &vocab, NOW);
+        assert_eq!(
+            expired.iter().map(Claim::task).collect::<Vec<_>>(),
+            [Some("T-1"), Some("T-3")]
+        );
         let expired = vec![expired[0].clone()];
-        assert_eq!(claims.keys().collect::<Vec<_>>(), ["T-2"]);
+        assert_eq!(store.claimed().collect::<Vec<_>>(), ["T-2"]);
         assert_eq!(document.tasks()[0].status(), Some("todo"));
         assert_eq!(
             document.tasks()[0].notes().next().unwrap()["text"],
@@ -283,12 +240,25 @@ mod tests {
 
     #[test]
     fn another_agents_claim_is_refused_with_exit_code_4() {
-        let claims = map(json!({"T-1": {"agent": "a", "lease_expires_at": "x"}}));
-        assert!(check_holder(&claims, "T-1", Some("a"), "done").is_ok());
-        let error = check_holder(&claims, "T-1", Some("b"), "done").unwrap_err();
+        let store = claims(&json!({"T-1": {"agent": "a", "lease_expires_at": "x"}}));
+        assert!(check_holder(&store, "T-1", Some("a"), "done").is_ok());
+        assert!(
+            check_holder(&store, "T-2", Some("b"), "done").is_ok(),
+            "unclaimed"
+        );
+        let error = check_holder(&store, "T-1", Some("b"), "done").unwrap_err();
         assert_eq!(
             (error.to_string(), error.code()),
             ("can't done T-1: it is claimed by a until x".into(), 4)
+        );
+        // A claim without an agent is refused to an agent, not to a change without one
+        let anonymous = claims(&json!({"T-1": {"lease_expires_at": "x"}}));
+        assert!(check_holder(&anonymous, "T-1", None, "done").is_ok());
+        assert_eq!(
+            check_holder(&anonymous, "T-1", Some("b"), "done")
+                .unwrap_err()
+                .to_string(),
+            "can't done T-1: it is claimed by None until x"
         );
     }
 
@@ -301,56 +271,34 @@ mod tests {
         let document =
             ProjectRecord::from_value(json!({"meta": {"lease_minutes": 30}, "tasks": []})).unwrap();
         assert_eq!(lease_until(&document, NOW), "2026-05-01T08:30:00Z");
-        let claim = claim_record(&here, &document, "T-1", Some("a"), NOW);
         assert_eq!(
-            [
-                &claim["claimed_at"],
-                &claim["lease_expires_at"],
-                &claim["branch"]
-            ],
-            [
-                &json!("2026-05-01T08:00:00Z"),
-                &json!("2026-05-01T08:30:00Z"),
-                &json!("dev")
-            ]
+            claim_record(&here, &document, "T-1", Some("a"), NOW).to_value(),
+            json!({
+                "task": "T-1", "agent": "a", "branch": "dev", "worktree": "/w",
+                "claimed_at": "2026-05-01T08:00:00Z", "lease_expires_at": "2026-05-01T08:30:00Z"
+            })
         );
         assert_eq!(
-            completion_record(&here, "T-1", None, NOW)["completed_at"],
-            json!("2026-05-01T08:00:00Z")
+            completion_record(&here, "T-1", None, NOW).to_value(),
+            json!({"task": "T-1", "agent": null, "branch": "dev", "worktree": "/w", "completed_at": "2026-05-01T08:00:00Z"})
         );
         let task = Task::from(map(
-            json!({"id": "T-1", "status": "blocked", "questions": ["Which?"]}),
+            json!({"id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"]}),
         ));
-        let waiting = waiting_entry(&here, &task, NOW);
         assert_eq!(
-            [&waiting["at"], &waiting["questions"], &waiting["worktree"]],
-            [
-                &json!("2026-05-01T08:00:00Z"),
-                &json!(["Which?"]),
-                &json!("/w")
-            ]
+            waiting_entry(&here, &task, NOW).to_value(),
+            json!({
+                "task": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Which?"],
+                "review_state": null, "worktree": "/w", "branch": "dev", "at": "2026-05-01T08:00:00Z"
+            })
         );
-    }
-
-    #[test]
-    fn the_live_claims_are_those_still_held_at_now() {
-        let store = map(json!({"claims": {
-            "T-1": {"agent": "a", "lease_expires_at": "2026-05-01T08:00:01Z"},
-            "T-2": {"agent": "b", "lease_expires_at": "2026-05-01T08:00:00Z"},
-            "T-3": {"agent": "c"}
-        }, "completed": {}}));
-        let live = live_claims(&store, NOW);
-        assert_eq!(
-            live["claims"]
-                .as_object()
-                .unwrap()
-                .keys()
-                .collect::<Vec<_>>(),
-            ["T-1"]
-        );
-        assert_eq!(live["completed"], json!({}));
-        assert_eq!(holder(&store["claims"]["T-1"], NOW), Some("a"));
-        assert_eq!(holder(&store["claims"]["T-1"], NOW + 1), None);
+        // Outside git: no folder, no branch
+        let nowhere = WorkLocation {
+            branch: None,
+            worktree: None,
+        };
+        let claim = claim_record(&nowhere, &document, "T-1", None, NOW);
+        assert_eq!((claim.branch(), claim.worktree()), (None, None));
     }
 
     #[test]

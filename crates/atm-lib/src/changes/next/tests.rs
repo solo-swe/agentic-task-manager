@@ -25,7 +25,7 @@ fn next_shows_or_claims_the_loops_next_task_and_says_why_there_is_none() {
     assert!(records(&p, "claims").is_empty(), "shown, not claimed");
     let claimed = next_task_for(&mut p, &sel, false, true, None).unwrap();
     assert_eq!(claimed.task.as_ref().unwrap().status(), Some("in_progress"));
-    assert_eq!(claimed.claim.unwrap()["agent"], json!("claude:a"));
+    assert_eq!(claimed.claim.unwrap().agent(), Some("claude:a"));
     assert!(records(&p, "claims").contains_key("T-2"));
     let none = next_task_for(&mut p, &sel, false, false, None).unwrap();
     assert!(none.task.is_none());
@@ -73,7 +73,7 @@ fn a_task_claimed_in_another_worktree_is_passed_over_for_the_next_free_one() {
     let mut bob = project_in(&tasks, "bob", "agent-2", &claims);
     let next = next_task_for(&mut bob, &Selection::default(), false, true, None).unwrap();
     assert_eq!(next.task.unwrap().id(), Some("T-2"));
-    assert_eq!(next.claim.unwrap()["branch"], json!("agent-2"));
+    assert_eq!(next.claim.unwrap().branch(), Some("agent-2"));
     let held_now = records(&bob, "claims");
     assert_eq!(held_now["T-1"]["worktree"], json!("/wt/main"));
     assert_eq!(held_now["T-2"]["worktree"], json!("/wt/agent-2"));
@@ -86,7 +86,7 @@ fn an_expired_claim_is_taken_over_and_reported() {
     let mut carol = project_in(&tasks, "carol", "main", &claims);
     let next = next_task_for(&mut carol, &Selection::default(), false, true, None).unwrap();
     assert_eq!(next.task.unwrap().id(), Some("T-1"));
-    assert_eq!(next.claim.unwrap()["agent"], json!("carol"));
+    assert_eq!(next.claim.unwrap().agent(), Some("carol"));
     assert_eq!(next.expired.len(), 1);
 }
 
@@ -102,8 +102,7 @@ fn a_task_done_in_another_worktree_is_not_handed_out_here_before_the_branches_me
                                       "completed_at": "2026-11-17T10:00:00Z"}}
             })
             .as_object()
-            .unwrap()
-            .clone(),
+            .unwrap(),
         )
         .with_here("/wt/agent-2", "agent-2");
     let mut bob = Project::new(Box::new(store)).with_actor(Some("bob".into()));

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::TASK_DIR;
+use atm_common::{Claim, ClaimsStore, TASK_DIR};
 use serde_json::json;
 
 use super::{
@@ -35,12 +35,7 @@ fn outside_git_the_store_is_in_the_task_folder_and_reads_empty() {
         claims_store_path(&paths),
         paths.dir.join("claims-store.json")
     );
-    let store = read_store(&paths);
-    assert_eq!(
-        store.keys().collect::<Vec<_>>(),
-        ["claims", "completed", "waiting", "resolved", "hints"]
-    );
-    assert!(store.values().all(|v| v == &json!({})));
+    assert_eq!(read_store(&paths), ClaimsStore::default());
 }
 
 #[test]
@@ -48,23 +43,32 @@ fn written_claims_are_read_back_with_a_snapshot_for_the_dashboard() {
     let dir = TestDir::new();
     let paths = task_folder(&dir);
     let mut store = read_store(&paths);
-    store.insert(
-        "claims".into(),
-        json!({"T-2": {"task": "T-2"}, "T-1": {"task": "T-1"}}),
-    );
+    for task in ["T-2", "T-1"] {
+        store.set_claim(task, &Claim::from_value(&json!({"task": task})));
+    }
+    store.set_hint("archive", "2026-05-01");
     write_store(&paths, &store).unwrap();
-    assert_eq!(read_store(&paths)["claims"]["T-1"], json!({"task": "T-1"}));
+    assert_eq!(read_store(&paths), store);
+    assert_eq!(
+        read_json(&claims_store_path(&paths)).unwrap(),
+        json!(store),
+        "the file holds the store as it serializes"
+    );
+    // The snapshot lists the claims by task, a claim without one first
+    store.set_claim("odd", &Claim::default());
+    write_store(&paths, &store).unwrap();
     let snapshot = read_json(&paths.dir.join("claims.json")).unwrap();
     assert_eq!(
         snapshot["claims"],
-        json!([{"task": "T-1"}, {"task": "T-2"}])
+        json!([{}, {"task": "T-1"}, {"task": "T-2"}])
     );
+    assert!(snapshot["generated_at"].is_string());
     let _locks = locked_with_claims(&paths).unwrap();
     assert!(paths.dir.join(".lock").is_dir());
 }
 
 #[test]
-fn an_old_stores_sections_read_as_python_read_them() {
+fn an_old_stores_sections_are_read_as_a_store() {
     let dir = TestDir::new();
     let paths = task_folder(&dir);
     std::fs::write(
@@ -73,9 +77,9 @@ fn an_old_stores_sections_read_as_python_read_them() {
     )
     .unwrap();
     let store = load_store(&paths).unwrap();
-    // Falsy claims and completed are empty; a section that isn't an object is empty; the rest are kept, nothing else
+    // A section that isn't an object is empty; the rest are kept, nothing else
     assert_eq!(
-        serde_json::Value::Object(store),
+        json!(store),
         json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {"T-1": {}}, "hints": {}})
     );
 }
@@ -88,7 +92,9 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
         dir: dir.path().join(TASK_DIR),
         tasks: dir.path().join(TASK_DIR).join("tasks.json"),
     };
-    write_claims_snapshot(&paths, Some(&json!({"T-1": {"task": "T-1"}}))).unwrap();
+    let mut store = ClaimsStore::default();
+    store.set_claim("T-1", &Claim::from_value(&json!({"task": "T-1"})));
+    write_claims_snapshot(&paths, &store).unwrap();
     assert!(!paths.dir.exists());
 }
 
@@ -104,7 +110,7 @@ fn an_unreadable_store_refuses_a_change_and_reads_as_empty() {
         std::fs::write(&file, bad).unwrap();
         let error = load_store(&paths).unwrap_err().to_string();
         assert!(error.contains("can't be read"), "{bad:?}: {error}");
-        assert_eq!(read_store(&paths)["claims"], json!({}));
+        assert_eq!(read_store(&paths), ClaimsStore::default());
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             bad,

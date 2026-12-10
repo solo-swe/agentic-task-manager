@@ -42,7 +42,7 @@ pub(super) fn project_with(
         meta.as_object().unwrap_or(&Map::new()),
     )
     .unwrap()
-    .with_claims(store_records.as_object().unwrap().clone())
+    .with_claims(store_records.as_object().unwrap())
     .with_here(&format!("/wt/{branch}"), branch);
     Project::new(Box::new(store))
         .with_actor(Some(actor.into()))
@@ -77,8 +77,11 @@ pub(super) fn held(task_id: &str, agent: &str, branch: &str, until: i64) -> Valu
 
 /// One of the clone's records (`claims`, `completed`, `waiting`, `resolved`, `hints`) as the project's store has it
 pub(super) fn records(p: &Project, section: &str) -> Map<String, Value> {
-    p.store().read_claims()[section]
-        .as_object()
+    p.store()
+        .read_claims()
+        .to_map()
+        .get(section)
+        .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default()
 }

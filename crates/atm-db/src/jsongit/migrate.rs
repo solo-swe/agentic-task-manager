@@ -37,11 +37,13 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
         let _locks = super::claims::locked_with_claims(paths)?;
         let mut document = load_stored(paths)?.document;
         let mut archived = archive_document(paths)?;
-        let mut store = super::claims::load_store(paths)?;
-        let before = store.clone();
-        let Some(report) = to_keys_format(&mut document, &mut archived, &mut store) else {
+        let before = super::claims::load_store(paths)?;
+        // A migration works on the stored object, as the file has it
+        let mut stored = before.to_map();
+        let Some(report) = to_keys_format(&mut document, &mut archived, &mut stored) else {
             return Ok(None);
         };
+        let store = atm_common::ClaimsStore::from_map(&stored);
         Vocabulary::of_stored(&document)?;
         write_json(&paths.tasks, &document)?;
         let archive = paths.archive();
@@ -680,7 +682,7 @@ pub fn migrate(paths: &Paths, now: i64) -> Result<Map<String, Value>> {
     );
     if !paths.dir.join(CLAIMS_SNAPSHOT).exists() {
         // So the dashboard finds the file from the start instead of logging a 404 on every refresh
-        write_claims_snapshot(paths, read_store(paths).get("claims"))?;
+        write_claims_snapshot(paths, &read_store(paths))?;
     }
     result.insert(
         "cleaned_up".into(),

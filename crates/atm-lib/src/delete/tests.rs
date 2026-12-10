@@ -30,7 +30,7 @@ fn project(tasks: Value, archived: Value, claims: Value) -> Project {
     Project::new(Box::new(
         MemoryStore::new(list(tasks), list(archived), &object(meta))
             .unwrap()
-            .with_claims(store),
+            .with_claims(&store),
     ))
     .with_actor(Some("Hakan Serce".into()))
 }

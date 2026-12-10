@@ -2,7 +2,7 @@
 //! a task stranded in a closed sprint), what it refuses, and notes on a task. Who may change a claimed task is
 //! `claims`'.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::change_task_status;
 use super::test_support::{field, project, project_with, records};
@@ -31,13 +31,13 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
     );
     let started = change_task_status(&mut p, Command::Start, "T-1", &Options::default()).unwrap();
     assert_eq!(started.previous, json!("todo"));
-    assert_eq!(started.claim["agent"], json!("claude:a"));
+    assert_eq!(started.claim.unwrap().agent(), Some("claude:a"));
     assert_eq!(started.task.started_by(), Some("claude:a"));
     assert_eq!(started.view.unwrap().task.id(), Some("T-1"));
     assert!(records(&p, "claims").contains_key("T-1"));
 
     let done = change_task_status(&mut p, Command::Done, "T-1", &noted("ok")).unwrap();
-    assert_eq!(done.claim, Value::Null);
+    assert_eq!(done.claim, None);
     // Only the to-do tasks with nothing else to wait for
     assert_eq!(done.unblocked, ["T-2"]);
     assert!(!records(&p, "claims").contains_key("T-1"));

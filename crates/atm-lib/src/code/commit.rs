@@ -3,7 +3,7 @@
 
 use atm_common::edits::touch;
 use atm_common::py::{py_str, strip};
-use atm_common::{Error, Result, TASK_DIR, TASKS_FILE, Task};
+use atm_common::{Claim, Error, Result, TASK_DIR, TASKS_FILE, Task};
 use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
 use serde_json::{Value, json};
@@ -87,19 +87,10 @@ pub fn folder_changes(
     cwd: &std::path::Path,
 ) -> Result<Vec<String>> {
     let changed = needs_git(vcs)?.changes_under(folders, Some(cwd))?;
-    let store = project.store().read_claims();
-    for claim in store
-        .get("claims")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flat_map(|c| c.values())
-    {
-        let owner_task = claim
-            .get("task")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let agent = claim.get("agent").and_then(Value::as_str);
-        if !claim.is_object() || owner_task == task_id || agent == project.actor() {
+    for claim in project.store().read_claims().claims() {
+        let owner_task = claim.task().unwrap_or_default();
+        // An entry with nothing in it (one that isn't an object) is nobody's claim
+        if claim == Claim::default() || owner_task == task_id || claim.agent() == project.actor() {
             continue;
         }
         let other = project.store().get_task(owner_task)?;
@@ -112,7 +103,7 @@ pub fn folder_changes(
             if let Some(owner) = owner {
                 return Err(Error::failed(format!(
                     "--dir would commit {path}, which {owner_task} lists ({owner}), claimed by {}: name your own files with --file",
-                    atm_common::py::py_str_opt(claim.get("agent"))
+                    claim.agent().unwrap_or("None")
                 )));
             }
         }

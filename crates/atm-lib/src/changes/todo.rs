@@ -1,5 +1,6 @@
 //! What `atm task state <id> todo` means for a task: the command that takes it back to to do from where it is.
 
+use atm_common::claims_store::WaitingEntry;
 use atm_common::{Error, Kind, PathText, Result};
 use serde_json::Value;
 
@@ -32,22 +33,16 @@ pub fn todo_command(project: &Project, task_id: &str, failing: bool) -> Result<C
     if kind == Some(Kind::Todo) {
         // Live claims only, and the project's own statuses (ATM-667, audit L10): an expired claim held nothing, and a
         // project's status IDs aren't the default ones
-        let store = crate::leases::live_claims(&project.store().read_claims(), project.now());
-        let in_claims = store
-            .get("claims")
-            .and_then(Value::as_object)
-            .is_some_and(|c| c.contains_key(task_id));
+        let store = project.store().read_claims().live(project.now());
         let record = store
-            .get("waiting")
-            .and_then(|w| w.get(task_id))
-            .filter(|r| r.is_object());
+            .waiting(task_id)
+            .filter(|r| *r != WaitingEntry::default());
         let here = project.store().working_copy().map(PathText::shown);
-        if in_claims {
+        if store.claim(task_id).is_some() {
             kind = Some(Kind::Active); // the claim's holder check says whose it is
-        } else if let Some(record) =
-            record.filter(|r| r.get("worktree").and_then(Value::as_str) != here.as_deref())
-        {
-            kind = project.store().vocabulary()?.kind_of(record.get("status"));
+        } else if let Some(record) = record.filter(|r| r.worktree() != here.as_deref()) {
+            let vocab = project.store().vocabulary()?;
+            kind = record.status().and_then(|s| vocab.kind_of_name(s));
         }
     }
     match kind {

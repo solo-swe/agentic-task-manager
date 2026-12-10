@@ -1,14 +1,13 @@
 //! A task waiting in one worktree, decided in another (T-204): the decision applies here as it would there, and is
 //! kept until the worktree it waits in applies it to its own copy.
 
+use atm_common::claims_store::{Resolution, WaitingEntry};
 use atm_common::rules::ArchivedTask;
 use atm_common::time::format_iso;
-use atm_common::{Kind, Task, Vocabulary, task_id as id_of};
+use atm_common::{ClaimsStore, Kind, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
-use serde_json::{Map, Value};
 
 use super::snapshot;
-use crate::leases::section;
 use crate::state::{Command, Options, change_status};
 
 /// The kinds a task waiting in another worktree must have there for a decision made here to apply to it.
@@ -30,41 +29,29 @@ pub(super) fn apply_resolutions(
     now: i64,
 ) {
     let here = work.here().worktree.clone();
-    let resolved = section(&mut work.claims_store, "resolved").clone();
-    for (task_id, record) in resolved {
-        if record.get("worktree").and_then(Value::as_str) != here.as_deref() || !record.is_object()
-        {
+    for (task_id, record) in work.claims_store.resolutions() {
+        // An entry with nothing in it (one that isn't an object) decides nothing: left as it is
+        if record == Resolution::default() || record.worktree() != here.as_deref() {
             continue;
         }
-        section(&mut work.claims_store, "resolved").shift_remove(&task_id);
+        work.claims_store.take_resolution(&task_id);
         let (tasks, Some(at)) = snapshot(&work.document, &task_id) else {
             continue;
         };
         let Some(command) = record
-            .get("command")
-            .and_then(Value::as_str)
+            .command()
             .and_then(|c| Command::ALL.into_iter().find(|k| k.name() == c))
         else {
             continue;
         };
-        let answers: Vec<String> = record
-            .get("answers")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(atm_common::py::py_str)
-            .collect();
         let options = Options {
-            reason: record
-                .get("reason")
-                .and_then(Value::as_str)
-                .map(String::from),
-            answers,
+            reason: record.reason().map(String::from),
+            answers: record.answers().map(String::from).collect(),
             ..Options::default()
         };
         let mut task = tasks[at].clone();
         let others: Vec<&Task> = tasks.iter().collect();
-        let by = record.get("by").and_then(Value::as_str);
+        let by = record.by();
         if change_status(
             &mut task,
             command,
@@ -82,32 +69,41 @@ pub(super) fn apply_resolutions(
     }
 }
 
+/// The working copy a task waits in, where a decision made elsewhere is applied: its folder, none outside git.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct WaitingCopy {
+    pub worktree: Option<String>,
+}
+
 /// When the task waits in another worktree (blocked or in review there) but not here, and `command` decides it:
-/// give this copy the waiting state, so the command applies here as it would there. Returns the worktree it waits in.
+/// give this copy the waiting state, so the command applies here as it would there. Returns where it waits.
 pub(super) fn adopt_waiting(
     task: &mut Task,
     vocab: &Vocabulary,
-    store: &Map<String, Value>,
+    store: &ClaimsStore,
     here: Option<&str>,
     command: Command,
-) -> Option<Value> {
+) -> Option<WaitingCopy> {
     let kinds = remote_kinds(command)?;
-    let record = store.get("waiting")?.get(id_of(task)?)?.as_object()?;
-    if record.get("worktree").and_then(Value::as_str) == here {
+    let record = store.waiting(id_of(task)?)?;
+    if record == WaitingEntry::default() || record.worktree() == here {
         return None;
     }
     let kind_here = task.kind(vocab);
     if kind_here.is_some_and(|k| kinds.contains(&k)) {
         return None; // it waits here too: decided here as usual
     }
-    if !vocab
-        .kind_of(record.get("status"))
+    if !record
+        .status()
+        .and_then(|s| vocab.kind_of_name(s))
         .is_some_and(|k| kinds.contains(&k))
     {
         return None;
     }
-    task.wait_as(record);
-    Some(record.get("worktree").cloned().unwrap_or(Value::Null))
+    task.wait_as(&record);
+    Some(WaitingCopy {
+        worktree: record.worktree().map(String::from),
+    })
 }
 
 #[cfg(test)]

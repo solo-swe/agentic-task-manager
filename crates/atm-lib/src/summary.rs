@@ -7,10 +7,10 @@ use std::collections::HashMap;
 
 use atm_common::edits::is_agent;
 use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
-use atm_common::py::{py_str, strip, truthy};
+use atm_common::py::strip;
 use atm_common::rules::{natural_cmp, unfinished_dependencies};
 use atm_common::time::{format_iso, parse_iso};
-use atm_common::{Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
+use atm_common::{Claim, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::loop_rules::{Selection, loop_order};
@@ -335,11 +335,6 @@ fn todo_order<'t>(
     Ok(entries)
 }
 
-/// The text a value sorts by, as Python's `str(value or "")`.
-fn sort_text(value: Option<&Value>) -> String {
-    value.filter(|v| truthy(v)).map(py_str).unwrap_or_default()
-}
-
 /// Since when a task is where it is: the time its state recorded, else when it was last changed.
 fn since<'t>(task: &'t Task, recorded: Option<&'t str>) -> Option<&'t str> {
     recorded
@@ -358,7 +353,7 @@ fn board(
     kinds: &[Option<Kind>],
     todo: &[&Todo],
     current: i64,
-    live: &[&Value],
+    live: &[Claim],
     recent_done: bool,
 ) -> Value {
     let of_kind = |kind: Kind| -> Vec<&Task> {
@@ -372,9 +367,9 @@ fn board(
     let claimed_by = |t: &Task| {
         live.iter()
             .rev()
-            .find(|c| c.get("task").and_then(Value::as_str) == t.id())
-            .and_then(|c| c.get("agent"))
-            .filter(|a| truthy(a))
+            .find(|c| c.task() == t.id())
+            .and_then(Claim::agent)
+            .filter(|a| !a.is_empty())
     };
     let text = |at: Option<&str>| at.unwrap_or_default().to_string();
     let mut active = of_kind(Kind::Active);
@@ -417,7 +412,7 @@ fn board(
     let active_cards = active
         .iter()
         .map(|t| {
-            let by = claimed_by(t).cloned().unwrap_or_else(|| json!(t.worker()));
+            let by = json!(claimed_by(t).or_else(|| t.worker()));
             board_card(
                 shown,
                 t,
@@ -566,17 +561,16 @@ pub fn project_summary(project: &Project) -> Result<Value> {
 
     let current = project.now();
     let claims = store.read_claims();
-    let mut live: Vec<&Value> = claims
-        .get("claims")
-        .and_then(Value::as_object)
-        .map(|c| {
-            c.values()
-                .filter(|c| c.is_object())
-                .filter(|c| time_of(c.get("lease_expires_at")).unwrap_or(current) > current)
-                .collect()
-        })
-        .unwrap_or_default();
-    live.sort_by_key(|c| sort_text(c.get("claimed_at")));
+    let mut live: Vec<Claim> = claims
+        .claims()
+        .into_iter()
+        .filter(|c| c.runs_at(current))
+        .collect();
+    live.sort_by(|a, b| {
+        a.claimed_at()
+            .unwrap_or_default()
+            .cmp(b.claimed_at().unwrap_or_default())
+    });
     // The last task with an ID, as a dict of them by ID has it
     let by_id = |id: Option<&str>| {
         tasks
@@ -588,12 +582,12 @@ pub fn project_summary(project: &Project) -> Result<Value> {
     let working: Vec<Value> = live
         .iter()
         .map(|c| {
-            let task = by_id(c.get("task").and_then(Value::as_str));
+            let task = by_id(c.task());
             let entry = json!({
-                "task": c.get("task"),
+                "task": c.task(),
                 "name": capped(task.and_then(Task::name)),
-                "agent": c.get("agent"),
-                "branch": c.get("branch"),
+                "agent": c.agent(),
+                "branch": c.branch(),
             });
             keyed(document, task, entry)
         })
@@ -629,7 +623,7 @@ pub fn project_summary(project: &Project) -> Result<Value> {
     // What the loop takes next with its default selection, by the very rule `atm loop next` follows
     let here = store.working_copy().map(atm_common::PathText::shown);
     // Live claims only, as `atm loop next` reads them (ATM-667)
-    let live_claims = crate::leases::live_claims(&claims, current);
+    let live_claims = claims.live(current);
     let order = loop_order(
         vocab,
         document,

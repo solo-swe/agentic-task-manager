@@ -10,8 +10,8 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::py::to_json;
 use atm_common::time::now_iso;
-use atm_common::{Error, Result};
-use serde_json::{Map, Value, json};
+use atm_common::{Claim, ClaimsStore, Error, Result};
+use serde_json::json;
 
 use super::files::read_json;
 use super::lock::{Lock, lock};
@@ -83,16 +83,13 @@ pub fn locked_with_claims(paths: &Paths) -> Result<Locks> {
     })
 }
 
-/// The shared store, each section an object: live `claims`, `completed` tasks (done in some worktree), `waiting`
-/// ones (blocked or in review in some worktree), `resolved` ones (decided in another worktree than they wait in), and
-/// `hints` (when each hint was last shown). For reading: a store that can't be read reads as empty. A change reads it
-/// with [`load_store`].
+/// The shared store, for reading: a store that can't be read reads as empty. A change reads it with [`load_store`].
 #[must_use]
-pub fn read_store(paths: &Paths) -> Map<String, Value> {
+pub fn read_store(paths: &Paths) -> ClaimsStore {
     let data = read_json(&claims_store_path(paths))
         .and_then(|d| d.as_object().cloned())
         .unwrap_or_default();
-    sections_of(&data)
+    ClaimsStore::from_map(&data)
 }
 
 /// The shared store, for a change: as [`read_store`], but a store that is there and can't be read is an error rather
@@ -101,10 +98,10 @@ pub fn read_store(paths: &Paths) -> Map<String, Value> {
 ///
 /// # Errors
 /// When the store's file is there but isn't a JSON object.
-pub fn load_store(paths: &Paths) -> Result<Map<String, Value>> {
+pub fn load_store(paths: &Paths) -> Result<ClaimsStore> {
     let file = claims_store_path(paths);
     if !file.exists() {
-        return Ok(sections_of(&Map::new()));
+        return Ok(ClaimsStore::default());
     }
     let data = read_json(&file)
         .and_then(|d| d.as_object().cloned())
@@ -115,61 +112,32 @@ pub fn load_store(paths: &Paths) -> Result<Map<String, Value>> {
                 file.shown()
             ))
         })?;
-    Ok(sections_of(&data))
-}
-
-/// The store's sections from its file's object.
-fn sections_of(data: &Map<String, Value>) -> Map<String, Value> {
-    // `claims` and `completed` as Python's `or {}` reads them: anything falsy is empty
-    let or_empty = |key: &str| {
-        data.get(key)
-            .filter(|v| atm_common::py::truthy(v))
-            .cloned()
-            .unwrap_or_else(|| json!({}))
-    };
-    let section = |key: &str| {
-        data.get(key)
-            .filter(|v| v.is_object())
-            .cloned()
-            .unwrap_or_else(|| json!({}))
-    };
-    let mut store = Map::new();
-    store.insert("claims".into(), or_empty("claims"));
-    store.insert("completed".into(), or_empty("completed"));
-    store.insert("waiting".into(), section("waiting"));
-    store.insert("resolved".into(), section("resolved"));
-    store.insert("hints".into(), section("hints"));
-    store
+    Ok(ClaimsStore::from_map(&data))
 }
 
 /// Write the claims store, and the gitignored snapshot of its live claims the dashboard polls.
 ///
 /// # Errors
 /// When a file can't be written.
-pub fn write_store(paths: &Paths, store: &Map<String, Value>) -> Result<()> {
+pub fn write_store(paths: &Paths, store: &ClaimsStore) -> Result<()> {
     let dir = claims_dir(paths);
     std::fs::create_dir_all(&dir).map_err(|e| Error::failed(format!("{}: {e}", dir.shown())))?;
     let file = claims_store_path(paths);
-    write_text_atomic(&file, &(to_json(&Value::Object(store.clone())) + "\n"))
+    write_text_atomic(&file, &(to_json(&json!(store)) + "\n"))
         .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
-    write_claims_snapshot(paths, store.get("claims"))
+    write_claims_snapshot(paths, store)
 }
 
-/// The gitignored copy of the live claims the dashboard polls, as a list by task.
+/// The gitignored copy of the live claims the dashboard polls, as a list by task (a claim without one first).
 ///
 /// # Errors
 /// When the file can't be written.
-pub fn write_claims_snapshot(paths: &Paths, claims: Option<&Value>) -> Result<()> {
+pub fn write_claims_snapshot(paths: &Paths, store: &ClaimsStore) -> Result<()> {
     if !paths.dir.is_dir() {
         return Ok(());
     }
-    let mut list: Vec<Value> = claims
-        .and_then(Value::as_object)
-        .map(|c| c.values().cloned().collect())
-        .unwrap_or_default();
-    list.sort_by(|a, b| {
-        atm_common::py::py_str_opt(a.get("task")).cmp(&atm_common::py::py_str_opt(b.get("task")))
-    });
+    let mut list: Vec<Claim> = store.claims();
+    list.sort_by(|a, b| a.task().cmp(&b.task()));
     let file = paths.dir.join(CLAIMS_SNAPSHOT);
     write_text_atomic(
         &file,

@@ -50,22 +50,6 @@ fn counted() -> (OnChange, Arc<AtomicUsize>) {
 }
 
 #[test]
-fn the_claims_the_page_sees_have_no_lease_s_end_or_renewal() {
-    let store = json!({
-        "claims": {"T-1": {"task": "T-1", "agent": "a", "lease_expires_at": "x", "renewed_at": "y"}},
-        "waiting": {"T-2": {"lease_expires_at": "kept: not a claim"}},
-    });
-    assert_eq!(
-        shown_claims(store.as_object().unwrap()),
-        json!({
-            "claims": {"T-1": {"task": "T-1", "agent": "a"}},
-            "waiting": {"T-2": {"lease_expires_at": "kept: not a claim"}},
-        })
-    );
-    assert_eq!(shown_claims(&Map::new()), json!({}));
-}
-
-#[test]
 fn a_lease_renewed_tells_nothing_a_new_holder_or_a_task_changed_tells_once_each() {
     let dir = project("renewal", "2026-11-24T10:00:00Z");
     let (on_change, count) = counted();

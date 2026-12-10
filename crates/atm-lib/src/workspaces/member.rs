@@ -112,7 +112,7 @@ impl Member {
     /// The claims of all its worktrees held now, from the shared claims store: an expired lease is left out, by atm's
     /// clock (ATM-724).
     #[must_use]
-    pub fn claims(&self) -> Vec<Value> {
+    pub fn claims(&self) -> Vec<atm_common::Claim> {
         self.project()
             .map(|p| crate::query::held_claims(&p, p.now()))
             .unwrap_or_default()

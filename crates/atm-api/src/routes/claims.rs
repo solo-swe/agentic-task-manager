@@ -16,7 +16,7 @@ pub(super) fn get_claims(project: &dyn ProjectSource, request: &HeaderMap) -> Re
     let claims = project.claims();
     let held: Vec<_> = claims
         .iter()
-        .map(|c| json!([c["task"], c["agent"]]))
+        .map(|c| json!([c.task(), c.agent()]))
         .collect();
     let tag = etag(&json!(["claims", project.stamp()["claims"], held]));
     let body = || to_json(&stamped(json!({"claims": claims}), project.now())).into_bytes();
@@ -45,17 +45,19 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::Value;
 
+    use atm_common::Claim;
+
     use super::super::test_support::{Call, FakeProject, answer, bound, having, plain};
     use super::*;
 
-    fn claim(task: &str, agent: &str, worktree: &str) -> Value {
-        json!({"task": task, "agent": agent, "worktree": worktree,
-               "claimed_at": "2026-11-17T10:00:00Z", "lease_expires_at": "2026-11-17T12:00:00Z"})
+    fn claim(task: &str, agent: &str, worktree: &str) -> Claim {
+        Claim::from_value(&json!({"task": task, "agent": agent, "worktree": worktree,
+               "claimed_at": "2026-11-17T10:00:00Z", "lease_expires_at": "2026-11-17T12:00:00Z"}))
     }
 
     /// A project as the fake gives it: its claims and worktrees, and the store's stamp of each
     #[allow(clippy::needless_pass_by_value)] // reason: the tests write the stamps inline, with json!
-    fn fake(claims: Vec<Value>, claims_stamp: Value, copies_stamp: Value) -> FakeProject {
+    fn fake(claims: Vec<Claim>, claims_stamp: Value, copies_stamp: Value) -> FakeProject {
         FakeProject {
             stamp: json!({"tasks": [1, 1], "archive": null, "claims": claims_stamp, "copies": copies_stamp}),
             claims,

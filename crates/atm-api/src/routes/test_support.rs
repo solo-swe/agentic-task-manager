@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use atm_common::{Error, Result};
+use atm_common::{Claim, Error, Result};
 use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{Draft, DraftUpdate, NewDraft, Place};
@@ -164,7 +164,7 @@ pub(super) struct FakeProject {
     /// What its stats answer (ATM-722)
     pub stats: Result<Value>,
     pub others: Value,
-    pub claims: Vec<Value>,
+    pub claims: Vec<Claim>,
     pub worktrees: Vec<Value>,
     /// Its logo's version, content type and bytes
     pub logo: Option<(Value, &'static str, Vec<u8>)>,
@@ -456,7 +456,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.others.clone()
     }
 
-    fn claims(&self) -> Vec<Value> {
+    fn claims(&self) -> Vec<Claim> {
         self.calls.note(Call::Claims);
         self.fake.claims.clone()
     }

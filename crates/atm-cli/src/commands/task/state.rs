@@ -9,7 +9,7 @@ use atm_lib::actor::agent_identity;
 use atm_lib::changes::{StatusChange, change_task_status, todo_command};
 use atm_lib::state::{Command, Options};
 use clap::Args;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::render_task;
 use crate::commands::{Context, print_json};
@@ -191,12 +191,12 @@ pub fn run(args: &StateArgs, ctx: Context, cwd: &Path) -> Result<()> {
 }
 
 /// On stderr, the claims a command found expired (their tasks went back to to do).
-fn report_expired(expired: &[Value]) {
+fn report_expired(expired: &[atm_common::Claim]) {
     for claim in expired {
         eprintln!(
             "atm: lease of {} by {} expired; it is available again",
-            atm_common::py::py_str_opt(claim.get("task")),
-            atm_common::py::py_str_opt(claim.get("agent"))
+            claim.task().unwrap_or("None"),
+            claim.agent().unwrap_or("None")
         );
     }
 }
@@ -207,7 +207,7 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, cwd: &Path)
     report_expired(&result.expired);
     if ctx.json {
         let mut out = result.task.to_value();
-        out["claim"] = result.claim.clone();
+        out["claim"] = json!(result.claim);
         if command == Command::Done {
             out["unblocked"] = json!(result.unblocked);
         }

@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::Task;
+use crate::claims_store::WaitingEntry;
 
 fn task(stored: Value) -> Task {
     Task::from_value(stored).expect("a task")
@@ -198,16 +199,26 @@ fn the_sprint_review_is_awaited_then_passed() {
 
 #[test]
 fn a_task_waits_as_another_working_copy_recorded_it() {
-    let record =
-        json!({"status": "blocked", "waiting_on": "user", "questions": ["Q"], "review_state": ""});
+    let record = WaitingEntry::from_value(
+        &json!({"status": "blocked", "waiting_on": "user", "questions": ["Q"], "review_state": ""}),
+    );
     let mut t = task(json!({"id": "T-1", "status": "todo"}));
-    t.wait_as(record.as_object().unwrap());
+    t.wait_as(&record);
     assert_eq!(
         t.to_value(),
         json!({"id": "T-1", "status": "blocked", "waiting_on": "user", "questions": ["Q"]}),
         "what the record leaves empty isn't taken"
     );
+    let in_review = WaitingEntry::from_value(
+        &json!({"status": "in_review", "waiting_on": "", "questions": [], "review_state": "pending"}),
+    );
+    let mut reviewed = task(json!({"id": "T-2"}));
+    reviewed.wait_as(&in_review);
+    assert_eq!(
+        reviewed.to_value(),
+        json!({"id": "T-2", "status": "in_review", "review_state": "pending"})
+    );
     let mut bare = task(json!({}));
-    bare.wait_as(json!({}).as_object().unwrap());
+    bare.wait_as(&WaitingEntry::default());
     assert_eq!(bare.to_value(), json!({"status": null}));
 }

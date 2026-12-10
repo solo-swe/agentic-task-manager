@@ -1,9 +1,8 @@
 //! `atm loop next`: the task the loop takes next, shown, or started and claimed in the same change.
 
 use atm_common::time::format_iso;
-use atm_common::{Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{Claim, Result, Task, Vocabulary, task_id as id_of};
 use atm_db::working::ChangeData;
-use serde_json::Value;
 
 use super::records::record_start;
 use super::worktrees::apply_resolutions;
@@ -20,11 +19,11 @@ pub struct NextTask {
     /// The next task, if there is one.
     pub task: Option<Task>,
     /// Its claim, when it was claimed.
-    pub claim: Option<Value>,
+    pub claim: Option<Claim>,
     /// Why there is none.
     pub reason: Option<String>,
     /// The claims whose lease ran out on the way.
-    pub expired: Vec<Value>,
+    pub expired: Vec<Claim>,
 }
 
 /// `atm loop next`: the task the loop takes next for the project's actor (the dashboard's Next up is the same rule);

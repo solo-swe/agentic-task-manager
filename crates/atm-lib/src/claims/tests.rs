@@ -19,7 +19,7 @@ fn project(claims: Value, actor: &str) -> Project {
         &Map::new(),
     )
     .unwrap()
-    .with_claims(task(json!({ "claims": claims })).into());
+    .with_claims(json!({ "claims": claims }).as_object().unwrap());
     Project::new(Box::new(store))
         .with_actor(Some(actor.into()))
         .with_clock(Arc::new(FixedClock::at(NOW)))
@@ -37,10 +37,15 @@ fn claim(agent: &str, claimed: i64, until: i64) -> Value {
 fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
     let mut p = project(json!({"T-1": claim("alice", -60, 600)}), "alice");
     let renewed = renew_lease(&mut p, "T-1", true).unwrap();
-    assert_eq!(renewed.claim["renewed_at"], json!("2026-05-01T08:00:00Z"));
+    assert_eq!(renewed.claim.renewed_at(), Some("2026-05-01T08:00:00Z"));
     assert_eq!(
-        renewed.claim["lease_expires_at"],
-        json!("2026-05-01T10:00:00Z")
+        renewed.claim.lease_expires_at(),
+        Some("2026-05-01T10:00:00Z")
+    );
+    // The renewal is written to the store, as it is returned
+    assert_eq!(
+        p.store().read_claims().claim("T-1"),
+        Some(renewed.claim.clone())
     );
     assert!((renewed.minutes - 120.0).abs() < f64::EPSILON);
     let mut bob = project(json!({"T-1": claim("alice", -60, 600)}), "bob");
@@ -67,7 +72,7 @@ fn the_watchers_renewal_needs_a_claim_still_held_at_now() {
     let mut held = project(json!({"T-1": claim("alice", -60, 1)}), "alice");
     assert_eq!(
         renew_lease(&mut held, "T-1", false).unwrap().expired,
-        Vec::<Value>::new()
+        Vec::<atm_common::Claim>::new()
     );
 }
 
@@ -89,7 +94,7 @@ fn only_claims_ten_minutes_old_are_renewed_by_the_auto_heartbeat() {
         "alice",
     );
     let renewed = renew_due_claims(&mut old).unwrap();
-    assert_eq!(renewed[0]["renewed_at"], json!("2026-05-01T08:00:00Z"));
+    assert_eq!(renewed[0].renewed_at(), Some("2026-05-01T08:00:00Z"));
     let mut other = project(json!({"T-1": claim("alice", -700, 600)}), "bob");
     assert_eq!(renew_due_claims(&mut other).unwrap().len(), 0);
     // A renewal ten minutes ago counts, not the start

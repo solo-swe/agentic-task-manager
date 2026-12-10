@@ -150,7 +150,7 @@ fn a_copy_of_a_task_decided_in_another_working_copy_is_left_out() {
     claims.insert("resolved".into(), Value::Object(resolved));
     let store = store(&main)
         .with_here("/repo", "main")
-        .with_claims(claims)
+        .with_claims(&claims)
         .with_copy("/wt/a", Some("a"), store(&other))
         .with_copy("/wt/b", Some("b"), store(&other));
     let listed = worktree_copies(&Project::new(Box::new(store)));

@@ -47,8 +47,10 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     store
         .change(&mut |work| {
             work.tasks().push(task(json!({"id": "T-2"})));
-            work.claims_store
-                .insert("claims".into(), json!({"T-2": {"task": "T-2"}}));
+            work.claims_store.set_claim(
+                "T-2",
+                &atm_common::Claim::from_value(&json!({"task": "T-2"})),
+            );
             Ok(())
         })
         .unwrap();
@@ -59,8 +61,10 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
         "{\n  \"tasks\": [\n    {\n      \"id\": \"T-1\"\n    },\n    {\n      \"id\": \"T-2\"\n    }\n  ]\n}\n"
     );
     assert_eq!(
-        claims::read_store(store.paths())["claims"]["T-2"]["task"],
-        "T-2"
+        claims::read_store(store.paths())
+            .claim("T-2")
+            .and_then(|c| c.task().map(String::from)),
+        Some("T-2".into())
     );
     assert!(
         !store.paths().dir.join(".lock").exists(),

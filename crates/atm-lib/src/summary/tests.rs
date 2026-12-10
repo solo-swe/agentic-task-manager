@@ -378,7 +378,7 @@ fn only_live_claims_are_work_in_progress_oldest_first() {
         &Map::new(),
     )
     .unwrap()
-    .with_claims(claims.as_object().unwrap().clone());
+    .with_claims(claims.as_object().unwrap());
     let s = project_summary(&Project::new(Box::new(store))).unwrap();
     assert_eq!(s["agents_working"], json!(2));
     assert_eq!(

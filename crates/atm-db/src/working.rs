@@ -3,8 +3,8 @@
 //! still takes the whole task document has moved, the copy is the whole document.
 
 use atm_common::inbox::Inbox;
-use atm_common::{Error, ProjectRecord, Result, Task};
-use serde_json::{Map, Value};
+use atm_common::{ClaimsStore, Error, ProjectRecord, Result, Task};
+use serde_json::Value;
 
 /// Where a change runs: its working copy and the branch checked out there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,14 +19,14 @@ pub struct WorkLocation {
 pub struct ChangeData {
     /// The project's record: its settings and its working tasks.
     pub document: ProjectRecord,
-    /// The claims store: `claims`, `completed`, `waiting`, `resolved`, `hints`.
-    pub claims_store: Map<String, Value>,
+    /// The claims store, to read and change in place.
+    pub claims_store: ClaimsStore,
     here: WorkLocation,
     size: u64,
     load_archive: Box<dyn Fn() -> Result<Value>>,
     archive: Option<ProjectRecord>,
     before_archive: Option<ProjectRecord>,
-    before_store: Map<String, Value>,
+    before_store: ClaimsStore,
     archive_first: bool,
     deferred: Option<Error>,
     /// The inbox and its archive (docs/inbox-design.md, ATM-759), each read on first use
@@ -78,7 +78,7 @@ impl ChangeData {
     #[must_use]
     pub fn new(
         document: ProjectRecord,
-        claims_store: Map<String, Value>,
+        claims_store: ClaimsStore,
         here: WorkLocation,
         size: u64,
         archive: Box<dyn Fn() -> Result<Value>>,
@@ -231,10 +231,9 @@ mod tests {
     use serde_json::json;
 
     fn working() -> ChangeData {
-        let store = json!({"claims": {}, "hints": {}});
         ChangeData::new(
             ProjectRecord::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]})).unwrap(),
-            store.as_object().unwrap().clone(),
+            ClaimsStore::default(),
             WorkLocation {
                 worktree: None,
                 branch: None,
@@ -245,15 +244,15 @@ mod tests {
     }
 
     #[test]
-    fn what_changed_is_known_and_key_order_is_no_change() {
+    fn what_changed_in_the_claims_store_is_known() {
         let mut w = working();
         assert!(!w.store_changed());
-        w.claims_store = json!({"hints": {}, "claims": {}})
-            .as_object()
-            .unwrap()
-            .clone();
-        assert!(!w.store_changed(), "the same store in another order");
-        w.claims_store.insert("claims".into(), json!({"T-1": {}}));
+        w.claims_store.set_hint("archive", "2026-05-01");
+        assert!(w.store_changed());
+        w.claims_store = ClaimsStore::default();
+        assert!(!w.store_changed(), "changed back");
+        w.claims_store
+            .set_claim("T-1", &atm_common::Claim::default());
         assert!(w.store_changed());
     }
 

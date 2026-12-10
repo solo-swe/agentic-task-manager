@@ -7,29 +7,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use atm_common::subscription::OnChange;
-use serde_json::{Map, Value};
+use serde_json::{Value, json};
 
 use crate::project::Project;
 
-/// A claim's fields a renewal moves: the page shows neither
-const LEASE_FIELDS: [&str; 2] = ["lease_expires_at", "renewed_at"];
-
-/// The claims store as the page sees it: each claim without its lease's end and its last renewal.
-#[must_use]
-pub fn shown_claims(claims: &Map<String, Value>) -> Value {
-    let mut shown = claims.clone();
-    if let Some(Value::Object(held)) = shown.get_mut("claims") {
-        for claim in held.values_mut().filter_map(Value::as_object_mut) {
-            for field in LEASE_FIELDS {
-                claim.shift_remove(field);
-            }
-        }
-    }
-    Value::Object(shown)
-}
-
 /// What the page shows of the project at `root`, cheap to read: the store's stamp (its files' sizes and times), the
-/// claims store's by what it holds but the leases' ends. Null when the project can't be opened.
+/// claims store's by what it holds but the leases' ends and renewals ([`atm_common::ClaimsStore::without_leases`]).
+/// Null when the project can't be opened.
 #[must_use]
 pub fn shown_stamp(root: &Path) -> Value {
     let Ok(project) = Project::open(root) else {
@@ -39,7 +23,7 @@ pub fn shown_stamp(root: &Path) -> Value {
     if let Some(parts) = stamp.as_object_mut() {
         parts.insert(
             "claims".into(),
-            shown_claims(&project.store().read_claims()),
+            json!(project.store().read_claims().without_leases()),
         );
     }
     stamp

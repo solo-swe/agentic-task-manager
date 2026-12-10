@@ -78,10 +78,12 @@ fn claims_are_listed_by_task_and_entries_without_a_task_are_left_out() {
     let p = Project::new(Box::new(
         MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
             .unwrap()
-            .with_claims(store.as_object().unwrap().clone()),
+            .with_claims(store.as_object().unwrap()),
     ));
-    let tasks: Vec<Value> = list_claims(&p).iter().map(|c| c["task"].clone()).collect();
-    assert_eq!(tasks, [json!("T-1"), json!("T-2")]);
+    let claims = list_claims(&p);
+    let tasks: Vec<Option<&str>> = claims.iter().map(Claim::task).collect();
+    // A task that isn't text is no task
+    assert_eq!(tasks, [Some("T-1"), Some("T-2")]);
     let empty = project(json!([]));
     assert_eq!(list_claims(&empty).len(), 0);
 }
@@ -98,13 +100,13 @@ fn held_claims_leave_out_a_lease_run_out_and_a_claim_without_an_agent() {
     let p = Project::new(Box::new(
         MemoryStore::new(Vec::new(), Vec::new(), &Map::new())
             .unwrap()
-            .with_claims(store.as_object().unwrap().clone()),
+            .with_claims(store.as_object().unwrap()),
     ));
     let at = |iso: &str| atm_common::time::parse_iso(iso).unwrap();
     let held = |now: i64| -> Vec<Value> {
         held_claims(&p, now)
             .iter()
-            .map(|c| c["task"].clone())
+            .map(|c| json!(c.task()))
             .collect()
     };
     assert_eq!(

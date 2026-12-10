@@ -158,13 +158,6 @@ fn refused_or_gone(
         return Err(Error::NotFound(format!("no task {}", unknown.join(", "))));
     }
     let vocabulary = Vocabulary::of_document(&work.document)?;
-    let claims = work
-        .claims_store
-        .get("claims")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let at = now;
     let mut refusals = Vec::new();
     let mut gone = Vec::new();
     for (id, (task, in_archive)) in ids.iter().filter_map(|id| Some((id, found.get(id)?))) {
@@ -172,9 +165,8 @@ fn refused_or_gone(
         if !in_archive && task.kind(&vocabulary) == Some(Kind::Active) {
             refusals.push(format!("{key} is in progress"));
         }
-        if let Some(agent) = claims
-            .get(id.as_str())
-            .and_then(|c| crate::leases::holder(c, at))
+        if let Some(claim) = work.claims_store.claim(id)
+            && let Some(agent) = claim.holder(now)
         {
             refusals.push(format!("{key} is claimed by {agent}"));
         }

@@ -54,7 +54,7 @@ pub(crate) fn project_at(
     let meta = json!({"project": "Reviews", "review": "blocker"});
     let store = atm_db::MemoryStore::new(list, Vec::new(), meta.as_object().unwrap())
         .unwrap()
-        .with_claims(json!({"claims": claims}).as_object().unwrap().clone());
+        .with_claims(json!({"claims": claims}).as_object().unwrap());
     let reviews: GivenReviews = Arc::new(Mutex::new(Reviews::new().with_clock(clock.clone())));
     Project::new(Box::new(store))
         .with_actor(Some(actor.into()))
