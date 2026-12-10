@@ -35,12 +35,7 @@ pub async fn project_inbox(
 ) -> Result<Json, AppError> {
     let project = member(&state.workspaces, &workspace, &project)?.project()?;
     let listed = inbox::list(&project, inbox::listing_of(which.as_deref())?, archived)?;
-    Ok(Json(json!({
-        "items": listed.items,
-        "created": listed.created,
-        "discarded": listed.discarded,
-        "injected": listed.injected,
-    })))
+    Ok(Json(json!(listed)))
 }
 
 /// `GET …/inbox/asked` (ATM-814): *Asked of you*, the open items this project left in the user's other registered

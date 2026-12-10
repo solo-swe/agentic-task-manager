@@ -23,6 +23,45 @@ pub struct NewReply<'a> {
     pub from_project: Option<&'a str>,
 }
 
+/// A reply as an item's thread stores it, once added: never changed after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxReply {
+    /// Its ID in the thread: `r3`.
+    pub id: String,
+    pub kind: ReplyKind,
+    pub by: String,
+    pub at: String,
+    pub body: String,
+    /// The question an answer answers.
+    pub answers: Option<String>,
+    /// The project it came from, when that isn't the item's own.
+    pub from_project: Option<String>,
+}
+
+impl InboxReply {
+    /// The reply as the file keeps it and atm serves it: `answers` and `from_project` only when it has them.
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        let mut stored = json!({
+            "id": self.id, "kind": self.kind.as_str(),
+            "by": self.by, "at": self.at, "body": self.body,
+        });
+        if let Some(question) = &self.answers {
+            stored["answers"] = json!(question);
+        }
+        if let Some(project) = &self.from_project {
+            stored["from_project"] = json!(project);
+        }
+        stored
+    }
+}
+
+impl Serialize for InboxReply {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.to_value().serialize(serializer)
+    }
+}
+
 /// An inbox item as the inbox checked it, kept as the file has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InboxItem {
@@ -238,30 +277,30 @@ impl InboxItem {
     }
 
     /// `reply` goes at the end of its thread (its first, when it has none), numbered one past the thread's highest.
-    /// The reply as the file keeps it. Who may reply, and when, is the inbox's rules' to say first.
-    pub fn add_reply(&mut self, reply: &NewReply) -> Value {
+    /// Who may reply, and when, is the inbox's rules' to say first.
+    pub fn add_reply(&mut self, reply: &NewReply) -> InboxReply {
         let number = self
             .replies()
             .iter()
             .filter_map(|r| r.get("id").and_then(Value::as_str).and_then(reply_number))
             .max()
             .map_or(1, |n| n + 1);
-        let mut stored = json!({
-            "id": reply_id(number), "kind": reply.kind.as_str(),
-            "by": reply.by, "at": reply.at, "body": reply.body,
-        });
-        if let Some(question) = reply.answers {
-            stored["answers"] = json!(question);
-        }
-        if let Some(project) = reply.from_project {
-            stored["from_project"] = json!(project);
-        }
+        let added = InboxReply {
+            id: reply_id(number),
+            kind: reply.kind,
+            by: reply.by.to_string(),
+            at: reply.at.to_string(),
+            body: reply.body.to_string(),
+            answers: reply.answers.map(String::from),
+            from_project: reply.from_project.map(String::from),
+        };
+        let stored = added.to_value();
         match self.fields.get_mut("replies").and_then(Value::as_array_mut) {
-            Some(thread) => thread.push(stored.clone()),
+            Some(thread) => thread.push(stored),
             None => self.set("replies", json!([stored])),
         }
         self.set("updated_at", json!(reply.at));
-        stored
+        added
     }
 
     /// The item as the file has it.

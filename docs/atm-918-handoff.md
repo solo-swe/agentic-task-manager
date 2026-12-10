@@ -95,8 +95,8 @@ Left, roughly in the order I would take it:
    `SprintView`, made of `SprintProgress` and `SprintDeadline`, which the summary's `sprint_numbers` uses too (the
    one percent and due-date rule); `release_notes` gives `ReleaseNotes` (`NoteDraft`, `NoteGroup`, `NoteTask`,
    `UnfinishedTask`), `release_views` `ReleaseView`. A note's outcome is now text or none (it was any value).
-3. **The inbox's reply** (`inbox::reply`, `reply_to` still return the stored reply as `Value`) and the inbox page the
-   API serves (`{items, created, discarded, injected}` is built by hand in `routes/source.rs`).
+3. ~~**The inbox's reply and page.**~~ Done: `InboxItem::add_reply`, `inbox::reply` and `reply_to` give
+   atm-common's `InboxReply`; `InboxPage` serializes itself, so atm-api and the app no longer build it by hand.
 4. **The big views:** the project summary (`summary.rs`), the stats (`stats.rs`, `stats/*`), the task snapshot
    (`snapshot.rs`), the timeline (`timeline.rs`: `events_in`, `across`, `lines` work on JSON), `foreign.rs`'s lookups
    (`Lookup::view` returns `Value`), `workspaces.rs` (`summary`), `workspaces/listing.rs`, `workspaces/look.rs`,

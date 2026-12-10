@@ -521,12 +521,7 @@ impl ProjectSource for Member {
 
     fn inbox(&self, which: Listing, archived: bool) -> Result<Value> {
         let listed = inbox::list(&self.project()?, which, archived)?;
-        Ok(serde_json::json!({
-            "items": listed.items,
-            "created": listed.created,
-            "discarded": listed.discarded,
-            "injected": listed.injected,
-        }))
+        Ok(serde_json::json!(listed))
     }
 
     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
@@ -558,7 +553,7 @@ impl InboxChanges for Project {
     }
 
     fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {
-        inbox::reply_to(self, id, reply)
+        inbox::reply_to(self, id, reply).map(|added| added.to_value())
     }
 }
 

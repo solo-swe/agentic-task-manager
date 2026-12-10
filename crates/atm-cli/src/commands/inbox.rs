@@ -440,12 +440,12 @@ fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
     }
     let reply = inbox::reply(&mut target, id, kind, answers, &to.body, from.as_deref())?;
     if ctx.json {
-        print_json(&reply);
+        print_json(&reply.to_value());
     } else {
         println!(
             "{}: {} {}",
             id.to_ascii_uppercase(),
-            reply["id"].as_str().unwrap_or_default(),
+            reply.id,
             match kind {
                 atm_common::inbox::ReplyKind::Answer =>
                     format!("answers {}", answers.unwrap_or_default()),

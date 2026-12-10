@@ -786,11 +786,11 @@ fn one_item(state: &str, by: &str, from: Option<&str>, actor: &str) -> Project {
 fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
     let mut p = one_item("created", PERSON, None, AGENT);
     let note = reply(&mut p, "in-1", ReplyKind::Note, None, " One task. ", None).unwrap();
-    assert_eq!(note["id"], "r1");
-    assert_eq!(note["kind"], "note");
-    assert_eq!(note["body"], "One task.");
-    assert_eq!(note["by"], AGENT);
-    assert!(note.get("answers").is_none() && note.get("from_project").is_none());
+    assert_eq!(note.id, "r1");
+    assert_eq!(note.kind, ReplyKind::Note);
+    assert_eq!(note.body, "One task.");
+    assert_eq!(note.by, AGENT);
+    assert_eq!((note.answers, note.from_project), (None, None));
     let question = reply(
         &mut p,
         "IN-1",
@@ -800,7 +800,7 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
         None,
     )
     .unwrap();
-    assert_eq!(question["id"], "r2");
+    assert_eq!(question.id, "r2");
     let shown = show(&p, "IN-1").unwrap();
     assert_eq!(shown["open_questions"], json!(["r2"]));
     assert_eq!(shown["waiting_on_requester"], true);
@@ -821,8 +821,8 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
     )
     .unwrap();
     assert_eq!(
-        (answer["id"].as_str(), answer["answers"].as_str()),
-        (Some("r3"), Some("r2"))
+        (answer.id.as_str(), answer.answers.as_deref()),
+        ("r3", Some("r2"))
     );
     let shown = show(&requester, "IN-1").unwrap();
     assert_eq!(shown["open_questions"], json!([]));
@@ -1249,13 +1249,13 @@ fn the_page_s_reply_is_a_reply_of_the_kind_named_as_the_one_acting_here() {
     let mut p = one_item("created", PERSON, Some("LFB"), PERSON);
     let question = reply_to(&mut p, "IN-1", &new("question", None)).unwrap();
     assert_eq!(
-        (question["id"].as_str(), question["kind"].as_str()),
-        (Some("r1"), Some("question"))
+        (question.id.as_str(), question.kind),
+        ("r1", ReplyKind::Question)
     );
     let answer = reply_to(&mut p, "IN-1", &new("answer", Some("r1"))).unwrap();
-    assert_eq!(answer["answers"], "r1");
-    assert!(
-        answer.get("from_project").is_none(),
+    assert_eq!(answer.answers.as_deref(), Some("r1"));
+    assert_eq!(
+        answer.from_project, None,
         "the page answers from this project, never as the item's origin"
     );
     for (wrong, why) in [

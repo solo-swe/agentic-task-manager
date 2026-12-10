@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{InboxItem, NewReply};
+use super::{InboxItem, InboxReply, NewReply};
 use crate::inbox::{InboxState, ReplyKind};
 
 const AT: &str = "2026-12-09T10:00:00Z";
@@ -168,7 +168,20 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
     let first = quiet.add_reply(&note("looked at it"));
     assert_eq!(
         first,
-        json!({"id": "r1", "kind": "note", "by": "Ada", "at": LATER, "body": "looked at it"})
+        InboxReply {
+            id: "r1".into(),
+            kind: ReplyKind::Note,
+            by: "Ada".into(),
+            at: LATER.into(),
+            body: "looked at it".into(),
+            answers: None,
+            from_project: None,
+        }
+    );
+    // Stored as it is served: without the fields it has no value for
+    assert_eq!(
+        quiet.to_value()["replies"],
+        json!([{"id": "r1", "kind": "note", "by": "Ada", "at": LATER, "body": "looked at it"}])
     );
     assert_eq!(quiet.to_value()["replies"], json!([first]));
     assert_eq!(quiet.to_value()["updated_at"], LATER);
@@ -185,12 +198,13 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
         from_project: Some("LFB"),
     });
     assert_eq!(
-        answer,
+        answer.to_value(),
         json!({
             "id": "r8", "kind": "answer", "by": "claude:2", "at": LATER, "body": "yes",
             "answers": "r7", "from_project": "LFB"
         })
     );
+    assert_eq!(gapped.to_value()["replies"][3], answer.to_value());
     assert_eq!(gapped.reply_count(), 4);
     assert_eq!(gapped.open_questions(), Vec::<String>::new());
 }

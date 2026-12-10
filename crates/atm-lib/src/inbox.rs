@@ -25,8 +25,9 @@ use atm_common::Task;
 use atm_common::archive::recent_since;
 use atm_common::edits::is_agent;
 use atm_common::inbox::{
-    ChangedItem, Inbox, InboxItem, InboxState, MAX_REPLIES, NewReply, ReplyKind, ShownItem,
-    TaskState, checked_body, checked_reason, checked_text, item_id, item_key, item_reference,
+    ChangedItem, Inbox, InboxItem, InboxReply, InboxState, MAX_REPLIES, NewReply, ReplyKind,
+    ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
+    item_reference,
 };
 use atm_common::time::parse_iso;
 use atm_common::vocabulary::Kind;
@@ -50,7 +51,7 @@ pub enum Listing {
 
 /// An inbox's items as one listing gives them, newest first, and how many there are in each state (of the whole
 /// inbox, or archive, whatever the listing).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InboxPage {
     pub items: Vec<ShownItem>,
     pub created: usize,
@@ -404,7 +405,7 @@ pub fn reply(
     answers: Option<&str>,
     body: &str,
     from: Option<&str>,
-) -> Result<Value> {
+) -> Result<InboxReply> {
     let (number, name) = parsed(project, id)?;
     let body = checked_body(body)?;
     let answers = answers.map(str::trim);
@@ -710,7 +711,7 @@ pub struct ItemReply {
 ///
 /// # Errors
 /// `Invalid` for a kind that isn't one; what [`reply`] refuses.
-pub fn reply_to(project: &mut Project, id: &str, new: &ItemReply) -> Result<Value> {
+pub fn reply_to(project: &mut Project, id: &str, new: &ItemReply) -> Result<InboxReply> {
     let kind = ReplyKind::parse(&new.kind).ok_or_else(|| {
         Error::Invalid(format!(
             "a reply is a note, a question or an answer, not '{}'",
