@@ -108,7 +108,7 @@ fn plan_archive(
     before: Option<i64>,
     now: i64,
 ) -> Result<(Vec<Task>, Vec<ArchivedId>, Vec<KeptTask>)> {
-    let vocab = Vocabulary::of_document(document)?;
+    let vocab = Vocabulary::of_record(document)?;
     let dropped = drop_duplicates(document, archive);
     let mut moving: Vec<Task> = archivable_by(document, &vocab, before, request.keep_days, now)
         .into_iter()
@@ -182,7 +182,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
         let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
         let mut archive = ProjectRecord::of(serde_json::Map::new(), archived);
         let (moving, dropped, kept) =
-            plan_archive(store.document()?, &mut archive, request, before, now)?;
+            plan_archive(store.record()?, &mut archive, request, before, now)?;
         return Ok(ArchiveReport {
             moved: moving.iter().map(id_of).collect(),
             duplicates_dropped: dropped,

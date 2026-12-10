@@ -171,14 +171,14 @@ pub fn commit_task(
             store.get_archived_task(task_id)?.is_some(),
         ));
     };
-    let workflow = store.document()?.workflow()?;
+    let workflow = store.record()?.workflow()?;
     let template = workflow
         .as_ref()
         .and_then(|w| w.get("commit_template"))
         .map_or_else(|| "feat({id}): {name}".to_string(), py_str);
     let mut text = message.map_or(template, String::from);
     // `{id}` is how people know the task: its key with task keys (ADR-007 §9), `{uuid}` its stored ID
-    let key = atm_common::keys::key_of(store.document()?, &task);
+    let key = atm_common::keys::key_of(store.record()?, &task);
     let stored_id = task.id().unwrap_or_default();
     for (placeholder, value) in [
         ("{id}", key.clone().unwrap_or_else(|| stored_id.to_string())),

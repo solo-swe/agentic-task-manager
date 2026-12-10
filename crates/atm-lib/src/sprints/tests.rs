@@ -31,7 +31,7 @@ fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
 }
 
 fn document(p: &Project) -> Value {
-    p.store().document().unwrap().to_value()
+    p.store().record().unwrap().to_value()
 }
 
 fn sprint_ids(p: &Project) -> Vec<String> {
@@ -687,7 +687,7 @@ fn closing_carries_the_unfinished_tasks_and_records_the_report() {
     assert_eq!(closed.report.to.as_deref(), Some("Later"));
     assert!(closed.was_active);
     assert_eq!(closed.created.as_ref().map(Sprint::id), Some("Later"));
-    let doc = p.store().document().unwrap().to_value();
+    let doc = p.store().record().unwrap().to_value();
     assert_eq!(doc["tasks"][1]["sprint"], json!("Later"));
     assert_eq!(doc["meta"]["sprints"][1]["id"], json!("Later"));
 }
@@ -704,7 +704,7 @@ fn a_sprint_with_a_history_is_deleted_only_with_force() {
     let forced = delete_sprint(&mut p, "S", None, true).unwrap();
     assert_eq!(forced.moved, ["T-1"]);
     assert_eq!(
-        p.store().document().unwrap().to_value()["meta"]["sprints"],
+        p.store().record().unwrap().to_value()["meta"]["sprints"],
         json!([])
     );
 }

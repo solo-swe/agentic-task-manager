@@ -39,5 +39,5 @@ fn in_time(project: Project) -> Project {
 
 /// The project's `meta` as stored now
 pub(super) fn meta(p: &Project) -> Value {
-    p.store().document().unwrap().to_value()["meta"].clone()
+    p.store().record().unwrap().to_value()["meta"].clone()
 }

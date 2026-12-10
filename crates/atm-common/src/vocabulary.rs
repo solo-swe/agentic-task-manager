@@ -649,7 +649,7 @@ impl Vocabulary {
     ///
     /// # Errors
     /// When the settings define something that can't work; the message names it.
-    pub fn of_document(record: &crate::ProjectRecord) -> Result<Vocabulary> {
+    pub fn of_record(record: &crate::ProjectRecord) -> Result<Vocabulary> {
         let empty = Map::new();
         Vocabulary::of_meta(record.meta().unwrap_or(&empty))
     }

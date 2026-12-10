@@ -153,13 +153,13 @@ fn with_planned<T>(
     let working = store.list_tasks()?;
     let archived = store.list_archived()?;
     let phased = vocab.sprints.is_empty()
-        && (store.document()?.has_phases()
+        && (store.record()?.has_phases()
             || working.iter().chain(&archived).any(|t| t.has_phase()));
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }
     let mut document = json!({
-        "meta": store.document()?.stored_meta().cloned().unwrap_or_else(|| json!({})),
+        "meta": store.record()?.stored_meta().cloned().unwrap_or_else(|| json!({})),
         "tasks": working.iter().map(|t| t.to_value()).collect::<Vec<_>>(),
     });
     let mut archive: Vec<Value> = archived.iter().map(|t| t.to_value()).collect();

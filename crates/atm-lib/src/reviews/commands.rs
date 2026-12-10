@@ -123,7 +123,7 @@ fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds:
     own.sort();
     own.dedup();
     let store = project.store();
-    let document = store.document()?;
+    let document = store.record()?;
     let mut others: Vec<String> = store
         .list_tasks()?
         .into_iter()

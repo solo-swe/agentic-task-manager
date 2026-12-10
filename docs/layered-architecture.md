@@ -79,6 +79,23 @@ app) depend on atm-lib and atm-common only, which their `Cargo.toml` files enfor
 `.agentic-task-manager/settings.json` (`store`, `vcs`); `project.store_maintenance()` has what only the JSON-in-git
 store has; `Workspaces` and `Workspace` are the lists of projects; `atm_lib::actor` works out who works.
 
+**How the front ends are unit-tested (ATM-918).** Each front end takes what atm-lib opened, so its unit tests give it
+a project or the workspaces in memory instead, and check only its own work (what it asks, what it prints or answers,
+its exit codes). atm-lib's `memory` feature re-exports the in-memory task store (`MemoryStore`) and review store
+(`ReviewMemoryStore`); a front end turns it on in its dev-dependency only, so its own code still can't reach a store.
+- **CLI:** a command runs in a `WorkingFolder` (atm-cli's `commands.rs`): the folder it was run in, the project there,
+  opened the first time the command asks for it (a refusal or a dry run opens none), and who runs it (`--agent`, else
+  whoever runs atm there). A unit test gives it a project on `MemoryStore` (with `with_reviews`, a review store too),
+  at a fixed time, in an environment whose state folder is the test's own or nowhere, and reads what the command
+  printed (`output::out` and `output::err` are captured in tests). What runs around a command rather than in it stays on
+  the process's folder: shell completion, the claims renewed and the watch reminder after each command, the claim
+  watcher, the service, `atm init` and git's merge driver.
+- **REST API:** its routes take atm-api's `Source` traits, which return atm-common's and atm-lib's types; a route's
+  test gives it a fake source.
+- **App:** its commands take `Workspaces`, built in tests on projects in memory.
+What goes through git, a real file watcher or other processes together is the integration suites': a crate's `tests/`,
+the CLI suite (`tests/scripts/`) and the e2e suite.
+
 **What implements the interfaces:**
 
 ```mermaid
@@ -86,7 +103,7 @@ flowchart TD
     DbI["db interface"]
     VcsI["vcs interface"]
     JsonGit["JSON-in-git store<br/><i>today's files</i>"]
-    Memory["In-memory store<br/><i>atm-lib's tests</i>"]
+    Memory["In-memory store<br/><i>atm-lib's and the front ends' unit tests</i>"]
     Cloud["Cloud store<br/><i>later</i>"]
     Git["git<br/><i>code only</i>"]
 
@@ -438,7 +455,7 @@ use atm_lib::{Project, Workspaces};
 let project = Project::open(cwd)?.with_actor(Some(atm_lib::actor::agent_identity(None, cwd)));
 let maintenance = project.store_maintenance(); // the JSON-in-git store's own operations, or none
 let workspace = Workspaces::open().default_workspace(); // a list of projects: summaries, search
-let in_memory = Project::with_store(Box::new(store)); // atm-lib's own tests, on the in-memory store
+let in_memory = Project::with_store(Box::new(store)); // unit tests, on the in-memory store (the `memory` feature)
 ```
 
 ### 5.1 The functions

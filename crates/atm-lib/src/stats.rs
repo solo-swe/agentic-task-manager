@@ -303,7 +303,7 @@ pub fn project_stats(project: &Project, query: &StatsQuery, now: i64) -> Result<
             end: to.unwrap_or(now),
         }),
     };
-    let record = project.store().document()?;
+    let record = project.store().record()?;
     let whole = forecast::forecast(&history, &history, vocab, now);
     let next = whole.next_in_loop(vocab).map(|r| LoopPlace {
         sprint: r.sprint.clone(),

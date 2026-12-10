@@ -193,7 +193,7 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
         };
         let mut view = view_task(task, is_archived, &tasks, &archived, vocab)?;
         // With task keys (ADR-007 §1): its key beside its UUID, and the tasks it names by their labels
-        let document = store.document()?;
+        let document = store.record()?;
         if atm_common::keys::keys_format(document) {
             let archive: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
             let label = |id: &str| {

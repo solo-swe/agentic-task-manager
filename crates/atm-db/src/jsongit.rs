@@ -243,7 +243,7 @@ impl Store for JsonGitStore {
         Some(&self.paths.root)
     }
 
-    fn document(&self) -> Result<&ProjectRecord> {
+    fn record(&self) -> Result<&ProjectRecord> {
         Ok(&self.loaded()?.document)
     }
 

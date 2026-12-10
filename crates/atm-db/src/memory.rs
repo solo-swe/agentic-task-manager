@@ -213,7 +213,7 @@ impl Store for MemoryStore {
         let record = ProjectRecord::from_value(document.clone()).ok_or_else(|| {
             atm_common::Error::failed("not task data (an object with a 'tasks' list)")
         })?;
-        self.vocabulary = Vocabulary::of_document(&record)?;
+        self.vocabulary = Vocabulary::of_record(&record)?;
         self.document = record;
         self.exists = true;
         self.listeners.tell();
@@ -228,7 +228,7 @@ impl Store for MemoryStore {
         Ok(self.archive.iter().collect())
     }
 
-    fn document(&self) -> Result<&ProjectRecord> {
+    fn record(&self) -> Result<&ProjectRecord> {
         Ok(&self.document)
     }
 
@@ -302,7 +302,7 @@ impl Store for MemoryStore {
         if let Some(archive) = work.changed_inbox_archive() {
             self.inbox_archive = archive.clone();
         }
-        self.vocabulary = Vocabulary::of_document(&work.document)?;
+        self.vocabulary = Vocabulary::of_record(&work.document)?;
         self.document = std::mem::take(&mut work.document);
         self.coordination = std::mem::take(&mut work.coordination);
         self.listeners.tell();
@@ -334,7 +334,7 @@ mod tests {
         assert!(store.get_task("T-2").unwrap().is_some());
         assert!(store.get_archived_task("T-1").unwrap().is_some());
         assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
-        assert_eq!(store.document().unwrap().tasks()[0].id(), Some("T-2"));
+        assert_eq!(store.record().unwrap().tasks()[0].id(), Some("T-2"));
         assert_eq!(store.sizes(), (0, 0));
     }
 
@@ -426,7 +426,7 @@ mod tests {
             json!({"meta": {"project": "x", "default_priority": "P1"}, "tasks": [{"id": "T-1"}]});
         store.create(&first).unwrap();
         assert!(store.exists() && received.try_recv().is_ok());
-        assert_eq!(store.document().unwrap().to_value(), first);
+        assert_eq!(store.record().unwrap().to_value(), first);
         assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
         assert_eq!(
             store.create(&first).unwrap_err().to_string(),

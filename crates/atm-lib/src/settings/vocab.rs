@@ -90,7 +90,7 @@ pub fn rename_term(
         )));
     }
     project.change(|work: &mut ChangeData| {
-        let vocab = atm_common::Vocabulary::of_document(&work.document)?;
+        let vocab = atm_common::Vocabulary::of_record(&work.document)?;
         let mut entries = entries_in_effect(&vocab, list);
         let ids: Vec<&str> = entries
             .iter()
@@ -128,7 +128,7 @@ pub fn rename_term(
         }
         let (tasks, archived) =
             crate::lookup::in_both(work, |tasks| rename_field(tasks, list, from, &to))?;
-        atm_common::Vocabulary::of_document(&work.document)?;
+        atm_common::Vocabulary::of_record(&work.document)?;
         Ok(RenamedTerm {
             from: from.to_string(),
             to: to.clone(),

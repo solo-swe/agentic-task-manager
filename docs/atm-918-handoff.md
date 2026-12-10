@@ -28,10 +28,10 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | 3 | Sprints, releases, components and the project's settings typed | done (`2976c4c4`, `bc5d7409`, `a7d891aa`, `ef2459ce`) |
 | 4 | Inbox, workspaces | done (`9fc867bb`, `1ea5b013`) |
 | 5 | Review and document types in atm-common | done (`3709ecd6`) |
-| 6 | Typed served views | in progress: two slices done (`9a26c622`, `1dc29164`) |
-| 7 | Front ends take a `Project` / `Workspaces`, tested on the in-memory store | not started |
-| then | Rename `document` to `record` (about 340 sites) | not started |
-| then | Update `docs/layered-architecture.md` and AGENTS.md | not started |
+| 6 | Typed served views | done |
+| 7 | Front ends take a `Project` / `Workspaces`, tested on the in-memory store | done (the CLI's `WorkingFolder`, `167be9c6` to `8d576ce`) |
+| then | Rename the store's `document()` to `record()` | in progress |
+| then | Update `docs/layered-architecture.md` and AGENTS.md | done |
 | then | Unit coverage toward 99%+, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)

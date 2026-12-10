@@ -51,7 +51,7 @@ pub trait Store {
     ///
     /// # Errors
     /// When the task data can't be read.
-    fn document(&self) -> Result<&ProjectRecord>;
+    fn record(&self) -> Result<&ProjectRecord>;
 
     /// The coordination record the clone's working copies share, read without the lock (its file is replaced
     /// atomically).
@@ -96,7 +96,7 @@ pub trait Store {
     /// When there is no task data at all.
     fn raw(&self) -> Result<StoredData> {
         Ok(StoredData {
-            document: Some(self.document()?.to_value()),
+            document: Some(self.record()?.to_value()),
             archive: self.list_archived()?.into_iter().cloned().collect(),
             archive_error: None,
         })

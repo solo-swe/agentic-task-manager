@@ -15,7 +15,7 @@ impl Project {
     pub fn resolve_task(&self, reference: &str) -> Result<String> {
         // `~ATM-538`, as atm printed a provisional key before ADR-009, is the key (ATM-594)
         let reference = atm_common::keys::without_draft_mark(reference);
-        let document = self.store.document()?;
+        let document = self.store.record()?;
         if !atm_common::keys::keys_format(document) {
             return Ok(reference.to_string());
         }
@@ -63,7 +63,7 @@ impl Project {
         match self.resolve_task(reference) {
             Ok(id) => Ok(id),
             Err(e) => {
-                if !atm_common::keys::keys_format(self.store.document()?) {
+                if !atm_common::keys::keys_format(self.store.record()?) {
                     return Err(e);
                 }
                 if atm_common::ids::valid_task_uuid(reference) {
@@ -103,7 +103,7 @@ impl Project {
     pub fn task_key(&self, task: &atm_common::Task) -> String {
         let id = || task.id().unwrap_or_default().to_string();
         self.store
-            .document()
+            .record()
             .ok()
             .and_then(|document| atm_common::keys::key_of(document, task))
             .unwrap_or_else(id)

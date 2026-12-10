@@ -66,7 +66,7 @@ impl Default for TaskSnapshot {
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
     let store = project.store();
     let meta = store
-        .document()?
+        .record()?
         .stored_meta()
         .filter(|m| atm_common::py::truthy(m))
         .and_then(Value::as_object)
@@ -76,7 +76,7 @@ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Resu
         None
     } else {
         atm_common::archive::archive_hint(
-            store.document()?,
+            store.record()?,
             store.vocabulary()?,
             store.sizes().0,
             project.now(),

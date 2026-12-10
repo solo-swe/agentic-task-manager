@@ -175,8 +175,8 @@ impl<'a> WorkingFolder<'a> {
     pub fn palette(&mut self) -> crate::output::Palette {
         self.project()
             .ok()
-            .and_then(|p| p.store().document().ok())
-            .map(crate::output::Palette::of_document)
+            .and_then(|p| p.store().record().ok())
+            .map(crate::output::Palette::of_record)
             .unwrap_or_default()
     }
 
@@ -309,7 +309,7 @@ fn uuid_labels(
     archive: &[atm_common::Task],
     text: &str,
 ) -> (String, bool) {
-    let Ok(document) = project.store().document() else {
+    let Ok(document) = project.store().record() else {
         return (text.to_string(), true);
     };
     let mut out = String::new();

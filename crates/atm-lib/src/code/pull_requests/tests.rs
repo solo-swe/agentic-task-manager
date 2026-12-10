@@ -169,7 +169,7 @@ fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_m
             .collect::<Vec<_>>(),
         ["2.0", "10.0"]
     );
-    let stored = p.store().document().unwrap().to_value();
+    let stored = p.store().record().unwrap().to_value();
     let releases = &stored["meta"]["releases"];
     assert_eq!(
         releases[0],
@@ -187,7 +187,7 @@ fn a_release_completed_by_a_pr_without_an_address_records_only_its_number() {
     );
     record_merge(&mut p, 7, Some("2026-05-02T00:00:00Z")).unwrap();
     assert_eq!(
-        p.store().document().unwrap().to_value()["meta"]["releases"][0],
+        p.store().record().unwrap().to_value()["meta"]["releases"][0],
         json!({"id": "1.0", "state": "released", "pr": {"number": 7}, "released_at": "2026-05-02T00:00:00Z"})
     );
 }

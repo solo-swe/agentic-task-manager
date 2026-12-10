@@ -389,7 +389,7 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
             waiting_for,
         };
         views.push(TaskView {
-            task: atm_common::keys::with_key(store.document()?, t),
+            task: atm_common::keys::with_key(store.record()?, t),
             derived,
         });
     }

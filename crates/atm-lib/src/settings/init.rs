@@ -87,7 +87,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
             )));
         }
         let set = work.document.set_given(&new);
-        atm_common::Vocabulary::of_document(&work.document)?;
+        atm_common::Vocabulary::of_record(&work.document)?;
         Ok(set)
     })?;
     set.sort();

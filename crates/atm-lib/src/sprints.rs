@@ -226,7 +226,7 @@ fn sprint_place(vocab: &Vocabulary, name: &str) -> Result<usize> {
 /// Store the change's sprints, and check the project's settings as they are now.
 fn store_sprints(work: &mut ChangeData, sprints: &[Sprint]) -> Result<()> {
     work.document.set_sprints(sprints);
-    Vocabulary::of_document(&work.document)?;
+    Vocabulary::of_record(&work.document)?;
     Ok(())
 }
 
@@ -291,7 +291,7 @@ pub fn add_sprint(
     let now = project.now();
     let seed = project.var("ATM_SEED");
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let archived = work.archive()?.tasks().to_vec();
         let sprint_name = checked_name(
             &vocab,
@@ -332,7 +332,7 @@ pub fn edit_sprint(
     due: Option<&str>,
 ) -> Result<(Sprint, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let changed = apply_fields(&mut sprints[at], &vocab, goal, release, due)?;
@@ -371,7 +371,7 @@ fn rename_in_task(task: &mut Task, from: &str, to: &str) -> bool {
 /// An unknown sprint; an empty or too long name, or one another sprint has or had (a task's history names it).
 pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<SprintRename> {
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let from = sprint_id(&sprints[at]);
@@ -437,7 +437,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
 pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let sprint = &mut sprints[at];
@@ -563,7 +563,7 @@ pub fn close_sprint(
     let seed = project.var("ATM_SEED");
     let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let archived = work.archive()?.tasks().to_vec();
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
@@ -713,7 +713,7 @@ pub fn delete_sprint(
     let when = project.now();
     let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let archived = work.archive()?.tasks().to_vec();
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
@@ -847,7 +847,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
     let now = project.now();
     let stamp = format_iso(now);
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let mut plans: Vec<(usize, Option<String>)> = Vec::new();
         for task_id in ids {
             let at = crate::lookup::task_at(work, task_id)?;

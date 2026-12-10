@@ -16,7 +16,7 @@ fn sprints_read_and_stored_again_leave_the_record_as_it_was() {
         "tasks": []
     });
     let mut project = record(stored.clone());
-    let sprints = Vocabulary::of_document(&project).unwrap().sprints;
+    let sprints = Vocabulary::of_record(&project).unwrap().sprints;
     project.set_sprints(&sprints);
     assert_eq!(
         serde_json::to_string(&project).unwrap(),
@@ -28,7 +28,7 @@ fn sprints_read_and_stored_again_leave_the_record_as_it_was() {
 #[test]
 fn a_changed_and_a_new_sprint_are_stored_in_the_order_given() {
     let mut project = record(json!({"meta": {"sprints": [{"id": "A"}]}, "tasks": []}));
-    let mut sprints = Vocabulary::of_document(&project).unwrap().sprints;
+    let mut sprints = Vocabulary::of_record(&project).unwrap().sprints;
     sprints[0].set(SprintField::Goal, "Ship");
     sprints.insert(0, Sprint::planned("First"));
     project.set_sprints(&sprints);
@@ -42,7 +42,7 @@ fn a_changed_and_a_new_sprint_are_stored_in_the_order_given() {
 fn releases_are_stored_as_the_file_had_them_but_for_what_changed() {
     let stored = json!({"meta": {"releases": [{"id": "1.0", "x": 1}, {"id": "2.0", "state": "released"}]}, "tasks": []});
     let mut project = record(stored.clone());
-    let mut releases = Vocabulary::of_document(&project).unwrap().releases;
+    let mut releases = Vocabulary::of_record(&project).unwrap().releases;
     project.set_releases(&releases);
     assert_eq!(
         project.to_value(),
@@ -72,7 +72,7 @@ fn releases_are_stored_as_the_file_had_them_but_for_what_changed() {
 fn components_are_stored_as_the_file_had_them_but_for_what_changed() {
     let stored = json!({"meta": {"components": [{"id": "cli"}, {"id": "ui", "paths": ["dashboard/**"]}]}, "tasks": []});
     let mut project = record(stored.clone());
-    let mut components = Vocabulary::of_document(&project).unwrap().components;
+    let mut components = Vocabulary::of_record(&project).unwrap().components;
     project.set_components(&components);
     assert_eq!(
         project.to_value(),

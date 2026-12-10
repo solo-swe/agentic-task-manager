@@ -167,7 +167,7 @@ impl Workspaces {
                 let Ok(project) = Workspace::project_tolerant(&entry) else {
                     continue;
                 };
-                let Ok(document) = project.store().document() else {
+                let Ok(document) = project.store().record() else {
                     continue;
                 };
                 if atm_common::keys::project_key(document)

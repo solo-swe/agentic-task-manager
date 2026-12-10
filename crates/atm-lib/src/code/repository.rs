@@ -15,7 +15,7 @@ use crate::project::Project;
 /// # Errors
 /// A task file that can't be read.
 pub fn get_repository(project: &Project) -> Result<Option<String>> {
-    Ok(project.store().document()?.repository())
+    Ok(project.store().record()?.repository())
 }
 
 /// The repository's address once set, and the tasks' PR links that moved with it.

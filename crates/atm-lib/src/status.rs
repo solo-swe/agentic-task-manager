@@ -87,7 +87,7 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
 pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport> {
     let store = project.store();
     let vocab = store.vocabulary()?;
-    let document = store.document()?;
+    let document = store.record()?;
     let all = store.list_tasks()?;
     let claims = store.read_coordination();
     let (file_bytes, archive_bytes) = store.sizes();

@@ -98,7 +98,7 @@ fn release_with_merge(
     pr: i64,
     at: &str,
 ) -> Result<(Vec<String>, Vec<PendingRelease>)> {
-    let vocab = Vocabulary::of_document(document)?;
+    let vocab = Vocabulary::of_record(document)?;
     let tasks: Vec<Task> = document.tasks().to_vec();
     let touched: Vec<&str> = merged
         .iter()

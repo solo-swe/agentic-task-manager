@@ -218,7 +218,7 @@ fn data_stamp(project: &Project) -> TaskDataStamp {
 fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     let store = project.store();
-    let document = store.document().ok()?.clone();
+    let document = store.record().ok()?.clone();
     let meta_id = document.project_id().map(String::from);
     Some(Snapshot {
         meta_id,

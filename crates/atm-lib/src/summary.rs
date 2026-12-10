@@ -534,7 +534,7 @@ fn day_of(seconds: i64) -> i64 {
 #[allow(clippy::too_many_lines)] // reason: one block per part of the summary, as the Python atm's project_summary has them
 pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let store = project.store();
-    let document = store.document()?;
+    let document = store.record()?;
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let archived = |id: &str| crate::query::archived_task(store, id);

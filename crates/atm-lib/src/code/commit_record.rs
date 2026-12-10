@@ -98,7 +98,7 @@ pub fn record_commit(
     }
     let text = vcs.message(&commit)?;
     let task = record_on_task(project, task_id, &sha)?;
-    let names = names_of(project.store().document()?, &task);
+    let names = names_of(project.store().record()?, &task);
     let shown = names.get(1).unwrap_or(&names[0]).clone();
     let hint = (!names.iter().any(|n| mentions(&text, n)))
         .then(|| format!("its message doesn't mention {shown}: is it the task's commit?"));

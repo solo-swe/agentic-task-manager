@@ -43,7 +43,7 @@ impl Fixture {
 
     /// The order the loop takes the ready tasks in, by ID.
     fn order(&self, sel: &Selection) -> Vec<String> {
-        let vocab = Vocabulary::of_document(&self.document).unwrap();
+        let vocab = Vocabulary::of_record(&self.document).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
         let store = CoordinationRecord::default();
         let order = loop_order(
@@ -67,7 +67,7 @@ impl Fixture {
     }
 
     fn refusal(&self, sel: &Selection) -> Error {
-        let vocab = Vocabulary::of_document(&self.document).unwrap();
+        let vocab = Vocabulary::of_record(&self.document).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
         let store = CoordinationRecord::default();
         next_task(
@@ -92,7 +92,7 @@ impl Fixture {
         agent: Option<&str>,
         with_user: bool,
     ) -> (Option<String>, Option<String>) {
-        let vocab = Vocabulary::of_document(&self.document).unwrap();
+        let vocab = Vocabulary::of_record(&self.document).unwrap();
         let tasks: Vec<&Task> = self.tasks.iter().collect();
         let store = match store {
             Value::Object(map) => CoordinationRecord::from_map(&map),
@@ -310,7 +310,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
         "T-3": {"task": "T-3", "worktree": "/work/other", "status": "in_review"},
         "T-4": {"task": "T-4", "status": "blocked"}
     }});
-    let vocab = Vocabulary::of_document(&f.document).unwrap();
+    let vocab = Vocabulary::of_record(&f.document).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
     let store = CoordinationRecord::from_map(store.as_object().unwrap());
     let ready = |here: Option<&str>| -> Vec<String> {
@@ -441,7 +441,7 @@ fn an_archived_dependency_is_done() {
         json!({}),
         json!([{"id": "T-1", "status": "todo", "dependencies": ["T-0"]}]),
     );
-    let vocab = Vocabulary::of_document(&f.document).unwrap();
+    let vocab = Vocabulary::of_record(&f.document).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
     let store = CoordinationRecord::default();
     let (task, _) = next_task(
@@ -466,7 +466,7 @@ fn an_archive_that_cant_be_read_is_an_error() {
         json!({}),
         json!([{"id": "T-1", "status": "todo", "dependencies": ["T-0"]}]),
     );
-    let vocab = Vocabulary::of_document(&f.document).unwrap();
+    let vocab = Vocabulary::of_record(&f.document).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
     let store = CoordinationRecord::default();
     let result = next_task(
@@ -635,7 +635,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
         ..Selection::default()
     };
     assert_eq!(f.next(&sel, empty_store(), false).0.as_deref(), Some("T-2"));
-    let vocab = Vocabulary::of_document(&f.document).unwrap();
+    let vocab = Vocabulary::of_record(&f.document).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
     let bad = Selection {
         tasks: vec!["T-9".into()],

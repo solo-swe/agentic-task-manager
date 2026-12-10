@@ -130,7 +130,7 @@ pub(crate) fn move_task_status(
     let stamp = format_iso(now);
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let archive = archived_tasks(work)?;
         // The archived task with an ID, for the dependency rules (ATM-667); whether there is one, for the messages
         let archived_of = |id: &str| Ok(last_archived(&archive, id));

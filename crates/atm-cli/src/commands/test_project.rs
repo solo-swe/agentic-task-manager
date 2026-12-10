@@ -90,7 +90,7 @@ pub fn stored_meta(folder: &mut WorkingFolder) -> Value {
         .project()
         .expect("a project")
         .store()
-        .document()
+        .record()
         .expect("a task file")
         .to_value()["meta"]
         .clone()
@@ -133,7 +133,7 @@ pub fn on(store: MemoryStore) -> Project {
 
 /// The tasks the project's task file holds now, as stored.
 pub fn stored_tasks(project: &Project) -> Value {
-    project.store().document().expect("a task file").to_value()["tasks"].clone()
+    project.store().record().expect("a task file").to_value()["tasks"].clone()
 }
 
 /// The archived tasks, as stored.

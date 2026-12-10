@@ -22,7 +22,7 @@ fn its_project_is_the_same_each_time_it_is_asked_for() {
         json!({}),
     );
     atm_lib::edit::relabel(f.project().unwrap(), "ui", "front").unwrap();
-    let again = f.project().unwrap().store().document().unwrap().to_value();
+    let again = f.project().unwrap().store().record().unwrap().to_value();
     assert_eq!(again["tasks"][0]["labels"], json!(["front"]));
 }
 

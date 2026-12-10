@@ -70,7 +70,7 @@ pub(super) fn archived_ids(p: &Project) -> Vec<ArchivedId> {
 /// The project's `meta` as stored now
 pub(super) fn meta(p: &Project) -> Value {
     p.store()
-        .document()
+        .record()
         .unwrap()
         .stored_meta()
         .cloned()

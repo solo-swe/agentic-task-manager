@@ -131,13 +131,13 @@ impl ProjectTasks<'_> {
 /// Each registered project's task waiting for one of `ids` (`<project id>:<UUID>`): `(id, its key)`. Read before the
 /// change, as it reads other projects.
 fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, String)>> {
-    let own_id = project.store().document()?.project_id().map(String::from);
+    let own_id = project.store().record()?.project_id().map(String::from);
     let Some(own_id) = own_id else {
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
     for other in crate::foreign::other_projects(project) {
-        let Ok(document) = other.store().document() else {
+        let Ok(document) = other.store().record() else {
             continue;
         };
         let tasks = other
@@ -175,7 +175,7 @@ fn refused_or_gone(
     if !unknown.is_empty() {
         return Err(Error::NotFound(format!("no task {}", unknown.join(", "))));
     }
-    let vocabulary = Vocabulary::of_document(&work.document)?;
+    let vocabulary = Vocabulary::of_record(&work.document)?;
     let mut refusals = Vec::new();
     let mut gone = Vec::new();
     for (id, (task, in_archive)) in ids.iter().filter_map(|id| Some((id, found.get(id)?))) {

@@ -67,7 +67,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         let back: Vec<Task> = ids.iter().filter_map(|i| found(i)).collect();
         work.tasks().extend(back);
         // Still finished and old: the next atm db archive would move it straight back (T-357)
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let again: Vec<String> = archivable_by(&work.document, &vocab, None, None, now)
             .into_iter()
             .filter_map(Task::id)

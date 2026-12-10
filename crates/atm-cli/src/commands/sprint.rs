@@ -484,7 +484,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
         SprintCommand::Backlog { all } => {
             let project = folder.project()?;
             let (tasks, vocab) = backlog_tasks(project, all)?;
-            let document = project.store().document()?;
+            let document = project.store().record()?;
             let rows: Vec<Value> = tasks
                 .iter()
                 // Their keys, as `atm task list` shows them (ATM-557)

@@ -30,7 +30,7 @@ fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
 }
 
 fn document(p: &Project) -> Value {
-    p.store().document().unwrap().to_value()
+    p.store().record().unwrap().to_value()
 }
 
 /// The refusal's message, with the store left as it was.
@@ -194,7 +194,7 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
         "served with its state said"
     );
     assert_eq!(
-        p.store().document().unwrap().to_value()["meta"]["releases"],
+        p.store().record().unwrap().to_value()["meta"]["releases"],
         json!([{"id": "1.0", "name": "One"}]),
         "the file is left as it was"
     );

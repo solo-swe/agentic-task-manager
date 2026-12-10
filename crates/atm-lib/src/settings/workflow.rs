@@ -13,7 +13,7 @@ use crate::project::Project;
 /// # Errors
 /// A task file that can't be read, a workflow atm can't follow.
 pub fn get_workflow(project: &Project) -> Result<Option<Map<String, Value>>> {
-    project.store().document()?.workflow()
+    project.store().record()?.workflow()
 }
 
 /// What `atm project workflow set` changes besides the type; what isn't given stays as it is.

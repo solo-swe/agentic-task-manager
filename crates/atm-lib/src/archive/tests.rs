@@ -43,24 +43,24 @@ fn a_dry_run_says_what_would_move_and_changes_nothing() {
         &json!([{"id": "T-1", "status": "done", "completed_at": OLD}, {"id": "T-2", "status": "todo"}]),
         &json!([{"id": "T-2", "status": "done"}]),
     );
-    let before = p.store().document().unwrap().clone();
+    let before = p.store().record().unwrap().clone();
     let report = archive_finished(&mut p, &dry()).unwrap();
     assert_eq!(report.moved, ids(&["T-1"]));
     assert_eq!(report.duplicates_dropped, ids(&["T-2"]));
-    assert_eq!(p.store().document().unwrap(), &before);
+    assert_eq!(p.store().record().unwrap(), &before);
     assert_eq!(archived_ids(&p), ids(&["T-2"]));
 }
 
 #[test]
 fn nothing_to_archive_changes_nothing() {
     let mut p = project(&json!([{"id": "T-1", "status": "todo"}]), &json!([]));
-    let before = p.store().document().unwrap().clone();
+    let before = p.store().record().unwrap().clone();
     let result = archive_finished(&mut p, &ArchiveRequest::default()).unwrap();
     assert_eq!(
         (result.moved, result.duplicates_dropped, result.kept),
         (vec![], vec![], vec![])
     );
-    assert_eq!(p.store().document().unwrap(), &before);
+    assert_eq!(p.store().record().unwrap(), &before);
 }
 
 #[test]

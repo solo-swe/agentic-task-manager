@@ -212,7 +212,7 @@ mod tests {
     use super::*;
 
     fn vocab(document: &ProjectRecord) -> Vocabulary {
-        Vocabulary::of_document(document).unwrap()
+        Vocabulary::of_record(document).unwrap()
     }
 
     fn record(document: Value) -> ProjectRecord {

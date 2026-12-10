@@ -28,7 +28,7 @@ pub fn task_of(
     let Some(reviews) = reviews else {
         return Ok(id);
     };
-    let document = project.store().document()?;
+    let document = project.store().record()?;
     // Read where it is, never copied (ATM-708)
     let archive = project.store().list_archived()?;
     // Only a key some task holds now can be ambiguous: an alias or a UUID names one task

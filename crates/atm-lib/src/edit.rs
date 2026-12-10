@@ -337,7 +337,7 @@ fn add_tasks(
     actor: Option<&str>,
     stamp: &str,
 ) -> Result<Vec<Task>> {
-    let vocab = Vocabulary::of_document(&work.document)?;
+    let vocab = Vocabulary::of_record(&work.document)?;
     let mut tasks = entries
         .iter()
         .map(|e| new_task(&vocab, e, actor, stamp))
@@ -539,7 +539,7 @@ pub fn add_new_tasks(project: &mut Project, entries: &[NewTaskFields]) -> Result
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let tasks = add_tasks(work, entries, actor.as_deref(), &stamp)?;
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         Ok(NewTasks { tasks, vocab })
     })
 }
@@ -622,7 +622,7 @@ fn edit_task(
     archived: &mut ArchiveIndex,
     stamp: &str,
 ) -> Result<Vec<String>> {
-    let vocab = Vocabulary::of_document(&work.document)?;
+    let vocab = Vocabulary::of_record(&work.document)?;
     let mut changed: Vec<String> = Vec::new();
     let task_id = task.id().unwrap_or_default().to_string();
     let set_field = |task: &mut Task, changed: &mut Vec<String>, field: TextField, value: &str| {
@@ -835,7 +835,7 @@ pub fn edit_existing_task(
             atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
             work.tasks()[at] = task.clone();
         }
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         Ok(TaskEditReport {
             task,
             changed,

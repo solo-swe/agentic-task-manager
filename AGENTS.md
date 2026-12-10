@@ -169,7 +169,12 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   atm-review's `MemoryStore`, or `MockReviewStore` with its `mock` feature), the clock (`FixedClock`), the
   environment (`FakeEnvironment`, which also names atm's state folder: `Project::state_dir`), version control
   (`VersionControl`, mocked with mockall's `MockVersionControl`, atm-vcs's `mock` feature) and atm-api's `Source`. A
-  fake is hand-written where it is small; a trait's mock is mockall's.
+  fake is hand-written where it is small; a trait's mock is mockall's. A front end reaches the stores in memory
+  through atm-lib's `memory` feature (`MemoryStore`, `ReviewMemoryStore`), turned on in its dev-dependency only. A CLI
+  command runs in a `WorkingFolder` (`crates/atm-cli/src/commands.rs`: the folder, its project opened when first asked
+  for, who runs it); its unit tests give it one from `commands/test_project.rs` and read what it printed
+  (`printed()`), and a folder on disk, for a file an option names, is a `TestDir` there
+  (`docs/layered-architecture.md` §1).
 - **No abstraction only for a test (ATM-918).** A trait earns its place when it names something real that the code
   works with: say it in a sentence with what uses it ("the project's version control resolves a revision"). One
   added only so a test can swap it, with one implementation, duplicating another's methods, or with an escape hatch

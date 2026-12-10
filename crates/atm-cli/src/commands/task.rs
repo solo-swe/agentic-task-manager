@@ -241,7 +241,7 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
     } else if rows.is_empty() {
         println!("No tasks match.");
     } else {
-        let palette = crate::output::Palette::of_document(project.store().document()?);
+        let palette = crate::output::Palette::of_record(project.store().record()?);
         for line in list_lines(&rows, &palette) {
             crate::output::emit(&line);
         }
@@ -350,7 +350,7 @@ fn details(task_ids: &[String], ctx: Context, folder: &mut WorkingFolder) -> Res
             .collect();
         print_json(&Value::Array(tasks));
     } else {
-        let palette = crate::output::Palette::of_document(project.store().document()?);
+        let palette = crate::output::Palette::of_record(project.store().record()?);
         crate::output::emit(
             &views
                 .iter()

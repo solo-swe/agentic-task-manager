@@ -70,7 +70,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
                 expired: Vec::new(),
             }));
         }
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let expired = crate::leases::expire(work, &vocab, now);
         if work.coordination.claim(task_id).is_none() {
             let own = own_lease_expired(&expired, &work.document, &vocab, task_id, agent, None);
@@ -145,7 +145,7 @@ pub struct LiveClaims {
 pub fn expire_claims(project: &mut Project) -> Result<LiveClaims> {
     let now = project.now();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let expired = expire(work, &vocab, now);
         let mut live = work.coordination.claims();
         live.sort_by(|a, b| a.task().cmp(&b.task()));

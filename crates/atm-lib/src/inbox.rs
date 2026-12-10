@@ -205,7 +205,7 @@ pub fn show(project: &Project, id: &str) -> Result<ShownItem> {
 /// # Errors
 /// Task data that can't be read.
 pub fn key_of(project: &Project) -> Result<Option<String>> {
-    Ok(atm_common::keys::project_key(project.store().document()?)
+    Ok(atm_common::keys::project_key(project.store().record()?)
         .map(str::trim)
         .filter(|k| !k.is_empty())
         .map(String::from))
@@ -287,7 +287,7 @@ fn item_in<'w>(
 /// # Errors
 /// `Invalid` for a project with neither; task data that can't be read.
 pub fn project_name(project: &Project) -> Result<String> {
-    let document = project.store().document()?;
+    let document = project.store().record()?;
     atm_common::keys::project_key(document)
         .filter(|k| !k.is_empty())
         .or_else(|| document.project_id())
@@ -592,7 +592,7 @@ fn add_from(task: &mut Task, item: &str) {
 /// # Errors
 /// The store's.
 pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<String>> {
-    let before = recent_since(project.store().document()?, keep_days, project.now());
+    let before = recent_since(project.store().record()?, keep_days, project.now());
     project.change(|work| {
         let moving = work.inbox()?.take(|i| {
             i.state().decided()
@@ -825,7 +825,7 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
     Ok(crate::foreign::other_projects(project)
         .iter()
         .flat_map(|other| {
-            let Ok(document) = other.store().document() else {
+            let Ok(document) = other.store().record() else {
                 return Vec::new();
             };
             let id = document.project_id().unwrap_or_default().to_owned();

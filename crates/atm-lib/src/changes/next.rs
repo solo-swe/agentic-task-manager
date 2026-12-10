@@ -43,7 +43,7 @@ pub fn next_task_for(
     let agent = agent.as_deref();
     let now = project.now();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_document(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.document)?;
         let archive = archived_tasks(work)?;
         let in_archive = |id: &str| Ok(last_archived(&archive, id));
         let expired = expire(work, &vocab, now);

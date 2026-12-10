@@ -155,7 +155,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
     match command {
         KeyCommand::Show => {
             let project = folder.project()?;
-            let document = project.store().document()?;
+            let document = project.store().record()?;
             let key = atm_common::keys::project_key(document).map(String::from);
             let history: Vec<&str> = document.key_history().collect();
             if ctx.json {
@@ -186,9 +186,9 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
                 .working_copy()
                 .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf);
             // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
-            let legacy = !atm_common::keys::keys_format(project.store().document()?);
+            let legacy = !atm_common::keys::keys_format(project.store().record()?);
             let current =
-                atm_common::keys::project_key(project.store().document()?).map(String::from);
+                atm_common::keys::project_key(project.store().record()?).map(String::from);
             let set = if legacy && current.as_deref() == Some(key.trim()) {
                 atm_lib::settings::KeySet {
                     from: None,
@@ -373,7 +373,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             // Another registered project with this project's key (ADR-007 §8)
             let shared = atm_lib::check::shared_key_warning(
                 project,
-                &project.store().document()?.to_value(),
+                &project.store().record()?.to_value(),
             );
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
             let now = project.now() * 1000;
@@ -403,7 +403,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             } else {
                 let labels = super::Labeler::open(cwd);
                 let sprints =
-                    atm_common::vocabulary::Vocabulary::of_document(project.store().document()?)
+                    atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
                         .map(|v| {
                             v.sprints
                                 .iter()
