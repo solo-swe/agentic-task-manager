@@ -3,17 +3,6 @@
   "next": 51,
   "items": [
     {
-      "id": "IN-1",
-      "text": "testing, ignore",
-      "state": "discarded",
-      "created_at": "2026-11-24T17:35:44Z",
-      "created_by": "Hakan Serce",
-      "updated_at": "2026-11-24T20:42:20Z",
-      "reason": "testing",
-      "decided_at": "2026-11-24T20:42:20Z",
-      "decided_by": "Hakan Serce"
-    },
-    {
       "id": "IN-2",
       "text": "When we click on a Kanban card to the CR link and get to the review, and then say click Approve, the expectation when clicking the back arrow is to go back to the Kanban board right away, but for some reason it take 2-3 clicks to get back.",
       "state": "injected",
