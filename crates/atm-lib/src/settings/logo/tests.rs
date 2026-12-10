@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::super::test_support::{meta, project_with};
 use super::{get_logo, relative_to, set_logo, unset_logo};
 use crate::project::Project;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 /// A project whose working copy is `folder`
 fn in_folder(folder: &Path) -> Project {

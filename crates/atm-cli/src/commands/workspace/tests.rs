@@ -5,7 +5,9 @@
 use atm_common::Result;
 use serde_json::{Value, json};
 
-use super::super::test_project::{DRY, JSON, TEXT, TestDir, command, printed};
+use atm_common::test_dir::TestDir;
+
+use super::super::test_project::{DRY, JSON, TEXT, command, folder_in, printed};
 use super::{WorkspaceCommand, describe_look, run};
 use crate::commands::{Context, WorkingFolder};
 
@@ -23,7 +25,7 @@ const TASKS: &str = r#"{"meta": {"project": "Web"}, "tasks": []}"#;
 #[test]
 fn a_new_state_folder_has_only_default_with_no_projects() {
     let dir = TestDir::new();
-    let f = dir.folder(json!([]));
+    let f = folder_in(&dir, json!([]));
     assert_eq!(
         workspace(&f, &["list"], TEXT).unwrap(),
         "default  0 projects\n"
@@ -43,7 +45,7 @@ fn a_new_state_folder_has_only_default_with_no_projects() {
 #[test]
 fn a_workspace_is_made_renamed_moved_and_deleted() {
     let dir = TestDir::new();
-    let f = dir.folder(json!([]));
+    let f = folder_in(&dir, json!([]));
     assert_eq!(
         workspace(&f, &["create", "work"], TEXT).unwrap(),
         "Made the workspace work. `atm workspace add-project work [FOLDER]` adds a project.\n"
@@ -91,7 +93,7 @@ fn a_workspace_is_made_renamed_moved_and_deleted() {
 #[test]
 fn a_workspaces_look_is_changed_and_listed() {
     let dir = TestDir::new();
-    let f = dir.folder(json!([]));
+    let f = folder_in(&dir, json!([]));
     workspace(&f, &["create", "work"], TEXT).unwrap();
     assert_eq!(
         workspace(&f, &["edit", "work"], TEXT)
@@ -152,10 +154,10 @@ fn a_look_in_words_names_what_is_set() {
 
 #[test]
 fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
-    let dir = TestDir::new()
-        .with_file("web/.agentic-task-manager/tasks.json", TASKS)
-        .with_file("old/.agentic-task-manager/tasks.json", TASKS);
-    let f = dir.folder(json!([]));
+    let dir = TestDir::new();
+    dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
+    dir.with_file("old/.agentic-task-manager/tasks.json", TASKS);
+    let f = folder_in(&dir, json!([]));
     // A project's ID is atm's, made from its folder: the line is its ID, its name, its folder
     let added = workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
     let id = added
@@ -199,7 +201,7 @@ fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
 #[test]
 fn each_change_s_dry_run_says_it_and_changes_nothing() {
     let dir = TestDir::new();
-    let f = dir.folder(json!([]));
+    let f = folder_in(&dir, json!([]));
     workspace(&f, &["create", "work"], TEXT).unwrap();
     for (words, would) in [
         (vec!["create", "x"], "make the workspace x"),

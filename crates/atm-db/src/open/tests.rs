@@ -4,7 +4,7 @@
 use atm_common::{Error, TASK_DIR};
 
 use super::{CONFIG_FILE, ProjectConfig, config_path, default_config_text, open, read_config};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 /// A project folder in `dir` whose config file says `text`; its task folder
 fn with_config(dir: &TestDir, text: &str) -> std::path::PathBuf {

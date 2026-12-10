@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::super::{last_with_id, load_archive, load_tasks, load_tasks_tolerant};
 use crate::jsongit::paths::{Paths, find_paths};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn project(tasks: &str) -> (TestDir, Paths) {
     let dir = TestDir::new();

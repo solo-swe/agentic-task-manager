@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::Project;
 use crate::foreign::TestStateFolder;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 const ONE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001";
 const TWO: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8002";

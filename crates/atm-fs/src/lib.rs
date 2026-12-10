@@ -6,9 +6,6 @@ pub mod git;
 pub mod lock;
 pub mod watch;
 
-#[cfg(test)]
-mod test_dir;
-
 use std::path::Path;
 
 use serde_json::Value;

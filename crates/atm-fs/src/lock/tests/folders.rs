@@ -7,7 +7,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::super::{LOCK_DIR, LOCK_OWNER, break_lock, host_name, lock, owner_of};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 use atm_common::time::now_iso;
 
 /// Plant a live holding of the lock (this process, now) with this token.

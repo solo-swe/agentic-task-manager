@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::super::tests::folders;
 use super::{RefusedFolder, SkillAction, SkillCopy, install_skills, uninstall_skills};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn record(state: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(state.join("agents.json")).unwrap()).unwrap()

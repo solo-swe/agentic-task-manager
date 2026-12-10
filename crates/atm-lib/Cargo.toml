@@ -27,6 +27,8 @@ sysinfo.workspace = true
 memory = ["atm-vcs/mock"]
 
 [dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
 # Rules that read a repository, or reviews, on a mock one (ATM-918)
 atm-vcs = { workspace = true, features = ["mock"] }
 atm-review = { workspace = true, features = ["mock"] }

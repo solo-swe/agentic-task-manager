@@ -12,7 +12,7 @@ use super::{
     SKILL_FOLDERS, SKILLS, SkillCopy, SkillFolder, SkillScope, UserFolders, harness_ids,
     to_install, to_uninstall,
 };
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 pub(super) fn folders(dir: &TestDir) -> UserFolders {
     UserFolders {

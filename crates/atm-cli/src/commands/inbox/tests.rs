@@ -5,7 +5,9 @@
 use atm_common::Result;
 use serde_json::{Value, json};
 
-use super::super::test_project::{DRY, JSON, TEXT, TestDir, command, folder_with_inbox, printed};
+use atm_common::test_dir::TestDir;
+
+use super::super::test_project::{DRY, JSON, TEXT, command, folder_in, folder_with_inbox, printed};
 use super::{InboxCommand, item_and_project, run};
 use crate::commands::{Context, WorkingFolder};
 
@@ -57,8 +59,9 @@ fn a_person_adds_an_item_and_an_agent_is_refused() {
 
 #[test]
 fn an_item_s_text_is_given_or_read_from_a_file_and_a_dry_run_adds_nothing() {
-    let dir = TestDir::new().with_file("note.md", "From a file");
-    let mut f = dir.folder(json!([]));
+    let dir = TestDir::new();
+    dir.with_file("note.md", "From a file");
+    let mut f = folder_in(&dir, json!([]));
     assert_eq!(
         inbox(&mut f, &["add", "--agent", PERSON], TEXT)
             .unwrap_err()

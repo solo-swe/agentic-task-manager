@@ -8,6 +8,7 @@ use std::sync::Arc;
 use atm_common::Task;
 use atm_common::clock::FixedClock;
 use atm_common::environment::FakeEnvironment;
+use atm_common::test_dir::TestDir;
 use atm_lib::{MemoryStore, Project};
 use serde_json::{Map, Value, json};
 
@@ -176,61 +177,28 @@ pub fn command<C: clap::Subcommand>(words: &[&str]) -> C {
         .command
 }
 
-/// A folder of the test's own on disk, for what a command reads from its folder (a file an option names), removed
-/// when the test ends.
-pub struct TestDir(std::path::PathBuf);
-
-impl TestDir {
-    pub fn new() -> Self {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "atm-cli-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
-        Self(path)
-    }
-
-    /// The folder, with `text` in the file `name` (a path in it, its folders made).
-    pub fn with_file(self, name: &str, text: &str) -> Self {
-        let file = self.0.join(name);
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent).expect("the folder is writable");
-        }
-        std::fs::write(file, text).expect("the folder is writable");
-        self
-    }
-
-    /// The folder as a command's, its project holding `list`, in an environment whose home folder and atm's state
-    /// folder are in this one (`home`, `state`), so a command never reads or writes the user's.
-    pub fn folder(&self, list: Value) -> WorkingFolder<'_> {
-        WorkingFolder::with(&self.0, self.in_environment(project(list)))
-    }
-
-    /// [`Self::folder`], its project keeping its reviews in memory (a person's drafts, where an agent's review inbox
-    /// is read to, in the state folder).
-    pub fn review_folder(&self, list: Value) -> WorkingFolder<'_> {
-        let reviews: atm_lib::project::GivenReviews = Arc::new(std::sync::Mutex::new(
-            atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(FixedClock::at_iso(NOW))),
-        ));
-        let project = self.in_environment(project(list)).with_reviews(reviews);
-        WorkingFolder::with(&self.0, project)
-    }
-
-    fn in_environment(&self, project: Project) -> Project {
-        let home = self.0.join("home").to_string_lossy().into_owned();
-        let state = self.0.join("state").to_string_lossy().into_owned();
-        project.with_environment(Arc::new(FakeEnvironment::of(&[
-            ("HOME", &home),
-            ("ATM_STATE_DIR", &state),
-        ])))
-    }
+/// `dir` as a command's folder (for what a command reads from its folder: a file an option names), its project
+/// holding `list`, in an environment whose home folder and atm's state folder are in `dir` (`home`, `state`), so a
+/// command never reads or writes the user's.
+pub fn folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
+    WorkingFolder::with(dir.path(), in_environment(dir, project(list)))
 }
 
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// [`folder_in`], its project keeping its reviews in memory (a person's drafts, where an agent's review inbox is read
+/// to, in the state folder).
+pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
+    let reviews: atm_lib::project::GivenReviews = Arc::new(std::sync::Mutex::new(
+        atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(FixedClock::at_iso(NOW))),
+    ));
+    let project = in_environment(dir, project(list)).with_reviews(reviews);
+    WorkingFolder::with(dir.path(), project)
+}
+
+fn in_environment(dir: &TestDir, project: Project) -> Project {
+    let home = dir.path().join("home").to_string_lossy().into_owned();
+    let state = dir.path().join("state").to_string_lossy().into_owned();
+    project.with_environment(Arc::new(FakeEnvironment::of(&[
+        ("HOME", &home),
+        ("ATM_STATE_DIR", &state),
+    ])))
 }

@@ -19,8 +19,6 @@ pub mod store;
 
 #[cfg(test)]
 mod store_contract;
-#[cfg(test)]
-mod test_dir;
 
 pub use atm_common::review as model;
 pub use model::{

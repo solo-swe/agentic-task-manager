@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::Workspaces;
 use super::test_support::project_named;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 /// Whether nothing more is told for a second, what was told so far dropped first
 fn quiet(received: &Receiver<()>) -> bool {

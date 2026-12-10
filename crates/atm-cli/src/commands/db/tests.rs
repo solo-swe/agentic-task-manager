@@ -3,10 +3,11 @@
 //! store's, through git: the CLI suite's.
 
 use atm_common::Result;
+use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, TestDir, archived_tasks, command, folder, nowhere, printed, printed_err,
+    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, nowhere, printed, printed_err,
     stored_tasks,
 };
 use super::{DbCommand, describe_ids, run};
@@ -149,10 +150,11 @@ fn init_refuses_a_meta_file_that_isnt_an_object_and_a_dry_run_does_nothing() {
         db(&mut nowhere(), &["init"], DRY).unwrap(),
         "[dry-run] would give tasks.json a meta.id and register the merge driver\n"
     );
-    let dir = TestDir::new().with_file("meta.json", "[1]");
+    let dir = TestDir::new();
+    dir.with_file("meta.json", "[1]");
     assert_eq!(
         db(
-            &mut dir.folder(json!([])),
+            &mut folder_in(&dir, json!([])),
             &["init", "--meta-file", "meta.json"],
             TEXT
         )
@@ -166,12 +168,12 @@ fn init_refuses_a_meta_file_that_isnt_an_object_and_a_dry_run_does_nothing() {
 fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
     let version =
         |name: &str| json!({"meta": {}, "tasks": [{"id": "T-1", "name": name}]}).to_string();
-    let dir = TestDir::new()
-        .with_file("base", &version("a"))
-        .with_file("ours", &version("a"))
-        .with_file("theirs", &version("b"))
-        .with_file("ours2", &version("c"));
-    let mut f = dir.folder(json!([]));
+    let dir = TestDir::new();
+    dir.with_file("base", version("a"));
+    dir.with_file("ours", version("a"));
+    dir.with_file("theirs", version("b"));
+    dir.with_file("ours2", version("c"));
+    let mut f = folder_in(&dir, json!([]));
     let merge = |f: &mut WorkingFolder, ours: &str| {
         run(command(&["merge-driver", "base", ours, "theirs"]), TEXT, f).unwrap()
     };

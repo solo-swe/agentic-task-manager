@@ -28,6 +28,8 @@ serde_json.workspace = true
 sysinfo.workspace = true
 
 [dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
 # The commands run on a project in memory in their unit tests (ATM-918)
 atm-lib = { workspace = true, features = ["memory"] }
 

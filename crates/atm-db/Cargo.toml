@@ -16,5 +16,9 @@ serde_json.workspace = true
 sysinfo.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
+
 [lints]
 workspace = true

@@ -6,7 +6,7 @@ use std::path::Path;
 use atm_common::{TASK_DIR, TASKS_FILE};
 
 use super::project_root;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 /// ATM-583: in a submodule, the project is the superproject's, unless the submodule is an atm project itself
 #[test]

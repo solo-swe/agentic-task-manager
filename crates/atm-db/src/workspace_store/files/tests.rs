@@ -12,8 +12,8 @@ use super::{
     WORKSPACES_DIR, read_record, registry_file, workspace_file,
 };
 use crate::jsongit::files::read_json;
-use crate::test_dir::TestDir;
 use crate::workspace_store::WorkspaceStore;
+use atm_common::test_dir::TestDir;
 
 fn w(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).unwrap()

@@ -9,7 +9,7 @@ use atm_vcs::Vcs;
 
 /// A repository made of commits, each a message and the files it writes
 struct Repo {
-    _dir: crate::test_dir::TestDir,
+    _dir: atm_common::test_dir::TestDir,
     vcs: Vcs,
     /// Each commit's SHA, in order
     commits: Vec<String>,
@@ -17,7 +17,7 @@ struct Repo {
 
 impl Repo {
     fn new(steps: &[(&str, &[(&str, &str)])]) -> Self {
-        let dir = crate::test_dir::TestDir::new();
+        let dir = atm_common::test_dir::TestDir::new();
         let root = dir.path().to_path_buf();
         let git = |args: &[&str]| {
             let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];

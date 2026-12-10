@@ -11,7 +11,7 @@ use atm_vcs::{Rev, Vcs};
 /// A repository with a base commit and three more, each changing what the one before left; the task folder changes
 /// too, which no view shows
 struct Repo {
-    dir: crate::test_dir::TestDir,
+    dir: atm_common::test_dir::TestDir,
     vcs: Vcs,
     /// The base, then the three commits
     commits: Vec<String>,
@@ -19,7 +19,7 @@ struct Repo {
 
 impl Repo {
     fn new() -> Self {
-        let dir = crate::test_dir::TestDir::new();
+        let dir = atm_common::test_dir::TestDir::new();
         let root = dir.path().to_path_buf();
         let git = |args: &[&str]| {
             let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];

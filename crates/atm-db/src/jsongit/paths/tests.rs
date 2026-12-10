@@ -9,7 +9,7 @@ use atm_common::{ARCHIVE_FILE, TASK_DIR, TASKS_FILE};
 use super::{
     LegacyTaskFile, check_task_folder, find_paths, legacy_files, main_worktree, project_root,
 };
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 #[test]
 fn outside_git_the_root_is_the_nearest_folder_with_a_task_folder() {

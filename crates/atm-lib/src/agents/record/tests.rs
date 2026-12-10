@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::super::tests::folders;
 use super::super::{SKILLS, SkillCopy, SkillFolder, SkillScope};
 use super::{RecordedSkill, SkillRecord};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn entry(path: &str, version: &str) -> RecordedSkill {
     RecordedSkill::new(

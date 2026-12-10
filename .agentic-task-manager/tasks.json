@@ -22531,11 +22531,11 @@
       "description": "Follow-up of ATM-918. atm-vcs has the shared `FakeRepository` (`fake`, its `mock` feature: a repository's files, commits and names, as a `MockVersionControl` answers them), used by atm-docs' and atm-api's tests. Two more fakes of that name remain: atm-review's `rounds/tests/repository.rs` and atm-lib's `code/test_support.rs`.\n\n## Do\n- Their tests on atm-vcs's `FakeRepository`, extended where they need something it can't answer yet (each addition a real repository behavior, tested in atm-vcs).\n- The two copies removed.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a revision is an `ObjectId`, a path in the repository, a branch name), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nOne `FakeRepository`; the tests test what they tested; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:38:08Z",
+      "updated_at": "2026-12-10T09:49:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22547,7 +22547,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 921,
       "started_at": "2026-12-10T09:38:08Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "ea638720654d7b799d43d15a65079486917be3c3",
+      "code_reviews": [
+        {
+          "id": "01a25f5b-8689-744a-8866-e4df9eb817e9",
+          "ref": "CR-284"
+        }
+      ],
+      "review_requested_at": "2026-12-10T09:49:23Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T09:49:23Z",
+          "kind": "review",
+          "text": "CR-284: One FakeRepository",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a25f46-6455-7497-a4af-c319eb443d2d",
@@ -22559,11 +22576,11 @@
       "description": "Follow-up of ATM-918. A test's own folder (`TestDir`, removed when dropped) is written six times: `crates/atm-fs/src/test_dir.rs`, `atm-db`, `atm-review`, `atm-lib`, `atm-api` (each `src/test_dir.rs`) and the CLI's `commands/test_project.rs`.\n\n## Do\n- One `TestDir`, in the lowest crate the others' tests can reach (a dev-only test-support crate, or atm-common behind a feature), with the union of what the copies offer.\n- The copies removed; each crate's tests on it.\n\n## Done\nOne `TestDir`; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:29:27Z",
+      "updated_at": "2026-12-10T09:49:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22573,7 +22590,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 922
+      "number": 922,
+      "started_at": "2026-12-10T09:49:25Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a25f46-64ce-71b5-92b3-23db9e2d670e",

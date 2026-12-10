@@ -7,8 +7,8 @@ use atm_common::PathText;
 use serde_json::json;
 
 use super::worktrees;
-use crate::test_dir::TestDir;
 use crate::working::WorkingCopy;
+use atm_common::test_dir::TestDir;
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

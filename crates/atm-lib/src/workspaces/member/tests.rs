@@ -8,8 +8,8 @@ use super::super::{MAX_SERVED_BYTES, StoreStamp, Workspaces, too_large};
 use super::Member;
 use crate::query::Filters;
 use crate::schemes::{MemoryProject, MemoryScheme};
-use crate::test_dir::TestDir;
 use crate::{AtmConfig, AtmRuntime};
+use atm_common::test_dir::TestDir;
 
 /// A workspace listing `app`, its tasks T-1 and T-2; and the member
 fn member(home: &TestDir) -> Member {

@@ -196,7 +196,7 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
 
 #[test]
 fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     dir.with_file(
         &format!("{}/tasks.json", atm_common::TASK_DIR),
         r#"{"meta": {}, "tasks": []}"#,

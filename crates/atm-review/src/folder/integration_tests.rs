@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::{FileStore, list_everywhere};
 use crate::model::{Actor, Patch, RoundKind, Status};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn agent() -> Actor {
     Actor::from("claude:0f56a916")

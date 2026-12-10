@@ -7,7 +7,7 @@ use atm_common::TASK_DIR;
 use super::{JsonGitStore, claims, paths};
 use crate::Store;
 use crate::subscription::{quiet, told};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 /// T-555: the store watches its own files: a change in its task file and in its claims store (in git's folder,
 /// shared by the worktrees) is told, and nothing once the subscription is dropped

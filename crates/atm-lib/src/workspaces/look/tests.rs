@@ -7,7 +7,7 @@ use serde_json::json;
 use super::super::Workspaces;
 use super::super::test_support::workspace_named;
 use super::{NewWorkspace, WorkspaceChange, WorkspaceOrder};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn new(id: &str, color: Option<&str>) -> NewWorkspace {
     NewWorkspace {

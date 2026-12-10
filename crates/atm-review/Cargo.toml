@@ -27,6 +27,8 @@ mockall = { workspace = true, optional = true }
 mock = ["dep:mockall"]
 
 [dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
 # The rounds' rules on a mock repository (ATM-918)
 atm-vcs = { workspace = true, features = ["mock"] }
 mockall.workspace = true

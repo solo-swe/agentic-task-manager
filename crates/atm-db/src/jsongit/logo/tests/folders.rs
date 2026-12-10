@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::super::{Logo, find_logo, logo_file};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn put(root: &Path, relative: &str, bytes: usize) {
     let file = root.join(relative);

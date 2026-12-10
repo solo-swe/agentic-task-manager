@@ -1,10 +1,11 @@
 //! `atm task add` and `atm task note` on a project in memory: what they read beyond atm-lib (the files options name),
 //! what they print, and that a refusal or a dry run writes nothing.
 
+use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
-    AGENT, DRY, JSON, TEXT, TestDir, command, folder, nowhere, printed, stored_tasks,
+    AGENT, DRY, JSON, TEXT, command, folder, folder_in, nowhere, printed, stored_tasks,
 };
 use super::super::{TaskCommand, run};
 use crate::commands::{Context, WorkingFolder};
@@ -160,17 +161,17 @@ fn both_descriptions_are_refused_before_anything_else() {
 
 #[test]
 fn the_description_and_the_tasks_are_read_from_the_files_the_options_name() {
-    let dir = TestDir::new()
-        .with_file("d.md", "From a file.")
-        .with_file(
-            "list.json",
-            r#"[{"name": "A", "type": "feature"}, {"name": "B", "type": "bugfix"}]"#,
-        )
-        .with_file(
-            "wrapped.json",
-            r#"{"tasks": [{"name": "C", "type": "feature"}]}"#,
-        );
-    let mut f = dir.folder(json!([]));
+    let dir = TestDir::new();
+    dir.with_file("d.md", "From a file.");
+    dir.with_file(
+        "list.json",
+        r#"[{"name": "A", "type": "feature"}, {"name": "B", "type": "bugfix"}]"#,
+    );
+    dir.with_file(
+        "wrapped.json",
+        r#"{"tasks": [{"name": "C", "type": "feature"}]}"#,
+    );
+    let mut f = folder_in(&dir, json!([]));
     task(
         &mut f,
         &[
@@ -200,11 +201,11 @@ fn the_description_and_the_tasks_are_read_from_the_files_the_options_name() {
 
 #[test]
 fn a_json_file_that_isnt_a_list_of_tasks_is_refused_and_adds_nothing() {
-    let dir = TestDir::new()
-        .with_file("object.json", r#"{"name": "A"}"#)
-        .with_file("strings.json", r#"["A"]"#)
-        .with_file("broken.json", "[");
-    let mut f = dir.folder(json!([]));
+    let dir = TestDir::new();
+    dir.with_file("object.json", r#"{"name": "A"}"#);
+    dir.with_file("strings.json", r#"["A"]"#);
+    dir.with_file("broken.json", "[");
+    let mut f = folder_in(&dir, json!([]));
     for file in ["object.json", "strings.json", "broken.json"] {
         assert_eq!(
             task(&mut f, &["add", "--json-file", file], TEXT)

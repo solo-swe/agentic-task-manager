@@ -69,12 +69,11 @@ fn a_missing_file_is_named_only_when_git_knows_it_and_each_once() {
 
 #[test]
 fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
-    let root = std::env::temp_dir().join(format!("atm-vcs-commit-{}", std::process::id()));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(root.join("src/a.rs"), "a").unwrap();
-    let root = atm_common::pathtext::canonical(&root).unwrap();
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file("src/a.rs", "a");
+    let root = dir.path();
     let git: Arc<dyn GitCommands> = Arc::new(ScriptedGit::new());
-    let vcs = GitVcs::with_git(&root, git);
+    let vcs = GitVcs::with_git(root, git);
     let refused = vcs.paths(&["src".into()], None).unwrap_err();
     assert_eq!(
         refused.to_string(),
@@ -91,7 +90,6 @@ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
         file.to_string(),
         "--dir src/a.rs is a file: name it with --file"
     );
-    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]

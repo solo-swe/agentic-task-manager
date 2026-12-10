@@ -44,7 +44,7 @@ pub(super) fn project(tasks: &Value) -> MemoryProject {
 
 /// A project in the folder `name` of `dir`, its task data `{meta, tasks: []}`, not in git: its folder.
 pub(super) fn folder_project(
-    dir: &crate::test_dir::TestDir,
+    dir: &atm_common::test_dir::TestDir,
     name: &str,
     meta: &Value,
 ) -> std::path::PathBuf {

@@ -3,7 +3,9 @@
 //! review read, talked in, drafted on and decided, and what each refuses. What makes a round reads git (`create`,
 //! `live`, `round`, a round's diff), and the list reads every working copy's folder: the CLI suite has those.
 
-use super::super::test_project::{DRY, JSON, TEXT, TestDir, command, printed};
+use atm_common::test_dir::TestDir;
+
+use super::super::test_project::{DRY, JSON, TEXT, command, printed, review_folder_in};
 use super::*;
 
 const PERSON: &str = "Hakan Serce";
@@ -23,10 +25,13 @@ fn as_who(f: &mut WorkingFolder, words: &[&str], who: &str, ctx: Context) -> Res
 
 /// A review of T-1 by the agent, waiting on the person: CR-1
 fn with_review(dir: &TestDir) -> WorkingFolder<'_> {
-    let mut f = dir.review_folder(serde_json::json!([
-        {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT},
-        {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
-    ]));
+    let mut f = review_folder_in(
+        dir,
+        serde_json::json!([
+            {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT},
+            {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
+        ]),
+    );
     let project = f.project().unwrap();
     reviews::store(project)
         .unwrap()
@@ -427,17 +432,17 @@ fn a_status_is_one_of_the_reviews() {
 
 #[test]
 fn a_text_is_given_or_read_and_never_empty() {
-    let dir = std::env::temp_dir().join(format!("atm-cli-text-of-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("body.md"), "From the file.\n").unwrap();
-    std::fs::write(dir.join("blank.md"), " \n\t\n").unwrap();
+    let test_dir = TestDir::new();
+    test_dir.with_file("body.md", "From the file.\n");
+    test_dir.with_file("blank.md", " \n\t\n");
+    let dir = test_dir.path();
     let body = |text: Option<&str>, file: Option<&str>| Body {
         body: text.map(String::from),
         body_file: file.map(String::from),
     };
-    assert_eq!(text_of(body(Some("Given"), None), &dir).unwrap(), "Given");
+    assert_eq!(text_of(body(Some("Given"), None), dir).unwrap(), "Given");
     assert_eq!(
-        text_of(body(None, Some("body.md")), &dir).unwrap(),
+        text_of(body(None, Some("body.md")), dir).unwrap(),
         "From the file.\n"
     );
     // [body, expected code, the message's start]
@@ -457,9 +462,8 @@ fn a_text_is_given_or_read_and_never_empty() {
             "--body-file gone.md: can't read it",
         ),
     ] {
-        let e = text_of(given, &dir).unwrap_err();
+        let e = text_of(given, dir).unwrap_err();
         assert_eq!(e.code(), code, "{says}");
         assert!(e.to_string().starts_with(says), "{e}");
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }

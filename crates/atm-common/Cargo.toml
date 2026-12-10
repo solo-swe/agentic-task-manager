@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# A folder of a test's own (`test_dir::TestDir`, ATM-922), for every crate's tests: turned on in dev-dependencies only
+test-dir = []
+
 [dependencies]
 dirs.workspace = true
 jiff.workspace = true

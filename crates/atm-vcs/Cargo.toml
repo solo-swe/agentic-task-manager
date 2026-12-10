@@ -16,5 +16,9 @@ atm-common.workspace = true
 serde_json.workspace = true
 mockall = { workspace = true, optional = true }
 
+[dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
+
 [lints]
 workspace = true

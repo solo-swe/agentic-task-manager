@@ -12,7 +12,7 @@ use super::{
 };
 use crate::jsongit::files::read_json;
 use crate::jsongit::paths::{Paths, find_paths};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn task_folder(dir: &TestDir) -> Paths {
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();

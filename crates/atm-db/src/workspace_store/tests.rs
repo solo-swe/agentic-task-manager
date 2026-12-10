@@ -9,7 +9,7 @@ use super::{
     FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, WorkspaceStore, accessed_first,
     display_order, moved,
 };
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn w(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).unwrap()
@@ -57,7 +57,7 @@ macro_rules! on_both {
     ($($case:ident),* $(,)?) => {
         mod files {
             $(#[test] fn $case() {
-                let dir = $crate::test_dir::TestDir::new();
+                let dir = atm_common::test_dir::TestDir::new();
                 super::$case(&super::FileWorkspaceStore::at(dir.path()));
             })*
         }

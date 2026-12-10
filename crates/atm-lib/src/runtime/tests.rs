@@ -14,7 +14,7 @@ use serde_json::{Map, json};
 use super::AtmRuntime;
 use crate::AtmConfig;
 use crate::schemes::{MemoryProject, MemoryScheme};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 const AT: &str = "2026-12-10T00:00:00Z";
 

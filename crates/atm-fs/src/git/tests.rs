@@ -5,7 +5,7 @@ use super::{checked_out_branch, head_branch};
 
 #[test]
 fn the_branch_is_read_from_head() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let dot_git = dir.path().join(".git");
     std::fs::create_dir(&dot_git).unwrap();
     std::fs::write(dot_git.join("HEAD"), "ref: refs/heads/dev/1.0\n").unwrap();
@@ -17,7 +17,7 @@ fn the_branch_is_read_from_head() {
 
 #[test]
 fn a_head_outside_refs_heads_is_its_whole_reference_and_an_empty_one_is_none() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     for (head, branch) in [
         (
             "ref: refs/remotes/origin/main\n",
@@ -34,7 +34,7 @@ fn a_head_outside_refs_heads_is_its_whole_reference_and_an_empty_one_is_none() {
 
 #[test]
 fn a_linked_worktrees_branch_is_read_from_the_git_folder_its_dot_git_file_names() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let admin = dir.path().join("repo/.git/worktrees/wt");
     std::fs::create_dir_all(&admin).unwrap();
     std::fs::write(admin.join("HEAD"), "ref: refs/heads/feature\n").unwrap();

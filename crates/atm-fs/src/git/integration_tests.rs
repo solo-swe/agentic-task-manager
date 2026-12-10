@@ -4,7 +4,7 @@ use super::{git, where_in_git};
 
 #[test]
 fn where_in_git_answers_as_git_does_and_none_outside_it() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     assert_eq!(where_in_git("--git-common-dir", dir.path()), None);
     let repo = dir.path().join("repo");
     std::fs::create_dir(&repo).unwrap();

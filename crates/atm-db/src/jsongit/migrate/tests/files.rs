@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::jsongit::paths::find_paths;
-use crate::test_dir::TestDir;
 use atm_common::TASK_DIR;
+use atm_common::test_dir::TestDir;
 
 fn project(tasks: &str) -> (TestDir, Paths) {
     let dir = TestDir::new();

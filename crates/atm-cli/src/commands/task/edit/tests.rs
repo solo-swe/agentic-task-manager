@@ -1,10 +1,11 @@
 //! `atm task edit` on a project in memory: what it says changed, the options it refuses together, and that a refusal
 //! or a dry run writes nothing.
 
+use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
-    DRY, JSON, TEXT, TestDir, command, folder, nowhere, printed, stored_tasks,
+    DRY, JSON, TEXT, command, folder, folder_in, nowhere, printed, stored_tasks,
 };
 use super::super::{TaskCommand, run};
 use crate::commands::{Context, WorkingFolder};
@@ -126,8 +127,12 @@ fn a_dry_run_finds_the_task_and_its_references_first_and_writes_nothing() {
 
 #[test]
 fn the_description_is_read_from_the_file_named() {
-    let dir = TestDir::new().with_file("d.md", "From a file.");
-    let mut f = dir.folder(json!([{"id": "T-1", "status": "todo", "type": "feature"}]));
+    let dir = TestDir::new();
+    dir.with_file("d.md", "From a file.");
+    let mut f = folder_in(
+        &dir,
+        json!([{"id": "T-1", "status": "todo", "type": "feature"}]),
+    );
     task(&mut f, &["edit", "T-1", "--description-file", "d.md"], TEXT).unwrap();
     assert_eq!(first(&mut f)["description"], json!("From a file."));
     assert!(

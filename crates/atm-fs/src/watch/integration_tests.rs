@@ -28,7 +28,7 @@ fn quiet_after(received: &mpsc::Receiver<()>, what: &str) {
 
 #[test]
 fn a_folder_that_isnt_there_is_skipped_and_nothing_is_told() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let (on_change, received) = told();
     let subscription = watch(&[dir.path().join("missing")], on_change).unwrap();
     std::fs::write(dir.path().join("a.txt"), "a").unwrap();
@@ -41,7 +41,7 @@ fn a_folder_that_isnt_there_is_skipped_and_nothing_is_told() {
 
 #[test]
 fn a_change_in_a_watched_folder_is_told_once_it_settles_until_dropped() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let (on_change, received) = told();
     let subscription = watch(&[dir.path().to_path_buf()], on_change).unwrap();
     std::thread::sleep(Duration::from_millis(200));
@@ -60,7 +60,7 @@ fn a_change_in_a_watched_folder_is_told_once_it_settles_until_dropped() {
 
 #[test]
 fn a_filtered_tree_watch_tells_only_the_changes_it_keeps() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     let (on_change, received) = told();
     let keep: PathFilter = Arc::new(|paths: &[PathBuf]| {
@@ -87,7 +87,7 @@ fn a_filtered_tree_watch_tells_only_the_changes_it_keeps() {
 /// and a `keep` that reads files (git checking its ignore rules) doesn't wake its own watch again and again
 #[test]
 fn reading_a_watched_file_tells_nothing_and_a_keep_that_reads_never_wakes_itself() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let file = dir.path().join("a.txt");
     std::fs::write(&file, "a").unwrap();
     let read = file.clone();
@@ -118,7 +118,7 @@ fn reading_a_watched_file_tells_nothing_and_a_keep_that_reads_never_wakes_itself
 
 #[test]
 fn a_tree_watch_tells_a_change_deep_in_a_subfolder() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let deep = dir.path().join("a/b");
     std::fs::create_dir_all(&deep).unwrap();
     let (on_change, received) = told();

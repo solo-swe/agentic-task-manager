@@ -23,8 +23,8 @@ mod integration_tests {
 
     #[test]
     fn a_watch_writes_its_lease_while_it_runs_and_removes_it_when_it_ends() {
-        let dir = std::env::temp_dir().join(format!("atm-lease-{}", std::process::id()));
-        let file = dir.join("w.live");
+        let dir = atm_common::test_dir::TestDir::new();
+        let file = dir.path().join("w.live");
         {
             let lease = Lease::take(file.clone());
             let now = atm_common::time::real_now();
@@ -38,7 +38,6 @@ mod integration_tests {
             assert!(file.exists());
         }
         assert!(!file.exists());
-        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

@@ -16,7 +16,7 @@ use crate::reviews::test_support::{
     AGENT, HAKAN, as_actor, in_progress, new_review, project, review, tasks,
 };
 use crate::reviews::{CommentId, ReviewRef, RoundKind, Side, Status, create};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())

@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::test_support::{a_project, in_memory, workspace_named};
 use super::workspace_id;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 #[test]
 fn default_is_always_there_and_others_once_made() {

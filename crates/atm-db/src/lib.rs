@@ -15,9 +15,6 @@ pub mod subscription;
 pub mod working;
 pub mod workspace_store;
 
-#[cfg(test)]
-mod test_dir;
-
 pub use interface::Store;
 pub use jsongit::JsonGitStore;
 pub use memory::{MemoryStore, SharedMemoryStore};

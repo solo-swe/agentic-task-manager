@@ -12,7 +12,7 @@ use crate::model::{
 };
 use crate::rules::{Reviews, Verdict};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn agent() -> Actor {
     Actor::from("claude:0f56a916")

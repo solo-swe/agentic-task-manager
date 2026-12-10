@@ -136,7 +136,7 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
 
 /// A workspace listing `p1` and `p2` (in memory), `gone` (its folder missing) and `broken` (a folder whose task file
 /// isn't one)
-fn workspace(dir: &crate::test_dir::TestDir) -> MemoryRuntime {
+fn workspace(dir: &atm_common::test_dir::TestDir) -> MemoryRuntime {
     dir.with_file(
         &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
         "not JSON",
@@ -155,7 +155,7 @@ fn workspace(dir: &crate::test_dir::TestDir) -> MemoryRuntime {
 #[test]
 fn all_projects_have_each_listed_projects_sprints_and_releases_the_missing_and_unreadable_left_out()
 {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let fixture = workspace(&dir);
     let text = "from=2026-04-01&to=2026-05-31";
     let got = get_all(&fixture, text, &plain());

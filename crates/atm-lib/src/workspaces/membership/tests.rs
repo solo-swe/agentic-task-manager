@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::super::Workspaces;
 use super::super::test_support::{a_project, ids_in, project_named, workspace_named};
 use super::FolderAddition;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 #[test]
 fn a_known_project_joins_another_workspace_by_its_id() {

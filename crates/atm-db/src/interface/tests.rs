@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use super::Store;
 use crate::jsongit::paths;
-use crate::test_dir::TestDir;
 use crate::{JsonGitStore, MemoryStore};
+use atm_common::test_dir::TestDir;
 
 /// The data each store holds at first: two working tasks, one archived, and settings of its own.
 fn held() -> Value {
@@ -91,7 +91,7 @@ fn discarded(number: u64) -> InboxItem {
 macro_rules! on_every_store {
     (held: [$($case:ident),* $(,)?], empty: [$($first:ident),* $(,)?] $(,)?) => {
         mod files {
-            use crate::test_dir::TestDir;
+            use atm_common::test_dir::TestDir;
             $(#[test] fn $case() {
                 let dir = TestDir::new();
                 super::$case(&mut super::in_files(&dir));

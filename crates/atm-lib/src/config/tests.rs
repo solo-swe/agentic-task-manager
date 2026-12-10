@@ -5,7 +5,7 @@
 use atm_common::{ConfigValues, Error, FakeEnvironment};
 
 use super::AtmConfig;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn load(vars: &[(&str, &str)], parameters: &[(&str, &str)]) -> atm_common::Result<AtmConfig> {
     AtmConfig::load_in(

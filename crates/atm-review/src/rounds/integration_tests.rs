@@ -16,7 +16,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     use crate::rules::Reviews;
     use crate::store::{NewReview, ReviewStore};
 
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let root = dir.path();
     let git = |args: &[&str]| {
         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
@@ -104,8 +104,8 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
 }
 
 /// A throwaway repository, its files committed as `base`.
-fn repo(files: &[(&str, &[u8])]) -> (crate::test_dir::TestDir, atm_vcs::Vcs) {
-    let dir = crate::test_dir::TestDir::new();
+fn repo(files: &[(&str, &[u8])]) -> (atm_common::test_dir::TestDir, atm_vcs::Vcs) {
+    let dir = atm_common::test_dir::TestDir::new();
     git(dir.path(), &["init", "-q"]);
     write(dir.path(), files);
     git(dir.path(), &["add", "-A"]);

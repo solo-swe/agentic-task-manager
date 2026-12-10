@@ -5,7 +5,7 @@ use atm_common::TASK_DIR;
 use atm_db::ProjectConfig;
 
 use super::Project;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn project_folder() -> TestDir {
     let dir = TestDir::new();

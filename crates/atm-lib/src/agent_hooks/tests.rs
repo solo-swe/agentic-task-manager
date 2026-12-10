@@ -9,7 +9,7 @@ use super::{
     HOOK_COMMAND, HOOK_EVENTS, has_ours, hooks_status, install_hooks, settings_file,
     uninstall_hooks,
 };
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 /// No events
 const NONE: [String; 0] = [];

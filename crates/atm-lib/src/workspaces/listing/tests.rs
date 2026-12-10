@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::super::test_support::{a_project, a_project_with, listing_in_default, project_named};
 use super::super::{SEARCH_QUERY_CAP, Workspaces};
 use super::par_map;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 #[test]
 fn par_map_keeps_the_order_for_none_one_and_more_than_the_threads() {

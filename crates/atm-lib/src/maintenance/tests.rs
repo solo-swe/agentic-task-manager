@@ -11,7 +11,7 @@ use atm_common::{FixedClock, TASK_DIR};
 use serde_json::{Value, json};
 
 use super::{RenumberedTask, StoreMaintenance, StoreSetup, merge_versions_on};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn project(dir: &TestDir) -> StoreMaintenance {
     StoreMaintenance::at(dir.path())

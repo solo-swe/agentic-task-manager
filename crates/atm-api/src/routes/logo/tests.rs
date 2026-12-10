@@ -8,7 +8,7 @@ use super::*;
 use atm_lib::runtime::MemoryRuntime;
 
 use crate::routes::test_support::{answer, folder_project, having, plain, project};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
 

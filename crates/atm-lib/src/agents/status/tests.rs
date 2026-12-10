@@ -9,7 +9,7 @@ use serde_json::json;
 use super::super::install_skills;
 use super::super::tests::folders;
 use super::{FolderSkills, SkillState, skills_status};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn of<'a>(report: &'a [FolderSkills], folder: &str, scope: &str) -> &'a FolderSkills {
     report

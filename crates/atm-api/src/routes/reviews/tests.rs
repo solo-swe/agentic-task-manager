@@ -12,7 +12,7 @@ use atm_lib::runtime::MemoryRuntime;
 
 use super::super::test_support::{Answer, answer, having, plain, project_with, query};
 use super::*;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 const REVIEWS: &str = "/api/v2/workspaces/default/projects/p1/reviews";
 

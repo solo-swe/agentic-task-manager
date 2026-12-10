@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919, ATM-920 and ATM-921 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-922 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -307,6 +307,23 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   copy has, as git needs.
 - Typed strings: the fake answers the `VersionControl` trait, whose revisions, IDs and paths are `String`s and `&str`s
   (a revision a `Rev`); typing them is the trait's change, for ATM-925's audit.
+- Behavior: none (test code only).
+
+## ATM-922: one TestDir
+
+- One `TestDir`, atm-common's (`test_dir`, behind its `test-dir` feature, which every crate turns on in its
+  dev-dependencies only): a folder of the test's own, emptied if a process of the same number left it, canonical
+  (without Windows' `\\?\`), removed when dropped; `with_file(path, content)` writes a file, its folders made, and
+  gives its path. Its own test is in the module.
+- The five copies (atm-fs, atm-db, atm-review, atm-lib, atm-api) are gone, their tests on atm-common's. The CLI's
+  copy is gone too: what it added, the folder as a command's (`folder`, `review_folder`), are `test_project`'s
+  `folder_in(&dir, list)` and `review_folder_in(&dir, list)`; its builder `with_file` calls are plain calls.
+- The unit tests that made a folder by hand (option files, a review's text, the watch's cursor and lease, a
+  decision's folders, a commit's paths, other projects' scene) are on it too, and leave nothing behind.
+- Left: a few integration tests still make their own folders (atm-vcs's and atm-docs' `integration_tests`, atm-fs's
+  git ones, atm-lib's `tests/reviews/fixtures.rs` and review keys and drafts, the app's); they can move to it when next
+  touched. The app's unit tests name a folder they never read.
+- Typed strings: `with_file`'s path is a `&str` relative to the folder; a test helper, left as it is.
 - Behavior: none (test code only).
 
 ## The stores' contracts

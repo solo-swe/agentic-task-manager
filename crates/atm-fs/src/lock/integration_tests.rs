@@ -9,7 +9,7 @@ use atm_common::time::now_iso;
 use serde_json::json;
 
 use super::{LOCK_DIR, LOCK_OWNER, host_name, lock, owner_of, pid_alive};
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 /// Plant a live holding of the lock (this process, now) with this token.
 fn plant(lock: &Path, token: &str) {

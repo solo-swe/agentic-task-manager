@@ -14,7 +14,7 @@ use super::*;
 use crate::query::{Filters, task_views};
 use crate::runtime::MemoryRuntime;
 use crate::schemes::MemoryProject;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 const API: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
 const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
@@ -22,19 +22,17 @@ const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
 /// A scratch folder with a state folder and a project B (`meta.id` `id`, key ATM) whose one task, ATM-1, has `status`,
 /// registered in the `default` workspace; the lookups on this thread use that state folder.
 struct Scene {
-    dir: PathBuf,
+    dir: TestDir,
     b: PathBuf,
     id: String,
 }
 
 impl Scene {
     fn new(name: &str) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("atm-lib-foreign-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let b = dir.join("b");
+        let dir = TestDir::new();
+        let b = dir.path().join("b");
         std::fs::create_dir_all(b.join(TASK_DIR)).unwrap();
-        std::fs::create_dir_all(dir.join("home/workspaces")).unwrap();
+        std::fs::create_dir_all(dir.path().join("home/workspaces")).unwrap();
         let scene = Self {
             id: format!("{name}-b"),
             b,
@@ -42,7 +40,7 @@ impl Scene {
         };
         scene.write_b("in_progress");
         scene.register(true);
-        TEST_HOME.with(|h| *h.borrow_mut() = Some(scene.dir.join("home")));
+        TEST_HOME.with(|h| *h.borrow_mut() = Some(scene.dir.path().join("home")));
         TEST_FRESH_FOR.with(|f| f.set(None));
         install();
         scene
@@ -67,7 +65,7 @@ impl Scene {
             json!([])
         };
         std::fs::write(
-            self.dir.join("home/workspaces/default.json"),
+            self.dir.path().join("home/workspaces/default.json"),
             json!({"version": 1, "projects": projects}).to_string(),
         )
         .unwrap();
@@ -102,7 +100,6 @@ impl Drop for Scene {
     fn drop(&mut self) {
         TEST_HOME.with(|h| *h.borrow_mut() = None);
         TEST_FRESH_FOR.with(|f| f.set(None));
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 

@@ -4,9 +4,10 @@
 //! of what it wrote is in the test folder's state folder, as its project's environment names it.
 
 use atm_common::Result;
+use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
-use super::super::test_project::{JSON, TEXT, TestDir, command, printed, printed_err};
+use super::super::test_project::{JSON, TEXT, command, folder_in, printed, printed_err};
 use super::{AgentsCommand, run};
 use crate::commands::{Context, WorkingFolder};
 
@@ -18,7 +19,7 @@ fn agents(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<(u8, St
 #[test]
 fn the_skills_are_copied_into_the_project_once_and_removed_exactly() {
     let dir = TestDir::new();
-    let mut f = dir.folder(json!([]));
+    let mut f = folder_in(&dir, json!([]));
     let install = ["install", "--project", "--harness", "claude"];
     let (code, out) = agents(&mut f, &install, TEXT).unwrap();
     assert_eq!(code, 0, "{out}");
@@ -64,7 +65,7 @@ fn the_skills_are_copied_into_the_project_once_and_removed_exactly() {
 #[test]
 fn the_status_says_each_folder_and_each_skill_s_state() {
     let dir = TestDir::new();
-    let mut f = dir.folder(json!([]));
+    let mut f = folder_in(&dir, json!([]));
     let (code, out) = agents(&mut f, &["status", "--project"], TEXT).unwrap();
     assert_eq!(code, 0);
     assert!(out.contains(", project: "), "{out}");
@@ -89,7 +90,7 @@ fn the_status_says_each_folder_and_each_skill_s_state() {
 #[test]
 fn installed_as_json_names_what_was_written_and_an_unknown_harness_is_refused() {
     let dir = TestDir::new();
-    let mut f = dir.folder(json!([]));
+    let mut f = folder_in(&dir, json!([]));
     let (_, out) = agents(
         &mut f,
         &["install", "--project", "--harness", "claude"],
@@ -109,7 +110,7 @@ fn installed_as_json_names_what_was_written_and_an_unknown_harness_is_refused() 
 #[test]
 fn claude_code_s_hook_is_added_reported_and_removed_in_the_project_s_settings() {
     let dir = TestDir::new();
-    let mut f = dir.folder(json!([]));
+    let mut f = folder_in(&dir, json!([]));
     let (_, none) = agents(&mut f, &["hooks", "status", "--project"], TEXT).unwrap();
     assert!(none.starts_with("atm's hook isn't in "), "{none}");
     let (_, added) = agents(&mut f, &["hooks", "install", "--project"], TEXT).unwrap();

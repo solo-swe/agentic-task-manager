@@ -7,8 +7,8 @@ use atm_common::{ProjectEntry, WorkspaceId};
 
 use super::FileWorkspaceStore;
 use crate::subscription::{quiet, told};
-use crate::test_dir::TestDir;
 use crate::workspace_store::WorkspaceStore;
+use atm_common::test_dir::TestDir;
 
 /// T-555: the subscription tells when a workspace's list changes, and when a workspace is made; nothing once dropped
 #[test]

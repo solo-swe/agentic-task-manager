@@ -11,7 +11,7 @@ fn write(dir: &Path, name: &str, text: &str) -> std::path::PathBuf {
 
 #[test]
 fn the_merge_driver_writes_the_merged_file_over_ours_and_returns_the_conflicts() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let base = write(
         dir.path(),
         "base",
@@ -40,7 +40,7 @@ fn the_merge_driver_writes_the_merged_file_over_ours_and_returns_the_conflicts()
 
 #[test]
 fn the_merge_driver_reads_an_empty_base_as_a_file_added_on_both_branches() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let base = write(dir.path(), "base", "");
     let ours = write(dir.path(), "ours", r#"{"tasks": [{"id": "T-1"}]}"#);
     let theirs = write(dir.path(), "theirs", r#"{"tasks": [{"id": "T-2"}]}"#);
@@ -63,7 +63,7 @@ fn the_merge_driver_refuses_a_side_that_is_not_task_data_and_leaves_ours_alone()
         (1, None),
         (2, None),
     ] {
-        let dir = crate::test_dir::TestDir::new();
+        let dir = atm_common::test_dir::TestDir::new();
         let paths: Vec<_> = ["base", "ours", "theirs"]
             .iter()
             .enumerate()

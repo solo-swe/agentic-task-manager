@@ -19,7 +19,7 @@ use crate::reviews::test_support::{
 use crate::reviews::{
     Actor, Anchor, ReviewRef, ReviewStore, Side, Status, Verdict, create, submit,
 };
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())

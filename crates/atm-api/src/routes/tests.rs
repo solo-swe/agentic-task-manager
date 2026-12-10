@@ -137,7 +137,7 @@ fn full(name: &str) -> MemoryProject {
 }
 
 /// `work` and `default` each listing their own `p1`, called `Work` and `Default`.
-fn two_workspaces(dir: &crate::test_dir::TestDir) -> MemoryRuntime {
+fn two_workspaces(dir: &atm_common::test_dir::TestDir) -> MemoryRuntime {
     MemoryRuntime::default()
         .listing("default", "p1", full("Default"))
         .listing("work", "p1", full("Work"))
@@ -166,7 +166,7 @@ fn assert_same(got: &Answer, expected: &Answer, what: &str) {
 #[test]
 fn each_project_path_answers_its_read_of_its_workspaces_project() {
     type Read = fn(&Member, &Query, &HeaderMap) -> Response;
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
     let reads: [(&str, &str, &str, Read); 13] = [
@@ -239,7 +239,7 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
 /// The workspaces' reads: v2's in any workspace, v1's `default`'s
 #[test]
 fn each_workspace_path_answers_its_read_of_that_workspace() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
     let workspace = |id: &str| projects.workspaces.get(&workspace_named(id)).unwrap();
@@ -313,7 +313,7 @@ fn each_workspace_path_answers_its_read_of_that_workspace() {
 /// Opening a workspace's list (v2's or v1's) is opening the workspace: the last opened; no other read opens one
 #[test]
 fn only_listing_a_workspaces_projects_opens_it() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
     let recent = || projects.workspaces.summary().recent;
@@ -338,7 +338,7 @@ fn only_listing_a_workspaces_projects_opens_it() {
 /// Anything that isn't a read is 404
 #[test]
 fn a_path_no_read_has_is_not_found() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
     for (path, error) in [
@@ -381,7 +381,7 @@ fn a_path_no_read_has_is_not_found() {
 /// A project the workspace doesn't list, or one listed whose address no scheme opens: its refusal
 #[test]
 fn an_unknown_or_unopenable_project_is_atm_libs_refusal() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir).listing_folder("work", "gone", &dir.path().join("gone"));
     let projects = Projects::of(fixture.workspaces());
     for path in [
@@ -407,7 +407,7 @@ fn an_unknown_or_unopenable_project_is_atm_libs_refusal() {
 /// A project in one workspace isn't found through another
 #[test]
 fn a_read_looks_in_its_own_workspace_only() {
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let fixture = MemoryRuntime::default()
         .listing("work", "p1", full("Work"))
         .with_state_dir(dir.path());

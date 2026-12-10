@@ -21,6 +21,8 @@ serde_json.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+# A folder of a test's own (ATM-922)
+atm-common = { workspace = true, features = ["test-dir"] }
 # The routes' unit tests run on a runtime of memory parts (ADR-013 §5): workspaces and projects in memory, version
 # control mocked
 atm-lib = { workspace = true, features = ["memory"] }

@@ -8,7 +8,7 @@ use serde_json::{Map, json};
 
 use super::MemoryRuntime;
 use crate::schemes::MemoryProject;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 use atm_db::MemoryStore;
 
 /// A project in memory holding the one task `id`.
@@ -116,7 +116,7 @@ fn a_folders_project_is_opened_from_the_folder() {
     let dir = TestDir::new();
     dir.with_file(
         &format!("app/{TASK_DIR}/tasks.json"),
-        &json!({"meta": {}, "tasks": [{"id": "F-1", "name": "In a folder"}]}).to_string(),
+        json!({"meta": {}, "tasks": [{"id": "F-1", "name": "In a folder"}]}).to_string(),
     );
     let folder = dir.path().join("app");
     let runtime = MemoryRuntime::default().listing_folder("default", "app", Path::new(&folder));

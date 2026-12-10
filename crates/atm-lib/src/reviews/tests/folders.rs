@@ -3,25 +3,11 @@
 
 use std::path::Path;
 
+use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
 use crate::project::Project;
 
-struct Dir(std::path::PathBuf);
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-fn dir() -> Dir {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("atm-lib-reviews-{}-{count}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    // Without Windows' `\\?\` prefix, as atm and git name the folder
-    Dir(atm_common::pathtext::canonical(&path).unwrap())
-}
 /// A project in git with tasks T-1 and T-2 (in progress, `blocker`), as `actor`.
 fn project(root: &Path, actor: &str) -> Project {
     let tasks = json!({
@@ -47,15 +33,15 @@ fn reopen(root: &Path, actor: &str) -> Project {
 #[test]
 fn a_decision_is_checked_on_every_task_before_anything_is_written() {
     use crate::state::{Command, Options};
-    let dir = dir();
-    project(&dir.0, "Hakan");
-    let file = dir.0.join(".agentic-task-manager/tasks.json");
+    let dir = TestDir::new();
+    project(dir.path(), "Hakan");
+    let file = dir.path().join(".agentic-task-manager/tasks.json");
     let mut tasks: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     tasks["tasks"][1]["status"] = json!("in_review");
     tasks["tasks"][1]["review_state"] = json!("waiting");
     std::fs::write(&file, tasks.to_string()).unwrap();
     let before = std::fs::read_to_string(&file).unwrap();
-    let p = reopen(&dir.0, "Hakan");
+    let p = reopen(dir.path(), "Hakan");
     let ids = ["T-1".to_string(), "T-2".to_string()];
     // A request for changes without its reason: refused, naming the task in review it can't reach
     let refused =

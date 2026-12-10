@@ -198,7 +198,7 @@ fn a_workspaces_members_are_listed_a_304_until_they_change() {
 #[test]
 fn each_change_writes_and_answers_its_status_and_body() {
     // A project joins another workspace by its folder, read again: `default` lists one in a folder as `app` too
-    let dir = crate::test_dir::TestDir::new();
+    let dir = atm_common::test_dir::TestDir::new();
     let app = folder_project(&dir, "app", &json!({"project": "App", "id": "app"}));
     let (fixture, _) = two_projects();
     let fixture = fixture.listing_folder("default", "app", &app);

@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::{JsonGitStore, claims, paths};
 use crate::Store;
-use crate::test_dir::TestDir;
+use atm_common::test_dir::TestDir;
 
 fn task(stored: serde_json::Value) -> atm_common::Task {
     atm_common::Task::from_value(stored).expect("a task")

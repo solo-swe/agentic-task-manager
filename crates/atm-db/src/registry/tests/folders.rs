@@ -6,8 +6,8 @@ use serde_json::json;
 
 use super::super::*;
 use crate::MemoryWorkspaceStore;
-use crate::test_dir::TestDir;
 use crate::workspace_store::files::FileWorkspaceStore;
+use atm_common::test_dir::TestDir;
 
 fn w(id: &str) -> WorkspaceId {
     WorkspaceId::parse(id).unwrap()
