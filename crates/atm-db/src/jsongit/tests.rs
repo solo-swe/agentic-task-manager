@@ -1,9 +1,9 @@
-//! The JSON-in-git store in a test's own task folder (outside git): read on first use, a change written as it changed
-//! and refused whole when it can't be, the archive and the inbox written when a change moved something there, and a
-//! read error the same on every ask.
+//! The JSON-in-git store's own cases, in a test's own task folder (outside git): its files (read on first use, a
+//! change written as it changed, the inbox's files written when a change changed them), its lock, a claims store or
+//! inbox it can't read, and a read error the same on every ask. What every store promises is `interface::tests`.
 
+use atm_common::TASK_DIR;
 use atm_common::inbox::{Inbox, InboxItem};
-use atm_common::{Error, TASK_DIR};
 use serde_json::json;
 
 use super::{JsonGitStore, claims, paths};
@@ -106,43 +106,6 @@ fn a_change_that_changes_nothing_leaves_the_file_as_it_was() {
         !claims::claims_store_path(store.paths()).exists(),
         "an unchanged claims store isn't written"
     );
-}
-
-#[test]
-fn a_failed_change_writes_nothing_and_a_deferred_error_comes_after_the_write() {
-    let (_dir, mut store) = project_with("{\"tasks\": []}");
-    let error = store
-        .change(&mut |work| {
-            work.tasks().push(task(json!({"id": "T-1"})));
-            Err(Error::failed("no"))
-        })
-        .unwrap_err();
-    assert_eq!(error, Error::failed("no"));
-    assert_eq!(store.list_tasks().unwrap().len(), 0);
-    let error = store
-        .change(&mut |work| {
-            work.tasks().push(task(json!({"id": "T-1"})));
-            work.defer(Error::failed("later"));
-            Ok(())
-        })
-        .unwrap_err();
-    assert_eq!(error, Error::failed("later"));
-    assert_eq!(store.list_tasks().unwrap().len(), 1);
-}
-
-#[test]
-fn a_move_into_the_archive_writes_the_archive() {
-    let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\", \"status\": \"done\"}]}");
-    store
-        .change(&mut |work| {
-            let task = work.tasks().remove(0);
-            work.moving_into_archive();
-            work.archive()?.tasks_mut().push(task);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(store.list_tasks().unwrap().len(), 0);
-    assert!(store.get_archived_task("T-1").unwrap().is_some());
 }
 
 /// ATM-759: the inbox is read only when a change asks for it and written only when it changed; an item moved into

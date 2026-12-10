@@ -170,3 +170,6 @@ pub struct StoredData {
     /// Why the archive can't be read, if it can't.
     pub archive_error: Option<String>,
 }
+
+#[cfg(test)]
+mod tests;

@@ -373,38 +373,12 @@ mod tests {
         Task::from_value(v).expect("a task")
     }
 
+    /// A memory store has no files: no sizes (what every store promises is `interface::tests`)
     #[test]
-    fn a_memory_store_holds_what_it_was_given() {
-        let store = MemoryStore::new(
-            vec![task(json!({"id": "T-2"}))],
-            vec![task(json!({"id": "T-1"}))],
-            &Map::new(),
-        )
-        .unwrap();
-        assert_eq!(store.list_tasks().unwrap().len(), 1);
-        assert!(store.get_task("T-2").unwrap().is_some());
-        assert!(store.get_archived_task("T-1").unwrap().is_some());
-        assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
-        assert_eq!(store.record().unwrap().tasks()[0].id(), Some("T-2"));
+    fn a_memory_store_has_no_file_sizes() {
+        let store =
+            MemoryStore::new(vec![task(json!({"id": "T-2"}))], Vec::new(), &Map::new()).unwrap();
         assert_eq!(store.sizes(), (0, 0));
-    }
-
-    #[test]
-    fn a_change_is_kept_in_memory() {
-        let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
-        store
-            .change(&mut |work| {
-                work.tasks().push(task(json!({"id": "T-1"})));
-                work.coordination
-                    .set_claim("T-1", &atm_common::Claim::default());
-                Ok(())
-            })
-            .unwrap();
-        assert!(store.get_task("T-1").unwrap().is_some());
-        assert_eq!(
-            store.read_coordination().claimed().collect::<Vec<_>>(),
-            ["T-1"]
-        );
     }
 
     /// Each part's revision moves with that part's writes only, so what depends on one part (the claims' `ETag`) isn't

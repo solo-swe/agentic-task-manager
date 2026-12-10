@@ -240,6 +240,14 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   can't list other projects there; `Workspace` keeps a `clock` its runtime has too. There are six copies of
   `TestDir` (atm-common has none to share), worth one in a test-support crate.
 
+## The stores' contracts
+
+Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+(`atm-db/src/interface/tests.rs`: the JSON store in a test's own folder, the memory store, an open of a shared memory
+store), the workspace store (`workspace_store/tests.rs`) and the review store (atm-review's `store_contract`: the
+folder, memory, boxed and shared stores). A store's own cases (its files, lock, tolerant reads, how it tells of a
+change) stay beside it.
+
 ## Behavior changes made on the way
 
 - A task in a closed sprint whose `id` or `status` isn't text: `atm db check`'s warning and the status report's
