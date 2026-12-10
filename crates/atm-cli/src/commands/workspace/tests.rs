@@ -1,0 +1,247 @@
+//! `atm workspace` on the workspaces of a state folder of the test's own (its project's environment names it): each
+//! command, what it prints in text and JSON, its dry run and what it refuses. A project added is a folder with a task
+//! file in the test's folder.
+
+use atm_common::Result;
+use serde_json::{Value, json};
+
+use super::super::test_project::{DRY, JSON, TEXT, TestDir, command, printed};
+use super::{WorkspaceCommand, describe_look, run};
+use crate::commands::{Context, WorkingFolder};
+
+fn workspace(f: &WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
+    run(command::<WorkspaceCommand>(words), ctx, f)?;
+    Ok(printed())
+}
+
+fn json_of(f: &WorkingFolder, words: &[&str]) -> Value {
+    serde_json::from_str(&workspace(f, words, JSON).unwrap()).unwrap()
+}
+
+const TASKS: &str = r#"{"meta": {"project": "Web"}, "tasks": []}"#;
+
+#[test]
+fn a_new_state_folder_has_only_default_with_no_projects() {
+    let dir = TestDir::new();
+    let f = dir.folder(json!([]));
+    assert_eq!(
+        workspace(&f, &["list"], TEXT).unwrap(),
+        "default  0 projects\n"
+    );
+    assert_eq!(
+        workspace(&f, &["projects"], TEXT).unwrap(),
+        "No projects in default. `atm workspace add-project` adds this folder's; atm adds a project when it runs there.\n"
+    );
+    assert!(
+        workspace(&f, &["projects", "nope"], TEXT)
+            .unwrap_err()
+            .to_string()
+            .starts_with("no workspace nope")
+    );
+}
+
+#[test]
+fn a_workspace_is_made_renamed_moved_and_deleted() {
+    let dir = TestDir::new();
+    let f = dir.folder(json!([]));
+    assert_eq!(
+        workspace(&f, &["create", "work"], TEXT).unwrap(),
+        "Made the workspace work. `atm workspace add-project work [FOLDER]` adds a project.\n"
+    );
+    assert_eq!(
+        workspace(&f, &["create", "work"], TEXT).unwrap(),
+        "There is a workspace work already.\n"
+    );
+    assert_eq!(
+        json_of(&f, &["create", "home"]),
+        json!({"workspace": "home", "created": true})
+    );
+    assert_eq!(
+        workspace(&f, &["projects", "work"], TEXT).unwrap(),
+        "No projects in work. `atm workspace add-project work [FOLDER]` adds one.\n"
+    );
+    assert_eq!(
+        workspace(&f, &["rename", "work", "job"], TEXT).unwrap(),
+        "Renamed the workspace work to job.\n"
+    );
+    assert_eq!(
+        json_of(&f, &["rename", "job", "work"]),
+        json!({"workspace": "work", "was": "job"})
+    );
+    assert_eq!(
+        workspace(&f, &["move", "work", "--before", "home"], TEXT).unwrap(),
+        "Moved the workspace work before home: default, work, home.\n"
+    );
+    assert_eq!(
+        json_of(&f, &["move", "work"]),
+        json!({"workspace": "work", "order": ["default", "home", "work"]})
+    );
+    assert_eq!(
+        workspace(&f, &["delete", "home"], TEXT).unwrap(),
+        "Deleted the workspace home; its projects are where they were.\n"
+    );
+    assert_eq!(
+        json_of(&f, &["delete", "work"]),
+        json!({"workspace": "work", "deleted": true})
+    );
+    assert!(workspace(&f, &["delete", "default"], TEXT).is_err());
+    assert!(workspace(&f, &["rename", "default", "x"], TEXT).is_err());
+}
+
+#[test]
+fn a_workspaces_look_is_changed_and_listed() {
+    let dir = TestDir::new();
+    let f = dir.folder(json!([]));
+    workspace(&f, &["create", "work"], TEXT).unwrap();
+    assert_eq!(
+        workspace(&f, &["edit", "work"], TEXT)
+            .unwrap_err()
+            .to_string(),
+        "say what to change: --name, --icon or --tint (an empty value clears one)"
+    );
+    assert_eq!(
+        workspace(
+            &f,
+            &[
+                "edit",
+                "work",
+                "--name",
+                "Work",
+                "--icon",
+                "briefcase",
+                "--tint",
+                "blue"
+            ],
+            TEXT
+        )
+        .unwrap(),
+        "work: briefcase \"Work\", blue\n"
+    );
+    let listed = workspace(&f, &["list"], TEXT).unwrap();
+    assert!(
+        listed.contains("work     0 projects  briefcase \"Work\" blue\n"),
+        "{listed}"
+    );
+    let edited = json_of(&f, &["edit", "work", "--tint", ""]);
+    assert_eq!(edited["look"]["color"], Value::Null, "{edited}");
+    let summary = json_of(&f, &["list"]);
+    assert_eq!(
+        summary["workspaces"].as_array().map(Vec::len),
+        Some(2),
+        "{summary}"
+    );
+}
+
+#[test]
+fn a_look_in_words_names_what_is_set() {
+    use atm_common::WorkspaceLook;
+    let look = |icon: Option<&str>, name: Option<&str>, color: Option<&str>| WorkspaceLook {
+        icon: icon.map(String::from),
+        name: name.map(String::from),
+        color: color.map(String::from),
+    };
+    for (given, said) in [
+        (look(None, None, None), "w: as its ID, no icon or color"),
+        (look(None, None, Some("red")), "w: red"),
+        (look(Some("house"), None, None), "w: house"),
+        (look(None, Some("Home"), Some("red")), "w: \"Home\", red"),
+    ] {
+        assert_eq!(describe_look("w", &given), said);
+    }
+}
+
+#[test]
+fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
+    let dir = TestDir::new()
+        .with_file("web/.agentic-task-manager/tasks.json", TASKS)
+        .with_file("old/.agentic-task-manager/tasks.json", TASKS);
+    let f = dir.folder(json!([]));
+    // A project's ID is atm's, made from its folder: the line is its ID, its name, its folder
+    let added = workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
+    let id = added
+        .strip_prefix("Added to default: ")
+        .and_then(|rest| rest.split("  ").next())
+        .unwrap_or_else(|| panic!("{added}"))
+        .to_string();
+    assert!(
+        added.starts_with(&format!("Added to default: {id}  Web  ")),
+        "{added}"
+    );
+    let again = workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
+    assert!(
+        again.starts_with(&format!("Already in default: {id}  Web  ")),
+        "{again}"
+    );
+    let listed = workspace(&f, &["projects"], TEXT).unwrap();
+    assert!(
+        listed.starts_with(&format!("{id}  Web  ")) && !listed.contains("(not found)"),
+        "{listed}"
+    );
+    assert_eq!(
+        workspace(&f, &["list"], TEXT).unwrap(),
+        "default  1 project\n"
+    );
+    let removed = workspace(&f, &["remove-project", &id], TEXT).unwrap();
+    assert!(
+        removed.starts_with(&format!("Removed from default: {id}  Web  ")),
+        "{removed}"
+    );
+    assert_eq!(
+        workspace(&f, &["prune"], TEXT).unwrap(),
+        "Nothing to prune: every project in default is there.\n"
+    );
+    assert!(json_of(&f, &["add-project", "default", "old"]).is_object());
+    assert!(json_of(&f, &["projects"]).is_object());
+    assert!(workspace(&f, &["remove-project", "default", "nope"], TEXT).is_err());
+    assert!(workspace(&f, &["add-project", "default", "nowhere"], TEXT).is_err());
+}
+
+#[test]
+fn each_change_s_dry_run_says_it_and_changes_nothing() {
+    let dir = TestDir::new();
+    let f = dir.folder(json!([]));
+    workspace(&f, &["create", "work"], TEXT).unwrap();
+    for (words, would) in [
+        (vec!["create", "x"], "make the workspace x"),
+        (vec!["delete", "work"], "delete the workspace work"),
+        (
+            vec!["rename", "work", "job"],
+            "rename the workspace work to job",
+        ),
+        (
+            vec!["edit", "work", "--name", "W"],
+            "change how the workspace work looks",
+        ),
+        (vec!["move", "work"], "move the workspace work to the end"),
+        (
+            vec!["move", "work", "--before", "default"],
+            "move the workspace work before default",
+        ),
+        (
+            vec!["add-project", "work"],
+            "add this folder to the workspace work",
+        ),
+        (
+            vec!["add-project", "work", "web"],
+            "add web to the workspace work",
+        ),
+        (
+            vec!["remove-project", "work", "web"],
+            "remove web from the workspace work",
+        ),
+        (
+            vec!["prune", "work"],
+            "remove the projects whose folder is gone from the workspace work",
+        ),
+    ] {
+        assert_eq!(
+            workspace(&f, &words, DRY).unwrap(),
+            format!("[dry-run] would {would}\n"),
+            "{words:?}"
+        );
+    }
+    assert_eq!(
+        workspace(&f, &["list"], TEXT).unwrap(),
+        "default  0 projects  (opened last)\nwork     0 projects\n"
+    );
+}

@@ -12,7 +12,7 @@ use atm_lib::workspaces::Workspace;
 use clap::Subcommand;
 use serde_json::json;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 const DEFAULT: &str = "default";
 
@@ -141,13 +141,14 @@ fn plural(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
-/// Run a workspace command in `cwd`.
+/// Run a workspace command in `folder`, on the user's workspaces ([`WorkingFolder::workspaces`]).
 ///
 /// # Errors
 /// What atm-lib refuses: no such workspace or project, `default` deleted or renamed, an ID that isn't one or is taken,
 /// a folder without a task file or one that opted out, the state folder's lock or files.
-pub fn run(command: WorkspaceCommand, ctx: Context, cwd: &Path) -> Result<()> {
-    let workspaces = Workspaces::open();
+pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> Result<()> {
+    let workspaces = folder.workspaces();
+    let cwd = folder.path();
     match command {
         WorkspaceCommand::List => {
             list(&workspaces, ctx);
@@ -430,3 +431,6 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

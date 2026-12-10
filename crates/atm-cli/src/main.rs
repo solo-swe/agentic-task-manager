@@ -438,7 +438,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
         Command::Task(command) => commands::task::run(command, ctx, folder).map(|()| 0),
         Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
         Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
-        Command::Workspace(command) => commands::workspace::run(command, ctx, &cwd).map(|()| 0),
+        Command::Workspace(command) => commands::workspace::run(command, ctx, folder).map(|()| 0),
         Command::Release(command) => commands::release::run(command, ctx, folder).map(|()| 0),
         Command::Component(command) => commands::component::run(command, ctx, folder).map(|()| 0),
         Command::Label(command) => commands::label::run(command, ctx, folder).map(|()| 0),

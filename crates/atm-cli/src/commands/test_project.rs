@@ -193,9 +193,13 @@ impl TestDir {
         Self(path)
     }
 
-    /// The folder, with `text` in the file `name`.
+    /// The folder, with `text` in the file `name` (a path in it, its folders made).
     pub fn with_file(self, name: &str, text: &str) -> Self {
-        std::fs::write(self.0.join(name), text).expect("the folder is writable");
+        let file = self.0.join(name);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).expect("the folder is writable");
+        }
+        std::fs::write(file, text).expect("the folder is writable");
         self
     }
 
