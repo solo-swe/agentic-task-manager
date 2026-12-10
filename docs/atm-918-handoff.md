@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924, ATM-926 and ATM-928 in review (see their sections below); ATM-927, ATM-929 and ATM-930 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 and ATM-926 to ATM-928 in review (see their sections below); ATM-929 and ATM-930 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -466,6 +466,41 @@ Decided with the user, case by case:
 - Behavior: none. The record and the facts are the same; the app reads the same folders in a real run.
 - Left: the app's other commands (`reads`, `reviews`, `workspaces`, `inbox`, `timeline`) have no unit tests, only the
   integration tests' agreement with the REST routes: ATM-918's front-end coverage step.
+
+## ATM-927: the CLI's process-bound commands
+
+As decided with the user: what decides something is unit-tested, what only runs a process is the CLI suite's.
+- `main.rs` (`src/tests.rs`): `--dir` before the command, `--json` and the global options anywhere, `--agent` and
+  whether it runs as someone else; the command table, one row per kind of command (whether its `--agent` is a filter,
+  whether it refreshes the server, renews claims, reminds to watch); an error reported as text or as one JSON line
+  (now through `output::err`, so it is read in a test); a parse error's code and words (2 with clap's words, 0 and the
+  help on stdout for a group alone). The claims renewed (`renew_own_claims`) and the reminder (`remind_to_watch`)
+  around a command run in a `WorkingFolder`: its caller's due claims renewed, no one else's, none past its lease;
+  nothing said where there is no project or to a person.
+- Completion (`commands/completion/tests.rs`): its values run in a `WorkingFolder` (`Values` takes it; `candidates`
+  opens the shell's folder), so each is checked on a memory project: the tasks, the sprints not closed, the releases,
+  the components, the vocabulary, and nothing of a project where there is none; candidates carry their help; a
+  completer that panics completes nothing; the tree keeps its positionals in place and has no `help` subcommands.
+  `atm completion`'s shell is a `Shell` (a `clap::ValueEnum`), its line `Shell::activation`.
+- `atm service` (`commands/maintenance/tests.rs`), on a `TestDir` state folder: the record read (missing, not JSON,
+  not an object; its pid and port), whether a server answering is the recorded one (pid and state folder), whether a
+  process is the one a record names (`started_as_recorded` now takes the process's start time, not the process: the
+  half minute either side, fractions, no readable time), the unrecorded servers, whether a server is outdated
+  (version, build, install), a refresh that has nothing to do taking no lock, the report as text and JSON, a `--dir`
+  that isn't a folder and each dry run. Starting, asking (whoami), signaling and stopping a server, the server lock's
+  wait and `process.rs` stay the CLI suite's and `maintenance/integration_tests.rs` (`process/integration_tests.rs`).
+- `claim heartbeat --auto` (`commands/claim/tests.rs`): the hook's stdin read as a `HookCall` (its folder and
+  session, nothing from text that isn't a JSON object or from empty values); the renewal in a `WorkingFolder`
+  (`renew_due_claims_of`): the hook's agent's due claims, nobody else's. The stdin itself and the identities from the
+  environment stay the CLI suite's.
+- Integration-only: the claim watcher's loop (`claim::watch`: real time, another process's life), `hold`'s watcher
+  start, `atm db init`'s setup (it writes a new project's files and git config; its refusals and dry run were
+  unit-tested already). The watcher and `init` open a project by its folder (`Project::open`): ATM-929's to change.
+- Typed strings: the shell is a `Shell`; the hook's folder a `PathBuf`. Left for ATM-925: the server record's fields
+  (a JSON map read by key, its pid, port, version and build), the session ID, `ServiceArgs::action` (text matched
+  against `start` and `stop`).
+- Behavior: none. An error's JSON line is the same; `atm completion` refuses the same shells, with clap's value-enum
+  message.
 
 ## The stores' contracts
 

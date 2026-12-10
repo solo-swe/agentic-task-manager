@@ -175,8 +175,8 @@ enum Command {
     /// Print the line that turns on shell completion (add it to your shell's startup file).
     Completion {
         /// bash, zsh, fish or powershell
-        #[arg(value_parser = ["bash", "zsh", "fish", "powershell"])]
-        shell: String,
+        #[arg(value_enum)]
+        shell: commands::completion::Shell,
     },
     /// Install atm's skills where your agent harnesses read them (Claude Code, Codex, Copilot, Cursor, OpenCode,
     /// Gemini CLI, Antigravity)
@@ -243,12 +243,11 @@ impl Command {
 /// Every atm command an agent runs renews that agent's live claims, so they last while it works, in any harness, with
 /// no hook (T-439, docs/porting-to-rust.md §4). As `claim heartbeat --auto`: only claims whose last renewal is ten
 /// minutes old, so most commands only read. Not for a command run as someone else (`--agent`), and never in the way of
-/// the command itself.
-fn renew_own_claims(cwd: &Path) {
-    if let Ok(project) = atm_lib::Project::open(cwd) {
-        let actor = atm_lib::actor::agent_identity(None, cwd);
-        // No project here, or one atm can't read: the command says so itself
-        let _ = atm_lib::claims::renew_due_claims(&mut project.with_actor(Some(actor)));
+/// the command itself: in a folder of its own, so the command opens its project afresh.
+fn renew_own_claims(folder: &mut commands::WorkingFolder) {
+    // No project here, or one atm can't read: the command says so itself
+    if let Ok(project) = folder.project_as(None) {
+        let _ = atm_lib::claims::renew_due_claims(project);
     }
 }
 
@@ -256,7 +255,7 @@ fn renew_own_claims(cwd: &Path) {
 fn report(message: &str, code: u8, as_json: bool) {
     if as_json {
         // Exactly, as print_json prints
-        ::std::eprintln!("{}", to_json(&json!({"error": message, "code": code})));
+        output::err(&(to_json(&json!({"error": message, "code": code})) + "\n"));
     } else {
         eprintln!("atm: {message}");
     }
@@ -374,7 +373,7 @@ fn run(args: &[OsString]) -> u8 {
         return error.code();
     }
     if cli.command.renews_claims() && !other {
-        renew_own_claims(&cwd);
+        renew_own_claims(&mut commands::WorkingFolder::new(&cwd));
     }
     let reminds = cli.command.reminds_to_watch() && !other;
     let code = match dispatch(cli.command, ctx, &cwd) {
@@ -385,7 +384,7 @@ fn run(args: &[OsString]) -> u8 {
         }
     };
     if reminds {
-        remind_to_watch(&cwd);
+        remind_to_watch(&mut commands::WorkingFolder::new(&cwd));
     }
     code
 }
@@ -393,15 +392,15 @@ fn run(args: &[OsString]) -> u8 {
 /// An agent that runs a command with a review of its work open and no watch of its reviews running is told so, once
 /// in a while, on stderr (ATM-642, `review_listen::reminder`): comments, pokes and decisions would go unseen. After
 /// the command, so its own output comes first; never with `--agent` (run as someone else), never in its way.
-fn remind_to_watch(cwd: &Path) {
-    if let Ok(project) = atm_lib::Project::open(cwd) {
-        let me = atm_lib::actor::agent_identity(None, cwd);
-        if let Some(line) = atm_lib::review_listen::reminder(&project, &me) {
+fn remind_to_watch(folder: &mut commands::WorkingFolder) {
+    let me = folder.actor(None);
+    if let Ok(project) = folder.project() {
+        if let Some(line) = atm_lib::review_listen::reminder(project, &me) {
             eprintln!("atm: {line}");
         }
         // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went
         // to a file it never opened are still in front of it
-        if let Some(line) = atm_lib::review_listen::unread_line(&project, &me) {
+        if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
             eprintln!("atm: {line}");
         }
     }
@@ -474,7 +473,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
             Ok(0)
         }
         Command::Completion { shell } => {
-            println!("{}", commands::completion::activation(&shell));
+            println!("{}", shell.activation());
             Ok(0)
         }
         Command::Docs { topic } => commands::meta::docs(topic.as_deref(), ctx).map(|()| 0),

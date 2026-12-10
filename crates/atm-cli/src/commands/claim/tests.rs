@@ -1,13 +1,16 @@
-//! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, and
-//! what `hold` checks before it starts a watcher (the watcher, a process of its own, is the CLI suite's).
+//! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, what a
+//! hook's call tells and the claims its heartbeat renews, and what `hold` checks before it starts a watcher (the
+//! watcher, a process of its own, and the hook's stdin are the CLI suite's).
+
+use std::path::PathBuf;
 
 use atm_common::{Error, Result};
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    AGENT, DRY, JSON, TEXT, claim, command, folder_with_records, nowhere, printed,
+    AGENT, DRY, JSON, NOW, TEXT, claim, command, folder_with_records, nowhere, printed,
 };
-use super::{ClaimCommand, format_duration, run, watch_goes_on};
+use super::{ClaimCommand, HookCall, format_duration, renew_due_claims_of, run, watch_goes_on};
 use crate::commands::{Context, WorkingFolder};
 
 fn claims(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
@@ -125,6 +128,58 @@ fn durations_read_as_the_python_atm_writes_them() {
     assert_eq!(format_duration(59), "59s");
     assert_eq!(format_duration(600), "10m");
     assert_eq!(format_duration(7800), "2h 10m");
+}
+
+/// What a hook's stdin tells: the folder and the session when it names them; nothing from anything that isn't a JSON
+/// object, or from empty or false values
+#[test]
+fn a_hooks_call_is_read_from_its_json() {
+    let call = |folder: Option<&str>, session: Option<&str>| HookCall {
+        folder: folder.map(PathBuf::from),
+        session: session.map(String::from),
+    };
+    for (text, read) in [
+        (
+            r#"{"session_id": "abc123", "cwd": "/work/wt", "tool_name": "Bash"}"#,
+            call(Some("/work/wt"), Some("abc123")),
+        ),
+        (r#"{"cwd": "/work"}"#, call(Some("/work"), None)),
+        (r#"{"session_id": 42}"#, call(None, Some("42"))),
+        (r#"{"session_id": "", "cwd": ""}"#, call(None, None)),
+        (r#"{"session_id": null, "cwd": 7}"#, call(None, None)),
+        ("", call(None, None)),
+        ("   ", call(None, None)),
+        ("not json", call(None, None)),
+        ("[1]", call(None, None)),
+    ] {
+        assert_eq!(HookCall::read(text), read, "{text}");
+    }
+}
+
+/// CLI-6.2: the hook renews its agent's own claims due for it, and nobody else's; where there is no project, nothing
+/// happens and nothing is said
+#[test]
+fn the_hook_renews_only_its_agents_due_claims() {
+    let renewed = |f: &mut WorkingFolder, task: &str| {
+        f.project()
+            .unwrap()
+            .store()
+            .read_coordination()
+            .claim(task)
+            .and_then(|c| c.renewed_at().map(str::to_owned))
+    };
+    let mut f = three();
+    renew_due_claims_of(&AGENT.into(), &mut f);
+    assert_eq!(renewed(&mut f, "T-1").as_deref(), Some(NOW));
+    assert_eq!(renewed(&mut f, "T-2"), None, "another agent's");
+    let mut f = three();
+    renew_due_claims_of(&"codex:b".into(), &mut f);
+    assert_eq!(
+        (renewed(&mut f, "T-1"), renewed(&mut f, "T-2").as_deref()),
+        (None, Some(NOW))
+    );
+    renew_due_claims_of(&AGENT.into(), &mut nowhere());
+    assert_eq!(printed(), "");
 }
 
 /// ATM-823: a refused renewal ends the watch; one that failed for another reason (the store busy, git slow) is

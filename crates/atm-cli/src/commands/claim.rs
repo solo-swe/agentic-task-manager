@@ -2,12 +2,12 @@
 //! plugin's hook), and hold (T-437), whose watcher is this binary started detached (`atm _claim-watch`).
 
 use std::io::{IsTerminal, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use atm_common::py::{py_str, truthy};
 use atm_common::time::{format_iso, parse_iso, real_now};
-use atm_common::{Error, Result};
+use atm_common::{Actor, Error, Result};
 use atm_lib::Project;
 use atm_lib::actor::{agent_identity, session_identity};
 use atm_lib::claims::{expire_claims, renew_due_claims, renew_lease};
@@ -145,48 +145,66 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     Ok(())
 }
 
-/// The JSON a Claude Code hook gets on stdin (`{session_id, cwd, …}`), or an empty object.
-fn hook_input() -> serde_json::Map<String, Value> {
-    let mut stdin = std::io::stdin();
-    if stdin.is_terminal() {
-        return serde_json::Map::new();
+/// The tool call a harness's hook follows, as its JSON on stdin tells it (`{session_id, cwd, …}`): the folder the call
+/// ran in and the harness's session, each when it names one. Anything else on stdin (nothing, a terminal, text that
+/// isn't a JSON object) tells neither.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct HookCall {
+    folder: Option<PathBuf>,
+    session: Option<String>,
+}
+
+impl HookCall {
+    /// The call this hook's stdin tells of
+    fn on_stdin() -> Self {
+        let mut stdin = std::io::stdin();
+        let mut text = String::new();
+        if stdin.is_terminal() || stdin.read_to_string(&mut text).is_err() {
+            return Self::default();
+        }
+        Self::read(&text)
     }
-    let mut text = String::new();
-    if stdin.read_to_string(&mut text).is_err() {
-        return serde_json::Map::new();
-    }
-    let text = if text.trim().is_empty() { "{}" } else { &text };
-    match serde_json::from_str(text) {
-        Ok(Value::Object(map)) => map,
-        _ => serde_json::Map::new(),
+
+    /// The call `text` tells of
+    fn read(text: &str) -> Self {
+        let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(text) else {
+            return Self::default();
+        };
+        Self {
+            folder: payload
+                .get("cwd")
+                .and_then(Value::as_str)
+                .filter(|cwd| !cwd.is_empty())
+                .map(PathBuf::from),
+            session: payload.get("session_id").filter(|s| truthy(s)).map(py_str),
+        }
     }
 }
 
 /// `heartbeat --auto`, for a harness's hook after every tool call (CLI-6.2; the plugin's, before 0.33.0): renew this agent's live claims once
 /// their last renewal is ten minutes old. It never prints and never fails, so a tool call is never disturbed.
 fn auto_heartbeat(agent: Option<&str>, cwd: &Path) {
-    let payload = hook_input();
-    let folder = payload
-        .get("cwd")
-        .and_then(Value::as_str)
-        .map(Path::new)
-        .filter(|p| p.is_dir())
-        .unwrap_or(cwd);
-    let session = payload.get("session_id").filter(|s| truthy(s)).map(py_str);
+    let call = HookCall::on_stdin();
+    let folder = call.folder.as_deref().filter(|p| p.is_dir()).unwrap_or(cwd);
     let env_agent = std::env::var("ATM_AGENT").is_ok_and(|a| !a.is_empty());
-    let actor = match session {
+    let actor = match call.session {
         // The same identity atm commands get in that folder: a subagent in a linked worktree renews its own claims
         Some(session) if agent.is_none_or(str::is_empty) && !env_agent => {
             session_identity(&session, folder)
         }
         _ => agent_identity(agent, cwd),
     };
-    // A folder without a task file has no claims to renew: it is left alone, as every error here is
-    if let Ok(project) = Project::open(folder)
+    renew_due_claims_of(&actor, &mut WorkingFolder::new(folder));
+}
+
+/// Renew `actor`'s claims due for it in `folder`'s project, which joins the default workspace if it hasn't. A folder
+/// without a task file has no claims to renew: it is left alone, as every error here is.
+fn renew_due_claims_of(actor: &Actor, folder: &mut WorkingFolder) {
+    if let Ok(project) = folder.project_as(Some(&actor.to_string()))
         && project.store().list_tasks().is_ok()
     {
         project.join_default_workspace_if_needed();
-        let _ = renew_due_claims(&mut project.with_actor(Some(actor)));
+        let _ = renew_due_claims(project);
     }
 }
 

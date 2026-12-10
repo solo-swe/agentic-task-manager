@@ -18,7 +18,7 @@ pub mod review;
 pub mod sprint;
 pub mod task;
 #[cfg(test)]
-mod test_project;
+pub(crate) mod test_project;
 pub mod vcs;
 pub mod workspace;
 

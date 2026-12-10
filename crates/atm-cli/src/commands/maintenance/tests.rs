@@ -1,10 +1,33 @@
 //! `atm doctor` on a project in memory: its verdict, its exit code, and its warnings as printed (those saying the same
-//! of several tasks grouped); what a task reference is. `atm service` runs a server process: the CLI suite's.
+//! of several tasks grouped); what a task reference is. `atm service`'s decisions (ATM-927), on a state folder of the
+//! test's own: the record read, whether a server answering is the recorded one, whether a process is the one a record
+//! names, which servers aren't recorded, whether a server is outdated, the address shown, what a refusal or a dry run
+//! says. Starting, asking, signaling and stopping a server process is the CLI suite's.
 
-use serde_json::{Value, json};
+use atm_common::test_dir::TestDir;
+use serde_json::{Map, Value, json};
 
-use super::super::test_project::{JSON, TEXT, folder, printed};
-use super::{doctor, is_task_reference, warning_lines};
+use super::super::test_project::{DRY, JSON, TEXT, folder, printed};
+use super::*;
+
+/// `value` as a record or whoami answer
+fn record(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(record) => record,
+        other => panic!("not an object: {other}"),
+    }
+}
+
+fn args(action: &str) -> ServiceArgs {
+    ServiceArgs {
+        action: action.into(),
+        open: false,
+        all: false,
+        port: 7777,
+        dir: None,
+        refresh: false,
+    }
+}
 
 #[test]
 fn doctor_says_the_task_data_is_fine_with_its_count_and_its_warnings() {
@@ -86,5 +109,199 @@ fn task_references_are_ids_keys_and_uuids() {
     }
     for no in ["meta.x", "tasks.json", "-1", "T-", "a b-1"] {
         assert!(!is_task_reference(no), "{no}");
+    }
+}
+
+#[test]
+fn the_dashboards_address_is_the_projects_page_or_the_overview() {
+    assert_eq!(
+        server_url(&json!(7777), Some("abcd")),
+        "http://localhost:7777/projects/abcd"
+    );
+    assert_eq!(server_url(&json!(7778), None), "http://localhost:7778/");
+}
+
+/// The server's record in the state folder: none when it is missing, isn't JSON, or isn't an object; its port and pid
+/// read as numbers, 0 and none when they aren't
+#[test]
+fn the_record_is_read_from_the_state_folder() {
+    let dir = TestDir::new();
+    assert_eq!(read_record(dir.path()), None);
+    for unreadable in ["not json", "[1, 2]", "7"] {
+        dir.with_file(SERVER_RECORD, unreadable);
+        assert_eq!(read_record(dir.path()), None, "{unreadable}");
+    }
+    dir.with_file(SERVER_RECORD, r#"{"pid": 42, "port": 7777}"#);
+    let read = read_record(dir.path()).expect("a record");
+    assert_eq!((pid_of(&read), port_of(&read)), (Some(42), 7777));
+    let odd = record(json!({"pid": "42", "port": -1}));
+    assert_eq!((pid_of(&odd), port_of(&odd)), (None, 0));
+    assert_eq!(pid_of(&record(json!({"pid": u64::MAX}))), None);
+}
+
+/// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
+#[test]
+fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
+    let dir = TestDir::new();
+    let mine = json!(home_id(dir.path()));
+    let recorded = record(json!({"pid": 42, "port": 7777}));
+    let answers = |info: Value| answers_for(&record(info), &recorded, dir.path());
+    assert!(answers(json!({"pid": 42, "home": mine})));
+    assert!(!answers(json!({"pid": 43, "home": mine})));
+    assert!(!answers(json!({"pid": 42, "home": "another"})));
+    assert!(!answers(json!({"pid": 42})));
+}
+
+/// ATM-673, audit C14: a process is the recorded server only if it started within half a minute of the record's time
+/// (to the second, fractions ignored); a record without a readable time names no process
+#[test]
+fn a_process_is_the_recorded_server_only_if_it_started_when_the_record_says() {
+    let at = parse_iso("2026-05-01T08:00:00Z").unwrap();
+    let started = |offset: i64| u64::try_from(at + offset).unwrap();
+    let recorded = record(json!({"started_at": "2026-05-01T08:00:00.123Z"}));
+    for (offset, same) in [
+        (0, true),
+        (-RECORD_SLACK, true),
+        (RECORD_SLACK, true),
+        (-RECORD_SLACK - 1, false),
+        (RECORD_SLACK + 1, false),
+    ] {
+        assert_eq!(
+            started_as_recorded(started(offset), &recorded),
+            same,
+            "{offset}"
+        );
+    }
+    for unreadable in [
+        json!({}),
+        json!({"started_at": "soon"}),
+        json!({"started_at": 7}),
+    ] {
+        assert!(
+            !started_as_recorded(started(0), &record(unreadable.clone())),
+            "{unreadable}"
+        );
+    }
+}
+
+/// The servers of this state folder the record doesn't name; another folder's are none of its business
+#[test]
+fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
+    let dir = TestDir::new();
+    let mine = json!(home_id(dir.path()));
+    let servers = [
+        record(json!({"pid": 1, "home": mine})),
+        record(json!({"pid": 2, "home": mine})),
+        record(json!({"pid": 3, "home": "another"})),
+    ];
+    let pids =
+        |found: Vec<Map<String, Value>>| found.iter().map(|s| s["pid"].clone()).collect::<Vec<_>>();
+    assert_eq!(
+        pids(unrecorded_servers(dir.path(), &servers, Some(&json!(1)))),
+        [json!(2)]
+    );
+    assert_eq!(
+        pids(unrecorded_servers(dir.path(), &servers, None)),
+        [json!(1), json!(2)]
+    );
+    // A state folder of its own is no older atm's successor (T-501): no older atm's servers are its to report
+    assert_eq!(older_atms_servers(dir.path(), &servers), Vec::new());
+}
+
+/// A server is outdated when its dashboard is older than this atm's, or the same version of another build of this
+/// install; a newer one, or another install of the same version, is left alone
+#[test]
+fn a_server_is_outdated_only_when_this_atm_has_a_newer_dashboard() {
+    let (version, build) = page_tags(PAGE);
+    let own = std::env::current_exe().unwrap().shown();
+    let of = |version: &str, build: &str, root: Option<&str>| {
+        let mut r = record(json!({"version": version, "build": build}));
+        if let Some(root) = root {
+            r.insert("plugin_root".into(), json!(root));
+        }
+        outdated(&r)
+    };
+    assert!(of("0.0.1", &build, None), "an older version");
+    assert!(!of("999.0.0", "x", None), "a newer version");
+    assert!(!of(&version, &build, Some(&own)), "this very dashboard");
+    let rebuilt = !build.is_empty();
+    assert_eq!(
+        of(&version, "another build", None),
+        rebuilt,
+        "no install named"
+    );
+    assert_eq!(
+        of(&version, "another build", Some(&own)),
+        rebuilt,
+        "another build of this install"
+    );
+    assert!(
+        !of(&version, "another build", Some("/elsewhere/atm")),
+        "another install"
+    );
+    assert!(
+        of("0.0.1", "", Some("/elsewhere/atm")),
+        "an older version, whichever install"
+    );
+}
+
+/// Refreshing never starts a server: none recorded, or one that isn't outdated, is nothing to do, its record kept
+#[test]
+fn refreshing_a_server_not_running_or_not_outdated_does_nothing() {
+    let dir = TestDir::new();
+    assert_eq!(refresh_server(dir.path()).unwrap(), None);
+    dir.with_file(
+        SERVER_RECORD,
+        r#"{"pid": 1, "port": 7777, "version": "999.0.0"}"#,
+    );
+    assert_eq!(refresh_server(dir.path()).unwrap(), None);
+    assert!(read_record(dir.path()).is_some(), "kept");
+    assert!(!dir.path().join(SERVER_LOCK).exists(), "no lock taken");
+}
+
+/// What a service command did, for people or as one JSON object
+#[test]
+fn a_service_report_is_its_lines_or_its_json() {
+    let said = ServiceReport {
+        lines: vec!["one".into(), "two".into()],
+        json: record(json!({"url": "http://localhost:7777/"})),
+    };
+    said.print(false);
+    assert_eq!(printed(), "one\ntwo\n");
+    said.print(true);
+    assert_eq!(
+        serde_json::from_str::<Value>(&printed()).unwrap(),
+        json!({"url": "http://localhost:7777/"})
+    );
+}
+
+/// A `--dir` that isn't a folder is refused; a dry run says what it would do and touches no server
+#[test]
+fn a_service_command_refuses_a_bad_folder_and_a_dry_run_does_nothing() {
+    let dir = TestDir::new();
+    let mut elsewhere = args("start");
+    elsewhere.dir = Some("missing".into());
+    let refused = service(&elsewhere, TEXT, dir.path());
+    assert!(
+        matches!(&refused, Err(Error::Invalid(m)) if m == "--dir missing: not a directory"),
+        "{refused:?}"
+    );
+    for (action, refresh, line) in [
+        (
+            "start",
+            false,
+            "[dry-run] would start the dashboard server\n",
+        ),
+        ("stop", false, "[dry-run] would stop the dashboard server\n"),
+        (
+            "start",
+            true,
+            "[dry-run] would refresh the dashboard server if outdated\n",
+        ),
+    ] {
+        let mut asked = args(action);
+        asked.refresh = refresh;
+        service(&asked, DRY, dir.path()).unwrap();
+        assert_eq!(printed(), line, "{action} {refresh}");
     }
 }

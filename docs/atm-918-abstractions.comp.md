@@ -91,7 +91,7 @@ flowchart TB
     OneTestDir["one TestDir (atm-common, test-dir feature): every crate's tests on it, the six copies gone (ATM-922)"]:::done
     FollowUps["other projects' task lookups through the runtime: its ForeignProjectCache (one per state folder's files), the rules given the lookup of a ForeignReference, no process-wide hook (ATM-928)"]:::done
     AppServer["the app's window commands on Tauri's mock runtime and MemoryRuntime, the skills' folders the state's; the server's facts, requests and record unit-tested, its port and loop integration-only (ATM-926)"]:::done
-    Seams["a seam or integration: the CLI's process-bound commands (ATM-927)"]:::todo
+    Seams["the CLI's process-bound commands: main.rs's line, its command table, its reports and the claims and reminder around a command in a WorkingFolder; completion in a WorkingFolder, its shell a Shell; the service's decisions on a TestDir state folder; the hook's call a HookCall; processes, the service's start and stop, the claim watcher's loop integration-only (ATM-927)"]:::done
     ProjectParts["a project made of its parts from a key=value ProjectConfig by its scheme, a narrow ProjectRuntime trait (ATM-929); the runtime's workspaces keep their open projects (ATM-930)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
@@ -163,8 +163,14 @@ flowchart TB
 - **From CR-282 (ATM-919's review):** the `given_` names gone; ATM-929 makes every project of its parts, opened by its
   scheme from its key=value `ProjectConfig` with a narrow `ProjectRuntime` trait, no folder in `Project`; ATM-930
   keeps the opened projects in the runtime's workspaces.
-  **Next:** ATM-927 (the CLI's process-bound commands, as decided), ATM-929, ATM-930; then ATM-925, the typed-strings
-  audit; then ATM-918's unit coverage of the front ends, the report and the code review.
+- **ATM-927 done (in review):** the CLI's process-bound parts unit-tested where they decide something: `main.rs`'s
+  command line, its command table, its error reports and the claims renewed and reminder given around a command (in
+  a `WorkingFolder`); completion's values in a `WorkingFolder`, its shell a `Shell`; the service's decisions on a
+  `TestDir` state folder (a process's start time given, not looked up); the hook's call a `HookCall`, its renewal in a
+  `WorkingFolder`. The processes themselves, the service's start and stop and the claim watcher's loop stay the CLI
+  suite's; `atm db init` and the watcher open a project by its folder, ATM-929's to change.
+  **Next:** ATM-929, ATM-930; then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends,
+  the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

@@ -410,9 +410,9 @@ fn wait_gone(server: ProcessIdentity, wait: Duration, kill: bool) -> bool {
 /// it listens, a few seconds at most after its start on a busy machine.
 const RECORD_SLACK: i64 = 30;
 
-/// Whether `server` is the process `record` names: the record's server, started when it says (ATM-673, audit C14: its
-/// pid alone may be a later process's)
-fn started_as_recorded(server: ProcessIdentity, record: &Map<String, Value>) -> bool {
+/// Whether a process that started at `started` (seconds since 1970) is the one `record` names: the record's server,
+/// started when it says (ATM-673, audit C14: its pid alone may be a later process's)
+fn started_as_recorded(started: u64, record: &Map<String, Value>) -> bool {
     // To the second: a record written elsewhere may carry fractions of one (`…:05.123Z`)
     let at = record
         .get("started_at")
@@ -422,7 +422,7 @@ fn started_as_recorded(server: ProcessIdentity, record: &Map<String, Value>) -> 
     let Some(at) = at else {
         return false;
     };
-    let started = i64::try_from(server.started()).unwrap_or(i64::MAX);
+    let started = i64::try_from(started).unwrap_or(i64::MAX);
     (at - RECORD_SLACK..=at + RECORD_SLACK).contains(&started)
 }
 
@@ -440,7 +440,7 @@ fn stop_server(home: &Path, pid: u32, record: Option<&Map<String, Value>>) -> Re
         return Ok(());
     };
     let known = match record {
-        Some(record) => started_as_recorded(server, record),
+        Some(record) => started_as_recorded(server.started(), record),
         None => is_atm_server(pid),
     };
     if !known {
