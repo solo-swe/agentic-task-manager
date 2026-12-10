@@ -8,9 +8,9 @@ use tauri::State;
 use super::reads::{listed_projects, member};
 use super::state::{AppError, AppState, Json};
 
-/// The state's now, to the minute, as the routes take it
+/// The runtime's now, to the minute, as the routes take it
 fn this_minute(state: &AppState) -> i64 {
-    let at = state.clock.now();
+    let at = state.workspaces.runtime().clock().now();
     at - at.rem_euclid(60)
 }
 

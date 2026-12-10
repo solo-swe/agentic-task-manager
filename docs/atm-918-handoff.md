@@ -282,6 +282,9 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
   nothing on disk changes. One naming another scheme (`memory:app`) is refused in a real run ("atm opens no memory:
   projects"), never listed as missing by the registry (so `prune` keeps it). Every `ETag` built from a store's stamp
   changes once on upgrade (its parts are revisions now, not `[size, "time"]`): a poll reloads once.
+- R4: the app, when atm's configuration can't be read, says why in the system's message box and opens no window (it
+  panicked); not yet seen on a screen, only built. The dashboard server (`atm _serve`) loads atm's runtime with the
+  state folder it is given, so a configuration it can't read stops it with the reason on stderr.
 - R3: a review asked of a project outside git is refused (`Refused`): the REST API answers 403 (it answered 500);
   the CLI's exit code is 1, as before. A project without a folder (only in memory, in a test) lists its review
   store's reviews, where it was refused as having no review folder.

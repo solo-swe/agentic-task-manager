@@ -141,9 +141,15 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
 /// Start the app: one instance (opening it again focuses the window in front), the user's registry in its state, the
 /// `atm://` links it is opened with sent to the page of the window in front (T-459, T-511).
 ///
+/// When atm's configuration can't be read, it says why instead, and stops ([`say_unreadable_configuration`]).
+///
 /// # Panics
-/// When Tauri can't start (no window system, a broken build), or atm's configuration can't be read.
+/// When Tauri can't start (no window system, a broken build).
 pub fn run() {
+    let workspaces = match atm_lib::Workspaces::open() {
+        Ok(workspaces) => workspaces,
+        Err(error) => return say_unreadable_configuration(&error),
+    };
     let commands = commands();
     // The single instance first, so a second instance stops before it sets anything up
     let first =
@@ -153,9 +159,7 @@ pub fn run() {
             }
         }));
     let app = with_plugins(first)
-        .manage(AppState::new(
-            atm_lib::Workspaces::open().expect("atm's configuration"),
-        ))
+        .manage(AppState::new(workspaces))
         // Only the app's page calls the commands (ATM-677, audit A6): Tauri counts CompMD's frames as local too
         .invoke_handler(navigation::guarded(commands.invoke_handler()))
         // A window's page loading again (a reload) ends that page's subscriptions (T-506, T-511): it can't say so
@@ -238,6 +242,31 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+/// atm's configuration can't be read (ADR-013): every command reads the workspaces it keeps, so the app opens no
+/// window. It says why in the system's message box, and stops when that is dismissed.
+fn say_unreadable_configuration(error: &atm_common::Error) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    eprintln!("atm-app: {error}");
+    let message = format!("atm's configuration can't be read, so the app can't start.\n\n{error}");
+    let mut context = context();
+    context.config_mut().app.windows.clear();
+    let shown = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            app.dialog()
+                .message(message)
+                .title("Agentic Task Manager")
+                .kind(MessageDialogKind::Error)
+                .show(move |_| handle.exit(1));
+            Ok(())
+        })
+        .run(context);
+    if let Err(error) = shown {
+        eprintln!("atm-app: {error}");
+    }
 }
 
 /// The plugins and schemes the app starts with, after the single instance: the same in the tests, which build the
