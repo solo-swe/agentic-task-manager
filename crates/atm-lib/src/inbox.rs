@@ -29,7 +29,7 @@ use atm_common::inbox::{
     item_reference,
 };
 use atm_common::vocabulary::Kind;
-use atm_common::{Error, ProjectUid, Result};
+use atm_common::{Error, ProjectKey, ProjectUid, Result};
 use atm_db::working::ChangeData;
 use serde::{Deserialize, Serialize};
 
@@ -128,10 +128,10 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
 
 /// An item as the project lists and shows it: named with `key`, with what its tasks are now and where its thread
 /// stands.
-fn shown(project: &Project, key: Option<&str>, item: &InboxItem) -> Result<ShownItem> {
+fn shown(project: &Project, key: Option<&ProjectKey>, item: &InboxItem) -> Result<ShownItem> {
     Ok(ShownItem {
         item: item.clone(),
-        project_key: key.map(String::from),
+        project_key: key.cloned(),
         task_states: task_states(project, item)?,
     })
 }
@@ -159,7 +159,7 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPa
             Listing::Open => i.state() == InboxState::Created,
             Listing::In(state) => i.state() == state,
         })
-        .map(|i| shown(project, key.as_deref(), i))
+        .map(|i| shown(project, key.as_ref(), i))
         .collect::<Result<_>>()?;
     Ok(InboxPage {
         items,
@@ -192,7 +192,7 @@ pub fn show(project: &Project, id: &str) -> Result<ShownItem> {
     for archived in [false, true] {
         let inbox = project.store().inbox(archived)?;
         if let Some(item) = inbox.items().iter().find(|i| i.number() == number) {
-            return shown(project, key.as_deref(), item);
+            return shown(project, key.as_ref(), item);
         }
     }
     Err(no_item(&name))
@@ -202,11 +202,8 @@ pub fn show(project: &Project, id: &str) -> Result<ShownItem> {
 ///
 /// # Errors
 /// Task data that can't be read.
-pub fn key_of(project: &Project) -> Result<Option<String>> {
-    Ok(atm_common::keys::project_key(project.store().record()?)
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
-        .map(String::from))
+pub fn key_of(project: &Project) -> Result<Option<ProjectKey>> {
+    Ok(project.store().record()?.key().cloned())
 }
 
 /// An item given out by `project`, with its name
@@ -225,15 +222,15 @@ fn parsed(project: &Project, id: &str) -> Result<(u64, String)> {
     })?;
     let own = key_of(project)?;
     if let Some(key) = key
-        && !own.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(key))
+        && !own.as_ref().is_some_and(|o| o.is_named(key))
     {
         return Err(Error::Invalid(format!(
             "{} is an item of {key}'s inbox, not {}'s",
             id.trim(),
-            own.as_deref().unwrap_or("this project")
+            own.as_ref().map_or("this project", ProjectKey::as_str)
         )));
     }
-    Ok((number, item_key(own.as_deref(), number)))
+    Ok((number, item_key(own.as_ref(), number)))
 }
 
 fn no_item(name: &str) -> Error {
@@ -286,8 +283,9 @@ fn item_in<'w>(
 /// `Invalid` for a project with neither; task data that can't be read.
 pub fn project_name(project: &Project) -> Result<String> {
     let record = project.store().record()?;
-    atm_common::keys::project_key(record)
-        .filter(|k| !k.is_empty())
+    record
+        .key()
+        .map(ProjectKey::as_str)
         .or_else(|| record.project_id().map(ProjectUid::as_str))
         .map(String::from)
         .ok_or_else(|| Error::Invalid("this project has no key or ID to name it by".into()))
@@ -790,7 +788,7 @@ pub struct AskedItem {
 pub fn asked_in(
     name: &str,
     there: (&str, &str),
-    there_key: Option<&str>,
+    there_key: Option<&ProjectKey>,
     inbox: &Inbox,
 ) -> Vec<AskedItem> {
     inbox
@@ -802,7 +800,7 @@ pub fn asked_in(
             project_name: there.1.to_string(),
             item: ShownItem {
                 item: i.clone(),
-                project_key: there_key.map(String::from),
+                project_key: there_key.cloned(),
                 task_states: None,
             },
         })
@@ -830,7 +828,7 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
             let shown = project_name(other).unwrap_or_else(|_| id.clone());
             let key = key_of(other).ok().flatten();
             match other.store().inbox(false) {
-                Ok(inbox) => asked_in(&name, (&id, &shown), key.as_deref(), &inbox),
+                Ok(inbox) => asked_in(&name, (&id, &shown), key.as_ref(), &inbox),
                 Err(_) => Vec::new(),
             }
         })

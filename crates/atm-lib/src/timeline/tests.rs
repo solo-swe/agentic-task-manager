@@ -373,7 +373,7 @@ fn inbox_items_added_and_decided_in_the_window_the_archives_too() {
         ])
     );
     // In a project with a key, each is named with it (ATM-831)
-    sources.project_key = Some("ATM".into());
+    sources.project_key = Some(atm_common::ProjectKey::parse("ATM").unwrap());
     let named = events(&sources, november(), None);
     assert_eq!(
         (&named["inbox"][0]["id"], &named["inbox"][0]["key"]),
@@ -507,8 +507,16 @@ fn all_projects_have_their_sprints_and_releases_only_each_named() {
     let all = json!(across(
         november(),
         vec![
-            ("a".into(), "ATM".into(), one.clone()),
-            ("b".into(), "LFB".into(), Timeline::default()),
+            (
+                atm_common::ProjectId::parse("a").unwrap(),
+                "ATM".into(),
+                one.clone(),
+            ),
+            (
+                atm_common::ProjectId::parse("b").unwrap(),
+                "LFB".into(),
+                Timeline::default(),
+            ),
         ],
     ));
     assert_eq!(all["from"], "2026-11-01T00:00:00Z");

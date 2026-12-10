@@ -66,7 +66,8 @@ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use field_change::FieldChange;
 pub use ids::{
-    ComponentId, ForeignReference, ObjectId, ProjectKey, ProjectUid, ReleaseId, SprintId, TaskId,
+    ComponentId, ForeignReference, ObjectId, ProjectKey, ProjectUid, ReleaseId, SprintId, StatusId,
+    TaskId,
 };
 pub use instant::{Instant, InvalidInstant};
 pub use json_record::MalformedField;

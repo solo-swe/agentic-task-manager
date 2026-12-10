@@ -9,26 +9,26 @@ use crate::project::Project;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeySet {
     /// The key before (none for a project without one).
-    pub from: Option<String>,
+    pub from: Option<ProjectKey>,
     /// The key now.
-    pub to: String,
-    /// The earlier keys, oldest first, that still find tasks (`meta.key_history`).
+    pub to: ProjectKey,
+    /// The earlier keys, oldest first, that still find tasks (`meta.key_history`): text, as a legacy prefix (`T`) is
+    /// no key.
     pub history: Vec<String>,
 }
 
-/// `atm project key set` (ADR-007 §6): the project's short name, its tasks' key prefix, becomes `key` (3 to 6
-/// letters and digits). In a keys-format file the old key moves onto `meta.key_history`, so its keys still find their
-/// tasks; numbers and references don't change, only how keys read. A key going back to one in the history leaves it.
-/// A legacy file just records it, for its migration to use.
+/// `atm project key set` (ADR-007 §6): the project's short name, its tasks' key prefix, becomes `key`. In a
+/// keys-format file the old key moves onto `meta.key_history`, so its keys still find their tasks; numbers and
+/// references don't change, only how keys read. A key going back to one in the history leaves it. A legacy file just
+/// records it, for its migration to use.
 ///
 /// # Errors
-/// A key that isn't 3 to 6 letters and digits; the same key it has.
-pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
-    let key = ProjectKey::parse(atm_common::py::strip(key))?;
+/// The same key it has.
+pub fn set_project_key(project: &mut Project, key: &ProjectKey) -> Result<KeySet> {
     project.change(|work: &mut ChangeData| {
         let keyed = atm_common::keys::keys_format(&work.record);
-        let from = work.record.key().map(ToString::to_string);
-        if from.as_deref() == Some(key.as_str()) {
+        let from = work.record.key().cloned();
+        if from.as_ref() == Some(key) {
             return Err(Error::Invalid(format!(
                 "the project's key is {key} already"
             )));
@@ -41,15 +41,15 @@ pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
             .collect();
         if keyed
             && let Some(old) = &from
-            && !old.eq_ignore_ascii_case(key.as_str())
-            && !history.iter().any(|h| h.eq_ignore_ascii_case(old))
+            && !old.is_named(key.as_str())
+            && !history.iter().any(|h| old.is_named(h))
         {
-            history.push(old.clone());
+            history.push(old.to_string());
         }
         work.record.set_key(key.clone(), &history);
         Ok(KeySet {
             from: from.clone(),
-            to: key.to_string(),
+            to: key.clone(),
             history: history.clone(),
         })
     })

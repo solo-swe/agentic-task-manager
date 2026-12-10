@@ -117,7 +117,7 @@ fn random_id() -> ProjectUid {
 ///
 /// # Errors
 /// A store error.
-pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
+pub fn ensure_project_id(project: &mut Project) -> Result<Option<ProjectUid>> {
     if !project.store().exists() {
         return Ok(None);
     }
@@ -127,7 +127,7 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
         }
         let id = random_id();
         work.record.set_project_id(id.clone());
-        Ok(Some(id.to_string()))
+        Ok(Some(id))
     })
 }
 
@@ -137,7 +137,7 @@ pub struct ProjectSetup {
     /// The meta keys given: whether that made the task data, and the keys set (sorted); none when none were given.
     pub meta: Option<(bool, Vec<String>)>,
     /// The `meta.id` it gave the project, if it had none.
-    pub project_id: Option<String>,
+    pub project_id: Option<ProjectUid>,
     /// The repository's web address it recorded, if it found one.
     pub repository: Option<String>,
     /// Whether the project is in a git repository.

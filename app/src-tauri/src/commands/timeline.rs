@@ -61,14 +61,14 @@ pub async fn timeline(
         .iter()
         .filter(|p| !p.missing)
         .filter_map(|p| {
-            let id = p.id.as_deref()?;
+            let id = p.id.as_ref()?;
             let name = p.shown_name();
-            let project = member(&state.workspaces, &workspace, id)
+            let project = member(&state.workspaces, &workspace, id.as_str())
                 .ok()?
                 .project()
                 .ok()?;
             let shown = timeline::timeline(&project, window, None, now).ok()?;
-            Some((id.to_owned(), name.to_owned(), shown))
+            Some((id.clone(), name.to_owned(), shown))
         })
         .collect();
     Ok(Json(json!(across(window, projects))))

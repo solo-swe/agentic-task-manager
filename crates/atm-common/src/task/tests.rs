@@ -89,7 +89,7 @@ fn a_field_of_the_wrong_type_reads_as_absent_and_is_written_back() {
     assert_eq!((read.pull_request(), read.phase()), (None, None));
     assert!(read.has_phase(), "a phase of any type is one to migrate");
     assert_eq!(serde_json::to_string(&read).unwrap(), stored);
-    read.set_status("todo");
+    read.set_status(&crate::StatusId::parse("todo").unwrap());
     read.set(TextField::Name, "N");
     assert!(stored_starts(
         &read,
@@ -110,7 +110,7 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
     let mut t = task(json!({"status": "todo", "id": "T-1"}));
     let at = Instant::parse("2026-05-01T08:00:00Z").unwrap();
     t.touch(None, at);
-    t.start(at, Some("claude:1"));
+    t.start(at, Some(&crate::Actor::named("claude:1")));
     t.set_list(ListField::Labels, vec!["ux".into()]);
     assert_eq!(
         stored(&t),
@@ -120,7 +120,7 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
     t.set_list(ListField::Labels, Vec::new());
     t.drop_empty_list(ListField::Labels);
     t.record_commit("abc");
-    t.set_status("in_progress");
+    t.set_status(&crate::StatusId::parse("in_progress").unwrap());
     t.set_list(ListField::Labels, vec!["api".into()]);
     assert_eq!(
         stored(&t),

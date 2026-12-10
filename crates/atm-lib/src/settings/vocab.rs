@@ -2,7 +2,7 @@
 //! follows, in both files.
 
 use atm_common::project_info::TermEntry;
-use atm_common::{Error, Result, Task};
+use atm_common::{Error, Result, StatusId, Task};
 use atm_db::working::ChangeData;
 
 pub use atm_common::project_record::VocabList;
@@ -30,7 +30,10 @@ fn rename_field(list: &mut [Task], field: VocabList, from: &str, to: &str) -> us
     list.iter_mut()
         .filter_map(|task| {
             match field {
-                VocabList::Status => task.rename_status(from, to),
+                // A new ID that is no status ID renames nothing: the vocabulary's check refuses the change after
+                VocabList::Status => {
+                    StatusId::parse(to).is_ok_and(|to| task.rename_status(from, &to))
+                }
                 VocabList::Type => task.rename(TextField::Type, from, to),
                 VocabList::Priority => task.rename(TextField::Priority, from, to),
             }
@@ -46,7 +49,7 @@ fn entries_in_effect(vocab: &atm_common::Vocabulary, list: VocabList) -> Vec<Ter
         VocabList::Status => vocab
             .statuses
             .iter()
-            .map(|s| TermEntry::new(&s.id, &s.label, Some(s.kind)))
+            .map(|s| TermEntry::new(s.id.as_str(), &s.label, Some(s.kind)))
             .collect(),
         VocabList::Type => vocab
             .types

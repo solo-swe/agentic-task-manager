@@ -6,13 +6,13 @@ use std::collections::{HashMap, HashSet};
 
 use atm_common::components::{check_components, suggest_components};
 use atm_common::ids::{new_task_uuid, task_key};
-use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resolve};
+use atm_common::keys::{key_of, keys_format, next_task_number, resolve};
 use atm_common::py::repr_str;
 use atm_common::task::{ListField, TextField};
 use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{
-    ComponentId, Error, Instant, Kind, ProjectRecord, ReleaseId, Result, Sprint, SprintId,
-    SprintState, Task, Vocabulary,
+    Actor, ComponentId, Error, Instant, Kind, ProjectKey, ProjectRecord, ReleaseId, Result, Sprint,
+    SprintId, SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
 
@@ -164,7 +164,7 @@ fn check_known<'a>(what: &str, value: &str, known: impl Iterator<Item = &'a str>
 fn new_task(
     vocab: &Vocabulary,
     given: &NewTask,
-    actor: Option<&str>,
+    actor: Option<&Actor>,
     stamp: Instant,
 ) -> Result<Task> {
     // Tasks go into sprints (or the backlog): phases became sprints (SR-5.5, SR-8.3); a "phase" given is ignored
@@ -208,7 +208,7 @@ fn new_task(
     // (add_tasks); here they take their place in the task's order
     task.set_list(ListField::Dependencies, Vec::new());
     task.set_list(ListField::Files, given.files.clone());
-    task.mark_created(stamp, actor.filter(|a| !a.is_empty()));
+    task.mark_created(stamp, actor);
     if let Some(sprint) = &given.sprint {
         task.set_sprint(Some(&open_sprint(vocab, sprint.as_str())?), stamp);
     }
@@ -325,7 +325,7 @@ fn placeholder_of(entries: &[NewTask], reference: &TaskReference) -> Option<usiz
 fn add_tasks(
     work: &mut ChangeData,
     entries: &[NewTask],
-    actor: Option<&str>,
+    actor: Option<&Actor>,
     stamp: Instant,
 ) -> Result<Vec<Task>> {
     let vocab = Vocabulary::of_record(&work.record)?;
@@ -425,7 +425,12 @@ fn add_keyed_tasks(
         .checked_add(tasks.len() as u64)
         .ok_or_else(|| Error::Invalid("no task numbers are left for these tasks".into()))?;
     let uuids: Vec<String> = tasks.iter().map(|_| new_task_uuid()).collect();
-    let prefix = project_key(&work.record).unwrap_or_default().to_string();
+    let prefix = work
+        .record
+        .key()
+        .map(ProjectKey::as_str)
+        .unwrap_or_default()
+        .to_string();
     let label = |n: usize| task_key(&prefix, first + n as u64);
     // A placeholder's UUID, or the UUID of the task a reference names; None when it names none
     let target = |reference: &TaskReference| -> Option<String> {
@@ -513,10 +518,10 @@ pub struct NewTasks {
 /// The first entry that can't be added (no name or type, an unknown type, priority, sprint, release or component, a bad
 /// label, review mode or `with`, a dependency that doesn't exist, a cycle): nothing is written then.
 pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTasks> {
-    let actor = project.actor().map(ToString::to_string);
+    let actor = project.actor().cloned();
     let stamp = project.now();
     project.change(|work: &mut ChangeData| {
-        let tasks = add_tasks(work, entries, actor.as_deref(), stamp)?;
+        let tasks = add_tasks(work, entries, actor.as_ref(), stamp)?;
         let vocab = Vocabulary::of_record(&work.record)?;
         Ok(NewTasks { tasks, vocab })
     })

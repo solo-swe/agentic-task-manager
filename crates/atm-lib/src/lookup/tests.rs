@@ -26,12 +26,13 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
         &[json!({"id": "T-0", "status": "old"})],
     );
     let mut seen = Vec::new();
+    let new = atm_common::StatusId::parse("new").unwrap();
     let counts = p
         .change(|work| {
             in_both(work, |list| {
                 seen.push(list.len());
                 list.iter_mut()
-                    .filter_map(|t| t.rename_status("old", "new").then_some(()))
+                    .filter_map(|t| t.rename_status("old", &new).then_some(()))
                     .count()
             })
         })

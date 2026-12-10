@@ -4,7 +4,7 @@
 use std::fmt::Write;
 
 use atm_common::py::repr_str;
-use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseState, Result};
+use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseId, ReleaseState, Result};
 use atm_lib::releases::{
     Mark, ReleaseDetails, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release,
     edit_release, list_releases, mark_release, release_notes, rename_release,
@@ -404,6 +404,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 println!("[dry-run] would rename release {release_id} to {new}");
                 return Ok(());
             }
+            let new = ReleaseId::parse(&new)?;
             let renamed = rename_release(folder.project()?, &release_id, &new)?;
             if ctx.json {
                 print_json(&json!({

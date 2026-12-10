@@ -108,8 +108,8 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let found = counts(&tasks, |t| or_none(t.status()));
     let mut by_status = Tally::default();
     for s in &vocab.statuses {
-        if let Some(n) = found.get(&s.id) {
-            by_status.0.push((s.id.clone(), n));
+        if let Some(n) = found.get(s.id.as_str()) {
+            by_status.0.push((s.id.to_string(), n));
         }
     }
     for (s, n) in &found.0 {

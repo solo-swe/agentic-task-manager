@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 
-use atm_common::{FileStamp, FolderStamp, Instant, ProjectEntry, Revision};
+use atm_common::{
+    FileStamp, FolderStamp, Instant, ProjectEntry, ProjectId, ProjectKey, ProjectUid, Revision,
+};
 use serde::{Serialize, Serializer};
 
 use super::workspace::{ProjectStamp, too_large};
@@ -16,7 +18,7 @@ use crate::worktrees::{WorkingCopy, working_copies};
 /// depend on, by ID, with their [`foreign::version`].
 pub(super) struct SummaryRecord {
     stamp: SummaryStamp,
-    others: Vec<String>,
+    others: Vec<ProjectUid>,
     version: ProjectVersions,
     /// None: the project couldn't be read.
     summary: Option<ProjectSummary>,
@@ -25,7 +27,7 @@ pub(super) struct SummaryRecord {
 /// A project as the dashboard's project list shows it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ProjectListEntry {
-    pub id: Option<String>,
+    pub id: Option<ProjectId>,
     pub name: Option<String>,
     pub path: String,
     /// Whether it can't be read (its folder gone, its task data broken): then it has no summary, worktrees or logo.
@@ -42,10 +44,9 @@ impl ProjectListEntry {
     pub fn shown_name(&self) -> &str {
         self.summary
             .as_ref()
-            .and_then(|s| s.key.as_deref())
-            .filter(|k| !k.is_empty())
+            .and_then(|s| s.key.as_ref().map(ProjectKey::as_str))
             .or(self.name.as_deref())
-            .or(self.id.as_deref())
+            .or(self.id.as_ref().map(ProjectId::as_str))
             .unwrap_or_default()
     }
 }
@@ -98,7 +99,7 @@ impl Listing<'_> {
             .map(|((entry, summary), (tree, logo))| {
                 let shown = summary.is_some();
                 ProjectListEntry {
-                    id: entry.id().map(ToString::to_string),
+                    id: entry.id().cloned(),
                     name: entry.name().map(String::from),
                     path: entry.path().to_string(),
                     missing: !shown,

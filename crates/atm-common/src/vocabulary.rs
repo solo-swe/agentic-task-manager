@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
-use crate::ids::{ComponentId, ReleaseId, SprintId, valid_branch};
+use crate::ids::{ComponentId, ReleaseId, SprintId, StatusId, valid_branch};
 use crate::json_record::MalformedField;
 use crate::project_info::WorkflowType;
 use crate::project_record::VocabList;
@@ -100,7 +100,7 @@ pub struct Term {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Status {
     /// Its ID, as tasks name it.
-    pub id: String,
+    pub id: StatusId,
     /// Its label (see [`Term::label`]).
     pub label: String,
     /// What it means.
@@ -159,7 +159,8 @@ static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
         .expect("vocabularies.json lists the statuses")
         .iter()
         .map(|s| Status {
-            id: s["id"].as_str().expect("each status has an id").to_string(),
+            id: StatusId::parse(s["id"].as_str().expect("each status has an id"))
+                .expect("each status's id is an ID"),
             label: s["label"]
                 .as_str()
                 .expect("each status has a label")
@@ -483,7 +484,7 @@ fn statuses(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Status>> {
     Ok(found
         .into_iter()
         .map(|(term, kind)| Status {
-            id: term.id,
+            id: StatusId::parse(&term.id).expect("a term's ID is checked as it is read"),
             label: term.label,
             kind: kind.expect("statuses are read with their kinds"),
         })
@@ -1028,29 +1029,29 @@ impl Vocabulary {
 
     /// The statuses of a kind, in the project's order.
     #[must_use]
-    pub fn statuses_of(&self, kind: Kind) -> Vec<&str> {
+    pub fn statuses_of(&self, kind: Kind) -> Vec<&StatusId> {
         self.statuses
             .iter()
             .filter(|s| s.kind == kind)
-            .map(|s| s.id.as_str())
+            .map(|s| &s.id)
             .collect()
     }
 
     /// The status a task moving to `kind` gets: `chosen` (`--status`), which must be of that kind, else the first
-    /// status of that kind the project lists.
+    /// status of that kind the project lists. `chosen` is the name as given, looked up: one that can't be an ID is no
+    /// status the project has.
     ///
     /// # Errors
-    /// A chosen status of another kind, or none the project has (exit code 2).
-    pub fn status_for(&self, kind: Kind, chosen: Option<&str>) -> Result<String> {
+    /// A chosen status of another kind, or none the project has; a project with no status of that kind (exit code 2).
+    pub fn status_for(&self, kind: Kind, chosen: Option<&str>) -> Result<StatusId> {
         let options = self.statuses_of(kind);
         let Some(chosen) = chosen else {
-            return Ok(options
-                .first()
-                .map(|s| (*s).to_string())
-                .unwrap_or_default());
+            return options.first().map(|s| (*s).clone()).ok_or_else(|| {
+                Error::Invalid(format!("the project has no {} status", kind.as_str()))
+            });
         };
-        if options.contains(&chosen) {
-            return Ok(chosen.to_string());
+        if let Some(found) = options.iter().find(|s| **s == chosen) {
+            return Ok((*found).clone());
         }
         let what = match self.kind_of_name(chosen) {
             Some(known) => format!("its kind is {}", known.as_str()),
@@ -1059,7 +1060,11 @@ impl Vocabulary {
         Err(Error::Invalid(format!(
             "--status {chosen} is not one of the {} statuses ({what}); use {}",
             kind.as_str(),
-            options.join(" or ")
+            options
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(" or ")
         )))
     }
 }

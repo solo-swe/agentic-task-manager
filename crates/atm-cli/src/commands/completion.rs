@@ -100,7 +100,7 @@ fn statuses(folder: &mut WorkingFolder) -> Vec<(String, String)> {
     with_vocabulary(folder, |v| {
         v.statuses
             .iter()
-            .map(|s| (s.id.clone(), s.label.clone()))
+            .map(|s| (s.id.to_string(), s.label.clone()))
             .collect()
     })
 }

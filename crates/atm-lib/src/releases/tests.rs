@@ -18,6 +18,10 @@ fn date(text: &str) -> Date {
     Date::parse(text).unwrap()
 }
 
+fn id(text: &str) -> ReleaseId {
+    ReleaseId::parse(text).unwrap()
+}
+
 fn list(tasks: Value) -> Vec<Task> {
     match tasks {
         Value::Array(items) => items.into_iter().map(task).collect(),
@@ -258,12 +262,12 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
             "sprints": [{"id": "S", "release": "1.0"}]
         }),
     );
-    let renamed = rename_release(&mut p, "1.0", "1.1").unwrap();
+    let renamed = rename_release(&mut p, "1.0", &id("1.1")).unwrap();
     assert_eq!(
         renamed,
         RenamedRelease {
-            from: "1.0".into(),
-            to: "1.1".into(),
+            from: id("1.0"),
+            to: id("1.1"),
             tasks: 1,
             archived: 1,
             sprints: 1
@@ -286,22 +290,21 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
 }
 
 #[test]
-fn a_release_is_renamed_only_to_a_free_valid_id() {
+fn a_release_is_renamed_only_to_a_free_id() {
     let mut p = project(
         json!([]),
         json!({"releases": [{"id": "1.0"}, {"id": "2.0"}]}),
     );
-    assert!(refused(&mut p, |p| rename_release(p, "1.0", "a b")).ends_with("(at most 64)"));
     assert_eq!(
-        refused(&mut p, |p| rename_release(p, "1.0", "1.0")),
+        refused(&mut p, |p| rename_release(p, "1.0", &id("1.0"))),
         "the release is already '1.0'"
     );
     assert_eq!(
-        refused(&mut p, |p| rename_release(p, "1.0", "2.0")),
+        refused(&mut p, |p| rename_release(p, "1.0", &id("2.0"))),
         "there is already a release '2.0'"
     );
     assert_eq!(
-        refused(&mut p, |p| rename_release(p, "3.0", "4.0")),
+        refused(&mut p, |p| rename_release(p, "3.0", &id("4.0"))),
         "no release '3.0'; the releases: 1.0, 2.0"
     );
 }

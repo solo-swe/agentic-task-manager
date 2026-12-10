@@ -1,5 +1,6 @@
 //! A component renamed: the tasks of both files follow, a task listing both IDs keeps one, and what is refused.
 
+use atm_common::ComponentId;
 use serde_json::json;
 
 use super::super::test_support::{archived, document, project};
@@ -22,14 +23,18 @@ fn two_components() -> Project {
     )
 }
 
+fn id(text: &str) -> ComponentId {
+    ComponentId::parse(text).unwrap()
+}
+
 #[test]
 fn the_tasks_of_both_files_follow_and_the_rest_of_the_component_stays() {
     let mut p = two_components();
     assert_eq!(
-        rename_component(&mut p, "ui", "dashboard").unwrap(),
+        rename_component(&mut p, "ui", &id("dashboard")).unwrap(),
         RenamedComponent {
-            from: "ui".into(),
-            to: "dashboard".into(),
+            from: id("ui"),
+            to: id("dashboard"),
             tasks: 2,
             archived: 1,
         }
@@ -56,7 +61,7 @@ fn a_task_listing_both_ids_keeps_one() {
         &json!([]),
         &json!({"components": [{"id": "ui", "paths": []}]}),
     );
-    rename_component(&mut p, "ui", "dashboard").unwrap();
+    rename_component(&mut p, "ui", &id("dashboard")).unwrap();
     assert_eq!(
         document(&p)["tasks"][0]["components"],
         json!(["dashboard", "web"])
@@ -64,10 +69,10 @@ fn a_task_listing_both_ids_keeps_one() {
 }
 
 #[test]
-fn an_unknown_component_the_same_id_another_components_or_one_that_isnt_an_id_is_refused() {
+fn an_unknown_component_the_same_id_or_another_components_is_refused() {
     let mut p = two_components();
-    let refused = |p: &mut Project, id: &str, new: &str| {
-        rename_component(p, id, new).unwrap_err().to_string()
+    let refused = |p: &mut Project, from: &str, new: &str| {
+        rename_component(p, from, &id(new)).unwrap_err().to_string()
     };
     assert_eq!(
         refused(&mut p, "nope", "x"),
@@ -77,10 +82,6 @@ fn an_unknown_component_the_same_id_another_components_or_one_that_isnt_an_id_is
     assert_eq!(
         refused(&mut p, "ui", "cli"),
         "there is already a component 'cli'"
-    );
-    assert_eq!(
-        refused(&mut p, "ui", "a b"),
-        "'a b': a component ID is letters, digits, '.', '-' and '_' (at most 64)"
     );
     assert_eq!(document(&p)["meta"]["components"][0]["id"], json!("ui"));
     assert_eq!(document(&p)["tasks"][0]["components"], json!(["ui"]));

@@ -3,10 +3,11 @@
 //! a value is allowed (a type of the project's, a label's shape, a task that exists) is the editing rules' to check
 //! (atm-lib's `edit`); these write it.
 
+use super::writing::named;
 use super::{HistoryEntry, Task};
-use crate::Instant;
-use crate::ids::{ReleaseId, SprintId};
+use crate::ids::{ReleaseId, SprintId, StatusId};
 use crate::json_record::Layout;
+use crate::{Actor, Instant};
 
 /// A field of a task that holds one text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,13 +152,13 @@ impl Task {
     }
 
     /// Created at `at`, by `by` when someone is named: its first change too.
-    pub fn mark_created(&mut self, at: Instant, by: Option<&str>) {
+    pub fn mark_created(&mut self, at: Instant, by: Option<&Actor>) {
         let layout = &mut self.layout;
         Self::put(&mut self.created_at, layout, "created_at", at);
         Self::put(&mut self.updated_at, layout, "updated_at", at);
-        if let Some(by) = by {
-            Self::put(&mut self.created_by, layout, "created_by", by.to_string());
-            Self::put(&mut self.updated_by, layout, "updated_by", by.to_string());
+        if let Some(by) = named(by) {
+            Self::put(&mut self.created_by, layout, "created_by", by.clone());
+            Self::put(&mut self.updated_by, layout, "updated_by", by);
         }
     }
 
@@ -216,8 +217,8 @@ impl Task {
         true
     }
 
-    /// Its status, when it is `from`, becomes `to` (a status the project renamed). Whether it did.
-    pub fn rename_status(&mut self, from: &str, to: &str) -> bool {
+    /// Its status, when it is `from` (as the file has it), becomes `to` (a status the project renamed). Whether it did.
+    pub fn rename_status(&mut self, from: &str, to: &StatusId) -> bool {
         if self.status() != Some(from) {
             return false;
         }

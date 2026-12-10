@@ -409,9 +409,9 @@ pub fn mark_release(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenamedRelease {
     /// Its ID before.
-    pub from: String,
+    pub from: ReleaseId,
     /// Its ID now.
-    pub to: String,
+    pub to: ReleaseId,
     /// The tasks in tasks.json whose own release it is.
     pub tasks: usize,
     /// The archived tasks whose own release it is.
@@ -448,9 +448,13 @@ fn rename_sprints_release(sprints: &mut [Sprint], from: &str, to: &ReleaseId) ->
 /// follow. Its name, state and dates stay; a task's `updated_at` too, as the rename is the release's.
 ///
 /// # Errors
-/// An unknown release, a new ID that isn't one or is another release's.
-pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<RenamedRelease> {
-    let new_id = ReleaseId::parse(new)?;
+/// An unknown release, a new ID that is another release's.
+pub fn rename_release(
+    project: &mut Project,
+    id: &str,
+    new_id: &ReleaseId,
+) -> Result<RenamedRelease> {
+    let new = new_id.as_str();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
@@ -467,16 +471,16 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
         let old_id = releases[at].id().clone();
         releases[at].rename(new_id.clone());
         let (tasks, archived) =
-            crate::lookup::in_both(work, |list| rename_tasks_release(list, &old_id, &new_id))?;
+            crate::lookup::in_both(work, |list| rename_tasks_release(list, &old_id, new_id))?;
         let mut delivering = vocab.sprints.clone();
-        let sprints = rename_sprints_release(&mut delivering, id, &new_id);
+        let sprints = rename_sprints_release(&mut delivering, id, new_id);
         if sprints > 0 {
             work.record.set_sprints(&delivering);
         }
         store_releases(work, &releases)?;
         Ok(RenamedRelease {
-            from: id.to_string(),
-            to: new.to_string(),
+            from: old_id,
+            to: new_id.clone(),
             tasks,
             archived,
             sprints,

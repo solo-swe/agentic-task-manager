@@ -39,7 +39,7 @@ fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
         r#"{"name":"Add the thing"}"#,
         "no ID yet: none written"
     );
-    task.mark_created(at(AT), Some("alice"));
+    task.mark_created(at(AT), Some(&crate::Actor::named("alice")));
     task.set_id("u1");
     task.set_number(7);
     assert_eq!(
@@ -49,12 +49,14 @@ fn a_draft_gets_its_id_first_and_its_number_and_creation_after() {
         ),
         "the ID first, where the draft keeps its place"
     );
-    let mut unnamed = Task::draft("x");
-    unnamed.mark_created(at(AT), None);
-    assert_eq!(
-        json!(unnamed),
-        json!({"name": "x", "created_at": AT, "updated_at": AT})
-    );
+    for no_one in [None, Some(crate::Actor::named(""))] {
+        let mut unnamed = Task::draft("x");
+        unnamed.mark_created(at(AT), no_one.as_ref());
+        assert_eq!(
+            json!(unnamed),
+            json!({"name": "x", "created_at": AT, "updated_at": AT})
+        );
+    }
 }
 
 #[test]
@@ -128,7 +130,10 @@ fn what_the_project_renamed_is_renamed_on_the_tasks_that_name_it() {
         "it isn't bug any more"
     );
     assert!(!task.rename(TextField::Priority, "P1", "P0"), "it has none");
-    assert!(task.rename_status("todo", "open") && !task.rename_status("todo", "x"));
+    let status = |id: &str| crate::StatusId::parse(id).unwrap();
+    assert!(
+        task.rename_status("todo", &status("open")) && !task.rename_status("todo", &status("x"))
+    );
     assert!(task.rename_in(ListField::Labels, "ux", "design"));
     assert!(
         task.rename_in(ListField::Labels, "api", "web"),

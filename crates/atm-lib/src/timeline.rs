@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use atm_common::inbox::{InboxItem, item_key};
 use atm_common::vocabulary::Kind;
-use atm_common::{Date, Error, Instant, Release, Result, Sprint, SprintState, Task};
+use atm_common::{
+    Date, Error, Instant, ProjectId, ProjectKey, Release, Result, Sprint, SprintState, Task,
+};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -117,7 +119,7 @@ pub struct Sources<'a> {
     /// The inbox's items, the archive's too.
     pub inbox: Vec<InboxItem>,
     /// The project's key, which its inbox's items are named with (`ATM-IN-3`, ATM-831).
-    pub project_key: Option<String>,
+    pub project_key: Option<ProjectKey>,
 }
 
 /// A day (a sprint's due or a release's target) as its start, UTC; none for one the calendar doesn't have
@@ -254,7 +256,7 @@ impl Default for Timeline {
 /// A project on all projects' timeline: its sprints and releases only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectPlan {
-    pub id: String,
+    pub id: ProjectId,
     pub name: String,
     pub sprints: Vec<SprintSpan>,
     pub releases: Vec<ReleaseMark>,
@@ -287,7 +289,7 @@ pub fn events_in(
         releases: releases_in(&sources.releases, window),
         tasks: tasks_in(&sources.tasks, kind_of, key_of, window, bucket),
         reviews: reviews_in(&sources.reviews, window, now),
-        inbox: inbox_in(&sources.inbox, sources.project_key.as_deref(), window),
+        inbox: inbox_in(&sources.inbox, sources.project_key.as_ref(), window),
     }
 }
 
@@ -456,7 +458,11 @@ fn reviews_in(reviews: &[ReviewDates], window: Window, now: Instant) -> Vec<Revi
 }
 
 /// The inbox's items added, injected and discarded in `window`, oldest first
-fn inbox_in(items: &[InboxItem], project_key: Option<&str>, window: Window) -> Vec<InboxEvent> {
+fn inbox_in(
+    items: &[InboxItem],
+    project_key: Option<&ProjectKey>,
+    window: Window,
+) -> Vec<InboxEvent> {
     let mut inbox: Vec<InboxEvent> = Vec::new();
     // Each event with the item's ID and its name (`ATM-IN-3`, ATM-831)
     let event = |at: Instant, kind: &'static str, item: &InboxItem| InboxEvent {
@@ -572,7 +578,7 @@ pub fn window_of(from: Option<&str>, to: Option<&str>, now: Instant) -> Result<W
 /// All projects' timeline (ATM-816, docs/timeline-design.md §3): each project's sprints and releases only (no tasks,
 /// reviews or inbox there), from each one's timeline, `(id, name, timeline)`, in the order given.
 #[must_use]
-pub fn across(window: Window, projects: Vec<(String, String, Timeline)>) -> ProjectsTimeline {
+pub fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> ProjectsTimeline {
     ProjectsTimeline {
         from: window.from,
         to: window.to,

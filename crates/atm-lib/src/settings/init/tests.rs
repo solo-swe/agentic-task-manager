@@ -112,8 +112,8 @@ fn an_existing_projects_settings_are_set_and_nothing_else() {
 fn a_project_is_given_an_id_once_and_one_without_data_none() {
     let mut p = project_with(&json!([]), &json!([]), &json!({}));
     let id = ensure_project_id(&mut p).unwrap().unwrap();
-    assert_eq!(id.len(), 8);
-    assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(id.as_str().len(), 8);
+    assert!(id.as_str().chars().all(|c| c.is_ascii_hexdigit()));
     assert_eq!(meta(&p)["id"], json!(id));
     assert_eq!(ensure_project_id(&mut p).unwrap(), None, "it has one");
     assert_eq!(ensure_project_id(&mut without_data()).unwrap(), None);

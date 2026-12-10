@@ -11,9 +11,9 @@ use crate::project::Project;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenamedComponent {
     /// Its ID before.
-    pub from: String,
+    pub from: ComponentId,
     /// Its ID now.
-    pub to: String,
+    pub to: ComponentId,
     /// The tasks in tasks.json that list it.
     pub tasks: usize,
     /// The archived tasks that list it.
@@ -21,11 +21,15 @@ pub struct RenamedComponent {
 }
 
 /// The tasks in `list` whose `components` hold `from` hold `to` in its place; how many.
-fn rename_component_in(list: &mut [Task], from: &str, to: &str) -> usize {
+fn rename_component_in(list: &mut [Task], from: &ComponentId, to: &ComponentId) -> usize {
     let mut n = 0;
     for task in list {
         // A task that listed both keeps one
-        if task.rename_in(atm_common::task::ListField::Components, from, to) {
+        if task.rename_in(
+            atm_common::task::ListField::Components,
+            from.as_str(),
+            to.as_str(),
+        ) {
             n += 1;
         }
     }
@@ -36,9 +40,12 @@ fn rename_component_in(list: &mut [Task], from: &str, to: &str) -> usize {
 /// label, globs and review mode stay; a task's `updated_at` too, as the rename is the component's.
 ///
 /// # Errors
-/// An unknown component, a new ID that isn't one or is another component's.
-pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<RenamedComponent> {
-    let new_id = ComponentId::parse(new)?;
+/// An unknown component, a new ID that is another component's.
+pub fn rename_component(
+    project: &mut Project,
+    id: &str,
+    new: &ComponentId,
+) -> Result<RenamedComponent> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = component_place(&vocab, id)?;
@@ -48,21 +55,22 @@ pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<Re
                 repr_str(id)
             )));
         }
-        if vocab.find_component(new).is_some() {
+        if vocab.find_component(new.as_str()).is_some() {
             return Err(invalid(format!(
                 "there is already a component {}",
-                repr_str(new)
+                repr_str(new.as_str())
             )));
         }
         let mut components = vocab.components.clone();
-        components[at].rename(new_id.clone());
+        let from = components[at].id().clone();
+        components[at].rename(new.clone());
         work.record.set_components(&components);
         let (tasks, archived) =
-            crate::lookup::in_both(work, |list| rename_component_in(list, id, new))?;
+            crate::lookup::in_both(work, |list| rename_component_in(list, &from, new))?;
         Vocabulary::of_record(&work.record)?;
         Ok(RenamedComponent {
-            from: id.to_string(),
-            to: new.to_string(),
+            from,
+            to: new.clone(),
             tasks,
             archived,
         })

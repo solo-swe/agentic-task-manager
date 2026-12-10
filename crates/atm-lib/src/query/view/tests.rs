@@ -57,10 +57,11 @@ fn every_fact_is_served_in_its_order() {
     let mut statuses = CodeReviewStatuses::default();
     statuses.insert("r1", "waiting");
     let mut foreign = ForeignTasks::default();
+    let p = atm_common::ProjectUid::parse("p").unwrap();
     foreign.insert(
-        atm_common::ForeignReference::of("p", "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01").unwrap(),
+        atm_common::ForeignReference::of(&p, "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01").unwrap(),
         ForeignTask {
-            project: "p".into(),
+            project: p,
             state: ForeignTaskState::Unregistered,
         },
     );

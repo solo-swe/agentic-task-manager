@@ -4,7 +4,7 @@
 //! no store or rule needs: the files' names, the shape of an ID, the limits, the states. The rules (who may move an
 //! item, from which state) are atm-lib's `inbox`; the files, atm-db's.
 
-use crate::{Error, Result};
+use crate::{Error, ProjectKey, Result};
 
 mod item;
 mod record;
@@ -163,9 +163,9 @@ pub fn item_number(id: &str) -> Option<u64> {
 /// How item number `n` is named (ATM-831): with its project's key, `ATM-IN-12`, so it names one item across projects;
 /// `IN-12` in a project without a key. The file keeps `IN-12` (`id`): the key is derived, as a task's is.
 #[must_use]
-pub fn item_key(project_key: Option<&str>, n: u64) -> String {
-    match project_key.map(str::trim).filter(|k| !k.is_empty()) {
-        Some(key) => format!("{key}-{PREFIX}{n}"),
+pub fn item_key(project_key: Option<&ProjectKey>, n: u64) -> String {
+    match project_key {
+        Some(key) => format!("{}-{PREFIX}{n}", key.as_str()),
         None => item_id(n),
     }
 }
@@ -245,10 +245,9 @@ mod tests {
     /// ATM-831: an item named with its project's key, which makes it one item across projects
     #[test]
     fn an_item_is_named_with_its_projects_key() {
-        assert_eq!(item_key(Some("ATM"), 15), "ATM-IN-15");
-        for no_key in [None, Some(""), Some("  ")] {
-            assert_eq!(item_key(no_key, 15), "IN-15");
-        }
+        let atm = ProjectKey::parse("ATM").unwrap();
+        assert_eq!(item_key(Some(&atm), 15), "ATM-IN-15");
+        assert_eq!(item_key(None, 15), "IN-15");
         for (reference, named) in [
             ("IN-15", Some((None, 15))),
             ("in-3", Some((None, 3))),

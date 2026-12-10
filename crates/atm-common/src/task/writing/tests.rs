@@ -29,7 +29,7 @@ fn stored(task: &Task) -> String {
 #[test]
 fn a_status_is_set_in_its_place() {
     let mut t = task(json!({"id": "T-1", "status": "todo", "name": "N"}));
-    t.set_status("in_progress");
+    t.set_status(&crate::StatusId::parse("in_progress").unwrap());
     assert_eq!(
         stored(&t),
         r#"{"id":"T-1","status":"in_progress","name":"N"}"#
@@ -116,27 +116,31 @@ fn a_start_begins_a_new_round_of_work() {
     let mut t = task(json!({
         "id": "T-1", "review_requested_at": EARLIER, "completed_at": EARLIER, "completed_by": "a", "agent": "old"
     }));
-    t.start(at(AT), Some("bob"));
+    t.start(at(AT), Some(&Actor::named("claude:1")));
     assert_eq!(
         json!(t),
-        json!({"id": "T-1", "started_at": AT, "started_by": "bob"})
+        json!({"id": "T-1", "started_at": AT, "started_by": "claude:1"})
     );
-    let mut unnamed = task(json!({}));
-    unnamed.start(at(AT), None);
-    assert_eq!(json!(unnamed), json!({"started_at": AT}));
+    for no_one in [None, Some(Actor::named(""))] {
+        let mut unnamed = task(json!({}));
+        unnamed.start(at(AT), no_one.as_ref());
+        assert_eq!(json!(unnamed), json!({"started_at": AT}));
+    }
 }
 
 #[test]
 fn a_completion_records_who_and_the_commit_when_given() {
     let mut t = task(json!({}));
-    t.complete(at(AT), Some("bob"), Some("abc"));
+    t.complete(at(AT), Some(&Actor::named("bob")), Some("abc"));
     assert_eq!(
         stored(&t),
         format!(r#"{{"completed_at":"{AT}","completed_by":"bob","commit":"abc"}}"#)
     );
-    let mut bare = task(json!({}));
-    bare.complete(at(AT), None, None);
-    assert_eq!(json!(bare), json!({"completed_at": AT}));
+    for no_one in [None, Some(Actor::named(""))] {
+        let mut bare = task(json!({}));
+        bare.complete(at(AT), no_one.as_ref(), None);
+        assert_eq!(json!(bare), json!({"completed_at": AT}));
+    }
 }
 
 #[test]

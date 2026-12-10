@@ -5,7 +5,7 @@
 use serde::{Serialize, Serializer};
 
 use super::{InboxItem, ReplyKind, item_key};
-use crate::Instant;
+use crate::{Instant, ProjectKey};
 
 /// What a task an injected item became is now (ATM-773).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -116,14 +116,14 @@ pub struct ThreadReply {
 pub struct ChangedItem {
     pub item: InboxItem,
     /// The project's key, which names the item (`ATM-IN-15`, ATM-831); none in a project without one.
-    pub project_key: Option<String>,
+    pub project_key: Option<ProjectKey>,
 }
 
 impl ChangedItem {
     /// How the item is named: `ATM-IN-15`, or `IN-15` in a project without a key.
     #[must_use]
     pub fn key(&self) -> String {
-        item_key(self.project_key.as_deref(), self.item.number())
+        item_key(self.project_key.as_ref(), self.item.number())
     }
 }
 
@@ -151,7 +151,7 @@ impl Serialize for ChangedItem {
 pub struct ShownItem {
     pub item: InboxItem,
     /// The project's key, which names the item; none in a project without one.
-    pub project_key: Option<String>,
+    pub project_key: Option<ProjectKey>,
     /// What each task it became is now, in the order it names them; none for an item with no tasks, or where they
     /// weren't read.
     pub task_states: Option<Vec<TaskState>>,
@@ -161,7 +161,7 @@ impl ShownItem {
     /// How the item is named: `ATM-IN-15`, or `IN-15` in a project without a key.
     #[must_use]
     pub fn key(&self) -> String {
-        item_key(self.project_key.as_deref(), self.item.number())
+        item_key(self.project_key.as_ref(), self.item.number())
     }
 }
 

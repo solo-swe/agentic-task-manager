@@ -102,7 +102,7 @@ fn a_tasks_state_is_read_whatever_it_is() {
 fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
     let changed = ChangedItem {
         item: InboxItem::new(3, "an idea", "Ada", at(), None),
-        project_key: Some("ATM".into()),
+        project_key: Some(crate::ProjectKey::parse("ATM").unwrap()),
     };
     assert_eq!(changed.key(), "ATM-IN-3");
     let served = serde_json::to_value(&changed).unwrap();

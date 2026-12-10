@@ -1,6 +1,6 @@
 //! `atm component`: the project's components (the Python atm's `cli/commands/component.py`): list, add, edit, rename.
 
-use atm_common::{FieldChange, Result};
+use atm_common::{ComponentId, FieldChange, Result};
 use atm_lib::components::{
     ComponentDetails, ComponentEdit, ComponentMove, add_component, edit_component, list_components,
     rename_component,
@@ -244,6 +244,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                 println!("[dry-run] would rename component {component_id} to {new}");
                 return Ok(());
             }
+            let new = ComponentId::parse(&new)?;
             let renamed = rename_component(folder.project()?, &component_id, &new)?;
             if ctx.json {
                 print_json(&json!({

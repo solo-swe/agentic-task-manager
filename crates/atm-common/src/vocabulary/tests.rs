@@ -435,7 +435,7 @@ fn the_statuses_of_a_kind_are_in_the_projects_order() {
     ]})))
     .unwrap();
     assert_eq!(own.statuses_of(Kind::Todo), ["backlog", "ready"]);
-    assert_eq!(own.statuses_of(Kind::Review), Vec::<&str>::new());
+    assert_eq!(own.statuses_of(Kind::Review), [] as [&crate::StatusId; 0]);
 }
 
 #[test]
@@ -457,12 +457,21 @@ fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
             .to_string(),
         "--status x is not one of the done statuses (the project has no such status); use done"
     );
-    // A kind the project has no status of: none
+    // A kind the project has no status of: refused
     let own = Vocabulary::of_info(&info(json!({"statuses": [
         {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
     ]})))
     .unwrap();
-    assert_eq!(own.status_for(Kind::Review, None).unwrap(), "");
+    assert_eq!(
+        own.status_for(Kind::Review, None).unwrap_err().to_string(),
+        "the project has no review status"
+    );
+    assert_eq!(
+        own.status_for(Kind::Review, Some("doing"))
+            .unwrap_err()
+            .to_string(),
+        "--status doing is not one of the review statuses (its kind is active); use "
+    );
 }
 
 /// Each field the lenient read listed, by its record, its name and what it holds

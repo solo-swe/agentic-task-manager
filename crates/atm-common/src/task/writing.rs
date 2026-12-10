@@ -6,7 +6,12 @@ use super::{CodeReviewLink, HistoryEntry, Question, Task};
 use crate::coordination::WaitingEntry;
 use crate::json_record::Layout;
 use crate::vocabulary::{Kind, Vocabulary};
-use crate::{Actor, Instant, PullRequestRef};
+use crate::{Actor, Instant, PullRequestRef, StatusId};
+
+/// The name the task stores of who acted: none when no one is, or one with an empty name.
+pub(super) fn named(by: Option<&Actor>) -> Option<String> {
+    by.map(ToString::to_string).filter(|b| !b.is_empty())
+}
 
 /// A list field gains `entry` at its end: its first, when the task has none, or none that is a list.
 fn push<T>(list: &mut Option<Vec<T>>, layout: &mut Layout, name: &str, entry: T) {
@@ -18,7 +23,7 @@ impl Task {
     /// Every change records when, and by whom when someone is named (CLI-3.5).
     pub fn touch(&mut self, by: Option<&Actor>, at: Instant) {
         Self::put(&mut self.updated_at, &mut self.layout, "updated_at", at);
-        if let Some(by) = by.map(ToString::to_string).filter(|b| !b.is_empty()) {
+        if let Some(by) = named(by) {
             Self::put(&mut self.updated_by, &mut self.layout, "updated_by", by);
         }
     }
@@ -33,10 +38,18 @@ impl Task {
         at: Instant,
         keep_commit: bool,
     ) {
+        // A project with no to-do status: the defaults' (todo)
         let todo = vocab
             .statuses_of(Kind::Todo)
             .first()
-            .map_or_else(|| "todo".into(), |s| (*s).to_string());
+            .copied()
+            .or_else(|| {
+                crate::vocabulary::default_statuses()
+                    .iter()
+                    .find(|s| s.kind == Kind::Todo)
+                    .map(|s| &s.id)
+            })
+            .cloned();
         // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `at`
         // while an agent was still at it
         let stopped = match self.kind(vocab) {
@@ -47,7 +60,9 @@ impl Task {
             _ => None,
         };
         self.end_attempt(stopped.unwrap_or(at), None);
-        self.set_status(&todo);
+        if let Some(todo) = todo {
+            self.set_status(&todo);
+        }
         self.touch(by, at);
         self.clear_attempt();
         if !keep_commit {
@@ -98,12 +113,12 @@ impl Task {
     }
 
     /// Its status becomes `status` (one of the project's own).
-    pub fn set_status(&mut self, status: &str) {
+    pub fn set_status(&mut self, status: &StatusId) {
         Self::put(
             &mut self.status,
             &mut self.layout,
             "status",
-            status.to_string(),
+            status.as_str().to_string(),
         );
     }
 
@@ -207,29 +222,24 @@ impl Task {
 
     /// Its work started at `at`, by `by` when someone is named: a new round of work, so what the last one left (its
     /// review asked for, its completion) goes.
-    pub fn start(&mut self, at: Instant, by: Option<&str>) {
+    pub fn start(&mut self, at: Instant, by: Option<&Actor>) {
         let layout = &mut self.layout;
         Self::put(&mut self.started_at, layout, "started_at", at);
         Self::take(&mut self.review_requested_at, layout, "review_requested_at");
         Self::take(&mut self.completed_at, layout, "completed_at");
         Self::take(&mut self.completed_by, layout, "completed_by");
         Self::take(&mut self.agent, layout, "agent");
-        if let Some(by) = by {
-            Self::put(&mut self.started_by, layout, "started_by", by.to_string());
+        if let Some(by) = named(by) {
+            Self::put(&mut self.started_by, layout, "started_by", by);
         }
     }
 
     /// Done at `at`, by `by` when someone is named, with its `commit` when one is given.
-    pub fn complete(&mut self, at: Instant, by: Option<&str>, commit: Option<&str>) {
+    pub fn complete(&mut self, at: Instant, by: Option<&Actor>, commit: Option<&str>) {
         let layout = &mut self.layout;
         Self::put(&mut self.completed_at, layout, "completed_at", at);
-        if let Some(by) = by {
-            Self::put(
-                &mut self.completed_by,
-                layout,
-                "completed_by",
-                by.to_string(),
-            );
+        if let Some(by) = named(by) {
+            Self::put(&mut self.completed_by, layout, "completed_by", by);
         }
         if let Some(commit) = commit {
             Self::put(&mut self.commit, layout, "commit", commit.to_string());
@@ -331,8 +341,9 @@ impl Task {
     /// review there): its status there, and who it waits on, its questions and its review's state when the record
     /// has them. Questions longer than a note are left out (the record reads only those a question may be).
     pub fn wait_as(&mut self, record: &WaitingEntry) {
-        if let Some(status) = record.status() {
-            self.set_status(status);
+        // The status there, as that copy's task file has it: one that is no status ID is none
+        if let Some(status) = record.status().and_then(|s| StatusId::parse(s).ok()) {
+            self.set_status(&status);
         }
         let layout = &mut self.layout;
         if let Some(on) = record.waiting_on().filter(|on| !on.is_empty()) {

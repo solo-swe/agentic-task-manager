@@ -146,6 +146,7 @@ impl Workspaces {
     /// The registered projects, in any workspace, whose short name (`meta.key`, ADR-007 §2) is `key` in any case, other
     /// than the one at `except` (the project asking, by where its runtime found it; a folder's however it is spelled):
     /// `(workspace, project's name)`, for `atm project key set`'s warning. A project that can't be read is left out.
+    /// `key` is text: doctor also asks with the text a `meta.key` that is no key holds.
     #[must_use]
     pub fn key_users(
         &self,
@@ -169,9 +170,7 @@ impl Workspaces {
                 let Ok(record) = project.store().record() else {
                     continue;
                 };
-                if atm_common::keys::project_key(record)
-                    .is_some_and(|k| k.eq_ignore_ascii_case(key))
-                {
+                if record.key().is_some_and(|k| k.is_named(key)) {
                     let name = entry
                         .name()
                         .or(entry.id().map(ProjectId::as_str))

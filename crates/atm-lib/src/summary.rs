@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use atm_common::actor::is_agent;
-use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
+use atm_common::keys::{key_of, keys_format, label_of, number_of, with_key};
 use atm_common::py::strip;
 use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
 use atm_common::task::{CodeReviewLink, Note};
@@ -768,9 +768,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         git: git_summary(project, &tasks),
         description: description(record.description()),
         // Null without one
-        key: project_key(record)
-            .filter(|k| !k.is_empty())
-            .map(String::from),
+        key: record.key().cloned(),
         last_activity: last,
         completions_14d: completions,
         board: board(&shown, &tasks, &kinds, &todo_refs, current, &live, true),

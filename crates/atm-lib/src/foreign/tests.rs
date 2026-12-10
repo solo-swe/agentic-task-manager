@@ -64,9 +64,14 @@ fn scene() -> MemoryRuntime {
     MemoryRuntime::of(a()).listing("default", "atm", b())
 }
 
+/// The project whose `meta.id` is `id`
+fn uid(id: &str) -> ProjectUid {
+    ProjectUid::parse(id).unwrap()
+}
+
 /// B's ATM-1, as A names it
 fn reference() -> ForeignReference {
-    ForeignReference::of("b-id", API).unwrap()
+    ForeignReference::of(&uid("b-id"), API).unwrap()
 }
 
 fn address(name: &str) -> ProjectAddress {
@@ -120,13 +125,13 @@ fn another_projects_task_is_served_as_found_missing_or_unregistered_in_its_order
     let registration = ForeignRegistration {
         name: Some("atm".into()),
         places: vec![ProjectPlace {
-            workspace: "default".into(),
-            project: Some("atm".into()),
+            workspace: WorkspaceId::parse("default").unwrap(),
+            project: Some(ProjectId::parse("atm").unwrap()),
         }],
     };
     let shown = |state| {
         serde_json::to_string(&ForeignTask {
-            project: "p1".into(),
+            project: uid("p1"),
             state,
         })
         .unwrap()
@@ -172,12 +177,12 @@ fn another_projects_task_is_served_as_found_missing_or_unregistered_in_its_order
 #[test]
 fn the_tasks_a_task_names_keep_the_order_and_first_answer_of_each_reference() {
     let unregistered = |project: &str| ForeignTask {
-        project: project.into(),
+        project: uid(project),
         state: ForeignTaskState::Unregistered,
     };
     let (b1, a1) = (
-        ForeignReference::of("b", API).unwrap(),
-        ForeignReference::of("a", API).unwrap(),
+        ForeignReference::of(&uid("b"), API).unwrap(),
+        ForeignReference::of(&uid("a"), API).unwrap(),
     );
     let mut named = ForeignTasks::default();
     assert!(named.is_empty());
@@ -185,7 +190,10 @@ fn the_tasks_a_task_names_keep_the_order_and_first_answer_of_each_reference() {
     named.insert(a1, unregistered("a"));
     named.insert(b1.clone(), unregistered("other"));
     assert_eq!(named.get(&b1).map(|t| t.project.as_str()), Some("b"));
-    assert_eq!(named.get(&ForeignReference::of("c", API).unwrap()), None);
+    assert_eq!(
+        named.get(&ForeignReference::of(&uid("c"), API).unwrap()),
+        None
+    );
     assert_eq!(
         json!(named).as_object().unwrap().keys().collect::<Vec<_>>(),
         [&format!("b:{API}"), &format!("a:{API}")]
@@ -250,7 +258,7 @@ fn another_projects_archived_or_skipped_task_meets_a_dependency_as_it_would_ther
             "duplicate_of": API})));
     });
     assert_eq!(
-        status(&runtime, &ForeignReference::of("b-id", dup).unwrap()).map(|d| d.met),
+        status(&runtime, &ForeignReference::of(&uid("b-id"), dup).unwrap()).map(|d| d.met),
         Some(true)
     );
     // Archived skipped: not met
@@ -275,7 +283,7 @@ fn an_unchanged_project_is_not_read_again_until_it_expires() {
         );
     }
     assert_eq!(reads(runtime.foreign_cache(), &b), 1);
-    let version = version(&runtime, &["b-id".into()]);
+    let version = version(&runtime, &[uid("b-id")]);
 
     // Fresh, unchanged: the same snapshot
     let fresh = ForeignProjectCache::new(FRESH_FOR);
@@ -298,7 +306,7 @@ fn an_unchanged_project_is_not_read_again_until_it_expires() {
     assert!(!Arc::ptr_eq(&first, &changed));
     assert_ne!(changed.generation, first.generation);
     assert_eq!(reads(&fresh, &b), 2);
-    assert_ne!(super::version(&runtime, &["b-id".into()]), version);
+    assert_ne!(super::version(&runtime, &[uid("b-id")]), version);
 }
 
 #[test]
@@ -314,7 +322,7 @@ fn a_project_removed_from_the_workspaces_is_unregistered_on_the_next_use() {
         ForeignTaskState::Unregistered
     );
     assert_eq!(
-        version(&runtime, &["b-id".into()]),
+        version(&runtime, &[uid("b-id")]),
         ProjectVersions(vec![None])
     );
 }
@@ -383,7 +391,7 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
         json!({"id": "ATM-1", "status": "done, archived", "name": "the API", "reference": shown})
     );
     // The project hasn't the task
-    let other = ForeignReference::of("b-id", NONE).unwrap();
+    let other = ForeignReference::of(&uid("b-id"), NONE).unwrap();
     let mut lookup = Lookup::of(&a);
     assert_eq!(
         json!(crate::query::foreign_dependency(
@@ -464,7 +472,9 @@ fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
     let before = named_version(&a);
     assert_eq!(before.0.len(), 1);
     assert!(before.0[0].is_some());
-    let c = ForeignReference::of("c-id", NONE).unwrap().to_string();
+    let c = ForeignReference::of(&uid("c-id"), NONE)
+        .unwrap()
+        .to_string();
     a.change(|work| {
         let mut post = json!(work.tasks()[0]);
         post["related"] = json!([c]);

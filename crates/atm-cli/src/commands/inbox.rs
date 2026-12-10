@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ReplyKind, ShownItem};
-use atm_common::{Error, Instant, Result};
+use atm_common::{Error, Instant, ProjectKey, Result};
 use atm_lib::Project;
 use atm_lib::inbox;
 use clap::{Args, Subcommand};
@@ -260,14 +260,12 @@ fn other_project(here: &Project, name: &str) -> Result<Project> {
 fn item_and_project<'a>(
     item: &'a str,
     project: Option<&'a str>,
-    here: Option<&str>,
+    here: Option<&ProjectKey>,
 ) -> Result<(&'a str, Option<&'a str>)> {
     let elsewhere = match item.split_once(':') {
         Some((key, id)) if !key.trim().is_empty() => Some((key.trim(), id)),
         _ => match atm_common::inbox::item_reference(item) {
-            Some((Some(key), _))
-                if project.is_some() || !here.is_some_and(|h| h.eq_ignore_ascii_case(key)) =>
-            {
+            Some((Some(key), _)) if project.is_some() || !here.is_some_and(|h| h.is_named(key)) => {
                 Some((key, item))
             }
             _ => None,
@@ -356,7 +354,7 @@ fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
 fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&str>) -> Result<()> {
     let here = folder.project()?;
     let key = inbox::key_of(here)?;
-    let (id, project) = item_and_project(item, project, key.as_deref())?;
+    let (id, project) = item_and_project(item, project, key.as_ref())?;
     let shown = match project {
         None => inbox::show(here, id)?,
         Some(name) => inbox::show(&other_project(here, name)?, id)?,
@@ -430,7 +428,7 @@ struct ReplyTo {
 fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
     let actor = folder.actor(to.agent.as_deref());
     let here_key = inbox::key_of(folder.project()?)?;
-    let (id, project) = item_and_project(&to.item, to.project.as_deref(), here_key.as_deref())?;
+    let (id, project) = item_and_project(&to.item, to.project.as_deref(), here_key.as_ref())?;
     let (kind, answers) = match (&to.kind.answer, to.kind.question) {
         (Some(question), _) => (
             atm_common::inbox::ReplyKind::Answer,

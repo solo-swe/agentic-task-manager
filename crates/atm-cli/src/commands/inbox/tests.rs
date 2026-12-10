@@ -243,15 +243,16 @@ fn an_item_names_its_project_by_its_key_or_key_colon_id() {
         ("LFB:IN-3", None, Some("ATM"), ("IN-3", Some("LFB"))),
         ("IN-3", Some("LFB"), Some("ATM"), ("IN-3", Some("LFB"))),
     ];
+    let key = |k: &str| atm_common::ProjectKey::parse(k).unwrap();
     for (item, project, here, named) in cases {
         assert_eq!(
-            item_and_project(item, project, here).unwrap(),
+            item_and_project(item, project, here.map(key).as_ref()).unwrap(),
             named,
             "{item} {project:?}"
         );
     }
     assert_eq!(
-        item_and_project("LFB-IN-3", Some("WEB"), Some("ATM"))
+        item_and_project("LFB-IN-3", Some("WEB"), Some(&key("ATM")))
             .unwrap_err()
             .to_string(),
         "LFB-IN-3 names the project LFB, and --project another: give one"

@@ -17,12 +17,6 @@ pub fn keys_format(record: &ProjectRecord) -> bool {
     record.keys_format()
 }
 
-/// The project's short name (`meta.key`), if it has one.
-#[must_use]
-pub fn project_key(record: &ProjectRecord) -> Option<&str> {
-    record.key().map(ProjectKey::as_str)
-}
-
 /// A task's number in its project (`number`), if it has one.
 #[must_use]
 pub fn number_of(task: &Task) -> Option<u64> {
@@ -35,7 +29,7 @@ pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<String> {
     if !keys_format(record) {
         return None;
     }
-    Some(task_key(project_key(record)?, number_of(task)?))
+    Some(task_key(record.key()?.as_str(), number_of(task)?))
 }
 
 /// A copy of a task to show (ADR-007 §1): in a keys-format record, its `key` right after its `id` (worked out, never
@@ -234,12 +228,12 @@ pub fn resolve<'a, A: Borrow<Task>>(
         )?
         .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
     }
-    let key = project_key(record).unwrap_or_default();
+    let is_key = |prefix: &str| record.key().is_some_and(|key| key.is_named(prefix));
     let history: Vec<&str> = record.key_history().collect();
     let parsed = split_key(reference);
     if let Some((prefix, number)) = parsed {
         let has_number = |t: &Task| number_of(t) == Some(number);
-        if prefix.eq_ignore_ascii_case(key)
+        if is_key(prefix)
             && let Some(found) = one(
                 &matching(record, archive, &has_number),
                 reference,
@@ -266,10 +260,10 @@ pub fn resolve<'a, A: Borrow<Task>>(
     )? {
         return Ok(found);
     }
+    let key = record.key().map(ProjectKey::as_str).unwrap_or_default();
     Err(Error::NotFound(match parsed {
         Some((prefix, _))
-            if !prefix.eq_ignore_ascii_case(key)
-                && !history.iter().any(|h| prefix.eq_ignore_ascii_case(h)) =>
+            if !is_key(prefix) && !history.iter().any(|h| prefix.eq_ignore_ascii_case(h)) =>
         {
             format!(
                 "no task {}: {prefix} isn't this project's key ({key}) nor one it had",

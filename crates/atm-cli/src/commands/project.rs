@@ -151,7 +151,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
         KeyCommand::Show => {
             let project = folder.project()?;
             let record = project.store().record()?;
-            let key = atm_common::keys::project_key(record).map(String::from);
+            let key = record.key();
             let history: Vec<&str> = record.key_history().collect();
             if ctx.json {
                 print_json(&serde_json::json!({
@@ -175,22 +175,22 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
                 println!("[dry-run] would set the project's key to {key}");
                 return Ok(());
             }
+            let key = ProjectKey::parse(atm_common::py::strip(&key))?;
             let workspaces = folder.workspaces()?;
             let project = folder.project()?;
             // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
             let legacy = !atm_common::keys::keys_format(project.store().record()?);
-            let current =
-                atm_common::keys::project_key(project.store().record()?).map(String::from);
-            let set = if legacy && current.as_deref() == Some(key.trim()) {
+            let current = project.store().record()?.key().cloned();
+            let set = if legacy && current.as_ref() == Some(&key) {
                 atm_lib::settings::KeySet {
                     from: None,
-                    to: key.trim().to_string(),
+                    to: key,
                     history: Vec::new(),
                 }
             } else {
                 atm_lib::settings::set_project_key(project, &key)?
             };
-            let others = workspaces.key_users(&set.to, project.address().as_ref());
+            let others = workspaces.key_users(set.to.as_str(), project.address().as_ref());
             let migrated = if legacy {
                 super::db::maintenance(project)?.migrate_to_keys()?
             } else {

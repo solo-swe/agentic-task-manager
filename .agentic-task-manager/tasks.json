@@ -12464,7 +12464,7 @@
       "description": "Follow-up of ATM-918: the last of its follow-ups, an audit. Each follow-up (ATM-919 to ATM-924, ATM-926, ATM-927) types the strings in the code it changes; this task checks that nothing is left once they are done, and fixes what is.\n\n## Do\n- Go through every `str` and `String` in atm-lib's public API, and in the front ends' calls into it: is it any text (a message, a note, a name a person gave), or a value with its own type (a task's key and ID, a sprint's, release's and component's ID, a review's reference, a comment's ID, an agent, a status, a path in a project, a revision)?\n- Each that should have a type gets one, parsed at the front ends' edges as the workspace IDs are (a name looked up not found when it can't be one; a new one refused).\n- Each kept as text: a one-line reason where it isn't obvious.\n\n## Done\nNo `str` in atm-lib's API that is really an ID or another typed value; behavior changes listed for the changelog; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a25f46-62ca-7571-bfe6-146aaded1779",
         "01a25f46-64ce-71b5-92b3-23db9e2d670e",
@@ -12476,7 +12476,6 @@
         "01a25f46-7689-7163-a0d7-400d7be2386e",
         "01a25f4f-6933-7365-bd54-10be9b46a0ec",
         "01a260c8-d79f-74fe-a99f-c600d564e138",
-        "01a260c8-df8b-7532-9f02-9ae22db8f3de",
         "01a260e5-e86e-7536-94a3-2f8ebdff18f9",
         "01a260e6-c13d-72d8-9e35-19c24be24449",
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b",
@@ -12486,7 +12485,7 @@
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T19:14:23Z",
+      "updated_at": "2026-12-10T22:19:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12516,7 +12515,9 @@
           "text": "From ATM-928: a project’s own `meta.id` is text inside `ForeignReference`, and in `foreign::referenced`/`named_by`/`version`; it needs its own type, not the workspace’s `ProjectId`.",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-10T22:19:06Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a25f46-7065-71db-9f89-397c1517df14",
@@ -13296,7 +13297,7 @@
       "description": "Follow-up of ATM-935. The stored records (`ProjectEntry`, `Release`, `Sprint`, `Component`, the inbox, the coordination record, the workspaces) now read a field of the wrong type as absent and keep it, unread, in their `StoredLayout`. `atm db doctor` doesn't name these fields yet, and one check went quiet: a sprint whose `release` isn't a release's ID is no longer reported as \"not one of meta.releases\" (it used to be).\n\n## Do\n- A record can say which of its known fields it kept unread because they were malformed, as opposed to fields this atm doesn't know. Each record's known field names come from its own declaration, not from a hand-kept list.\n- `atm db doctor` names each malformed field: the record, the field, and what it holds. A malformed sprint release is reported again.\n- Unit tests for each record and for the doctor's report.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a26138-bc84-7049-9ef0-dd950a4816f4"
       ],
@@ -13305,7 +13306,7 @@
         "crates/atm-lib/src/check.rs"
       ],
       "created_at": "2026-12-10T19:14:11Z",
-      "updated_at": "2026-12-10T22:01:17Z",
+      "updated_at": "2026-12-10T22:19:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13319,7 +13320,7 @@
       "number": 936,
       "started_at": "2026-12-10T21:20:05Z",
       "started_by": "claude:04883633",
-      "commit": "c52bfb31ac6a6f787e1c62ba86fa9f3b8f27278d",
+      "commit": "a6f3e9c76b4376b783cbdeab0bd089d8743809a2",
       "code_reviews": [
         {
           "id": "01a261e0-fe1b-75b1-a135-50069b622b59",
@@ -13327,15 +13328,35 @@
         }
       ],
       "review_requested_at": "2026-12-10T21:34:24Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-10T21:34:24Z",
           "kind": "review",
           "text": "CR-298: atm db doctor names the typed records malformed fields",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T22:18:55Z",
+          "kind": "note",
+          "text": "Approved: in CR-298 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T22:19:01Z",
+          "kind": "outcome",
+          "text": "Approved in CR-298: doctor names every field of the typed records by three rules, a required field missing or empty and a field of an unexpected type are errors, an optional field may be empty.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-10T21:34:24Z",
+          "to": "2026-12-10T22:18:55Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-10T22:19:01Z",
+      "completed_by": "claude:04883633"
     }
   ]
 }

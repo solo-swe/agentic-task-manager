@@ -39,7 +39,7 @@ pub fn waiting_of(projects: &[ProjectListEntry]) -> Vec<ProjectNeed> {
         .iter()
         .filter_map(|p| {
             Some(need(
-                p.id.as_deref()?,
+                p.id.as_ref()?.as_str(),
                 p.name.as_deref().unwrap_or_default(),
                 &p.summary.as_ref()?.needs_you,
             ))
@@ -280,7 +280,7 @@ mod tests {
     fn a_listing_without_summaries_needs_nothing() {
         assert_eq!(waiting_of(&[]), Vec::new());
         let entry = |id: Option<&str>, missing| ProjectListEntry {
-            id: id.map(String::from),
+            id: id.map(|id| atm_common::ProjectId::parse(id).unwrap()),
             name: Some("Gone".into()),
             path: "/gone".into(),
             missing,

@@ -100,7 +100,7 @@ flowchart TB
     TypedTask["a task of typed fields, read and written by serde only through its Layout: Instant times, SprintId, ReleaseId, PullRequestRef, its notes (Note, NoteText), questions and answers, history entries and code review links stored records, kept typed in the coordination records and what is served; a status change's input one StatusCommand of each command's typed arguments, a new task's one NewTask read by serde (ATM-932, CR-295)"]:::done
     TypedSettings["the project's settings a ProjectInfo (atm-common): its meta's typed fields read and written by serde only through its Layout, ProjectUid, ProjectKey, the vocabularies' TermEntry, Workflow (WorkflowType, TrailerRule), the sprints, releases and components (each written as its file has it, served through atm-lib's SprintDetails, ReleaseDetails and ComponentDetails, CR-297), its archive settings, logo and counters; the REST snapshot serves it as before, the merge driver still reads the raw JSON (ATM-934)"]:::done
     MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): an error in every record, the settings the vocabulary can't use first (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries); an optional field's empty text none; a required field missing or empty an error too (check/required.rs: a task's id, name, type, status; an inbox item's text; a decision's command)"]:::done
-    TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+    TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925): StatusId, ProjectKey through every keyed lookup, ProjectUid for meta.id and other projects, ProjectId and WorkspaceId in the lists and the timeline, an Actor for who started, finished or made a task, a renamed release's and component's new ID; a name to look up stays text"]:::done
   end
 
   subgraph finish["closing ATM-918"]
@@ -217,8 +217,14 @@ flowchart TB
   lists it as a `MalformedSetting` and reads on, where `of_info` refuses the project) is named first. Round 3, three
   rules: a required field missing or empty is an error (`check/required.rs`); an optional one missing or empty is
   fine; a field atm can't read is an error, in every record (atm itself still reads it as missing).
-  **Next:** ATM-925, the typed-strings audit; then ATM-918's final steps: the unit coverage of the front ends, the
-  report and the code review.
+- **ATM-925 done (in review):** the typed-strings audit of atm-lib's public API and the front ends' calls into it. A
+  status's ID is a `StatusId` (`Status.id`, `status_for`, `set_status`); `ProjectKey` runs through every keyed lookup
+  (`keys::project_key` gone); `meta.id` is a `ProjectUid` in `ForeignReference` and the other projects' lookups;
+  `ProjectId`/`WorkspaceId` in the project lists and the timeline; `Task::start`/`complete`/`mark_created` take an
+  `Actor`; a renamed release's and component's new ID is parsed at the CLI's edge. A name to look up stays text (not
+  found when it can't be one). What is left: the sprint lookups' `SprintId`, the inbox item's reference,
+  `SprintNumbers` (the handoff's ATM-925 section).
+  **Next:** ATM-918's final steps: the unit coverage of the front ends, the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

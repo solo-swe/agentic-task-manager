@@ -31,7 +31,7 @@ fn served(
 ) -> Value {
     json!(ShownItem {
         item: item.clone(),
-        project_key: project_key.map(String::from),
+        project_key: project_key.map(|k| crate::ProjectKey::parse(k).unwrap()),
         task_states,
     })
 }

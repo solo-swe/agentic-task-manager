@@ -920,6 +920,43 @@ those this atm doesn't know, and `atm db doctor` names each.
   (id, &Task), ..)`. The CLI suite's `edit.json` "check: errors and warnings" expects `error: T-2: 'phase' holds
   'zero', …` among the errors; `archive.json` "check covers both files" gives its archived tasks a name and type.
 
+## ATM-925: typed strings, the audit
+
+Every `str`/`String` of atm-lib's public API (atm-common's re-exported types too) and of the front ends' calls into it
+was looked at; what names something got its type, the existing ones reused, and one added.
+- New: `StatusId` (`ids.rs`, a short ID): `Status.id`, `Vocabulary::statuses_of -> Vec<&StatusId>`, `status_for ->
+  Result<StatusId>`, `Task::set_status(&StatusId)`, `rename_status(from: &str, to: &StatusId)` (`from` is the file's
+  text). A waiting copy's status that is no status ID is none (`wait_as`). A task's `status` field stays text (ATM-932).
+  `ProjectKey::is_named(&str)`: a key matched as typed, case ignored.
+- `ProjectKey` through every keyed lookup: `keys::project_key()` went (`record.key()`); `inbox::item_key(Option<&ProjectKey>,
+  n)`, `ChangedItem`/`ShownItem.project_key`, `ProjectSummary.key`, `Snapshot::key()`, `OtherProject.key`,
+  `timeline::Sources.project_key`, `inbox_in`, `asked_in`, the CLI's `item_and_project`; `set_project_key(project,
+  &ProjectKey)` and `KeySet { from: Option<ProjectKey>, to: ProjectKey }`, parsed at the CLI's edge (after the dry run).
+- `ProjectUid` for `meta.id`: `ForeignReference { project: ProjectUid, task: String }` (`of(&ProjectUid, task)`,
+  `project() -> &ProjectUid`), `foreign::referenced`/`named_by -> Vec<ProjectUid>`, `version(runtime, &[ProjectUid])`,
+  `project_by_id`, `ForeignTask.project`, `OtherProject.id`, `SummaryRecord.others`, `Snapshot.meta_id`, the foreign
+  cache's maps; `ensure_project_id -> Option<ProjectUid>`, `ProjectSetup.project_id`.
+- `ProjectId`/`WorkspaceId`: `ProjectListEntry.id`, `ProjectPlan.id`, `timeline::across`, `ProjectPlace`, the
+  registry's stamp. The front ends (`routes/timeline.rs`, the app's timeline and badge) take them as they are.
+- `Actor`: `Task::start(at, Option<&Actor>)`, `complete(at, Option<&Actor>, commit)`, `mark_created(at, Option<&Actor>)`,
+  `edit::new_task`/`add_tasks(.., Option<&Actor>)`, one rule for the name (`writing::named`: an empty name is no one).
+- `ReleaseId`/`ComponentId` for a new ID: `rename_release(project, id, &ReleaseId)`, `rename_component(project, id,
+  &ComponentId)`, their `RenamedRelease`/`RenamedComponent { from, to }` typed; parsed at the CLI's edge.
+- Kept as text, each with its reason: a task's ID, references and fields (ATM-932); a name to look up (`--status`,
+  a release, component or sprint ID given to find one: one that can't be one is not found, with the list, as before);
+  `key_users` and `shared_key_warning` (doctor asks with a malformed `meta.key`'s text); `registered_project`'s name (a
+  key or an ID as typed); `KeySet.history` (a legacy prefix is no key); `SearchResults` and `AskedItem.project` (served
+  as `""` for a project without an ID); `window_of` (it is the edge's parser); messages, notes, labels and lines.
+- The REST JSON, the CLI's `--json` and the files written are unchanged (every type serializes as its text).
+- Behavior (for the changelog): a status change to a kind the project has no status of (`atm task state review` with
+  no review status) is refused, `the project has no review status` (it wrote an empty status). A task's `started_by`,
+  `completed_by` and `created_by` skip an actor with an empty name, as `updated_by` did. `atm project key set`, `atm
+  release rename` and `atm component rename` check the new ID before opening the project (the same messages; a run
+  outside a project now names the bad ID first). A waiting copy's status that is no status ID is left out (`wait_as`).
+- Left: the sprint lookups and `rename_sprint`'s new name (`SprintId`); `archive_release`/`release_notes`/`edit_release`/
+  `mark_release`/`add_release`'s ID (a lookup or parsed inside); the inbox item's reference (`IN-N` or `KEY-IN-N`);
+  `SprintNumbers`' fields; `RenamedTerm`'s IDs (a type or priority ID has no type).
+
 ## ATM-933: time typed
 
 From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".

@@ -8,7 +8,9 @@
 
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::task::{Answer, NoteKind, NoteText, Question};
-use atm_common::{Actor, Error, ForeignReference, Instant, Kind, Result, Task, TaskId, Vocabulary};
+use atm_common::{
+    Actor, Error, ForeignReference, Instant, Kind, Result, StatusId, Task, TaskId, Vocabulary,
+};
 
 /// A status command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -527,6 +529,7 @@ pub fn change_status(
             .sources()
             .iter()
             .flat_map(|k| vocab.statuses_of(*k))
+            .map(StatusId::as_str)
             .collect();
         return Err(fail(format!(
             "can't {} {id}: it is {}, not {}",
@@ -608,15 +611,13 @@ fn apply(
     }
 
     let status = if command.decision().is_some() && status.is_none() {
-        // It stays in its review status (a project may have several)
-        current.unwrap_or_default().to_string()
+        // It stays in its review status (a project may have several): one the vocabulary knows, so an ID
+        StatusId::parse(current.unwrap_or_default())?
     } else {
         vocab.status_for(new, status)?
     };
     task.set_status(&status);
     task.touch(agent, stamp);
-    let name = agent.map(ToString::to_string);
-    let named = name.as_deref().filter(|a| !a.is_empty());
 
     match change {
         StatusCommand::Block { on, cause } => {
@@ -663,10 +664,10 @@ fn apply(
             task.add_note(NoteKind::Note, &text, agent, stamp);
         }
         StatusCommand::Start => {
-            task.start(stamp, named);
+            task.start(stamp, agent);
         }
         StatusCommand::Done { commit, .. } => {
-            task.complete(stamp, named, commit.as_ref().map(Commit::as_str));
+            task.complete(stamp, agent, commit.as_ref().map(Commit::as_str));
             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
             let batch = old == Kind::Active
                 && agent.is_some_and(Actor::is_agent)

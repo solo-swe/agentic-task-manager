@@ -112,7 +112,8 @@ fn show(project: &Project, id: &str) -> Result<Value> {
 }
 
 fn asked_in(name: &str, there: (&str, &str), there_key: Option<&str>, inbox: &Inbox) -> Vec<Value> {
-    super::asked_in(name, there, there_key, inbox)
+    let there_key = there_key.map(|k| atm_common::ProjectKey::parse(k).unwrap());
+    super::asked_in(name, there, there_key.as_ref(), inbox)
         .iter()
         .map(|asked| json!(asked))
         .collect()

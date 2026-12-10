@@ -1,8 +1,8 @@
 //! The summary as it is served (docs/multi-project-api.md §3.2): each struct's fields in the order the dashboard has
 //! always had them, a task's `key` last and only in a keys-format project.
 
-use atm_common::Instant;
 use atm_common::review::ReviewRef;
+use atm_common::{Instant, ProjectKey};
 use serde::Serialize;
 
 use crate::sprints::{SprintDeadline, SprintProgress};
@@ -229,7 +229,7 @@ pub struct ProjectSummary {
     /// `meta.description`, capped.
     pub description: Option<String>,
     /// Its short name (`meta.key`), which the app's tabs are titled by (ATM-754).
-    pub key: Option<String>,
+    pub key: Option<ProjectKey>,
     pub last_activity: Option<Instant>,
     pub completions_14d: [u64; super::SUMMARY_DAYS],
     pub board: Board,

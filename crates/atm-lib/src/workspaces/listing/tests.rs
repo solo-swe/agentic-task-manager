@@ -88,7 +88,7 @@ fn a_listing_of_several_projects_read_side_by_side_keeps_each_ones_parts_with_it
         .iter()
         .map(|p| {
             (
-                p.id.as_deref().unwrap(),
+                p.id.as_ref().unwrap().as_str(),
                 p.missing,
                 p.summary.as_ref().map(|s| s.total),
             )

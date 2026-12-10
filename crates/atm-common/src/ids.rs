@@ -82,6 +82,28 @@ impl ComponentId {
     }
 }
 
+/// A status's ID (`meta.statuses`, the default statuses): what a task's `status` names, a short ID ([`valid_short_id`]),
+/// as agents paste it into commands (ATM-665).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StatusId(String);
+
+impl StatusId {
+    /// `id` as a status's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: not a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if valid_short_id(id) {
+            Ok(Self(id.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: a status ID is letters, digits, '.', '-' and '_' (at most 64)",
+                crate::py::repr_str(id)
+            )))
+        }
+    }
+}
+
 /// A sprint's ID (`meta.sprints`), which is its name: what tasks name it by, compared in any case
 /// ([`crate::vocabulary::sprint_name_problem`] says what a name may be).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -146,6 +168,12 @@ impl ProjectKey {
             )))
         }
     }
+
+    /// Whether `name` names it: a key is compared in any case, as a task's key is typed.
+    #[must_use]
+    pub fn is_named(&self, name: &str) -> bool {
+        self.0.eq_ignore_ascii_case(name)
+    }
 }
 
 macro_rules! text_id {
@@ -206,6 +234,7 @@ macro_rules! text_id {
 
 text_id!(ReleaseId);
 text_id!(ComponentId);
+text_id!(StatusId);
 text_id!(SprintId);
 text_id!(ProjectUid);
 text_id!(ProjectKey);
@@ -252,7 +281,8 @@ pub fn valid_task_uuid(value: &str) -> bool {
 /// task by its UUID there.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ForeignReference {
-    project: String,
+    project: ProjectUid,
+    // A task's UUID, checked where it comes in: the task's ID stays text in the task model (ATM-932)
     task: String,
 }
 
@@ -262,21 +292,21 @@ impl ForeignReference {
     #[must_use]
     pub fn parse(reference: &str) -> Option<Self> {
         let (project, task) = reference.split_once(':')?;
-        Self::of(project, task)
+        Self::of(&ProjectUid::parse(project).ok()?, task)
     }
 
-    /// The task `task` (its UUID) of the project whose `meta.id` is `project`. None when either isn't one.
+    /// The task `task` (its UUID) of the project whose `meta.id` is `project`. None when `task` isn't a UUID.
     #[must_use]
-    pub fn of(project: &str, task: &str) -> Option<Self> {
-        (!project.is_empty() && valid_task_uuid(task)).then(|| Self {
-            project: project.to_string(),
+    pub fn of(project: &ProjectUid, task: &str) -> Option<Self> {
+        valid_task_uuid(task).then(|| Self {
+            project: project.clone(),
             task: task.to_string(),
         })
     }
 
     /// The project's `meta.id`.
     #[must_use]
-    pub fn project(&self) -> &str {
+    pub fn project(&self) -> &ProjectUid {
         &self.project
     }
 
@@ -508,10 +538,12 @@ mod tests {
     #[test]
     fn another_projects_task_is_its_project_id_and_the_tasks_uuid() {
         const UUID: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
+        let lfb = ProjectUid::parse("lfb-id").unwrap();
         let reference = ForeignReference::parse(&format!("lfb-id:{UUID}")).unwrap();
-        assert_eq!((reference.project(), reference.task()), ("lfb-id", UUID));
+        assert_eq!((reference.project(), reference.task()), (&lfb, UUID));
         assert_eq!(reference.to_string(), format!("lfb-id:{UUID}"));
-        assert_eq!(ForeignReference::of("lfb-id", UUID), Some(reference));
+        assert_eq!(ForeignReference::of(&lfb, UUID), Some(reference));
+        assert_eq!(ForeignReference::of(&lfb, "ATM-1"), None);
         for not_one in [
             String::new(),
             UUID.to_string(),

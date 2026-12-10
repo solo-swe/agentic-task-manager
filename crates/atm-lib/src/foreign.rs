@@ -24,11 +24,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use atm_common::keys::{key_of, keys_format, project_key, resolve};
+use atm_common::keys::{key_of, keys_format, resolve};
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    Error, ForeignReference, Kind, ProjectAddress, ProjectRecord, Result, Revision, Task,
-    Vocabulary,
+    Error, ForeignReference, Kind, ProjectAddress, ProjectId, ProjectKey, ProjectRecord,
+    ProjectUid, Result, Revision, Task, Vocabulary, WorkspaceId,
 };
 use serde::Serialize;
 
@@ -48,14 +48,14 @@ struct ProjectRegistration {
 /// The projects the workspaces list, and what they were read for.
 struct Registry {
     /// Each workspace's ID and its stamp
-    stamp: Vec<(String, Option<Revision>)>,
+    stamp: Vec<(WorkspaceId, Option<Revision>)>,
     at: Instant,
     projects: Arc<Vec<ProjectRegistration>>,
 }
 
 /// A listed project's task data, as read.
 struct Snapshot {
-    meta_id: Option<String>,
+    meta_id: Option<ProjectUid>,
     record: ProjectRecord,
     archive: Vec<Task>,
     vocabulary: Option<Vocabulary>,
@@ -64,8 +64,8 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn key(&self) -> Option<&str> {
-        project_key(&self.record)
+    fn key(&self) -> Option<&ProjectKey> {
+        self.record.key()
     }
 
     fn same_data(&self, other: &Self) -> bool {
@@ -92,9 +92,9 @@ struct CacheState {
     /// By the address the workspaces list them at.
     projects: HashMap<ProjectAddress, Entry>,
     /// Where a project ID was found last, to look there first.
-    ids: HashMap<String, ProjectAddress>,
+    ids: HashMap<ProjectUid, ProjectAddress>,
     /// The other projects' IDs each project's tasks name ([`named_by`]), by its address, with its stamp when worked out.
-    named: HashMap<ProjectAddress, (TaskDataStamp, Vec<String>)>,
+    named: HashMap<ProjectAddress, (TaskDataStamp, Vec<ProjectUid>)>,
 }
 
 /// What an atm has read of the projects its workspaces list, to answer for other projects' tasks (see the module): the
@@ -141,9 +141,9 @@ impl ForeignProjectCache {
     /// them now.
     fn registry(&self, runtime: &dyn ProjectRuntime) -> Arc<Vec<ProjectRegistration>> {
         let listed = runtime.listed_workspaces();
-        let stamp: Vec<(String, Option<Revision>)> = listed
+        let stamp: Vec<(WorkspaceId, Option<Revision>)> = listed
             .iter()
-            .map(|w| (w.id.to_string(), w.stamp.clone()))
+            .map(|w| (w.id.clone(), w.stamp.clone()))
             .collect();
         if let Some(known) = &self.lock().registry
             && known.stamp == stamp
@@ -159,8 +159,8 @@ impl ForeignProjectCache {
                 };
                 let real = same_place(address.clone());
                 let place = ProjectPlace {
-                    workspace: workspace.id.to_string(),
-                    project: entry.id().map(ToString::to_string),
+                    workspace: workspace.id.clone(),
+                    project: entry.id().cloned(),
                 };
                 match projects.iter_mut().find(|p| p.real == real) {
                     Some(known) => known.places.push(place),
@@ -241,11 +241,15 @@ impl ForeignProjectCache {
     }
 
     /// The listed project whose `meta.id` is `id`: where it was found last first, else each in turn.
-    fn project_by_id(&self, runtime: &dyn ProjectRuntime, id: &str) -> Option<ForeignProject> {
+    fn project_by_id(
+        &self,
+        runtime: &dyn ProjectRuntime,
+        id: &ProjectUid,
+    ) -> Option<ForeignProject> {
         let projects = self.registry(runtime);
         let found = |p: &ProjectRegistration| {
             let snapshot = self.snapshot(runtime, &p.address)?;
-            (snapshot.meta_id.as_deref() == Some(id)).then(|| ForeignProject {
+            (snapshot.meta_id.as_ref() == Some(id)).then(|| ForeignProject {
                 address: p.address.clone(),
                 places: p.places.clone(),
                 snapshot,
@@ -258,9 +262,7 @@ impl ForeignProjectCache {
             return Some(other);
         }
         let other = projects.iter().find_map(found)?;
-        self.lock()
-            .ids
-            .insert(id.to_string(), other.address.clone());
+        self.lock().ids.insert(id.clone(), other.address.clone());
         Some(other)
     }
 
@@ -268,16 +270,12 @@ impl ForeignProjectCache {
     fn with_key(
         &self,
         runtime: &dyn ProjectRuntime,
-        key: &str,
+        key: &ProjectKey,
         except: Option<&ProjectAddress>,
     ) -> Vec<ForeignProject> {
         self.registered(runtime, except)
             .into_iter()
-            .filter(|o| {
-                o.snapshot
-                    .key()
-                    .is_some_and(|k| k.eq_ignore_ascii_case(key))
-            })
+            .filter(|o| o.snapshot.key().is_some_and(|k| k.is_named(key.as_str())))
             .collect()
     }
 }
@@ -291,7 +289,7 @@ fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     let store = project.store();
     let record = store.record().ok()?.clone();
-    let meta_id = record.project_id().map(ToString::to_string);
+    let meta_id = record.project_id().cloned();
     Some(Snapshot {
         meta_id,
         archive: store
@@ -324,15 +322,14 @@ fn own_place(project: &Project) -> Option<ProjectAddress> {
 /// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID); as
 /// [`ProjectRuntime::open_project`] for the one found.
 pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
+    // Text: a key or an ID as typed, which of the two only the projects found tell
     let name = name.trim();
     let others = listed_others(project);
     let found: Vec<&OtherProject> = others
         .iter()
         .filter(|o| {
-            o.key
-                .as_deref()
-                .is_some_and(|k| k.eq_ignore_ascii_case(name))
-                || o.id.as_deref() == Some(name)
+            o.key.as_ref().is_some_and(|k| k.is_named(name))
+                || o.id.as_ref().is_some_and(|id| id == name)
         })
         .collect();
     match found.as_slice() {
@@ -340,8 +337,12 @@ pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
         [] => {
             let mut names: Vec<&str> = others
                 .iter()
-                .filter_map(|o| o.key.as_deref().or(o.id.as_deref()))
-                .filter(|n| !n.is_empty())
+                .filter_map(|o| {
+                    o.key
+                        .as_ref()
+                        .map(ProjectKey::as_str)
+                        .or(o.id.as_ref().map(ProjectUid::as_str))
+                })
                 .collect();
             names.sort_unstable();
             Err(Error::NotFound(format!(
@@ -359,7 +360,7 @@ pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
             several.len(),
             several
                 .iter()
-                .filter_map(|o| o.id.as_deref())
+                .filter_map(|o| o.id.as_ref().map(ProjectUid::as_str))
                 .collect::<Vec<_>>()
                 .join(", ")
         ))),
@@ -381,8 +382,8 @@ pub fn other_projects(project: &Project) -> Vec<Project> {
 /// Another project as [`other_projects`] finds it: where, its key and ID, and the project.
 struct OtherProject {
     address: ProjectAddress,
-    key: Option<String>,
-    id: Option<String>,
+    key: Option<ProjectKey>,
+    id: Option<ProjectUid>,
     project: Project,
 }
 
@@ -406,8 +407,8 @@ fn listed_others(project: &Project) -> Vec<OtherProject> {
             let Ok(record) = other.store().record() else {
                 continue;
             };
-            let key = project_key(record).map(String::from);
-            let id = record.project_id().map(ToString::to_string);
+            let key = record.key().cloned();
+            let id = record.project_id().cloned();
             others.push(OtherProject {
                 address,
                 key,
@@ -489,15 +490,15 @@ pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Opti
 /// The project IDs the working tasks of `project` depend on (`<project id>:<UUID>` in `dependencies`), each once: what
 /// its rules read of other projects.
 #[must_use]
-pub fn referenced(project: &Project) -> Vec<String> {
-    let mut ids: Vec<String> = project
+pub fn referenced(project: &Project) -> Vec<ProjectUid> {
+    let mut ids: Vec<ProjectUid> = project
         .store()
         .list_tasks()
         .unwrap_or_default()
         .into_iter()
         .flat_map(Task::dependencies)
         .filter_map(ForeignReference::parse)
-        .map(|r| r.project().to_string())
+        .map(|r| r.project().clone())
         .collect();
     ids.sort();
     ids.dedup();
@@ -510,7 +511,7 @@ pub fn referenced(project: &Project) -> Vec<String> {
 /// unchanged, so asking costs a stamp (docs/cross-project-freshness-design.md §5.3 D: a new reference changes the
 /// stamp, so it is never missed).
 #[must_use]
-pub fn named_by(project: &Project) -> Vec<String> {
+pub fn named_by(project: &Project) -> Vec<ProjectUid> {
     let cache = project.runtime().foreign_cache();
     let address = project.address();
     let stamp = data_stamp(project);
@@ -535,11 +536,11 @@ pub fn named_by(project: &Project) -> Vec<String> {
                 .cloned(),
         )
         .collect();
-    let mut ids: Vec<String> = tasks
+    let mut ids: Vec<ProjectUid> = tasks
         .iter()
         .flat_map(|t| t.dependencies().chain(t.related()).chain(t.duplicate_of()))
         .filter_map(ForeignReference::parse)
-        .map(|r| r.project().to_string())
+        .map(|r| r.project().clone())
         .collect();
     ids.sort();
     ids.dedup();
@@ -564,7 +565,7 @@ pub fn named_version(project: &Project) -> ProjectVersions {
 /// What the projects with these IDs, among those `runtime`'s workspaces list, are now: for a cache of what was worked
 /// out from them (a project's summary).
 #[must_use]
-pub fn version(runtime: &dyn ProjectRuntime, ids: &[String]) -> ProjectVersions {
+pub fn version(runtime: &dyn ProjectRuntime, ids: &[ProjectUid]) -> ProjectVersions {
     let cache = runtime.foreign_cache();
     ProjectVersions(
         ids.iter()
@@ -581,10 +582,8 @@ pub fn version(runtime: &dyn ProjectRuntime, ids: &[String]) -> ProjectVersions 
 /// these; none when the workspace's file gives it none).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProjectPlace {
-    /// The workspace's ID.
-    pub workspace: String,
-    /// The project's ID in it.
-    pub project: Option<String>,
+    pub workspace: WorkspaceId,
+    pub project: Option<ProjectId>,
 }
 
 /// A registered project, as a view of one of its tasks shows it.
@@ -629,7 +628,7 @@ pub enum ForeignTaskState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForeignTask {
     /// The project ID the reference names.
-    pub project: String,
+    pub project: ProjectUid,
     /// What was found.
     pub state: ForeignTaskState,
 }
@@ -754,12 +753,12 @@ impl<'a> Lookup<'a> {
 /// [`Lookup::view`], among the listed `projects`.
 fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> ForeignTask {
     let answer = |state| ForeignTask {
-        project: reference.project().to_string(),
+        project: reference.project().clone(),
         state,
     };
     let Some(other) = projects
         .iter()
-        .find(|o| o.snapshot.meta_id.as_deref() == Some(reference.project()))
+        .find(|o| o.snapshot.meta_id.as_ref() == Some(reference.project()))
     else {
         return answer(ForeignTaskState::Unregistered);
     };
@@ -779,15 +778,16 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
         snapshot.vocabulary.as_ref().and_then(|v| task.kind(v))
     };
     let key = key_of(record, task).map(|key| {
-        let prefix = snapshot.key().unwrap_or_default();
-        let sharing = projects
-            .iter()
-            .filter(|o| {
-                o.snapshot
-                    .key()
-                    .is_some_and(|k| k.eq_ignore_ascii_case(prefix))
-            })
-            .count();
+        let sharing = snapshot.key().map_or(0, |prefix| {
+            projects
+                .iter()
+                .filter(|o| {
+                    o.snapshot
+                        .key()
+                        .is_some_and(|k| k.is_named(prefix.as_str()))
+                })
+                .count()
+        });
         (key, sharing > 1)
     });
     answer(ForeignTaskState::Found(
@@ -813,7 +813,7 @@ pub fn find_uuid(project: &Project, uuid: &str) -> Option<ForeignReference> {
         .find_map(|other| {
             let snapshot = &other.snapshot;
             resolve(&snapshot.record, &snapshot.archive, uuid).ok()?;
-            ForeignReference::of(snapshot.meta_id.as_deref()?, uuid)
+            ForeignReference::of(snapshot.meta_id.as_ref()?, uuid)
         })
 }
 
@@ -826,13 +826,18 @@ pub fn resolve_in_other_project(
     project: &Project,
     reference: &str,
 ) -> Result<Option<ForeignReference>> {
-    let Some((prefix, _)) = reference.trim().rsplit_once('-') else {
+    // A prefix that can't be a key is no project's
+    let Some(prefix) = reference
+        .trim()
+        .rsplit_once('-')
+        .and_then(|(prefix, _)| ProjectKey::parse(prefix).ok())
+    else {
         return Ok(None);
     };
     let runtime = project.runtime();
     let projects = runtime
         .foreign_cache()
-        .with_key(runtime, prefix, own_place(project).as_ref());
+        .with_key(runtime, &prefix, own_place(project).as_ref());
     let other = match projects.as_slice() {
         [] => return Ok(None),
         [one] => one,
@@ -848,7 +853,7 @@ pub fn resolve_in_other_project(
         return Ok(None);
     }
     let found = resolve(&snapshot.record, &snapshot.archive, reference)?;
-    let id = snapshot.meta_id.as_deref().ok_or_else(|| {
+    let id = snapshot.meta_id.as_ref().ok_or_else(|| {
         Error::failed(format!(
             "the project with the key {prefix} has no meta.id (atm db init gives it one)"
         ))
