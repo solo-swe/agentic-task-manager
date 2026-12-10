@@ -32,15 +32,15 @@ pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
         )));
     }
     project.change(|work: &mut ChangeData| {
-        let keyed = atm_common::keys::keys_format(&work.document);
-        let from = work.document.key().map(String::from);
+        let keyed = atm_common::keys::keys_format(&work.record);
+        let from = work.record.key().map(String::from);
         if from.as_deref() == Some(key.as_str()) {
             return Err(Error::Invalid(format!(
                 "the project's key is {key} already"
             )));
         }
         let mut history: Vec<String> = work
-            .document
+            .record
             .key_history()
             .filter(|h| !h.eq_ignore_ascii_case(&key))
             .map(String::from)
@@ -52,7 +52,7 @@ pub fn set_project_key(project: &mut Project, key: &str) -> Result<KeySet> {
         {
             history.push(old.clone());
         }
-        work.document.set_key(&key, &history);
+        work.record.set_key(&key, &history);
         Ok(KeySet {
             from: from.clone(),
             to: key.clone(),

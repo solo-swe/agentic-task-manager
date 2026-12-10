@@ -23,12 +23,7 @@ fn has_id(task: &Task, task_id: &str) -> bool {
 /// # Errors
 /// [`no_task`] when it isn't there (saying when the archive has it); an archive that can't be read.
 pub(crate) fn task_at(work: &mut ChangeData, task_id: &str) -> Result<usize> {
-    if let Some(at) = work
-        .document
-        .tasks()
-        .iter()
-        .position(|t| has_id(t, task_id))
-    {
+    if let Some(at) = work.record.tasks().iter().position(|t| has_id(t, task_id)) {
         return Ok(at);
     }
     let archived = work.archive()?.tasks().iter().any(|t| has_id(t, task_id));
@@ -44,7 +39,7 @@ pub(crate) fn in_both(
     work: &mut ChangeData,
     mut change: impl FnMut(&mut [Task]) -> usize,
 ) -> Result<(usize, usize)> {
-    let working = change(work.document.tasks_mut());
+    let working = change(work.record.tasks_mut());
     let archived = change(work.archive()?.tasks_mut());
     Ok((working, archived))
 }

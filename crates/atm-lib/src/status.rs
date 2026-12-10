@@ -87,7 +87,7 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
 pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport> {
     let store = project.store();
     let vocab = store.vocabulary()?;
-    let document = store.record()?;
+    let record = store.record()?;
     let all = store.list_tasks()?;
     let claims = store.read_coordination();
     let (file_bytes, archive_bytes) = store.sizes();
@@ -213,7 +213,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let live = claims.live(now);
     let (next, reason) = next_task(
         vocab,
-        document,
+        record,
         &all,
         &live,
         here.as_deref(),
@@ -260,8 +260,8 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         archived: store.list_archived()?.len(),
         archive_bytes,
         // Whatever the scope: the loop's default selection never takes them
-        open_in_closed_sprints: open_in_closed_sprints(vocab, document),
-        suggest: archive_hint(document, vocab, file_bytes, project.now())
+        open_in_closed_sprints: open_in_closed_sprints(vocab, record),
+        suggest: archive_hint(record, vocab, file_bytes, project.now())
             .map(|archive| Suggestion { archive }),
     };
     Ok(StatusReport {

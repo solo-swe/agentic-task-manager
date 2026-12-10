@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 
 use atm_common::Result;
 use atm_lib::agents::{
-    FolderSkills, SkillAction, UserFolders, install_skills, project_folder, skills_status,
-    uninstall_skills,
+    FolderSkills, SkillAction, install_skills, project_folder, skills_status, uninstall_skills,
 };
 use clap::{Args, Subcommand};
 use serde_json::json;
@@ -203,7 +202,7 @@ fn status_lines(f: &FolderSkills) -> Vec<String> {
 /// An unknown harness; a folder or file that can't be written or removed.
 pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let version = atm_common::VERSION;
-    let folders = UserFolders::of_user();
+    let folders = folder.user_folders();
     match command {
         AgentsCommand::Hooks { action } => run_hooks(action, ctx, folder),
         AgentsCommand::Install {

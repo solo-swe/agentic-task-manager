@@ -28,17 +28,17 @@ pub fn task_of(
     let Some(reviews) = reviews else {
         return Ok(id);
     };
-    let document = project.store().record()?;
+    let record = project.store().record()?;
     // Read where it is, never copied (ATM-708)
     let archive = project.store().list_archived()?;
     // Only a key some task holds now can be ambiguous: an alias or a UUID names one task
     if !matches!(
-        keys::resolve(document, &archive, key).map(|f| f.via),
+        keys::resolve(record, &archive, key).map(|f| f.via),
         Ok(MatchKind::Key | MatchKind::EarlierPrefix)
     ) {
         return Ok(id);
     }
-    let moved: Vec<String> = keys::alias_holders(document, &archive, key)
+    let moved: Vec<String> = keys::alias_holders(record, &archive, key)
         .iter()
         .filter_map(|t| t.id())
         .filter(|other| *other != id)
@@ -92,8 +92,8 @@ fn holder_then(
         let (_, blob) = vcs.blob_in(&commit, &tasks)?;
         let blob = atm_vcs::Rev::object_id(&blob).ok()?;
         let stored: Value = serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
-        let document = atm_common::ProjectRecord::from_value(stored)?;
-        let found = keys::resolve::<Task>(&document, &[], key).ok()?;
+        let record = atm_common::ProjectRecord::from_value(stored)?;
+        let found = keys::resolve::<Task>(&record, &[], key).ok()?;
         found.task.id().map(str::to_string)
     })
 }

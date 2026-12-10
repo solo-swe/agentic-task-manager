@@ -123,14 +123,14 @@ fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds:
     own.sort();
     own.dedup();
     let store = project.store();
-    let document = store.record()?;
+    let record = store.record()?;
     let mut others: Vec<String> = store
         .list_tasks()?
         .into_iter()
         .chain(store.list_archived()?)
         .flat_map(|task| {
             let id = task.id().map(String::from);
-            [atm_common::keys::key_of(document, task), id]
+            [atm_common::keys::key_of(record, task), id]
         })
         .flatten()
         .filter(|name| !own.contains(name))

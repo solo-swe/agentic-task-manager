@@ -90,7 +90,7 @@ pub fn rename_term(
         )));
     }
     project.change(|work: &mut ChangeData| {
-        let vocab = atm_common::Vocabulary::of_record(&work.document)?;
+        let vocab = atm_common::Vocabulary::of_record(&work.record)?;
         let mut entries = entries_in_effect(&vocab, list);
         let ids: Vec<&str> = entries
             .iter()
@@ -120,15 +120,15 @@ pub fn rename_term(
             .unwrap_or_default()
             .to_string();
         // A project on the defaults gets the list as it is in effect, the entry renamed in it
-        if !work.document.rename_term(list, from, &to, label) {
-            work.document.set_terms(list, entries);
+        if !work.record.rename_term(list, from, &to, label) {
+            work.record.set_terms(list, entries);
         }
         if list == VocabList::Priority && vocab.default_priority == from {
-            work.document.set_default_priority(&to);
+            work.record.set_default_priority(&to);
         }
         let (tasks, archived) =
             crate::lookup::in_both(work, |tasks| rename_field(tasks, list, from, &to))?;
-        atm_common::Vocabulary::of_record(&work.document)?;
+        atm_common::Vocabulary::of_record(&work.record)?;
         Ok(RenamedTerm {
             from: from.to_string(),
             to: to.clone(),

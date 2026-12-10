@@ -239,14 +239,14 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
 
 /// A task's key (ADR-007 §1), as the task views give it, in a keys-format project; none before task keys, or for no
 /// task.
-fn key(document: &ProjectRecord, task: Option<&Task>) -> Option<String> {
-    task.and_then(|t| key_of(document, t))
+fn key(record: &ProjectRecord, task: Option<&Task>) -> Option<String> {
+    task.and_then(|t| key_of(record, t))
 }
 
-/// What the summary needs to show tasks by their keys: the document, and how a task it names reads.
+/// What the summary needs to show tasks by their keys: the record, and how a task it names reads.
 struct KeyContext<'a> {
     vocab: &'a Vocabulary,
-    document: &'a ProjectRecord,
+    record: &'a ProjectRecord,
     /// A task (a dependency) by its label: its key, another project's by its key there, else
     /// its ID.
     label: &'a dyn Fn(&str) -> String,
@@ -265,7 +265,7 @@ fn board_card(shown: &KeyContext, task: &Task, facts: CardFacts) -> BoardCard {
         priority: shown.vocab.priority_of(task),
         labels: task.labels().map(String::from).collect(),
         facts,
-        key: key(shown.document, Some(task)),
+        key: key(shown.record, Some(task)),
     }
 }
 
@@ -388,7 +388,7 @@ fn board(
         .iter()
         .map(|e| {
             // With task keys, the dependencies as people read them (ADR-007 §9)
-            let labels = (!e.waits.is_empty() && keys_format(shown.document))
+            let labels = (!e.waits.is_empty() && keys_format(shown.record))
                 .then(|| e.waits.iter().map(|d| (shown.label)(d)).collect());
             let facts = CardFacts::Todo {
                 with_user: e.task.is_with_user(),
@@ -497,7 +497,7 @@ fn agent_minutes(vocab: &Vocabulary, tasks: &[&Task], current: i64) -> i64 {
 /// how many tasks it has, and the agent time, archived tasks included; an unreadable archive is left out.
 fn project_stats(
     project: &Project,
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     vocab: &Vocabulary,
     tasks: &[&Task],
     current: i64,
@@ -511,7 +511,7 @@ fn project_stats(
         .filter_map(|t| t.created_at().and_then(parse_iso))
         .collect();
     if created.is_empty() {
-        created.extend(document.created().and_then(parse_iso));
+        created.extend(record.created().and_then(parse_iso));
     }
     CardStats {
         started: created.iter().min().map(|s| format_iso(*s)),
@@ -534,7 +534,7 @@ fn day_of(seconds: i64) -> i64 {
 #[allow(clippy::too_many_lines)] // reason: one block per part of the summary, as the Python atm's project_summary has them
 pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let store = project.store();
-    let document = store.record()?;
+    let record = store.record()?;
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let archived = |id: &str| crate::query::archived_task(store, id);
@@ -578,7 +578,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
                 name: capped(task.and_then(Task::name)),
                 agent: c.agent().map(String::from),
                 branch: c.branch().map(String::from),
-                key: key(document, task),
+                key: key(record, task),
             }
         })
         .collect();
@@ -594,7 +594,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
                 .cloned()
         });
         match own {
-            Some(t) => label_of(&with_key(document, &t).into_value()),
+            Some(t) => label_of(&with_key(record, &t).into_value()),
             // One that can't be found there: its project's ID and the UUID's first 8 characters, as the dashboard
             // shortens it
             None if atm_common::rules::is_foreign_reference(id) => crate::foreign::label(id)
@@ -606,7 +606,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let review = |t: &Task| crate::waiting::review_of(t, &review_statuses.of_task(t));
     let shown = KeyContext {
         vocab,
-        document,
+        record,
         label: &label,
         review: &review,
     };
@@ -616,7 +616,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let live_claims = claims.live(current);
     let order = loop_order(
         vocab,
-        document,
+        record,
         &tasks,
         &live_claims,
         here.as_deref(),
@@ -633,7 +633,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         .map(|t| NamedTask {
             id: t.id().map(String::from),
             name: capped(t.name()),
-            key: key(document, Some(t)),
+            key: key(record, Some(t)),
         })
         .collect();
     let todo = todo_order(vocab, &tasks, &kinds, &order.ready, &archived)?;
@@ -650,7 +650,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         id: t.id().map(String::from),
         name: capped(t.name()),
         completed_at: t.completed_at().map(String::from),
-        key: key(document, Some(t)),
+        key: key(record, Some(t)),
     });
 
     let mut last: Option<i64> = None;
@@ -727,7 +727,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
                 id: t.id().map(String::from),
                 name: capped(t.name()),
                 reason,
-                key: key(document, Some(t)),
+                key: key(record, Some(t)),
             });
         }
     }
@@ -779,16 +779,16 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
             })
             .collect(),
         git: git_summary(project, &tasks),
-        description: description(document.description()),
+        description: description(record.description()),
         // Null without one
-        key: project_key(document)
+        key: project_key(record)
             .filter(|k| !k.is_empty())
             .map(String::from),
         last_activity: last.map(format_iso),
         completions_14d: completions,
         board: board(&shown, &tasks, &kinds, &todo_refs, current, &live, true),
         board_active_sprint: sprint_board,
-        stats: project_stats(project, document, vocab, &tasks, current),
+        stats: project_stats(project, record, vocab, &tasks, current),
         // From the summary, no project's tasks loaded for it
         progress: crate::stats::overview(project, current * 1000)?,
         // ATM-761; an inbox that can't be read counts none

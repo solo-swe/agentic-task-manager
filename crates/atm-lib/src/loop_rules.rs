@@ -184,7 +184,7 @@ fn select<'t>(
 
 /// Whether a task back from review may go to `agent` at `now`: always to the agent that worked on it; to others once
 /// one lease length has passed since the review ended (SR-3.9).
-fn offered_to(document: &ProjectRecord, task: &Task, agent: Option<&str>, now: i64) -> bool {
+fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&str>, now: i64) -> bool {
     let Some(agent) = agent.filter(|a| !a.is_empty()) else {
         return true;
     };
@@ -195,7 +195,7 @@ fn offered_to(document: &ProjectRecord, task: &Task, agent: Option<&str>, now: i
         return true;
     };
     #[allow(clippy::cast_possible_truncation)] // reason: minutes of a lease in seconds fit an i64
-    let lease = (document.lease_minutes() * 60.0) as i64;
+    let lease = (record.lease_minutes() * 60.0) as i64;
     now >= reviewed.saturating_add(lease)
 }
 
@@ -238,7 +238,7 @@ fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&str>) -> HashSet<
 #[allow(clippy::too_many_arguments)] // reason: the loop's inputs, as the Python atm's loop_order takes them
 pub fn loop_order<'t>(
     vocab: &Vocabulary,
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     tasks: &[&'t Task],
     store: &CoordinationRecord,
     here: Option<&str>,
@@ -265,7 +265,7 @@ pub fn loop_order<'t>(
     for (t, r) in selected.tasks.iter().zip(&selected.rank) {
         let rework = kind(t) == Some(Kind::Review)
             && atm_common::rules::awaits_agent(t.review_state())
-            && offered_to(document, t, agent, now);
+            && offered_to(record, t, agent, now);
         if rework {
             candidates.push((t, true, *r));
         }
@@ -322,7 +322,7 @@ pub fn loop_order<'t>(
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: the loop's inputs and each reason it gives, as the Python atm's next_task has them
 pub fn next_task<'t>(
     vocab: &Vocabulary,
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     tasks: &[&'t Task],
     store: &CoordinationRecord,
     here: Option<&str>,
@@ -333,7 +333,7 @@ pub fn next_task<'t>(
     now: i64,
 ) -> Result<(Option<&'t Task>, Option<String>)> {
     let order = loop_order(
-        vocab, document, tasks, store, here, sel, agent, with_user, archived, now,
+        vocab, record, tasks, store, here, sel, agent, with_user, archived, now,
     )?;
     if let Some(problem) = order.problem {
         return Ok((None, Some(problem)));

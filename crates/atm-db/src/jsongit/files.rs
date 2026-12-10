@@ -28,7 +28,7 @@ pub fn read_json(path: &Path) -> Option<Value> {
 #[derive(Debug, Clone)]
 pub struct TaskFile {
     /// The whole file, as stored.
-    pub document: ProjectRecord,
+    pub record: ProjectRecord,
     /// Its vocabularies, checked.
     pub vocabulary: Vocabulary,
 }
@@ -36,7 +36,7 @@ pub struct TaskFile {
 impl TaskFile {
     /// The tasks, in the file's order.
     pub fn tasks(&self) -> impl Iterator<Item = &Task> {
-        self.document.tasks().iter()
+        self.record.tasks().iter()
     }
 }
 
@@ -160,7 +160,7 @@ pub fn load_stored(paths: &Paths) -> Result<StoredTaskFile> {
 fn checked_tasks(document: Value, file: &str) -> Result<TaskFile> {
     let checked = checked_document(document, file)?;
     Ok(TaskFile {
-        document: record_of(checked.document, file)?,
+        record: record_of(checked.document, file)?,
         vocabulary: checked.vocabulary,
     })
 }
@@ -290,7 +290,7 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
     document["meta"] = Value::Object(meta);
     Ok((
         TaskFile {
-            document: record_of(document, file)?,
+            record: record_of(document, file)?,
             vocabulary,
         },
         problems,

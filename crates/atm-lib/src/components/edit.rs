@@ -35,7 +35,7 @@ pub fn edit_component(
 ) -> Result<EditedComponent> {
     check_options(add_paths, review)?;
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = component_place(&vocab, id)?;
         let mut components = vocab.components.clone();
         let component = &mut components[at];
@@ -67,9 +67,9 @@ pub fn edit_component(
             )));
         }
         let component = component.clone();
-        work.document.set_components(&components);
+        work.record.set_components(&components);
         let moved = move_and_assign(work, &component, from_label, assign)?;
-        Vocabulary::of_record(&work.document)?; // checks meta.components, as atm db init would
+        Vocabulary::of_record(&work.record)?; // checks meta.components, as atm db init would
         Ok(EditedComponent {
             component,
             changed,

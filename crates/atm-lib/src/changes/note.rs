@@ -14,7 +14,7 @@ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result
     let actor = project.actor().map(ToString::to_string);
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
-        let (tasks, at) = snapshot(&work.document, task_id);
+        let (tasks, at) = snapshot(&work.record, task_id);
         let Some(at) = at else {
             let archived = archived_tasks(work)?
                 .iter()

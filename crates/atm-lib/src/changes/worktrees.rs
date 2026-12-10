@@ -35,7 +35,7 @@ pub(super) fn apply_resolutions(
             continue;
         }
         work.coordination.take_resolution(&task_id);
-        let (tasks, Some(at)) = snapshot(&work.document, &task_id) else {
+        let (tasks, Some(at)) = snapshot(&work.record, &task_id) else {
             continue;
         };
         let Some(command) = record

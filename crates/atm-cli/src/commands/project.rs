@@ -155,14 +155,14 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
     match command {
         KeyCommand::Show => {
             let project = folder.project()?;
-            let document = project.store().record()?;
-            let key = atm_common::keys::project_key(document).map(String::from);
-            let history: Vec<&str> = document.key_history().collect();
+            let record = project.store().record()?;
+            let key = atm_common::keys::project_key(record).map(String::from);
+            let history: Vec<&str> = record.key_history().collect();
             if ctx.json {
                 print_json(&serde_json::json!({
                     "key": key,
                     "history": history,
-                    "format": document.format(),
+                    "format": record.format(),
                 }));
             } else {
                 match key {
@@ -371,10 +371,8 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let project = folder.project()?;
             let status = status_report(project, &filters)?;
             // Another registered project with this project's key (ADR-007 §8)
-            let shared = atm_lib::check::shared_key_warning(
-                project,
-                &project.store().record()?.to_value(),
-            );
+            let shared =
+                atm_lib::check::shared_key_warning(project, &project.store().record()?.to_value());
             // When the work may be done, by the agents' pace (ATM-722): atm's forecast, the dashboard's too
             let now = project.now() * 1000;
             let forecast = project_stats(project, &StatsQuery::default(), now)?.forecast;

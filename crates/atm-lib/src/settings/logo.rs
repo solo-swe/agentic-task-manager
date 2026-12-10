@@ -59,7 +59,7 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
         None => path.to_string(),
     };
     project.change(|work: &mut ChangeData| {
-        work.document.set_logo(&relative);
+        work.record.set_logo(&relative);
         Ok(())
     })?;
     Ok(relative)
@@ -70,7 +70,7 @@ pub fn set_logo(project: &mut Project, path: &str, cwd: &Path) -> Result<String>
 /// # Errors
 /// A store error.
 pub fn unset_logo(project: &mut Project) -> Result<bool> {
-    project.change(|work: &mut ChangeData| Ok(work.document.unset_logo()))
+    project.change(|work: &mut ChangeData| Ok(work.record.unset_logo()))
 }
 
 #[cfg(test)]

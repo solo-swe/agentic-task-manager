@@ -7,7 +7,7 @@
 //! threads of a long-lived process (`atm serve`, the app):
 //! - **the registry** (which projects are registered, where, in which workspaces), per state folder, kept while the
 //!   workspaces' files (their IDs, and each file's size and modification time) are unchanged;
-//! - **each registered project** (its document, archive and vocabulary, as read), by its registered folder, kept while
+//! - **each registered project** (its record, archive and vocabulary, as read), by its registered folder, kept while
 //!   its store's `stamp()` for its task data (`tasks`, `archive`) is unchanged. The project is opened (its folder's
 //!   checks, no task data read) and its stamp asked for on every use, so a change on disk is seen on the next use.
 //!
@@ -56,7 +56,7 @@ struct Registry {
 /// A registered project's task data, as read.
 struct Snapshot {
     meta_id: Option<String>,
-    document: ProjectRecord,
+    record: ProjectRecord,
     archive: Vec<Task>,
     vocabulary: Option<Vocabulary>,
     /// Changes each time the data read differs from what was cached ([`version`]).
@@ -65,11 +65,11 @@ struct Snapshot {
 
 impl Snapshot {
     fn key(&self) -> Option<&str> {
-        project_key(&self.document)
+        project_key(&self.record)
     }
 
     fn same_data(&self, other: &Self) -> bool {
-        self.document == other.document
+        self.record == other.record
             && self.archive == other.archive
             && self.vocabulary == other.vocabulary
     }
@@ -218,8 +218,8 @@ fn data_stamp(project: &Project) -> TaskDataStamp {
 fn read(project: &Project) -> Option<Snapshot> {
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     let store = project.store();
-    let document = store.record().ok()?.clone();
-    let meta_id = document.project_id().map(String::from);
+    let record = store.record().ok()?.clone();
+    let meta_id = record.project_id().map(String::from);
     Some(Snapshot {
         meta_id,
         archive: store
@@ -227,7 +227,7 @@ fn read(project: &Project) -> Option<Snapshot> {
             .map(|a| a.into_iter().cloned().collect())
             .unwrap_or_default(),
         vocabulary: store.vocabulary().ok().cloned(),
-        document,
+        record,
         generation: GENERATION.fetch_add(1, Ordering::Relaxed),
     })
 }
@@ -399,7 +399,7 @@ pub fn status(reference: &str) -> Option<(bool, Option<String>)> {
     let (id, uuid) = reference.split_once(':')?;
     let other = project_by_id(id)?;
     let snapshot = &other.snapshot;
-    let found = resolve(&snapshot.document, &snapshot.archive, uuid).ok()?;
+    let found = resolve(&snapshot.record, &snapshot.archive, uuid).ok()?;
     let status = found.task.status().map(String::from);
     // The one rule (ATM-667, `rules::dependency_met`), on that project's tasks: an archived task is finished, done
     // unless skipped; a skipped one is met only as a done task's duplicate
@@ -411,7 +411,7 @@ pub fn status(reference: &str) -> Option<(bool, Option<String>)> {
         }
     };
     let duplicate_done = |id: &str| {
-        resolve(&snapshot.document, &snapshot.archive, id)
+        resolve(&snapshot.record, &snapshot.archive, id)
             .is_ok_and(|d| kind_of(d.task, d.archived) == Some(Kind::Done))
     };
     let done = atm_common::rules::dependency_met(
@@ -429,10 +429,10 @@ pub fn label(reference: &str) -> Option<String> {
     let (id, uuid) = reference.split_once(':')?;
     let other = project_by_id(id)?;
     let snapshot = &other.snapshot;
-    let task = resolve(&snapshot.document, &snapshot.archive, uuid)
+    let task = resolve(&snapshot.record, &snapshot.archive, uuid)
         .ok()?
         .task;
-    let key = key_of(&snapshot.document, task)?;
+    let key = key_of(&snapshot.record, task)?;
     let prefix = snapshot.key()?;
     if with_key(&home(), prefix, None).len() > 1 {
         let uuid = task.id().unwrap_or_default();
@@ -714,12 +714,12 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> ForeignTask {
         return answer(ForeignTaskState::Unregistered);
     };
     let snapshot = &other.snapshot;
-    let document = &snapshot.document;
+    let record = &snapshot.record;
     let registration = ForeignRegistration {
-        name: document.project_name().map(String::from),
+        name: record.project_name().map(String::from),
         places: other.places.clone(),
     };
-    let Ok(found) = resolve(document, &snapshot.archive, uuid) else {
+    let Ok(found) = resolve(record, &snapshot.archive, uuid) else {
         return answer(ForeignTaskState::Missing(registration));
     };
     let task = found.task;
@@ -728,7 +728,7 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> ForeignTask {
     } else {
         snapshot.vocabulary.as_ref().and_then(|v| task.kind(v))
     };
-    let key = key_of(document, task).map(|key| {
+    let key = key_of(record, task).map(|key| {
         let prefix = snapshot.key().unwrap_or_default();
         let sharing = projects
             .iter()
@@ -757,7 +757,7 @@ fn look_up(projects: &[ForeignProject], reference: &str) -> ForeignTask {
 pub fn find_uuid(uuid: &str, here: Option<&Path>) -> Option<String> {
     registered(&home(), here).into_iter().find_map(|other| {
         let snapshot = &other.snapshot;
-        resolve(&snapshot.document, &snapshot.archive, uuid).ok()?;
+        resolve(&snapshot.record, &snapshot.archive, uuid).ok()?;
         Some(format!("{}:{uuid}", snapshot.meta_id.as_deref()?))
     })
 }
@@ -783,10 +783,10 @@ pub fn resolve_in_other_project(reference: &str, here: Option<&Path>) -> Result<
         }
     };
     let snapshot = &other.snapshot;
-    if !keys_format(&snapshot.document) {
+    if !keys_format(&snapshot.record) {
         return Ok(None);
     }
-    let found = resolve(&snapshot.document, &snapshot.archive, reference)?;
+    let found = resolve(&snapshot.record, &snapshot.archive, reference)?;
     let id = snapshot.meta_id.clone().ok_or_else(|| {
         Error::failed(format!(
             "the project with the key {prefix} has no meta.id (atm db init gives it one)"

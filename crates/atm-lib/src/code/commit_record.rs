@@ -18,16 +18,16 @@ fn mentions(text: &str, id: &str) -> bool {
 
 /// The names a commit's message may call the task by: its ID, and with task keys (ADR-007 §9) its key, the key with
 /// each earlier prefix, and its aliases. The first after the ID is the one shown.
-fn names_of(document: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<String> {
+fn names_of(record: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<String> {
     let id = task.id().unwrap_or_default().to_string();
     let mut names: Vec<String> = vec![id];
     if let (Some(key), Some(n)) = (
-        atm_common::keys::key_of(document, task),
+        atm_common::keys::key_of(record, task),
         atm_common::keys::number_of(task),
     ) {
         names.push(key);
         names.extend(
-            document
+            record
                 .key_history()
                 .map(|p| atm_common::ids::task_key(p, n)),
         );

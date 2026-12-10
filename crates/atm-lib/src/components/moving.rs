@@ -54,9 +54,9 @@ pub(super) fn move_and_assign(
 ) -> Result<ComponentMove> {
     let label = label.filter(|l| !l.is_empty());
     if let Some(label) = label {
-        let defined = work.document.defines_label(label);
+        let defined = work.record.defines_label(label);
         let used =
-            has_label(work.document.tasks(), label) || has_label(work.archive()?.tasks(), label);
+            has_label(work.record.tasks(), label) || has_label(work.archive()?.tasks(), label);
         if !defined && !used {
             return Err(invalid(format!(
                 "no task has the label {}",
@@ -81,7 +81,7 @@ pub(super) fn move_and_assign(
         n
     })?;
     if let Some(label) = label {
-        work.document.drop_label(label);
+        work.record.drop_label(label);
     }
     Ok(result)
 }

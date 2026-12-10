@@ -199,25 +199,29 @@ impl TestDir {
         self
     }
 
-    /// The folder as a command's, its project holding `list`.
+    /// The folder as a command's, its project holding `list`, in an environment whose home folder and atm's state
+    /// folder are in this one (`home`, `state`), so a command never reads or writes the user's.
     pub fn folder(&self, list: Value) -> WorkingFolder<'_> {
-        WorkingFolder::with(&self.0, project(list))
+        WorkingFolder::with(&self.0, self.in_environment(project(list)))
     }
 
-    /// The folder as a command's, its project holding `list` and keeping its reviews in memory, its state folder (a
-    /// person's drafts, where an agent's review inbox is read to) in this one.
+    /// [`Self::folder`], its project keeping its reviews in memory (a person's drafts, where an agent's review inbox
+    /// is read to, in the state folder).
     pub fn review_folder(&self, list: Value) -> WorkingFolder<'_> {
-        let state = self.0.join("state");
         let reviews: atm_lib::project::GivenReviews = Arc::new(std::sync::Mutex::new(
             atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(FixedClock::at_iso(NOW))),
         ));
-        let project = project(list)
-            .with_environment(Arc::new(FakeEnvironment::of(&[(
-                "ATM_STATE_DIR",
-                &state.to_string_lossy(),
-            )])))
-            .with_reviews(reviews);
+        let project = self.in_environment(project(list)).with_reviews(reviews);
         WorkingFolder::with(&self.0, project)
+    }
+
+    fn in_environment(&self, project: Project) -> Project {
+        let home = self.0.join("home").to_string_lossy().into_owned();
+        let state = self.0.join("state").to_string_lossy().into_owned();
+        project.with_environment(Arc::new(FakeEnvironment::of(&[
+            ("HOME", &home),
+            ("ATM_STATE_DIR", &state),
+        ])))
     }
 }
 

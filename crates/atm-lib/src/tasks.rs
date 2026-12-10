@@ -193,16 +193,16 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
         };
         let mut view = view_task(task, is_archived, &tasks, &archived, vocab)?;
         // With task keys (ADR-007 §1): its key beside its UUID, and the tasks it names by their labels
-        let document = store.record()?;
-        if atm_common::keys::keys_format(document) {
+        let record = store.record()?;
+        if atm_common::keys::keys_format(record) {
             let archive: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
             let label = |id: &str| {
-                atm_common::keys::resolve(document, &archive, id).map_or_else(
+                atm_common::keys::resolve(record, &archive, id).map_or_else(
                     // Another project's task by its key there (ADR-007 §7)
                     |_| crate::foreign::label(id).unwrap_or_else(|| id.to_string()),
                     |f| {
                         atm_common::keys::label_of(
-                            &atm_common::keys::with_key(document, f.task).into_value(),
+                            &atm_common::keys::with_key(record, f.task).into_value(),
                         )
                     },
                 )
@@ -212,7 +212,7 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
             }
             view.related = view.related.iter().map(|r| label(r)).collect();
             view.duplicated_by = view.duplicated_by.iter().map(|r| label(r)).collect();
-            view.task = atm_common::keys::with_key(document, &view.task);
+            view.task = atm_common::keys::with_key(record, &view.task);
         }
         views.push(view);
     }

@@ -100,9 +100,9 @@ fn sprint_overview(
 }
 
 /// Every sprint name in use: the sprints, and the sprints tasks in either file name or named.
-fn taken_names(vocab: &Vocabulary, document: &ProjectRecord, archived: &[Task]) -> Vec<String> {
+fn taken_names(vocab: &Vocabulary, record: &ProjectRecord, archived: &[Task]) -> Vec<String> {
     let mut names: Vec<String> = vocab.sprints.iter().map(sprint_id).collect();
-    for task in document.tasks().iter().chain(archived) {
+    for task in record.tasks().iter().chain(archived) {
         names.extend(task.sprint().map(String::from));
         names.extend(
             task.sprint_history()
@@ -225,8 +225,8 @@ fn sprint_place(vocab: &Vocabulary, name: &str) -> Result<usize> {
 
 /// Store the change's sprints, and check the project's settings as they are now.
 fn store_sprints(work: &mut ChangeData, sprints: &[Sprint]) -> Result<()> {
-    work.document.set_sprints(sprints);
-    Vocabulary::of_record(&work.document)?;
+    work.record.set_sprints(sprints);
+    Vocabulary::of_record(&work.record)?;
     Ok(())
 }
 
@@ -291,12 +291,12 @@ pub fn add_sprint(
     let now = project.now();
     let seed = project.var("ATM_SEED");
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let archived = work.archive()?.tasks().to_vec();
         let sprint_name = checked_name(
             &vocab,
             name,
-            || taken_names(&vocab, &work.document, &archived),
+            || taken_names(&vocab, &work.record, &archived),
             now,
             seed.as_deref(),
         )?;
@@ -332,7 +332,7 @@ pub fn edit_sprint(
     due: Option<&str>,
 ) -> Result<(Sprint, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let changed = apply_fields(&mut sprints[at], &vocab, goal, release, due)?;
@@ -371,7 +371,7 @@ fn rename_in_task(task: &mut Task, from: &str, to: &str) -> bool {
 /// An unknown sprint; an empty or too long name, or one another sprint has or had (a task's history names it).
 pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<SprintRename> {
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let from = sprint_id(&sprints[at]);
@@ -389,7 +389,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
         let archived = work.archive()?.tasks().to_vec();
         // Another sprint's name, or one tasks' histories keep from a sprint deleted since: their records would merge
         let same_sprint = |n: &str| n.to_lowercase() == from.to_lowercase();
-        if let Some(taken) = taken_names(&vocab, &work.document, &archived)
+        if let Some(taken) = taken_names(&vocab, &work.record, &archived)
             .into_iter()
             .find(|n| n.to_lowercase() == to.to_lowercase() && !same_sprint(n))
         {
@@ -437,7 +437,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
 pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let sprint = &mut sprints[at];
@@ -463,7 +463,7 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
             )));
         }
         sprint.start(&stamp);
-        work.document.set_sprints(&sprints);
+        work.record.set_sprints(&sprints);
         Ok(sprints.swap_remove(at))
     })
 }
@@ -510,15 +510,15 @@ pub struct SprintClosure {
     pub was_active: bool,
 }
 
-fn task_ids_of(tasks: &[usize], document: &ProjectRecord) -> Vec<String> {
+fn task_ids_of(tasks: &[usize], record: &ProjectRecord) -> Vec<String> {
     tasks
         .iter()
-        .map(|i| document.tasks()[*i].id().unwrap_or_default().to_string())
+        .map(|i| record.tasks()[*i].id().unwrap_or_default().to_string())
         .collect()
 }
 
-fn indices_in_sprint(document: &ProjectRecord, id: &str) -> Vec<usize> {
-    document
+fn indices_in_sprint(record: &ProjectRecord, id: &str) -> Vec<usize> {
+    record
         .tasks()
         .iter()
         .enumerate()
@@ -528,14 +528,14 @@ fn indices_in_sprint(document: &ProjectRecord, id: &str) -> Vec<usize> {
 }
 
 fn move_task(
-    document: &mut ProjectRecord,
+    record: &mut ProjectRecord,
     at: usize,
     target: Option<&str>,
     actor: Option<&str>,
     stamp: &str,
     always_touch: bool,
 ) -> bool {
-    let task = &mut document.tasks_mut()[at];
+    let task = &mut record.tasks_mut()[at];
     let moved = set_sprint(task, target, stamp);
     if moved || always_touch {
         touch(task, actor, stamp);
@@ -563,7 +563,7 @@ pub fn close_sprint(
     let seed = project.var("ATM_SEED");
     let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let archived = work.archive()?.tasks().to_vec();
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
@@ -572,11 +572,11 @@ pub fn close_sprint(
         if sprint.state() == SprintState::Closed {
             return Err(invalid(format!("the sprint {} is already closed", repr_str(&id))));
         }
-        let document = &work.document;
+        let record = &work.record;
         let kind = |t: &Task| t.kind(&vocab);
-        let own = indices_in_sprint(document, &id);
+        let own = indices_in_sprint(record, &id);
         let own_archived: Vec<&Task> = archived.iter().filter(|t| in_sprint(t, &id)).collect();
-        let task = |i: &usize| &document.tasks()[*i];
+        let task = |i: &usize| &record.tasks()[*i];
         let claimed: Vec<usize> = own
             .iter()
             .copied()
@@ -586,7 +586,7 @@ pub fn close_sprint(
             let n = claimed.len();
             return Err(invalid(format!(
                 "{} {} in progress: finish or release {} before closing the sprint",
-                task_ids_of(&claimed, document).join(", "),
+                task_ids_of(&claimed, record).join(", "),
                 one_or_many(n, "is", "are"),
                 one_or_many(n, "it", "them")
             )));
@@ -601,7 +601,7 @@ pub fn close_sprint(
             let n = pending.len();
             return Err(invalid(format!(
                 "{} {} for the end-of-sprint review: review {} with the user (/atm-close-sprint), then close with --reviewed",
-                task_ids_of(&pending, document).join(", "),
+                task_ids_of(&pending, record).join(", "),
                 one_or_many(n, "waits", "wait"),
                 one_or_many(n, "it", "them")
             )));
@@ -612,7 +612,7 @@ pub fn close_sprint(
             let n = unfinished.len();
             return Err(invalid(format!(
                 "{} {}n't finished: say where {} with --carry-to <sprint>, new or backlog",
-                task_ids_of(&unfinished, document).join(", "),
+                task_ids_of(&unfinished, record).join(", "),
                 one_or_many(n, "is", "are"),
                 one_or_many(n, "it goes", "they go")
             )));
@@ -633,7 +633,7 @@ pub fn close_sprint(
             .collect();
         let mut report = SprintReport {
             done,
-            carried: task_ids_of(&unfinished, document),
+            carried: task_ids_of(&unfinished, record),
             added,
             to: None,
         };
@@ -645,7 +645,7 @@ pub fn close_sprint(
             match to {
                 "backlog" => {}
                 "new" => {
-                    let taken = taken_names(&vocab, document, &archived);
+                    let taken = taken_names(&vocab, record, &archived);
                     let fresh =
                         checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
                     let new = Sprint::planned(&fresh);
@@ -667,7 +667,7 @@ pub fn close_sprint(
             report.to = Some(target.clone().unwrap_or_else(|| "backlog".into()));
         }
         for i in &unfinished {
-            move_task(&mut work.document, *i, target.as_deref(), actor.as_deref(), &stamp, true);
+            move_task(&mut work.record, *i, target.as_deref(), actor.as_deref(), &stamp, true);
         }
         for i in &pending {
             let task = &mut work.tasks()[*i];
@@ -713,17 +713,17 @@ pub fn delete_sprint(
     let when = project.now();
     let stamp = format_iso(when);
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let archived = work.archive()?.tasks().to_vec();
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
         let sprint = sprints[at].clone();
         let id = sprint_id(&sprint);
         let state = sprint.state().name().to_string();
-        let document = &work.document;
+        let record = &work.record;
         let kind = |t: &Task| t.kind(&vocab);
-        let task = |i: &usize| &document.tasks()[*i];
-        let own = indices_in_sprint(document, &id);
+        let task = |i: &usize| &record.tasks()[*i];
+        let own = indices_in_sprint(record, &id);
         let claimed: Vec<usize> = own
             .iter()
             .copied()
@@ -733,7 +733,7 @@ pub fn delete_sprint(
             let n = claimed.len();
             return Err(invalid(format!(
                 "{} {} in progress: finish or release {} before deleting the sprint",
-                task_ids_of(&claimed, document).join(", "),
+                task_ids_of(&claimed, record).join(", "),
                 one_or_many(n, "is", "are"),
                 one_or_many(n, "it", "them")
             )));
@@ -741,10 +741,10 @@ pub fn delete_sprint(
         let unfinished: Vec<usize> = own.iter().copied().filter(|i| !is_finished(kind(task(i)))).collect();
         // Its history: tasks that finished in it (archived ones too), or were in it and moved on
         let mut history: Vec<String> =
-            task_ids_of(&own.iter().copied().filter(|i| !unfinished.contains(i)).collect::<Vec<_>>(), document);
+            task_ids_of(&own.iter().copied().filter(|i| !unfinished.contains(i)).collect::<Vec<_>>(), record);
         let id_text = |t: &Task| t.id().map_or_else(|| "None".into(), String::from);
         history.extend(archived.iter().filter(|t| in_sprint(t, &id)).map(id_text));
-        let all = document.tasks().iter().chain(&archived);
+        let all = record.tasks().iter().chain(&archived);
         history.extend(
             all.filter(|t| !in_sprint(t, &id) && !history_in(t, &id).is_empty())
                 .map(id_text),
@@ -773,9 +773,9 @@ pub fn delete_sprint(
         }
         // With --force, the finished tasks still in it move too, so no task names a sprint that is gone
         let moving = if force { own.clone() } else { unfinished };
-        let moved = task_ids_of(&moving, document);
+        let moved = task_ids_of(&moving, record);
         for i in &moving {
-            move_task(&mut work.document, *i, target.as_deref(), actor.as_deref(), &stamp, true);
+            move_task(&mut work.record, *i, target.as_deref(), actor.as_deref(), &stamp, true);
         }
         sprints.remove(at);
         store_sprints(work, &sprints)?;
@@ -847,11 +847,11 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
     let now = project.now();
     let stamp = format_iso(now);
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let mut plans: Vec<(usize, Option<String>)> = Vec::new();
         for task_id in ids {
             let at = crate::lookup::task_at(work, task_id)?;
-            let task = work.document.tasks()[at].clone();
+            let task = work.record.tasks()[at].clone();
             let kind = task.kind(&vocab);
             if worked_on(&task, kind, &work.coordination, now) {
                 return Err(invalid(format!(
@@ -869,16 +869,16 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
         Ok(plans
             .into_iter()
             .map(|(at, target)| {
-                let from = work.document.tasks()[at].sprint().map(String::from);
+                let from = work.record.tasks()[at].sprint().map(String::from);
                 move_task(
-                    &mut work.document,
+                    &mut work.record,
                     at,
                     target.as_deref(),
                     actor.as_deref(),
                     &stamp,
                     false,
                 );
-                let id = work.document.tasks()[at].id().map(String::from);
+                let id = work.record.tasks()[at].id().map(String::from);
                 TaskMove {
                     id,
                     from,

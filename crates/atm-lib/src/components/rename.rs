@@ -46,7 +46,7 @@ pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<Re
         )));
     }
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = component_place(&vocab, id)?;
         if new == id {
             return Err(invalid(format!(
@@ -62,10 +62,10 @@ pub fn rename_component(project: &mut Project, id: &str, new: &str) -> Result<Re
         }
         let mut components = vocab.components.clone();
         components[at].rename(new);
-        work.document.set_components(&components);
+        work.record.set_components(&components);
         let (tasks, archived) =
             crate::lookup::in_both(work, |list| rename_component_in(list, id, new))?;
-        Vocabulary::of_record(&work.document)?;
+        Vocabulary::of_record(&work.record)?;
         Ok(RenamedComponent {
             from: id.to_string(),
             to: new.to_string(),

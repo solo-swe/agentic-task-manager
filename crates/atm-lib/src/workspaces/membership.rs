@@ -167,10 +167,10 @@ impl Workspaces {
                 let Ok(project) = Workspace::project_tolerant(&entry) else {
                     continue;
                 };
-                let Ok(document) = project.store().record() else {
+                let Ok(record) = project.store().record() else {
                     continue;
                 };
-                if atm_common::keys::project_key(document)
+                if atm_common::keys::project_key(record)
                     .is_some_and(|k| k.eq_ignore_ascii_case(key))
                 {
                     let name = entry.name().or(entry.id()).unwrap_or_default();

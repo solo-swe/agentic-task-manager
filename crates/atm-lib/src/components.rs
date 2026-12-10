@@ -118,7 +118,7 @@ pub fn add_component(
         ));
     }
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         if vocab.find_component(id).is_some() {
             return Err(invalid(format!(
                 "there is already a component {} (atm component edit changes it)",
@@ -132,7 +132,7 @@ pub fn add_component(
             .or_else(|| {
                 from_label
                     .filter(|l| !l.is_empty())
-                    .and_then(|l| work.document.label_text(l))
+                    .and_then(|l| work.record.label_text(l))
                     .map(String::from)
             });
         let mut component = Component::new(id, shown.as_deref(), paths);
@@ -141,9 +141,9 @@ pub fn add_component(
         }
         let mut components = vocab.components.clone();
         components.push(component.clone());
-        work.document.set_components(&components);
+        work.record.set_components(&components);
         let moved = move_and_assign(work, &component, from_label, assign)?;
-        Vocabulary::of_record(&work.document)?; // checks meta.components, as atm db init would
+        Vocabulary::of_record(&work.record)?; // checks meta.components, as atm db init would
         Ok((component, moved))
     })
 }

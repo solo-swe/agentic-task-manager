@@ -709,7 +709,7 @@ pub fn migrate(paths: &Paths, now: i64) -> Result<Map<String, Value>> {
     // An unreadable file: the command the skill runs next reports the problem
     if let Ok(loaded) = super::files::load_tasks(paths) {
         let size = std::fs::metadata(&paths.tasks).map_or(0, |m| m.len());
-        if let Some(hint) = archive_hint(&loaded.document, &loaded.vocabulary, size, now) {
+        if let Some(hint) = archive_hint(&loaded.record, &loaded.vocabulary, size, now) {
             result.insert("suggest".into(), json!({"archive": hint}));
         }
     }

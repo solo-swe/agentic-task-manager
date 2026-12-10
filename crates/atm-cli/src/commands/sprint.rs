@@ -484,11 +484,11 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
         SprintCommand::Backlog { all } => {
             let project = folder.project()?;
             let (tasks, vocab) = backlog_tasks(project, all)?;
-            let document = project.store().record()?;
+            let record = project.store().record()?;
             let rows: Vec<Value> = tasks
                 .iter()
                 // Their keys, as `atm task list` shows them (ATM-557)
-                .map(|t| atm_common::keys::with_key(document, t))
+                .map(|t| atm_common::keys::with_key(record, t))
                 .map(|t| task_row(&t, t.kind(&vocab), &vocab.priority_of(&t)))
                 .collect();
             if ctx.json {

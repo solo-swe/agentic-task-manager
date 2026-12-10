@@ -1,6 +1,7 @@
 //! `atm agents` with `--project`, in a folder of the test's own (its project in memory, with no working copy, so the
 //! folder is the project's): the skills installed, reported and removed, and Claude Code's hook. Never without
-//! `--project`, which writes the user's own folders: atm-lib's tests have those, on folders of their own.
+//! `--project`, which writes the user's own folders: atm-lib's tests have those, on folders of their own. atm's record
+//! of what it wrote is in the test folder's state folder, as its project's environment names it.
 
 use atm_common::Result;
 use serde_json::{Value, json};

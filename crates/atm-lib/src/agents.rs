@@ -51,6 +51,20 @@ impl UserFolders {
             state: atm_common::home::state_dir(),
         }
     }
+
+    /// The folders `project`'s environment names (ATM-918: a unit test's is a fake one, so the test never reads or
+    /// writes the user's): its `HOME`, else the user's home folder, and its state folder ([`Project::state_dir`]).
+    #[must_use]
+    pub fn of_project(project: &Project) -> Self {
+        Self {
+            home: project
+                .var("HOME")
+                .map(PathBuf::from)
+                .or_else(atm_common::home::home_dir)
+                .unwrap_or_else(|| PathBuf::from("~")),
+            state: project.state_dir(),
+        }
+    }
 }
 
 /// An agent harness that reads skills (Claude Code, Codex, Cursor, …): found by what it leaves in the home folder once

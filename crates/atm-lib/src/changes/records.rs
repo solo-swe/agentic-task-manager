@@ -24,26 +24,26 @@ const WAITING_COMMANDS: [Command; 5] = [
 pub(super) fn record_start(
     store: &mut CoordinationRecord,
     here: &WorkLocation,
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     task_id: &str,
     agent: Option<&str>,
     now: i64,
 ) -> Claim {
-    let claim = claim_record(here, document, task_id, agent, now);
+    let claim = claim_record(here, record, task_id, agent, now);
     store.set_claim(task_id, &claim);
     store.remove_completion(task_id); // starting a task again on purpose
     store.remove_waiting(task_id);
     claim
 }
 
-/// What a change made here at `now` by `agent` is to `command` on `task` (in `document`, as changed): its claim taken
+/// What a change made here at `now` by `agent` is to `command` on `task` (in `record`, as changed): its claim taken
 /// or dropped, done recorded, its wait recorded or ended (T-204). `waits_in` is the worktree it was decided for, when
 /// it waits there and not here: the decision is kept until that worktree applies it.
 #[allow(clippy::too_many_arguments)] // reason: the change as it was made: what, on which task, by whom, where and when
 pub(super) fn record_change(
     store: &mut CoordinationRecord,
     here: &WorkLocation,
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     command: Command,
     task: &Task,
     options: &Options,
@@ -54,7 +54,7 @@ pub(super) fn record_change(
     let task_id = id_of(task).unwrap_or_default();
     match command {
         Command::Start => {
-            record_start(store, here, document, task_id, agent, now);
+            record_start(store, here, record, task_id, agent, now);
         }
         Command::Reopen => {
             store.remove_claim(task_id);

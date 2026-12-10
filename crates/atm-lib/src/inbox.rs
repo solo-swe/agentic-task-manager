@@ -287,10 +287,10 @@ fn item_in<'w>(
 /// # Errors
 /// `Invalid` for a project with neither; task data that can't be read.
 pub fn project_name(project: &Project) -> Result<String> {
-    let document = project.store().record()?;
-    atm_common::keys::project_key(document)
+    let record = project.store().record()?;
+    atm_common::keys::project_key(record)
         .filter(|k| !k.is_empty())
-        .or_else(|| document.project_id())
+        .or_else(|| record.project_id())
         .map(String::from)
         .ok_or_else(|| Error::Invalid("this project has no key or ID to name it by".into()))
 }
@@ -825,10 +825,10 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
     Ok(crate::foreign::other_projects(project)
         .iter()
         .flat_map(|other| {
-            let Ok(document) = other.store().record() else {
+            let Ok(record) = other.store().record() else {
                 return Vec::new();
             };
-            let id = document.project_id().unwrap_or_default().to_owned();
+            let id = record.project_id().unwrap_or_default().to_owned();
             let shown = project_name(other).unwrap_or_else(|_| id.clone());
             let key = key_of(other).ok().flatten();
             match other.store().inbox(false) {

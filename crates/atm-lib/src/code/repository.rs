@@ -55,9 +55,9 @@ pub fn set_repository(
         None => None,
     };
     project.change(|work: &mut ChangeData| {
-        let set_before = work.document.repository().unwrap_or_default();
+        let set_before = work.record.repository().unwrap_or_default();
         let before = old.clone().or_else(|| repository_url(&set_before));
-        work.document.set_repository(&address);
+        work.record.set_repository(&address);
         let mut moved = 0;
         if let Some(before) = before.as_deref().filter(|b| *b != address) {
             moved += move_pr_links(work.tasks(), before, &address);
@@ -87,10 +87,10 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Opt
         return Ok(None);
     };
     project.change(|work: &mut ChangeData| {
-        if work.document.repository().is_some() {
+        if work.record.repository().is_some() {
             return Ok(None);
         }
-        work.document.set_repository(&url);
+        work.record.set_repository(&url);
         Ok(Some(url.clone()))
     })
 }

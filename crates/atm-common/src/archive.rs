@@ -24,8 +24,8 @@ pub struct ArchiveSettings {
 
 /// The project's archive settings.
 #[must_use]
-pub fn archive_settings(document: &ProjectRecord) -> ArchiveSettings {
-    let given = document.setting("archive").and_then(Value::as_object);
+pub fn archive_settings(record: &ProjectRecord) -> ArchiveSettings {
+    let given = record.setting("archive").and_then(Value::as_object);
     let number = |key: &str, default: f64| {
         given
             .and_then(|g| g.get(key))
@@ -54,8 +54,8 @@ pub fn finished_at(task: &Task) -> Option<i64> {
         .find_map(|key| task.get(key).and_then(Value::as_str).and_then(parse_iso))
 }
 
-fn tasks_of(document: &ProjectRecord) -> impl Iterator<Item = &Task> {
-    document.tasks().iter()
+fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
+    record.tasks().iter()
 }
 
 fn finished(vocab: &Vocabulary, task: &Task) -> bool {
@@ -68,14 +68,14 @@ fn finished(vocab: &Vocabulary, task: &Task) -> bool {
 /// The tasks `atm db archive` would move (DM-5.1): done- and skipped-kind, not finished in the last `keep_days`, not
 /// in an open PR.
 #[must_use]
-pub fn archivable<'a>(document: &'a ProjectRecord, vocab: &Vocabulary, now: i64) -> Vec<&'a Task> {
-    archivable_by(document, vocab, None, None, now)
+pub fn archivable<'a>(record: &'a ProjectRecord, vocab: &Vocabulary, now: i64) -> Vec<&'a Task> {
+    archivable_by(record, vocab, None, None, now)
 }
 
 /// The time `keep` days before `now` (`meta.archive.keep_days` without one).
 #[must_use]
-pub fn recent_since(document: &ProjectRecord, keep: Option<f64>, now: i64) -> i64 {
-    let days = keep.unwrap_or_else(|| archive_settings(document).keep_days);
+pub fn recent_since(record: &ProjectRecord, keep: Option<f64>, now: i64) -> i64 {
+    let days = keep.unwrap_or_else(|| archive_settings(record).keep_days);
     #[allow(clippy::cast_possible_truncation)]
     // reason: days of seconds fit an i64 for any sane setting
     {
@@ -101,14 +101,14 @@ pub fn awaits_sprint_review(task: &Task) -> bool {
 /// sprint's review stays.
 #[must_use]
 pub fn archivable_by<'a>(
-    document: &'a ProjectRecord,
+    record: &'a ProjectRecord,
     vocab: &Vocabulary,
     before: Option<i64>,
     keep: Option<f64>,
     now: i64,
 ) -> Vec<&'a Task> {
-    let recent = recent_since(document, keep, now);
-    tasks_of(document)
+    let recent = recent_since(record, keep, now);
+    tasks_of(record)
         .filter(|t| finished(vocab, t))
         .filter(|t| !in_open_pr(t))
         .filter(|t| !awaits_sprint_review(t))
@@ -158,13 +158,13 @@ pub struct StrandedTask {
 /// more archivable tasks than `threshold_tasks`, and there is something to move.
 #[must_use]
 pub fn archive_hint(
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     vocab: &Vocabulary,
     size: u64,
     now: i64,
 ) -> Option<ArchiveHint> {
-    let settings = archive_settings(document);
-    let movable = archivable(document, vocab, now).len();
+    let settings = archive_settings(record);
+    let movable = archivable(record, vocab, now).len();
     #[allow(clippy::cast_precision_loss)] // reason: sizes and counts far below 2^52
     let (over_size, over_count) = (
         size as f64 > settings.threshold_kb * 1024.0,
@@ -173,7 +173,7 @@ pub fn archive_hint(
     if movable == 0 || !(over_size || over_count) {
         return None;
     }
-    let done = tasks_of(document).filter(|t| finished(vocab, t)).count();
+    let done = tasks_of(record).filter(|t| finished(vocab, t)).count();
     Some(ArchiveHint {
         bytes: size,
         finished: done,
@@ -189,8 +189,8 @@ pub fn archive_hint(
 /// Unfinished tasks whose sprint is closed (T-330): reopened there, or left by a merge; the loop's default selection
 /// never takes them.
 #[must_use]
-pub fn open_in_closed_sprints(vocab: &Vocabulary, document: &ProjectRecord) -> Vec<StrandedTask> {
-    tasks_of(document)
+pub fn open_in_closed_sprints(vocab: &Vocabulary, record: &ProjectRecord) -> Vec<StrandedTask> {
+    tasks_of(record)
         .filter_map(|t| {
             let sprint = vocab.sprint_of(t)?;
             (sprint.state() == crate::SprintState::Closed && !finished(vocab, t)).then(|| {
@@ -211,17 +211,17 @@ mod tests {
 
     use super::*;
 
-    fn vocab(document: &ProjectRecord) -> Vocabulary {
-        Vocabulary::of_record(document).unwrap()
+    fn vocab(record: &ProjectRecord) -> Vocabulary {
+        Vocabulary::of_record(record).unwrap()
     }
 
-    fn record(document: Value) -> ProjectRecord {
-        ProjectRecord::from_value(document).unwrap()
+    fn record_from(stored: Value) -> ProjectRecord {
+        ProjectRecord::from_value(stored).unwrap()
     }
 
     #[test]
     fn settings_have_defaults_and_ignore_what_cant_work() {
-        let s = archive_settings(&record(
+        let s = archive_settings(&record_from(
             json!({"meta": {"archive": {"keep_days": 3, "threshold_kb": -1, "auto": "no"}}}),
         ));
         assert_eq!(
@@ -249,9 +249,9 @@ mod tests {
             {"id": "T-6", "status": "done"},
             {"id": "T-7", "status": "done", "completed_at": "2020-01-01T00:00:00Z", "sprint_review": "pending"}
         ]});
-        let doc = record(doc);
+        let record = record_from(doc);
         let ids = |now: i64| -> Vec<Value> {
-            archivable(&doc, &vocab(&doc), now)
+            archivable(&record, &vocab(&record), now)
                 .iter()
                 .map(|t| json!(t.id()))
                 .collect()
@@ -270,9 +270,9 @@ mod tests {
             {"id": "T-1", "status": "done", "completed_at": "2026-04-20T00:00:00Z"},
             {"id": "T-2", "status": "done", "completed_at": "2026-04-29T00:00:00Z"}
         ]});
-        let doc = record(doc);
+        let record = record_from(doc);
         let ids = |before: Option<i64>, keep: Option<f64>| -> Vec<Value> {
-            archivable_by(&doc, &vocab(&doc), before, keep, NOW)
+            archivable_by(&record, &vocab(&record), before, keep, NOW)
                 .iter()
                 .map(|t| json!(t.id()))
                 .collect()
@@ -285,15 +285,15 @@ mod tests {
             ids(parse_iso("2026-04-21T00:00:00Z"), Some(0.0)),
             [json!("T-1")]
         );
-        assert_eq!(recent_since(&doc, Some(1.0), NOW), NOW - 86_400);
+        assert_eq!(recent_since(&record, Some(1.0), NOW), NOW - 86_400);
     }
 
     #[test]
     fn the_hint_comes_when_the_file_is_big_or_holds_many() {
-        let doc = record(
+        let record = record_from(
             json!({"meta": {"archive": {"threshold_tasks": 0}}, "tasks": [{"id": "T-1", "status": "done"}]}),
         );
-        let hint = archive_hint(&doc, &vocab(&doc), 2048, NOW).unwrap();
+        let hint = archive_hint(&record, &vocab(&record), 2048, NOW).unwrap();
         assert_eq!(
             hint,
             ArchiveHint {
@@ -314,7 +314,7 @@ mod tests {
                 json!(hint.text)
             )
         );
-        let small = record(json!({"tasks": [{"id": "T-1", "status": "done"}]}));
+        let small = record_from(json!({"tasks": [{"id": "T-1", "status": "done"}]}));
         assert_eq!(archive_hint(&small, &vocab(&small), 2048, NOW), None);
         assert_eq!(format_size(3 * 1_048_576 / 2), "1.5 MB");
     }
@@ -325,8 +325,8 @@ mod tests {
             {"id": "T-1", "status": "todo", "sprint": "old", "name": "x"}, {"id": "T-2", "status": "done", "sprint": "Old"},
             {"id": "T-3", "status": "blocked", "sprint": "Old"}
         ]});
-        let doc = record(doc);
-        let stranded = open_in_closed_sprints(&vocab(&doc), &doc);
+        let record = record_from(doc);
+        let stranded = open_in_closed_sprints(&vocab(&record), &record);
         // Without a name: empty
         assert_eq!(
             json!(stranded),

@@ -78,16 +78,16 @@ pub fn set_workflow(
     }
     let remove_trailers = change.trailers.as_deref() == Some("none");
     project.change(|work: &mut ChangeData| {
-        let mut workflow = work.document.stored_workflow();
+        let mut workflow = work.record.stored_workflow();
         for (key, value) in &changes {
             workflow.insert(key.clone(), value.clone());
         }
         if remove_trailers {
             workflow.shift_remove("trailers");
         }
-        work.document.set_workflow(workflow);
+        work.record.set_workflow(workflow);
         // Checked before anything is written
-        Ok(work.document.workflow()?.unwrap_or_default())
+        Ok(work.record.workflow()?.unwrap_or_default())
     })
 }
 

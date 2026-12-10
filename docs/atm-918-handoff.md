@@ -30,7 +30,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | 5 | Review and document types in atm-common | done (`3709ecd6`) |
 | 6 | Typed served views | done |
 | 7 | Front ends take a `Project` / `Workspaces`, tested on the in-memory store | done (the CLI's `WorkingFolder`, `167be9c6` to `8d576ce`) |
-| then | Rename the store's `document()` to `record()` | in progress |
+| then | Rename the store's `document()` to `record()`, and what holds a `ProjectRecord` | done |
 | then | Update `docs/layered-architecture.md` and AGENTS.md | done |
 | then | Unit coverage toward 99%+, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 

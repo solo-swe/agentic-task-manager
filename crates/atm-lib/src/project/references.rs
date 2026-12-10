@@ -15,13 +15,13 @@ impl Project {
     pub fn resolve_task(&self, reference: &str) -> Result<String> {
         // `~ATM-538`, as atm printed a provisional key before ADR-009, is the key (ATM-594)
         let reference = atm_common::keys::without_draft_mark(reference);
-        let document = self.store.record()?;
-        if !atm_common::keys::keys_format(document) {
+        let record = self.store.record()?;
+        if !atm_common::keys::keys_format(record) {
             return Ok(reference.to_string());
         }
         // Read where it is, never copied (ATM-708)
         let archive = self.store.list_archived()?;
-        let found = atm_common::keys::resolve(document, &archive, reference)?;
+        let found = atm_common::keys::resolve(record, &archive, reference)?;
         Ok(found.task.id().unwrap_or(reference).to_string())
     }
 
@@ -105,7 +105,7 @@ impl Project {
         self.store
             .record()
             .ok()
-            .and_then(|document| atm_common::keys::key_of(document, task))
+            .and_then(|record| atm_common::keys::key_of(record, task))
             .unwrap_or_else(id)
     }
 

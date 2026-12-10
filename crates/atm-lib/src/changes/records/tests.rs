@@ -35,7 +35,7 @@ fn after(
     waits_in: Option<&str>,
 ) -> Map<String, Value> {
     let task = Task::from_value(json!({"id": "T-1", "status": status})).unwrap();
-    let document = ProjectRecord::from_value(json!({"tasks": [task]})).unwrap();
+    let record = ProjectRecord::from_value(json!({"tasks": [task]})).unwrap();
     let mut store = CoordinationRecord::from_map(stored);
     let waits_in = waits_in.map(|worktree| WaitingCopy {
         worktree: Some(worktree.into()),
@@ -43,7 +43,7 @@ fn after(
     record_change(
         &mut store,
         &here(),
-        &document,
+        &record,
         command,
         &task,
         options,

@@ -65,9 +65,9 @@ fn waits_for(task: &Task, id: &str) -> bool {
     task.dependencies().any(|d| d == id)
 }
 
-/// A task's key, from the document's `meta.key` and its number; its ID without them.
-fn key_of(document: &ProjectRecord, task: &Task) -> String {
-    match (document.key(), task.number()) {
+/// A task's key, from the record's `meta.key` and its number; its ID without them.
+fn key_of(record: &ProjectRecord, task: &Task) -> String {
+    match (record.key(), task.number()) {
         (Some(prefix), Some(n)) => task_key(prefix, n),
         _ => task.id().unwrap_or_default().to_string(),
     }
@@ -137,7 +137,7 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
     };
     let mut found = Vec::new();
     for other in crate::foreign::other_projects(project) {
-        let Ok(document) = other.store().record() else {
+        let Ok(record) = other.store().record() else {
             continue;
         };
         let tasks = other
@@ -149,7 +149,7 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
         for task in tasks {
             for id in ids {
                 if waits_for(task, &format!("{own_id}:{id}")) {
-                    found.push((id.clone(), key_of(document, task)));
+                    found.push((id.clone(), key_of(record, task)));
                 }
             }
         }
@@ -175,11 +175,11 @@ fn refused_or_gone(
     if !unknown.is_empty() {
         return Err(Error::NotFound(format!("no task {}", unknown.join(", "))));
     }
-    let vocabulary = Vocabulary::of_record(&work.document)?;
+    let vocabulary = Vocabulary::of_record(&work.record)?;
     let mut refusals = Vec::new();
     let mut gone = Vec::new();
     for (id, (task, in_archive)) in ids.iter().filter_map(|id| Some((id, found.get(id)?))) {
-        let key = key_of(&work.document, &task);
+        let key = key_of(&work.record, &task);
         if !in_archive && task.kind(&vocabulary) == Some(Kind::Active) {
             refusals.push(format!("{key} is in progress"));
         }
@@ -196,7 +196,7 @@ fn refused_or_gone(
                 let other = t.id().unwrap_or_default();
                 !ids.iter().any(|i| i == other) && waits_for(t, id)
             })
-            .map(|t| key_of(&work.document, t))
+            .map(|t| key_of(&work.record, t))
             .chain(
                 foreign
                     .iter()
@@ -237,13 +237,13 @@ fn bury(work: &mut ChangeData, gone: &[(Task, String, bool)], by: &str, now: i64
     }
     let highest = gone.iter().filter_map(|(t, _, _)| t.number()).max();
     if let Some(highest) = highest
-        && work.document.next_number().unwrap_or(0) <= highest
+        && work.record.next_number().unwrap_or(0) <= highest
     {
-        work.document.set_next_number(highest + 1);
+        work.record.set_next_number(highest + 1);
     }
     let stamp = format_iso(now);
     for (task, key, _) in gone {
-        work.document.bury(task.id(), key, &stamp, by);
+        work.record.bury(task.id(), key, &stamp, by);
     }
     Ok(())
 }

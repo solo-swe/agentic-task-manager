@@ -49,7 +49,7 @@ pub(super) fn archive_hint_once(
     vocab: &Vocabulary,
     now: i64,
 ) -> Option<ArchiveHint> {
-    let hint = archive_hint(&work.document, vocab, work.size(), now)?;
+    let hint = archive_hint(&work.record, vocab, work.size(), now)?;
     let today: String = format_iso(now).chars().take(10).collect();
     if work.coordination.hint("archive") == Some(today.as_str()) {
         return None;

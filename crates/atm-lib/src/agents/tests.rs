@@ -159,3 +159,24 @@ fn the_users_folders_are_their_home_and_atms_state_folder() {
     assert_eq!(folders.state, atm_common::home::state_dir());
     assert!(folders.home.is_absolute() || folders.home == Path::new("~"));
 }
+
+#[test]
+fn a_projects_folders_are_those_its_environment_names_else_the_users_home() {
+    use std::sync::Arc;
+    let in_env = |vars: &[(&str, &str)]| {
+        let store =
+            atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
+        UserFolders::of_project(
+            &crate::Project::with_store(Box::new(store))
+                .with_environment(Arc::new(atm_common::environment::FakeEnvironment::of(vars))),
+        )
+    };
+    let folders = in_env(&[("HOME", "/h"), ("ATM_STATE_DIR", "/s")]);
+    assert_eq!(folders.home, Path::new("/h"));
+    assert_eq!(folders.state, atm_common::home::absolute(Path::new("/s")));
+    // No HOME in it: the user's home folder, as of_user has it
+    assert_eq!(
+        in_env(&[("ATM_STATE_DIR", "/s")]).home,
+        UserFolders::of_user().home
+    );
+}

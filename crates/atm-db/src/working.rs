@@ -1,6 +1,6 @@
 //! A store's working copy for one change (docs/layered-architecture.md §3.3; the Python atm's `db/working.py`):
 //! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
-//! still takes the whole task document has moved, the copy is the whole document.
+//! still takes the whole project record has moved, the copy is the whole record.
 
 use atm_common::inbox::Inbox;
 use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task};
@@ -29,7 +29,7 @@ pub struct WorkingCopy {
 /// The data one change works on, to read and change in place.
 pub struct ChangeData {
     /// The project's record: its settings and its working tasks.
-    pub document: ProjectRecord,
+    pub record: ProjectRecord,
     /// The coordination record the clone's working copies share, to read and change in place.
     pub coordination: CoordinationRecord,
     here: WorkLocation,
@@ -84,11 +84,11 @@ fn no_inbox() -> Box<dyn Fn() -> Result<Inbox>> {
 }
 
 impl ChangeData {
-    /// The working copy of a change: the document and coordination record as read, where it runs, the task data's size,
-    /// and how to read the archive document (only when the change asks for it).
+    /// The working copy of a change: the record and coordination record as read, where it runs, the task data's size,
+    /// and how to read the archive's record (only when the change asks for it).
     #[must_use]
     pub fn new(
-        document: ProjectRecord,
+        record: ProjectRecord,
         coordination: CoordinationRecord,
         here: WorkLocation,
         size: u64,
@@ -96,7 +96,7 @@ impl ChangeData {
     ) -> Self {
         let coordination_before = coordination.clone();
         Self {
-            document,
+            record,
             coordination,
             here,
             size,
@@ -166,7 +166,7 @@ impl ChangeData {
 
     /// The working tasks, to read and change in place.
     pub fn tasks(&mut self) -> &mut Vec<Task> {
-        self.document.tasks_mut()
+        self.record.tasks_mut()
     }
 
     /// Where the change runs.
@@ -319,7 +319,7 @@ mod tests {
         let mut w = working();
         w.tasks()
             .push(Task::from_value(json!({"id": "T-2"})).unwrap());
-        assert_eq!(w.document.tasks().len(), 2);
+        assert_eq!(w.record.tasks().len(), 2);
         w.defer(Error::failed("later"));
         assert_eq!(w.take_deferred(), Some(Error::failed("later")));
         assert_eq!((w.size(), w.here().branch.clone()), (10, None));

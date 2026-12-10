@@ -171,7 +171,7 @@ impl JsonGitStore {
     /// The lock can't be taken, the files can't be read or written, or `change` fails.
     pub fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
         let _locks = locked_with_claims(&self.paths)?;
-        let document = load_tasks(&self.paths)?.document;
+        let record = load_tasks(&self.paths)?.record;
         let size = std::fs::metadata(&self.paths.tasks).map_or(0, |m| m.len());
         let root = self.paths.root.clone();
         let here = WorkLocation {
@@ -182,7 +182,7 @@ impl JsonGitStore {
         let (inbox, inbox_archive) = (self.paths.inbox(), self.paths.inbox_archive());
         // Strictly (ATM-674, R9): a store that can't be read would be written back empty, its claims lost
         let mut work = ChangeData::new(
-            document,
+            record,
             claims::load_store(&self.paths)?,
             here,
             size,
@@ -200,9 +200,9 @@ impl JsonGitStore {
                 // Tasks moved in: the archive merges task by task too
                 setup::ensure_archive_merge(&self.paths)?;
             }
-            self.write_tasks(&work.document)?;
+            self.write_tasks(&work.record)?;
         } else {
-            self.write_tasks(&work.document)?;
+            self.write_tasks(&work.record)?;
             if let Some(archive) = &archive {
                 self.write_archive(archive)?;
             }
@@ -244,7 +244,7 @@ impl Store for JsonGitStore {
     }
 
     fn record(&self) -> Result<&ProjectRecord> {
-        Ok(&self.loaded()?.document)
+        Ok(&self.loaded()?.record)
     }
 
     fn read_coordination(&self) -> atm_common::CoordinationRecord {

@@ -10,14 +10,14 @@ fn task(v: Value) -> Task {
     Task::from_value(v).expect("a task")
 }
 
-fn record(v: Value) -> ProjectRecord {
+fn record_from(v: Value) -> ProjectRecord {
     ProjectRecord::from_value(v).expect("a record")
 }
 
 /// ATM (formerly T): ATM-527, ATM-538 holding the number another task moved off (its alias), ATM-541 that moved;
 /// ATM-12 archived
 fn project() -> (ProjectRecord, Vec<Task>) {
-    let document = record(json!({
+    let record = record_from(json!({
         "meta": {"format": 2, "key": "ATM", "key_history": ["T"], "next_number": 542},
         "tasks": [
             {"id": A, "number": 527, "aliases": ["T-P1-03"]},
@@ -26,18 +26,18 @@ fn project() -> (ProjectRecord, Vec<Task>) {
         ]
     }));
     let archive = vec![task(json!({"id": OLD, "number": 12}))];
-    (document, archive)
+    (record, archive)
 }
 
 fn found(reference: &str) -> (String, bool, MatchKind) {
-    let (document, archive) = project();
-    let f = resolve(&document, &archive, reference).unwrap();
+    let (record, archive) = project();
+    let f = resolve(&record, &archive, reference).unwrap();
     (f.task.id().unwrap().to_string(), f.archived, f.via)
 }
 
 fn not_found(reference: &str) -> String {
-    let (document, archive) = project();
-    let e = resolve(&document, &archive, reference).unwrap_err();
+    let (record, archive) = project();
+    let e = resolve(&record, &archive, reference).unwrap_err();
     assert!(matches!(e, Error::NotFound(_)), "{e:?}");
     e.to_string()
 }
@@ -84,21 +84,21 @@ fn a_current_key_wins_over_an_alias_that_moved_off_it() {
     assert_eq!(found("ATM-538"), (B.into(), false, MatchKind::Key));
     assert_eq!(found("ATM-541"), (C.into(), false, MatchKind::Key));
     // Once no task holds 538, the alias finds C
-    let (mut document, archive) = project();
-    document.tasks_mut().remove(1);
-    let f = resolve(&document, &archive, "ATM-538").unwrap();
+    let (mut record, archive) = project();
+    record.tasks_mut().remove(1);
+    let f = resolve(&record, &archive, "ATM-538").unwrap();
     assert_eq!((f.task.id().unwrap(), f.via), (C, MatchKind::Alias));
 }
 
 /// ATM-630: who moved off a number, whoever holds it now; working and archived, any case, a `~` ignored
 #[test]
 fn the_tasks_holding_a_reference_as_an_alias() {
-    let (document, mut archive) = project();
+    let (record, mut archive) = project();
     archive.push(task(
         json!({"id": OLD, "number": 3, "aliases": ["ATM-538"]}),
     ));
     let holders = |reference: &str| -> Vec<String> {
-        alias_holders(&document, &archive, reference)
+        alias_holders(&record, &archive, reference)
             .iter()
             .map(|t| t.id().unwrap().to_string())
             .collect()
@@ -131,9 +131,9 @@ fn what_finds_nothing_says_why() {
 
 #[test]
 fn two_tasks_with_one_number_are_named_not_guessed() {
-    let (mut document, archive) = project();
-    document.tasks_mut()[1].insert("number".into(), json!(527));
-    let e = resolve(&document, &archive, "ATM-527").unwrap_err();
+    let (mut record, archive) = project();
+    record.tasks_mut()[1].insert("number".into(), json!(527));
+    let e = resolve(&record, &archive, "ATM-527").unwrap_err();
     assert!(!matches!(e, Error::NotFound(_)));
     assert_eq!(
         e.to_string(),
@@ -143,42 +143,42 @@ fn two_tasks_with_one_number_are_named_not_guessed() {
 
 #[test]
 fn a_legacy_file_matches_ids_exactly() {
-    let document = record(json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]}));
+    let record = record_from(json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]}));
     let archive = vec![task(json!({"id": "T-0"}))];
-    let f = resolve(&document, &archive, "T-10").unwrap();
+    let f = resolve(&record, &archive, "T-10").unwrap();
     assert_eq!((f.task.id().unwrap(), f.via), ("T-10", MatchKind::Id));
-    assert!(resolve(&document, &archive, "T-0").unwrap().archived);
+    assert!(resolve(&record, &archive, "T-0").unwrap().archived);
     assert!(
-        resolve(&document, &archive, "t-10").is_err(),
+        resolve(&record, &archive, "t-10").is_err(),
         "exactly, as before"
     );
     assert_eq!(
-        resolve(&document, &archive, "T-2").unwrap_err().to_string(),
+        resolve(&record, &archive, "T-2").unwrap_err().to_string(),
         "no task 'T-2'"
     );
 }
 
 #[test]
 fn keys_numbers_and_order() {
-    let (document, archive) = project();
-    let tasks: Vec<&Task> = tasks_of(&document).collect();
-    assert_eq!(key_of(&document, tasks[0]).as_deref(), Some("ATM-527"));
+    let (record, archive) = project();
+    let tasks: Vec<&Task> = tasks_of(&record).collect();
+    assert_eq!(key_of(&record, tasks[0]).as_deref(), Some("ATM-527"));
     assert_eq!(
-        key_of(&record(json!({"tasks": []})), tasks[0]),
+        key_of(&record_from(json!({"tasks": []})), tasks[0]),
         None,
         "legacy: no keys"
     );
-    assert_eq!(next_task_number(&document, &archive), Ok(542));
+    assert_eq!(next_task_number(&record, &archive), Ok(542));
     // Never at or below a number given, whatever meta says
-    let mut behind = document.clone();
+    let mut behind = record.clone();
     behind.meta_mut().insert("next_number".into(), json!(3));
     assert_eq!(next_task_number(&behind, &archive), Ok(542));
     assert_eq!(
-        next_task_number(&record(json!({"meta": {}, "tasks": []})), &[]),
+        next_task_number(&record_from(json!({"meta": {}, "tasks": []})), &[]),
         Ok(1)
     );
     // The largest number taken: none is left, rather than one wrapped round to 0 (ATM-666)
-    let full = record(json!({"meta": {}, "tasks": [{"id": "x", "number": u64::MAX}]}));
+    let full = record_from(json!({"meta": {}, "tasks": [{"id": "x", "number": u64::MAX}]}));
     assert!(
         matches!(next_task_number(&full, &[]), Err(crate::Error::Invalid(m)) if m.contains("no number is left"))
     );

@@ -43,17 +43,17 @@ pub fn next_task_for(
     let agent = agent.as_deref();
     let now = project.now();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;
         let in_archive = |id: &str| Ok(last_archived(&archive, id));
         let expired = expire(work, &vocab, now);
         apply_resolutions(work, &vocab, &in_archive, now);
-        let (tasks, _) = snapshot(&work.document, "");
+        let (tasks, _) = snapshot(&work.record, "");
         let refs: Vec<&Task> = tasks.iter().collect();
         let here = work.here().clone();
         let (found, reason) = next_task(
             &vocab,
-            &work.document,
+            &work.record,
             &refs,
             &work.coordination,
             here.worktree.as_deref(),
@@ -82,18 +82,18 @@ pub fn next_task_for(
                 &in_archive,
             )?;
             if let Some(at) = work
-                .document
+                .record
                 .tasks()
                 .iter()
                 .position(|v| v.id() == Some(&task_id))
             {
                 work.tasks()[at] = t.clone();
             }
-            let document = work.document.clone();
+            let record = work.record.clone();
             new = Some(record_start(
                 &mut work.coordination,
                 &here,
-                &document,
+                &record,
                 &task_id,
                 agent,
                 now,
@@ -101,7 +101,7 @@ pub fn next_task_for(
         }
         Ok(NextTask {
             // As it is shown: its key with it (ATM-557), never stored
-            task: task.map(|t| atm_common::keys::with_key(&work.document, &t)),
+            task: task.map(|t| atm_common::keys::with_key(&work.record, &t)),
             claim: new,
             reason,
             expired,

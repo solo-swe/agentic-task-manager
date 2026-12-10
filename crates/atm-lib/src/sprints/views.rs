@@ -153,8 +153,7 @@ fn with_planned<T>(
     let working = store.list_tasks()?;
     let archived = store.list_archived()?;
     let phased = vocab.sprints.is_empty()
-        && (store.record()?.has_phases()
-            || working.iter().chain(&archived).any(|t| t.has_phase()));
+        && (store.record()?.has_phases() || working.iter().chain(&archived).any(|t| t.has_phase()));
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }

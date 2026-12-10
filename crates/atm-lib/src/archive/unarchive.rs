@@ -50,7 +50,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
     let now = project.now();
     let moves_back = project.change(|work: &mut ChangeData| {
         let mut archive = work.archive()?.clone();
-        drop_duplicates(&work.document, &mut archive);
+        drop_duplicates(&work.record, &mut archive);
         let found = |id: &str| {
             archive
                 .tasks()
@@ -61,14 +61,14 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         };
         let missing: Vec<&String> = ids.iter().filter(|i| found(i).is_none()).collect();
         if !missing.is_empty() {
-            let live: Vec<ArchivedId> = work.document.tasks().iter().map(id_of).collect();
+            let live: Vec<ArchivedId> = work.record.tasks().iter().map(id_of).collect();
             return Err(not_archived(&missing, &live));
         }
         let back: Vec<Task> = ids.iter().filter_map(|i| found(i)).collect();
         work.tasks().extend(back);
         // Still finished and old: the next atm db archive would move it straight back (T-357)
-        let vocab = Vocabulary::of_record(&work.document)?;
-        let again: Vec<String> = archivable_by(&work.document, &vocab, None, None, now)
+        let vocab = Vocabulary::of_record(&work.record)?;
+        let again: Vec<String> = archivable_by(&work.record, &vocab, None, None, now)
             .into_iter()
             .filter_map(Task::id)
             .filter(|id| ids.iter().any(|i| i == id))
@@ -78,7 +78,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
             .tasks_mut()
             .retain(|t| !t.id().is_some_and(|id| ids.iter().any(|i| i == id)));
         let left = archive.tasks().len();
-        work.document.set_archived_count(left);
+        work.record.set_archived_count(left);
         *work.archive()? = archive;
         Ok(again)
     })?;

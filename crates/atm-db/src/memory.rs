@@ -14,7 +14,7 @@ use crate::working::{ChangeData, WorkLocation, WorkingCopy};
 /// Task data held in memory.
 #[derive(Debug, Clone)]
 pub struct MemoryStore {
-    document: ProjectRecord,
+    record: ProjectRecord,
     archive: Vec<Task>,
     coordination: CoordinationRecord,
     vocabulary: Vocabulary,
@@ -101,7 +101,7 @@ impl MemoryStore {
     pub fn new(tasks: Vec<Task>, archive: Vec<Task>, meta: &Map<String, Value>) -> Result<Self> {
         let coordination = CoordinationRecord::default();
         Ok(Self {
-            document: ProjectRecord::of(meta.clone(), tasks),
+            record: ProjectRecord::of(meta.clone(), tasks),
             archive,
             coordination,
             vocabulary: Vocabulary::of_meta(meta)?,
@@ -179,7 +179,7 @@ impl MemoryStore {
     }
 
     fn tasks(&self) -> impl Iterator<Item = &Task> {
-        self.document.tasks().iter()
+        self.record.tasks().iter()
     }
 }
 
@@ -214,7 +214,7 @@ impl Store for MemoryStore {
             atm_common::Error::failed("not task data (an object with a 'tasks' list)")
         })?;
         self.vocabulary = Vocabulary::of_record(&record)?;
-        self.document = record;
+        self.record = record;
         self.exists = true;
         self.listeners.tell();
         Ok(())
@@ -229,7 +229,7 @@ impl Store for MemoryStore {
     }
 
     fn record(&self) -> Result<&ProjectRecord> {
-        Ok(&self.document)
+        Ok(&self.record)
     }
 
     fn read_coordination(&self) -> CoordinationRecord {
@@ -282,7 +282,7 @@ impl Store for MemoryStore {
         let archive = json!({"meta": {}, "tasks": self.archive});
         let (inbox, inbox_archive) = (self.inbox.clone(), self.inbox_archive.clone());
         let mut work = ChangeData::new(
-            self.document.clone(),
+            self.record.clone(),
             self.coordination.clone(),
             self.here.clone(),
             0,
@@ -302,8 +302,8 @@ impl Store for MemoryStore {
         if let Some(archive) = work.changed_inbox_archive() {
             self.inbox_archive = archive.clone();
         }
-        self.vocabulary = Vocabulary::of_record(&work.document)?;
-        self.document = std::mem::take(&mut work.document);
+        self.vocabulary = Vocabulary::of_record(&work.record)?;
+        self.record = std::mem::take(&mut work.record);
         self.coordination = std::mem::take(&mut work.coordination);
         self.listeners.tell();
         work.take_deferred().map_or(Ok(()), Err)

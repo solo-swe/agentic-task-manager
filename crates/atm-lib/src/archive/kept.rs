@@ -12,7 +12,7 @@ use atm_common::{ProjectRecord, Task, Vocabulary};
 use super::{ArchivedId, KeptTask, id_of, tasks_of};
 
 /// A number of days as Python prints it: `--keep-days 3` is a float (`3.0`), `meta.archive.keep_days` as written.
-pub(super) fn days_text(document: &ProjectRecord, keep: Option<f64>) -> String {
+pub(super) fn days_text(record: &ProjectRecord, keep: Option<f64>) -> String {
     if let Some(keep) = keep {
         return if keep.fract() == 0.0 {
             format!("{keep:.1}")
@@ -20,12 +20,12 @@ pub(super) fn days_text(document: &ProjectRecord, keep: Option<f64>) -> String {
             format!("{keep}")
         };
     }
-    let given = document
+    let given = record
         .stored_keep_days()
         .filter(|d| d.as_f64().is_some_and(|n| n >= 0.0));
     given.map_or_else(
         || {
-            let days = archive_settings(document).keep_days;
+            let days = archive_settings(record).keep_days;
             format!("{days}")
         },
         py_str,
@@ -36,7 +36,7 @@ pub(super) fn days_text(document: &ProjectRecord, keep: Option<f64>) -> String {
 /// open PR, waiting for its sprint's review (ATM-668), finished in the last keep days, not before `--before`, not in
 /// the `--sprint` chosen. In file order.
 pub(super) fn kept_finished(
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     vocab: &Vocabulary,
     moving: &[Task],
     before: Option<i64>,
@@ -44,11 +44,11 @@ pub(super) fn kept_finished(
     sprints: Option<&HashSet<String>>,
     now: i64,
 ) -> Vec<KeptTask> {
-    let days = days_text(document, keep);
-    let recent = recent_since(document, keep, now);
+    let days = days_text(record, keep);
+    let recent = recent_since(record, keep, now);
     let moved: Vec<ArchivedId> = moving.iter().map(id_of).collect();
     let mut kept = Vec::new();
-    for t in tasks_of(document) {
+    for t in tasks_of(record) {
         let id = id_of(t);
         if moved.contains(&id) || !t.is_finished(vocab) {
             continue;

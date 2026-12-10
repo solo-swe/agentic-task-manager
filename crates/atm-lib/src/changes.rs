@@ -71,8 +71,8 @@ pub struct StatusChange {
 }
 
 /// The tasks as a list to read, and the index of the one with this ID (the first, as `find_task` takes it).
-fn snapshot(document: &ProjectRecord, task_id: &str) -> (Vec<Task>, Option<usize>) {
-    let tasks = document.tasks().to_vec();
+fn snapshot(record: &ProjectRecord, task_id: &str) -> (Vec<Task>, Option<usize>) {
+    let tasks = record.tasks().to_vec();
     let at = tasks.iter().position(|t| t.id() == Some(task_id));
     (tasks, at)
 }
@@ -130,7 +130,7 @@ pub(crate) fn move_task_status(
     let stamp = format_iso(now);
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;
         // The archived task with an ID, for the dependency rules (ATM-667); whether there is one, for the messages
         let archived_of = |id: &str| Ok(last_archived(&archive, id));
@@ -138,19 +138,13 @@ pub(crate) fn move_task_status(
         let expired = expire(work, &vocab, now);
         worktrees::apply_resolutions(work, &vocab, &archived_of, now);
         let here = work.here().clone();
-        let (tasks, at) = snapshot(&work.document, task_id);
+        let (tasks, at) = snapshot(&work.record, task_id);
         let Some(at) = at else {
             return Err(crate::lookup::no_task(task_id, in_archive(task_id)?));
         };
         if let Some(then) = on_own_claim(command, task_id)
-            && let Some(own) = own_lease_expired(
-                &expired,
-                &work.document,
-                &vocab,
-                task_id,
-                agent,
-                Some(&then),
-            )
+            && let Some(own) =
+                own_lease_expired(&expired, &work.record, &vocab, task_id, agent, Some(&then))
         {
             // The expiry is written first, so `atm task details` agrees with the error
             work.defer(own);
@@ -185,11 +179,11 @@ pub(crate) fn move_task_status(
             &archived_of,
         )?;
         work.tasks()[at] = task.clone();
-        let document = work.document.clone();
+        let record = work.record.clone();
         records::record_change(
             &mut work.coordination,
             &here,
-            &document,
+            &record,
             command,
             &task,
             options,
@@ -197,7 +191,7 @@ pub(crate) fn move_task_status(
             agent,
             now,
         );
-        let (all, _) = snapshot(&work.document, task_id);
+        let (all, _) = snapshot(&work.record, task_id);
         let all_refs: Vec<&Task> = all.iter().collect();
         let (unblocked, hint) = if command == Command::Done {
             let ready = newly_ready(&vocab, &all_refs, task_id, &archived_of)?;
@@ -214,7 +208,7 @@ pub(crate) fn move_task_status(
         let view = view_task(&all[at], false, &all_refs, &lookup, &vocab)?;
         let claim = work.coordination.claim(task_id);
         // The task as it is shown: its key with it (ATM-557), never stored
-        let task = atm_common::keys::with_key(&work.document, &task);
+        let task = atm_common::keys::with_key(&work.record, &task);
         Ok(Some(StatusChange {
             task,
             previous,

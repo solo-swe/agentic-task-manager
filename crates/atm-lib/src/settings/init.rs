@@ -75,7 +75,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
     }
     let mut set = project.change(|work: &mut ChangeData| {
         let refused: Vec<String> = work
-            .document
+            .record
             .settings_not_given(&new)
             .into_iter()
             .map(|key| format!("meta.{key}: {}", changed_by(key)))
@@ -86,8 +86,8 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
                 refused.join("; ")
             )));
         }
-        let set = work.document.set_given(&new);
-        atm_common::Vocabulary::of_record(&work.document)?;
+        let set = work.record.set_given(&new);
+        atm_common::Vocabulary::of_record(&work.record)?;
         Ok(set)
     })?;
     set.sort();
@@ -117,11 +117,11 @@ pub fn ensure_project_id(project: &mut Project) -> Result<Option<String>> {
         return Ok(None);
     }
     project.change(|work: &mut ChangeData| {
-        if work.document.project_id().is_some_and(|id| !id.is_empty()) {
+        if work.record.project_id().is_some_and(|id| !id.is_empty()) {
             return Ok(None);
         }
         let id = random_id();
-        work.document.set_project_id(&id);
+        work.record.set_project_id(&id);
         Ok(Some(id))
     })
 }

@@ -174,8 +174,8 @@ fn release_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
 
 /// Store the change's releases, and check the project's settings as they are now.
 fn store_releases(work: &mut ChangeData, releases: &[Release]) -> Result<()> {
-    work.document.set_releases(releases);
-    Vocabulary::of_record(&work.document)?;
+    work.record.set_releases(releases);
+    Vocabulary::of_record(&work.record)?;
     Ok(())
 }
 
@@ -238,7 +238,7 @@ pub fn add_release(
         )));
     }
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         if find_release(&vocab, id).is_some() {
             return Err(invalid(format!(
                 "there is already a release {}",
@@ -290,7 +290,7 @@ pub fn edit_release(
     target: Option<&str>,
 ) -> Result<(Release, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         let mut releases = vocab.releases.clone();
         let changed = release_fields(&mut releases[at], name, target)?;
@@ -342,10 +342,10 @@ pub fn mark_release(
         )));
     }
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         let mut releases = vocab.releases.clone();
-        let mut tasks: Vec<Task> = work.document.tasks().to_vec();
+        let mut tasks: Vec<Task> = work.record.tasks().to_vec();
         tasks.extend(work.archive()?.tasks().iter().cloned());
         let mine: Vec<&Task> = tasks
             .iter()
@@ -440,7 +440,7 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
         )));
     }
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         if new == id {
             return Err(invalid(format!("the release is already {}", repr_str(id))));
@@ -458,7 +458,7 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
         let mut delivering = vocab.sprints.clone();
         let sprints = rename_sprints_release(&mut delivering, id, new);
         if sprints > 0 {
-            work.document.set_sprints(&delivering);
+            work.record.set_sprints(&delivering);
         }
         store_releases(work, &releases)?;
         Ok(RenamedRelease {
@@ -477,7 +477,7 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
 /// An unknown release, or one archived already.
 pub fn archive_release(project: &mut Project, id: &str) -> Result<Release> {
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let at = release_place(&vocab, id)?;
         let mut releases = vocab.releases.clone();
         let release = &mut releases[at];
@@ -488,7 +488,7 @@ pub fn archive_release(project: &mut Project, id: &str) -> Result<Release> {
             )));
         }
         release.archive();
-        work.document.set_releases(&releases);
+        work.record.set_releases(&releases);
         Ok(releases.swap_remove(at))
     })
 }

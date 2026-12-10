@@ -93,13 +93,13 @@ fn pending_map<S: Serializer>(
 /// release, or its sprint's) is merged, in this PR or another (T-486); archived and skipped tasks don't hold it back.
 /// Returns the released IDs and, for the others, the tasks still keeping them planned.
 fn release_with_merge(
-    document: &mut ProjectRecord,
+    record: &mut ProjectRecord,
     merged: &[usize],
     pr: i64,
     at: &str,
 ) -> Result<(Vec<String>, Vec<PendingRelease>)> {
-    let vocab = Vocabulary::of_record(document)?;
-    let tasks: Vec<Task> = document.tasks().to_vec();
+    let vocab = Vocabulary::of_record(record)?;
+    let tasks: Vec<Task> = record.tasks().to_vec();
     let touched: Vec<&str> = merged
         .iter()
         .filter_map(|i| vocab.effective_release(&tasks[*i]))
@@ -146,7 +146,7 @@ fn release_with_merge(
     }
     // Only a project that has releases: its settings aren't made for this
     if !released.is_empty() {
-        document.set_releases(&all);
+        record.set_releases(&all);
     }
     Ok((released, pending))
 }
@@ -169,7 +169,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let in_pr: Vec<usize> = work
-            .document
+            .record
             .tasks()
             .iter()
             .enumerate()
@@ -194,7 +194,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
                 changed.push(id);
             }
         }
-        let (released, pending) = release_with_merge(&mut work.document, &in_pr, pr, &when)?;
+        let (released, pending) = release_with_merge(&mut work.record, &in_pr, pr, &when)?;
         Ok(MergeRecord {
             pr,
             tasks: changed,

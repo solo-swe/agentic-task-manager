@@ -110,6 +110,16 @@ impl<'a> WorkingFolder<'a> {
         Ok(self.project.insert(project))
     }
 
+    /// The user's folders atm installs skills in: as its project's environment names them when it has one open (a
+    /// unit test's, a fake one), else the process's, which is the same as an opened project's in a real run.
+    #[must_use]
+    pub fn user_folders(&self) -> atm_lib::agents::UserFolders {
+        self.project.as_ref().map_or_else(
+            atm_lib::agents::UserFolders::of_user,
+            atm_lib::agents::UserFolders::of_project,
+        )
+    }
+
     /// Who a command run here works as: `agent` when it names one (`--agent`), else whoever runs atm here.
     pub fn actor(&mut self, agent: Option<&str>) -> atm_common::Actor {
         if let Some(agent) = agent.filter(|a| !a.is_empty()) {
@@ -309,7 +319,7 @@ fn uuid_labels(
     archive: &[atm_common::Task],
     text: &str,
 ) -> (String, bool) {
-    let Ok(document) = project.store().record() else {
+    let Ok(record) = project.store().record() else {
         return (text.to_string(), true);
     };
     let mut out = String::new();
@@ -324,7 +334,7 @@ fn uuid_labels(
         };
         out.push_str(&rest[..i]);
         let uuid = &rest[i..i + 36];
-        if let Ok(f) = atm_common::keys::resolve(document, archive, uuid) {
+        if let Ok(f) = atm_common::keys::resolve(record, archive, uuid) {
             out.push_str(&project.task_label(f.task));
         } else {
             missed = true;

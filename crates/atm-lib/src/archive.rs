@@ -64,8 +64,8 @@ pub struct ArchiveRequest {
     pub dry_run: bool,
 }
 
-fn tasks_of(document: &ProjectRecord) -> impl Iterator<Item = &Task> {
-    document.tasks().iter()
+fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
+    record.tasks().iter()
 }
 
 fn id_of(task: &Task) -> ArchivedId {
@@ -73,8 +73,8 @@ fn id_of(task: &Task) -> ArchivedId {
 }
 
 /// Tasks in both files keep their `tasks.json` copy (see the module's documentation). The dropped IDs.
-fn drop_duplicates(document: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<ArchivedId> {
-    let ids: Vec<ArchivedId> = document.tasks().iter().map(id_of).collect();
+fn drop_duplicates(record: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<ArchivedId> {
+    let ids: Vec<ArchivedId> = record.tasks().iter().map(id_of).collect();
     let archived = archive.tasks_mut();
     let dropped: Vec<ArchivedId> = archived
         .iter()
@@ -102,15 +102,15 @@ fn parse_before(before: Option<&str>) -> Result<Option<i64>> {
 
 /// What an archive at `now` would do: (moving, dropped, kept). Drops the archive's duplicates.
 fn plan_archive(
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     archive: &mut ProjectRecord,
     request: &ArchiveRequest,
     before: Option<i64>,
     now: i64,
 ) -> Result<(Vec<Task>, Vec<ArchivedId>, Vec<KeptTask>)> {
-    let vocab = Vocabulary::of_record(document)?;
-    let dropped = drop_duplicates(document, archive);
-    let mut moving: Vec<Task> = archivable_by(document, &vocab, before, request.keep_days, now)
+    let vocab = Vocabulary::of_record(record)?;
+    let dropped = drop_duplicates(record, archive);
+    let mut moving: Vec<Task> = archivable_by(record, &vocab, before, request.keep_days, now)
         .into_iter()
         .cloned()
         .collect();
@@ -130,7 +130,7 @@ fn plan_archive(
         names = Some(chosen);
     }
     let kept = kept_finished(
-        document,
+        record,
         &vocab,
         &moving,
         before,
@@ -151,18 +151,18 @@ fn write_archive(
 ) -> Result<()> {
     let ids: Vec<ArchivedId> = moving.iter().map(id_of).collect();
     work.moving_into_archive();
-    if keys_format(&work.document) {
-        let next = next_task_number(&work.document, archive.tasks())?;
-        work.document.set_next_number(next);
+    if keys_format(&work.record) {
+        let next = next_task_number(&work.record, archive.tasks())?;
+        work.record.set_next_number(next);
     } else {
-        let next = next_free_number(&work.document);
-        work.document.set_next_id(next);
+        let next = next_free_number(&work.record);
+        work.record.set_next_id(next);
     }
     archive.set_archived_at(&format_iso(now));
     archive.tasks_mut().extend(moving);
     let count = archive.tasks().len();
     work.tasks().retain(|t| !ids.contains(&id_of(t)));
-    work.document.set_archived_count(count);
+    work.record.set_archived_count(count);
     *work.archive()? = archive;
     Ok(())
 }
@@ -191,9 +191,9 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
         });
     }
     let (moved, duplicates_dropped, kept) = project.change(|work: &mut ChangeData| {
-        let document = work.document.clone();
+        let record = work.record.clone();
         let mut archive = work.archive()?.clone();
-        let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before, now)?;
+        let (moving, dropped, kept) = plan_archive(&record, &mut archive, request, before, now)?;
         let ids: Vec<ArchivedId> = moving.iter().map(id_of).collect();
         if !moving.is_empty() || !dropped.is_empty() {
             write_archive(work, archive, moving, now)?;

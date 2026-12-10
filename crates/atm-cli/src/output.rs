@@ -234,9 +234,9 @@ pub struct Palette {
 impl Palette {
     /// The palette of a project's task file (none when it can't be read: everything plain).
     #[must_use]
-    pub fn of_record(document: &atm_common::ProjectRecord) -> Self {
+    pub fn of_record(record: &atm_common::ProjectRecord) -> Self {
         Palette {
-            vocab: Vocabulary::of_record(document).ok(),
+            vocab: Vocabulary::of_record(record).ok(),
         }
     }
 

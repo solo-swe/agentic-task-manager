@@ -79,8 +79,8 @@ flowchart TB
   end
 
   subgraph finish["closing ATM-918"]
-    Rename["rename document to record (about 340 sites)"]:::todo
-    Docs["layered-architecture.md, AGENTS.md"]:::todo
+    Rename["the task file's ProjectRecord is the record everywhere: Store::record, ChangeData::record, Vocabulary::of_record, its fields and names"]:::done
+    Docs["layered-architecture.md, AGENTS.md"]:::done
     Coverage["unit coverage 99%+, report"]:::todo
     CodeReview["open the code review"]:::todo
   end
@@ -124,6 +124,11 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** the store's `document()` renamed `record()` (it is the task file's `ProjectRecord`; a Markdown document
-  keeps its name).
+- **Done since:** the task file's `ProjectRecord` is called the record everywhere (`Store::record`,
+  `ChangeData::record`, `Vocabulary::of_record`, and the fields, parameters and names that hold one; a Markdown
+  document, and a task file's raw JSON in the migrations and merge drivers, keep the word); the docs say how the front
+  ends are unit-tested. On the way, `atm agents` takes the user's folders from its project's environment
+  (`UserFolders::of_project`) when it has one, so its unit tests keep atm's record of installed skills in their own
+  state folder, never the user's.
+- **Next:** unit coverage, every case checked, with the coverage and timing report; then the code review.
 - **Then:** the rename, the docs, coverage and the review.

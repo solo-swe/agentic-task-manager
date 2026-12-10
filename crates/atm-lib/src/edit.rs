@@ -26,13 +26,13 @@ fn split_id(id: &str) -> Option<(&str, &str)> {
     (digits > 0).then(|| id.split_at(id.len() - digits))
 }
 
-pub(crate) fn task_ids(document: &ProjectRecord) -> impl Iterator<Item = &str> {
-    document.tasks().iter().filter_map(Task::id)
+pub(crate) fn task_ids(record: &ProjectRecord) -> impl Iterator<Item = &str> {
+    record.tasks().iter().filter_map(Task::id)
 }
 
 /// The project's ID pattern: the prefix and digit count of its last numbered task ID (`T-001`: `("T-", 3)`).
-fn id_format(document: &ProjectRecord) -> (String, usize) {
-    let ids: Vec<&str> = task_ids(document).collect();
+fn id_format(record: &ProjectRecord) -> (String, usize) {
+    let ids: Vec<&str> = task_ids(record).collect();
     ids.iter()
         .rev()
         .find_map(|id| split_id(id))
@@ -42,33 +42,33 @@ fn id_format(document: &ProjectRecord) -> (String, usize) {
 }
 
 /// `meta.next_id`, but never behind the highest ID in the file (tasks added by hand, or by an older atm).
-fn next_number(document: &ProjectRecord, prefix: &str) -> i128 {
-    let floor = task_ids(document)
+fn next_number(record: &ProjectRecord, prefix: &str) -> i128 {
+    let floor = task_ids(record)
         .filter_map(split_id)
         .filter(|(p, _)| *p == prefix)
         .filter_map(|(_, d)| d.parse::<i128>().ok())
         .max()
         .unwrap_or(0)
         + 1;
-    document
+    record
         .next_id()
         .map_or(floor, |stored| i128::from(stored).max(floor))
 }
 
 /// The number the next new task gets, in the project's pattern (`meta.next_id`, never behind the file's IDs).
-pub(crate) fn next_free_number(document: &ProjectRecord) -> i128 {
-    let (prefix, _) = id_format(document);
-    next_number(document, &prefix)
+pub(crate) fn next_free_number(record: &ProjectRecord) -> i128 {
+    let (prefix, _) = id_format(record);
+    next_number(record, &prefix)
 }
 
 /// `count` new IDs in the project's pattern; advances `meta.next_id`.
-fn allocate_ids(document: &mut ProjectRecord, count: usize) -> Vec<String> {
-    let (prefix, width) = id_format(document);
-    let first = next_number(document, &prefix);
+fn allocate_ids(record: &mut ProjectRecord, count: usize) -> Vec<String> {
+    let (prefix, width) = id_format(record);
+    let first = next_number(record, &prefix);
     let ids = (0..count)
         .map(|n| format!("{prefix}{:0width$}", first + n as i128))
         .collect();
-    document.set_next_id(first + count as i128);
+    record.set_next_id(first + count as i128);
     ids
 }
 
@@ -330,14 +330,14 @@ fn join(values: &[Value]) -> String {
 }
 
 /// Add `entries` (task fields; an `id` there is a placeholder the other entries' dependencies and related may use) to
-/// the change's document at `stamp`, all or none. Returns the new tasks.
+/// the change's record at `stamp`, all or none. Returns the new tasks.
 fn add_tasks(
     work: &mut ChangeData,
     entries: &[NewTaskFields],
     actor: Option<&str>,
     stamp: &str,
 ) -> Result<Vec<Task>> {
-    let vocab = Vocabulary::of_record(&work.document)?;
+    let vocab = Vocabulary::of_record(&work.record)?;
     let mut tasks = entries
         .iter()
         .map(|e| new_task(&vocab, e, actor, stamp))
@@ -354,10 +354,10 @@ fn add_tasks(
             )));
         }
     }
-    if keys_format(&work.document) {
+    if keys_format(&work.record) {
         return add_keyed_tasks(work, tasks, &placeholders);
     }
-    let ids = allocate_ids(&mut work.document, tasks.len());
+    let ids = allocate_ids(&mut work.record, tasks.len());
     let rename = |value: &Value| -> Value {
         placeholders
             .iter()
@@ -365,7 +365,7 @@ fn add_tasks(
             .find(|(p, _)| !p.is_null() && **p == value)
             .map_or_else(|| value.clone(), |(_, real)| json!(real))
     };
-    let existing: HashSet<String> = task_ids(&work.document).map(String::from).collect();
+    let existing: HashSet<String> = task_ids(&work.record).map(String::from).collect();
     let known = |id: &Value| {
         id.as_str()
             .is_some_and(|id| existing.contains(id) || ids.iter().any(|n| n == id))
@@ -411,7 +411,7 @@ fn add_tasks(
             task.set_list(ListField::Related, related);
         }
     }
-    let all: Vec<&Task> = work.document.tasks().iter().chain(tasks.iter()).collect();
+    let all: Vec<&Task> = work.record.tasks().iter().chain(tasks.iter()).collect();
     if let Some(cycle) = find_cycle(&all) {
         return Err(Error::Invalid(format!(
             "these dependencies would make a cycle: {}",
@@ -431,13 +431,13 @@ fn add_keyed_tasks(
     placeholders: &[&Value],
 ) -> Result<Vec<Task>> {
     let archive: Vec<Task> = work.archive()?.tasks().to_vec();
-    let first = next_task_number(&work.document, &archive)?;
+    let first = next_task_number(&work.record, &archive)?;
     // The last of the new numbers fits too (ATM-666): never one wrapped round to a number given already
     first
         .checked_add(tasks.len() as u64)
         .ok_or_else(|| Error::Invalid("no task numbers are left for these tasks".into()))?;
     let uuids: Vec<String> = tasks.iter().map(|_| new_task_uuid()).collect();
-    let prefix = project_key(&work.document).unwrap_or_default().to_string();
+    let prefix = project_key(&work.record).unwrap_or_default().to_string();
     let label = |n: usize| task_key(&prefix, first + n as u64);
     // A placeholder's UUID, or the UUID of the task a reference names; None when it names none
     let target = |value: &Value| -> Option<String> {
@@ -447,7 +447,7 @@ fn add_keyed_tasks(
         {
             return Some(uuids[i].clone());
         }
-        let found = resolve(&work.document, &archive, value.as_str()?).ok()?;
+        let found = resolve(&work.record, &archive, value.as_str()?).ok()?;
         found.task.id().map(String::from)
     };
     for (n, task) in tasks.iter_mut().enumerate() {
@@ -497,12 +497,12 @@ fn add_keyed_tasks(
             task.set_list(ListField::Related, kept);
         }
     }
-    let all: Vec<&Task> = work.document.tasks().iter().chain(tasks.iter()).collect();
+    let all: Vec<&Task> = work.record.tasks().iter().chain(tasks.iter()).collect();
     if let Some(cycle) = find_cycle(&all) {
         let shown = |id: &str| {
             all.iter()
                 .find(|t| t.id() == Some(id))
-                .and_then(|t| key_of(&work.document, t))
+                .and_then(|t| key_of(&work.record, t))
                 .unwrap_or_else(|| id.to_string())
         };
         return Err(Error::Invalid(format!(
@@ -514,7 +514,7 @@ fn add_keyed_tasks(
                 .join(" -> ")
         )));
     }
-    work.document.set_next_number(first + tasks.len() as u64);
+    work.record.set_next_number(first + tasks.len() as u64);
     work.tasks().extend(tasks.iter().cloned());
     Ok(tasks)
 }
@@ -539,7 +539,7 @@ pub fn add_new_tasks(project: &mut Project, entries: &[NewTaskFields]) -> Result
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let tasks = add_tasks(work, entries, actor.as_deref(), &stamp)?;
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         Ok(NewTasks { tasks, vocab })
     })
 }
@@ -622,7 +622,7 @@ fn edit_task(
     archived: &mut ArchiveIndex,
     stamp: &str,
 ) -> Result<Vec<String>> {
-    let vocab = Vocabulary::of_record(&work.document)?;
+    let vocab = Vocabulary::of_record(&work.record)?;
     let mut changed: Vec<String> = Vec::new();
     let task_id = task.id().unwrap_or_default().to_string();
     let set_field = |task: &mut Task, changed: &mut Vec<String>, field: TextField, value: &str| {
@@ -750,7 +750,7 @@ fn edit_task(
         &components,
         &edit.remove_components,
     )?;
-    let known: HashSet<String> = task_ids(&work.document).map(String::from).collect();
+    let known: HashSet<String> = task_ids(&work.record).map(String::from).collect();
     for other in &edit.add_related {
         if *other == task_id {
             return Err(Error::Invalid(format!(
@@ -820,10 +820,10 @@ pub fn edit_existing_task(
     project.change(|work: &mut ChangeData| {
         let mut archived = ArchiveIndex::default();
         let at = crate::lookup::task_at(work, task_id)?;
-        let mut task = work.document.tasks()[at].clone();
+        let mut task = work.record.tasks()[at].clone();
         let changed = edit_task(work, &mut task, edit, &mut archived, &stamp)?;
         // The cycle check sees the task as edited
-        let mut all: Vec<Task> = work.document.tasks().to_vec();
+        let mut all: Vec<Task> = work.record.tasks().to_vec();
         all[at].clone_from(&task);
         if let Some(cycle) = find_cycle(&all.iter().collect::<Vec<_>>()) {
             return Err(Error::Invalid(format!(
@@ -835,7 +835,7 @@ pub fn edit_existing_task(
             atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
             work.tasks()[at] = task.clone();
         }
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         Ok(TaskEditReport {
             task,
             changed,
@@ -890,7 +890,7 @@ pub fn relabel(project: &mut Project, from: &str, to: &str) -> Result<RelabeledT
                 repr_str(from)
             )));
         }
-        work.document.rename_label(from, to);
+        work.record.rename_label(from, to);
         Ok(RelabeledTasks { tasks, archived })
     })
 }

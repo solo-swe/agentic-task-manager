@@ -10,10 +10,10 @@ use serde_json::json;
 
 /// When a lease taken at `now` runs out.
 #[must_use]
-pub fn lease_until(document: &ProjectRecord, now: i64) -> String {
+pub fn lease_until(record: &ProjectRecord, now: i64) -> String {
     #[allow(clippy::cast_possible_truncation)]
     // reason: a lease's seconds fit an i64 (at most a year's)
-    let seconds = (document.lease_minutes() * 60.0) as i64;
+    let seconds = (record.lease_minutes() * 60.0) as i64;
     format_iso(now.saturating_add(seconds))
 }
 
@@ -28,8 +28,8 @@ fn minutes_text(minutes: f64) -> String {
     }
 }
 
-fn task_at<'a>(document: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut Task> {
-    document
+fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut Task> {
+    record
         .tasks_mut()
         .iter_mut()
         .find(|t| t.id() == Some(task_id))
@@ -38,13 +38,13 @@ fn task_at<'a>(document: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut
 /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
 /// are dropped, their tasks back to to do. Returns the expired claims.
 pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: i64) -> Vec<Claim> {
-    drop_expired_claims(&mut work.document, &mut work.coordination, vocab, now)
+    drop_expired_claims(&mut work.record, &mut work.coordination, vocab, now)
 }
 
 /// Drop the claims whose lease ran out by `now`; their tasks in this working copy go back to to do, with a failure
 /// note. Returns the expired claims, in the order they were taken.
 pub fn drop_expired_claims(
-    document: &mut ProjectRecord,
+    record: &mut ProjectRecord,
     store: &mut CoordinationRecord,
     vocab: &Vocabulary,
     now: i64,
@@ -54,7 +54,7 @@ pub fn drop_expired_claims(
         .into_iter()
         .map(|(task_id, claim)| {
             // The lapse's transition is the machine's (ATM-712, docs/task-review-state-machine.md §3.3)
-            if let Some(task) = task_at(document, &task_id)
+            if let Some(task) = task_at(record, &task_id)
                 && task.kind(vocab) == Some(Kind::Active)
             {
                 crate::lifecycle::lapse(task, vocab, &claim, now);
@@ -92,7 +92,7 @@ pub fn check_holder(
 #[must_use]
 pub fn own_lease_expired(
     expired: &[Claim],
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     vocab: &Vocabulary,
     task_id: &str,
     agent: Option<&str>,
@@ -101,7 +101,7 @@ pub fn own_lease_expired(
     let claim = expired
         .iter()
         .find(|c| c.task() == Some(task_id) && c.agent() == agent)?;
-    let task = document.task(task_id)?;
+    let task = record.task(task_id)?;
     if task.kind(vocab) != Some(Kind::Todo) {
         return None;
     }
@@ -111,7 +111,7 @@ pub fn own_lease_expired(
     } else {
         until
     };
-    let idle = format!("{} min", minutes_text(document.lease_minutes()));
+    let idle = format!("{} min", minutes_text(record.lease_minutes()));
     let kept = if task.commit().is_some() {
         " Your commit is kept."
     } else {
@@ -130,7 +130,7 @@ pub fn own_lease_expired(
 #[must_use]
 pub fn claim_record(
     here: &WorkLocation,
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     task_id: &str,
     agent: Option<&str>,
     now: i64,
@@ -140,7 +140,7 @@ pub fn claim_record(
         agent,
         place(here),
         &format_iso(now),
-        &lease_until(document, now),
+        &lease_until(record, now),
     )
 }
 
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn an_expired_claim_sends_its_task_back_and_says_so_to_its_agent() {
         let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
-        let mut document = ProjectRecord::from_value(
+        let mut record = ProjectRecord::from_value(
             json!({"tasks": [{"id": "T-1", "status": "in_progress", "commit": "abc"}]}),
         )
         .unwrap();
@@ -210,21 +210,21 @@ mod tests {
             "T-2": {"task": "T-2", "agent": "b", "lease_expires_at": "2026-05-01T08:01:00Z"},
             "T-3": {"task": "T-3", "agent": "b", "lease_expires_at": "2026-05-01T08:00:00Z"}
         }));
-        let expired = drop_expired_claims(&mut document, &mut store, &vocab, NOW);
+        let expired = drop_expired_claims(&mut record, &mut store, &vocab, NOW);
         assert_eq!(
             expired.iter().map(Claim::task).collect::<Vec<_>>(),
             [Some("T-1"), Some("T-3")]
         );
         let expired = vec![expired[0].clone()];
         assert_eq!(store.claimed().collect::<Vec<_>>(), ["T-2"]);
-        assert_eq!(document.tasks()[0].status(), Some("todo"));
+        assert_eq!(record.tasks()[0].status(), Some("todo"));
         assert_eq!(
-            document.tasks()[0].notes().next().unwrap()["text"],
+            record.tasks()[0].notes().next().unwrap()["text"],
             json!("lease expired (a)")
         );
         let own = own_lease_expired(
             &expired,
-            &document,
+            &record,
             &vocab,
             "T-1",
             Some("a"),
@@ -235,7 +235,7 @@ mod tests {
             own.to_string(),
             "T-1: your lease expired at 07:30 UTC (no heartbeat for 120 min), so it went back to todo. Your commit is kept. Run `atm task state T-1 in_progress`, then `atm task state T-1 done` again."
         );
-        assert!(own_lease_expired(&expired, &document, &vocab, "T-1", Some("b"), None).is_none());
+        assert!(own_lease_expired(&expired, &record, &vocab, "T-1", Some("b"), None).is_none());
     }
 
     #[test]
@@ -268,11 +268,11 @@ mod tests {
             branch: Some("dev".into()),
             worktree: Some("/w".into()),
         };
-        let document =
+        let record =
             ProjectRecord::from_value(json!({"meta": {"lease_minutes": 30}, "tasks": []})).unwrap();
-        assert_eq!(lease_until(&document, NOW), "2026-05-01T08:30:00Z");
+        assert_eq!(lease_until(&record, NOW), "2026-05-01T08:30:00Z");
         assert_eq!(
-            claim_record(&here, &document, "T-1", Some("a"), NOW).to_value(),
+            claim_record(&here, &record, "T-1", Some("a"), NOW).to_value(),
             json!({
                 "task": "T-1", "agent": "a", "branch": "dev", "worktree": "/w",
                 "claimed_at": "2026-05-01T08:00:00Z", "lease_expires_at": "2026-05-01T08:30:00Z"
@@ -297,7 +297,7 @@ mod tests {
             branch: None,
             worktree: None,
         };
-        let claim = claim_record(&nowhere, &document, "T-1", None, NOW);
+        let claim = claim_record(&nowhere, &record, "T-1", None, NOW);
         assert_eq!((claim.branch(), claim.worktree()), (None, None));
     }
 

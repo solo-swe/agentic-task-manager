@@ -32,11 +32,11 @@ fn no_live_claim(task_id: &str, gone: bool) -> Error {
 fn renew(
     store: &mut CoordinationRecord,
     task_id: &str,
-    document: &ProjectRecord,
+    record: &ProjectRecord,
     now: i64,
 ) -> Option<Claim> {
     let mut claim = store.claim(task_id)?;
-    claim.renew(&lease_until(document, now), &format_iso(now));
+    claim.renew(&lease_until(record, now), &format_iso(now));
     store.set_claim(task_id, &claim);
     Some(claim)
 }
@@ -62,29 +62,29 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
                 return Err(no_live_claim(task_id, false));
             }
             check_holder(&work.coordination, task_id, agent, "renew the claim on")?;
-            let claim = renew(&mut work.coordination, task_id, &work.document, now)
+            let claim = renew(&mut work.coordination, task_id, &work.record, now)
                 .ok_or_else(|| no_live_claim(task_id, false))?;
             return Ok(Some(ClaimRenewal {
                 claim,
-                minutes: work.document.lease_minutes(),
+                minutes: work.record.lease_minutes(),
                 expired: Vec::new(),
             }));
         }
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let expired = crate::leases::expire(work, &vocab, now);
         if work.coordination.claim(task_id).is_none() {
-            let own = own_lease_expired(&expired, &work.document, &vocab, task_id, agent, None);
+            let own = own_lease_expired(&expired, &work.record, &vocab, task_id, agent, None);
             let gone = expired.iter().any(|c| c.task() == Some(task_id));
             // The expiry is written first, so `atm task details` agrees with the error
             work.defer(own.unwrap_or_else(|| no_live_claim(task_id, gone)));
             return Ok(None);
         }
         check_holder(&work.coordination, task_id, agent, "heartbeat")?;
-        let claim = renew(&mut work.coordination, task_id, &work.document, now)
+        let claim = renew(&mut work.coordination, task_id, &work.record, now)
             .ok_or_else(|| no_live_claim(task_id, false))?;
         Ok(Some(ClaimRenewal {
             claim,
-            minutes: work.document.lease_minutes(),
+            minutes: work.record.lease_minutes(),
             expired,
         }))
     })?;
@@ -124,7 +124,7 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     project.change(|work: &mut ChangeData| {
         Ok(due(&work.coordination, agent, now)
             .into_iter()
-            .filter_map(|task| renew(&mut work.coordination, &task, &work.document, now))
+            .filter_map(|task| renew(&mut work.coordination, &task, &work.record, now))
             .collect())
     })
 }
@@ -145,7 +145,7 @@ pub struct LiveClaims {
 pub fn expire_claims(project: &mut Project) -> Result<LiveClaims> {
     let now = project.now();
     project.change(|work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.document)?;
+        let vocab = Vocabulary::of_record(&work.record)?;
         let expired = expire(work, &vocab, now);
         let mut live = work.coordination.claims();
         live.sort_by(|a, b| a.task().cmp(&b.task()));

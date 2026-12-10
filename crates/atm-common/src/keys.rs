@@ -13,16 +13,16 @@ use crate::py::repr_str;
 use crate::rules::natural_cmp;
 use crate::{Error, ProjectRecord, Result, Task};
 
-/// Whether the document is in the keys format (tasks stored by UUID, shown by key).
+/// Whether the record is in the keys format (tasks stored by UUID, shown by key).
 #[must_use]
-pub fn keys_format(document: &ProjectRecord) -> bool {
-    document.keys_format()
+pub fn keys_format(record: &ProjectRecord) -> bool {
+    record.keys_format()
 }
 
 /// The project's short name (`meta.key`), if it has one.
 #[must_use]
-pub fn project_key(document: &ProjectRecord) -> Option<&str> {
-    document.key()
+pub fn project_key(record: &ProjectRecord) -> Option<&str> {
+    record.key()
 }
 
 /// A task's number in its project (`number`), if it has one.
@@ -31,20 +31,20 @@ pub fn number_of(task: &Task) -> Option<u64> {
     task.get("number").and_then(Value::as_u64)
 }
 
-/// A task's key (`ATM-527`) in a keys-format document; None in a legacy one, or for a task without a number.
+/// A task's key (`ATM-527`) in a keys-format record; None in a legacy one, or for a task without a number.
 #[must_use]
-pub fn key_of(document: &ProjectRecord, task: &Task) -> Option<String> {
-    if !keys_format(document) {
+pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<String> {
+    if !keys_format(record) {
         return None;
     }
-    Some(task_key(project_key(document)?, number_of(task)?))
+    Some(task_key(project_key(record)?, number_of(task)?))
 }
 
-/// A copy of a task to show (ADR-007 §1): in a keys-format document, its `key` right after its `id` (worked out, never
+/// A copy of a task to show (ADR-007 §1): in a keys-format record, its `key` right after its `id` (worked out, never
 /// stored); before task keys, the task as it is.
 #[must_use]
-pub fn with_key(document: &ProjectRecord, task: &Task) -> Task {
-    let Some(key) = key_of(document, task) else {
+pub fn with_key(record: &ProjectRecord, task: &Task) -> Task {
+    let Some(key) = key_of(record, task) else {
         return task.clone();
     };
     let mut out = Task::new();
@@ -100,15 +100,15 @@ pub fn task_order(a: &Task, b: &Task) -> Ordering {
 /// # Errors
 /// `Invalid` when a task already has the largest number there is: the next would wrap round to one given already
 /// (ATM-666, audit C16).
-pub fn next_task_number(document: &ProjectRecord, archive: &[Task]) -> Result<u64> {
-    let highest = document
+pub fn next_task_number(record: &ProjectRecord, archive: &[Task]) -> Result<u64> {
+    let highest = record
         .tasks()
         .iter()
         .chain(archive.iter())
         .filter_map(number_of)
         .max()
         .unwrap_or(0);
-    let stored = document.next_number().unwrap_or(1);
+    let stored = record.next_number().unwrap_or(1);
     let after = highest.checked_add(1).ok_or_else(|| {
         Error::Invalid(format!(
             "a task has the number {highest}, the largest there is: no number is left for a new task"
@@ -152,18 +152,18 @@ fn split_key(reference: &str) -> Option<(&str, u64)> {
     Some((prefix, digits.parse().ok()?))
 }
 
-fn tasks_of(document: &ProjectRecord) -> impl Iterator<Item = &Task> {
-    document.tasks().iter()
+fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
+    record.tasks().iter()
 }
 
 /// The tasks matching `test`: the working ones, then the archived ones not also working (a task is in one or the
 /// other; a later archive entry wins, as a dict of them by ID has it).
 fn matching<'a, A: Borrow<Task>>(
-    document: &'a ProjectRecord,
+    record: &'a ProjectRecord,
     archive: &'a [A],
     test: &dyn Fn(&Task) -> bool,
 ) -> Vec<(&'a Task, bool)> {
-    let mut found: Vec<(&Task, bool)> = tasks_of(document)
+    let mut found: Vec<(&Task, bool)> = tasks_of(record)
         .filter(|t| test(t))
         .map(|t| (t, false))
         .collect();
@@ -203,7 +203,7 @@ fn one<'a>(
 /// tasks a merge moved off a number (ADR-009) that another task may hold now (ATM-630).
 #[must_use]
 pub fn alias_holders<'a, A: Borrow<Task>>(
-    document: &'a ProjectRecord,
+    record: &'a ProjectRecord,
     archive: &'a [A],
     reference: &str,
 ) -> Vec<&'a Task> {
@@ -215,17 +215,17 @@ pub fn alias_holders<'a, A: Borrow<Task>>(
                 .any(|x| x.eq_ignore_ascii_case(reference))
         })
     };
-    tasks_of(document)
+    tasks_of(record)
         .filter(has)
         .chain(archive.iter().map(Borrow::borrow).filter(has))
         .collect()
 }
 
-/// The task a reference names (ADR-007 §5). In a keys-format document, in this order: the UUID; the current key
+/// The task a reference names (ADR-007 §5). In a keys-format record, in this order: the UUID; the current key
 /// (`ATM-527`, any case); a key with an earlier prefix (`T-527`, from `meta.key_history`); a task's own alias (a key
 /// that moved, an ID from before task keys). A current key wins over an alias: when a provisional number moved, the
 /// task that holds the number now is the one its key names, and the alias finds the other only once no task holds
-/// it. In a legacy document, the ID exactly. The archive too, after the working tasks.
+/// it. In a legacy record, the ID exactly. The archive too, after the working tasks.
 ///
 /// # Errors
 /// [`Error::NotFound`] when nothing matches, saying why (another project's key, no such number); a failure when the
@@ -234,37 +234,33 @@ pub fn alias_holders<'a, A: Borrow<Task>>(
 /// The archive as the store lists it (`&[&Task]`) or owned: never copied to be read (ATM-708: a copy a call, on
 /// every key of every review, made a review watch's look take seconds).
 pub fn resolve<'a, A: Borrow<Task>>(
-    document: &'a ProjectRecord,
+    record: &'a ProjectRecord,
     archive: &'a [A],
     reference: &str,
 ) -> Result<TaskMatch<'a>> {
     // `~ATM-5`, as atm printed a provisional key before ADR-009, is `ATM-5`
     let reference = without_draft_mark(reference);
     let id_is = |t: &Task| t.get("id").and_then(Value::as_str) == Some(reference);
-    if !keys_format(document) {
-        return one(
-            &matching(document, archive, &id_is),
-            reference,
-            MatchKind::Id,
-        )?
-        .ok_or_else(|| Error::NotFound(format!("no task {}", repr_str(reference))));
+    if !keys_format(record) {
+        return one(&matching(record, archive, &id_is), reference, MatchKind::Id)?
+            .ok_or_else(|| Error::NotFound(format!("no task {}", repr_str(reference))));
     }
     if valid_task_uuid(reference) {
         return one(
-            &matching(document, archive, &id_is),
+            &matching(record, archive, &id_is),
             reference,
             MatchKind::Uuid,
         )?
         .ok_or_else(|| Error::NotFound(format!("no task with the UUID {reference}")));
     }
-    let key = project_key(document).unwrap_or_default();
-    let history: Vec<&str> = document.key_history().collect();
+    let key = project_key(record).unwrap_or_default();
+    let history: Vec<&str> = record.key_history().collect();
     let parsed = split_key(reference);
     if let Some((prefix, number)) = parsed {
         let has_number = |t: &Task| number_of(t) == Some(number);
         if prefix.eq_ignore_ascii_case(key)
             && let Some(found) = one(
-                &matching(document, archive, &has_number),
+                &matching(record, archive, &has_number),
                 reference,
                 MatchKind::Key,
             )?
@@ -273,7 +269,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
         }
         if history.iter().any(|h| prefix.eq_ignore_ascii_case(h))
             && let Some(found) = one(
-                &matching(document, archive, &has_number),
+                &matching(record, archive, &has_number),
                 reference,
                 MatchKind::EarlierPrefix,
             )?
@@ -289,7 +285,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
         })
     };
     if let Some(found) = one(
-        &matching(document, archive, &alias_is),
+        &matching(record, archive, &alias_is),
         reference,
         MatchKind::Alias,
     )? {
