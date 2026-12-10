@@ -80,7 +80,7 @@ flowchart TB
 
   subgraph redesign["ADR-013: real seams, not artificial ones"]
     WorkspaceStore["WorkspaceStore trait: FileWorkspaceStore, MemoryWorkspaceStore; WorkspaceId, ProjectId, Order, AccessRecord, Revision (atm-common); Workspaces on it"]:::done
-    AtmConfig["AtmConfig (config folder, ATM_ variables, app parameters, or built in code), ProjectConfig"]:::todo
+    AtmConfig["AtmConfig (parameters, ATM_ variables, the config file, defaults; or built in code): Workspaces and projects opened through it; ConfigValues, ConfigFile (atm-common); ProjectConfig"]:::done
     NoSource["atm-api on atm-lib's own types, no Source traits or AtmLib adapter"]:::todo
     AppCli["the app and the CLI on AtmConfig; typed IDs at the edges"]:::todo
   end
@@ -102,9 +102,15 @@ flowchart TB
   contract tests. Their IDs are `WorkspaceId` and `ProjectId` (atm-common), checked once where they come in; what was
   opened is no record of its own but an order, `workspaces(Order::LastAccessed)`, kept by the store when atm-lib
   says a workspace was opened (`accessed`; a poll never counts). The registry is what is left: a project folder's
-  inspection (register, list, add, remove, prune) over any `WorkspaceStore`. atm-lib's `Workspaces` holds a store
-  (`Workspaces::in_store`), so its tests run in memory. **Next:** `AtmConfig` and `ProjectConfig`, then atm-api
-  without its `Source` traits.
+  inspection (register, list, add, remove, prune) over any `WorkspaceStore`. atm-lib's `Workspaces` holds a store,
+  so its tests run in memory.
+- **Slice 2 done:** `AtmConfig` (atm-lib) is one atm's configuration: its state folder, its workspace store, its clock
+  and environment. A real run loads it (the program's parameters, then `ATM_` variables, then the config file, a
+  plain `key = value` file at `ATM_CONFIG` or `atm/config` in the platform's config folder, then the defaults); a
+  test builds it of its parts. `Workspaces` hold one, and every project a workspace opens is opened through it
+  (`open_project`), with its clock, environment and state folder. The environment names the platform's config
+  folder, so a `FakeEnvironment` never reads the user's file. A project's settings are its `ProjectConfig` (atm-db).
+  **Next:** atm-api without its `Source` traits, its routes on atm-lib's types through an `AtmConfig`.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

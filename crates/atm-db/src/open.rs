@@ -22,16 +22,17 @@ pub const STORES: [&str; 1] = [DEFAULT_STORE];
 /// A settings file larger than this is refused unread.
 const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 
-/// What a project's settings file says: which store and which version control it uses.
+/// A project's configuration (ADR-013 §5), the same for everyone working on it: which store and which version control
+/// it uses, as its settings file says.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectSettings {
+pub struct ProjectConfig {
     /// The store (`json-git`).
     pub store: String,
     /// The version control (`git`).
     pub vcs: String,
 }
 
-impl Default for ProjectSettings {
+impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
             store: DEFAULT_STORE.into(),
@@ -44,10 +45,10 @@ impl Default for ProjectSettings {
 ///
 /// # Errors
 /// A settings file that is a link, too large, not a JSON object, or names a store or vcs that isn't text.
-pub fn read_settings(dir: &Path) -> Result<ProjectSettings> {
+pub fn read_settings(dir: &Path) -> Result<ProjectConfig> {
     let file = dir.join(SETTINGS_FILE);
     let Ok(meta) = std::fs::symlink_metadata(&file) else {
-        return Ok(ProjectSettings::default());
+        return Ok(ProjectConfig::default());
     };
     let refuse = |why: &str| Error::Invalid(format!("{}: {why}", file.shown()));
     if meta.file_type().is_symlink() || !meta.is_file() {
@@ -67,7 +68,7 @@ pub fn read_settings(dir: &Path) -> Result<ProjectSettings> {
         Some(Value::String(value)) if !value.is_empty() => Ok(value.clone()),
         Some(_) => Err(refuse(&format!("\"{key}\" isn't a name"))),
     };
-    Ok(ProjectSettings {
+    Ok(ProjectConfig {
         store: field("store", DEFAULT_STORE)?,
         vcs: field("vcs", DEFAULT_VCS)?,
     })
@@ -79,8 +80,8 @@ pub struct ProjectStore {
     pub store: Box<dyn Store>,
     /// The project's root: its working copy's top folder.
     pub root: PathBuf,
-    /// Its settings.
-    pub settings: ProjectSettings,
+    /// Its configuration.
+    pub config: ProjectConfig,
 }
 
 /// Open the store of the project at or above `cwd`, as its settings file says (JSON-in-git without one). With
@@ -94,12 +95,12 @@ pub fn open(cwd: &Path, tolerant: bool) -> Result<ProjectStore> {
     let paths = find_paths(cwd)?;
     // The folder's checks run on every open, so a file linked after the paths were found is refused too
     check_task_folder(&paths.root, &paths.dir)?;
-    let settings = read_settings(&paths.dir)?;
-    if !STORES.contains(&settings.store.as_str()) {
+    let config = read_settings(&paths.dir)?;
+    if !STORES.contains(&config.store.as_str()) {
         return Err(Error::Invalid(format!(
             "{}: the store {:?} isn't one atm knows ({})",
             paths.dir.join(SETTINGS_FILE).shown(),
-            settings.store,
+            config.store,
             STORES.join(", ")
         )));
     }
@@ -112,7 +113,7 @@ pub fn open(cwd: &Path, tolerant: bool) -> Result<ProjectStore> {
     Ok(ProjectStore {
         store,
         root,
-        settings,
+        config,
     })
 }
 

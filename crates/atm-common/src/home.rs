@@ -43,8 +43,12 @@ pub fn state_dir() -> PathBuf {
     state_dir_in(&crate::SystemEnvironment)
 }
 
+/// The configuration key naming atm's state folder (ADR-013 §5; its variable is `ATM_STATE_DIR`).
+pub const STATE_DIR_KEY: &str = "state.dir";
+
 /// atm's state folder as [`state_dir`] finds it, `ATM_STATE_DIR` and `ATM_HOME` read from `environment` (ATM-918: a
-/// project's, a fake one in a unit test, so the test never writes the user's).
+/// project's, a fake one in a unit test, so the test never writes the user's), then the config file's `state.dir`
+/// (one that can't be read is passed over here; `AtmConfig` refuses it).
 #[must_use]
 pub fn state_dir_in(environment: &dyn crate::Environment) -> PathBuf {
     let set = ["ATM_STATE_DIR", "ATM_HOME"]
@@ -52,6 +56,12 @@ pub fn state_dir_in(environment: &dyn crate::Environment) -> PathBuf {
         .find_map(|name| environment.var(name));
     if let Some(folder) = set {
         return absolute(&expand(Path::new(&folder)));
+    }
+    let configured = crate::config::ConfigFile::read_in(environment)
+        .ok()
+        .and_then(|config| config.path(STATE_DIR_KEY));
+    if let Some(folder) = configured {
+        return absolute(&folder);
     }
     let state = platform_state_dir();
     move_legacy_state(&in_home(LEGACY_FOLDER), &state);
@@ -114,7 +124,7 @@ pub fn move_legacy_state(legacy: &Path, state: &Path) {
 }
 
 /// A leading `~` as the home folder.
-fn expand(path: &Path) -> PathBuf {
+pub(crate) fn expand(path: &Path) -> PathBuf {
     match (path.strip_prefix("~"), home_dir()) {
         (Ok(rest), Some(home)) => home.join(rest),
         _ => path.to_path_buf(),

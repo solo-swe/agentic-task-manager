@@ -26,9 +26,10 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use atm_common::home::state_dir;
-use atm_common::{Error, Order, Result, WorkspaceId};
+use atm_common::{ConfigValues, Error, Order, Result, WorkspaceId};
 use atm_db::{FileWorkspaceStore, WorkspaceStore};
+
+use crate::AtmConfig;
 
 /// Task data atm will read into memory to show (a big project's archive is a few MB).
 pub const MAX_SERVED_BYTES: u64 = 100_000_000;
@@ -39,7 +40,8 @@ pub const SEARCH_RESULTS_CAP: usize = 200;
 
 /// The user's workspaces. Each one is opened once and kept (with its summary cache) while it exists.
 pub struct Workspaces {
-    store: Arc<dyn WorkspaceStore>,
+    /// What they are kept in, and what their projects are opened with
+    config: AtmConfig,
     opened: Mutex<HashMap<WorkspaceId, Arc<Workspace>>>,
 }
 
@@ -50,31 +52,36 @@ fn known(id: &str) -> Result<WorkspaceId> {
 }
 
 impl Workspaces {
-    /// The workspaces of atm's state folder.
-    #[must_use]
-    pub fn open() -> Self {
-        Self::at(&state_dir())
+    /// The workspaces as atm's configuration has them ([`AtmConfig::load`], with no parameters).
+    ///
+    /// # Errors
+    /// As [`AtmConfig::load`].
+    pub fn open() -> Result<Self> {
+        Ok(AtmConfig::load(&ConfigValues::default())?.workspaces())
     }
 
-    /// The workspaces of the state folder `home` (the server's, given on its command line).
+    /// The workspaces of the state folder `home` (the server's, given on its command line), kept in its files.
     #[must_use]
     pub fn at(home: &Path) -> Self {
-        Self::in_store(Arc::new(FileWorkspaceStore::at(home)))
+        AtmConfig::new(home.to_path_buf(), Arc::new(FileWorkspaceStore::at(home))).workspaces()
     }
 
-    /// The workspaces `store` keeps (a test's in memory).
-    #[must_use]
-    pub fn in_store(store: Arc<dyn WorkspaceStore>) -> Self {
+    /// The workspaces `config` keeps ([`AtmConfig::workspaces`]).
+    pub(crate) fn of(config: AtmConfig) -> Self {
         Self {
-            store,
+            config,
             opened: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn store(&self) -> &dyn WorkspaceStore {
+        self.config.workspace_store().as_ref()
     }
 
     /// Their IDs, in the user's order (ATM-839): `default` first and the rest sorted, until they are moved.
     #[must_use]
     pub fn ids(&self) -> Vec<String> {
-        self.store
+        self.store()
             .workspaces(Order::Display)
             .iter()
             .map(ToString::to_string)
@@ -110,13 +117,13 @@ impl Workspaces {
     pub fn get(&self, id: &str) -> Option<Arc<Workspace>> {
         let id = WorkspaceId::parse(id)
             .ok()
-            .filter(|id| self.store.exists(id))?;
+            .filter(|id| self.store().exists(id))?;
         let mut opened = self
             .opened
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Some(Arc::clone(opened.entry(id.clone()).or_insert_with(|| {
-            Arc::new(Workspace::new(Arc::clone(&self.store), id))
+            Arc::new(Workspace::new(self.config.clone(), id))
         })))
     }
 
@@ -125,7 +132,7 @@ impl Workspaces {
     /// # Errors
     /// An invalid ID, the store.
     pub fn create(&self, id: &str) -> Result<bool> {
-        self.store.create(&WorkspaceId::parse(id)?)
+        self.store().create(&WorkspaceId::parse(id)?)
     }
 
     /// Delete workspace `id`; its projects stay where they are, and in the other workspaces that list them.
@@ -134,7 +141,7 @@ impl Workspaces {
     /// `default`, no such workspace, the store.
     pub fn delete(&self, id: &str) -> Result<()> {
         let id = known(id)?;
-        self.store.delete(&id)?;
+        self.store().delete(&id)?;
         self.forget(&id);
         Ok(())
     }
@@ -146,7 +153,7 @@ impl Workspaces {
     pub fn rename(&self, id: &str, new: &str) -> Result<()> {
         let new = WorkspaceId::parse(new)?;
         let id = known(id)?;
-        self.store.rename(&id, &new)?;
+        self.store().rename(&id, &new)?;
         self.forget(&id);
         Ok(())
     }

@@ -142,7 +142,7 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
 /// `atm://` links it is opened with sent to the page of the window in front (T-459, T-511).
 ///
 /// # Panics
-/// When Tauri can't start (no window system, a broken build).
+/// When Tauri can't start (no window system, a broken build), or atm's configuration can't be read.
 pub fn run() {
     let commands = commands();
     // The single instance first, so a second instance stops before it sets anything up
@@ -153,7 +153,9 @@ pub fn run() {
             }
         }));
     let app = with_plugins(first)
-        .manage(AppState::new(atm_lib::Workspaces::open()))
+        .manage(AppState::new(
+            atm_lib::Workspaces::open().expect("atm's configuration"),
+        ))
         // Only the app's page calls the commands (ATM-677, audit A6): Tauri counts CompMD's frames as local too
         .invoke_handler(navigation::guarded(commands.invoke_handler()))
         // A window's page loading again (a reload) ends that page's subscriptions (T-506, T-511): it can't say so

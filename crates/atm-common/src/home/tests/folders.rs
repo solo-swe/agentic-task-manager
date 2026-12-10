@@ -2,38 +2,28 @@
 //! owner's only, and the legacy folder moved once.
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::path::Path;
 
 use super::super::{
     MOVED_NOTE, ensure_home, move_legacy_state, write_private_atomic, write_text_atomic,
 };
+use crate::FakeEnvironment;
+use crate::scratch::Scratch;
 
-/// A folder of the test's own, removed when it ends.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "atm-common-home-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn join(&self, rest: &str) -> PathBuf {
-        self.0.join(rest)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+#[test]
+fn the_config_files_state_folder_comes_after_the_variables_and_a_broken_file_is_passed_over() {
+    let dir = Scratch::new();
+    let file = dir.with_file("atm/config", "state.dir = kept\n");
+    let config = ("ATM_CONFIG", file.to_str().unwrap());
+    let state = |vars: &[(&str, &str)]| super::super::state_dir_in(&FakeEnvironment::of(vars));
+    assert_eq!(state(&[config]), dir.join("atm/kept"));
+    assert_eq!(state(&[config, ("ATM_HOME", "/h")]), Path::new("/h"));
+    let broken = dir.with_file("broken", "nonsense\n");
+    assert_ne!(
+        state(&[("ATM_CONFIG", broken.to_str().unwrap())]),
+        dir.join("kept"),
+        "the platform's"
+    );
 }
 
 #[test]

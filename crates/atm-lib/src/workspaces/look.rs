@@ -109,7 +109,7 @@ impl Workspaces {
         };
         // A value that isn't one is refused before whether the workspace is there is asked
         edit.check()?;
-        let look = self.store.edit_look(&known(id)?, &edit)?;
+        let look = self.store().edit_look(&known(id)?, &edit)?;
         Ok(WorkspaceEdit {
             look,
             ..WorkspaceEdit::of(id)
@@ -122,7 +122,7 @@ impl Workspaces {
     /// No such workspace, `before` the workspace itself, the store.
     pub fn move_before(&self, id: &str, before: Option<&str>) -> Result<Vec<String>> {
         let before = before.map(known).transpose()?;
-        let order = self.store.move_before(&known(id)?, before.as_ref())?;
+        let order = self.store().move_before(&known(id)?, before.as_ref())?;
         Ok(order.iter().map(ToString::to_string).collect())
     }
 

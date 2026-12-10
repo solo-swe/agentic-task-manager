@@ -325,6 +325,32 @@
     }
   },
   {
+    "name": "atm's config file names its state folder, where the workspaces are kept (ADR-013)",
+    "setup": { "files": { "conf/config": "# atm's state\nstate.dir = ../configured-state\n" } },
+    "env": { "ATM_HOME": "", "ATM_CONFIG": "{root}/conf/config" },
+    "args": ["workspace", "create", "work"],
+    "expect": {
+      "stdoutIncludes": ["Made the workspace work."],
+      "files": { "configured-state/workspaces/work.json": { "version": 1, "projects": [] } }
+    }
+  },
+  {
+    "name": "a workspace store atm doesn't have is refused, from the config file or its variable (ADR-013)",
+    "setup": {
+      "files": { "conf/config": "workspaces.store = cloud\n" },
+      "commands": [
+        ["sh", "-c", "ATM_HOME=\"$PWD/.atm-home\" ATM_WORKSPACES_STORE=sqlite \"$ATM\" workspace list 2> variable.txt; true"]
+      ]
+    },
+    "env": { "ATM_CONFIG": "{root}/conf/config" },
+    "args": ["workspace", "list"],
+    "expect": {
+      "exit": 2,
+      "stderrIncludes": ["workspaces.store = cloud: atm keeps workspaces in files only"],
+      "files": { "variable.txt": "atm: workspaces.store = sqlite: atm keeps workspaces in files only\n" }
+    }
+  },
+  {
     "name": "workspace rename moves its file; the last opened follows it",
     "setup": {
       "files": { ".atm-home/recent.json": { "workspace": "work" } },

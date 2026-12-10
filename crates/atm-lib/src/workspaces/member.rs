@@ -7,14 +7,14 @@ use atm_common::document::{Document, DocumentList};
 use atm_common::{Error, ProjectEntry, Result};
 use atm_db::{OnChange, StoreStamp, Subscription};
 
-use super::workspace::too_large;
-use super::{MAX_SERVED_BYTES, Workspace};
-use crate::Project;
+use super::MAX_SERVED_BYTES;
+use super::workspace::{logo_of, too_large};
 use crate::documents::{read_document, read_image};
 use crate::foreign;
 use crate::query::Filters;
 use crate::snapshot::{TaskSnapshot, task_snapshot};
 use crate::worktrees::worktree_copies;
+use crate::{AtmConfig, Project};
 
 /// A full git object ID: 40 hex digits (SHA-1) or 64 (SHA-256), in lower case as git writes them. Anything shorter
 /// could name another object later; a name (`HEAD`, a branch) moves; an expression (`HEAD~1`, `:/fix`) is git's to
@@ -56,6 +56,8 @@ pub struct Member {
     pub entry: ProjectEntry,
     /// What its store's data is made of, for `ETag`s.
     pub stamp: StoreStamp,
+    /// What it is opened with: its workspace's configuration
+    pub(super) config: AtmConfig,
 }
 
 impl Member {
@@ -64,7 +66,12 @@ impl Member {
     /// # Errors
     /// As [`Project::open`].
     pub fn project(&self) -> Result<Project> {
-        Workspace::project(&self.entry)
+        self.config.open_project(&self.entry.folder())
+    }
+
+    /// The project, read tolerantly (to show it).
+    fn project_tolerant(&self) -> Result<Project> {
+        self.config.open_project_tolerant(&self.entry.folder())
     }
 
     /// The project, opened to act as the user at the machine (the app's and the browser's review requests, ATM-572):
@@ -74,7 +81,9 @@ impl Member {
     /// As [`Project::open`].
     pub fn project_as_user(&self) -> Result<Project> {
         let root = self.entry.folder();
-        Ok(Project::open(&root)?.with_actor(Some(crate::actor::user_identity(&root))))
+        Ok(self
+            .project()?
+            .with_actor(Some(crate::actor::user_identity(&root))))
     }
 
     /// Its tasks the filters keep, each with its derived values, and in the same snapshot its meta and how big its
@@ -85,7 +94,7 @@ impl Member {
     /// task file.
     pub fn tasks(&self, filters: &Filters) -> Result<TaskSnapshot> {
         not_too_large(&self.stamp)?;
-        task_snapshot(&Workspace::project_tolerant(&self.entry)?, filters)
+        task_snapshot(&self.project_tolerant()?, filters)
     }
 
     /// Its stats, progress and forecast for `query`'s slice and period, now ([`crate::stats::project_stats`]); read
@@ -95,7 +104,7 @@ impl Member {
     /// As [`Member::tasks`].
     pub fn stats(&self, query: &crate::stats::StatsQuery) -> Result<crate::stats::ProjectStats> {
         not_too_large(&self.stamp)?;
-        let project = Workspace::project_tolerant(&self.entry)?;
+        let project = self.project_tolerant()?;
         let now = project.now() * 1000;
         crate::stats::project_stats(&project, query, now)
     }
@@ -105,7 +114,7 @@ impl Member {
     /// it can't be opened.
     #[must_use]
     pub fn others_version(&self) -> foreign::ProjectVersions {
-        Workspace::project_tolerant(&self.entry)
+        self.project_tolerant()
             .map(|p| foreign::named_version(&p))
             .unwrap_or_default()
     }
@@ -130,7 +139,7 @@ impl Member {
     /// Its logo's file and content type, if it has one.
     #[must_use]
     pub fn logo(&self) -> Option<(PathBuf, &'static str)> {
-        Workspace::logo(&self.entry)
+        logo_of(&self.project_tolerant().ok()?)
     }
 
     /// The document at `path` in its working copy, as the viewer shows it.

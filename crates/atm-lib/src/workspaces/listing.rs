@@ -191,7 +191,7 @@ impl Workspace {
             }
         }
         // An unreadable tasks.json or an unusable vocabulary: listed as missing
-        let project = Self::project(entry);
+        let project = self.project(entry);
         let others = project
             .as_ref()
             .map(foreign::referenced)
@@ -222,12 +222,12 @@ impl Workspace {
         // Each project's parts read side by side (ATM-776): its stamp and, when it has data, its working copies, its
         // logo and the other projects its tasks name (their summaries, waiting and next, show them)
         let read = par_map(&entries, |e| {
-            let Some(stamp) = Self::data_stamp(e).map(|s| summary_stamp(&s, now)) else {
+            let Some(stamp) = self.data_stamp(e).map(|s| summary_stamp(&s, now)) else {
                 return (None, Vec::new(), None, None, None);
             };
-            let project = Self::project(e).ok();
+            let project = self.project(e).ok();
             let tree = project.as_ref().map(working_copies).unwrap_or_default();
-            let logo = Self::logo(e);
+            let logo = self.logo(e);
             let logo_stamp = logo.as_ref().and_then(|(file, _)| FileStamp::of(file));
             let other = project.as_ref().map(foreign::named_version);
             (Some(stamp), tree, logo, logo_stamp, other)
@@ -273,14 +273,15 @@ impl Workspace {
             return results;
         }
         for entry in self.entries() {
-            let Some(stamp) = Self::data_stamp(&entry) else {
+            let Some(stamp) = self.data_stamp(&entry) else {
                 continue;
             };
             if too_large(&stamp.store) {
                 continue;
             }
             let name = entry.name().unwrap_or_default();
-            let ids = Self::project(&entry)
+            let ids = self
+                .project(&entry)
                 .and_then(|p| crate::query::search_tasks(&p, &q, name))
                 .unwrap_or_default();
             if !ids.is_empty() {

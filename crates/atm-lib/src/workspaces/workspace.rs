@@ -13,18 +13,25 @@ use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
 use super::listing::SummaryRecord;
 use super::{MAX_SERVED_BYTES, Member};
-use crate::Project;
 use crate::settings::get_logo;
 use crate::snapshot::project_stamp;
+use crate::{AtmConfig, Project};
 
 /// One workspace: its list of projects, and each one's summary, computed again only when its task data or claims
 /// changed, or the day did (the completions count by day), or a project its tasks depend on did (T-553).
 pub struct Workspace {
-    store: Arc<dyn WorkspaceStore>,
+    /// What it is kept in, and what its projects are opened with
+    config: AtmConfig,
     id: WorkspaceId,
     /// Where the time comes from: the day its summaries are counted by
     pub(super) clock: Arc<dyn atm_common::Clock>,
     pub(super) summaries: Mutex<HashMap<String, SummaryRecord>>,
+}
+
+/// The file and content type of `project`'s logo (`meta.logo`, or one found), if it has one.
+pub(super) fn logo_of(project: &Project) -> Option<(PathBuf, &'static str)> {
+    let (found, _) = get_logo(project).ok()?;
+    found.map(|logo| (logo.file, logo.content_type))
 }
 
 /// Whether a project's task data (by its store stamp) is too large to read in to show: its task file over
@@ -44,13 +51,17 @@ pub struct ProjectStamp {
 }
 
 impl Workspace {
-    pub(super) fn new(store: Arc<dyn WorkspaceStore>, id: WorkspaceId) -> Self {
+    pub(super) fn new(config: AtmConfig, id: WorkspaceId) -> Self {
         Self {
-            store,
+            clock: Arc::clone(config.clock()),
+            config,
             id,
-            clock: Arc::new(atm_common::SystemClock),
             summaries: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn store(&self) -> &dyn WorkspaceStore {
+        self.config.workspace_store().as_ref()
     }
 
     /// Its ID.
@@ -61,7 +72,7 @@ impl Workspace {
 
     /// How it looks: its name, icon and color, those set (ATM-839).
     pub(super) fn look(&self) -> atm_common::WorkspaceLook {
-        self.store.look(&self.id)
+        self.store().look(&self.id)
     }
 
     /// Where its project `id`'s logo is served, relative to the dashboard: `p/<id>/logo` in `default` (the v1
@@ -78,7 +89,7 @@ impl Workspace {
     /// Its projects' entries as its store has them now, in the user's order (a cheap read, on every request).
     #[must_use]
     pub fn entries(&self) -> Vec<ProjectEntry> {
-        self.store.projects(&self.id, Order::Display)
+        self.store().projects(&self.id, Order::Display)
     }
 
     /// Its projects as its file lists them, each with `missing` (no readable task file there now): `{id, name, path,
@@ -98,7 +109,7 @@ impl Workspace {
     /// What its record is at: it changes when the list does.
     #[must_use]
     pub fn stamp(&self) -> Option<Revision> {
-        self.store.revision(&self.id)
+        self.store().revision(&self.id)
     }
 
     /// The entry of its project `id`.
@@ -107,26 +118,26 @@ impl Workspace {
         self.entries().into_iter().find(|e| e.id() == Some(id))
     }
 
-    /// The project of `entry`.
+    /// The project of `entry`, opened through its configuration.
     ///
     /// # Errors
     /// As [`Project::open`].
-    pub fn project(entry: &ProjectEntry) -> Result<Project> {
-        Project::open(&entry.folder())
+    pub fn project(&self, entry: &ProjectEntry) -> Result<Project> {
+        self.config.open_project(&entry.folder())
     }
 
     /// The project of `entry`, read tolerantly (to show it).
     ///
     /// # Errors
     /// As [`Project::open_tolerant`].
-    pub fn project_tolerant(entry: &ProjectEntry) -> Result<Project> {
-        Project::open_tolerant(&entry.folder())
+    pub fn project_tolerant(&self, entry: &ProjectEntry) -> Result<Project> {
+        self.config.open_project_tolerant(&entry.folder())
     }
 
     /// What the project is made of now, or none when it is missing, refused or has no task file.
     #[must_use]
-    pub fn data_stamp(entry: &ProjectEntry) -> Option<ProjectStamp> {
-        let project = Self::project(entry).ok()?;
+    pub fn data_stamp(&self, entry: &ProjectEntry) -> Option<ProjectStamp> {
+        let project = self.project(entry).ok()?;
         let store = project_stamp(&project);
         store.has_tasks().then(|| ProjectStamp {
             store,
@@ -136,10 +147,8 @@ impl Workspace {
 
     /// The file and content type of a project's logo (`meta.logo`, or one found), if it has one.
     #[must_use]
-    pub fn logo(entry: &ProjectEntry) -> Option<(PathBuf, &'static str)> {
-        let project = Self::project_tolerant(entry).ok()?;
-        let (found, _) = get_logo(&project).ok()?;
-        found.map(|logo| (logo.file, logo.content_type))
+    pub fn logo(&self, entry: &ProjectEntry) -> Option<(PathBuf, &'static str)> {
+        logo_of(&self.project_tolerant(entry).ok()?)
     }
 
     /// Its project `id`, there and readable: where a request about one project starts.
@@ -151,10 +160,13 @@ impl Workspace {
         let entry = self
             .find(id)
             .ok_or_else(|| Error::NotFound("unknown project".into()))?;
-        let stamp = Self::data_stamp(&entry).ok_or_else(|| Error::NotFound("not found".into()))?;
+        let stamp = self
+            .data_stamp(&entry)
+            .ok_or_else(|| Error::NotFound("not found".into()))?;
         Ok(Member {
             entry,
             stamp: stamp.store,
+            config: self.config.clone(),
         })
     }
 
@@ -167,7 +179,7 @@ impl Workspace {
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         let mut parts = Vec::new();
         for entry in self.entries() {
-            if let Ok(project) = Self::project(&entry) {
+            if let Ok(project) = self.project(&entry) {
                 // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
                 let shown = crate::shown::on_shown_change(entry.folder(), Arc::clone(&on_change));
                 parts.push(project.store().subscribe(shown)?);
@@ -181,7 +193,7 @@ impl Workspace {
                 }
             }
         }
-        parts.push(self.store.subscribe(on_change)?);
+        parts.push(self.store().subscribe(on_change)?);
         Ok(Subscription::merged(parts))
     }
 
@@ -190,7 +202,7 @@ impl Workspace {
     /// # Errors
     /// The store.
     pub fn list_projects(&self) -> Result<ProjectList> {
-        registry::list_projects(self.store.as_ref(), &self.id)
+        registry::list_projects(self.store(), &self.id)
     }
 
     /// Add the project at `target` (a folder in it; `cwd` when none).
@@ -198,7 +210,7 @@ impl Workspace {
     /// # Errors
     /// Not a folder, no task file there, a project that opted out of the dashboard, the store.
     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
-        registry::add_project(self.store.as_ref(), &self.id, target, cwd)
+        registry::add_project(self.store(), &self.id, target, cwd)
     }
 
     /// Remove the project with the ID or path `target`.
@@ -206,7 +218,7 @@ impl Workspace {
     /// # Errors
     /// No such project, the store.
     pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
-        registry::remove_project(self.store.as_ref(), &self.id, target, cwd)
+        registry::remove_project(self.store(), &self.id, target, cwd)
     }
 
     /// Remove the projects whose task folder is gone.
@@ -214,6 +226,6 @@ impl Workspace {
     /// # Errors
     /// The store.
     pub fn prune(&self) -> Result<PrunedProjects> {
-        registry::prune(self.store.as_ref(), &self.id)
+        registry::prune(self.store(), &self.id)
     }
 }

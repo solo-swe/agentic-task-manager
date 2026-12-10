@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::{Result, SystemClock, SystemEnvironment};
-use atm_db::ProjectSettings;
+use atm_db::ProjectConfig;
 use atm_vcs::Vcs;
 
 use super::Project;
@@ -31,7 +31,7 @@ impl Project {
 
     fn opened(opened: atm_db::ProjectStore) -> Result<Self> {
         // The version control is checked on open, so a project naming one atm doesn't know is refused at once
-        atm_vcs::open(&opened.root, &opened.settings.vcs)?;
+        atm_vcs::open(&opened.root, &opened.config.vcs)?;
         // Another project's task, a dependency of one here, is looked up among the registered projects (ADR-007 §7)
         crate::foreign::install();
         Ok(Self {
@@ -39,9 +39,10 @@ impl Project {
             actor: None,
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
+            state_dir: None,
             vcs: None,
             reviews: None,
-            opened: Some((opened.root, opened.settings)),
+            opened: Some((opened.root, opened.config)),
         })
     }
 
@@ -51,10 +52,10 @@ impl Project {
         self.opened.as_ref().map(|(root, _)| root.as_path())
     }
 
-    /// What its settings file says (the defaults without one), when it was opened from a folder.
+    /// Its configuration (its settings file's; the defaults without one), when it was opened from a folder.
     #[must_use]
-    pub fn settings(&self) -> Option<&ProjectSettings> {
-        self.opened.as_ref().map(|(_, settings)| settings)
+    pub fn config(&self) -> Option<&ProjectConfig> {
+        self.opened.as_ref().map(|(_, config)| config)
     }
 
     /// Its version control: the one it was given ([`Project::with_vcs`]), else as its settings name it when it was
@@ -64,8 +65,8 @@ impl Project {
         if let Some(given) = &self.vcs {
             return Some(given.clone());
         }
-        let (root, settings) = self.opened.as_ref()?;
-        atm_vcs::open(root, &settings.vcs).ok().map(Vcs::from)
+        let (root, config) = self.opened.as_ref()?;
+        atm_vcs::open(root, &config.vcs).ok().map(Vcs::from)
     }
 
     /// List it in the `default` workspace, which every project atm meets joins (refreshing its entry), and say the ID
@@ -103,8 +104,8 @@ impl Project {
     /// store without such things.
     #[must_use]
     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
-        let (root, settings) = self.opened.as_ref()?;
-        (settings.store == atm_db::open::DEFAULT_STORE)
+        let (root, config) = self.opened.as_ref()?;
+        (config.store == atm_db::open::DEFAULT_STORE)
             .then(|| StoreMaintenance::at(root).with_clock(Arc::clone(&self.clock)))
     }
 }

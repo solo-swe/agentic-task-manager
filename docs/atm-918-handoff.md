@@ -34,7 +34,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | then | Update `docs/layered-architecture.md` and AGENTS.md | done |
 | R | The redesign the user asked for at 86% unit coverage, "no arbitrary artificial seams": [ADR-013](adr/ADR-013-stores-addresses-and-config.md) | in progress, one slice at a time, each agreed with the user |
 | R1 | `WorkspaceStore` (files, memory), `WorkspaceId`/`ProjectId`, access as an `Order`; `Workspaces` and the registry on it | done |
-| R2 | `AtmConfig` and `ProjectConfig` | not started |
+| R2 | `AtmConfig` and `ProjectConfig`; `Workspaces` and project opening through it | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go | not started |
 | R4 | The app and the CLI on `AtmConfig`; typed IDs at the edges | not started |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
@@ -239,6 +239,11 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
   remembered). `recent.json` also keeps each workspace's projects most recent first (`accessed`), still writing the
   `workspace` and `projects` fields older atm reads. What a project in a workspace last opened was is no longer read
   by anything (no caller used it).
+- `AtmConfig` (R2): atm reads a config file, `ATM_CONFIG` or `atm/config` in the platform's config folder, when
+  there is one; its `state.dir` comes after `ATM_STATE_DIR` and `ATM_HOME`. One that can't be read stops `atm
+  workspace` and the app (whose start panics with it, until R4 shows it) rather than being passed over; the state
+  folder's lookup elsewhere passes it over. `workspaces.store` other than `files` is refused. The CLI suite sets
+  `ATM_CONFIG` to a file that isn't there, so a developer's own never changes a test.
 - A field that should hold a list and holds a text reads as no list (five tests had pinned the Python-style reading
   of a text as its characters).
 - `Task::rename_in` renames in place and keeps the first of `from` and `to` when a task had both.

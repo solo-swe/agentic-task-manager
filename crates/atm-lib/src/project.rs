@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use atm_common::{Actor, Clock, Environment, Error, Result, SystemClock, SystemEnvironment};
 use atm_db::working::ChangeData;
-use atm_db::{ProjectSettings, Store};
+use atm_db::{ProjectConfig, Store};
 use atm_vcs::Vcs;
 
 /// A review store a project was given, shared by everything that reads or writes its reviews (as file stores on one
@@ -28,12 +28,14 @@ pub struct Project {
     clock: Arc<dyn Clock>,
     /// Where its environment variables come from (ATM-918): the process's, a fake in the unit tests
     environment: Arc<dyn Environment>,
+    /// atm's state folder, as its `AtmConfig` gave it; else as its environment names it
+    state_dir: Option<PathBuf>,
     /// The version control it was given, over the one its settings name
     vcs: Option<Vcs>,
     /// The review store it was given, over the folder under its task folder
     reviews: Option<GivenReviews>,
-    /// Where it was opened from, and what its settings say: none for a store given directly.
-    opened: Option<(PathBuf, ProjectSettings)>,
+    /// Where it was opened from, and its configuration: none for a store given directly.
+    opened: Option<(PathBuf, ProjectConfig)>,
 }
 
 impl Project {
@@ -46,10 +48,18 @@ impl Project {
             actor: None,
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
+            state_dir: None,
             vcs: None,
             reviews: None,
             opened: None,
         }
+    }
+
+    /// The same project, with atm's state folder `state_dir` (its `AtmConfig`'s).
+    #[must_use]
+    pub fn with_state_dir(mut self, state_dir: PathBuf) -> Self {
+        self.state_dir = Some(state_dir);
+        self
     }
 
     /// The same project, on `clock`.
@@ -72,10 +82,13 @@ impl Project {
         self.environment.var(name)
     }
 
-    /// atm's state folder, as its environment names it ([`atm_common::home::state_dir_in`]).
+    /// atm's state folder: the one it was given, else as its environment names it
+    /// ([`atm_common::home::state_dir_in`]).
     #[must_use]
     pub fn state_dir(&self) -> PathBuf {
-        atm_common::home::state_dir_in(&*self.environment)
+        self.state_dir
+            .clone()
+            .unwrap_or_else(|| atm_common::home::state_dir_in(&*self.environment))
     }
 
     /// Its clock.

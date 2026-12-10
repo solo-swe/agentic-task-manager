@@ -10,7 +10,7 @@ use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
-use super::{Workspace, Workspaces};
+use super::Workspaces;
 
 /// A project atm knows, joining a workspace (the server's POST body): its ID in the workspace that lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -164,7 +164,7 @@ impl Workspaces {
                 if std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()) == except {
                     continue;
                 }
-                let Ok(project) = Workspace::project_tolerant(&entry) else {
+                let Ok(project) = workspace.project_tolerant(&entry) else {
                     continue;
                 };
                 let Ok(record) = project.store().record() else {

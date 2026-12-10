@@ -3,7 +3,7 @@
 
 use atm_common::{Error, TASK_DIR};
 
-use super::{ProjectSettings, SETTINGS_FILE, open, read_settings, settings_path};
+use super::{ProjectConfig, SETTINGS_FILE, open, read_settings, settings_path};
 use crate::test_dir::TestDir;
 
 #[test]
@@ -11,7 +11,7 @@ fn without_a_settings_file_a_project_is_json_git_on_git() {
     let dir = TestDir::new();
     std::fs::create_dir_all(dir.path().join(TASK_DIR)).unwrap();
     let opened = open(dir.path(), false).unwrap();
-    assert_eq!(opened.settings, ProjectSettings::default());
+    assert_eq!(opened.config, ProjectConfig::default());
     assert_eq!(opened.root, dir.path());
     assert_eq!(
         settings_path(dir.path()),
@@ -37,7 +37,7 @@ fn the_settings_file_names_the_store_and_one_atm_doesnt_know_is_refused() {
     .unwrap();
     assert_eq!(
         read_settings(&task_dir).unwrap(),
-        ProjectSettings {
+        ProjectConfig {
             store: "json-git".into(),
             vcs: "svn".into()
         },

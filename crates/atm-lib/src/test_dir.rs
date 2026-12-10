@@ -23,6 +23,14 @@ impl TestDir {
     pub(crate) fn path(&self) -> &Path {
         &self.0
     }
+
+    /// File `rest` in it with `text`, its folders made.
+    pub(crate) fn with_file(&self, rest: &str, text: &str) -> PathBuf {
+        let file = self.0.join(rest);
+        std::fs::create_dir_all(file.parent().expect("a file in the folder")).unwrap();
+        std::fs::write(&file, text).unwrap();
+        file
+    }
 }
 
 impl Drop for TestDir {

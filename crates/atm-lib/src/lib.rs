@@ -11,6 +11,7 @@ pub mod check;
 pub mod claims;
 pub mod code;
 pub mod components;
+pub mod config;
 pub mod delete;
 /// A project's files for the document viewer: the atm-docs component (docs/code-review-design.md §3.1).
 pub use atm_docs as documents;
@@ -51,6 +52,7 @@ pub mod worktrees;
 
 /// Being told of changes (a workspace's, a project's): the store's subscriptions, how it hears of them its own.
 pub use atm_db::subscription::{OnChange, Subscription};
+pub use config::AtmConfig;
 pub use project::Project;
 pub use workspaces::{Workspace, Workspaces};
 

@@ -120,15 +120,16 @@ impl<'a> WorkingFolder<'a> {
         )
     }
 
-    /// The user's workspaces: those of its project's state folder when it has one open (a unit test's own), else of
-    /// the process's, which is the same as an opened project's in a real run.
-    #[must_use]
-    pub fn workspaces(&self) -> atm_lib::Workspaces {
-        self.project
-            .as_ref()
-            .map_or_else(atm_lib::Workspaces::open, |project| {
-                atm_lib::Workspaces::at(&project.state_dir())
-            })
+    /// The user's workspaces: those of its project's state folder when it has one open (a unit test's own), else as
+    /// atm's configuration has them, which is the same as an opened project's in a real run.
+    ///
+    /// # Errors
+    /// atm's configuration can't be read ([`atm_lib::AtmConfig::load`]).
+    pub fn workspaces(&self) -> atm_common::Result<atm_lib::Workspaces> {
+        match &self.project {
+            Some(project) => Ok(atm_lib::Workspaces::at(&project.state_dir())),
+            None => atm_lib::Workspaces::open(),
+        }
     }
 
     /// Who a command run here works as: `agent` when it names one (`--agent`), else whoever runs atm here.

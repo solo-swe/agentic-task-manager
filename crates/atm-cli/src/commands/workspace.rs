@@ -145,9 +145,9 @@ fn plural(n: usize, one: &str) -> String {
 ///
 /// # Errors
 /// What atm-lib refuses: no such workspace or project, `default` deleted or renamed, an ID that isn't one or is taken,
-/// a folder without a task file or one that opted out, the state folder's lock or files.
+/// a folder without a task file or one that opted out, the state folder's lock or files, atm's configuration.
 pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> Result<()> {
-    let workspaces = folder.workspaces();
+    let workspaces = folder.workspaces()?;
     let cwd = folder.path();
     match command {
         WorkspaceCommand::List => {

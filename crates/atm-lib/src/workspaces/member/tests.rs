@@ -65,6 +65,7 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     let large = Member {
         entry: found.entry.clone(),
         stamp: with_tasks(Some(MAX_SERVED_BYTES + 1)),
+        config: found.config.clone(),
     };
     let too_large = Error::TooLarge("larger than 100 MB".into());
     assert_eq!(large.tasks(&Filters::default()).unwrap_err(), too_large);

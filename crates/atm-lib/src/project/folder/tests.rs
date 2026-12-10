@@ -2,7 +2,7 @@
 //! maintenance, a malformed task file read tolerantly, and a settings file it can't work with refused.
 
 use atm_common::TASK_DIR;
-use atm_db::ProjectSettings;
+use atm_db::ProjectConfig;
 
 use super::Project;
 use crate::test_dir::TestDir;
@@ -24,7 +24,7 @@ fn a_project_opened_from_its_folder_is_json_git_on_git() {
         Some(dir.path()),
         "found above where it was opened"
     );
-    assert_eq!(project.settings(), Some(&ProjectSettings::default()));
+    assert_eq!(project.config(), Some(&ProjectConfig::default()));
     assert!(project.vcs().is_some() && project.store_maintenance().is_some());
 }
 

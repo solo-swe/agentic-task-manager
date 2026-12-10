@@ -18,7 +18,7 @@ fn bare() -> Project {
 #[test]
 fn a_project_given_its_store_has_no_folder_and_no_maintenance() {
     let project = bare();
-    assert!(project.root().is_none() && project.vcs().is_none() && project.settings().is_none());
+    assert!(project.root().is_none() && project.vcs().is_none() && project.config().is_none());
     assert!(project.store_maintenance().is_none());
     assert!(project.given_reviews().is_none());
 }
