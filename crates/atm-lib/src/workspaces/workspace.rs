@@ -25,8 +25,6 @@ pub struct Workspace {
     /// What it is kept in, and what its projects are opened with
     runtime: AtmRuntime,
     id: WorkspaceId,
-    /// Where the time comes from: the day its summaries are counted by
-    pub(super) clock: Arc<dyn atm_common::Clock>,
     pub(super) summaries: Mutex<HashMap<String, SummaryRecord>>,
 }
 
@@ -55,7 +53,6 @@ pub struct ProjectStamp {
 impl Workspace {
     pub(super) fn new(runtime: AtmRuntime, id: WorkspaceId) -> Self {
         Self {
-            clock: Arc::clone(runtime.clock()),
             runtime,
             id,
             summaries: Mutex::new(HashMap::new()),

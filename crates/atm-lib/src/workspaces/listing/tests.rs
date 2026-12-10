@@ -137,6 +137,28 @@ fn a_projects_summary_is_worked_out_again_once_its_task_data_changed() {
     assert_eq!(total(), 2);
 }
 
+/// ATM-920: the day the summaries are counted by is the runtime's clock's, read on each listing: a new day is a new
+/// stamp, though nothing else changed
+#[test]
+fn a_listing_counts_by_its_runtimes_day() {
+    let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
+    let clock = std::sync::Arc::new(atm_common::FixedClock::at_iso("2026-05-01T23:59:00Z"));
+    let runtime = crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(store))
+        .runtime()
+        .with_clock(clock.clone());
+    let workspace = Workspaces::of(runtime).default_workspace();
+    let day = || {
+        workspace.listing().stamp.summaries[0]
+            .as_ref()
+            .unwrap()
+            .day
+            .clone()
+    };
+    assert_eq!(day(), "2026-05-01");
+    clock.advance(60);
+    assert_eq!(day(), "2026-05-02");
+}
+
 #[test]
 fn a_project_is_shown_by_its_short_name_else_its_name_else_its_id() {
     let home = TestDir::new();

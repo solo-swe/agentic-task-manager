@@ -218,7 +218,7 @@ impl Workspace {
     #[must_use]
     pub fn listing(&self) -> Listing<'_> {
         let entries = self.entries();
-        let now = self.clock.now();
+        let now = self.runtime().clock().now();
         // Each project's parts read side by side (ATM-776): its stamp and, when it has data, its working copies, its
         // logo and the other projects its tasks name (their summaries, waiting and next, show them)
         let read = par_map(&entries, |e| {

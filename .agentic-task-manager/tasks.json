@@ -22441,11 +22441,11 @@
       "description": "Follow-up of ATM-918 (ADR-013). `foreign::other_projects` (the inbox's asked-of-you, a task's links to other projects, the key warning) finds the projects beside one by reading the registry in the project's state folder, not through its `AtmRuntime`'s workspaces. So a front end's unit test on `MemoryRuntime` can't list other projects there, and a memory project has none.\n\n## Do\n- Other projects come from the runtime the project runs in (its workspaces' entries, opened by their scheme), as every other project is opened since R2b.\n- Unit tests on `MemoryRuntime`: none, one, many; one that can't be opened left out; the project itself never listed.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (an ID, a key, a path, a revision, a status, an actor), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nNo registry read in `foreign`; the inbox's asked-of-you and the other-project links unit-tested in memory; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:31:02Z",
+      "updated_at": "2026-12-10T09:36:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22457,7 +22457,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 919,
       "started_at": "2026-12-10T09:31:02Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "e8058957f89169d5b01e55c0a1020b08e8a0b742",
+      "code_reviews": [
+        {
+          "id": "01a25f50-03ad-7405-bf2b-731ed18ea04e",
+          "ref": "CR-282"
+        }
+      ],
+      "review_requested_at": "2026-12-10T09:36:49Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T09:36:49Z",
+          "kind": "review",
+          "text": "CR-282: Other projects through the runtime",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a25f46-6358-77bc-8e10-b3e5657df21b",
@@ -22469,11 +22486,11 @@
       "description": "Follow-up of ATM-918 (ADR-013). `Workspace` (`crates/atm-lib/src/workspaces/workspace.rs`) keeps a `clock` of its own, copied from its runtime when it is made: two places say what time it is.\n\n## Do\n- A workspace reads the time from its runtime; its own `clock` field goes.\n- Its callers (the timeline, the routes' `now_in`, the app's commands) unchanged in what they answer.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (an ID, a key, a path, a revision, a status, an actor), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). ATM-925 only audits for what is left at the end.\n\n## Done\nOne clock per runtime; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:29:27Z",
+      "updated_at": "2026-12-10T09:36:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22483,7 +22500,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 920
+      "number": 920,
+      "started_at": "2026-12-10T09:36:51Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a25f46-63d9-748b-83a8-dd4a002230f9",

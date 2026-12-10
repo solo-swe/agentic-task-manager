@@ -86,7 +86,8 @@ flowchart TB
     NoSource["atm-api on atm-lib's own types (Member, Workspace, Query of a QueryString, ObjectId), no Source traits or AtmLib adapter; routes unit-tested on fixtures: an AtmRuntime of memory projects, FakeRepository (atm-vcs) where git is read"]:::done
     AppCli["the server, the app and the CLI on AtmRuntime (AtmRuntime::of_project for a project's own); atm-lib's workspace API on WorkspaceId and ProjectId, parsed at each front end's edge"]:::done
     OtherProjects["other projects through the runtime: a Project keeps the AtmRuntime that opened it and its ProjectAddress; foreign::other_projects and registered_project list its workspaces (ATM-919)"]:::done
-    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928); Workspace's own clock (ATM-920); one FakeRepository (ATM-921) and one TestDir (ATM-922)"]:::todo
+    OneClock["one clock per runtime: Workspace reads its runtime's (ATM-920)"]:::done
+    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928); one FakeRepository (ATM-921) and one TestDir (ATM-922)"]:::todo
     Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
@@ -139,7 +140,8 @@ flowchart TB
   (`foreign::other_projects`, `registered_project`: the inbox's asked-of-you, a deletion's check of what other projects
   wait for, `atm inbox add --project`) are those its workspaces list, opened by their schemes, so they work, and are
   unit-tested, on `MemoryRuntime`. The rest of `foreign` still reads the registry: ATM-928.
-  **Next:** the follow-ups, each its own task (ATM-920 to ATM-924, ATM-926 to ATM-928), each typing the strings it
+- **ATM-920 done (in review):** `Workspace` reads the time from its runtime; its own clock is gone.
+  **Next:** the follow-ups, each its own task (ATM-921 to ATM-924, ATM-926 to ATM-928), each typing the strings it
   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
   unit coverage of the front ends, the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
