@@ -12939,7 +12939,7 @@
         "crates/atm-common/src/time.rs"
       ],
       "created_at": "2026-12-10T17:03:32Z",
-      "updated_at": "2026-12-10T18:15:36Z",
+      "updated_at": "2026-12-10T18:33:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12952,7 +12952,7 @@
       "number": 933,
       "started_at": "2026-12-10T17:32:05Z",
       "started_by": "claude:04883633",
-      "commit": "95b0e2dd1b2a18b10551e7b7af0c16d602e6e54f",
+      "commit": "567590f8fc834ae38ad5d730b522e9c6d74e17e2",
       "code_reviews": [
         {
           "id": "01a2612a-f965-72ad-a9ca-b4cac4398502",

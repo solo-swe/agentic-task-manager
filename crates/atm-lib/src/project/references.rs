@@ -15,12 +15,12 @@ impl Project {
     pub fn resolve_task(&self, reference: &str) -> Result<String> {
         // `~ATM-538`, as atm printed a provisional key before ADR-009, is the key (ATM-594)
         let reference = atm_common::keys::without_draft_mark(reference);
-        let record = self.store.record()?;
+        let record = self.store().record()?;
         if !atm_common::keys::keys_format(record) {
             return Ok(reference.to_string());
         }
         // Read where it is, never copied (ATM-708)
-        let archive = self.store.list_archived()?;
+        let archive = self.store().list_archived()?;
         let found = atm_common::keys::resolve(record, &archive, reference)?;
         Ok(found.task.id().unwrap_or(reference).to_string())
     }
@@ -32,11 +32,11 @@ impl Project {
     /// As [`Project::resolve_task`]; no such working task (saying when it is archived).
     pub fn working_task(&self, reference: &str) -> Result<String> {
         let id = self.resolve_task(reference)?;
-        if self.store.get_task(&id)?.is_some() {
+        if self.store().get_task(&id)?.is_some() {
             return Ok(id);
         }
         let archived = self
-            .store
+            .store()
             .list_archived()?
             .iter()
             .any(|t| t.id() == Some(id.as_str()));
@@ -63,7 +63,7 @@ impl Project {
         match self.resolve_task(reference) {
             Ok(id) => Ok(id),
             Err(e) => {
-                if !atm_common::keys::keys_format(self.store.record()?) {
+                if !atm_common::keys::keys_format(self.store().record()?) {
                     return Err(e);
                 }
                 if atm_common::ids::valid_task_uuid(reference) {
@@ -104,7 +104,7 @@ impl Project {
     #[must_use]
     pub fn task_key(&self, task: &atm_common::Task) -> String {
         let id = || task.id().unwrap_or_default().to_string();
-        self.store
+        self.store()
             .record()
             .ok()
             .and_then(|record| atm_common::keys::key_of(record, task))

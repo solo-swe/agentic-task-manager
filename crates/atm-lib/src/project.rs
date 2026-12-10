@@ -23,8 +23,9 @@ use atm_vcs::Vcs;
 
 pub use runtime::{ListedWorkspace, ProjectRuntime};
 
-/// What a project is made of.
-pub struct ProjectParts {
+/// What a project is made of: built by its scheme (from its configuration by the crates' factories, or given by the
+/// memory scheme) and held whole by the [`Project`].
+pub(crate) struct ProjectParts {
     /// Where its tasks are kept.
     pub store: Box<dyn Store>,
     /// Its version control: none for a project outside one.
@@ -36,14 +37,12 @@ pub struct ProjectParts {
 /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
 /// runtime's clock's time.
 pub struct Project {
-    store: Box<dyn Store>,
+    parts: ProjectParts,
     actor: Option<Actor>,
     /// The atm it runs in: its clock, environment and state folder, and the other projects its workspaces list
     runtime: Arc<dyn ProjectRuntime>,
     /// Where its runtime found it; none for a copy of it on another working copy's data
     address: Option<ProjectAddress>,
-    vcs: Option<Vcs>,
-    reviews: Arc<Mutex<dyn ReviewStore + Send>>,
     config: ProjectConfig,
     /// Its working copy's top folder, as its configuration says: none for a project nowhere on disk
     root: Option<PathBuf>,
@@ -53,19 +52,17 @@ impl Project {
     /// The project of these parts, as `config` says it is, run in `runtime`, which found it at `address`; with no
     /// actor (reads need none).
     #[must_use]
-    pub fn of_parts(
+    pub(crate) fn of_parts(
         parts: ProjectParts,
         config: ProjectConfig,
         runtime: Arc<dyn ProjectRuntime>,
         address: Option<ProjectAddress>,
     ) -> Self {
         Self {
-            store: parts.store,
+            parts,
             actor: None,
             runtime,
             address,
-            vcs: parts.vcs,
-            reviews: parts.reviews,
             root: config.root(),
             config,
         }
@@ -98,7 +95,7 @@ impl Project {
         let parts = ProjectParts {
             store,
             vcs: None,
-            reviews: Arc::clone(&self.reviews),
+            reviews: Arc::clone(&self.parts.reviews),
         };
         Self::of_parts(parts, self.config.clone(), self.shared_runtime(), None)
     }
@@ -194,12 +191,12 @@ impl Project {
     /// Its store.
     #[must_use]
     pub fn store(&self) -> &dyn Store {
-        self.store.as_ref()
+        self.parts.store.as_ref()
     }
 
     /// Its store, to change.
     pub fn store_mut(&mut self) -> &mut dyn Store {
-        self.store.as_mut()
+        self.parts.store.as_mut()
     }
 
     /// Change the task data under its lock, as the store's `change` does, and give back what `change` returned
@@ -210,7 +207,7 @@ impl Project {
     /// As the store's `change`: the lock, the files, `change`'s own error or the one it deferred.
     pub fn change<T>(&mut self, mut change: impl FnMut(&mut ChangeData) -> Result<T>) -> Result<T> {
         let mut out = None;
-        self.store.change(&mut |work: &mut ChangeData| {
+        self.parts.store.change(&mut |work: &mut ChangeData| {
             out = Some(change(work)?);
             Ok(())
         })?;
@@ -223,13 +220,13 @@ impl Project {
     /// Its version control: none for a project outside one.
     #[must_use]
     pub fn vcs(&self) -> Option<Vcs> {
-        self.vcs.clone()
+        self.parts.vcs.clone()
     }
 
     /// Its review store, shared by everything that reads or writes its reviews.
     #[must_use]
     pub fn review_store(&self) -> Arc<Mutex<dyn ReviewStore + Send>> {
-        Arc::clone(&self.reviews)
+        Arc::clone(&self.parts.reviews)
     }
 }
 

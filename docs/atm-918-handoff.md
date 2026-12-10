@@ -525,9 +525,10 @@ the atm that opened it.
   atm-review's `open::open(config, clock)` (`ReviewStoreKind::Folder`: the task folder's `reviews/`, stamped by the
   runtime's clock). A kind is the default when its key is missing. atm-db's `folder_config(folder)` is the file
   scheme's reading of a folder: the project at or above it (the task folder's checks), its config file, its root.
-- `Project` is `ProjectParts` (its store, its version control, its review store: every project has one), its
-  `ProjectConfig`, the `ProjectRuntime` it runs in and the address it was found at. `Project::open(config, runtime,
-  address, tolerant)` builds the parts by the factories; `Project::of_parts` is given them (the memory scheme). Gone:
+- `Project` holds its `ProjectParts` whole (its store, its version control, its review store: every project has
+  one; crate-private, CR-291), its `ProjectConfig`, the `ProjectRuntime` it runs in and the address it was found at.
+  `Project::open(config, runtime, address, tolerant)` builds the parts by the factories; `Project::of_parts`
+  (crate-private) is given them (the memory scheme; `on_store`, another working copy's data). Gone:
   `Project::new`, `with_store`, `with_clock`, `with_environment`, `with_vcs`, `with_reviews`, `open(folder)`,
   `open_tolerant`, `AtmRuntime::of_project`, `reviews::folder`.
 - `ProjectRuntime` (atm-lib `project/runtime.rs`): what a project has of its atm: its clock, environment and state
