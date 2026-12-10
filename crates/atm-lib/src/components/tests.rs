@@ -1,7 +1,7 @@
 //! The components listed with their tasks, and a component defined: its fields, what it takes over, what is refused.
 //! What it takes over in detail is `moving`'s; editing and renaming theirs.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::test_support::{document, project};
 use super::{ComponentMove, add_component, list_components};
@@ -19,17 +19,19 @@ fn the_components_are_listed_in_order_with_their_tasks_in_both_files() {
         &json!([{"id": "T-0", "components": ["ui"]}]),
         &meta,
     );
+    let listed = list_components(&p).unwrap();
+    let counts: Vec<(&str, usize)> = listed.iter().map(|c| (c.component.id(), c.tasks)).collect();
+    assert_eq!(counts, [("ui", 3), ("cli", 1)]);
+    // Served as the component with its count beside its fields
     assert_eq!(
-        list_components(&p).unwrap(),
-        [
-            json!({"id": "ui", "paths": ["ui/**"], "tasks": 3}),
-            json!({"id": "cli", "paths": [], "tasks": 1}),
-        ]
+        serde_json::to_value(&listed).unwrap(),
+        json!([
+            {"id": "ui", "paths": ["ui/**"], "tasks": 3},
+            {"id": "cli", "paths": [], "tasks": 1},
+        ])
     );
-    assert_eq!(
-        list_components(&project(&json!([]), &json!([]), &json!({}))).unwrap(),
-        Vec::<Value>::new()
-    );
+    let none = list_components(&project(&json!([]), &json!([]), &json!({}))).unwrap();
+    assert_eq!(none, []);
 }
 
 #[test]
@@ -46,7 +48,7 @@ fn a_component_is_defined_with_its_name_globs_and_review_mode() {
     )
     .unwrap();
     assert_eq!(
-        component,
+        component.to_value(),
         json!({"id": "ui", "label": "Dashboard", "paths": ["dashboard/**"], "review": "async"})
     );
     assert_eq!(moved, ComponentMove::default());
@@ -54,8 +56,8 @@ fn a_component_is_defined_with_its_name_globs_and_review_mode() {
     // Only an ID: no name or review mode, and no globs
     let (bare, _) =
         add_component(&mut p, "cli", Some(""), &no_paths(), Some(""), None, false).unwrap();
-    assert_eq!(bare, json!({"id": "cli", "paths": []}));
-    assert_eq!(document(&p)["meta"]["components"][1], bare);
+    assert_eq!(bare.to_value(), json!({"id": "cli", "paths": []}));
+    assert_eq!(document(&p)["meta"]["components"][1], bare.to_value());
 }
 
 #[test]
@@ -65,11 +67,11 @@ fn a_component_from_a_label_is_named_by_the_labels_text_unless_given_a_name() {
     let mut p = project(&tasks, &json!([]), &meta);
     let (named, _) =
         add_component(&mut p, "ui", None, &no_paths(), None, Some("ui"), false).unwrap();
-    assert_eq!(named["label"], json!("Dashboard"));
+    assert_eq!(named.label(), Some("Dashboard"));
     // A label without a text names nothing; a name given wins
     let (plain, _) =
         add_component(&mut p, "cli", None, &no_paths(), None, Some("cli"), false).unwrap();
-    assert_eq!(plain.get("label"), None);
+    assert_eq!(plain.label(), None);
     let mut p = project(&tasks, &json!([]), &meta);
     let (given, _) = add_component(
         &mut p,
@@ -81,7 +83,7 @@ fn a_component_from_a_label_is_named_by_the_labels_text_unless_given_a_name() {
         false,
     )
     .unwrap();
-    assert_eq!(given["label"], json!("Web"));
+    assert_eq!(given.label(), Some("Web"));
 }
 
 #[test]
@@ -153,6 +155,6 @@ fn every_review_mode_is_taken() {
         let mut p = project(&json!([]), &json!([]), &json!({}));
         let (component, _) =
             add_component(&mut p, "ui", None, &no_paths(), Some(mode), None, false).unwrap();
-        assert_eq!(component["review"], json!(mode));
+        assert_eq!(component.review(), Some(mode));
     }
 }

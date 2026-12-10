@@ -17,7 +17,7 @@ use atm_common::py::repr_str;
 use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{Component, ComponentField, Error, Result, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::project::Project;
 use moving::move_and_assign;
@@ -46,11 +46,19 @@ fn component_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
         })
 }
 
+/// A component as `atm component list` gives it: the component, and how many tasks have it, archived ones too.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ListedComponent {
+    #[serde(flatten)]
+    pub component: Component,
+    pub tasks: usize,
+}
+
 /// `meta.components` in order, each with how many tasks have it, archived ones too.
 ///
 /// # Errors
 /// A task file that can't be read.
-pub fn list_components(project: &Project) -> Result<Vec<Value>> {
+pub fn list_components(project: &Project) -> Result<Vec<ListedComponent>> {
     let store = project.store();
     let mut tasks = store.list_tasks()?;
     tasks.extend(store.list_archived()?);
@@ -58,14 +66,12 @@ pub fn list_components(project: &Project) -> Result<Vec<Value>> {
         .vocabulary()?
         .components
         .iter()
-        .map(|c| {
-            let count = tasks
+        .map(|c| ListedComponent {
+            component: c.clone(),
+            tasks: tasks
                 .iter()
                 .filter(|t| t.components().any(|own| own == c.id()))
-                .count();
-            let mut out = c.to_value();
-            out["tasks"] = json!(count);
-            out
+                .count(),
         })
         .collect())
 }
@@ -98,7 +104,7 @@ pub fn add_component(
     review: Option<&str>,
     from_label: Option<&str>,
     assign: bool,
-) -> Result<(Value, ComponentMove)> {
+) -> Result<(Component, ComponentMove)> {
     if !valid_short_id(id) {
         return Err(invalid(format!(
             "{}: a component ID is letters, digits, '.', '-' and '_' (at most 64)",
@@ -138,7 +144,7 @@ pub fn add_component(
         work.document.set_components(&components);
         let moved = move_and_assign(work, &component, from_label, assign)?;
         Vocabulary::of_document(&work.document)?; // checks meta.components, as atm db init would
-        Ok((component.to_value(), moved))
+        Ok((component, moved))
     })
 }
 

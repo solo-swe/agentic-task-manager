@@ -86,16 +86,10 @@ left.
 
 Left, roughly in the order I would take it:
 
-1. **Results that are just the entity after the change.** I had started this slice and nothing of it is written.
-   Return `Sprint`, `Release` and `Component` instead of `Value`:
-   - `atm-lib/src/components/edit.rs` (`EditedComponent::component`), `components.rs` (`add_component`'s result;
-     `list_components`, a component with its `tasks` count, wants a small struct).
-   - `atm-lib/src/releases.rs`: the structs with `pub release: Value` (lines near 153 and 275), `edit_release`,
-     `archive_release`.
-   - `atm-lib/src/sprints.rs`: `add_sprint`, `edit_sprint`, `start_sprint`, the close and delete results
-     (`pub sprint: Value`, `created: Option<Value>`), `move_tasks`.
-   - Then the callers in `atm-cli/src/commands/{sprint,release,component}.rs`, which read fields by name with
-     `py_str(&x["id"])`.
+1. ~~**Results that are just the entity after the change.**~~ Done: the component, release and sprint commands
+   return `Component`, `Release` and `Sprint`; `list_components` gives `ListedComponent` (the component and its
+   `tasks` count), `move_tasks` gives `TaskMove`; the CLI reads them with their methods. A sprint's close report is
+   still a map (`Sprint::report`): a typed `SprintReport` goes with the timeline and the stats, which read it too.
 2. **Listings with figures:** `sprint_overview` / `list_sprints`, `release_overview` / `list_releases`,
    `release_views`, `release_notes`, `sprints/views.rs` (`sprint_views`).
 3. **The inbox's reply** (`inbox::reply`, `reply_to` still return the stored reply as `Value`) and the inbox page the

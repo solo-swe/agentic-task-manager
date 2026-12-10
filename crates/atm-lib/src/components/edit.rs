@@ -1,8 +1,7 @@
 //! `atm component edit`: a component's name, review mode and globs, and what it takes over.
 
-use atm_common::{ComponentField, Result, Vocabulary};
+use atm_common::{Component, ComponentField, Result, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::Value;
 
 use super::moving::{ComponentMove, move_and_assign};
 use super::{check_options, component_place, invalid};
@@ -12,7 +11,7 @@ use crate::project::Project;
 #[derive(Debug, Clone)]
 pub struct EditedComponent {
     /// The component after the edit.
-    pub component: Value,
+    pub component: Component,
     /// The fields changed.
     pub changed: Vec<String>,
     /// What `--from-label` and `--assign` did.
@@ -72,7 +71,7 @@ pub fn edit_component(
         let moved = move_and_assign(work, &component, from_label, assign)?;
         Vocabulary::of_document(&work.document)?; // checks meta.components, as atm db init would
         Ok(EditedComponent {
-            component: component.to_value(),
+            component,
             changed,
             moved,
         })

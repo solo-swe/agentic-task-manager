@@ -150,7 +150,7 @@ fn store_releases(work: &mut ChangeData, releases: &[Release]) -> Result<()> {
 #[derive(Debug, Clone)]
 pub struct AddedRelease {
     /// The new release.
-    pub release: Value,
+    pub release: Release,
     /// The tasks given to it, by ID.
     pub tasks: Vec<String>,
 }
@@ -239,7 +239,7 @@ pub fn add_release(
         releases.push(release.clone());
         store_releases(work, &releases)?;
         Ok(AddedRelease {
-            release: release.to_value(),
+            release,
             tasks: given,
         })
     })
@@ -255,7 +255,7 @@ pub fn edit_release(
     id: &str,
     name: Option<&str>,
     target: Option<&str>,
-) -> Result<(Value, Vec<String>)> {
+) -> Result<(Release, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = release_place(&vocab, id)?;
@@ -264,7 +264,7 @@ pub fn edit_release(
         if !changed.is_empty() {
             store_releases(work, &releases)?;
         }
-        Ok((releases[at].to_value(), changed))
+        Ok((releases.swap_remove(at), changed))
     })
 }
 
@@ -272,7 +272,7 @@ pub fn edit_release(
 #[derive(Debug, Clone)]
 pub struct MarkedRelease {
     /// The release, released or planned.
-    pub release: Value,
+    pub release: Release,
     /// Its tasks still open (to do, in progress, in review, blocked): marked released only with `force`.
     pub open: Vec<String>,
     /// Its tasks done but not merged in a PR (a check with the user has no commit).
@@ -349,10 +349,9 @@ pub fn mark_release(
             }
             Mark::Planned => release.plan_again(),
         }
-        let release = release.to_value();
         store_releases(work, &releases)?;
         Ok(MarkedRelease {
-            release,
+            release: releases.swap_remove(at),
             open: open.clone(),
             unmerged: unmerged.clone(),
         })
@@ -443,7 +442,7 @@ pub fn rename_release(project: &mut Project, id: &str, new: &str) -> Result<Rena
 ///
 /// # Errors
 /// An unknown release, or one archived already.
-pub fn archive_release(project: &mut Project, id: &str) -> Result<Value> {
+pub fn archive_release(project: &mut Project, id: &str) -> Result<Release> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = release_place(&vocab, id)?;
@@ -456,9 +455,8 @@ pub fn archive_release(project: &mut Project, id: &str) -> Result<Value> {
             )));
         }
         release.archive();
-        let archived = release.to_value();
         work.document.set_releases(&releases);
-        Ok(archived)
+        Ok(releases.swap_remove(at))
     })
 }
 

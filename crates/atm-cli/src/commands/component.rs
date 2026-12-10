@@ -3,13 +3,12 @@
 use std::path::Path;
 
 use atm_common::Result;
-use atm_common::py::{py_str, truthy};
 use atm_lib::Project;
 use atm_lib::components::{
     ComponentMove, add_component, edit_component, list_components, rename_component,
 };
 use clap::Subcommand;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Context, print_json};
 
@@ -111,33 +110,29 @@ pub fn run(command: ComponentCommand, ctx: Context, cwd: &Path) -> Result<()> {
         ComponentCommand::List => {
             let listed = list_components(&Project::open(cwd)?)?;
             if ctx.json {
-                print_json(&Value::Array(listed));
+                print_json(&json!(listed));
             } else if listed.is_empty() {
                 println!("No components yet: atm component add <id> --path GLOB.");
             } else {
-                for c in &listed {
+                for listed in &listed {
+                    let c = &listed.component;
                     let mut details = Vec::new();
-                    if let Some(label) = c.get("label").filter(|l| truthy(l)) {
-                        details.push(format!("“{}”", py_str(label)));
+                    if let Some(label) = c.label().filter(|l| !l.is_empty()) {
+                        details.push(format!("“{label}”"));
                     }
-                    let paths: Vec<String> = c["paths"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(py_str)
-                        .collect();
+                    let paths: Vec<&str> = c.paths().collect();
                     details.push(if paths.is_empty() {
                         "no paths".into()
                     } else {
                         paths.join(", ")
                     });
-                    if let Some(review) = c.get("review").filter(|r| truthy(r)) {
-                        details.push(format!("review {}", py_str(review)));
+                    if let Some(review) = c.review().filter(|r| !r.is_empty()) {
+                        details.push(format!("review {review}"));
                     }
-                    let n = c["tasks"].as_u64().unwrap_or(0);
+                    let n = listed.tasks;
                     println!(
                         "{} · {}: {n} task{}",
-                        py_str(&c["id"]),
+                        c.id(),
                         details.join(" · "),
                         if n == 1 { "" } else { "s" }
                     );

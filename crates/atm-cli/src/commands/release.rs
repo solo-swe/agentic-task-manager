@@ -271,7 +271,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
             let mut line = format!(
                 "Added the release “{release_id}” ({})",
-                py_str(&added.release["state"])
+                added.release.state().name()
             );
             if !added.tasks.is_empty() {
                 let numbers: Vec<String> = pr.iter().map(|n| format!("#{n}")).collect();
@@ -326,33 +326,37 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
             let mut project = Project::open(cwd)?;
             let fields = name.is_some() || target.is_some() || mark.is_none();
-            let (mut release, changed) = if fields {
-                edit_release(
+            let (edited, changed) = if fields {
+                let (release, changed) = edit_release(
                     &mut project,
                     &release_id,
                     name.as_deref(),
                     target.as_deref(),
-                )?
+                )?;
+                (Some(release), changed)
             } else {
-                (Value::Null, Vec::new())
+                (None, Vec::new())
             };
             let marked = match &mark {
                 Some(mark) => Some(mark_release(&mut project, &release_id, mark, force)?),
                 None => None,
             };
-            if let Some(marked) = &marked {
-                release = marked.release.clone();
-            }
+            // The release as the last change left it: without a mark, the fields were edited
+            let release = match (&marked, edited) {
+                (Some(m), _) => m.release.clone(),
+                (None, Some(release)) => release,
+                (None, None) => return Ok(()),
+            };
             if ctx.json {
                 match &marked {
                     Some(m) => print_json(
                         &json!({"release": release, "open": m.open, "unmerged": m.unmerged}),
                     ),
-                    None => print_json(&release),
+                    None => print_json(&release.to_value()),
                 }
                 return Ok(());
             }
-            let id = py_str(&release["id"]);
+            let id = release.id();
             if fields {
                 if changed.is_empty() && marked.is_none() {
                     println!("{id}: nothing changed");
@@ -364,7 +368,8 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 if matches!(mark, Some(Mark::Planned)) {
                     println!("{id}: planned");
                 } else {
-                    let day = text(&release, "released_at")
+                    let day = release
+                        .released_at()
                         .map(|at| at.chars().take(10).collect::<String>())
                         .unwrap_or_default();
                     println!("{id}: released {day}");
@@ -419,9 +424,9 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
             let release = archive_release(&mut Project::open(cwd)?, &release_id)?;
             if ctx.json {
-                print_json(&release);
+                print_json(&release.to_value());
             } else {
-                println!("Archived the release “{}”.", py_str(&release["id"]));
+                println!("Archived the release “{}”.", release.id());
             }
         }
         ReleaseCommand::Notes { release_id } => {

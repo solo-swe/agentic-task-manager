@@ -224,10 +224,11 @@ fn show_close(result: &SprintClosure, ctx: Context) {
         print_json(&json!({"sprint": result.sprint, "created": result.created}));
         return;
     }
-    let report = &result.sprint["report"];
+    let report = result.sprint.report();
     let ids = |key: &str| -> Vec<String> {
-        report[key]
-            .as_array()
+        report
+            .and_then(|r| r.get(key))
+            .and_then(Value::as_array)
             .into_iter()
             .flatten()
             .map(py_str)
@@ -236,7 +237,7 @@ fn show_close(result: &SprintClosure, ctx: Context) {
     let (done, carried, added) = (ids("done"), ids("carried"), ids("added"));
     let mut line = format!(
         "Closed the sprint “{}”: {} done",
-        py_str(&result.sprint["id"]),
+        result.sprint.id(),
         done.len()
     );
     if !carried.is_empty() {
@@ -265,10 +266,15 @@ fn show_close(result: &SprintClosure, ctx: Context) {
     }
 }
 
+/// Where a task is, as `atm sprint move` says it: its sprint, or the backlog.
+fn sprint_or_backlog(sprint: Option<&str>) -> &str {
+    sprint.filter(|s| !s.is_empty()).unwrap_or("backlog")
+}
+
 fn show_delete(result: &SprintDeletion, ctx: Context) {
     if ctx.json {
         print_json(&json!({
-            "deleted": result.sprint["id"],
+            "deleted": result.sprint.id(),
             "state": result.state,
             "moved": result.moved,
             "to": result.target.clone().unwrap_or_else(|| "backlog".into()),
@@ -277,7 +283,7 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
     }
     let mut line = format!(
         "Deleted the sprint “{}” ({})",
-        py_str(&result.sprint["id"]),
+        result.sprint.id(),
         result.state
     );
     if !result.moved.is_empty() {
@@ -355,9 +361,9 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 after.as_deref(),
             )?;
             if ctx.json {
-                print_json(&sprint);
+                print_json(&sprint.to_value());
             } else {
-                println!("Added the sprint “{}” (planned).", py_str(&sprint["id"]));
+                println!("Added the sprint “{}” (planned).", sprint.id());
             }
         }
         SprintCommand::Edit {
@@ -379,11 +385,11 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 due.as_deref(),
             )?;
             if ctx.json {
-                print_json(&sprint);
+                print_json(&sprint.to_value());
             } else if changed.is_empty() {
-                println!("{}: nothing changed", py_str(&sprint["id"]));
+                println!("{}: nothing changed", sprint.id());
             } else {
-                println!("{}: changed {}", py_str(&sprint["id"]), changed.join(", "));
+                println!("{}: changed {}", sprint.id(), changed.join(", "));
             }
         }
         SprintCommand::Rename { name, new, agent } => {
@@ -423,9 +429,9 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             }
             let sprint = start_sprint(&mut actor_project(agent.as_deref(), cwd)?, &name)?;
             if ctx.json {
-                print_json(&sprint);
+                print_json(&sprint.to_value());
             } else {
-                println!("The sprint “{}” is now active.", py_str(&sprint["id"]));
+                println!("The sprint “{}” is now active.", sprint.id());
             }
         }
         SprintCommand::Close {
@@ -475,22 +481,20 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
             let ids = project.resolve_tasks(&ids)?;
             let moved = move_tasks(&mut project, &ids, &to)?;
             if ctx.json {
-                print_json(&Value::Array(moved));
+                print_json(&json!(moved));
                 return Ok(());
             }
             for m in &moved {
-                let place = |v: &Value| {
-                    if truthy(v) {
-                        py_str(v)
-                    } else {
-                        "backlog".to_string()
-                    }
-                };
-                let (before, after) = (place(&m["from"]), place(&m["to"]));
+                let (before, after) = (
+                    sprint_or_backlog(m.from.as_deref()),
+                    sprint_or_backlog(m.to.as_deref()),
+                );
+                // A task without an ID shows as the Python atm printed it
+                let id = m.id.as_deref().unwrap_or("None");
                 if before == after {
-                    println!("{}: already in {after}", py_str(&m["id"]));
+                    println!("{id}: already in {after}");
                 } else {
-                    println!("{}: {before} -> {after}", py_str(&m["id"]));
+                    println!("{id}: {before} -> {after}");
                 }
             }
         }

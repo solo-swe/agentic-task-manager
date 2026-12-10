@@ -145,9 +145,16 @@ args = ["--dir", "dashboard", "run", "test:scripts"]
 
 # The dashboard
 
-[tasks.dashboard]
-description = "Build the dashboard atm embeds, and CompMD's runtime, into `dashboard/dist/`"
+[tasks.dashboard-install]
+description = "Install the dashboard's packages, exactly the locked versions (never updates `pnpm-lock.yaml`), and generate its TypeScript from the schemas"
 clear = true
+command = "pnpm"
+args = ["--dir", "dashboard", "install", "--frozen-lockfile"]
+
+[tasks.dashboard]
+description = "Build the dashboard atm embeds, and CompMD's runtime, into `dashboard/dist/` (installs its packages first)"
+clear = true
+dependencies = ["dashboard-install"]
 command = "pnpm"
 args = ["--dir", "dashboard", "run", "build"]
 

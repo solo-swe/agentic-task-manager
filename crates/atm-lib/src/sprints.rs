@@ -11,6 +11,7 @@ use atm_common::{
     Error, Kind, ProjectRecord, Result, Sprint, SprintField, SprintState, Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::edit::open_sprint;
@@ -280,7 +281,7 @@ pub fn add_sprint(
     release: Option<&str>,
     due: Option<&str>,
     after: Option<&str>,
-) -> Result<Value> {
+) -> Result<Sprint> {
     let now = project.now();
     let seed = project.var("ATM_SEED");
     project.change(|work: &mut ChangeData| {
@@ -308,7 +309,7 @@ pub fn add_sprint(
         }
         sprints.insert(position, sprint.clone());
         store_sprints(work, &sprints)?;
-        Ok(sprint.to_value())
+        Ok(sprint)
     })
 }
 
@@ -323,7 +324,7 @@ pub fn edit_sprint(
     goal: Option<&str>,
     release: Option<&str>,
     due: Option<&str>,
-) -> Result<(Value, Vec<String>)> {
+) -> Result<(Sprint, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
         let at = sprint_place(&vocab, name)?;
@@ -332,7 +333,7 @@ pub fn edit_sprint(
         if !changed.is_empty() {
             store_sprints(work, &sprints)?;
         }
-        Ok((sprints[at].to_value(), changed))
+        Ok((sprints.swap_remove(at), changed))
     })
 }
 
@@ -427,7 +428,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
 ///
 /// # Errors
 /// An unknown sprint, a closed or active one, another sprint active.
-pub fn start_sprint(project: &mut Project, name: &str) -> Result<Value> {
+pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
     let stamp = project.now_iso();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_document(&work.document)?;
@@ -456,9 +457,8 @@ pub fn start_sprint(project: &mut Project, name: &str) -> Result<Value> {
             )));
         }
         sprint.start(&stamp);
-        let started = sprint.to_value();
         work.document.set_sprints(&sprints);
-        Ok(started)
+        Ok(sprints.swap_remove(at))
     })
 }
 
@@ -497,9 +497,9 @@ fn added_mid_sprint(task: &Task, sprint: &Sprint) -> bool {
 #[derive(Debug, Clone)]
 pub struct SprintClosure {
     /// The sprint, closed, with its report.
-    pub sprint: Value,
+    pub sprint: Sprint,
     /// The new sprint the unfinished tasks went to, with `--carry-to new`.
-    pub created: Option<Value>,
+    pub created: Option<Sprint>,
     /// Where the unfinished tasks went; none for the backlog.
     pub target: Option<String>,
     /// Whether the sprint was the active one.
@@ -643,7 +643,7 @@ pub fn close_sprint(
                     let fresh =
                         checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
                     let new = Sprint::planned(&fresh);
-                    created = Some(new.to_value());
+                    created = Some(new.clone());
                     sprints.insert(at + 1, new);
                     target = Some(fresh);
                 }
@@ -671,7 +671,7 @@ pub fn close_sprint(
         // The new sprint, if any, came after the closing one: its position didn't change
         let was_active = sprint.state() == SprintState::Active;
         sprints[at].close(&stamp, report);
-        let closed = sprints[at].to_value();
+        let closed = sprints[at].clone();
         store_sprints(work, &sprints)?;
         Ok(SprintClosure { sprint: closed, created, target, was_active })
     })
@@ -681,7 +681,7 @@ pub fn close_sprint(
 #[derive(Debug, Clone)]
 pub struct SprintDeletion {
     /// The deleted sprint.
-    pub sprint: Value,
+    pub sprint: Sprint,
     /// Its state when it was deleted.
     pub state: String,
     /// The tasks moved out of it.
@@ -773,7 +773,7 @@ pub fn delete_sprint(
         }
         sprints.remove(at);
         store_sprints(work, &sprints)?;
-        Ok(SprintDeletion { sprint: sprint.to_value(), state, moved, target })
+        Ok(SprintDeletion { sprint, state, moved, target })
     })
 }
 
@@ -823,12 +823,20 @@ fn worked_on(task: &Task, kind: Option<Kind>, claims_store: &Map<String, Value>,
             .is_some_and(|claim| crate::leases::holder(claim, now).is_some())
 }
 
+/// A task `atm sprint move` moved: from its sprint to another (`None`: the backlog).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskMove {
+    pub id: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
 /// `atm sprint move`: to-do, blocked or in-review tasks into a sprint, the next planned one, the active one, or the
-/// backlog (claimed and finished tasks stay where they are), all or none. Returns `[{id, from, to}]`.
+/// backlog (claimed and finished tasks stay where they are), all or none.
 ///
 /// # Errors
 /// An unknown task, one in progress or finished, a target that can't take it.
-pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec<Value>> {
+pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec<TaskMove>> {
     let actor = project.actor().map(String::from);
     let now = project.now();
     let stamp = format_iso(now);
@@ -855,7 +863,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
         Ok(plans
             .into_iter()
             .map(|(at, target)| {
-                let before = json!(work.document.tasks()[at].sprint());
+                let from = work.document.tasks()[at].sprint().map(String::from);
                 move_task(
                     &mut work.document,
                     at,
@@ -864,8 +872,12 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
                     &stamp,
                     false,
                 );
-                let id = json!(work.document.tasks()[at].id());
-                json!({"id": id, "from": before, "to": target})
+                let id = work.document.tasks()[at].id().map(String::from);
+                TaskMove {
+                    id,
+                    from,
+                    to: target,
+                }
             })
             .collect())
     })

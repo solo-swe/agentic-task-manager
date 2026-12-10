@@ -33,10 +33,13 @@ fn a_name_and_review_mode_are_set_or_removed_and_only_changes_are_named() {
     .unwrap();
     assert_eq!(edited.changed, ["label", "review"]);
     assert_eq!(
-        edited.component,
+        edited.component.to_value(),
         json!({"id": "ui", "label": "Dashboard", "paths": ["ui/**"], "review": "blocker"})
     );
-    assert_eq!(document(&p)["meta"]["components"][0], edited.component);
+    assert_eq!(
+        document(&p)["meta"]["components"][0],
+        edited.component.to_value()
+    );
     // The same values again, or none given: nothing changed
     let same = edit_component(
         &mut p,
@@ -54,7 +57,10 @@ fn a_name_and_review_mode_are_set_or_removed_and_only_changes_are_named() {
     // Empty: removed, once
     let removed = edit_component(&mut p, "ui", Some(""), &[], Some(""), None, false).unwrap();
     assert_eq!(removed.changed, ["label", "review"]);
-    assert_eq!(removed.component, json!({"id": "ui", "paths": ["ui/**"]}));
+    assert_eq!(
+        removed.component.to_value(),
+        json!({"id": "ui", "paths": ["ui/**"]})
+    );
     let again = edit_component(&mut p, "ui", Some(""), &[], Some(""), None, false).unwrap();
     assert_eq!(again.changed, Vec::<String>::new());
 }
@@ -73,7 +79,10 @@ fn globs_are_added_once_each() {
     )
     .unwrap();
     assert_eq!(edited.changed, ["paths"]);
-    assert_eq!(edited.component["paths"], json!(["ui/**", "web/**"]));
+    assert_eq!(
+        edited.component.paths().collect::<Vec<_>>(),
+        ["ui/**", "web/**"]
+    );
     let known = edit_component(&mut p, "ui", None, &globs(&["web/**"]), None, None, false).unwrap();
     assert_eq!(known.changed, Vec::<String>::new());
 }

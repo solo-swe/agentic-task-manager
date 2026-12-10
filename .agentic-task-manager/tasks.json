@@ -22374,9 +22374,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-08T22:23:09Z",
-      "updated_at": "2026-12-09T23:57:57Z",
+      "updated_at": "2026-12-10T00:02:05Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -22387,12 +22387,16 @@
       "review": "async",
       "with": "user",
       "number": 918,
-      "commit": "1d53f36db192f0718154620347c9cb65d7c26cf2",
       "attempts": [
         {
           "from": "2026-12-08T22:23:12Z",
           "to": "2026-12-09T08:57:20Z",
           "outcome": "lapsed",
+          "by": "claude:c8e6a7cf"
+        },
+        {
+          "from": "2026-12-09T08:57:31Z",
+          "to": "2026-12-10T00:02:04Z",
           "by": "claude:c8e6a7cf"
         }
       ],
@@ -22407,10 +22411,16 @@
           "kind": "note",
           "text": "Handoff: the domain-model rearchitecture is done through step 5 and two slices of step 6 (typed served views), last commit 1dc29164. Where it stands, what is left and how each step is checked: [docs/atm-918-handoff.md](docs/atm-918-handoff.md). Next: sprint, release and component command results as typed entities, then the listings and the big views, step 7, the document to record rename, the docs, and unit coverage toward 99%.",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-10T00:02:04Z",
+          "kind": "failure",
+          "text": "the previous session’s claim lapsed with the task still in progress; taken over from the handoff (docs/atm-918-handoff.md)",
+          "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-09T08:57:31Z",
-      "started_by": "claude:c8e6a7cf"
+      "started_at": "2026-12-10T00:02:05Z",
+      "started_by": "claude:04883633"
     }
   ]
 }
