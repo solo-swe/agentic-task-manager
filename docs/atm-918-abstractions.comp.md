@@ -80,9 +80,11 @@ flowchart TB
 
   subgraph redesign["ADR-013: real seams, not artificial ones"]
     WorkspaceStore["WorkspaceStore trait: FileWorkspaceStore, MemoryWorkspaceStore; WorkspaceId, ProjectId, Order, AccessRecord, Revision (atm-common); Workspaces on it"]:::done
-    AtmConfig["AtmConfig (parameters, ATM_ variables, the config file, defaults; or built in code): Workspaces and projects opened through it; ConfigValues, ConfigFile (atm-common); ProjectConfig"]:::done
-    NoSource["atm-api on atm-lib's own types, no Source traits or AtmLib adapter"]:::todo
-    AppCli["the app and the CLI on AtmConfig; typed IDs at the edges"]:::todo
+    AtmConfig["AtmConfig (parameters, ATM_ variables, the config file, defaults): values only; ConfigValues, ConfigFile (atm-common); ProjectConfig from the project's config file"]:::done
+    Revisions["StoreStamp: a Revision per part (a file's, or a memory store's write count); SharedMemoryStore: one project's data every open shares"]:::done
+    Runtime["AtmRuntime (its config, WorkspaceStore, clock, environment, ProjectSchemes): Workspaces and projects opened through it; ProjectAddress (atm-common); ProjectScheme: FileScheme, MemoryScheme of MemoryProjects"]:::done
+    NoSource["atm-api on atm-lib's own types, no Source traits or AtmLib adapter, unit-tested on a memory workspace listing memory projects"]:::todo
+    AppCli["the app and the CLI on AtmRuntime; typed IDs at the edges"]:::todo
   end
 
   subgraph finish["closing ATM-918"]
@@ -112,7 +114,15 @@ flowchart TB
   folder, so a `FakeEnvironment` never reads the user's file. A project's settings are its `ProjectConfig` (atm-db), read from
   `.agentic-task-manager/config` (`key = value`; `settings.json` is gone), which `atm db migrate` writes with the
   defaults; `atm doctor` names the keys atm doesn't know in it and in the user's config file.
-  **Next:** atm-api without its `Source` traits, its routes on atm-lib's types through an `AtmConfig`.
+- **Slice 3 done (the user's design, ADR-013 §5 and decision 10):** `AtmConfig` is values only; what a running atm has
+  is its `AtmRuntime`: its config, its `WorkspaceStore`, clock, environment and `ProjectSchemes`. A workspace entry's
+  `path` is a `ProjectAddress` (a plain path is a folder's, so the files written before keep working); the runtime
+  opens it by its scheme, from a registry fixed in code: `FileScheme` (a folder, as its config file says) in a real
+  run, and in a test `MemoryScheme`, its `MemoryProject`s each one project however many workspaces list it (task data
+  in a `SharedMemoryStore`, its reviews and version control the same ones). A store's stamp is a `Revision` per part,
+  so a memory project is found, and its `ETag`s move, as a folder's do.
+  **Next:** atm-api without its `Source` traits, its routes on atm-lib's types through an `AtmRuntime`, unit-tested on
+  memory workspaces listing memory projects.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

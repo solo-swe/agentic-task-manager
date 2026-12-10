@@ -1,40 +1,38 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+//! What the page shows of a project changing, on a project in memory: a lease renewed is no change, a new holder or a
+//! changed task is one, told once; a project that appears is one too.
 
-use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use atm_common::{Claim, Task};
+use atm_db::MemoryStore;
+use serde_json::{Map, json};
 
 use super::*;
-
-struct Dir(PathBuf);
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::schemes::MemoryProject;
 
 /// A project with one task, claimed by `claude:a` until `until`
-fn project(name: &str, until: &str) -> Dir {
-    let root = std::env::temp_dir().join(format!("atm-lib-shown-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join(".agentic-task-manager")).unwrap();
-    std::fs::write(
-        root.join(".agentic-task-manager/tasks.json"),
-        json!({"tasks": [{"id": "T-1", "name": "One", "status": "in_progress"}]}).to_string(),
-    )
-    .unwrap();
-    claims(&root, "claude:a", until);
-    Dir(root)
+fn project(until: &str) -> MemoryProject {
+    let task = Task::from_value(json!({"id": "T-1", "name": "One", "status": "in_progress"}));
+    let project =
+        MemoryProject::new(MemoryStore::new(vec![task.unwrap()], Vec::new(), &Map::new()).unwrap());
+    claim(&project, "claude:a", until);
+    project
 }
 
-fn claims(root: &Path, agent: &str, until: &str) {
-    std::fs::write(
-        root.join(".agentic-task-manager/claims-store.json"),
-        json!({"claims": {"T-1": {
-            "task": "T-1", "agent": agent, "claimed_at": "2026-11-24T08:00:00Z",
-            "lease_expires_at": until, "renewed_at": until,
-        }}})
-        .to_string(),
-    )
-    .unwrap();
+/// `T-1` claimed by `agent` until `until`, written as an agent's command does
+fn claim(project: &MemoryProject, agent: &str, until: &str) {
+    let claim = Claim::from_value(&json!({
+        "task": "T-1", "agent": agent, "claimed_at": "2026-11-24T08:00:00Z",
+        "lease_expires_at": until, "renewed_at": until,
+    }));
+    project
+        .open()
+        .change(|work| {
+            work.coordination.set_claim("T-1", &claim);
+            Ok(())
+        })
+        .unwrap();
 }
 
 /// An `OnChange` counting its calls, and the count
@@ -51,38 +49,44 @@ fn counted() -> (OnChange, Arc<AtomicUsize>) {
 
 #[test]
 fn a_lease_renewed_tells_nothing_a_new_holder_or_a_task_changed_tells_once_each() {
-    let dir = project("renewal", "2026-11-24T10:00:00Z");
+    let project = project("2026-11-24T10:00:00Z");
     let (on_change, count) = counted();
-    let shown = on_shown_change(dir.0.clone(), on_change);
+    let opened = project.clone();
+    let shown = on_shown_change(move || Some(opened.open()), on_change);
     // A renewal: the claims store rewritten, only the lease moved
-    claims(&dir.0, "claude:a", "2026-11-24T10:05:00Z");
+    claim(&project, "claude:a", "2026-11-24T10:05:00Z");
     shown();
     assert_eq!(count.load(Ordering::SeqCst), 0);
     // Told twice of the same change: once
-    claims(&dir.0, "claude:b", "2026-11-24T10:05:00Z");
+    claim(&project, "claude:b", "2026-11-24T10:05:00Z");
     shown();
     shown();
     assert_eq!(count.load(Ordering::SeqCst), 1);
     // The tasks changed
-    std::fs::write(
-        dir.0.join(".agentic-task-manager/tasks.json"),
-        json!({"tasks": [{"id": "T-1", "name": "One", "status": "in_review"}, {"id": "T-2", "name": "Two"}]})
-            .to_string(),
-    )
-    .unwrap();
+    project
+        .open()
+        .change(|work| {
+            work.tasks()
+                .push(Task::from_value(json!({"id": "T-2", "name": "Two"})).unwrap());
+            Ok(())
+        })
+        .unwrap();
     shown();
     assert_eq!(count.load(Ordering::SeqCst), 2);
 }
 
 #[test]
-fn a_project_whose_files_appear_is_a_change() {
-    let root = std::env::temp_dir().join(format!("atm-lib-shown-none-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+fn a_project_that_appears_is_a_change() {
+    let there = Arc::new(Mutex::new(None::<MemoryProject>));
     let (on_change, count) = counted();
-    let shown = on_shown_change(root.clone(), on_change);
-    let dir = project("none", "2026-11-24T10:00:00Z");
-    std::fs::rename(&dir.0, &root).unwrap();
+    let seen = Arc::clone(&there);
+    let shown = on_shown_change(
+        move || seen.lock().unwrap().as_ref().map(MemoryProject::open),
+        on_change,
+    );
+    shown();
+    assert_eq!(count.load(Ordering::SeqCst), 0, "still none");
+    *there.lock().unwrap() = Some(project("2026-11-24T10:00:00Z"));
     shown();
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    let _ = std::fs::remove_dir_all(&root);
 }

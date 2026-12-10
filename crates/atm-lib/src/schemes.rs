@@ -1,0 +1,87 @@
+//! How a workspace's project is opened from its address (ADR-013 §5): an extension point, one [`ProjectScheme`] per URI
+//! scheme, in a registry fixed in code ([`ProjectSchemes`]), so a workspace file can name only a scheme atm has. The
+//! `file` scheme opens a folder as its config file says; the `memory` scheme, a test's projects built from memory
+//! stores.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use atm_common::project_address::FILE_SCHEME;
+use atm_common::{Error, ProjectAddress, Result};
+
+use crate::Project;
+
+#[cfg(any(test, feature = "memory"))]
+mod memory;
+
+#[cfg(any(test, feature = "memory"))]
+pub use memory::{MEMORY_SCHEME, MemoryProject, MemoryScheme};
+
+/// Opens the projects of one scheme.
+pub trait ProjectScheme: Send + Sync {
+    /// The scheme its addresses have.
+    fn scheme(&self) -> &'static str;
+
+    /// The project at `address`, of this scheme; with `tolerant`, a malformed task file is read as far as it can be
+    /// (to show it, T-377).
+    ///
+    /// # Errors
+    /// No project there, or one that can't be opened.
+    fn open(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project>;
+}
+
+/// The projects in folders: each opened as its config file says ([`Project::open`]).
+pub struct FileScheme;
+
+impl ProjectScheme for FileScheme {
+    fn scheme(&self) -> &'static str {
+        FILE_SCHEME
+    }
+
+    fn open(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
+        let folder = address
+            .folder()
+            .ok_or_else(|| Error::Invalid(format!("{address}: not a folder's address")))?;
+        if tolerant {
+            Project::open_tolerant(&folder)
+        } else {
+            Project::open(&folder)
+        }
+    }
+}
+
+/// The schemes one atm opens projects of, by scheme.
+#[derive(Clone)]
+pub struct ProjectSchemes(BTreeMap<&'static str, Arc<dyn ProjectScheme>>);
+
+impl ProjectSchemes {
+    /// The folders' scheme alone: a real run's.
+    #[must_use]
+    pub fn files() -> Self {
+        Self(BTreeMap::new()).with(Arc::new(FileScheme))
+    }
+
+    /// The same, and `scheme` (in the place of one of its scheme).
+    #[must_use]
+    pub fn with(mut self, scheme: Arc<dyn ProjectScheme>) -> Self {
+        self.0.insert(scheme.scheme(), scheme);
+        self
+    }
+
+    /// The project at `address`, opened by its scheme.
+    ///
+    /// # Errors
+    /// `Invalid` for a scheme there is none of; else what the scheme refuses.
+    pub fn open(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
+        let scheme = self.0.get(address.scheme()).ok_or_else(|| {
+            Error::Invalid(format!(
+                "{address}: atm opens no {}: projects",
+                address.scheme()
+            ))
+        })?;
+        scheme.open(address, tolerant)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -35,8 +35,9 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R | The redesign the user asked for at 86% unit coverage, "no arbitrary artificial seams": [ADR-013](adr/ADR-013-stores-addresses-and-config.md) | in progress, one slice at a time, each agreed with the user |
 | R1 | `WorkspaceStore` (files, memory), `WorkspaceId`/`ProjectId`, access as an `Order`; `Workspaces` and the registry on it | done |
 | R2 | `AtmConfig` and `ProjectConfig`; `Workspaces` and project opening through it | done |
-| R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go | not started |
-| R4 | The app and the CLI on `AtmConfig`; typed IDs at the edges | not started |
+| R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+| R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | not started |
+| R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | not started |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -249,6 +250,10 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
   writes it with the defaults when it is missing, staged in git, and says so; one that is there is left alone.
   `atm doctor` warns of keys atm doesn't know in it and in the user's config file, and of a user's config file it
   can't read. For the release's changelog: all three.
+- Project addresses (R2b): a workspace entry's `path` is read as an address; a plain path is a folder, as before, so
+  nothing on disk changes. One naming another scheme (`memory:app`) is refused in a real run ("atm opens no memory:
+  projects"), never listed as missing by the registry (so `prune` keeps it). Every `ETag` built from a store's stamp
+  changes once on upgrade (its parts are revisions now, not `[size, "time"]`): a poll reloads once.
 - A field that should hold a list and holds a text reads as no list (five tests had pinned the Python-style reading
   of a text as its characters).
 - `Task::rename_in` renames in place and keeps the first of `from` and `to` when a task had both.

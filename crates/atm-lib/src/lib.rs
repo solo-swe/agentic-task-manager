@@ -32,6 +32,8 @@ pub mod review_listen;
 pub mod review_pages;
 pub mod review_requests;
 pub mod reviews;
+pub mod runtime;
+pub mod schemes;
 pub mod settings;
 pub mod shown;
 pub mod snapshot;
@@ -54,11 +56,17 @@ pub mod worktrees;
 pub use atm_db::subscription::{OnChange, Subscription};
 pub use config::AtmConfig;
 pub use project::Project;
+pub use runtime::AtmRuntime;
 pub use workspaces::{Workspace, Workspaces};
 
-/// A project's task data in memory: a front end's unit tests run its commands on a [`Project::with_store`] of it.
+/// A project's task data in memory: a front end's unit tests run its commands on a [`Project::with_store`] of it, or
+/// list it in a memory workspace as a [`schemes::MemoryProject`].
 #[cfg(feature = "memory")]
 pub use atm_db::MemoryStore;
+
+/// Workspaces in memory: a front end's unit tests build an [`AtmRuntime`] of them, listing memory projects.
+#[cfg(feature = "memory")]
+pub use atm_db::MemoryWorkspaceStore;
 
 /// A project's reviews in memory: given to a front end's test project with [`Project::with_reviews`].
 #[cfg(feature = "memory")]

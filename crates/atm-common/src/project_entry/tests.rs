@@ -8,6 +8,17 @@ use super::ProjectEntry;
 const AT: &str = "2026-12-09T10:00:00Z";
 const LATER: &str = "2026-12-10T10:00:00Z";
 
+/// The address is the entry's `path` read as one: a folder's as atm has always written it, or another scheme's
+#[test]
+fn an_entrys_address_is_its_path() {
+    let folder = ProjectEntry::new("p1", "App", "/home/me/app", AT);
+    assert_eq!(folder.address().unwrap().to_string(), "file:///home/me/app");
+    let memory = ProjectEntry::new("p1", "App", "memory:app", AT);
+    assert_eq!(memory.address().unwrap().scheme(), "memory");
+    let none = ProjectEntry::from_value(json!({"path": ""})).unwrap();
+    assert!(none.address().is_err());
+}
+
 #[test]
 fn an_entry_is_an_object_with_a_folder() {
     for no_entry in [

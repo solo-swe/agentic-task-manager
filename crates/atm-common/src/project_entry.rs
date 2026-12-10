@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
+use crate::ProjectAddress;
+
 /// One project of a workspace's list, kept as the file has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectEntry {
@@ -64,6 +66,15 @@ impl ProjectEntry {
     #[must_use]
     pub fn folder(&self) -> PathBuf {
         PathBuf::from(self.path())
+    }
+
+    /// Where the workspace finds the project (ADR-013 §5): its `path`, read as an address, so a plain path is a
+    /// folder's.
+    ///
+    /// # Errors
+    /// `Invalid`: a `path` that is no address.
+    pub fn address(&self) -> crate::Result<ProjectAddress> {
+        ProjectAddress::parse(self.path())
     }
 
     /// When atm last met the project there.

@@ -9,8 +9,8 @@ use super::{Workspace, Workspaces};
 /// Workspaces kept in memory, only `default` there, their projects opened in an empty environment and with a state
 /// folder that isn't there: a test that writes atm's state fails rather than writing the user's.
 pub(super) fn in_memory() -> Workspaces {
-    crate::AtmConfig::new(
-        PathBuf::from("/nonexistent/atm-state"),
+    crate::AtmRuntime::new(
+        crate::AtmConfig::new(PathBuf::from("/nonexistent/atm-state")),
         std::sync::Arc::new(atm_db::MemoryWorkspaceStore::new()),
     )
     .with_environment(std::sync::Arc::new(atm_common::FakeEnvironment::default()))

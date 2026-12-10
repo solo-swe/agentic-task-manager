@@ -124,7 +124,7 @@ impl<'a> WorkingFolder<'a> {
     /// atm's configuration has them, which is the same as an opened project's in a real run.
     ///
     /// # Errors
-    /// atm's configuration can't be read ([`atm_lib::AtmConfig::load`]).
+    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
     pub fn workspaces(&self) -> atm_common::Result<atm_lib::Workspaces> {
         match &self.project {
             Some(project) => Ok(atm_lib::Workspaces::at(&project.state_dir())),

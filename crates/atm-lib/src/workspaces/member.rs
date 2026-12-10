@@ -14,7 +14,7 @@ use crate::foreign;
 use crate::query::Filters;
 use crate::snapshot::{TaskSnapshot, task_snapshot};
 use crate::worktrees::worktree_copies;
-use crate::{AtmConfig, Project};
+use crate::{AtmRuntime, Project};
 
 /// A full git object ID: 40 hex digits (SHA-1) or 64 (SHA-256), in lower case as git writes them. Anything shorter
 /// could name another object later; a name (`HEAD`, a branch) moves; an expression (`HEAD~1`, `:/fix`) is git's to
@@ -56,34 +56,37 @@ pub struct Member {
     pub entry: ProjectEntry,
     /// What its store's data is made of, for `ETag`s.
     pub stamp: StoreStamp,
-    /// What it is opened with: its workspace's configuration
-    pub(super) config: AtmConfig,
+    /// What it is opened with: its workspace's runtime
+    pub(super) runtime: AtmRuntime,
 }
 
 impl Member {
-    /// The project, opened.
+    /// The project, opened by its address's scheme.
     ///
     /// # Errors
-    /// As [`Project::open`].
+    /// As [`AtmRuntime::open_project`].
     pub fn project(&self) -> Result<Project> {
-        self.config.open_project(&self.entry.folder())
+        self.runtime.open_project(&self.entry.address()?, false)
     }
 
     /// The project, read tolerantly (to show it).
     fn project_tolerant(&self) -> Result<Project> {
-        self.config.open_project_tolerant(&self.entry.folder())
+        self.runtime.open_project(&self.entry.address()?, true)
     }
 
     /// The project, opened to act as the user at the machine (the app's and the browser's review requests, ATM-572):
-    /// never an agent's identity, whatever environment the server runs in.
+    /// never an agent's identity, whatever environment the server runs in. In a folder, the name git gives them;
+    /// without one, their account.
     ///
     /// # Errors
-    /// As [`Project::open`].
+    /// As [`AtmRuntime::open_project`].
     pub fn project_as_user(&self) -> Result<Project> {
-        let root = self.entry.folder();
-        Ok(self
-            .project()?
-            .with_actor(Some(crate::actor::user_identity(&root))))
+        let project = self.project()?;
+        let user = match project.root() {
+            Some(root) => crate::actor::user_identity(root),
+            None => crate::actor::machine_user(project.environment().as_ref()),
+        };
+        Ok(project.with_actor(Some(user)))
     }
 
     /// Its tasks the filters keep, each with its derived values, and in the same snapshot its meta and how big its
@@ -240,7 +243,11 @@ impl Member {
     /// As [`Project::open`]; a store that can't be watched.
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
-        let shown = crate::shown::on_shown_change(self.entry.folder(), on_change);
+        let (runtime, address) = (self.runtime.clone(), self.entry.address()?);
+        let shown = crate::shown::on_shown_change(
+            move || runtime.open_project(&address, false).ok(),
+            on_change,
+        );
         self.project()?.store().subscribe(shown)
     }
 

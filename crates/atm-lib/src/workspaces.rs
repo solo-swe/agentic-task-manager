@@ -27,9 +27,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::{ConfigValues, Error, Order, Result, WorkspaceId};
-use atm_db::{FileWorkspaceStore, WorkspaceStore};
+use atm_db::WorkspaceStore;
 
-use crate::AtmConfig;
+use crate::{AtmConfig, AtmRuntime};
 
 /// Task data atm will read into memory to show (a big project's archive is a few MB).
 pub const MAX_SERVED_BYTES: u64 = 100_000_000;
@@ -41,7 +41,7 @@ pub const SEARCH_RESULTS_CAP: usize = 200;
 /// The user's workspaces. Each one is opened once and kept (with its summary cache) while it exists.
 pub struct Workspaces {
     /// What they are kept in, and what their projects are opened with
-    config: AtmConfig,
+    runtime: AtmRuntime,
     opened: Mutex<HashMap<WorkspaceId, Arc<Workspace>>>,
 }
 
@@ -52,30 +52,30 @@ fn known(id: &str) -> Result<WorkspaceId> {
 }
 
 impl Workspaces {
-    /// The workspaces as atm's configuration has them ([`AtmConfig::load`], with no parameters).
+    /// The workspaces as atm's configuration has them ([`AtmRuntime::load`], with no parameters).
     ///
     /// # Errors
     /// As [`AtmConfig::load`].
     pub fn open() -> Result<Self> {
-        Ok(AtmConfig::load(&ConfigValues::default())?.workspaces())
+        Ok(AtmRuntime::load(&ConfigValues::default())?.workspaces())
     }
 
     /// The workspaces of the state folder `home` (the server's, given on its command line), kept in its files.
     #[must_use]
     pub fn at(home: &Path) -> Self {
-        AtmConfig::new(home.to_path_buf(), Arc::new(FileWorkspaceStore::at(home))).workspaces()
+        AtmRuntime::of(AtmConfig::new(home.to_path_buf())).workspaces()
     }
 
-    /// The workspaces `config` keeps ([`AtmConfig::workspaces`]).
-    pub(crate) fn of(config: AtmConfig) -> Self {
+    /// The workspaces `runtime` keeps ([`AtmRuntime::workspaces`]).
+    pub(crate) fn of(runtime: AtmRuntime) -> Self {
         Self {
-            config,
+            runtime,
             opened: Mutex::new(HashMap::new()),
         }
     }
 
     fn store(&self) -> &dyn WorkspaceStore {
-        self.config.workspace_store().as_ref()
+        self.runtime.workspace_store().as_ref()
     }
 
     /// Their IDs, in the user's order (ATM-839): `default` first and the rest sorted, until they are moved.
@@ -123,7 +123,7 @@ impl Workspaces {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Some(Arc::clone(opened.entry(id.clone()).or_insert_with(|| {
-            Arc::new(Workspace::new(self.config.clone(), id))
+            Arc::new(Workspace::new(self.runtime.clone(), id))
         })))
     }
 

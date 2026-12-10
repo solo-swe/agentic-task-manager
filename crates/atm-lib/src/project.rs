@@ -28,7 +28,7 @@ pub struct Project {
     clock: Arc<dyn Clock>,
     /// Where its environment variables come from (ATM-918): the process's, a fake in the unit tests
     environment: Arc<dyn Environment>,
-    /// atm's state folder, as its `AtmConfig` gave it; else as its environment names it
+    /// atm's state folder, as the `AtmRuntime` that opened it gave it; else as its environment names it
     state_dir: Option<PathBuf>,
     /// The version control it was given, over the one its settings name
     vcs: Option<Vcs>,
@@ -55,7 +55,7 @@ impl Project {
         }
     }
 
-    /// The same project, with atm's state folder `state_dir` (its `AtmConfig`'s).
+    /// The same project, with atm's state folder `state_dir` (its `AtmRuntime`'s configuration's).
     #[must_use]
     pub fn with_state_dir(mut self, state_dir: PathBuf) -> Self {
         self.state_dir = Some(state_dir);

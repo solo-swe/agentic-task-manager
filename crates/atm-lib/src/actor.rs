@@ -142,9 +142,16 @@ pub fn user_identity(cwd: &Path) -> Actor {
     {
         return Actor::from(name);
     }
+    machine_user(&SystemEnvironment)
+}
+
+/// The person at the machine as their account names them, `user@host` (`USER`, else `USERNAME`, else `user`, in
+/// `environment`): who acts as the user on a project without a folder for git to name them in.
+#[must_use]
+pub fn machine_user(environment: &dyn Environment) -> Actor {
     Actor::from(account_on(
         &sysinfo::System::host_name().unwrap_or_default(),
-        &SystemEnvironment,
+        environment,
     ))
 }
 

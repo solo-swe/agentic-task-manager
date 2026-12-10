@@ -1,20 +1,15 @@
-//! atm's configuration: loaded from parameters, variables and the config file in that order, built of given parts,
-//! and what a project or a workspace opened through it is given. Each test names its own state folder or config file
-//! (in a folder of its own), so none reads or writes the user's.
+//! atm's configuration, as values: loaded from parameters, variables and the config file in that order, a value atm
+//! can't work with refused wherever it is named. Each test names its own state folder or config file (in a folder of
+//! its own), so none reads the user's.
 
-use std::sync::Arc;
-
-use atm_common::{
-    ConfigValues, Error, FakeEnvironment, FixedClock, ProjectEntry, TASK_DIR, WorkspaceId,
-};
-use atm_db::MemoryWorkspaceStore;
+use atm_common::{ConfigValues, Error, FakeEnvironment};
 
 use super::AtmConfig;
 use crate::test_dir::TestDir;
 
 fn load(vars: &[(&str, &str)], parameters: &[(&str, &str)]) -> atm_common::Result<AtmConfig> {
     AtmConfig::load_in(
-        Arc::new(FakeEnvironment::of(vars)),
+        &FakeEnvironment::of(vars),
         &ConfigValues::of(parameters).unwrap(),
     )
 }
@@ -40,19 +35,6 @@ fn the_state_folder_is_the_parameters_else_the_variables_else_the_files() {
         dir.path().join("from-variable")
     );
     assert_eq!(state(&[config], &[]), dir.path().join("conf/from-file"));
-}
-
-#[test]
-fn the_workspaces_are_kept_in_files_in_the_state_folder() {
-    let dir = TestDir::new();
-    let state = dir.path().to_str().unwrap();
-    let config = load(
-        &[("ATM_STATE_DIR", state)],
-        &[("workspaces.store", "files")],
-    )
-    .unwrap();
-    assert!(config.workspaces().create("work").unwrap());
-    assert!(dir.path().join("workspaces/work.json").is_file());
 }
 
 #[test]
@@ -83,7 +65,7 @@ fn a_workspace_store_atm_doesnt_have_is_refused_wherever_it_is_named() {
         &[state, ("ATM_WORKSPACES_STORE", "sqlite")],
         &[("workspaces.store", "files")],
     );
-    assert!(given.is_ok());
+    assert_eq!(given.unwrap(), AtmConfig::new(dir.path().to_path_buf()));
 }
 
 #[test]
@@ -98,60 +80,4 @@ fn a_config_file_that_cant_be_read_is_refused() {
         &[],
     );
     assert!(matches!(refused, Err(Error::Invalid(why)) if why.contains("line 1")));
-}
-
-/// A configuration of parts: workspaces in memory listing `app`, a project in the test's folder, a fixed clock, an
-/// environment of one variable
-fn of_parts(dir: &TestDir) -> AtmConfig {
-    dir.with_file(
-        &format!("app/{TASK_DIR}/tasks.json"),
-        r#"{"meta": {"id": "app-id", "project": "app"}, "tasks": []}"#,
-    );
-    let entry = ProjectEntry::new(
-        "app-id",
-        "app",
-        dir.path().join("app").to_str().unwrap(),
-        "2026-12-10T00:00:00Z",
-    );
-    let store =
-        MemoryWorkspaceStore::new().with_projects(&WorkspaceId::default_workspace(), vec![entry]);
-    AtmConfig::new(dir.path().join("state"), Arc::new(store))
-        .with_clock(Arc::new(FixedClock::at(1_000)))
-        .with_environment(Arc::new(FakeEnvironment::of(&[("ATM_AGENT", "claude:x")])))
-}
-
-#[test]
-fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
-    let dir = TestDir::new();
-    let config = of_parts(&dir);
-    for project in [
-        config.open_project(&dir.path().join("app")).unwrap(),
-        config
-            .open_project_tolerant(&dir.path().join("app"))
-            .unwrap(),
-    ] {
-        assert_eq!(project.state_dir(), dir.path().join("state"));
-        assert_eq!(project.now(), 1_000);
-        assert_eq!(project.var("ATM_AGENT").as_deref(), Some("claude:x"));
-    }
-    assert_eq!(config.clock().now(), 1_000);
-    // What opening refuses is refused through it too
-    dir.with_file(&format!("app/{TASK_DIR}/config"), "store = cloud\n");
-    assert!(config.open_project(&dir.path().join("app")).is_err());
-}
-
-#[test]
-fn a_workspaces_projects_are_opened_through_it() {
-    let dir = TestDir::new();
-    let config = of_parts(&dir);
-    let member = config
-        .workspaces()
-        .default_workspace()
-        .member("app-id")
-        .unwrap();
-    for project in [member.project().unwrap(), member.project_as_user().unwrap()] {
-        assert_eq!(project.state_dir(), dir.path().join("state"));
-        assert_eq!(project.now(), 1_000);
-    }
-    assert!(!dir.path().join("state").exists(), "nothing written there");
 }

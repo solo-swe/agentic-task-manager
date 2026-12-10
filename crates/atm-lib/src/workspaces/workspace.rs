@@ -15,13 +15,13 @@ use super::listing::SummaryRecord;
 use super::{MAX_SERVED_BYTES, Member};
 use crate::settings::get_logo;
 use crate::snapshot::project_stamp;
-use crate::{AtmConfig, Project};
+use crate::{AtmRuntime, Project};
 
 /// One workspace: its list of projects, and each one's summary, computed again only when its task data or claims
 /// changed, or the day did (the completions count by day), or a project its tasks depend on did (T-553).
 pub struct Workspace {
     /// What it is kept in, and what its projects are opened with
-    config: AtmConfig,
+    runtime: AtmRuntime,
     id: WorkspaceId,
     /// Where the time comes from: the day its summaries are counted by
     pub(super) clock: Arc<dyn atm_common::Clock>,
@@ -51,17 +51,17 @@ pub struct ProjectStamp {
 }
 
 impl Workspace {
-    pub(super) fn new(config: AtmConfig, id: WorkspaceId) -> Self {
+    pub(super) fn new(runtime: AtmRuntime, id: WorkspaceId) -> Self {
         Self {
-            clock: Arc::clone(config.clock()),
-            config,
+            clock: Arc::clone(runtime.clock()),
+            runtime,
             id,
             summaries: Mutex::new(HashMap::new()),
         }
     }
 
     fn store(&self) -> &dyn WorkspaceStore {
-        self.config.workspace_store().as_ref()
+        self.runtime.workspace_store().as_ref()
     }
 
     /// Its ID.
@@ -100,10 +100,20 @@ impl Workspace {
         self.entries()
             .into_iter()
             .map(|entry| ListedProject {
-                missing: registry::is_missing(&entry),
+                missing: self.is_missing(&entry),
                 entry,
             })
             .collect()
+    }
+
+    /// Whether `entry`'s project isn't there to read now: a folder's, without a readable task file (looked at, not
+    /// opened); another scheme's, when it can't be opened.
+    fn is_missing(&self, entry: &ProjectEntry) -> bool {
+        match entry.address() {
+            Ok(address) if address.folder().is_some() => registry::is_missing(entry),
+            Ok(_) => self.project(entry).is_err(),
+            Err(_) => true,
+        }
     }
 
     /// What its record is at: it changes when the list does.
@@ -118,20 +128,20 @@ impl Workspace {
         self.entries().into_iter().find(|e| e.id() == Some(id))
     }
 
-    /// The project of `entry`, opened through its configuration.
+    /// The project of `entry`, opened by its address's scheme ([`AtmRuntime::open_project`]).
     ///
     /// # Errors
-    /// As [`Project::open`].
+    /// An entry that has no address; as [`AtmRuntime::open_project`].
     pub fn project(&self, entry: &ProjectEntry) -> Result<Project> {
-        self.config.open_project(&entry.folder())
+        self.runtime.open_project(&entry.address()?, false)
     }
 
     /// The project of `entry`, read tolerantly (to show it).
     ///
     /// # Errors
-    /// As [`Project::open_tolerant`].
+    /// As [`Workspace::project`].
     pub fn project_tolerant(&self, entry: &ProjectEntry) -> Result<Project> {
-        self.config.open_project_tolerant(&entry.folder())
+        self.runtime.open_project(&entry.address()?, true)
     }
 
     /// What the project is made of now, or none when it is missing, refused or has no task file.
@@ -166,8 +176,23 @@ impl Workspace {
         Ok(Member {
             entry,
             stamp: stamp.store,
-            config: self.config.clone(),
+            runtime: self.runtime.clone(),
         })
+    }
+
+    /// `on_change`, called only when what the page shows of `entry`'s project changed ([`crate::shown`]), the project
+    /// opened again each time.
+    pub(super) fn on_shown_change(&self, entry: &ProjectEntry, on_change: OnChange) -> OnChange {
+        let runtime = self.runtime.clone();
+        let address = entry.address().ok();
+        crate::shown::on_shown_change(
+            move || {
+                address
+                    .as_ref()
+                    .and_then(|a| runtime.open_project(a, false).ok())
+            },
+            on_change,
+        )
     }
 
     /// Be told when it changes, until the subscription is dropped: its list (and the list of workspaces), and the data
@@ -181,7 +206,7 @@ impl Workspace {
         for entry in self.entries() {
             if let Ok(project) = self.project(&entry) {
                 // Only what the page shows changing (ATM-767): a lease renewed alone tells nothing
-                let shown = crate::shown::on_shown_change(entry.folder(), Arc::clone(&on_change));
+                let shown = self.on_shown_change(&entry, Arc::clone(&on_change));
                 parts.push(project.store().subscribe(shown)?);
                 // Its reviews too, when it has some (ATM-606: what waits on the user is in its summary); a project
                 // without a reviews folder isn't given one

@@ -153,10 +153,17 @@ fn project_name(project: &ProjectRecord, path: &Path) -> String {
         )
 }
 
-/// Whether a project entry's folder has no readable task file now (the listings' `missing`).
+/// Whether a project entry's folder has no readable task file now (the listings' `missing`, what `prune` removes). The
+/// registry judges folders only: a project at another scheme's address (ADR-013 §5) is that scheme's to open, so it is
+/// never missing here; an entry with no address is.
 #[must_use]
 pub fn is_missing(entry: &ProjectEntry) -> bool {
-    stored_project(&entry.folder()).is_none()
+    match entry.address() {
+        Ok(address) => address
+            .folder()
+            .is_some_and(|folder| stored_project(&folder).is_none()),
+        Err(_) => true,
+    }
 }
 
 /// Whether the entry's `seen_at` is a day old (or unreadable): time to refresh it.

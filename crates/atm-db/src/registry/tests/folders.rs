@@ -55,6 +55,9 @@ fn listing_marks_each_project_missing_or_not() {
     let store = work_listing(&[
         json!({"id": "here", "path": here}),
         json!({"id": "gone", "path": gone}),
+        // Another scheme's project is its scheme's to open: the registry, judging folders, never calls it missing
+        json!({"id": "elsewhere", "path": "memory:app"}),
+        json!({"id": "nowhere", "path": ""}),
     ]);
     let list = list_projects(&store, &w("work")).unwrap().to_value();
     assert_eq!(list["damaged"], Value::Null);
@@ -64,7 +67,10 @@ fn listing_marks_each_project_missing_or_not() {
         .iter()
         .map(|p| &p["missing"])
         .collect();
-    assert_eq!(missing, [&json!(false), &json!(true)]);
+    assert_eq!(
+        missing,
+        [&json!(false), &json!(true), &json!(false), &json!(true)]
+    );
     assert!(matches!(
         list_projects(&store, &w("nope")),
         Err(Error::NotFound(_))
