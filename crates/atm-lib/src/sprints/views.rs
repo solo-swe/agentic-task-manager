@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use atm_common::time::{days_until, end_of_day};
 use atm_common::{Kind, Result, Sprint, SprintState, Task, Vocabulary};
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde_json::{Value, json};
 
 use super::in_backlog;
 use crate::project::Project;
@@ -54,54 +55,93 @@ fn carried_through(task: &Task, sprint: &str) -> usize {
     earlier.len()
 }
 
-/// One sprint: its stored fields, and its figures:
-/// - `done`, `total` and `percent` (the summary's rule: done of the tasks but the skipped, 100 with none);
-/// - `added` (pulled in after it started), `carried` (in another sprint before) and `review_pending` (done batch tasks
-///   waiting for the end-of-sprint review);
-/// - `days_left` (to its due date, by the project's day; negative once overdue) and `due_end` (when the due date has
-///   passed), while it isn't closed.
-fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: i64) -> Value {
+/// Done of a sprint's tasks but the skipped. The one percent rule (ATM-720): a sprint with none left to count is
+/// 100 %, in the sprint views and the summary alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SprintProgress {
+    pub done: usize,
+    /// Its tasks but the skipped.
+    pub total: usize,
+    pub percent: i64,
+}
+
+impl SprintProgress {
+    /// The progress of a sprint whose tasks have these kinds (`None`: a status of no kind, counted in the total).
+    pub(crate) fn of(own: &[Option<Kind>]) -> Self {
+        let count = |kind: Kind| own.iter().filter(|k| **k == Some(kind)).count();
+        let done = count(Kind::Done);
+        let total = own.len() - count(Kind::Skipped);
+        Self {
+            done,
+            total,
+            percent: if total > 0 {
+                crate::summary::percent(done, total)
+            } else {
+                100
+            },
+        }
+    }
+}
+
+/// How long an open sprint has to its due date: none for a closed one or one without a due date. Each field is left
+/// out where it is served when it has no value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct SprintDeadline {
+    /// Days to the due date, by the project's day; negative once it is overdue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days_left: Option<i64>,
+    /// The due date's last local second.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_end: Option<String>,
+}
+
+impl SprintDeadline {
+    /// The sprint's deadline at `now`.
+    pub(crate) fn of(sprint: &Sprint, now: i64) -> Self {
+        match sprint
+            .due()
+            .filter(|_| sprint.state() != SprintState::Closed)
+        {
+            Some(due) => Self {
+                days_left: days_until(due, now),
+                due_end: end_of_day(due),
+            },
+            None => Self::default(),
+        }
+    }
+}
+
+/// A sprint as the dashboard shows it: its stored fields, its progress, how many of its tasks were pulled in after it
+/// started (`added`), were in another sprint before (`carried`) or wait for the end-of-sprint review
+/// (`review_pending`), and its deadline.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SprintView {
+    #[serde(flatten)]
+    pub sprint: Sprint,
+    #[serde(flatten)]
+    pub progress: SprintProgress,
+    pub added: usize,
+    pub carried: usize,
+    pub review_pending: usize,
+    #[serde(flatten)]
+    pub deadline: SprintDeadline,
+}
+
+fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: i64) -> SprintView {
     let id = sprint.id();
     let own: Vec<&&Task> = tasks
         .iter()
         .filter(|t| vocab.sprint_id_of(t) == Some(id))
         .collect();
     let kinds: Vec<Option<Kind>> = own.iter().map(|t| t.kind(vocab)).collect();
-    let numbers = crate::summary::sprint_numbers(sprint, &kinds, now);
-    let Value::Object(mut view) = sprint.to_value() else {
-        return Value::Null;
-    };
-    for key in ["done", "total", "percent"] {
-        view.insert(key.into(), numbers[key].clone());
-    }
     let count = |f: &dyn Fn(&Task) -> bool| own.iter().filter(|t| f(t)).count();
-    view.insert(
-        "added".into(),
-        json!(count(&|t| added_mid_sprint(t, sprint))),
-    );
-    view.insert(
-        "carried".into(),
-        json!(count(&|t| carried_through(t, id) > 0)),
-    );
-    view.insert(
-        "review_pending".into(),
-        json!(count(&Task::awaits_sprint_review)),
-    );
-    due_fields(sprint, &mut view, now);
-    Value::Object(view)
-}
-
-/// An open sprint's `days_left` (to its due date, by the project's day at `now`) and `due_end` (when the date has
-/// passed); none for a closed one or one without a due date. The summary's sprints use it too.
-pub(crate) fn due_fields(sprint: &Sprint, into: &mut Map<String, Value>, now: i64) {
-    let open = sprint.state() != SprintState::Closed;
-    if let Some(due) = sprint.due().filter(|_| open) {
-        if let Some(days) = days_until(due, now) {
-            into.insert("days_left".into(), json!(days));
-        }
-        if let Some(end) = end_of_day(due) {
-            into.insert("due_end".into(), json!(end));
-        }
+    SprintView {
+        sprint: sprint.clone(),
+        progress: SprintProgress::of(&kinds),
+        added: count(&|t| added_mid_sprint(t, sprint)),
+        carried: count(&|t| carried_through(t, id) > 0),
+        review_pending: count(&Task::awaits_sprint_review),
+        deadline: SprintDeadline::of(sprint, now),
     }
 }
 
@@ -155,26 +195,36 @@ pub(crate) fn planned_vocabulary(project: &Project) -> Result<Vocabulary> {
     with_planned(project, |vocab, _, _, _| vocab.clone())
 }
 
-/// The project's sprints for the dashboard, `{sprints, backlog, from_phases}`: each sprint in its order (closed ones
-/// too) with its figures over the working tasks and the archive, how many unfinished tasks are in no sprint, and
-/// whether they are an unmigrated project's phases (which can't be changed until `atm db migrate`).
+/// The project's sprints for the dashboard: each in its order (closed ones too) with its figures over the working
+/// tasks and the archive, how many unfinished tasks are in no sprint, and whether the sprints are an unmigrated
+/// project's phases (which can't be changed until `atm db migrate`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SprintViews {
+    pub sprints: Vec<SprintView>,
+    pub backlog: usize,
+    pub from_phases: bool,
+}
+
+/// The project's sprints for the dashboard.
 ///
 /// # Errors
 /// A task file that can't be read.
-pub fn sprint_views(project: &Project) -> Result<Value> {
+pub fn sprint_views(project: &Project) -> Result<SprintViews> {
     let now = project.now();
     with_planned(project, |vocab, working, archived, from_phases| {
         let all: Vec<&Task> = working.iter().chain(archived).copied().collect();
-        let sprints: Vec<Value> = vocab
-            .sprints
-            .iter()
-            .map(|s| sprint_view(vocab, s, &all, now))
-            .collect();
-        let backlog = working
-            .iter()
-            .filter(|t| in_backlog(vocab, t, false))
-            .count();
-        json!({"sprints": sprints, "backlog": backlog, "from_phases": from_phases})
+        SprintViews {
+            sprints: vocab
+                .sprints
+                .iter()
+                .map(|s| sprint_view(vocab, s, &all, now))
+                .collect(),
+            backlog: working
+                .iter()
+                .filter(|t| in_backlog(vocab, t, false))
+                .count(),
+            from_phases,
+        }
     })
 }
 

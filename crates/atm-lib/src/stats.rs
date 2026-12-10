@@ -160,8 +160,8 @@ pub fn overview(project: &Project, now: i64) -> Result<Value> {
         .count();
     let open_releases: Vec<Value> = crate::releases::release_views(project)?
         .into_iter()
-        .filter(|r| r.get("state").and_then(Value::as_str) == Some("planned"))
-        .map(|r| json!({"id": r.get("id"), "name": r.get("name"), "done": r.get("done"), "total": r.get("total")}))
+        .filter(|r| r.release.state() == atm_common::ReleaseState::Planned)
+        .map(|r| json!({"id": r.release.id(), "name": r.release.name(), "done": r.done, "total": r.total}))
         .collect();
     let finished: Vec<i64> = counted
         .iter()

@@ -8,15 +8,56 @@ use atm_common::task::TextField;
 use atm_common::time::{now_iso, parse_iso};
 use atm_common::vocabulary::is_date;
 use atm_common::{
-    Error, Kind, Release, ReleaseField, ReleaseState, Result, Sprint, SprintField, Task, Vocabulary,
+    Error, Kind, KindCounts, Release, ReleaseField, ReleaseState, Result, Sprint, SprintField,
+    Task, Vocabulary,
 };
 use atm_db::working::ChangeData;
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde_json::{Value, json};
 
 use crate::project::Project;
 
-/// A done task's stages, in order (DM-4.3).
-const STAGES: [&str; 3] = ["done", "in_pr", "merged"];
+/// How many of a release's done tasks are at each stage of delivery (DM-4.3), in order; a stage no task is at is left
+/// out where it is served.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct StageCounts {
+    /// Done, in no pull request yet.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub done: usize,
+    /// In a pull request not merged yet.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub in_pr: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub merged: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's `skip_serializing_if` passes a reference
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+impl StageCounts {
+    /// One more task at `stage`, as [`crate::query::task_stage`] names it.
+    fn add(&mut self, stage: &str) {
+        match stage {
+            "done" => self.done += 1,
+            "in_pr" => self.in_pr += 1,
+            "merged" => self.merged += 1,
+            _ => {}
+        }
+    }
+}
+
+/// A release as `atm release list` gives it: the release and its tasks (by effective release, both files), counted
+/// by kind and, the done ones, by stage. `tasks` counts those whose status has a kind, as `by_kind` does.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReleaseOverview {
+    #[serde(flatten)]
+    pub release: Release,
+    pub tasks: usize,
+    pub by_kind: KindCounts,
+    pub by_stage: StageCounts,
+}
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
@@ -40,47 +81,36 @@ fn unknown_release(vocab: &Vocabulary, id: &str) -> Error {
     ))
 }
 
-/// The releases in order, each with its tasks (by effective release, both files) by kind and by stage.
-fn release_overview(vocab: &Vocabulary, tasks: &[&Task], include_archived: bool) -> Vec<Value> {
+/// The releases in order, each with its tasks counted.
+fn release_overview(
+    vocab: &Vocabulary,
+    tasks: &[&Task],
+    include_archived: bool,
+) -> Vec<ReleaseOverview> {
     vocab
         .releases
         .iter()
         .filter(|r| include_archived || r.state() != ReleaseState::Archived)
         .map(|r| {
-            let (mut by_kind, mut by_stage) = ([0usize; 6], [0usize; 3]);
+            let (mut by_kind, mut by_stage) = (KindCounts::default(), StageCounts::default());
             for task in tasks
                 .iter()
                 .filter(|t| vocab.effective_release(t) == Some(r.id()))
             {
-                if let Some(kind) = task.kind(vocab)
-                    && let Some(at) = Kind::ALL.iter().position(|k| *k == kind)
-                {
-                    by_kind[at] += 1;
+                if let Some(kind) = task.kind(vocab) {
+                    by_kind.add(kind);
                 }
                 // The one stage rule, the task views' (ATM-667, audit L11): merged once pushed or its PR merged
-                if let Some(stage) = crate::query::task_stage(vocab, task)
-                    && let Some(at) = STAGES.iter().position(|s| *s == stage)
-                {
-                    by_stage[at] += 1;
+                if let Some(stage) = crate::query::task_stage(vocab, task) {
+                    by_stage.add(stage);
                 }
             }
-            let mut out = r.to_value();
-            out["tasks"] = json!(by_kind.iter().sum::<usize>());
-            let kinds: Map<String, Value> = Kind::ALL
-                .iter()
-                .zip(by_kind)
-                .filter(|(_, n)| *n > 0)
-                .map(|(k, n)| (k.as_str().to_string(), json!(n)))
-                .collect();
-            let stages: Map<String, Value> = STAGES
-                .iter()
-                .zip(by_stage)
-                .filter(|(_, n)| *n > 0)
-                .map(|(s, n)| ((*s).to_string(), json!(n)))
-                .collect();
-            out["by_kind"] = Value::Object(kinds);
-            out["by_stage"] = Value::Object(stages);
-            out
+            ReleaseOverview {
+                release: r.clone(),
+                tasks: by_kind.total(),
+                by_kind,
+                by_stage,
+            }
         })
         .collect()
 }
@@ -89,7 +119,10 @@ fn release_overview(vocab: &Vocabulary, tasks: &[&Task], include_archived: bool)
 ///
 /// # Errors
 /// A task file that can't be read.
-pub fn list_releases(project: &Project, include_archived: bool) -> Result<(Vec<Value>, bool)> {
+pub fn list_releases(
+    project: &Project,
+    include_archived: bool,
+) -> Result<(Vec<ReleaseOverview>, bool)> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let mut tasks = store.list_tasks()?;
@@ -461,29 +494,75 @@ pub fn archive_release(project: &mut Project, id: &str) -> Result<Release> {
 }
 
 /// The task's last outcome note (what `atm task state done --note` said).
-fn outcome_of(task: &Task) -> Value {
+fn outcome_of(task: &Task) -> Option<String> {
     task.notes()
         .filter(|n| n.get("kind").and_then(Value::as_str) == Some("outcome"))
         .last()
-        .map_or(Value::Null, |n| {
-            n.get("text").cloned().unwrap_or(Value::Null)
-        })
+        .and_then(|n| n.get("text").and_then(Value::as_str))
+        .map(String::from)
 }
 
-/// `atm release notes`: a draft of the release's changes (§3.3): its done tasks (by effective release, both files)
-/// grouped by type in the project's order, each with its ID, name and outcome note; and its tasks not done yet.
-/// Returns `{release, groups, open}`.
+/// A done task in a release's notes. With task keys, its key too (ADR-007): the dashboard shows tasks by it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteTask {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    /// Its last outcome note.
+    pub outcome: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// A task of a release not finished yet, as its notes list it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UnfinishedTask {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// A release's done tasks of one type.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NoteGroup {
+    #[serde(rename = "type")]
+    pub task_type: Option<String>,
+    /// The type's label: the project's, else its ID. Any value, as a vocabulary's labels are.
+    pub label: Value,
+    pub tasks: Vec<NoteTask>,
+}
+
+/// A draft of a release's notes (§3.3): its done tasks grouped by type, in the project's order of types (types the
+/// project doesn't define after them), and its tasks not finished yet.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NoteDraft {
+    pub groups: Vec<NoteGroup>,
+    pub open: Vec<UnfinishedTask>,
+}
+
+/// What `atm release notes` gives: the release and the draft of its notes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReleaseNotes {
+    pub release: Release,
+    #[serde(flatten)]
+    pub draft: NoteDraft,
+}
+
+/// `atm release notes`: a draft of the release's changes from its tasks (by effective release, both files).
 ///
 /// # Errors
 /// An unknown release, a task file that can't be read.
-pub fn release_notes(project: &Project, id: &str) -> Result<Value> {
+pub fn release_notes(project: &Project, id: &str) -> Result<ReleaseNotes> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let release = find_release(vocab, id).ok_or_else(|| unknown_release(vocab, id))?;
     let mut tasks = store.list_tasks()?;
     tasks.extend(store.list_archived()?);
-    let (groups, open) = notes_of(vocab, &own_tasks(vocab, &tasks, id));
-    Ok(json!({"release": release, "groups": groups, "open": open}))
+    Ok(ReleaseNotes {
+        release: release.clone(),
+        draft: notes_of(vocab, &own_tasks(vocab, &tasks, id)),
+    })
 }
 
 /// The tasks whose effective release is `id`.
@@ -495,61 +574,78 @@ fn own_tasks<'t>(vocab: &Vocabulary, tasks: &[&'t Task], id: &str) -> Vec<&'t Ta
         .collect()
 }
 
-/// A release's notes from its tasks (`own`): its done tasks grouped by type in the project's order, each `{id, key?,
-/// name, outcome}`; and those not done yet, `{id, key?, name, status}`.
-fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> (Vec<Value>, Vec<Value>) {
+/// A release's notes from its tasks (`own`).
+fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
+    let owned = |text: Option<&str>| text.map(String::from);
     let done: Vec<&Task> = own
         .iter()
         .copied()
         .filter(|t| t.kind(vocab) == Some(Kind::Done))
         .collect();
-    let mut types: Vec<(Value, Value)> = vocab
+    let mut types: Vec<(Option<String>, Value)> = vocab
         .types
         .iter()
-        .map(|t| (json!(t.id), t.label.clone()))
+        .map(|t| (Some(t.id.clone()), t.label.clone()))
         .collect();
     for task in &done {
-        let own_type = json!(task.task_type());
+        let own_type = owned(task.task_type());
         if !types.iter().any(|(id, _)| *id == own_type) {
-            types.push((own_type.clone(), own_type));
+            types.push((own_type.clone(), json!(own_type)));
         }
     }
-    // With task keys, the key too (ADR-007): the dashboard shows tasks by it
-    let item = |t: &Task, extra: (&str, Value)| {
-        let mut item = json!({"id": t.id(), "name": t.name(), extra.0: extra.1});
-        if let Some(key) = t.key() {
-            item["key"] = json!(key);
-        }
-        item
-    };
-    let groups: Vec<Value> = types
-        .iter()
-        .filter_map(|(type_id, label)| {
-            let items: Vec<Value> = done
+    let groups = types
+        .into_iter()
+        .filter_map(|(task_type, label)| {
+            let tasks: Vec<NoteTask> = done
                 .iter()
-                .filter(|t| json!(t.task_type()) == *type_id)
-                .map(|t| item(t, ("outcome", outcome_of(t))))
+                .filter(|t| owned(t.task_type()) == task_type)
+                .map(|t| NoteTask {
+                    id: owned(t.id()),
+                    name: owned(t.name()),
+                    outcome: outcome_of(t),
+                    key: owned(t.key()),
+                })
                 .collect();
-            (!items.is_empty()).then(|| json!({"type": type_id, "label": label, "tasks": items}))
+            (!tasks.is_empty()).then_some(NoteGroup {
+                task_type,
+                label,
+                tasks,
+            })
         })
         .collect();
-    let open: Vec<Value> = own
+    let open = own
         .iter()
         .filter(|t| !t.is_finished(vocab))
-        .map(|t| item(t, ("status", json!(t.status()))))
+        .map(|t| UnfinishedTask {
+            id: owned(t.id()),
+            name: owned(t.name()),
+            status: owned(t.status()),
+            key: owned(t.key()),
+        })
         .collect();
-    (groups, open)
+    NoteDraft { groups, open }
 }
 
-/// The releases for the dashboard (ATM-720), every one in the project's order (archived ones too), each with its
-/// stored fields and:
-/// - `sprints`: the sprints that deliver to it;
-/// - `total` (its tasks but the skipped), `done`, `in_pr` and `merged` (by the task views' stage rule);
-/// - `notes`: `{groups, open}`, as `atm release notes` drafts them.
+/// A release as the dashboard shows it (ATM-720): its stored fields, the sprints that deliver to it, its tasks but the
+/// skipped (`total`), how many of them are done and of those in a pull request and merged (by the task views' stage
+/// rule), and its notes as `atm release notes` drafts them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReleaseView {
+    #[serde(flatten)]
+    pub release: Release,
+    pub sprints: Vec<String>,
+    pub total: usize,
+    pub done: usize,
+    pub in_pr: usize,
+    pub merged: usize,
+    pub notes: NoteDraft,
+}
+
+/// The releases for the dashboard, every one in the project's order (archived ones too).
 ///
 /// # Errors
 /// A task file that can't be read.
-pub fn release_views(project: &Project) -> Result<Vec<Value>> {
+pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let mut tasks = store.list_tasks()?;
@@ -568,21 +664,20 @@ pub fn release_views(project: &Project) -> Result<Vec<Value>> {
                 .iter()
                 .filter_map(|t| crate::query::task_stage(vocab, t))
                 .collect();
-            let sprints: Vec<&str> = vocab
-                .sprints
-                .iter()
-                .filter(|s| s.release() == Some(id))
-                .map(Sprint::id)
-                .collect();
-            let (groups, open) = notes_of(vocab, &own);
-            let mut view = r.to_value();
-            view["sprints"] = json!(sprints);
-            view["total"] = json!(counted.len());
-            view["done"] = json!(stages.len());
-            view["in_pr"] = json!(stages.iter().filter(|s| **s == "in_pr").count());
-            view["merged"] = json!(stages.iter().filter(|s| **s == "merged").count());
-            view["notes"] = json!({"groups": groups, "open": open});
-            view
+            ReleaseView {
+                release: r.clone(),
+                sprints: vocab
+                    .sprints
+                    .iter()
+                    .filter(|s| s.release() == Some(id))
+                    .map(|s| s.id().to_string())
+                    .collect(),
+                total: counted.len(),
+                done: stages.len(),
+                in_pr: stages.iter().filter(|s| **s == "in_pr").count(),
+                merged: stages.iter().filter(|s| **s == "merged").count(),
+                notes: notes_of(vocab, &own),
+            }
         })
         .collect())
 }

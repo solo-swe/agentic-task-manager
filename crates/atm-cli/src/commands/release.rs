@@ -4,15 +4,15 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use atm_common::Result;
 use atm_common::py::{py_str, truthy};
+use atm_common::{Kind, Release, ReleaseState, Result};
 use atm_lib::Project;
 use atm_lib::releases::{
-    Mark, add_release, archive_release, edit_release, list_releases, mark_release, release_notes,
-    rename_release,
+    Mark, ReleaseNotes, ReleaseOverview, add_release, archive_release, edit_release, list_releases,
+    mark_release, release_notes, rename_release,
 };
 use clap::Subcommand;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Context, print_json};
 
@@ -81,13 +81,9 @@ pub enum ReleaseCommand {
     },
 }
 
-fn text(value: &Value, key: &str) -> Option<String> {
-    value.get(key).filter(|v| truthy(v)).map(py_str)
-}
-
-fn titled(r: &Value) -> String {
-    let mut title = py_str(&r["id"]);
-    if let Some(name) = text(r, "name") {
+fn titled(r: &Release) -> String {
+    let mut title = r.id().to_string();
+    if let Some(name) = r.name().filter(|n| !n.is_empty()) {
         let _ = write!(title, " “{name}”");
     }
     title
@@ -96,59 +92,62 @@ fn titled(r: &Value) -> String {
 /// The releases as a table (docs/cli-output-design.md §4), by version, the planned ones last: ID, name, its state
 /// (with the day it was released, or its target), its PR, its tasks, the counts by kind (done first) and what of
 /// the done ones isn't merged yet.
-fn release_lines(releases: &[Value]) -> Vec<String> {
+fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
     use crate::output::{Cell, DIM, Table, kind_style};
-    let mut sorted: Vec<&Value> = releases.iter().collect();
+    let mut sorted: Vec<&ReleaseOverview> = releases.iter().collect();
     sorted.sort_by(|a, b| {
-        let planned = |r: &Value| r["state"].as_str() != Some("released");
+        let planned = |r: &ReleaseOverview| r.release.state() != ReleaseState::Released;
         planned(a)
             .cmp(&planned(b))
-            .then_with(|| version_key(&py_str(&a["id"])).cmp(&version_key(&py_str(&b["id"]))))
+            .then_with(|| version_key(a.release.id()).cmp(&version_key(b.release.id())))
     });
     let mut table = Table::new().right(4);
-    for r in sorted {
-        let shipped = r["state"].as_str() == Some("released");
-        let mut state = py_str(&r["state"]);
-        if let Some(at) = text(r, "released_at") {
+    for listed in sorted {
+        let r = &listed.release;
+        let shipped = r.state() == ReleaseState::Released;
+        let mut state = r.state().name().to_string();
+        if let Some(at) = r.released_at() {
             state = format!("released {}", at.chars().take(10).collect::<String>());
-        } else if let Some(target) = text(r, "target") {
+        } else if let Some(target) = r.target() {
             let _ = write!(state, " (target {target})");
         }
         let pr = r
-            .get("pr")
-            .filter(|p| p.is_object())
-            .and_then(|p| text(p, "number"))
-            .map_or_else(String::new, |n| format!("PR #{n}"));
-        let mut kinds: Vec<(String, String)> = r["by_kind"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, n)| (k.clone(), py_str(n)))
+            .pull_request()
+            .and_then(|p| p.get("number"))
+            .filter(|n| truthy(n))
+            .map_or_else(String::new, |n| format!("PR #{}", py_str(n)));
+        // Done first, then the kinds in their order
+        let mut kinds: Vec<(Kind, usize)> = listed.by_kind.present().collect();
+        kinds.sort_by_key(|(kind, _)| *kind != Kind::Done);
+        let mut each: Vec<String> = kinds
+            .iter()
+            .map(|(kind, n)| format!("{} {n}", kind.as_str()))
             .collect();
-        kinds.sort_by_key(|(kind, _)| kind != "done");
-        let mut each: Vec<String> = kinds.iter().map(|(k, n)| format!("{k} {n}")).collect();
-        for (stage, n) in r["by_stage"].as_object().into_iter().flatten() {
-            match stage.as_str() {
-                "done" => each.push(format!("{} not merged", py_str(n))),
-                "in_pr" => each.push(format!("{} in a PR", py_str(n))),
-                _ => {}
-            }
+        if listed.by_stage.done > 0 {
+            each.push(format!("{} not merged", listed.by_stage.done));
         }
-        let tasks = r["tasks"].as_u64().unwrap_or(0);
+        if listed.by_stage.in_pr > 0 {
+            each.push(format!("{} in a PR", listed.by_stage.in_pr));
+        }
+        let tasks = listed.tasks;
         table.row(vec![
             Cell::styled(
-                py_str(&r["id"]),
+                r.id().to_string(),
                 if shipped {
                     anstyle::Style::new()
                 } else {
                     crate::output::HEADING
                 },
             ),
-            Cell::new(text(r, "name").map_or_else(String::new, |n| format!("“{n}”"))),
+            Cell::new(
+                r.name()
+                    .filter(|n| !n.is_empty())
+                    .map_or_else(String::new, |n| format!("“{n}”")),
+            ),
             Cell::styled(
                 state,
                 if shipped {
-                    kind_style(Some(atm_common::Kind::Done))
+                    kind_style(Some(Kind::Done))
                 } else {
                     anstyle::Style::new()
                 },
@@ -174,35 +173,37 @@ fn version_key(id: &str) -> (Vec<u64>, String) {
 }
 
 /// The draft as Markdown: a heading per type, a line per task; what's not done yet at the end.
-fn describe_notes(notes: &Value) -> Vec<String> {
-    let mut lines = vec![format!("# {}", titled(&notes["release"]))];
-    let groups = notes["groups"].as_array().cloned().unwrap_or_default();
+fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
+    // A field the task lacks shows as the Python atm printed it
+    let shown = |text: &Option<String>| text.clone().unwrap_or_else(|| "None".into());
+    let mut lines = vec![format!("# {}", titled(&notes.release))];
+    let groups = &notes.draft.groups;
     if groups.is_empty() {
         lines.extend([String::new(), "Nothing done in it yet.".into()]);
     }
-    for group in &groups {
+    for group in groups {
         lines.extend([
             String::new(),
-            format!("## {}", py_str(&group["label"])),
+            format!("## {}", py_str(&group.label)),
             String::new(),
         ]);
-        for t in group["tasks"].as_array().into_iter().flatten() {
-            let mut line = format!("- **{}** {}", py_str(&t["id"]), py_str(&t["name"]));
-            if let Some(outcome) = text(t, "outcome") {
+        for t in &group.tasks {
+            let mut line = format!("- **{}** {}", shown(&t.id), shown(&t.name));
+            if let Some(outcome) = t.outcome.as_deref().filter(|o| !o.is_empty()) {
                 let _ = write!(line, ": {outcome}");
             }
             lines.push(line);
         }
     }
-    let open = notes["open"].as_array().cloned().unwrap_or_default();
+    let open = &notes.draft.open;
     if !open.is_empty() {
         lines.extend([String::new(), "## Not done yet".into(), String::new()]);
         lines.extend(open.iter().map(|t| {
             format!(
                 "- {} {} ({})",
-                py_str(&t["id"]),
-                py_str(&t["name"]),
-                py_str(&t["status"])
+                shown(&t.id),
+                shown(&t.name),
+                shown(&t.status)
             )
         }));
     }
@@ -219,7 +220,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
         ReleaseCommand::List { all } => {
             let (releases, any) = list_releases(&Project::open(cwd)?, all)?;
             if ctx.json {
-                print_json(&Value::Array(releases));
+                print_json(&json!(releases));
             } else if releases.is_empty() {
                 println!(
                     "{}",
@@ -432,7 +433,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, cwd: &Path) -> Result<()> {
         ReleaseCommand::Notes { release_id } => {
             let notes = release_notes(&Project::open(cwd)?, &release_id)?;
             if ctx.json {
-                print_json(&notes);
+                print_json(&json!(notes));
             } else {
                 for line in describe_notes(&notes) {
                     println!("{line}");

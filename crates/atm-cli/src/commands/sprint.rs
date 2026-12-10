@@ -4,13 +4,13 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use atm_common::Result;
-use atm_common::py::{py_str, py_str_opt, truthy};
+use atm_common::py::py_str;
+use atm_common::{Kind, Result, SprintState};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
 use atm_lib::sprints::{
-    SprintClosure, SprintDeletion, add_sprint, backlog_tasks, close_sprint, delete_sprint,
-    edit_sprint, list_sprints, move_tasks, rename_sprint, start_sprint,
+    SprintClosure, SprintDeletion, SprintOverview, add_sprint, backlog_tasks, close_sprint,
+    delete_sprint, edit_sprint, list_sprints, move_tasks, rename_sprint, start_sprint,
 };
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -146,51 +146,48 @@ fn plural(n: u64) -> &'static str {
 
 /// The sprints as a table (docs/cli-output-design.md §4): name, state, release, due, tasks, the counts by kind (done
 /// first); an open sprint's goal under it; the backlog last.
-fn sprint_lines(sprints: &[Value], backlog: u64) -> Vec<String> {
+fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
     use crate::output::{Cell, DIM, Table, kind_style};
     let mut table = Table::new().right(4);
-    for s in sprints {
-        let state = py_str_opt(s.get("state"));
-        let state_kind = match state.as_str() {
-            "active" => Some(atm_common::Kind::Active),
-            "closed" => Some(atm_common::Kind::Skipped),
-            _ => None,
+    for listed in sprints {
+        let s = &listed.sprint;
+        let state_kind = match s.state() {
+            SprintState::Active => Some(Kind::Active),
+            SprintState::Closed => Some(Kind::Skipped),
+            SprintState::Planned => None,
         };
-        let field = |key: &str| {
-            s.get(key)
-                .filter(|v| truthy(v))
-                .map_or_else(String::new, |v| {
-                    format!("{}{}", if key == "due" { "due " } else { "" }, py_str(v))
-                })
+        let text = |value: Option<&str>, prefix: &str| {
+            value
+                .filter(|v| !v.is_empty())
+                .map_or_else(String::new, |v| format!("{prefix}{v}"))
         };
-        let mut counts: Vec<(String, String)> = s["by_kind"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(kind, n)| (kind.clone(), py_str(n)))
-            .collect();
-        counts.sort_by_key(|(kind, _)| kind != "done");
+        // Done first, then the kinds in their order
+        let mut counts: Vec<(Kind, usize)> = listed.by_kind.present().collect();
+        counts.sort_by_key(|(kind, _)| *kind != Kind::Done);
         let mut each: Vec<String> = counts
             .iter()
-            .map(|(kind, n)| format!("{kind} {n}"))
+            .map(|(kind, n)| format!("{} {n}", kind.as_str()))
             .collect();
-        if let Some(n) = s.get("review_pending").filter(|v| truthy(v)) {
-            each.push(format!("{} waiting for the sprint review", py_str(n)));
+        if listed.review_pending > 0 {
+            each.push(format!(
+                "{} waiting for the sprint review",
+                listed.review_pending
+            ));
         }
-        let tasks = s["tasks"].as_u64().unwrap_or(0);
+        let tasks = listed.tasks as u64;
         table.row(vec![
             // The active sprint stands out
             Cell::styled(
-                py_str_opt(s.get("id")),
-                if state_kind == Some(atm_common::Kind::Active) {
+                s.id().to_string(),
+                if state_kind == Some(Kind::Active) {
                     crate::output::HEADING
                 } else {
                     anstyle::Style::new()
                 },
             ),
-            Cell::styled(state, kind_style(state_kind)),
-            Cell::new(field("release")),
-            Cell::new(field("due")),
+            Cell::styled(s.state().name(), kind_style(state_kind)),
+            Cell::new(text(s.release(), "")),
+            Cell::new(text(s.due(), "due ")),
             Cell::new(format!("{tasks} task{}", plural(tasks))),
             Cell::new(each.join(" · ")),
         ]);
@@ -206,12 +203,12 @@ fn sprint_lines(sprints: &[Value], backlog: u64) -> Vec<String> {
     let mut lines = Vec::new();
     for (n, line) in table.lines().into_iter().enumerate() {
         lines.push(line);
-        if let Some(s) = sprints.get(n)
-            && s.get("state").and_then(Value::as_str) != Some("closed")
-            && let Some(goal) = s.get("goal").filter(|v| truthy(v))
+        if let Some(listed) = sprints.get(n)
+            && listed.sprint.state() != SprintState::Closed
+            && let Some(goal) = listed.sprint.goal().filter(|g| !g.is_empty())
         {
             lines.extend(crate::output::wrap(
-                &format!("  {}", py_str(goal)),
+                &format!("  {goal}"),
                 crate::output::width(),
             ));
         }

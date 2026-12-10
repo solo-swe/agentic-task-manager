@@ -8,7 +8,8 @@ use atm_common::sprint_names::generate_sprint_name;
 use atm_common::time::format_iso;
 use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
 use atm_common::{
-    Error, Kind, ProjectRecord, Result, Sprint, SprintField, SprintState, Task, Vocabulary,
+    Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField, SprintState, Task,
+    Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -18,8 +19,10 @@ use crate::edit::open_sprint;
 use crate::project::Project;
 
 mod views;
-pub use views::{TaskSprint, sprint_views, task_sprints};
-pub(crate) use views::{due_fields, planned_vocabulary};
+pub(crate) use views::planned_vocabulary;
+pub use views::{
+    SprintDeadline, SprintProgress, SprintView, SprintViews, TaskSprint, sprint_views, task_sprints,
+};
 
 /// A refusal of what was asked (exit code 2).
 fn invalid(message: impl Into<String>) -> Error {
@@ -56,39 +59,41 @@ fn new_name(vocab: &Vocabulary, taken: &[String], now: i64, seed: Option<&str>) 
     generate_sprint_name(&vocab.sprint_names, taken, local_time(now), seed)
 }
 
-/// A sprint with its task counts: `{…sprint, tasks, by_kind, review_pending}`.
-fn sprint_overview(vocab: &Vocabulary, tasks: &[&Task], include_closed: bool) -> Vec<Value> {
+/// A sprint as `atm sprint list` gives it: the sprint and its tasks (both files), counted by kind, with how many wait
+/// for the sprint review. `tasks` counts those whose status has a kind, as `by_kind` does.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SprintOverview {
+    #[serde(flatten)]
+    pub sprint: Sprint,
+    pub tasks: usize,
+    pub by_kind: KindCounts,
+    pub review_pending: usize,
+}
+
+fn sprint_overview(
+    vocab: &Vocabulary,
+    tasks: &[&Task],
+    include_closed: bool,
+) -> Vec<SprintOverview> {
     vocab
         .sprints
         .iter()
         .filter(|s| include_closed || s.state() != SprintState::Closed)
         .map(|s| {
-            let mut counts = [0usize; 6];
-            let mut pending = 0;
-            for task in tasks {
-                if vocab.sprint_id_of(task) != Some(s.id()) {
-                    continue;
-                }
-                if let Some(kind) = task.kind(vocab)
-                    && let Some(at) = Kind::ALL.iter().position(|k| *k == kind)
-                {
-                    counts[at] += 1;
-                }
-                if task.awaits_sprint_review() {
-                    pending += 1;
-                }
-            }
-            let mut out = s.to_value();
-            out["tasks"] = json!(counts.iter().sum::<usize>());
-            let by_kind: Map<String, Value> = Kind::ALL
+            let own: Vec<&&Task> = tasks
                 .iter()
-                .zip(counts)
-                .filter(|(_, n)| *n > 0)
-                .map(|(k, n)| (k.as_str().to_string(), json!(n)))
+                .filter(|task| vocab.sprint_id_of(task) == Some(s.id()))
                 .collect();
-            out["by_kind"] = Value::Object(by_kind);
-            out["review_pending"] = json!(pending);
-            out
+            let by_kind: KindCounts = own.iter().filter_map(|task| task.kind(vocab)).collect();
+            SprintOverview {
+                sprint: s.clone(),
+                tasks: by_kind.total(),
+                by_kind,
+                review_pending: own
+                    .iter()
+                    .filter(|task| task.awaits_sprint_review())
+                    .count(),
+            }
         })
         .collect()
 }
@@ -154,7 +159,7 @@ fn in_backlog(vocab: &Vocabulary, task: &Task, finished: bool) -> bool {
 #[derive(Debug, Clone)]
 pub struct SprintList {
     /// The sprints in order (the closed ones only when asked), with their task counts.
-    pub sprints: Vec<Value>,
+    pub sprints: Vec<SprintOverview>,
     /// How many unfinished tasks are in no sprint.
     pub backlog: usize,
     /// Whether the project has any sprint, closed ones included.

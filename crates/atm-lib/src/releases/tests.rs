@@ -155,12 +155,26 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
     assert!(any);
     assert_eq!(listed.len(), 2, "the archived release is hidden");
     let one = &listed[0];
-    assert_eq!(one["tasks"], json!(6));
-    assert_eq!(one["by_kind"], json!({"todo": 1, "done": 5}));
+    assert_eq!(one.tasks, 6);
+    assert_eq!(
+        (one.by_kind.of(Kind::Todo), one.by_kind.of(Kind::Done)),
+        (1, 5)
+    );
     // Merged once pushed or its PR merged, as the task views and the dashboard say it (ATM-667, audit L11): a
     // merged_at without a PR is a direct push's
-    assert_eq!(one["by_stage"], json!({"done": 2, "in_pr": 1, "merged": 2}));
-    assert_eq!(listed[1]["by_kind"], json!({"todo": 1}));
+    assert_eq!(
+        one.by_stage,
+        StageCounts {
+            done: 2,
+            in_pr: 1,
+            merged: 2
+        }
+    );
+    // Served as the release with its counts beside its fields; a stage no task is at is left out
+    assert_eq!(
+        serde_json::to_value(&listed[1]).unwrap(),
+        json!({"id": "2.0", "state": "planned", "tasks": 1, "by_kind": {"todo": 1}, "by_stage": {}})
+    );
     assert_eq!(list_releases(&p, true).unwrap().0.len(), 3);
     let none = project(json!([]), json!({}));
     assert_eq!(list_releases(&none, true).unwrap(), (Vec::new(), false));
@@ -318,20 +332,15 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
         }),
     );
     let notes = release_notes(&p, "1.0").unwrap();
-    assert_eq!(notes["release"]["id"], json!("1.0"));
-    let groups: Vec<(Value, Vec<Value>)> = notes["groups"]
-        .as_array()
-        .unwrap()
+    assert_eq!(notes.release.id(), "1.0");
+    let groups: Vec<(Option<&str>, Vec<Option<&str>>)> = notes
+        .draft
+        .groups
         .iter()
         .map(|g| {
             (
-                g["type"].clone(),
-                g["tasks"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|t| t["id"].clone())
-                    .collect(),
+                g.task_type.as_deref(),
+                g.tasks.iter().map(|t| t.id.as_deref()).collect(),
             )
         })
         .collect();
@@ -344,17 +353,26 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
     assert_eq!(
         groups,
         [
-            (json!("feature"), vec![json!("T-2"), json!("T-0")]),
-            (json!("bugfix"), vec![json!("T-1")]),
+            (Some("feature"), vec![Some("T-2"), Some("T-0")]),
+            (Some("bugfix"), vec![Some("T-1")]),
             // a type the project doesn't list comes last, under its own name
-            (json!("odd"), vec![json!("T-3")]),
+            (Some("odd"), vec![Some("T-3")]),
         ]
     );
-    assert_eq!(notes["groups"][1]["tasks"][0]["outcome"], json!("last"));
-    assert_eq!(notes["groups"][0]["tasks"][0]["outcome"], json!(null));
-    assert_eq!(notes["groups"][2]["label"], json!("odd"));
+    let groups = &notes.draft.groups;
+    // the last outcome note; none without one
+    assert_eq!(groups[1].tasks[0].outcome.as_deref(), Some("last"));
+    assert_eq!(groups[0].tasks[0].outcome, None);
+    assert_eq!(groups[2].label, json!("odd"));
+    // Served as the release, its groups and its open tasks; a task without a key has none
+    let served = serde_json::to_value(&notes).unwrap();
+    assert_eq!(served["release"]["id"], json!("1.0"));
     assert_eq!(
-        notes["open"],
+        served["groups"][1],
+        json!({"type": "bugfix", "label": groups[1].label, "tasks": [{"id": "T-1", "name": "Fix", "outcome": "last"}]})
+    );
+    assert_eq!(
+        served["open"],
         json!([{"id": "T-4", "name": "Wait", "status": "blocked"}])
     );
 }
@@ -379,12 +397,18 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
     assert!(add_release(&mut p, "1.0", None, None, &[], None).is_err());
     let (listed, any) = list_releases(&p, false).unwrap();
     assert!(any);
-    assert_eq!(listed[0]["by_stage"], json!({"in_pr": 1}));
+    assert_eq!(
+        listed[0].by_stage,
+        StageCounts {
+            in_pr: 1,
+            ..StageCounts::default()
+        }
+    );
     let (edited, changed) = edit_release(&mut p, "1.0", Some(""), Some("2026-12-01")).unwrap();
     assert_eq!(changed, ["name", "target"]);
     assert_eq!(edited.name(), None);
     let notes = release_notes(&p, "1.0").unwrap();
-    assert_eq!(notes["groups"][0]["type"], json!("feature"));
+    assert_eq!(notes.draft.groups[0].task_type.as_deref(), Some("feature"));
     archive_release(&mut p, "1.0").unwrap();
     assert!(archive_release(&mut p, "1.0").is_err());
     assert_eq!(list_releases(&p, false).unwrap().0.len(), 0);
@@ -454,52 +478,63 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
         }),
     );
     let views = release_views(&p).unwrap();
-    let figures: Vec<Value> = views
+    let figures: Vec<_> = views
         .iter()
         .map(|r| {
-            json!([
-                r["id"],
-                r["state"],
-                r["sprints"],
-                r["total"],
-                r["done"],
-                r["in_pr"],
-                r["merged"]
-            ])
+            (
+                r.release.id(),
+                r.release.state(),
+                r.sprints.clone(),
+                r.total,
+                r.done,
+                r.in_pr,
+                r.merged,
+            )
         })
         .collect();
     assert_eq!(
         figures,
         [
-            json!(["1.0", "planned", ["S"], 4, 3, 1, 1]),
+            (
+                "1.0",
+                ReleaseState::Planned,
+                vec!["S".to_string()],
+                4,
+                3,
+                1,
+                1
+            ),
             // Archived releases come too: the dashboard decides whether to show them
-            json!(["2.0", "archived", [], 1, 1, 0, 0])
+            ("2.0", ReleaseState::Archived, vec![], 1, 1, 0, 0)
         ]
     );
-    assert_eq!(views[0]["name"], json!("First"));
-    let notes = &views[0]["notes"];
-    let done: Vec<Value> = notes["groups"]
-        .as_array()
-        .unwrap()
+    let notes = &views[0].notes;
+    let done: Vec<(Option<&str>, Option<&str>, Option<&str>)> = notes
+        .groups
         .iter()
         .flat_map(|g| {
-            g["tasks"]
-                .as_array()
-                .unwrap()
+            g.tasks
                 .iter()
-                .map(|t| json!([g["type"], t["id"], t.get("key")]))
+                .map(|t| (g.task_type.as_deref(), t.id.as_deref(), t.key.as_deref()))
         })
         .collect();
     assert_eq!(
         done,
         [
-            json!(["feature", "T-1", "ATM-1"]),
-            json!(["feature", "T-0", null]),
-            json!(["bugfix", "T-2", null])
+            (Some("feature"), Some("T-1"), Some("ATM-1")),
+            (Some("feature"), Some("T-0"), None),
+            (Some("bugfix"), Some("T-2"), None)
         ]
     );
+    // Served as the release's stored fields, then its figures and notes
+    let served = serde_json::to_value(&views[0]).unwrap();
+    assert_eq!(served["name"], json!("First"));
     assert_eq!(
-        notes["open"],
+        (served["total"].clone(), served["merged"].clone()),
+        (json!(4), json!(1))
+    );
+    assert_eq!(
+        served["notes"]["open"],
         json!([{"id": "T-4", "key": "ATM-4", "name": "d", "status": "todo"}])
     );
 }

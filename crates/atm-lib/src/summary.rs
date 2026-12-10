@@ -57,7 +57,7 @@ fn capped(name: Option<&str>) -> String {
 }
 
 /// `round(100 * part / whole)` as Python rounds it (half to even).
-fn percent(part: usize, whole: usize) -> i64 {
+pub(crate) fn percent(part: usize, whole: usize) -> i64 {
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
     // reason: task counts, far below 2^52
     let value = (100.0 * part as f64 / whole as f64).round_ties_even() as i64;
@@ -76,22 +76,23 @@ pub(crate) fn sprint_numbers(
     own: &[Option<Kind>],
     now: i64,
 ) -> Map<String, Value> {
-    let done = count(own, Kind::Done);
-    let total = own.len() - count(own, Kind::Skipped);
+    let progress = crate::sprints::SprintProgress::of(own);
     let mut numbers = json!({
         "id": sprint.id(),
         "state": sprint.state().name(),
         "due": sprint.due(),
         "release": sprint.release(),
-        "done": done,
-        "total": total,
-        "percent": if total > 0 { percent(done, total) } else { 100 },
+        "done": progress.done,
+        "total": progress.total,
+        "percent": progress.percent,
     })
     .as_object()
     .cloned()
     .unwrap_or_default();
     // Days to its due date, by the one rule (ATM-720)
-    crate::sprints::due_fields(sprint, &mut numbers, now);
+    if let Value::Object(deadline) = json!(crate::sprints::SprintDeadline::of(sprint, now)) {
+        numbers.extend(deadline);
+    }
     numbers
 }
 

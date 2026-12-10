@@ -90,8 +90,11 @@ Left, roughly in the order I would take it:
    return `Component`, `Release` and `Sprint`; `list_components` gives `ListedComponent` (the component and its
    `tasks` count), `move_tasks` gives `TaskMove`; the CLI reads them with their methods. A sprint's close report is
    still a map (`Sprint::report`): a typed `SprintReport` goes with the timeline and the stats, which read it too.
-2. **Listings with figures:** `sprint_overview` / `list_sprints`, `release_overview` / `list_releases`,
-   `release_views`, `release_notes`, `sprints/views.rs` (`sprint_views`).
+2. ~~**Listings with figures.**~~ Done: `list_sprints` gives `SprintOverview`, `list_releases` `ReleaseOverview`
+   (with `StageCounts`), both counting with atm-common's `KindCounts`; `sprint_views` gives `SprintViews` /
+   `SprintView`, made of `SprintProgress` and `SprintDeadline`, which the summary's `sprint_numbers` uses too (the
+   one percent and due-date rule); `release_notes` gives `ReleaseNotes` (`NoteDraft`, `NoteGroup`, `NoteTask`,
+   `UnfinishedTask`), `release_views` `ReleaseView`. A note's outcome is now text or none (it was any value).
 3. **The inbox's reply** (`inbox::reply`, `reply_to` still return the stored reply as `Value`) and the inbox page the
    API serves (`{items, created, discarded, injected}` is built by hand in `routes/source.rs`).
 4. **The big views:** the project summary (`summary.rs`), the stats (`stats.rs`, `stats/*`), the task snapshot

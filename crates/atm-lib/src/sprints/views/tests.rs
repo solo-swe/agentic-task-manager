@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use atm_common::time::{civil, format_iso, local_of, parse_iso};
-use atm_common::{FixedClock, Task};
+use atm_common::{FixedClock, SprintState, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
-use super::sprint_views;
+use super::{SprintViews, sprint_views};
 use crate::project::Project;
 
 /// The views' now, in these tests: 2026-05-01T08:00:00Z
@@ -24,7 +24,7 @@ fn tasks(v: Value) -> Vec<Task> {
         .collect()
 }
 
-fn views(working: Value, archive: Value, meta: &Value) -> Value {
+fn views(working: Value, archive: Value, meta: &Value) -> SprintViews {
     let store =
         MemoryStore::new(tasks(working), tasks(archive), meta.as_object().unwrap()).unwrap();
     sprint_views(&Project::new(Box::new(store)).with_clock(Arc::new(FixedClock::at(NOW)))).unwrap()
@@ -94,41 +94,46 @@ fn each_sprint_in_order_with_its_figures_by_one_rule() {
         json!([at("Old", "2026-03-01T08:00:00Z")])
     )]);
     let v = views(working, archive, &meta);
-    let figures: Vec<Value> = v["sprints"]
-        .as_array()
-        .unwrap()
+    let figures: Vec<_> = v
+        .sprints
         .iter()
         .map(|s| {
-            json!([
-                s["id"],
-                s["done"],
-                s["total"],
-                s["percent"],
-                s["added"],
-                s["carried"],
-                s["review_pending"],
-                s.get("days_left")
-            ])
+            (
+                s.sprint.id(),
+                s.progress.done,
+                s.progress.total,
+                s.progress.percent,
+                s.added,
+                s.carried,
+                s.review_pending,
+                s.deadline.days_left,
+            )
         })
         .collect();
     assert_eq!(
         figures,
         [
             // A closed sprint has no days left, though its due date passed
-            json!(["Old", 1, 1, 100, 0, 0, 0, null]),
+            ("Old", 1, 1, 100, 0, 0, 0, None),
             // T-1 and T-4 done of three (T-3 skipped); T-3 and T-4 added; T-2 carried; due today
-            json!(["Now", 2, 3, 67, 2, 1, 1, 0]),
+            ("Now", 2, 3, 67, 2, 1, 1, Some(0)),
             // Due yesterday: overdue by a day
-            json!(["Next", 0, 0, 100, 0, 0, 0, -1]),
+            ("Next", 0, 0, 100, 0, 0, 0, Some(-1)),
             // An empty sprint: 100 %, as the summary says it; no due date, no days
-            json!(["Empty", 0, 0, 100, 0, 0, 0, null])
+            ("Empty", 0, 0, 100, 0, 0, 0, None)
         ]
     );
-    // Its stored fields come along
-    assert_eq!(v["sprints"][1]["goal"], json!("Ship"));
-    assert_eq!(v["sprints"][0]["report"]["done"], json!(["T-9"]));
     // The backlog as `atm sprint list` counts it: unfinished only
-    assert_eq!(v["backlog"], json!(1));
+    assert_eq!(v.backlog, 1);
+    // Served with its stored fields first, then its figures; what a sprint has no value for is left out
+    let served = serde_json::to_value(&v).unwrap();
+    assert_eq!(served["sprints"][1]["goal"], json!("Ship"));
+    assert_eq!(served["sprints"][0]["report"]["done"], json!(["T-9"]));
+    assert_eq!(
+        served["sprints"][3],
+        json!({"id": "Empty", "state": "planned", "done": 0, "total": 0, "percent": 100,
+               "added": 0, "carried": 0, "review_pending": 0})
+    );
 }
 
 #[test]
@@ -138,11 +143,12 @@ fn an_open_sprints_due_date_ends_at_its_last_local_second() {
         json!([]),
         &json!({"sprints": [{"id": "A", "state": "active", "due": day(2)}]}),
     );
-    let end = parse_iso(v["sprints"][0]["due_end"].as_str().unwrap()).unwrap();
+    let deadline = &v.sprints[0].deadline;
+    let end = parse_iso(deadline.due_end.as_deref().unwrap()).unwrap();
     // A second later it is the next local day
     let next = format_iso(local_of(end + 1));
     assert!(next.starts_with(&day(3)), "{next}");
-    assert_eq!(v["sprints"][0]["days_left"], json!(2));
+    assert_eq!(deadline.days_left, Some(2));
 }
 
 #[test]
@@ -151,21 +157,27 @@ fn an_unmigrated_projects_phases_are_the_sprints_the_migration_would_make() {
     let working = json!([phased("T-1", "done", 0), phased("T-2", "todo", 1), {"id": "T-3", "name": "c", "status": "todo"}]);
     let meta = json!({"phases": [{"id": 1, "name": "Core"}]});
     let v = views(working.clone(), json!([]), &meta);
-    let sprints: Vec<Value> = v["sprints"]
-        .as_array()
-        .unwrap()
+    let sprints: Vec<_> = v
+        .sprints
         .iter()
-        .map(|s| json!([s["id"], s["state"], s["done"], s["total"]]))
+        .map(|s| {
+            (
+                s.sprint.id(),
+                s.sprint.state(),
+                s.progress.done,
+                s.progress.total,
+            )
+        })
         .collect();
     // Phase 0's tasks all finished: closed; Core (phase 1, named) planned
     assert_eq!(
         sprints,
         [
-            json!(["Phase 0", "closed", 1, 1]),
-            json!(["Core", "planned", 0, 1])
+            ("Phase 0", SprintState::Closed, 1, 1),
+            ("Core", SprintState::Planned, 0, 1)
         ]
     );
-    assert_eq!(v["backlog"], json!(1));
+    assert_eq!(v.backlog, 1);
     // Each task's sprint, as the views count them; the backlog's isn't listed
     let store = MemoryStore::new(tasks(working), Vec::new(), meta.as_object().unwrap()).unwrap();
     let by_task = super::task_sprints(&Project::new(Box::new(store))).unwrap();
@@ -173,7 +185,7 @@ fn an_unmigrated_projects_phases_are_the_sprints_the_migration_would_make() {
     assert_eq!(sprint("T-1"), Some("Phase 0"));
     assert_eq!(sprint("T-2"), Some("Core"));
     assert_eq!(sprint("T-3"), None);
-    assert_eq!(v["from_phases"], json!(true));
+    assert!(v.from_phases);
 }
 
 #[test]
@@ -213,7 +225,7 @@ fn a_project_without_sprints_has_none_and_everything_open_in_the_backlog() {
         &json!({}),
     );
     assert_eq!(
-        v,
+        serde_json::to_value(&v).unwrap(),
         json!({"sprints": [], "backlog": 1, "from_phases": false})
     );
 }

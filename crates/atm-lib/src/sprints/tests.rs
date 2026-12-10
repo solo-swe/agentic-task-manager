@@ -581,13 +581,15 @@ fn the_sprint_list_counts_tasks_by_kind_with_the_archive_and_hides_closed_sprint
     let listed = list_sprints(&p, false).unwrap();
     assert_eq!(listed.sprints.len(), 1);
     let a = &listed.sprints[0];
+    assert_eq!((a.tasks, a.review_pending), (3, 1));
     assert_eq!(
-        (
-            a["tasks"].clone(),
-            a["by_kind"].clone(),
-            a["review_pending"].clone()
-        ),
-        (json!(3), json!({"todo": 1, "done": 2}), json!(1))
+        a.by_kind,
+        [Kind::Todo, Kind::Done, Kind::Done].into_iter().collect()
+    );
+    // Served as the sprint with its counts beside its fields
+    assert_eq!(
+        serde_json::to_value(a).unwrap(),
+        json!({"id": "A", "state": "active", "tasks": 3, "by_kind": {"todo": 1, "done": 2}, "review_pending": 1})
     );
     // the backlog: unfinished tasks in tasks.json in no sprint
     assert_eq!(listed.backlog, 1);
@@ -644,8 +646,8 @@ fn a_sprint_is_added_started_and_listed_with_its_counts() {
     assert_eq!(started.state(), SprintState::Active);
     assert!(start_sprint(&mut p, "One").is_err());
     let listed = list_sprints(&p, false).unwrap();
-    assert_eq!(listed.sprints[0]["tasks"], json!(1));
-    assert_eq!(listed.sprints[0]["by_kind"], json!({"todo": 1}));
+    assert_eq!(listed.sprints[0].tasks, 1);
+    assert_eq!(listed.sprints[0].by_kind.of(Kind::Todo), 1);
     assert_eq!(listed.backlog, 0);
 }
 
