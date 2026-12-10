@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use atm_common::Result;
 use atm_lib::Project;
 use atm_lib::agents::{
-    UserFolders, install_skills, project_folder, skills_status, uninstall_skills,
+    HarnessSkills, SkillAction, UserFolders, install_skills, project_folder, skills_status,
+    uninstall_skills,
 };
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Context, print_json};
 
@@ -155,51 +156,36 @@ fn project_dir(scope: &Scope, cwd: &Path) -> Result<Option<PathBuf>> {
 
 /// One harness's report of `atm agents status`, for people: where it reads skills, the tools found here that read a
 /// folder several share, those that list atm's skills twice, and each skill's state.
-fn status_lines(h: &Value) -> Vec<String> {
-    let here = if h["detected"] == true {
+fn status_lines(h: &HarnessSkills) -> Vec<String> {
+    let here = if h.detected {
         "installed here"
     } else {
         "not found here"
     };
-    let text = |key: &str| h[key].as_str().unwrap_or_default().to_string();
-    let mut lines = vec![format!(
-        "{} ({here}), {}: {}",
-        text("label"),
-        text("scope"),
-        text("folder")
-    )];
-    let list = |key: &str| h[key].as_array().cloned().unwrap_or_default();
-    let tools = list("tools");
-    let found: Vec<&str> = tools
+    let mut lines = vec![format!("{} ({here}), {}: {}", h.label, h.scope, h.folder)];
+    let found: Vec<&str> = h
+        .tools
         .iter()
-        .filter(|t| t["detected"] == true)
-        .filter_map(|t| t["label"].as_str())
+        .filter(|t| t.detected)
+        .map(|t| t.label)
         .collect();
-    if tools.len() > 1 && !found.is_empty() {
+    if h.tools.len() > 1 && !found.is_empty() {
         lines.push(format!("  read by {} here", found.join(", ")));
     }
-    let twice: Vec<String> = list("duplicates")
-        .iter()
-        .filter_map(|d| d.as_str().map(str::to_string))
-        .collect();
-    if !twice.is_empty() {
+    if !h.duplicates.is_empty() {
         lines.push(format!(
             "  listed twice in {} (it reads another folder atm is in too; --harness installs into fewer)",
-            twice.join(", ")
+            h.duplicates.join(", ")
         ));
     }
-    let skills = list("skills");
-    let width = skills
+    let width = h
+        .skills
         .iter()
-        .map(|s| s["skill"].as_str().unwrap_or_default().chars().count())
+        .map(|s| s.skill.chars().count())
         .max()
         .unwrap_or(0);
-    for s in &skills {
-        let skill = s["skill"].as_str().unwrap_or_default();
-        lines.push(format!(
-            "  {skill:<width$}  {}",
-            s["state"].as_str().unwrap_or_default()
-        ));
+    for s in &h.skills {
+        lines.push(format!("  {:<width$}  {}", s.skill, s.state.name()));
     }
     lines
 }
@@ -229,23 +215,15 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             if ctx.json {
                 print_json(&json!({"written": result.written, "refused": result.refused}));
             } else {
-                let field = |w: &Value, key: &str| w[key].as_str().unwrap_or_default().to_string();
                 let mut lines: Vec<String> = result
                     .written
                     .iter()
-                    .map(|w| {
-                        format!(
-                            "{}: {} ({})",
-                            field(w, "action"),
-                            field(w, "path"),
-                            field(w, "how")
-                        )
-                    })
+                    .map(|w| format!("{}: {} ({})", w.action.name(), w.path, w.how.name()))
                     .collect();
                 let changed = result
                     .written
                     .iter()
-                    .filter(|w| w["action"] != "unchanged")
+                    .filter(|w| w.action != SkillAction::Unchanged)
                     .count();
                 lines.push(format!(
                     "{changed} written, {} unchanged",
@@ -254,18 +232,14 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
                 println!("{}", lines.join("\n"));
             }
             for r in &result.refused {
-                eprintln!(
-                    "atm: left alone: {} {}",
-                    r["path"].as_str().unwrap_or_default(),
-                    r["reason"].as_str().unwrap_or_default()
-                );
+                eprintln!("atm: left alone: {} {}", r.path, r.reason);
             }
             Ok(u8::from(!result.refused.is_empty()))
         }
         AgentsCommand::Status { scope } => {
             let report = skills_status(&folders, project_dir(&scope, cwd)?.as_deref(), version);
             if ctx.json {
-                print_json(&Value::Array(report));
+                print_json(&json!(report));
                 return Ok(0);
             }
             let lines: Vec<String> = report.iter().flat_map(status_lines).collect();

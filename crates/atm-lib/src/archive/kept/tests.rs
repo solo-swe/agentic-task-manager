@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::super::test_support::{OLD, RECENT, project, project_with};
-use super::super::{ArchiveRequest, archive_finished};
+use super::super::{ArchiveRequest, KeptTask, archive_finished};
 use super::days_text;
 
 fn kept(tasks: &Value, request: &ArchiveRequest) -> Vec<Value> {
@@ -18,6 +18,9 @@ fn kept(tasks: &Value, request: &ArchiveRequest) -> Vec<Value> {
     )
     .unwrap()
     .kept
+    .iter()
+    .map(|k| json!(k))
+    .collect()
 }
 
 #[test]
@@ -90,7 +93,10 @@ fn the_days_kept_are_the_projects_or_those_asked_for() {
     .unwrap();
     assert_eq!(
         report.kept,
-        [json!({"id": "T-1", "reason": "finished in the last 30 days"})]
+        [KeptTask {
+            id: Some("T-1".into()),
+            reason: "finished in the last 30 days".into()
+        }]
     );
     let asked = ArchiveRequest {
         keep_days: Some(10.0),

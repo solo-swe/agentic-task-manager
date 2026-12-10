@@ -6,6 +6,7 @@ use atm_common::{FixedClock, Task};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value};
 
+use super::ArchivedId;
 use crate::project::Project;
 
 /// The tests' now: 2026-05-01T08:00:00Z, so the default 14 days kept reach back to 2026-04-17
@@ -42,22 +43,27 @@ pub(super) fn project(tasks: &Value, archived: &Value) -> Project {
     project_with(tasks, archived, &Value::Object(Map::new()))
 }
 
+/// These IDs, as the archive reports them
+pub(super) fn ids(names: &[&str]) -> Vec<ArchivedId> {
+    names.iter().map(|n| Some((*n).to_string())).collect()
+}
+
 /// The IDs of the tasks in the project's file, or its archive
-pub(super) fn working_ids(p: &Project) -> Vec<Value> {
+pub(super) fn working_ids(p: &Project) -> Vec<ArchivedId> {
     p.store()
         .list_tasks()
         .unwrap()
         .iter()
-        .map(|t| serde_json::json!(t.id()))
+        .map(|t| t.id().map(String::from))
         .collect()
 }
 
-pub(super) fn archived_ids(p: &Project) -> Vec<Value> {
+pub(super) fn archived_ids(p: &Project) -> Vec<ArchivedId> {
     p.store()
         .list_archived()
         .unwrap()
         .iter()
-        .map(|t| serde_json::json!(t.id()))
+        .map(|t| t.id().map(String::from))
         .collect()
 }
 

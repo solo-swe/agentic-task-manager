@@ -4,7 +4,9 @@
 use atm_common::Error;
 use serde_json::json;
 
-use super::test_support::{OLD, RECENT, archived_ids, meta, project, project_with, working_ids};
+use super::test_support::{
+    OLD, RECENT, archived_ids, ids, meta, project, project_with, working_ids,
+};
 use super::{ArchiveRequest, archive_finished, parse_before};
 
 fn dry() -> ArchiveRequest {
@@ -26,12 +28,9 @@ fn finished_old_tasks_move_with_the_next_id_and_the_count_written() {
         &json!([{"id": "T-000", "status": "done"}]),
     );
     let done = archive_finished(&mut p, &ArchiveRequest::default()).unwrap();
-    assert_eq!(done.moved, [json!("T-001"), json!("T-002")]);
-    assert_eq!(working_ids(&p), [json!("T-003"), json!("T-004")]);
-    assert_eq!(
-        archived_ids(&p),
-        [json!("T-000"), json!("T-001"), json!("T-002")]
-    );
+    assert_eq!(done.moved, ids(&["T-001", "T-002"]));
+    assert_eq!(working_ids(&p), ids(&["T-003", "T-004"]));
+    assert_eq!(archived_ids(&p), ids(&["T-000", "T-001", "T-002"]));
     let meta = meta(&p);
     // New IDs never come back to an archived one
     assert_eq!(meta["next_id"], json!(5));
@@ -46,10 +45,10 @@ fn a_dry_run_says_what_would_move_and_changes_nothing() {
     );
     let before = p.store().document().unwrap().clone();
     let report = archive_finished(&mut p, &dry()).unwrap();
-    assert_eq!(report.moved, [json!("T-1")]);
-    assert_eq!(report.duplicates_dropped, [json!("T-2")]);
+    assert_eq!(report.moved, ids(&["T-1"]));
+    assert_eq!(report.duplicates_dropped, ids(&["T-2"]));
     assert_eq!(p.store().document().unwrap(), &before);
-    assert_eq!(archived_ids(&p), [json!("T-2")]);
+    assert_eq!(archived_ids(&p), ids(&["T-2"]));
 }
 
 #[test]
@@ -73,9 +72,9 @@ fn a_task_in_both_files_keeps_its_working_copy() {
     let result = archive_finished(&mut p, &ArchiveRequest::default()).unwrap();
     assert_eq!(
         (result.moved, result.duplicates_dropped),
-        (vec![], vec![json!("T-1")])
+        (vec![], ids(&["T-1"]))
     );
-    assert_eq!(archived_ids(&p), [json!("T-0")]);
+    assert_eq!(archived_ids(&p), ids(&["T-0"]));
     assert_eq!(
         p.store().get_task("T-1").unwrap().unwrap().name(),
         Some("working")
@@ -100,13 +99,13 @@ fn sprint_narrows_the_archive_to_the_sprints_chosen_by_name_in_any_case() {
         ..ArchiveRequest::default()
     };
     let result = archive_finished(&mut p, &request).unwrap();
-    assert_eq!(result.moved, [json!("T-1"), json!("T-4")]);
+    assert_eq!(result.moved, ids(&["T-1", "T-4"]));
     assert_eq!(
-        result.kept,
-        [
-            json!({"id": "T-2", "reason": "not in the sprints chosen"}),
-            json!({"id": "T-3", "reason": "not in the sprints chosen"})
-        ]
+        json!(result.kept),
+        json!([
+            {"id": "T-2", "reason": "not in the sprints chosen"},
+            {"id": "T-3", "reason": "not in the sprints chosen"}
+        ])
     );
     let unknown = ArchiveRequest {
         sprints: vec!["Z".into()],
@@ -135,7 +134,7 @@ fn before_and_keep_days_narrow_it_and_a_bad_date_is_refused() {
         ..ArchiveRequest::default()
     };
     let result = archive_finished(&mut p, &request).unwrap();
-    assert_eq!(result.moved, [json!("T-1")]);
+    assert_eq!(result.moved, ids(&["T-1"]));
     // Without --before, keeping no days: both
     let all = ArchiveRequest {
         keep_days: Some(0.0),
@@ -144,7 +143,7 @@ fn before_and_keep_days_narrow_it_and_a_bad_date_is_refused() {
     };
     assert_eq!(
         archive_finished(&mut p, &all).unwrap().moved,
-        [json!("T-1"), json!("T-2")]
+        ids(&["T-1", "T-2"])
     );
     let bad = ArchiveRequest {
         before: Some("April".into()),
@@ -168,6 +167,17 @@ fn in_a_keys_file_the_next_number_never_comes_back_to_an_archived_one() {
     let meta = meta(&p);
     assert_eq!(meta["next_number"], json!(10));
     assert_eq!(meta.get("next_id"), None);
+}
+
+#[test]
+fn a_task_stored_without_an_id_is_reported_as_none() {
+    // The schema refuses one, but a file edited by hand can hold it: it moves, and is reported without an ID
+    let mut p = project(
+        &json!([{"status": "done", "completed_at": OLD}, {"id": "T-2", "status": "todo"}]),
+        &json!([]),
+    );
+    let report = archive_finished(&mut p, &dry()).unwrap();
+    assert_eq!(report.moved, [None]);
 }
 
 #[test]

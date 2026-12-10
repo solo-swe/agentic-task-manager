@@ -4,27 +4,22 @@
 use std::collections::BTreeSet;
 
 use atm_common::skills::SKILLS;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::super::install_skills;
 use super::super::tests::folders;
-use super::skills_status;
+use super::{HarnessSkills, SkillState, skills_status};
 use crate::test_dir::TestDir;
 
-fn of<'a>(report: &'a [Value], harness: &str, scope: &str) -> &'a Value {
+fn of<'a>(report: &'a [HarnessSkills], harness: &str, scope: &str) -> &'a HarnessSkills {
     report
         .iter()
-        .find(|r| r["harness"] == harness && r["scope"] == scope)
+        .find(|r| r.harness == harness && r.scope == scope)
         .unwrap()
 }
 
-fn states(report: &Value) -> BTreeSet<String> {
-    report["skills"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["state"].as_str().unwrap().to_owned())
-        .collect()
+fn states(report: &HarnessSkills) -> BTreeSet<&'static str> {
+    report.skills.iter().map(|s| s.state.name()).collect()
 }
 
 #[test]
@@ -33,16 +28,45 @@ fn nothing_installed_is_missing_everywhere_and_no_tool_found() {
     let report = skills_status(&folders(&dir), None, "1.0");
     assert_eq!(report.len(), 3, "a user's folder per harness");
     for r in &report {
+        assert_eq!(states(r), BTreeSet::from(["missing"]), "{}", r.harness);
         assert_eq!(
-            states(r),
-            BTreeSet::from(["missing".to_string()]),
-            "{}",
-            r["harness"]
+            (r.detected, r.version.as_str(), r.duplicates.len()),
+            (false, "1.0", 0)
         );
-        assert_eq!(
-            (&r["detected"], &r["version"], &r["duplicates"]),
-            (&json!(false), &json!("1.0"), &json!([]))
-        );
+        assert!(r.skills.iter().all(|s| s.version.is_none()));
+    }
+}
+
+#[test]
+fn a_report_is_served_with_its_fields_in_order_and_each_state_by_its_name() {
+    let dir = TestDir::new();
+    let report = skills_status(&folders(&dir), None, "1.0");
+    let served = json!(report[0]);
+    let keys: Vec<&String> = served.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "harness",
+            "label",
+            "detected",
+            "scope",
+            "folder",
+            "version",
+            "skills",
+            "tools",
+            "duplicates"
+        ]
+    );
+    assert_eq!(served["skills"][0]["state"], "missing");
+    assert_eq!(served["skills"][0]["version"], json!(null));
+    for state in [
+        SkillState::Missing,
+        SkillState::NotAtms,
+        SkillState::Stale,
+        SkillState::Linked,
+        SkillState::Copied,
+    ] {
+        assert_eq!(json!(state), json!(state.name()));
     }
 }
 
@@ -55,15 +79,15 @@ fn each_skill_says_whether_it_is_linked_copied_stale_or_not_atms() {
     let report = skills_status(&f, None, "1.0");
     assert_eq!(
         states(of(&report, "claude", "user")),
-        BTreeSet::from(["linked".to_string()])
+        BTreeSet::from(["linked"])
     );
     assert_eq!(
         states(of(&report, "agents", "user")),
-        BTreeSet::from(["copied".to_string()])
+        BTreeSet::from(["copied"])
     );
     assert_eq!(
-        of(&report, "claude", "user")["skills"][0]["version"],
-        "0.9",
+        of(&report, "claude", "user").skills[0].version.as_deref(),
+        Some("0.9"),
         "the version it was installed by"
     );
     // A copy edited since, and a folder atm didn't write
@@ -75,10 +99,13 @@ fn each_skill_says_whether_it_is_linked_copied_stale_or_not_atms() {
     .unwrap();
     std::fs::create_dir_all(f.home.join(".gemini/config/skills").join(name)).unwrap();
     let report = skills_status(&f, None, "1.0");
-    assert_eq!(of(&report, "agents", "user")["skills"][0]["state"], "stale");
     assert_eq!(
-        of(&report, "antigravity", "user")["skills"][0]["state"],
-        "not atm's"
+        of(&report, "agents", "user").skills[0].state,
+        SkillState::Stale
+    );
+    assert_eq!(
+        of(&report, "antigravity", "user").skills[0].state,
+        SkillState::NotAtms
     );
 }
 
@@ -93,21 +120,10 @@ fn a_project_adds_its_folders_and_the_tools_found_are_said() {
     // The user's three, and the project's two (antigravity reads the agents' folder there)
     assert_eq!(report.len(), 5);
     let agents = of(&report, "agents", "project");
-    assert!(
-        agents["folder"]
-            .as_str()
-            .unwrap()
-            .ends_with(".agents/skills")
-    );
-    assert_eq!(agents["detected"], true, "Codex is found");
-    let codex = agents["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["tool"] == "codex")
-        .unwrap()
-        .clone();
-    assert_eq!(codex["detected"], true);
+    assert!(agents.folder.ends_with(".agents/skills"));
+    assert!(agents.detected, "Codex is found");
+    let codex = agents.tools.iter().find(|t| t.tool == "codex").unwrap();
+    assert!(codex.detected);
 }
 
 #[test]
@@ -118,15 +134,12 @@ fn a_tool_reading_two_folders_with_atms_skills_lists_them_twice() {
     std::fs::create_dir_all(f.home.join(".cursor")).unwrap();
     install_skills(&f, Some("agents"), None, false, "1.0").unwrap();
     assert_eq!(
-        of(&skills_status(&f, None, "1.0"), "agents", "user")["duplicates"],
-        json!([]),
+        of(&skills_status(&f, None, "1.0"), "agents", "user").duplicates,
+        Vec::<&str>::new(),
         "one folder"
     );
     install_skills(&f, Some("claude"), None, false, "1.0").unwrap();
     let report = skills_status(&f, None, "1.0");
-    assert_eq!(
-        of(&report, "agents", "user")["duplicates"],
-        json!(["Cursor"])
-    );
-    assert_eq!(of(&report, "claude", "user")["duplicates"], json!([]));
+    assert_eq!(of(&report, "agents", "user").duplicates, ["Cursor"]);
+    assert_eq!(of(&report, "claude", "user").duplicates, Vec::<&str>::new());
 }

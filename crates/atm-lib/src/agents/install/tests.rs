@@ -8,20 +8,8 @@ use atm_common::skills::SKILLS;
 use serde_json::{Value, json};
 
 use super::super::tests::folders;
-use super::{install_skills, uninstall_skills};
+use super::{RefusedFolder, SkillAction, SkillCopy, install_skills, uninstall_skills};
 use crate::test_dir::TestDir;
-
-fn actions(report: &[Value]) -> Vec<(String, String)> {
-    report
-        .iter()
-        .map(|w| {
-            (
-                w["harness"].as_str().unwrap().to_owned(),
-                w["action"].as_str().unwrap().to_owned(),
-            )
-        })
-        .collect()
-}
 
 fn record(state: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(state.join("agents.json")).unwrap()).unwrap()
@@ -37,14 +25,29 @@ fn the_users_skills_are_linked_from_atms_copies_and_recorded() {
         SKILLS.len() * 2,
         "Claude Code's and the agents' folders"
     );
-    assert_eq!(report.refused, Vec::<Value>::new());
+    assert_eq!(report.refused, []);
     for w in &report.written {
         assert_eq!(
-            (&w["how"], &w["action"]),
-            (&json!("link"), &json!("installed")),
-            "{w}"
+            (w.how, w.action),
+            (SkillCopy::Link, SkillAction::Installed),
+            "{w:?}"
         );
     }
+    // Served with its fields in order, how and what by their names
+    assert_eq!(
+        json!(report.written[0]),
+        json!({
+            "harness": report.written[0].harness, "skill": report.written[0].skill,
+            "path": report.written[0].path, "how": "link", "action": "installed"
+        })
+    );
+    let keys: Vec<String> = json!(report.written[0])
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(keys, ["harness", "skill", "path", "how", "action"]);
     let (name, _) = SKILLS[0];
     let linked = f.home.join(".claude/skills").join(name);
     assert!(
@@ -65,13 +68,29 @@ fn the_users_skills_are_linked_from_atms_copies_and_recorded() {
         SKILLS.len() * 2
     );
     assert_eq!(recorded["installed"][0]["version"], "1.0");
+    assert_eq!(recorded["installed"][0]["how"], "link");
     // Again: as it should be
     let again = install_skills(&f, None, None, false, "1.0").unwrap();
     assert!(
-        actions(&again.written)
+        again
+            .written
             .iter()
-            .all(|(_, a)| a == "unchanged")
+            .all(|w| w.action == SkillAction::Unchanged)
     );
+}
+
+#[test]
+fn each_way_and_action_is_said_by_its_name() {
+    for (how, name) in [(SkillCopy::Link, "link"), (SkillCopy::Copy, "copy")] {
+        assert_eq!((how.name(), json!(how)), (name, json!(name)));
+    }
+    for (action, name) in [
+        (SkillAction::Installed, "installed"),
+        (SkillAction::Updated, "updated"),
+        (SkillAction::Unchanged, "unchanged"),
+    ] {
+        assert_eq!((action.name(), json!(action)), (name, json!(name)));
+    }
 }
 
 #[test]
@@ -85,7 +104,7 @@ fn a_copy_is_written_when_asked_or_for_a_project_and_a_stale_one_updated() {
         copied
             .written
             .iter()
-            .all(|w| w["how"] == "copy" && w["action"] == "updated")
+            .all(|w| w.how == SkillCopy::Copy && w.action == SkillAction::Updated)
     );
     let (name, _) = SKILLS[0];
     let path = f.home.join(".claude/skills").join(name);
@@ -98,7 +117,7 @@ fn a_copy_is_written_when_asked_or_for_a_project_and_a_stale_one_updated() {
     // A copy changed since: updated
     std::fs::write(path.join("SKILL.md"), "edited").unwrap();
     let again = install_skills(&f, Some("claude"), None, true, "1.0").unwrap();
-    assert_eq!(again.written[0]["action"], "updated");
+    assert_eq!(again.written[0].action, SkillAction::Updated);
     // A project's: copies in its folder, none for a harness reading another's
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
@@ -108,7 +127,7 @@ fn a_copy_is_written_when_asked_or_for_a_project_and_a_stale_one_updated() {
         "antigravity reads the agents' folder in a project"
     );
     let mine = install_skills(&f, Some("agents"), Some(&project), false, "1.0").unwrap();
-    assert!(mine.written.iter().all(|w| w["how"] == "copy"));
+    assert!(mine.written.iter().all(|w| w.how == SkillCopy::Copy));
     assert!(
         project
             .join(".agents/skills")
@@ -129,9 +148,14 @@ fn a_folder_atm_didnt_write_is_left_alone() {
     let report = install_skills(&f, Some("claude"), None, false, "1.0").unwrap();
     assert_eq!(
         report.refused,
-        [
-            json!({"path": theirs.to_string_lossy(), "reason": "is there already, and atm didn't put it there"})
-        ]
+        [RefusedFolder {
+            path: theirs.to_string_lossy().into_owned(),
+            reason: "is there already, and atm didn't put it there"
+        }]
+    );
+    assert_eq!(
+        json!(report.refused[0]),
+        json!({"path": theirs.to_string_lossy(), "reason": "is there already, and atm didn't put it there"})
     );
     assert_eq!(
         std::fs::read_to_string(theirs.join("SKILL.md")).unwrap(),
@@ -184,7 +208,12 @@ fn a_record_that_cant_be_read_is_none_and_an_install_starts_it_again() {
     std::fs::create_dir_all(&f.state).unwrap();
     std::fs::write(f.state.join("agents.json"), "not json").unwrap();
     let report = install_skills(&f, Some("agents"), None, false, "1.0").unwrap();
-    assert!(report.written.iter().all(|w| w["action"] == "installed"));
+    assert!(
+        report
+            .written
+            .iter()
+            .all(|w| w.action == SkillAction::Installed)
+    );
     assert_eq!(
         record(&f.state)["installed"].as_array().unwrap().len(),
         SKILLS.len()

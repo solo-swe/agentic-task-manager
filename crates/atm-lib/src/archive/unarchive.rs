@@ -5,25 +5,25 @@ use std::collections::HashSet;
 use atm_common::archive::archivable_by;
 use atm_common::{Error, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
 
-use super::{drop_duplicates, id_of};
+use super::{ArchivedId, drop_duplicates, id_of};
 use crate::project::Project;
 
 /// What `atm db unarchive` did.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnarchiveReport {
     /// The IDs brought back.
     pub restored: Vec<String>,
     /// Those the next archive would move straight back (finished and old, T-357).
-    pub moves_back: Vec<Value>,
+    pub moves_back: Vec<String>,
 }
 
 /// Why some of the tasks asked for aren't in the archive: already back, or never there at all, two different mistakes
 /// (T-357).
-fn not_archived(missing: &[&String], live: &[Value]) -> Error {
-    let (here, unknown): (Vec<&String>, Vec<&String>) =
-        missing.iter().partition(|i| live.contains(&json!(i)));
+fn not_archived(missing: &[&String], live: &[ArchivedId]) -> Error {
+    let (here, unknown): (Vec<&String>, Vec<&String>) = missing
+        .iter()
+        .partition(|i| live.iter().any(|id| id.as_deref() == Some(i.as_str())));
     let join = |l: &[&String]| l.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
     let mut parts = Vec::new();
     if !here.is_empty() {
@@ -61,18 +61,18 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[String]) -> Result<Unarchiv
         };
         let missing: Vec<&String> = ids.iter().filter(|i| found(i).is_none()).collect();
         if !missing.is_empty() {
-            let live: Vec<Value> = work.document.tasks().iter().map(id_of).collect();
+            let live: Vec<ArchivedId> = work.document.tasks().iter().map(id_of).collect();
             return Err(not_archived(&missing, &live));
         }
         let back: Vec<Task> = ids.iter().filter_map(|i| found(i)).collect();
         work.tasks().extend(back);
         // Still finished and old: the next atm db archive would move it straight back (T-357)
         let vocab = Vocabulary::of_document(&work.document)?;
-        let again: Vec<Value> = archivable_by(&work.document, &vocab, None, None, now)
+        let again: Vec<String> = archivable_by(&work.document, &vocab, None, None, now)
             .into_iter()
             .filter_map(Task::id)
             .filter(|id| ids.iter().any(|i| i == id))
-            .map(|id| json!(id))
+            .map(String::from)
             .collect();
         archive
             .tasks_mut()

@@ -3,10 +3,9 @@
 
 use std::path::Path;
 
-use atm_common::py::py_str;
 use atm_common::{Error, Result};
 use atm_lib::Project;
-use atm_lib::archive::{ArchiveRequest, archive_finished, unarchive_tasks};
+use atm_lib::archive::{ArchiveRequest, ArchivedId, KeptTask, archive_finished, unarchive_tasks};
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
 use atm_lib::settings::{ProjectSetup, set_up_project};
 use clap::Subcommand;
@@ -68,24 +67,29 @@ pub(crate) fn maintenance(cwd: &Path) -> Result<StoreMaintenance> {
 }
 
 /// "T-1, T-2 and 3 more": the first `limit` IDs.
-fn describe_ids(ids: &[Value], limit: usize) -> String {
-    let shown: Vec<String> = ids.iter().take(limit).map(py_str).collect();
-    let mut text = shown.join(", ");
+fn describe_ids(ids: &[&str], limit: usize) -> String {
+    let mut text = ids[..ids.len().min(limit)].join(", ");
     if ids.len() > limit {
         text = format!("{text} and {} more", ids.len() - limit);
     }
     text
 }
 
+/// The archive's IDs as said: a task stored without one is `None`, as it always was.
+fn said(ids: &[ArchivedId]) -> Vec<&str> {
+    ids.iter()
+        .map(|id| id.as_deref().unwrap_or("None"))
+        .collect()
+}
+
 /// "T-010 (in open PR #1); T-011, T-012 (finished in the last 14 days)": grouped by reason, in first-seen order.
-fn describe_kept(kept: &[Value]) -> String {
-    let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
+fn describe_kept(kept: &[KeptTask]) -> String {
+    let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
     for k in kept {
-        let reason = py_str(&k["reason"]);
-        let id = k["id"].clone();
-        match groups.iter_mut().find(|(r, _)| *r == reason) {
+        let id = k.id.as_deref().unwrap_or("None");
+        match groups.iter_mut().find(|(r, _)| *r == k.reason) {
             Some((_, ids)) => ids.push(id),
-            None => groups.push((reason, vec![id])),
+            None => groups.push((&k.reason, vec![id])),
         }
     }
     groups
@@ -145,7 +149,7 @@ fn archive(
     if !dropped.is_empty() && !ctx.dry_run {
         println!(
             "Kept {} in tasks.json and dropped the archive's copy (an interrupted move).",
-            describe_ids(dropped, 12)
+            describe_ids(&said(dropped), 12)
         );
     }
     if ids.is_empty() {
@@ -154,13 +158,13 @@ fn archive(
         println!(
             "Would archive {} task(s): {}.",
             ids.len(),
-            describe_ids(ids, 12)
+            describe_ids(&said(ids), 12)
         );
     } else {
         println!(
             "Archived {} task(s): {}. tasks.json is now {tasks_kb} KB, tasks-archive.json {archive_kb} KB.",
             ids.len(),
-            describe_ids(ids, 12)
+            describe_ids(&said(ids), 12)
         );
     }
     if !kept.is_empty() {
@@ -212,7 +216,7 @@ fn unarchive(ctx: Context, cwd: &Path, ids: &[String]) -> Result<()> {
         let one = again.len() == 1;
         println!(
             "{} {} finished: the next `atm db archive` moves {} back, unless reopened (`atm task state <id> todo --reason …`).",
-            describe_ids(again, 12),
+            describe_ids(&again.iter().map(String::as_str).collect::<Vec<_>>(), 12),
             if one { "is" } else { "are" },
             if one { "it" } else { "them" }
         );

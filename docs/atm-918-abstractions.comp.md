@@ -56,7 +56,10 @@ flowchart TB
     Commit["TaskCommit, RecordedCommit (code/commit, commit_record)"]:::done
     Maintenance["TaskPaths, LegacyTaskFile, KeysMigration, RenumberedTask (maintenance)"]:::done
     Documents["DocumentSubmodule, ListedSubmodule (atm-common); a working copy file's FileStamp (atm-vcs, atm-docs)"]:::done
-    Misc["archive, check, edit, agents/status, agents/install, sprint views' settings, components/moving, served vocabulary"]:::todo
+    Archive["ArchiveReport, KeptTask, ArchivedId; UnarchiveReport (archive)"]:::done
+    Agents["HarnessSkills, PlacedSkill, SkillState, ToolPresence; WrittenSkill, SkillCopy, SkillAction, RefusedFolder (agents)"]:::done
+    Check["check: reads the stored JSON on purpose (it checks what may be malformed); DoctorReport typed"]:::kept
+    Misc["edit, sprint views' settings, components/moving, served vocabulary"]:::todo
     SprintReport["SprintReport (a sprint's close report)"]:::todo
     Doctor["reviews doctor"]:::kept
   end
@@ -78,7 +81,9 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** the `Source` traits return no JSON: a document and the documents' list, the inbox's page, what is
+- **Done last:** what `atm db archive` and `atm agents status` and `install` report (`ArchiveReport` and `KeptTask`,
+  a task stored without an ID still reported as none; `HarnessSkills`, `WrittenSkill`); before them, the `Source`
+  traits return no JSON: a document and the documents' list, the inbox's page, what is
   asked of the project, and an inbox change's item or reply are atm-common's and atm-lib's types; before that,
   where the task files are and what the keys migration did (`TaskPaths`, `KeysMigration`), the
   submodule a document is in and those a listing has (`DocumentSubmodule`, `ListedSubmodule`), a working copy
@@ -88,6 +93,6 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** the rest of step 6 (red in atm-lib: archive, check, edit, the agents' status and install, the sprint
-  views' settings, components' moving, `SprintReport`).
+- **Next:** the rest of step 6 (red in atm-lib: edit, the sprint views' settings, components' moving,
+  `SprintReport`).
 - **Then:** step 7 (the front ends on `Project` and `Workspaces`), the rename, the docs, coverage and the review.

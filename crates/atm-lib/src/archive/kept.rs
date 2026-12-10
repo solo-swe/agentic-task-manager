@@ -8,9 +8,8 @@ use atm_common::archive::{
 use atm_common::py::py_str;
 use atm_common::time::format_iso;
 use atm_common::{ProjectRecord, Task, Vocabulary};
-use serde_json::{Value, json};
 
-use super::{id_of, tasks_of};
+use super::{ArchivedId, KeptTask, id_of, tasks_of};
 
 /// A number of days as Python prints it: `--keep-days 3` is a float (`3.0`), `meta.archive.keep_days` as written.
 pub(super) fn days_text(document: &ProjectRecord, keep: Option<f64>) -> String {
@@ -35,7 +34,7 @@ pub(super) fn days_text(document: &ProjectRecord, keep: Option<f64>) -> String {
 
 /// The finished tasks that stay in `tasks.json`, and why, as [`atm_common::archive::archivable_by`] decides: in an
 /// open PR, waiting for its sprint's review (ATM-668), finished in the last keep days, not before `--before`, not in
-/// the `--sprint` chosen. `[{id, reason}]`, in file order.
+/// the `--sprint` chosen. In file order.
 pub(super) fn kept_finished(
     document: &ProjectRecord,
     vocab: &Vocabulary,
@@ -44,10 +43,10 @@ pub(super) fn kept_finished(
     keep: Option<f64>,
     sprints: Option<&HashSet<String>>,
     now: i64,
-) -> Vec<Value> {
+) -> Vec<KeptTask> {
     let days = days_text(document, keep);
     let recent = recent_since(document, keep, now);
-    let moved: Vec<Value> = moving.iter().map(id_of).collect();
+    let moved: Vec<ArchivedId> = moving.iter().map(id_of).collect();
     let mut kept = Vec::new();
     for t in tasks_of(document) {
         let id = id_of(t);
@@ -72,10 +71,10 @@ pub(super) fn kept_finished(
         } else {
             // The reasons above are archivable_by's: a finished task that stays for none of them was left out by the
             // sprints chosen
-            debug_assert!(sprints.is_some(), "{id} stays for no reason");
+            debug_assert!(sprints.is_some(), "{id:?} stays for no reason");
             "not in the sprints chosen".to_string()
         };
-        kept.push(json!({"id": id, "reason": reason}));
+        kept.push(KeptTask { id, reason });
     }
     kept
 }

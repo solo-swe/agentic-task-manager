@@ -9,6 +9,7 @@ use atm_common::home::{absolute, ensure_home, write_text_atomic};
 use atm_common::py::to_json;
 use atm_common::skills::SKILLS;
 use atm_common::{Error, Result};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::{Harness, UserFolders, skill_text, to_install, to_uninstall};
@@ -119,14 +120,72 @@ fn same_place(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// What `install_skills` did: `written` [{harness, skill, path, how, action}] (action: installed, updated or
-/// unchanged) and `refused` [{path, reason}] (a folder in the way that atm didn't write).
-#[derive(Debug, Clone, PartialEq)]
+/// What `install_skills` did.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillInstallReport {
     /// The skills written or found as they should be.
-    pub written: Vec<Value>,
-    /// The folders left alone.
-    pub refused: Vec<Value>,
+    pub written: Vec<WrittenSkill>,
+    /// The folders left alone: in the way, and not atm's.
+    pub refused: Vec<RefusedFolder>,
+}
+
+/// A skill where a harness reads it, after an install: `--json` serves it as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WrittenSkill {
+    pub harness: &'static str,
+    pub skill: &'static str,
+    pub path: String,
+    pub how: SkillCopy,
+    pub action: SkillAction,
+}
+
+/// How a skill is where a harness reads it: a link to the user's copy in atm's folder, or a copy of its own (a
+/// project's, `--copy`, or a harness that doesn't follow links).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SkillCopy {
+    Link,
+    Copy,
+}
+
+impl SkillCopy {
+    /// As it is recorded and said.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Link => "link",
+            Self::Copy => "copy",
+        }
+    }
+}
+
+/// What an install did to a skill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SkillAction {
+    Installed,
+    Updated,
+    /// It was there as it should be.
+    Unchanged,
+}
+
+impl SkillAction {
+    /// As `atm agents install` says it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Installed => "installed",
+            Self::Updated => "updated",
+            Self::Unchanged => "unchanged",
+        }
+    }
+}
+
+/// A folder an install left alone, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RefusedFolder {
+    pub path: String,
+    pub reason: &'static str,
 }
 
 /// Write the skills for the harnesses and link or copy them where each reads them: the user's folder, or
@@ -160,42 +219,51 @@ pub fn install_skills(
             let path = folder.join(name);
             let key = path.shown();
             let mut how = if copy || scope == "project" || !h.links {
-                "copy"
+                SkillCopy::Copy
             } else {
-                "link"
+                SkillCopy::Link
             };
             let ours = record.iter().any(|e| entry_path(e) == key);
             let exists = lexists(&path);
             if exists && !ours {
-                refused.push(
-                    json!({"path": key, "reason": "is there already, and atm didn't put it there"}),
-                );
+                refused.push(RefusedFolder {
+                    path: key,
+                    reason: "is there already, and atm didn't put it there",
+                });
                 continue;
             }
-            let action = if (how == "link" && is_link(&path) && same_place(&path, &source))
-                || (how == "copy"
+            let action = if (how == SkillCopy::Link && is_link(&path) && same_place(&path, &source))
+                || (how == SkillCopy::Copy
                     && !is_link(&path)
                     && read_skill(&path).as_deref() == Some(text.as_str()))
             {
-                "unchanged"
+                SkillAction::Unchanged
             } else {
                 remove(&path)?;
                 fs::create_dir_all(&folder).map_err(io(&folder))?;
                 // No links here (a file system or platform without them): a copy does
-                if how == "link" && link(&source, &path).is_err() {
-                    how = "copy";
+                if how == SkillCopy::Link && link(&source, &path).is_err() {
+                    how = SkillCopy::Copy;
                 }
-                if how == "copy" {
+                if how == SkillCopy::Copy {
                     write_skill(&path, &text)?;
                 }
-                if exists { "updated" } else { "installed" }
+                if exists {
+                    SkillAction::Updated
+                } else {
+                    SkillAction::Installed
+                }
             };
-            let entry = json!({"path": key, "harness": h.id, "skill": name, "how": how, "scope": scope, "version": version});
+            let entry = json!({"path": key, "harness": h.id, "skill": name, "how": how.name(), "scope": scope, "version": version});
             record.retain(|e| entry_path(e) != key);
             record.push(entry.as_object().cloned().unwrap_or_default());
-            written.push(
-                json!({"harness": h.id, "skill": name, "path": key, "how": how, "action": action}),
-            );
+            written.push(WrittenSkill {
+                harness: h.id,
+                skill: name,
+                path: key,
+                how,
+                action,
+            });
         }
     }
     write_record(folders, record)?;

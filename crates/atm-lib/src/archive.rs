@@ -19,23 +19,36 @@ use atm_common::keys::{keys_format, next_task_number};
 use atm_common::time::{format_iso, parse_iso};
 use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::edit::next_free_number;
 use crate::project::Project;
 use kept::kept_finished;
 
+/// A task's ID as the archive reports it: none for a task stored without one, which the schema refuses but a file
+/// edited by hand can hold (two such tasks are the same task here, as they always were).
+pub type ArchivedId = Option<String>;
+
 /// What `atm db archive` did, or would do.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchiveReport {
     /// The IDs of the tasks moved (or that would move).
-    pub moved: Vec<Value>,
+    pub moved: Vec<ArchivedId>,
     /// The tasks found in both files, whose archive copy was dropped.
-    pub duplicates_dropped: Vec<Value>,
-    /// The finished tasks that stay, and why: `{id, reason}`.
-    pub kept: Vec<Value>,
+    pub duplicates_dropped: Vec<ArchivedId>,
+    /// The finished tasks that stay, and why, in file order.
+    pub kept: Vec<KeptTask>,
     /// The files' sizes afterwards, in bytes: (`tasks.json`, the archive).
     pub sizes: (u64, u64),
+}
+
+/// A finished task that stays in `tasks.json` when the others are archived, and why (T-352): `--json` serves it as
+/// it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeptTask {
+    pub id: ArchivedId,
+    /// In words: `in open PR #7`, `finished in the last 14 days`, …
+    pub reason: String,
 }
 
 /// What `atm db archive` is asked for.
@@ -55,15 +68,15 @@ fn tasks_of(document: &ProjectRecord) -> impl Iterator<Item = &Task> {
     document.tasks().iter()
 }
 
-fn id_of(task: &Task) -> Value {
-    json!(task.id())
+fn id_of(task: &Task) -> ArchivedId {
+    task.id().map(String::from)
 }
 
 /// Tasks in both files keep their `tasks.json` copy (see the module's documentation). The dropped IDs.
-fn drop_duplicates(document: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<Value> {
-    let ids: Vec<Value> = document.tasks().iter().map(id_of).collect();
+fn drop_duplicates(document: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<ArchivedId> {
+    let ids: Vec<ArchivedId> = document.tasks().iter().map(id_of).collect();
     let archived = archive.tasks_mut();
-    let dropped: Vec<Value> = archived
+    let dropped: Vec<ArchivedId> = archived
         .iter()
         .map(id_of)
         .filter(|id| ids.contains(id))
@@ -94,7 +107,7 @@ fn plan_archive(
     request: &ArchiveRequest,
     before: Option<i64>,
     now: i64,
-) -> Result<(Vec<Task>, Vec<Value>, Vec<Value>)> {
+) -> Result<(Vec<Task>, Vec<ArchivedId>, Vec<KeptTask>)> {
     let vocab = Vocabulary::of_document(document)?;
     let dropped = drop_duplicates(document, archive);
     let mut moving: Vec<Task> = archivable_by(document, &vocab, before, request.keep_days, now)
@@ -136,7 +149,7 @@ fn write_archive(
     moving: Vec<Task>,
     now: i64,
 ) -> Result<()> {
-    let ids: Vec<Value> = moving.iter().map(id_of).collect();
+    let ids: Vec<ArchivedId> = moving.iter().map(id_of).collect();
     work.moving_into_archive();
     if keys_format(&work.document) {
         let next = next_task_number(&work.document, archive.tasks())?;
@@ -181,7 +194,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
         let document = work.document.clone();
         let mut archive = work.archive()?.clone();
         let (moving, dropped, kept) = plan_archive(&document, &mut archive, request, before, now)?;
-        let ids: Vec<Value> = moving.iter().map(id_of).collect();
+        let ids: Vec<ArchivedId> = moving.iter().map(id_of).collect();
         if !moving.is_empty() || !dropped.is_empty() {
             write_archive(work, archive, moving, now)?;
         }

@@ -15,8 +15,11 @@
 mod install;
 mod status;
 
-pub use install::{SkillInstallReport, install_skills, uninstall_skills};
-pub use status::skills_status;
+pub use install::{
+    RefusedFolder, SkillAction, SkillCopy, SkillInstallReport, WrittenSkill, install_skills,
+    uninstall_skills,
+};
+pub use status::{HarnessSkills, PlacedSkill, SkillState, ToolPresence, skills_status};
 
 use std::path::{Path, PathBuf};
 
