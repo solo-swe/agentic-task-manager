@@ -71,10 +71,7 @@ fn a_store_or_version_control_atm_doesnt_know_is_refused_on_open() {
 
 #[test]
 fn a_project_without_a_folder_joins_no_workspace() {
-    let project = MemoryRuntime::of(crate::schemes::MemoryProject::new(
-        atm_db::MemoryStore::without_data(),
-    ))
-    .open("p1");
+    let project = MemoryRuntime::of(atm_db::MemoryStore::without_data()).open("p1");
     let refused = project.join_default_workspace().unwrap_err();
     assert_eq!(
         refused.to_string(),

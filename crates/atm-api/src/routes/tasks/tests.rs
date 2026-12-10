@@ -78,12 +78,12 @@ fn a_flag_is_on_only_for_true_or_1() {
     assert!(!task_filters(&query("ready=0&ready=1")).ready);
 }
 
-/// A project with T-1 to do and T-2 done
-fn two_tasks() -> atm_lib::schemes::MemoryProject {
-    project(&json!([
+/// An atm listing as `p1` a project with T-1 to do and T-2 done
+fn two_tasks() -> MemoryRuntime {
+    MemoryRuntime::of(project(&json!([
         {"id": "T-1", "name": "One", "status": "todo"},
         {"id": "T-2", "name": "Two", "status": "done"}
-    ]))
+    ])))
 }
 
 fn ids(body: &Value) -> Vec<&str> {
@@ -97,8 +97,7 @@ fn ids(body: &Value) -> Vec<&str> {
 
 #[test]
 fn the_tasks_are_those_the_querys_filters_keep_with_the_projects_meta() {
-    let fixture = MemoryRuntime::of(two_tasks());
-    let member = fixture.member("p1");
+    let member = two_tasks().member("p1");
     let all = answer(get_tasks(&member, &query(""), &plain()));
     assert_eq!(all.status, StatusCode::OK);
     assert_eq!(all.header("content-type"), "application/json");
@@ -115,8 +114,7 @@ fn the_tasks_are_those_the_querys_filters_keep_with_the_projects_meta() {
 
 #[test]
 fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
-    let shared = two_tasks();
-    let fixture = MemoryRuntime::of(shared.clone());
+    let fixture = two_tasks();
     let tag = answer(get_tasks(
         &fixture.member("p1"),
         &query("status=todo"),
@@ -142,7 +140,7 @@ fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
         assert_eq!(status == StatusCode::OK, changed, "{text}");
     }
     // A claim isn't the task data: still unchanged
-    claim(&shared, "T-1", "claude:a", "/main", "2026-05-01T10:00:00Z");
+    claim(&fixture, "T-1", "claude:a", "/main", "2026-05-01T10:00:00Z");
     let claimed = answer(get_tasks(
         &fixture.member("p1"),
         &query("status=todo"),
@@ -151,7 +149,7 @@ fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
     assert_eq!(claimed.status, StatusCode::NOT_MODIFIED);
     // A task written is
     add_task(
-        &shared,
+        &fixture,
         &json!({"id": "T-3", "name": "Three", "status": "todo"}),
     );
     let changed = answer(get_tasks(
@@ -166,7 +164,7 @@ fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
 /// A filter naming no such sprint or release is the request's fault (400, ATM-664), and a refusal isn't tagged
 #[test]
 fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {
-    let member = MemoryRuntime::of(two_tasks()).member("p1");
+    let member = two_tasks().member("p1");
     for text in ["sprint=Nope", "release=9.9"] {
         let refused = answer(get_tasks(&member, &query(text), &plain()));
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{text}");
@@ -178,7 +176,7 @@ fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {
 /// Task data over the limit is refused before anything is worked out for it, whatever version the client has
 #[test]
 fn task_data_too_large_is_413_and_at_the_limit_it_is_read() {
-    let found = MemoryRuntime::of(two_tasks()).member("p1");
+    let found = two_tasks().member("p1");
     let sized = |size: u64| Member {
         entry: found.entry.clone(),
         stamp: StoreStamp {

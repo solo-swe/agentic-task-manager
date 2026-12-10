@@ -3,12 +3,14 @@
 //! its state folder one that exists only when a test gives it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use atm_common::{
     FakeEnvironment, FixedClock, Instant, ProjectAddress, ProjectEntry, ProjectId, WorkspaceId,
 };
-use atm_db::MemoryWorkspaceStore;
+use atm_db::{MemoryStore, MemoryWorkspaceStore};
+use atm_review::ReviewStore;
+use atm_vcs::Vcs;
 
 use crate::schemes::{MemoryProject, MemoryScheme};
 use crate::workspaces::Member;
@@ -24,10 +26,20 @@ enum ListedProject {
     Folder(PathBuf),
 }
 
+/// Where an atm of memory parts keeps its workspaces.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkspaceStorage {
+    /// In memory, listing the projects it was given.
+    Memory,
+    /// In the files of its state folder, as atm keeps them: none listed until something adds one.
+    StateFolder,
+}
+
 /// The workspaces of an atm in memory and the projects each lists, in order: `default` always there.
 #[derive(Clone)]
 pub struct MemoryRuntime {
     listed: Vec<(WorkspaceId, Vec<(ProjectId, ListedProject)>)>,
+    workspace_storage: WorkspaceStorage,
     state: PathBuf,
     /// Its clock, shared by every runtime it builds, so a test moves their time together
     clock: Arc<FixedClock>,
@@ -38,6 +50,7 @@ impl Default for MemoryRuntime {
     fn default() -> Self {
         Self {
             listed: vec![(WorkspaceId::default_workspace(), Vec::new())],
+            workspace_storage: WorkspaceStorage::Memory,
             state: "/nonexistent/atm-state".into(),
             clock: Arc::new(FixedClock::at(Self::NOW)),
             environment: FakeEnvironment::default(),
@@ -49,10 +62,10 @@ impl MemoryRuntime {
     /// Its clock's time unless a test sets another: 2026-05-01T08:00:30Z
     pub const NOW: Instant = Instant::from_unix_seconds(1_777_622_430);
 
-    /// `default` listing `project` as `p1`.
+    /// `default` listing the project holding `tasks` as `p1`.
     #[must_use]
-    pub fn of(project: MemoryProject) -> Self {
-        Self::default().listing("default", "p1", project)
+    pub fn of(tasks: MemoryStore) -> Self {
+        Self::default().listing("default", "p1", tasks)
     }
 
     /// The same, on a clock of its own at `now`.
@@ -86,6 +99,15 @@ impl MemoryRuntime {
         self
     }
 
+    /// The same, its workspaces kept in the files of its state folder ([`Self::with_state_dir`]) as atm keeps them,
+    /// rather than in memory: for a command that adds a project to a workspace or reads what one lists. No workspace
+    /// lists the projects it is given in memory then; [`Self::open`] still opens them.
+    #[must_use]
+    pub fn keeping_workspaces_in_state_folder(mut self) -> Self {
+        self.workspace_storage = WorkspaceStorage::StateFolder;
+        self
+    }
+
     /// The same, its environment `environment` (an empty one unless a test gives it one).
     #[must_use]
     pub fn in_environment(mut self, environment: FakeEnvironment) -> Self {
@@ -93,15 +115,60 @@ impl MemoryRuntime {
         self
     }
 
-    /// The same, the workspace `workspace` (made when not there yet) listing `project` as `id` too.
+    /// The same, the workspace `workspace` (made when not there yet) listing as `id` too a project in memory holding
+    /// `tasks`, its reviews in a review store in memory of its own, without version control.
     ///
     /// # Panics
     /// `workspace` or `id` isn't an ID: a test gives valid ones.
     #[must_use]
-    pub fn listing(mut self, workspace: &str, id: &str, project: MemoryProject) -> Self {
-        self.workspace_mut(workspace)
-            .push((project_named(id), ListedProject::Memory(project)));
+    pub fn listing(mut self, workspace: &str, id: &str, tasks: MemoryStore) -> Self {
+        self.workspace_mut(workspace).push((
+            project_named(id),
+            ListedProject::Memory(MemoryProject::new(tasks)),
+        ));
         self
+    }
+
+    /// The same, the project `id` of `default` keeping its reviews in `reviews`.
+    ///
+    /// # Panics
+    /// `default` lists no project `id` in memory.
+    #[must_use]
+    pub fn with_reviews(mut self, id: &str, reviews: Arc<Mutex<dyn ReviewStore + Send>>) -> Self {
+        let project = self.memory_project_mut("default", id);
+        *project = project.clone().with_reviews(reviews);
+        self
+    }
+
+    /// The same, the project `id` of `default` on `vcs`.
+    ///
+    /// # Panics
+    /// `default` lists no project `id` in memory.
+    #[must_use]
+    pub fn with_vcs(self, id: &str, vcs: Vcs) -> Self {
+        self.with_vcs_in("default", id, vcs)
+    }
+
+    /// The same, the project `id` of `workspace` on `vcs`.
+    ///
+    /// # Panics
+    /// `workspace` lists no project `id` in memory.
+    #[must_use]
+    pub fn with_vcs_in(mut self, workspace: &str, id: &str, vcs: Vcs) -> Self {
+        let project = self.memory_project_mut(workspace, id);
+        *project = project.clone().with_vcs(vcs);
+        self
+    }
+
+    fn memory_project_mut(&mut self, workspace: &str, id: &str) -> &mut MemoryProject {
+        let id = project_named(id);
+        self.workspace_mut(workspace)
+            .iter_mut()
+            .find_map(|(p, listed)| match listed {
+                ListedProject::Memory(project) if *p == id => Some(project),
+                _ => None,
+            })
+            .expect("a project in memory")
     }
 
     /// The same, the workspace `workspace` listing the project in `folder` as `id` too.
@@ -141,7 +208,8 @@ impl MemoryRuntime {
     }
 
     /// The runtime: its memory projects opened by the `memory` scheme, each by its workspace and ID (two workspaces
-    /// may each list a project of their own as `p1`), those in folders by `file`.
+    /// may each list a project of their own as `p1`), those in folders by `file`; its workspaces in memory, or in its
+    /// state folder's files ([`Self::keeping_workspaces_in_state_folder`]).
     #[must_use]
     pub fn runtime(&self) -> AtmRuntime {
         let mut store = MemoryWorkspaceStore::new();
@@ -161,7 +229,12 @@ impl MemoryRuntime {
             }
             store = store.with_projects(workspace, entries);
         }
-        AtmRuntime::new(AtmConfig::new(self.state.clone()), Arc::new(store))
+        let config = AtmConfig::new(self.state.clone());
+        let runtime = match self.workspace_storage {
+            WorkspaceStorage::Memory => AtmRuntime::new(config, Arc::new(store)),
+            WorkspaceStorage::StateFolder => AtmRuntime::of(config),
+        };
+        runtime
             .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)
             .with_environment(Arc::new(self.environment.clone()))
             .with_scheme(Arc::new(scheme))

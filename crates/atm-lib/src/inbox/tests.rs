@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 const PERSON: &str = "Hakan Serce";
 const AGENT: &str = "claude:ab12";
@@ -37,7 +36,7 @@ fn project_with(inbox: Value, archive: Value, actor: &str) -> Project {
     )
     .unwrap()
     .with_inbox(read(inbox), read(archive));
-    MemoryRuntime::of(MemoryProject::new(store))
+    MemoryRuntime::of(store)
         .at(NOW)
         .open("p1")
         .with_actor(Some(actor.into()))
@@ -154,7 +153,7 @@ fn items_are_named_with_the_projects_key_and_found_by_either_name() {
     )
     .unwrap()
     .with_inbox(Inbox::empty(), Inbox::empty());
-    let mut p = MemoryRuntime::of(MemoryProject::new(store))
+    let mut p = MemoryRuntime::of(store)
         .open("p1")
         .with_actor(Some(PERSON.into()));
     let added = add(&mut p, "An idea", None).unwrap();
@@ -261,7 +260,7 @@ fn an_agent_of_another_project_adds_an_item_with_its_origin() {
 fn a_project_is_named_by_its_key_else_its_id() {
     let named = |meta: Value| {
         let store = MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap();
-        project_name(&MemoryRuntime::of(MemoryProject::new(store)).open("p1"))
+        project_name(&MemoryRuntime::of(store).open("p1"))
     };
     assert_eq!(
         named(json!({"key": "ATM", "id": "abcd1234"})).unwrap(),
@@ -619,7 +618,7 @@ fn an_injected_item_is_read_with_what_its_tasks_are_now() {
         read(inbox(&[injected, item("IN-2", "created", None)])),
         Inbox::empty(),
     );
-    let p = MemoryRuntime::of(MemoryProject::new(store))
+    let p = MemoryRuntime::of(store)
         .open("p1")
         .with_actor(Some(AGENT.into()));
     let shown = show(&p, "IN-1").unwrap();
@@ -1224,14 +1223,12 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
     );
 }
 
-/// A project in memory keyed `key` (`meta.id` its lowercase), its inbox of `items`
-fn keyed(key: &str, items: &[Value]) -> crate::schemes::MemoryProject {
+/// The task data of a project keyed `key` (`meta.id` its lowercase), its inbox of `items`
+fn keyed(key: &str, items: &[Value]) -> MemoryStore {
     let meta = json!({"id": key.to_lowercase(), "key": key, "format": 2, "next_number": 1});
-    crate::schemes::MemoryProject::new(
-        MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap())
-            .unwrap()
-            .with_inbox(read(inbox(items)), read(empty_inbox())),
-    )
+    MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap())
+        .unwrap()
+        .with_inbox(read(inbox(items)), read(empty_inbox()))
 }
 
 /// An open item left by `from`, its question waiting on it

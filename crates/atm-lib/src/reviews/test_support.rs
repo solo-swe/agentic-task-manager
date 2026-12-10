@@ -13,7 +13,6 @@ use super::{
 };
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The tests' now: 2026-05-01T08:00:00Z
 pub(crate) const NOW: &str = "2026-05-01T08:00:00Z";
@@ -40,9 +39,9 @@ pub(crate) fn claim(task: &str, agent: &str, until: &str) -> Value {
     json!({"task": task, "agent": agent, "claimed_at": NOW, "lease_expires_at": until})
 }
 
-/// A project in memory of `tasks` (reviewed `blocker`), its claims `claims` (by task ID), keeping its reviews in memory,
-/// stamped by `runtime`'s clock
-fn memory_project(tasks: &Value, claims: &Value, runtime: &MemoryRuntime) -> MemoryProject {
+/// `runtime` listing as `p1` the project of `tasks` (reviewed `blocker`), its claims `claims` (by task ID), keeping its
+/// reviews in memory, stamped by `runtime`'s clock
+fn listing_project(tasks: &Value, claims: &Value, runtime: MemoryRuntime) -> MemoryRuntime {
     let list: Vec<Task> = tasks
         .as_array()
         .unwrap()
@@ -54,7 +53,9 @@ fn memory_project(tasks: &Value, claims: &Value, runtime: &MemoryRuntime) -> Mem
         .unwrap()
         .with_claims(json!({"claims": claims}).as_object().unwrap());
     let clock: Arc<dyn Clock> = Arc::clone(runtime.clock()) as Arc<dyn Clock>;
-    MemoryProject::new(store).with_reviews(Arc::new(Mutex::new(Reviews::new().with_clock(clock))))
+    runtime
+        .listing("default", "p1", store)
+        .with_reviews("p1", Arc::new(Mutex::new(Reviews::new().with_clock(clock))))
 }
 
 /// A project of `tasks` (reviewed `blocker`), its claims `claims` (by task ID), worked on by `actor`, opened as `p1` of
@@ -66,9 +67,7 @@ pub(crate) fn project_at(
     actor: &str,
     runtime: MemoryRuntime,
 ) -> Project {
-    let project = memory_project(tasks, claims, &runtime);
-    runtime
-        .listing("default", "p1", project)
+    listing_project(tasks, claims, runtime)
         .open("p1")
         .with_actor(Some(actor.into()))
 }
@@ -89,20 +88,16 @@ pub(crate) fn project_keeping(
     actor: &str,
     reviews: Arc<Mutex<dyn ReviewStore + Send>>,
 ) -> Project {
-    let runtime = MemoryRuntime::default().at_iso(NOW);
-    let project = memory_project(tasks, &json!({}), &runtime).with_reviews(reviews);
-    runtime
-        .listing("default", "p1", project)
+    listing_project(tasks, &json!({}), MemoryRuntime::default().at_iso(NOW))
+        .with_reviews("p1", reviews)
         .open("p1")
         .with_actor(Some(actor.into()))
 }
 
 /// [`project`], on version control `vcs`
 pub(crate) fn project_on(tasks: &Value, actor: &str, vcs: Vcs) -> Project {
-    let runtime = MemoryRuntime::default().at_iso(NOW);
-    let project = memory_project(tasks, &json!({}), &runtime).with_vcs(vcs);
-    runtime
-        .listing("default", "p1", project)
+    listing_project(tasks, &json!({}), MemoryRuntime::default().at_iso(NOW))
+        .with_vcs("p1", vcs)
         .open("p1")
         .with_actor(Some(actor.into()))
 }

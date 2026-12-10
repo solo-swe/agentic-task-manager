@@ -15,12 +15,13 @@ use crate::routes::test_support::{NOW, add_task, answer, claim, having, plain, p
 /// Held until well after the fixtures' time
 const HELD: &str = "2026-05-01T12:00:00Z";
 
-fn three_tasks() -> atm_lib::schemes::MemoryProject {
-    project(&json!([
+/// An atm listing as `p1` a project of three tasks in progress
+fn three_tasks() -> MemoryRuntime {
+    MemoryRuntime::of(project(&json!([
         {"id": "T-1", "name": "One", "status": "in_progress"},
         {"id": "T-2", "name": "Two", "status": "in_progress"},
         {"id": "T-3", "name": "Three", "status": "in_progress"}
-    ]))
+    ])))
 }
 
 /// Each claim's task, agent and worktree, as the body lists them
@@ -38,28 +39,26 @@ fn held(body: &Value) -> Vec<(String, String, String)> {
 
 #[test]
 fn the_claims_are_those_held_none_one_or_several_from_any_worktree() {
-    let shared = three_tasks();
-    let fixture = MemoryRuntime::of(shared.clone());
+    let fixture = three_tasks();
     let none = answer(get_claims(&fixture.member("p1"), &plain()));
     assert_eq!(none.status, StatusCode::OK);
     assert_eq!(none.header("content-type"), "application/json");
     assert_eq!(none.unstamped(), json!({"claims": []}));
-    claim(&shared, "T-1", "claude:a", "/main", HELD);
+    claim(&fixture, "T-1", "claude:a", "/main", HELD);
     let one = answer(get_claims(&fixture.member("p1"), &plain()));
     assert_eq!(
         held(&one.unstamped()),
         [("T-1".into(), "claude:a".into(), "/main".into())]
     );
-    claim(&shared, "T-2", "claude:b", "/wt", HELD);
-    claim(&shared, "T-3", "codex:c", "/wt", HELD);
+    claim(&fixture, "T-2", "claude:b", "/wt", HELD);
+    claim(&fixture, "T-3", "codex:c", "/wt", HELD);
     let several = answer(get_claims(&fixture.member("p1"), &plain()));
     assert_eq!(held(&several.unstamped()).len(), 3);
 }
 
 #[test]
 fn the_claims_are_a_304_until_the_claims_store_changes() {
-    let shared = three_tasks();
-    let fixture = MemoryRuntime::of(shared.clone());
+    let fixture = three_tasks();
     let tag = answer(get_claims(&fixture.member("p1"), &plain())).tag();
     let again = answer(get_claims(&fixture.member("p1"), &having(&tag)));
     assert_eq!(again.status, StatusCode::NOT_MODIFIED);
@@ -71,13 +70,13 @@ fn the_claims_are_a_304_until_the_claims_store_changes() {
         StatusCode::OK
     );
     // The task data alone isn't the claims
-    add_task(&shared, &json!({"id": "T-4", "name": "Four"}));
+    add_task(&fixture, &json!({"id": "T-4", "name": "Four"}));
     assert_eq!(
         answer(get_claims(&fixture.member("p1"), &having(&tag))).status,
         StatusCode::NOT_MODIFIED
     );
     // A claim made is a new version
-    claim(&shared, "T-1", "claude:a", "/wt", HELD);
+    claim(&fixture, "T-1", "claude:a", "/wt", HELD);
     let after = answer(get_claims(&fixture.member("p1"), &having(&tag)));
     assert_eq!(after.status, StatusCode::OK);
     assert_ne!(after.tag(), tag);
@@ -86,9 +85,8 @@ fn the_claims_are_a_304_until_the_claims_store_changes() {
 /// ATM-724: which claims are held moves with the clock, not only with the store
 #[test]
 fn a_lease_running_out_is_a_new_version_though_the_store_is_unchanged() {
-    let shared = three_tasks();
-    let fixture = MemoryRuntime::of(shared.clone());
-    claim(&shared, "T-1", "claude:a", "/main", "2026-05-01T09:00:00Z");
+    let fixture = three_tasks();
+    claim(&fixture, "T-1", "claude:a", "/main", "2026-05-01T09:00:00Z");
     let tag = answer(get_claims(&fixture.member("p1"), &plain())).tag();
     let mut later = fixture.member("p1");
     later.runtime = later.runtime.clone().with_clock(Arc::new(FixedClock::at(
@@ -101,8 +99,7 @@ fn a_lease_running_out_is_a_new_version_though_the_store_is_unchanged() {
 
 #[test]
 fn the_worktrees_are_a_304_until_the_copies_or_the_claims_change() {
-    let shared = three_tasks();
-    let fixture = MemoryRuntime::of(shared.clone());
+    let fixture = three_tasks();
     let first = answer(get_worktrees(&fixture.member("p1"), &plain()));
     assert_eq!(first.status, StatusCode::OK);
     // Outside version control, atm-lib lists no working copy
@@ -113,7 +110,7 @@ fn the_worktrees_are_a_304_until_the_copies_or_the_claims_change() {
         StatusCode::NOT_MODIFIED
     );
     // The claims decide which copy of a task is stale: a claim made is a new version
-    claim(&shared, "T-1", "claude:a", "/main", HELD);
+    claim(&fixture, "T-1", "claude:a", "/main", HELD);
     assert_eq!(
         answer(get_worktrees(&fixture.member("p1"), &having(&tag))).status,
         StatusCode::OK
@@ -122,7 +119,7 @@ fn the_worktrees_are_a_304_until_the_copies_or_the_claims_change() {
 
 #[test]
 fn the_claims_and_the_worktrees_are_tagged_apart() {
-    let member = MemoryRuntime::of(three_tasks()).member("p1");
+    let member = three_tasks().member("p1");
     let claims = answer(get_claims(&member, &plain())).tag();
     let worktrees = answer(get_worktrees(&member, &plain())).tag();
     assert_ne!(claims, worktrees);

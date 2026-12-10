@@ -9,7 +9,6 @@ use atm_common::Task;
 use atm_common::environment::FakeEnvironment;
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
-use atm_lib::schemes::MemoryProject;
 use atm_lib::{MemoryStore, Project};
 use serde_json::{Map, Value, json};
 
@@ -128,7 +127,7 @@ fn store(list: Value, archive: Value, meta: Value) -> MemoryStore {
 
 /// An atm of memory parts at [`NOW`], its `default` workspace listing the project on `store` as `p1`.
 fn runtime_of(store: MemoryStore) -> MemoryRuntime {
-    MemoryRuntime::of(MemoryProject::new(store)).at_iso(NOW)
+    MemoryRuntime::of(store).at_iso(NOW)
 }
 
 /// `runtime`'s project, worked on by [`AGENT`].
@@ -190,7 +189,7 @@ pub fn command<C: clap::Subcommand>(words: &[&str]) -> C {
 /// holding `list`, in an environment whose home folder and atm's state folder are in `dir` (`home`, `state`), so a
 /// command never reads or writes the user's.
 pub fn folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
-    in_dir(dir, MemoryProject::new(store(list, json!([]), json!({}))))
+    in_dir(dir, runtime_of(store(list, json!([]), json!({}))))
 }
 
 /// [`folder_in`], its project keeping its reviews in memory on the test's clock (a person's drafts, where an agent's
@@ -198,28 +197,22 @@ pub fn folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
 pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
     let reviews =
         atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(atm_common::FixedClock::at_iso(NOW)));
-    let project = MemoryProject::new(store(list, json!([]), json!({})))
-        .with_reviews(Arc::new(std::sync::Mutex::new(reviews)));
-    in_dir(dir, project)
+    let runtime = runtime_of(store(list, json!([]), json!({})))
+        .with_reviews("p1", Arc::new(std::sync::Mutex::new(reviews)));
+    in_dir(dir, runtime)
 }
 
-/// `dir` as a command's folder, in an atm at [`NOW`] whose workspaces are kept in the files of its state folder in
-/// `dir` (`state`, none listed yet) and whose environment names its home folder there too (`home`); its project
-/// `project`, in memory.
-fn in_dir(dir: &TestDir, project: MemoryProject) -> WorkingFolder<'_> {
+/// `dir` as a command's folder, in `runtime` (at [`NOW`]) with its workspaces kept in the files of its state folder in
+/// `dir` (`state`, none listed yet) and its environment naming its home folder there too (`home`); its project
+/// `runtime`'s, in memory.
+fn in_dir(dir: &TestDir, runtime: MemoryRuntime) -> WorkingFolder<'_> {
     let home = dir.path().join("home").to_string_lossy().into_owned();
     let state = dir.path().join("state");
     let environment =
         FakeEnvironment::of(&[("HOME", &home), ("ATM_STATE_DIR", &state.to_string_lossy())]);
-    let scheme = atm_lib::schemes::MemoryScheme::default().with("p1", project);
-    let runtime = atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(state))
-        .with_clock(Arc::new(atm_common::FixedClock::at_iso(NOW)))
-        .with_environment(Arc::new(environment))
-        .with_scheme(Arc::new(scheme));
-    let address = atm_common::ProjectAddress::parse("memory:p1").expect("an address");
-    let project = runtime
-        .open_project(&address, false)
-        .expect("the project")
-        .with_actor(Some(AGENT.into()));
-    WorkingFolder::with(dir.path(), runtime, project)
+    let runtime = runtime
+        .with_state_dir(dir.path())
+        .keeping_workspaces_in_state_folder()
+        .in_environment(environment);
+    WorkingFolder::with(dir.path(), runtime.runtime(), opened(&runtime))
 }

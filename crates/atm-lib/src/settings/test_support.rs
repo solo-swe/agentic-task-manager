@@ -6,7 +6,6 @@ use serde_json::{Map, Value};
 
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 fn tasks_of(tasks: &Value) -> Vec<Task> {
     tasks
@@ -35,7 +34,7 @@ pub(super) fn without_data() -> Project {
 
 /// The project of `store`, opened in an atm in memory at 2026-05-01T08:00:00Z
 fn in_time(store: MemoryStore) -> Project {
-    MemoryRuntime::of(MemoryProject::new(store))
+    MemoryRuntime::of(store)
         .at_iso("2026-05-01T08:00:00Z")
         .open("p1")
 }

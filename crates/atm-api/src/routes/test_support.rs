@@ -1,13 +1,12 @@
 //! The routes' unit tests' fixtures (AGENTS.md, Testing conventions; ADR-013 §5): atm-lib's [`MemoryRuntime`], an
 //! `AtmRuntime` of memory parts, given the projects each test needs and what they hold. A route is a mapping
 //! of atm-lib onto HTTP: a test builds the state that gives each class of answer, and checks what the route makes of
-//! it (the status, the body, the `ETag`, the headers). A test keeps its [`MemoryProject`] and writes through it, so an
-//! `ETag` is seen to move with what it depends on.
+//! it (the status, the body, the `ETag`, the headers). A test keeps its [`MemoryRuntime`] and writes to the project it
+//! lists (`atm.open("p1")`), so an `ETag` is seen to move with what it depends on.
 
 use atm_common::{Error, Instant, ProjectId, Task, WorkspaceId};
 use atm_lib::MemoryStore;
 use atm_lib::runtime::MemoryRuntime;
-use atm_lib::schemes::MemoryProject;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde_json::{Map, Value, json};
@@ -25,8 +24,8 @@ pub(super) fn task(value: &Value) -> Task {
     Task::from_value(value.clone()).expect("a task")
 }
 
-/// A project in memory with these tasks (JSON) and `meta`, no archive, no reviews, outside version control.
-pub(super) fn project_with(tasks: &Value, meta: &Value) -> MemoryProject {
+/// Task data in memory with these tasks (JSON) and `meta`, no archive.
+pub(super) fn project_with(tasks: &Value, meta: &Value) -> MemoryStore {
     let tasks = tasks
         .as_array()
         .expect("a list of tasks")
@@ -34,11 +33,11 @@ pub(super) fn project_with(tasks: &Value, meta: &Value) -> MemoryProject {
         .map(task)
         .collect();
     let meta: Map<String, Value> = meta.as_object().cloned().unwrap_or_default();
-    MemoryProject::new(MemoryStore::new(tasks, Vec::new(), &meta).expect("task data"))
+    MemoryStore::new(tasks, Vec::new(), &meta).expect("task data")
 }
 
-/// A project in memory with these tasks, named `App`.
-pub(super) fn project(tasks: &Value) -> MemoryProject {
+/// Task data in memory with these tasks, named `App`.
+pub(super) fn project(tasks: &Value) -> MemoryStore {
     project_with(tasks, &json!({"project": "App"}))
 }
 
@@ -55,13 +54,14 @@ pub(super) fn folder_project(
     dir.path().join(name)
 }
 
-/// `task` claimed by `agent` in the worktree `worktree` until `until`, written as an agent's command does.
-pub(super) fn claim(project: &MemoryProject, task: &str, agent: &str, worktree: &str, until: &str) {
+/// `task` of `atm`'s project `p1` claimed by `agent` in the worktree `worktree` until `until`, written as an agent's
+/// command does.
+pub(super) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str, until: &str) {
     let claim = atm_common::Claim::from_value(&json!({
         "task": task, "agent": agent, "worktree": worktree,
         "claimed_at": "2026-05-01T07:00:00Z", "lease_expires_at": until,
     }));
-    opened(project)
+    atm.open("p1")
         .change(|work| {
             work.coordination.set_claim(task, &claim);
             Ok(())
@@ -69,19 +69,14 @@ pub(super) fn claim(project: &MemoryProject, task: &str, agent: &str, worktree: 
         .expect("claimed");
 }
 
-/// `task` added to the project's working tasks.
-pub(super) fn add_task(project: &MemoryProject, value: &Value) {
-    opened(project)
+/// `task` added to the working tasks of `atm`'s project `p1`.
+pub(super) fn add_task(atm: &MemoryRuntime, value: &Value) {
+    atm.open("p1")
         .change(|work| {
             work.tasks().push(task(value));
             Ok(())
         })
         .expect("added");
-}
-
-/// `project` opened to be written to, in an atm of its own: its task data is shared with every runtime listing it.
-fn opened(project: &MemoryProject) -> atm_lib::Project {
-    MemoryRuntime::of(project.clone()).open("p1")
 }
 
 /// `id` as a workspace's ID, which a test gives as a valid one

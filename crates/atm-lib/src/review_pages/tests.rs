@@ -254,9 +254,9 @@ fn a_round_the_review_doesnt_have_is_not_found() {
 
 #[test]
 fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
-    let memory = crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(
+    let memory = crate::runtime::MemoryRuntime::of(
         atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap(),
-    ))
+    )
     .open("p1");
     let query = ReviewQuery {
         status: vec!["open".into(), "merged".into()],

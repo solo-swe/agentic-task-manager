@@ -3,7 +3,6 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 fn task(v: Value) -> Task {
     Task::from_value(v).expect("a task")
@@ -27,7 +26,7 @@ fn project_with_archive(tasks: Value, archive: Value, meta: Value) -> Project {
         &serde_json::from_value(meta).expect("settings"),
     )
     .unwrap();
-    MemoryRuntime::of(MemoryProject::new(store))
+    MemoryRuntime::of(store)
         .open("p1")
         .with_actor(Some("alice".into()))
 }

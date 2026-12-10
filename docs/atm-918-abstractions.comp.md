@@ -180,11 +180,12 @@ flowchart TB
   its key into a kind: `StoreKind`, `VcsKind`, `ReviewStoreKind`); the file scheme reads the folder's config file and
   calls it, the memory scheme gives its parts (`Project::of_parts`). No folder, clock or environment is given to a
   project any more, and every project has a review store. The CLI's `WorkingFolder` holds its `AtmRuntime` and opens
-  folders through it; `AtmRuntime::of_project` is gone.
+  folders through it; `AtmRuntime::of_project` is gone. Round 2 (CR-291): tests seed an atm of memory parts
+  (`MemoryRuntime::of(tasks)`, `listing`, `with_reviews`, `with_vcs`) and open its projects as a front end does
+  (`atm.open("p1")`); `MemoryProject` and `MemoryScheme` are private to atm-lib.
 - **ATM-933 done (in review):** time typed: atm-common's `Instant`, the clock's, in every crate; spans `Duration`s;
   a time given on the command line parsed at the CLI's edge; files written unchanged.
-  **Next:** ATM-929's second round (tests open projects through the atm, `MemoryProject` private to the memory
-  scheme), ATM-930; ATM-931, ATM-932, ATM-934 (typed records); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
+  **Next:** ATM-930; ATM-931, ATM-932, ATM-934 (typed records); then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report
   and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry

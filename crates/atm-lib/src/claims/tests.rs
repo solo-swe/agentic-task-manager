@@ -4,7 +4,6 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The tests' now: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
@@ -34,7 +33,7 @@ fn project(claims: Value, actor: &str) -> Project {
     )
     .unwrap()
     .with_claims(json!({ "claims": claims }).as_object().unwrap());
-    MemoryRuntime::of(MemoryProject::new(store))
+    MemoryRuntime::of(store)
         .at(NOW)
         .open("p1")
         .with_actor(Some(actor.into()))

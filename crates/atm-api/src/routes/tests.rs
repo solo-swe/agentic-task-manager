@@ -2,11 +2,8 @@
 //! path answers what its read answers for the project or workspace it names, v2's in any workspace and v1's in
 //! `default`; anything else is 404.
 
-use std::sync::{Arc, Mutex};
-
 use atm_lib::runtime::MemoryRuntime;
-use atm_lib::schemes::MemoryProject;
-use atm_lib::{FakeRepository, ReviewMemoryStore};
+use atm_lib::{FakeRepository, MemoryStore};
 
 use super::test_support::{
     Answer, answer, having, plain, project_named, project_with, query, refusals, workspace_named,
@@ -129,22 +126,28 @@ fn a_usage_error_is_400_an_unknown_task_404_and_a_claim_held_by_another_409() {
     }
 }
 
-/// A project with a task, its reviews in memory and a working copy of `a.md`: every read has something to answer
-fn full(name: &str) -> MemoryProject {
+/// The task data of a project with a task
+fn full(name: &str) -> MemoryStore {
     project_with(
         &json!([{"id": "T-1", "name": format!("{name}'s task"), "status": "pending"}]),
         &json!({"project": name, "key": "T"}),
     )
-    .with_vcs(FakeRepository::with_files(&[("a.md", "# A\n")]).handle())
-    .with_reviews(Arc::new(Mutex::new(ReviewMemoryStore::new())))
+}
+
+/// `workspace` of `atm` listing as `p1` a project with a task, its reviews in memory (its own) and a working copy of
+/// `a.md`: every read has something to answer
+fn listing_full(atm: MemoryRuntime, workspace: &str, name: &str) -> MemoryRuntime {
+    atm.listing(workspace, "p1", full(name)).with_vcs_in(
+        workspace,
+        "p1",
+        FakeRepository::with_files(&[("a.md", "# A\n")]).handle(),
+    )
 }
 
 /// `work` and `default` each listing their own `p1`, called `Work` and `Default`.
 fn two_workspaces(dir: &atm_common::test_dir::TestDir) -> MemoryRuntime {
-    MemoryRuntime::default()
-        .listing("default", "p1", full("Default"))
-        .listing("work", "p1", full("Work"))
-        .with_state_dir(dir.path())
+    let atm = listing_full(MemoryRuntime::default(), "default", "Default");
+    listing_full(atm, "work", "Work").with_state_dir(dir.path())
 }
 
 fn served(projects: &Projects, path: &str, text: &str, request: &HeaderMap) -> Answer {

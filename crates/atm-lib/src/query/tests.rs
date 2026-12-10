@@ -3,7 +3,6 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 fn task(value: Value) -> Task {
     match value {
@@ -29,7 +28,7 @@ fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
 
 /// The project of `store`, opened in an atm in memory
 fn in_memory(store: MemoryStore) -> Project {
-    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
+    MemoryRuntime::of(store).open("p1")
 }
 
 fn project(tasks: Value) -> Project {

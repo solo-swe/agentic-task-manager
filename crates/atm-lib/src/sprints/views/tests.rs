@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use super::{SprintViews, sprint_views};
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The views' now, in these tests: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
@@ -44,9 +43,7 @@ fn views(working: Value, archive: Value, meta: &Value) -> SprintViews {
 
 /// The project of `store`, opened in an atm in memory at [`NOW`]
 fn in_memory(store: MemoryStore) -> Project {
-    MemoryRuntime::of(MemoryProject::new(store))
-        .at(NOW)
-        .open("p1")
+    MemoryRuntime::of(store).at(NOW).open("p1")
 }
 
 /// The local day `by` days from the tests' today, as `YYYY-MM-DD`

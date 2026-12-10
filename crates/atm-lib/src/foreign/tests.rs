@@ -15,7 +15,6 @@ use super::*;
 use crate::AtmRuntime;
 use crate::query::{Filters, task_views};
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 const API: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
 const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
@@ -45,19 +44,19 @@ fn the_api(status: &str) -> Value {
     json!({"id": API, "number": 1, "key_final": true, "name": "the API", "status": status})
 }
 
-/// Project B, in memory: ATM-1 in progress
-fn b() -> MemoryProject {
-    MemoryProject::new(store(&b_meta(), vec![the_api("in_progress")]))
+/// Project B's task data: ATM-1 in progress
+fn b() -> MemoryStore {
+    store(&b_meta(), vec![the_api("in_progress")])
 }
 
-/// Project A, in memory: LFB-1 depends on B's ATM-1
-fn a() -> MemoryProject {
+/// Project A's task data: LFB-1 depends on B's ATM-1
+fn a() -> MemoryStore {
     let task = json!({"id": POST, "number": 1, "key_final": true, "name": "a post", "status": "todo",
         "dependencies": [reference().to_string()]});
-    MemoryProject::new(store(
+    store(
         &json!({"id": "a-id", "format": 2, "key": "LFB", "next_number": 2}),
         vec![task],
-    ))
+    )
 }
 
 /// The atm each test starts from: `default` lists A as `p1` and B as `atm`
@@ -346,10 +345,10 @@ fn a_key_two_projects_share_is_shown_by_the_uuid() {
             .map(|(_, facts)| facts.key.clone())
     };
     assert_eq!(view(&runtime), Some(Some(("ATM-1".into(), false))));
-    let twin = MemoryProject::new(store(
+    let twin = store(
         &json!({"id": "c-id", "format": 2, "key": "atm", "next_number": 1}),
         Vec::new(),
-    ));
+    );
     let runtime = scene().listing("work", "twin", twin).runtime();
     assert_eq!(
         label(&runtime, &reference()),
@@ -414,7 +413,7 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
         Inbox::from_value(json!({"version": 1, "next": 2, "items": [item]})).unwrap(),
         Inbox::empty(),
     );
-    let runtime = MemoryRuntime::of(MemoryProject::new(with_inbox))
+    let runtime = MemoryRuntime::of(with_inbox)
         .listing("default", "atm", b())
         .runtime();
     let a = open(&runtime, "default.p1");
@@ -480,13 +479,13 @@ fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
     assert_eq!(named_version(&a).0[1], None);
 }
 
-/// A project in memory, its `meta.id` `id` and its key `key` (none for "")
-fn keyed(id: &str, key: &str) -> MemoryProject {
+/// The task data of a project, its `meta.id` `id` and its key `key` (none for "")
+fn keyed(id: &str, key: &str) -> MemoryStore {
     let mut meta = json!({"id": id, "format": 2, "next_number": 1});
     if !key.is_empty() {
         meta["key"] = json!(key);
     }
-    MemoryProject::new(store(&meta, Vec::new()))
+    store(&meta, Vec::new())
 }
 
 /// The project `workspace` lists as `id`, opened by the runtime, as a front end opens it

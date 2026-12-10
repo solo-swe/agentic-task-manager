@@ -422,8 +422,7 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
         inbox_of(json!([{"id": "IN-1", "state": "created", "created_at": "2026-11-04T09:00:00Z"}])),
         Inbox::empty(),
     );
-    let project =
-        crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(store)).open("p1");
+    let project = crate::runtime::MemoryRuntime::of(store).open("p1");
     let timeline = timeline(&project, november(), None, t(NOW)).unwrap();
     assert!(matches!(&timeline.tasks, TaskEvents::Each(events) if events.len() == 3));
     assert_eq!(timeline.inbox[0].id, "IN-1");

@@ -225,8 +225,8 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
 - The routes take atm-lib's `Member` and `Workspace` (`Workspaces::of(runtime)`), and a parsed `Query` of the
   request's `QueryString`; `routes/source.rs` (the `Source` traits, the `AtmLib` adapter and the fakes) is gone.
 - Their unit tests run on fixtures (`routes/test_support.rs`, `Fixture`): an `AtmRuntime` whose workspaces list
-  `memory:<workspace>.<id>` projects, each a `MemoryProject` with its tasks, reviews (`ReviewMemoryStore`) and, where
-  git is read, the `FakeRepository`; a project in a folder, or one that is gone, is a `TestDir`'s. One test file per
+  `memory:<workspace>.<id>` projects, each with its tasks, reviews (`ReviewMemoryStore`) and, where git is read, the
+  `FakeRepository` (since ATM-929's CR-291, seeded through `MemoryRuntime`); a project in a folder, or one that is gone, is a `TestDir`'s. One test file per
   route (`routes/<route>/tests.rs`); `routes/tests.rs` checks the dispatch: each path answers its route's own answer,
   in v2 and v1, in its own workspace only.
 - `FakeRepository` (a repository's files, commits and names, as a `MockVersionControl` answers them) moved from
@@ -536,16 +536,25 @@ the atm that opened it.
 - The schemes open a project in the runtime given (`ProjectScheme::open(address, runtime, tolerant)`): the file
   scheme reads the folder's configuration and calls `Project::open`, the project's address its root's; the memory
   scheme gives a `MemoryProject`'s parts, its configuration `store = memory`, its review store its own (empty unless a
-  test gives one).
+  test gives one). `MemoryProject` and `MemoryScheme` are private to atm-lib (`pub(crate)`), named only by the memory
+  scheme, its tests and `MemoryRuntime` (CR-291).
 - The CLI's `WorkingFolder` holds the `AtmRuntime` it runs in (loaded when first needed, `AtmRuntime::load`; a test's
   given) and opens folders through it (`WorkingFolder::open`); the claim watcher, the hook, the labeler, `atm db
   init` and `atm service` do too. `set_up_project` takes the runtime.
 - atm-review's `FileStore::open` no longer runs git: the counter's folder (in the git common dir) is found when a
   review is first numbered, so opening a project for a read runs no process.
 - Tests: `MemoryRuntime` opens its projects (`open(id)`), takes an environment (`in_environment`) and an ISO time
-  (`at_iso`), and shares its `FixedClock` (`clock()`) so a test moves the time of every project it opened. The CLI's
-  fixture opens its project in a `MemoryRuntime` (`folder_in` in an `AtmRuntime` whose workspaces are the test
-  folder's state files); atm-api's and the app's write through a runtime of their own.
+  (`at_iso`), and shares its `FixedClock` (`clock()`) so a test moves the time of every project it opened.
+- The test seam (CR-291: "go with atm.open("p1"), drop MemoryProject from tests"): a test seeds an atm of memory
+  parts with each project's task data, `MemoryRuntime::of(store)` (`default` listing it as `p1`) and
+  `listing(workspace, id, store)`, gives a project its review store or version control by its ID
+  (`with_reviews("p1", …)`, `with_vcs("p1", …)`, `with_vcs_in(workspace, id, …)` in another workspace), and opens it
+  with `atm.open("p1")`. The memory scheme shares a project's task data across opens, so a test that checks what a
+  command wrote opens it again, or keeps the `Project` it opened; a helper that writes (atm-api's `add_task` and
+  `claim`, the app's `add_task`) takes the `&MemoryRuntime` and opens the project itself. The CLI's `folder_in` keeps
+  the runtime's workspaces in the test folder's state files (`keeping_workspaces_in_state_folder`, with
+  `with_state_dir`), as `AtmRuntime::of` keeps them. No test outside the memory scheme's own and `MemoryRuntime`'s
+  names `MemoryProject` or `MemoryScheme`.
 - Typed strings: the kinds are enums; the configuration's keys are constants; `reviews::store` still returns a
   `Result` it never fails with, its callers' `?` left for ATM-925.
 - Behavior: see "Behavior changes made on the way".

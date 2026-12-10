@@ -9,7 +9,6 @@ use serde_json::{Map, Value, json};
 use super::{CopyBoard, CopyTask, WorktreeCopy, working_copies, worktree_copies};
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 fn store(tasks: &Value) -> MemoryStore {
     let tasks: Vec<Task> = tasks
@@ -40,7 +39,7 @@ fn project(main: &Value, others: &[(&str, Value)]) -> Project {
 
 /// The project of `store`, opened in an atm in memory
 fn in_memory(store: MemoryStore) -> Project {
-    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
+    MemoryRuntime::of(store).open("p1")
 }
 
 fn board(copy: &WorktreeCopy) -> &CopyBoard {

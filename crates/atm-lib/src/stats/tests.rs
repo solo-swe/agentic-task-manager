@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// 2026-11-01T00:00:00Z in ms (the stats' unit), and n minutes after it
 const T0: i64 = 1_793_491_200_000;
@@ -30,7 +29,7 @@ fn project(meta: &Value, tasks: &[Value], archive: &[Value]) -> Project {
         meta.as_object().unwrap(),
     )
     .unwrap();
-    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
+    MemoryRuntime::of(store).open("p1")
 }
 
 /// A done task with `minutes` of work, finished at minute `end`, by `by`

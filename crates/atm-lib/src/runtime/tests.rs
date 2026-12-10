@@ -5,15 +5,14 @@
 use std::sync::Arc;
 
 use atm_common::{
-    ConfigValues, Error, FakeEnvironment, FixedClock, Instant, ProjectAddress, ProjectEntry,
-    ProjectId, TASK_DIR, Task, WorkspaceId,
+    ConfigValues, Error, FakeEnvironment, Instant, ProjectAddress, ProjectEntry, ProjectId,
+    TASK_DIR, Task, WorkspaceId,
 };
 use atm_db::{MemoryStore, MemoryWorkspaceStore};
 use serde_json::{Map, json};
 
-use super::AtmRuntime;
+use super::{AtmRuntime, MemoryRuntime};
 use crate::AtmConfig;
-use crate::schemes::{MemoryProject, MemoryScheme};
 use atm_common::test_dir::TestDir;
 
 /// When the projects joined their workspaces: 2026-12-10T00:00:00Z
@@ -41,27 +40,37 @@ fn project_named(id: &str) -> ProjectId {
     ProjectId::parse(id).expect("a project ID")
 }
 
-/// A project in memory with one task, `T-1`
-fn app() -> MemoryProject {
+/// The task data of a project with one task, `T-1`
+fn app() -> MemoryStore {
     let task = Task::from_value(json!({"id": "T-1", "name": "One"})).unwrap();
-    MemoryProject::new(MemoryStore::new(vec![task], Vec::new(), &Map::new()).unwrap())
+    MemoryStore::new(vec![task], Vec::new(), &Map::new()).unwrap()
 }
 
-/// A runtime of parts: workspaces in memory, `default` and `work` both listing `memory:app` as `app-id`, on a fixed
+/// `workspace` of `runtime` listing as `id` too the project at `address`
+fn also_listing(runtime: &AtmRuntime, workspace: &str, id: &str, address: &str) {
+    runtime
+        .workspace_store()
+        .update(&workspace_named(workspace), &mut |record| {
+            record.add(ProjectEntry::new(id, id, address, AT));
+            Ok(true)
+        })
+        .unwrap();
+}
+
+/// A runtime of parts: workspaces in memory, `default` and `work` both listing `memory:default.p1` as `p1`, on a fixed
 /// clock in an environment of one variable
 fn of_parts() -> AtmRuntime {
-    let entry = || vec![ProjectEntry::new("app-id", "app", "memory:app", AT)];
-    let store = MemoryWorkspaceStore::new()
-        .with_projects(&WorkspaceId::default_workspace(), entry())
-        .with_projects(&workspace_named("work"), entry());
-    AtmRuntime::new(
-        AtmConfig::new("/nonexistent/atm-state".into()),
-        Arc::new(store),
-    )
-    .with_clock(Arc::new(FixedClock::at(CLOCK)))
-    .with_environment(Arc::new(FakeEnvironment::of(&[("ATM_AGENT", "claude:x")])))
-    .with_scheme(Arc::new(MemoryScheme::default().with("app", app())))
+    let runtime = MemoryRuntime::of(app())
+        .at(CLOCK)
+        .in_environment(FakeEnvironment::of(&[("ATM_AGENT", "claude:x")]))
+        .with_workspace("work")
+        .runtime();
+    also_listing(&runtime, "work", "p1", APP);
+    runtime
 }
+
+/// Where [`of_parts`]'s project is
+const APP: &str = "memory:default.p1";
 
 #[test]
 fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
@@ -88,9 +97,7 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
 fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
     let runtime = of_parts();
     for tolerant in [false, true] {
-        let project = runtime
-            .open_project(&memory("memory:app"), tolerant)
-            .unwrap();
+        let project = runtime.open_project(&memory(APP), tolerant).unwrap();
         assert_eq!(
             project.state_dir(),
             std::path::Path::new("/nonexistent/atm-state")
@@ -110,10 +117,8 @@ fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
 /// projects it opens; the project is where the runtime found it
 #[test]
 fn a_projects_runtime_is_the_one_that_opened_it() {
-    let project = of_parts()
-        .open_project(&memory("memory:app"), false)
-        .unwrap();
-    assert_eq!(project.address(), Some(memory("memory:app")));
+    let project = of_parts().open_project(&memory(APP), false).unwrap();
+    assert_eq!(project.address(), Some(memory(APP)));
     let runtime = project.runtime();
     let listed: Vec<WorkspaceId> = runtime
         .listed_workspaces()
@@ -133,7 +138,7 @@ fn a_projects_runtime_is_the_one_that_opened_it() {
         runtime.environment().var("ATM_AGENT").as_deref(),
         Some("claude:x")
     );
-    let again = runtime.open_project(&memory("memory:app"), false).unwrap();
+    let again = runtime.open_project(&memory(APP), false).unwrap();
     assert!(again.store().get_task("T-1").unwrap().is_some());
 }
 
@@ -154,7 +159,7 @@ fn a_scheme_it_has_none_of_or_a_project_its_scheme_hasnt_is_refused() {
         Arc::new(MemoryWorkspaceStore::new()),
     );
     assert!(matches!(
-        files.open_project(&memory("memory:app"), false),
+        files.open_project(&memory(APP), false),
         Err(Error::Invalid(_))
     ));
 }
@@ -184,7 +189,7 @@ fn a_project_two_workspaces_list_is_one_project() {
     let workspaces = runtime.workspaces();
     let mut one = workspaces
         .default_workspace()
-        .member(&project_named("app-id"))
+        .member(&project_named("p1"))
         .unwrap()
         .project()
         .unwrap();
@@ -197,7 +202,7 @@ fn a_project_two_workspaces_list_is_one_project() {
     let other = workspaces
         .get(&workspace_named("work"))
         .unwrap()
-        .member(&project_named("app-id"))
+        .member(&project_named("p1"))
         .unwrap();
     assert!(
         other
@@ -222,19 +227,12 @@ fn a_project_two_workspaces_list_is_one_project() {
 /// A memory project is missing when its scheme can't open it; one that is there is listed as there
 #[test]
 fn a_workspace_lists_whether_each_memory_project_is_there() {
-    let store = MemoryWorkspaceStore::new().with_projects(
-        &WorkspaceId::default_workspace(),
-        vec![
-            ProjectEntry::new("app-id", "app", "memory:app", AT),
-            ProjectEntry::new("gone-id", "gone", "memory:gone", AT),
-        ],
-    );
-    let runtime = AtmRuntime::new(AtmConfig::new("/s".into()), Arc::new(store))
-        .with_scheme(Arc::new(MemoryScheme::default().with("app", app())));
+    let runtime = MemoryRuntime::of(app()).runtime();
+    also_listing(&runtime, "default", "gone-id", "memory:gone");
     let members = runtime.workspaces().default_workspace().members();
     let missing: Vec<(Option<&str>, bool)> =
         members.iter().map(|m| (m.entry.id(), m.missing)).collect();
-    assert_eq!(missing, [(Some("app-id"), false), (Some("gone-id"), true)]);
+    assert_eq!(missing, [(Some("p1"), false), (Some("gone-id"), true)]);
     let gone = runtime
         .workspaces()
         .default_workspace()

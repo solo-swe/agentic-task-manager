@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use super::task_of;
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The task that keeps 12, and the one whose 12 a merge moved to 13 (its old key its alias now)
 const KEPT: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001";
@@ -24,16 +23,14 @@ fn task(id: &str, number: u64, aliases: &[&str]) -> Value {
     json!({"id": id, "number": number, "aliases": aliases, "name": id, "type": "feature", "status": "todo"})
 }
 
-/// A project in memory keyed ATM, of the task keeping 12 and the one whose 12 moved
-fn keyed() -> MemoryProject {
+/// The task data of a project keyed ATM, of the task keeping 12 and the one whose 12 moved
+fn keyed() -> atm_db::MemoryStore {
     let meta = json!({"format": 2, "key": "ATM", "next_number": 14});
     let tasks = [task(KEPT, 12, &[]), task(MOVED, 13, &["ATM-12"])]
         .into_iter()
         .map(|t| atm_common::Task::from_value(t.clone()).unwrap())
         .collect();
-    MemoryProject::new(
-        atm_db::MemoryStore::new(tasks, Vec::new(), meta.as_object().unwrap()).unwrap(),
-    )
+    atm_db::MemoryStore::new(tasks, Vec::new(), meta.as_object().unwrap()).unwrap()
 }
 
 /// [`keyed`], opened without version control
@@ -43,7 +40,7 @@ fn keyed_project() -> Project {
 
 /// [`keyed`], opened on version control `vcs`
 fn keyed_on(vcs: Vcs) -> Project {
-    MemoryRuntime::of(keyed().with_vcs(vcs)).open("p1")
+    MemoryRuntime::of(keyed()).with_vcs("p1", vcs).open("p1")
 }
 
 /// A history where `tasks.json` at [`HEAD`] gave 12 to `holder`

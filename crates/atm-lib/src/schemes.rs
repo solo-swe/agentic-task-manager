@@ -16,7 +16,9 @@ use crate::project::ProjectRuntime;
 mod memory;
 
 #[cfg(any(test, feature = "memory"))]
-pub use memory::{MEMORY_SCHEME, MemoryProject, MemoryScheme};
+pub use memory::MEMORY_SCHEME;
+#[cfg(any(test, feature = "memory"))]
+pub(crate) use memory::{MemoryProject, MemoryScheme};
 
 /// Opens the projects of one scheme.
 pub trait ProjectScheme: Send + Sync {

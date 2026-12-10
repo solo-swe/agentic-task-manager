@@ -57,8 +57,8 @@ pub use project::{Project, ProjectParts, ProjectRuntime};
 pub use runtime::AtmRuntime;
 pub use workspaces::{Workspace, Workspaces};
 
-/// A project's task data in memory: a front end's unit tests list it in a memory workspace as a
-/// [`schemes::MemoryProject`] and run their commands on the project opened from it.
+/// A project's task data in memory: a front end's unit tests list it in a [`runtime::MemoryRuntime`]
+/// (`MemoryRuntime::of(tasks)`) and run their commands on the project it opens (`open("p1")`).
 #[cfg(feature = "memory")]
 pub use atm_db::MemoryStore;
 
@@ -66,12 +66,13 @@ pub use atm_db::MemoryStore;
 #[cfg(feature = "memory")]
 pub use atm_db::MemoryWorkspaceStore;
 
-/// A project's reviews in memory: given to a front end's test project with [`schemes::MemoryProject::with_reviews`].
+/// A project's reviews in memory: given to a front end's test project with
+/// [`runtime::MemoryRuntime::with_reviews`].
 #[cfg(feature = "memory")]
 pub use atm_review::memory::MemoryStore as ReviewMemoryStore;
 
 /// A project's version control, mocked: given to a front end's test project with
-/// [`schemes::MemoryProject::with_vcs`], for what reads a repository (documents, review rounds): a
+/// [`runtime::MemoryRuntime::with_vcs`], for what reads a repository (documents, review rounds): a
 /// [`FakeRepository`]'s files and commits, or a mock's answers.
 #[cfg(feature = "memory")]
 pub use atm_vcs::fake::{FakeRepository, WorkingCopyFile};

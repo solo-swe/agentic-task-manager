@@ -9,7 +9,6 @@ use super::TaskSnapshot;
 use crate::project::Project;
 use crate::query::Filters;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The snapshot of `project` the filters keep, as it is served
 fn task_snapshot(project: &Project, filters: &Filters) -> atm_common::Result<Value> {
@@ -60,7 +59,7 @@ fn project(tasks: &Value, archived: &Value, meta: &Value) -> Project {
         meta.as_object().unwrap_or(&Map::new()),
     )
     .unwrap();
-    MemoryRuntime::of(MemoryProject::new(store))
+    MemoryRuntime::of(store)
         .at_iso("2026-05-01T08:00:00Z")
         .open("p1")
 }

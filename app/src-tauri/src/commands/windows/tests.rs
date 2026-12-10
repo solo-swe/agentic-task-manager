@@ -6,7 +6,6 @@ use atm_common::Task;
 use atm_common::environment::FakeEnvironment;
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
-use atm_lib::schemes::MemoryProject;
 use atm_lib::{FakeRepository, MemoryStore};
 use serde_json::{Value, json};
 use tauri::async_runtime::block_on;
@@ -16,17 +15,16 @@ use tauri::{App, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use super::super::tests::{json_of, recorded};
 use super::*;
 
-/// A project in memory with one task, T-1
-fn project() -> MemoryProject {
+/// Task data in memory with one task, T-1
+fn project() -> MemoryStore {
     let task = Task::from_value(json!({"id": "T-1", "name": "one", "status": "todo"})).unwrap();
-    MemoryProject::new(MemoryStore::new(vec![task], Vec::new(), &serde_json::Map::new()).unwrap())
+    MemoryStore::new(vec![task], Vec::new(), &serde_json::Map::new()).unwrap()
 }
 
-/// `project` given a second task, T-2, as another process would write it (in an atm of its own): its store tells its
-/// subscribers
-fn add_task(project: &MemoryProject) {
-    MemoryRuntime::of(project.clone())
-        .open("p1")
+/// `atm`'s project `id` given a second task, T-2, as another process would write it (opened apart from the app's):
+/// its store tells its subscribers
+fn add_task(atm: &MemoryRuntime, id: &str) {
+    atm.open(id)
         .change(|work| {
             work.tasks().push(
                 Task::from_value(json!({"id": "T-2", "name": "two", "status": "todo"})).unwrap(),
@@ -69,8 +67,8 @@ fn sent(received: &std::sync::mpsc::Receiver<tauri::ipc::InvokeResponseBody>) ->
 /// window ends it; another window can't
 #[test]
 fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_it() {
-    let (dir, p1) = (TestDir::new(), project());
-    let atm = MemoryRuntime::of(p1.clone());
+    let dir = TestDir::new();
+    let atm = MemoryRuntime::of(project());
     let (app, [main, other]) = app(&atm, &dir);
     let (channel, received) = recorded();
     let id = block_on(subscribe_workspace(
@@ -80,7 +78,7 @@ fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_
         channel,
     ))
     .expect("subscribed");
-    add_task(&p1);
+    add_task(&atm, "p1");
     assert_eq!(
         sent(&received),
         [json!({"workspace": "default", "project": null})]
@@ -92,15 +90,15 @@ fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_
         Ok(true)
     );
     assert_eq!(block_on(unsubscribe(main, app.state(), id)), Ok(false));
-    add_task(&p1);
+    add_task(&atm, "p1");
     assert_eq!(sent(&received), Vec::<Value>::new());
 }
 
 /// A project's subscription tells of its own changes as `{workspace, project}`, not another project's
 #[test]
 fn a_project_subscription_tells_of_its_own_changes_only() {
-    let (dir, p1, p2) = (TestDir::new(), project(), project());
-    let atm = MemoryRuntime::of(p1.clone()).listing("default", "p2", p2.clone());
+    let dir = TestDir::new();
+    let atm = MemoryRuntime::of(project()).listing("default", "p2", project());
     let (app, [main, _]) = app(&atm, &dir);
     let (channel, received) = recorded();
     block_on(subscribe_project(
@@ -111,9 +109,9 @@ fn a_project_subscription_tells_of_its_own_changes_only() {
         channel,
     ))
     .expect("subscribed");
-    add_task(&p2);
+    add_task(&atm, "p2");
     assert_eq!(sent(&received), Vec::<Value>::new());
-    add_task(&p1);
+    add_task(&atm, "p1");
     assert_eq!(
         sent(&received),
         [json!({"workspace": "default", "project": "p1"})]
@@ -125,8 +123,12 @@ fn a_project_subscription_tells_of_its_own_changes_only() {
 #[test]
 fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
     let dir = TestDir::new();
-    let in_git = project().with_vcs(FakeRepository::with_files(&[("a.md", "# A\n")]).handle());
-    let atm = MemoryRuntime::of(project()).listing("default", "p2", in_git);
+    let atm = MemoryRuntime::of(project())
+        .listing("default", "p2", project())
+        .with_vcs(
+            "p2",
+            FakeRepository::with_files(&[("a.md", "# A\n")]).handle(),
+        );
     let (app, [main, _]) = app(&atm, &dir);
     let state = || app.state::<AppState>();
     let unknown = AppError::NotFound("unknown workspace".into());

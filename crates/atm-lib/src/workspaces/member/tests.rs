@@ -7,8 +7,7 @@ use super::super::test_support::{a_project_with, project_named, workspace_named}
 use super::super::{MAX_SERVED_BYTES, StoreStamp, Workspaces, too_large};
 use super::Member;
 use crate::query::Filters;
-use crate::schemes::{MemoryProject, MemoryScheme};
-use crate::{AtmConfig, AtmRuntime};
+use crate::runtime::MemoryRuntime;
 use atm_common::test_dir::TestDir;
 
 /// A workspace listing `app`, its tasks T-1 and T-2; and the member
@@ -81,29 +80,11 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
 /// `app`, in memory, with this version control (none: a project outside one), listed in `default`
 fn in_memory(vcs: Option<atm_vcs::MockVersionControl>) -> Member {
     let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
-    let mut project = MemoryProject::new(store);
+    let mut atm = MemoryRuntime::default().listing("default", "app", store);
     if let Some(vcs) = vcs {
-        project = project.with_vcs(atm_vcs::Vcs::new(std::sync::Arc::new(vcs)));
+        atm = atm.with_vcs("app", atm_vcs::Vcs::new(std::sync::Arc::new(vcs)));
     }
-    let entries = vec![atm_common::ProjectEntry::new(
-        "app-id",
-        "app",
-        "memory:app",
-        atm_common::Instant::parse("2026-12-10T00:00:00Z").unwrap(),
-    )];
-    let store = atm_db::MemoryWorkspaceStore::new()
-        .with_projects(&atm_common::WorkspaceId::default_workspace(), entries);
-    AtmRuntime::new(
-        AtmConfig::new("/nonexistent/atm-state".into()),
-        std::sync::Arc::new(store),
-    )
-    .with_scheme(std::sync::Arc::new(
-        MemoryScheme::default().with("app", project),
-    ))
-    .workspaces()
-    .default_workspace()
-    .member(&project_named("app-id"))
-    .unwrap()
+    atm.member("app")
 }
 
 /// A document's version and the head are its version control's: outside one, neither

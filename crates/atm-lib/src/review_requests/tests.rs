@@ -14,7 +14,6 @@ use super::{
 use crate::project::Project;
 use crate::reviews::{Actor, ReviewRef, RoundKind, Status};
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 const BASE: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
@@ -55,7 +54,8 @@ fn repository() -> MockVersionControl {
 
 fn project_with(git: MockVersionControl, actor: &str) -> Project {
     let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
-    MemoryRuntime::of(MemoryProject::new(store).with_vcs(Vcs::new(Arc::new(git))))
+    MemoryRuntime::of(store)
+        .with_vcs("p1", Vcs::new(Arc::new(git)))
         .open("p1")
         .with_actor(Some(actor.into()))
 }

@@ -3,7 +3,6 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 fn task(value: Value) -> Task {
     match value {
@@ -21,7 +20,7 @@ fn project(tasks: Value, archive: Value) -> Project {
             .collect()
     };
     let store = MemoryStore::new(list(tasks), list(archive), &Map::new()).unwrap();
-    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
+    MemoryRuntime::of(store).open("p1")
 }
 
 fn ids(list: &[&str]) -> Vec<TaskId> {

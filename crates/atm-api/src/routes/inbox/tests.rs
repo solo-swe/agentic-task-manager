@@ -3,8 +3,8 @@
 //! each method and resource reach, what each change writes and the status it answers, and the read's `ETag`.
 
 use atm_common::inbox::InboxState;
+use atm_lib::MemoryStore;
 use atm_lib::inbox::{InboxPage, Listing};
-use atm_lib::schemes::MemoryProject;
 use serde_json::json;
 
 use atm_lib::runtime::MemoryRuntime;
@@ -14,20 +14,20 @@ use super::*;
 
 const INBOX: &str = "/api/v2/workspaces/default/projects/p1/inbox";
 
-/// A project keyed `APP`, its inbox empty.
-fn app() -> MemoryProject {
+/// The task data of a project keyed `APP`, its inbox empty.
+fn app() -> MemoryStore {
     project_with(&json!([]), &json!({"project": "App", "key": "APP"}))
 }
 
-/// `app()` with the open item 1 (`Open one`) and item 2 (`Old one`) discarded, as the user left them.
-fn with_items() -> (MemoryRuntime, MemoryProject) {
-    let project = app();
-    let fixture = MemoryRuntime::of(project.clone());
+/// An atm listing `app()` as `p1`, with the open item 1 (`Open one`) and item 2 (`Old one`) discarded, as the user
+/// left them.
+fn with_items() -> MemoryRuntime {
+    let fixture = MemoryRuntime::of(app());
     let mut user = fixture.member("p1").project_as_user().unwrap();
     inbox::add(&mut user, "Open one", None).unwrap();
     let old = inbox::add(&mut user, "Old one", None).unwrap();
     inbox::discard(&mut user, old.item.id(), "Done already").unwrap();
-    (fixture, project)
+    fixture
 }
 
 /// What atm-lib lists of the project `p1`.
@@ -98,7 +98,7 @@ fn only_a_projects_inbox_takes_changes() {
 
 #[test]
 fn the_list_is_the_state_and_the_archive_the_query_names() {
-    let (fixture, _) = with_items();
+    let fixture = with_items();
     for (text, which, archived) in [
         ("", Listing::Open, false),
         ("state=created", Listing::Open, false),
@@ -128,7 +128,7 @@ fn the_list_is_the_state_and_the_archive_the_query_names() {
 
 #[test]
 fn a_state_or_an_archive_that_isnt_one_is_a_bad_request() {
-    let (fixture, _) = with_items();
+    let fixture = with_items();
     for (text, error) in [
         ("state=open", "no inbox state \"open\""),
         ("archived=yes", "archived is 1 or 0"),
@@ -144,7 +144,7 @@ fn a_state_or_an_archive_that_isnt_one_is_a_bad_request() {
 /// version, even with the same items
 #[test]
 fn the_list_is_a_304_until_the_inbox_changes() {
-    let (fixture, _) = with_items();
+    let fixture = with_items();
     let tag = list(&fixture, "", &plain()).tag();
     assert!(tag.starts_with('"'), "{tag}");
     let again = list(&fixture, "", &having(&tag));
@@ -164,7 +164,7 @@ fn the_list_is_a_304_until_the_inbox_changes() {
 /// (ATM-918 R4): here, none, so none asked
 #[test]
 fn asked_of_you_with_none_asked_is_an_empty_list_a_poll_of_it_a_304() {
-    let (fixture, _) = with_items();
+    let fixture = with_items();
     let got = answer(get_asked(&fixture.member("p1"), &plain()));
     assert_eq!(got.status, StatusCode::OK);
     assert_eq!(got.unstamped(), json!({ "asked": [] }));
@@ -272,7 +272,7 @@ fn a_reply_is_written_and_answered_201_with_the_reply() {
 /// What atm-lib refuses: its status and message, and nothing written
 #[test]
 fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
-    let (fixture, _) = with_items();
+    let fixture = with_items();
     let before = items(&fixture);
     let open = item_in(&before, "created");
     let discarded = item_in(&before, "discarded");
@@ -329,7 +329,7 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
 
 #[test]
 fn a_body_that_isnt_the_request_is_a_bad_request_and_writes_nothing() {
-    let (fixture, _) = with_items();
+    let fixture = with_items();
     let before = items(&fixture);
     let open = item_in(&before, "created");
     for (method, resource, body) in [
@@ -383,7 +383,7 @@ fn a_body_that_isnt_the_request_is_a_bad_request_and_writes_nothing() {
 
 #[test]
 fn a_resource_no_route_has_is_404_and_a_method_it_isnt_for_405() {
-    let (fixture, _) = with_items();
+    let fixture = with_items();
     for (method, resource, status) in [
         (Method::GET, "", StatusCode::METHOD_NOT_ALLOWED),
         (Method::PUT, "", StatusCode::METHOD_NOT_ALLOWED),

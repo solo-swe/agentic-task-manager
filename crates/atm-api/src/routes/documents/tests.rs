@@ -44,7 +44,9 @@ fn commit(repo: &FakeRepository, name: &str) -> String {
 
 /// The project `p1`, its version control `repo`.
 fn member(repo: &FakeRepository) -> Member {
-    MemoryRuntime::of(project(&json!([])).with_vcs(repo.handle())).member("p1")
+    MemoryRuntime::of(project(&json!([])))
+        .with_vcs("p1", repo.handle())
+        .member("p1")
 }
 
 /// The project `p1`, outside version control.

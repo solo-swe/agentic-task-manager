@@ -193,8 +193,7 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
         &Map::new(),
     )
     .unwrap();
-    let project =
-        crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(store)).open("p1");
+    let project = crate::runtime::MemoryRuntime::of(store).open("p1");
     let report = check_project(&project, false).unwrap();
     assert_eq!(
         report,

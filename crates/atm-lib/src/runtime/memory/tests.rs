@@ -7,14 +7,14 @@ use atm_common::{Instant, TASK_DIR, Task};
 use serde_json::{Map, json};
 
 use super::MemoryRuntime;
-use crate::schemes::MemoryProject;
+use atm_common::WorkspaceId;
 use atm_common::test_dir::TestDir;
 use atm_db::MemoryStore;
 
-/// A project in memory holding the one task `id`.
-fn holding(id: &str) -> MemoryProject {
+/// Task data holding the one task `id`.
+fn holding(id: &str) -> MemoryStore {
     let task = Task::from_value(json!({"id": id, "name": id})).expect("a task");
-    MemoryProject::new(MemoryStore::new(vec![task], Vec::new(), &Map::new()).expect("task data"))
+    MemoryStore::new(vec![task], Vec::new(), &Map::new()).expect("task data")
 }
 
 /// The task IDs of `default`'s or `workspace`'s project `id`.
@@ -65,6 +65,50 @@ fn its_state_folder_is_one_in_the_folder_a_test_gives() {
 }
 
 #[test]
+fn its_workspaces_kept_in_its_state_folder_are_the_files_there_listing_none_of_its_projects() {
+    let dir = TestDir::new();
+    let work = WorkspaceId::parse("work").expect("a workspace ID");
+    let runtime = MemoryRuntime::of(holding("T-1"))
+        .with_state_dir(dir.path())
+        .keeping_workspaces_in_state_folder();
+    assert_eq!(runtime.workspaces().default_workspace().entries(), []);
+    assert!(
+        runtime
+            .runtime()
+            .workspace_store()
+            .create(&work)
+            .expect("made")
+    );
+    assert!(
+        runtime.runtime().workspace_store().exists(&work),
+        "kept for the next runtime"
+    );
+    assert!(
+        dir.path().join("state").is_dir(),
+        "written to its state folder"
+    );
+    assert!(
+        !MemoryRuntime::default()
+            .with_state_dir(dir.path())
+            .runtime()
+            .workspace_store()
+            .exists(&work),
+        "workspaces in memory don't read them"
+    );
+    assert_eq!(
+        runtime
+            .open("p1")
+            .store()
+            .record()
+            .expect("its record")
+            .tasks()
+            .len(),
+        1,
+        "its project still opened"
+    );
+}
+
+#[test]
 fn each_workspace_lists_its_projects_in_order_each_its_own_under_the_same_id() {
     let runtime = MemoryRuntime::of(holding("T-1"))
         .listing("default", "p2", holding("T-2"))
@@ -98,10 +142,10 @@ fn each_workspace_lists_its_projects_in_order_each_its_own_under_the_same_id() {
 
 #[test]
 fn a_memory_project_is_one_however_often_it_is_opened() {
-    let shared = holding("T-1");
-    let runtime = MemoryRuntime::of(shared.clone());
-    // Changed through another atm listing the same project
-    MemoryRuntime::of(shared.clone())
+    let runtime = MemoryRuntime::of(holding("T-1"));
+    // Changed through a copy of the atm, as a command changes it
+    runtime
+        .clone()
         .open("p1")
         .change(|work| {
             work.tasks().clear();
@@ -112,6 +156,36 @@ fn a_memory_project_is_one_however_often_it_is_opened() {
         task_ids(&runtime, "default", "p1").is_empty(),
         "the test's change seen"
     );
+}
+
+#[test]
+fn version_control_is_given_to_the_project_of_the_workspace_named() {
+    let at = |head: &str| {
+        let mut git = atm_vcs::MockVersionControl::new();
+        git.expect_head().return_const(Some(head.to_owned()));
+        atm_vcs::Vcs::new(std::sync::Arc::new(git))
+    };
+    let runtime = MemoryRuntime::of(holding("T-1"))
+        .listing("work", "p1", holding("W-1"))
+        .with_vcs("p1", at("aaa"))
+        .with_vcs_in("work", "p1", at("bbb"));
+    let head = |project: &crate::Project| project.vcs().and_then(|v| v.head());
+    assert_eq!(head(&runtime.open("p1")).as_deref(), Some("aaa"));
+    let work = runtime
+        .workspaces()
+        .get(&super::workspace_named("work"))
+        .expect("the workspace")
+        .member(&super::project_named("p1"))
+        .and_then(|m| m.project())
+        .expect("work's p1");
+    assert_eq!(head(&work).as_deref(), Some("bbb"), "work's own");
+}
+
+#[test]
+#[should_panic(expected = "a project in memory")]
+fn version_control_for_a_project_the_workspace_doesnt_list_fails_the_test() {
+    let git = atm_vcs::Vcs::new(std::sync::Arc::new(atm_vcs::MockVersionControl::new()));
+    let _ = MemoryRuntime::of(holding("T-1")).with_vcs_in("work", "p1", git);
 }
 
 #[test]

@@ -12,10 +12,10 @@ use serde_json::{Map, json};
 
 use super::Project;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::{MEMORY_SCHEME, MemoryProject};
+use crate::schemes::MEMORY_SCHEME;
 
-fn tasks() -> MemoryProject {
-    MemoryProject::new(MemoryStore::new(vec![], vec![], &Map::new()).unwrap())
+fn tasks() -> MemoryStore {
+    MemoryStore::new(vec![], vec![], &Map::new()).unwrap()
 }
 
 fn bare() -> Project {
@@ -44,7 +44,9 @@ fn a_project_tells_the_time_by_its_runtimes_clock() {
 fn a_project_works_through_the_version_control_it_was_given() {
     let mut git = atm_vcs::MockVersionControl::new();
     git.expect_head().return_const(Some("abc".to_owned()));
-    let project = MemoryRuntime::of(tasks().with_vcs(Vcs::new(Arc::new(git)))).open("p1");
+    let project = MemoryRuntime::of(tasks())
+        .with_vcs("p1", Vcs::new(Arc::new(git)))
+        .open("p1");
     assert_eq!(project.vcs().and_then(|v| v.head()).as_deref(), Some("abc"));
 }
 
@@ -81,7 +83,9 @@ fn a_reviewer_is_the_actor_or_someone() {
 fn a_project_keeps_the_review_store_it_was_given() {
     let reviews: Arc<Mutex<dyn atm_review::ReviewStore + Send>> =
         Arc::new(Mutex::new(atm_review::memory::MemoryStore::new()));
-    let project = MemoryRuntime::of(tasks().with_reviews(Arc::clone(&reviews))).open("p1");
+    let project = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::clone(&reviews))
+        .open("p1");
     assert!(Arc::ptr_eq(&project.review_store(), &reviews));
 }
 

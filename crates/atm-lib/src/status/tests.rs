@@ -3,7 +3,6 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The report of the tasks in `scope`, as `--json` prints it
 fn served(p: &Project, scope: &Filters) -> Value {
@@ -25,7 +24,7 @@ fn project(meta: Value, tasks: Value, claims: Value) -> Project {
     let store = MemoryStore::new(list, Vec::new(), &object(meta))
         .unwrap()
         .with_claims(&object(claims));
-    MemoryRuntime::of(MemoryProject::new(store)).open("p1")
+    MemoryRuntime::of(store).open("p1")
 }
 
 fn store(claims: Value, waiting: Value) -> Value {

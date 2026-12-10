@@ -12919,14 +12919,14 @@
       "description": "From CR-283 (ATM-920's review), on `Clock` (`crates/atm-common/src/clock.rs`): \"This should all turn to typed. i64 -> Instant and used as such everywhere\".\n\nToday a time is an `i64` of seconds since 1970 (UTC) from the clock, and an ISO 8601 `String` where it is written (`now_iso`, the task file's `at`/`*_at`, the coordination record, the reviews, the workspaces' records), parsed back with `time::parse_iso` where it is compared.\n\n## Do\n- atm-common's own `Instant`: a point in time, UTC, to the second as atm writes it (`YYYY-MM-DDTHH:MM:SSZ`). Not `std::time::Instant`, which is a monotonic reading inside one process: it can't be written down, read back or compared with another process's. Name clash: say in its doc comment that it isn't std's, and import std's by its path where both are needed.\n  - Made from the ISO text (`FromStr`/`TryFrom<&str>`, reading fractions of a second as atm does now) and from seconds where the system gives them; written by `Display` and serde as atm writes it, so every file is unchanged.\n  - Arithmetic with `std::time::Duration` (`+`, `-`, `duration_since`), ordering, the local time zone's day (`local_now`'s use).\n- `Clock::now() -> Instant`; `now_iso` and `local_now` go or become `Instant`'s; `FixedClock::at(Instant)`, `at_iso` stays for tests.\n- Every caller (atm-common's time helpers, the coordination record's leases, atm-db's claims and registry, atm-fs's locks, atm-review's stores, every atm-lib module, atm-api's routes, the CLI, the app) takes and gives `Instant` and `Duration`, not `i64` seconds and not ISO text; `time::parse_iso`/`format_iso` remain only inside `Instant`.\n- ATM-932's stored time and ATM-931's start time are this type.\n\n## Done\nNo time as `i64` or ISO `String` outside `Instant`; files written byte for byte as before; the checks pass, the CLI suite too.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md), in the same commit as the work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/clock.rs",
         "crates/atm-common/src/time.rs"
       ],
       "created_at": "2026-12-10T17:03:32Z",
-      "updated_at": "2026-12-10T17:32:05Z",
+      "updated_at": "2026-12-10T18:15:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12938,7 +12938,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 933,
       "started_at": "2026-12-10T17:32:05Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "95b0e2dd1b2a18b10551e7b7af0c16d602e6e54f",
+      "code_reviews": [
+        {
+          "id": "01a2612a-f965-72ad-a9ca-b4cac4398502",
+          "ref": "CR-292"
+        }
+      ],
+      "review_requested_at": "2026-12-10T18:15:36Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T18:15:36Z",
+          "kind": "review",
+          "text": "CR-292: Time typed: atm-common’s Instant, the clock’s, in every crate",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26110-503e-7218-8cb1-3655acee442c",

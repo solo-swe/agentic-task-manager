@@ -5,7 +5,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use atm_lib::schemes::MemoryProject;
 use atm_lib::{FakeRepository, ReviewMemoryStore};
 
 use atm_lib::runtime::MemoryRuntime;
@@ -21,22 +20,22 @@ fn repository() -> FakeRepository {
     FakeRepository::with_files(&[("a.txt", "one\ntwo\n"), ("docs/plan.md", "# Plan\n")])
 }
 
-/// A project keyed `APP` with the tasks `APP-1` and `APP-2`, its reviews in memory, on `repo`.
-fn reviewed(repo: &FakeRepository) -> MemoryProject {
-    project_with(
+/// An atm listing as `p1` a project keyed `APP` with the tasks `APP-1` and `APP-2`, its reviews in memory, on `repo`.
+fn reviewed(repo: &FakeRepository) -> MemoryRuntime {
+    MemoryRuntime::of(project_with(
         &json!([
             {"id": "APP-1", "name": "One", "status": "in_progress"},
             {"id": "APP-2", "name": "Two", "status": "pending"},
         ]),
         &json!({"project": "App", "key": "APP"}),
-    )
-    .with_vcs(repo.handle())
-    .with_reviews(Arc::new(Mutex::new(ReviewMemoryStore::new())))
+    ))
+    .with_vcs("p1", repo.handle())
+    .with_reviews("p1", Arc::new(Mutex::new(ReviewMemoryStore::new())))
 }
 
 /// The fixture: that project as `p1`, atm's state folder (the drafts) in `dir`.
 fn fixture(dir: &TestDir) -> MemoryRuntime {
-    MemoryRuntime::of(reviewed(&repository())).with_state_dir(dir.path())
+    reviewed(&repository()).with_state_dir(dir.path())
 }
 
 /// `fixture`'s project with the review `CR-1` opened, of `a.txt`, as the user.
@@ -225,8 +224,7 @@ fn a_page_atm_lib_refuses_is_its_status() {
 fn a_live_pages_poll_gets_a_304_while_its_working_copy_is_the_same() {
     let dir = TestDir::new();
     let repo = repository();
-    let project = reviewed(&repo);
-    let fixture = MemoryRuntime::of(project.clone()).with_state_dir(dir.path());
+    let fixture = reviewed(&repo).with_state_dir(dir.path());
     let opened = send(
         &fixture,
         &Method::POST,
@@ -256,7 +254,8 @@ fn a_live_pages_poll_gets_a_304_while_its_working_copy_is_the_same() {
     // A file written: another tag, and the page
     let mut changed = repo.clone();
     changed.file("a.txt").data.extend_from_slice(b"three\n");
-    let moved = MemoryRuntime::of(project.with_vcs(changed.handle())).with_state_dir(dir.path());
+    // The same project (its task data and reviews), on the changed working copy
+    let moved = fixture.clone().with_vcs("p1", changed.handle());
     let after = answer(get_review(
         &moved.member("p1"),
         &live,

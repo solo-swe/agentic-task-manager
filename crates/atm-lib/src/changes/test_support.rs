@@ -7,7 +7,6 @@ use serde_json::{Map, Value, json};
 
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The changes' now, in these tests: 2026-05-01T08:00:00Z
 pub(super) const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
@@ -54,7 +53,7 @@ pub(super) fn project_with(
     .unwrap()
     .with_claims(store_records.as_object().unwrap())
     .with_here(&format!("/wt/{branch}"), branch);
-    MemoryRuntime::of(MemoryProject::new(store))
+    MemoryRuntime::of(store)
         .at(NOW)
         .open("p1")
         .with_actor(Some(actor.into()))

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use atm_common::{FixedClock, Instant};
+use atm_lib::MemoryStore;
 use atm_lib::runtime::MemoryRuntime;
-use atm_lib::schemes::MemoryProject;
 
 use super::super::test_support::{
     Answer, NOW, add_task, answer, having, plain, project_with, query,
@@ -36,9 +36,9 @@ fn the_tests_times_are_the_ones_written() {
     assert_eq!(APRIL.to_string(), "2026-04-01T00:00:00Z");
 }
 
-/// A project with the sprint `S1` going since April, the release `1.0` planned for May 10th, and a task done this
-/// morning.
-fn planned(key: &str) -> MemoryProject {
+/// The task data of a project with the sprint `S1` going since April, the release `1.0` planned for May 10th, and a
+/// task done this morning.
+fn planned(key: &str) -> MemoryStore {
     project_with(
         &json!([{
             "id": format!("{key}-1"), "name": "One", "status": "done",
@@ -114,8 +114,7 @@ fn a_window_or_bucket_that_isnt_one_is_a_bad_request() {
 /// runs to now)
 #[test]
 fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
-    let one = planned("APP");
-    let fixture = MemoryRuntime::of(one.clone());
+    let fixture = MemoryRuntime::of(planned("APP"));
     let tag = get(&fixture.member("p1"), "", &plain()).tag();
     assert_ne!(tag, "");
     let again = get(&fixture.member("p1"), "", &having(&tag));
@@ -142,7 +141,7 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
     assert_ne!(moved.tag(), tag);
     // Another task done: another tag
     add_task(
-        &one,
+        &fixture,
         &json!({"id": "APP-2", "name": "Two", "status": "done",
                 "created_at": "2026-04-02T09:00:00Z", "completed_at": "2026-05-01T07:30:00Z"}),
     );

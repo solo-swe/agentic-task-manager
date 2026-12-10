@@ -143,7 +143,7 @@ fn a_projects_summary_is_worked_out_again_once_its_task_data_changed() {
 fn a_listing_counts_by_its_runtimes_day() {
     let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
     let clock = std::sync::Arc::new(atm_common::FixedClock::at_iso("2026-05-01T23:59:00Z"));
-    let runtime = crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(store))
+    let runtime = crate::runtime::MemoryRuntime::of(store)
         .runtime()
         .with_clock(clock.clone());
     let workspace = Workspaces::of(runtime).default_workspace();

@@ -90,8 +90,9 @@ its exit codes). atm-lib's `memory` feature re-exports the in-memory task store 
 - **CLI:** a command runs in a `WorkingFolder` (atm-cli's `commands.rs`): the folder it was run in, the atm it runs in
   (an `AtmRuntime`, loaded when first needed), the project there, opened through it the first time the command asks
   for it (a refusal or a dry run opens none), and who runs it (`--agent`, else whoever runs atm there). A unit test
-  gives it atm-lib's `MemoryRuntime` (an `AtmRuntime` of memory parts at a fixed time) and a project in it on
-  `MemoryStore` (a `MemoryProject`, with a review store of its own), its state folder the test's own or nowhere, and
+  gives it atm-lib's `MemoryRuntime` (an `AtmRuntime` of memory parts at a fixed time) seeded with the project's
+  `MemoryStore` (`MemoryRuntime::of(store)`, with a review store of its own) and the project opened in it
+  (`open("p1")`), its state folder the test's own or nowhere, and
   reads what the command printed (`output::out` and `output::err` are captured in tests). What runs around a command rather than in it stays on
   the process's folder: shell completion, the claims renewed and the watch reminder after each command, the claim
   watcher, the service, `atm init` and git's merge driver.
@@ -466,7 +467,7 @@ let project = runtime
 let maintenance = project.store_maintenance(); // the JSON-in-git store's own operations, or none
 let workspace = runtime.workspaces().default_workspace(); // a list of projects: summaries, search
 // unit tests (the `memory` feature): an atm of memory parts listing a project in memory
-let in_memory = MemoryRuntime::of(MemoryProject::new(store)).open("p1");
+let in_memory = MemoryRuntime::of(store).open("p1");
 ```
 
 ### 5.1 The functions

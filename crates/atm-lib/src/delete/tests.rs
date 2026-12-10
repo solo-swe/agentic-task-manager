@@ -3,7 +3,6 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 fn object(v: Value) -> Map<String, Value> {
     match v {
@@ -29,11 +28,11 @@ fn project(tasks: Value, archived: Value, claims: Value) -> Project {
     let meta: Value = serde_json::from_str(META).unwrap();
     let mut store = Map::new();
     store.insert("claims".into(), claims);
-    MemoryRuntime::of(MemoryProject::new(
+    MemoryRuntime::of(
         MemoryStore::new(list(tasks), list(archived), &object(meta))
             .unwrap()
             .with_claims(&store),
-    ))
+    )
     .open("p1")
     .with_actor(Some("Hakan Serce".into()))
 }
@@ -171,15 +170,11 @@ fn each_refusal_deletes_nothing_and_every_reason_is_given() {
 fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
     let here = |tasks: Value| {
         let meta = json!({"id": "here", "key": "ATM", "next_number": 6, "format": 2});
-        crate::schemes::MemoryProject::new(
-            MemoryStore::new(list(tasks), Vec::new(), &object(meta)).unwrap(),
-        )
+        MemoryStore::new(list(tasks), Vec::new(), &object(meta)).unwrap()
     };
     let there = |tasks: Value, archived: Value| {
         let meta = json!({"id": "there", "key": "LFB", "next_number": 9, "format": 2});
-        crate::schemes::MemoryProject::new(
-            MemoryStore::new(list(tasks), list(archived), &object(meta)).unwrap(),
-        )
+        MemoryStore::new(list(tasks), list(archived), &object(meta)).unwrap()
     };
     let fixture = crate::runtime::MemoryRuntime::of(here(json!([
         t(1, "todo", json!({})),

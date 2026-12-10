@@ -14,7 +14,7 @@ use super::*;
 
 /// `default` listing `p1` (the tasks `T-1` *Fix the needle* and `T-7` *Another needle*) and `p2` (`T-3` *A needle
 /// too*, `T-4` *Nothing*), and the workspace `work` listing nothing.
-fn two_projects() -> (MemoryRuntime, atm_lib::schemes::MemoryProject) {
+fn two_projects() -> MemoryRuntime {
     let one = project_with(
         &json!([
             {"id": "T-1", "name": "Fix the needle", "status": "pending"},
@@ -26,11 +26,10 @@ fn two_projects() -> (MemoryRuntime, atm_lib::schemes::MemoryProject) {
         {"id": "T-3", "name": "A needle too", "status": "pending"},
         {"id": "T-4", "name": "Nothing", "status": "pending"},
     ]));
-    let fixture = MemoryRuntime::default()
-        .listing("default", "p1", one.clone())
+    MemoryRuntime::default()
+        .listing("default", "p1", one)
         .listing("default", "p2", two)
-        .with_workspace("work");
-    (fixture, one)
+        .with_workspace("work")
 }
 
 fn change(projects: &Projects, method: &str, path: &str, body: Value) -> Answer {
@@ -65,7 +64,7 @@ fn workspace_ids(projects: &Projects) -> Vec<String> {
 
 #[test]
 fn the_workspaces_are_atm_libs_summary_stamped_and_never_cached() {
-    let (fixture, _) = two_projects();
+    let fixture = two_projects();
     let projects = Projects::of(fixture.workspaces());
     let got = answer(get_workspaces(&projects));
     assert_eq!(got.status, StatusCode::OK);
@@ -78,7 +77,7 @@ fn the_workspaces_are_atm_libs_summary_stamped_and_never_cached() {
 
 #[test]
 fn a_workspaces_projects_none_or_several_are_listed_as_atm_lib_lists_them() {
-    let (fixture, _) = two_projects();
+    let fixture = two_projects();
     let workspaces = fixture.workspaces();
     for (id, ids) in [("work", vec![]), ("default", vec!["p1", "p2"])] {
         let workspace = workspaces.get(&workspace_named(id)).expect("the workspace");
@@ -104,7 +103,7 @@ fn a_workspaces_projects_none_or_several_are_listed_as_atm_lib_lists_them() {
 /// A 304 until the listing's stamp changes: a project's task data here
 #[test]
 fn a_workspaces_projects_are_a_304_until_one_changes() {
-    let (fixture, one) = two_projects();
+    let fixture = two_projects();
     let workspaces = fixture.workspaces();
     let default = workspaces.default_workspace();
     let tag = answer(get_projects(&default, &plain())).tag();
@@ -112,7 +111,7 @@ fn a_workspaces_projects_are_a_304_until_one_changes() {
     assert_eq!(again.status, StatusCode::NOT_MODIFIED);
     assert_eq!(again.body, b"");
     add_task(
-        &one,
+        &fixture,
         &json!({"id": "T-8", "name": "New", "status": "pending"}),
     );
     let changed = answer(get_projects(
@@ -126,7 +125,7 @@ fn a_workspaces_projects_are_a_304_until_one_changes() {
 /// Per project, the working tasks every word of `q` (decoded, the first) is in; nothing for an empty query
 #[test]
 fn search_is_the_q_parameters_matches_per_project_never_cached() {
-    let (fixture, _) = two_projects();
+    let fixture = two_projects();
     let default = fixture.workspaces().default_workspace();
     for (text, found) in [
         ("q=needle", json!({"p1": ["T-1", "T-7"], "p2": ["T-3"]})),
@@ -155,7 +154,7 @@ fn search_is_the_q_parameters_matches_per_project_never_cached() {
 /// ATM-844: a workspace's members, as it lists them; a 304 until they change; an unknown workspace is a 404
 #[test]
 fn a_workspaces_members_are_listed_a_304_until_they_change() {
-    let (fixture, _) = two_projects();
+    let fixture = two_projects();
     let projects = Projects::of(fixture.workspaces());
     let members = |request: &HeaderMap| {
         answer(serve(
@@ -200,7 +199,7 @@ fn each_change_writes_and_answers_its_status_and_body() {
     // A project joins another workspace by its folder, read again: `default` lists one in a folder as `app` too
     let dir = atm_common::test_dir::TestDir::new();
     let app = folder_project(&dir, "app", &json!({"project": "App", "id": "app"}));
-    let (fixture, _) = two_projects();
+    let fixture = two_projects();
     let fixture = fixture.listing_folder("default", "app", &app);
     let projects = Projects::of(fixture.workspaces());
     let check = |got: &Answer, status: StatusCode| {
@@ -282,7 +281,7 @@ fn each_change_writes_and_answers_its_status_and_body() {
 /// What atm-lib refuses: its status and message, nothing written
 #[test]
 fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
-    let (fixture, _) = two_projects();
+    let fixture = two_projects();
     let projects = Projects::of(fixture.workspaces());
     let state = |p: &Projects| {
         json!([
@@ -363,7 +362,7 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
 
 #[test]
 fn a_body_that_isnt_the_request_is_a_400_and_writes_nothing() {
-    let (fixture, _) = two_projects();
+    let fixture = two_projects();
     let projects = Projects::of(fixture.workspaces());
     let before = json!([projects.workspaces.summary(), listed_in(&projects, "work")]);
     for (method, path, body) in [
@@ -415,7 +414,7 @@ fn a_body_that_isnt_the_request_is_a_400_and_writes_nothing() {
 
 #[test]
 fn a_method_a_resource_hasnt_is_a_405_and_a_resource_there_isnt_a_404() {
-    let (fixture, _) = two_projects();
+    let fixture = two_projects();
     let projects = Projects::of(fixture.workspaces());
     for (method, path, status) in [
         ("PUT", "/api/v2/workspaces", StatusCode::METHOD_NOT_ALLOWED),

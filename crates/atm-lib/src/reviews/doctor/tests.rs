@@ -13,7 +13,6 @@ use super::check;
 use crate::project::Project;
 use crate::reviews::{ReviewHeader, ReviewId, ReviewRef, ReviewStore, Status, create, store};
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 fn document(p: &Project) -> Value {
     p.store().record().unwrap().to_value()
@@ -149,9 +148,9 @@ fn a_review_naming_a_task_the_project_doesnt_have_is_warned_about() {
     let meta = json!({"format": 2, "key": "ATM", "next_number": 1});
     let keyed =
         atm_db::MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap();
-    let p =
-        MemoryRuntime::of(MemoryProject::new(keyed).with_reviews(Arc::new(Mutex::new(reviews))))
-            .open("p1");
+    let p = MemoryRuntime::of(keyed)
+        .with_reviews("p1", Arc::new(Mutex::new(reviews)))
+        .open("p1");
     assert_eq!(
         check(&p, &document(&p)).1,
         ["review CR-1: it names ATM-9, which isn't one of the project's tasks"]

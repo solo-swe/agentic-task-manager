@@ -10,7 +10,6 @@ use super::{
     awaited_reviews, store,
 };
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 mod folders;
 
@@ -46,8 +45,9 @@ fn review_of(tasks: &[&str], status: Status) -> NewReview {
 #[test]
 fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
     let own: Arc<Mutex<dyn ReviewStore + Send>> = Arc::new(Mutex::new(Reviews::new()));
-    let project =
-        MemoryRuntime::of(MemoryProject::new(tasks()).with_reviews(Arc::clone(&own))).open("p1");
+    let project = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::clone(&own))
+        .open("p1");
     let header = store(&project)
         .unwrap()
         .create_review(review_of(&["T-1"], Status::Waiting))
@@ -69,11 +69,7 @@ fn a_project_with_a_review_store_keeps_its_reviews_there_for_every_reader() {
 /// and by no other project
 #[test]
 fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
-    let atm = MemoryRuntime::of(MemoryProject::new(tasks())).listing(
-        "default",
-        "p2",
-        MemoryProject::new(tasks()),
-    );
+    let atm = MemoryRuntime::of(tasks()).listing("default", "p2", tasks());
     let project = atm.open("p1");
     assert_eq!(
         awaited_reviews(&project, "T-1").unwrap(),
@@ -105,7 +101,7 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
 
 #[test]
 fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it() {
-    let project = MemoryRuntime::of(MemoryProject::new(tasks())).open("p1");
+    let project = MemoryRuntime::of(tasks()).open("p1");
     assert_eq!(
         awaited_reviews(&project, "T-1").unwrap(),
         Vec::<String>::new()

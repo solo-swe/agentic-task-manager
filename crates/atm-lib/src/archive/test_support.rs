@@ -7,7 +7,6 @@ use serde_json::{Map, Value};
 use super::ArchivedId;
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The tests' now: 2026-05-01T08:00:00Z, so the default 14 days kept reach back to 2026-04-17
 pub(super) const NOW: &str = "2026-05-01T08:00:00Z";
@@ -35,9 +34,7 @@ pub(super) fn project_with(tasks: &Value, archived: &Value, meta: &Value) -> Pro
         meta.as_object().unwrap_or(&Map::new()),
     )
     .unwrap();
-    MemoryRuntime::of(MemoryProject::new(store))
-        .at_iso(NOW)
-        .open("p1")
+    MemoryRuntime::of(store).at_iso(NOW).open("p1")
 }
 
 /// A project with `tasks` and `archived`, and nothing in its meta

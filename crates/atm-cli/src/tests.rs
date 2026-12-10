@@ -223,9 +223,7 @@ fn a_command_renews_its_callers_due_claims() {
 /// unread is told nothing
 #[test]
 fn only_an_agent_with_something_to_watch_is_reminded() {
-    let memory = atm_lib::runtime::MemoryRuntime::of(atm_lib::schemes::MemoryProject::new(
-        atm_lib::MemoryStore::without_data(),
-    ));
+    let memory = atm_lib::runtime::MemoryRuntime::of(atm_lib::MemoryStore::without_data());
     let mut as_person = commands::WorkingFolder::with(
         Path::new("/no/project/here"),
         memory.runtime(),

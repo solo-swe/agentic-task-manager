@@ -3,7 +3,6 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::runtime::MemoryRuntime;
-use crate::schemes::MemoryProject;
 
 /// The project's summary as it is served
 fn served(project: &Project) -> Result<Value> {
@@ -40,9 +39,7 @@ fn project(tasks: &Value, meta: &Value) -> Project {
 
 /// The project of `store`, opened in an atm in memory at [`NOW`]
 fn in_memory(store: MemoryStore) -> Project {
-    MemoryRuntime::of(MemoryProject::new(store))
-        .at(NOW)
-        .open("p1")
+    MemoryRuntime::of(store).at(NOW).open("p1")
 }
 
 #[test]
