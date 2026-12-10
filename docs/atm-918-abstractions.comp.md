@@ -24,7 +24,7 @@ flowchart TB
     Coordination["CoordinationRecord: Claim, Completion, WaitingEntry, Resolution"]:::done
     HistoryEntry:::done
     EditsAsMethods["a task's edits as methods: Task (notes, touch, back to to do, attempts, sprint), Vocabulary (statuses of a kind); NoteKind, Actor (ATM-923)"]:::done
-    StoredMeta["stored_meta() still public (ATM-924)"]:::todo
+    StoredMeta["stored_meta private to ProjectRecord; meta() whole only for the REST snapshot (ATM-924)"]:::done
   end
 
   subgraph db["atm-db: the stores"]
@@ -150,7 +150,9 @@ flowchart TB
   unit tests' hand-made folders gone.
 - **ATM-923 done (in review):** `edits.rs` gone: its functions are methods of `Task` and `Vocabulary`, a note's kind
   is `NoteKind`, who changes a task an `Actor`; time stamps, sprint and status IDs left for ATM-925.
-  **Next:** the follow-ups, each its own task (ATM-924, ATM-926 to ATM-928), each typing the strings it
+- **ATM-924 done (in review):** `stored_meta` private to the record; the REST snapshot reads `meta()` whole on
+  purpose, the phases view migrates the record's own document.
+  **Next:** the follow-ups, each its own task (ATM-926 to ATM-928), each typing the strings it
   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
   unit coverage of the front ends, the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run

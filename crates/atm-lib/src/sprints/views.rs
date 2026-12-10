@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use atm_common::time::{days_until, end_of_day};
 use atm_common::{Kind, Result, Sprint, SprintState, Task, Vocabulary};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::in_backlog;
 use crate::project::Project;
@@ -157,10 +157,8 @@ fn with_planned<T>(
     if !phased {
         return Ok(f(vocab, &working, &archived, false));
     }
-    let mut document = json!({
-        "meta": store.record()?.stored_meta().cloned().unwrap_or_else(|| json!({})),
-        "tasks": working.iter().map(|t| t.to_value()).collect::<Vec<_>>(),
-    });
+    // The migration works on the stored document: the record's own, its working tasks included
+    let mut document = store.record()?.to_value();
     let mut archive: Vec<Value> = archived.iter().map(|t| t.to_value()).collect();
     atm_db::jsongit::migrate::phases_to_sprints(
         &mut document,

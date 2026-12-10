@@ -105,9 +105,11 @@ impl ProjectRecord {
         self.tasks.iter().find(|t| t.id() == Some(id))
     }
 
-    /// The settings (`meta`), none when the record has none that are an object.
+    /// The settings (`meta`) whole, none when the record has none that are an object. For what passes them on as
+    /// they are: the REST API's snapshot, which the dashboard reads. A rule reads the setting it needs through the
+    /// record's own methods.
     #[must_use]
-    pub(crate) fn meta(&self) -> Option<&Map<String, Value>> {
+    pub fn meta(&self) -> Option<&Map<String, Value>> {
         self.fields.get(META).and_then(Value::as_object)
     }
 
@@ -131,9 +133,8 @@ impl ProjectRecord {
             .expect("meta was made an object just above")
     }
 
-    /// The settings as the stored value, whatever it is (`atm doctor` reads it so).
-    #[must_use]
-    pub fn stored_meta(&self) -> Option<&Value> {
+    /// The settings as the stored value, whatever it is: what the record's own reads start from.
+    fn stored_meta(&self) -> Option<&Value> {
         self.fields.get(META)
     }
 
@@ -141,7 +142,7 @@ impl ProjectRecord {
     /// number of at least 1.
     #[must_use]
     pub fn format(&self) -> Option<u64> {
-        match self.fields.get(META).and_then(|m| m.get("format")) {
+        match self.stored_meta().and_then(|m| m.get("format")) {
             None => Some(LEGACY_FORMAT),
             Some(v) => v.as_u64().filter(|n| *n >= 1),
         }
@@ -156,8 +157,7 @@ impl ProjectRecord {
     /// The project's short name (`meta.key`), if it has one.
     #[must_use]
     pub fn key(&self) -> Option<&str> {
-        self.fields
-            .get(META)
+        self.stored_meta()
             .and_then(|m| m.get("key"))
             .and_then(Value::as_str)
     }

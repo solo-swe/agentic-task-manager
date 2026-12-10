@@ -65,13 +65,7 @@ impl Default for TaskSnapshot {
 /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
 pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
     let store = project.store();
-    let meta = store
-        .record()?
-        .stored_meta()
-        .filter(|m| atm_common::py::truthy(m))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let meta = store.record()?.meta().cloned().unwrap_or_default();
     let archive_hint = if filters.archived {
         None
     } else {

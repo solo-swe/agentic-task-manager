@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-923 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -354,6 +354,22 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   - `start` and `complete`'s `by` (`Option<&str>`).
 - Behavior: one edge case. A lapse's failure note naming an agent whose name is over 500 characters is now left out,
   where it was written whole before. The CLI suite passes unchanged.
+
+## ATM-924: the project's meta, private to the record
+
+- `ProjectRecord::stored_meta` (the stored value, whatever it is) is private: the record's own reads (`format`, `key`)
+  start from it.
+- Its two readers outside:
+  - The REST snapshot (`snapshot.rs`) passes `meta` on whole, as the dashboard reads it. That is kept on purpose,
+    through `ProjectRecord::meta()`, now public and documented for that use: the settings when they are an object,
+    and an empty object otherwise, as before.
+  - The sprints' view of an unmigrated project (`sprints/views.rs`) runs the phases migration on a copy of the stored
+    document. The copy is now the record's own (`to_value()`) instead of a document rebuilt from `meta` and the
+    working tasks. Both stores list exactly the record's tasks, so it is the same document.
+- atm-lib's archive test support reads what is stored through `to_value()`, as the CLI's test project does.
+- Typed strings: nothing new. The project's key (`key()`, `Option<&str>`) runs through every keyed lookup, so it is
+  left for ATM-925's audit, with the other IDs.
+- Behavior: none.
 
 ## The stores' contracts
 

@@ -22643,11 +22643,11 @@
       "description": "Follow-up of ATM-918 (the domain model, step 3). `crates/atm-common/src/edits.rs` still holds a task's edits as free functions: `add_note`, `touch`, `back_to_todo`, `end_attempt`, `set_sprint`, and the vocabulary's `statuses_of` and `status_for`.\n\n## Do\n- Each a method of what it changes (`Task`, `Vocabulary`); `check_note` and `answer_note` beside the note they make.\n- Their callers in atm-lib (`state`, `lifecycle`, `edit`, `sprints`, `summary`, `code`, `stats`, `changes`) on the methods.\n- Their unit tests moved with them, every case kept.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a status, an actor, a sprint's ID, a time stamp), and give it one where it is, parsed at the front ends' edges (AGENTS.md, Naming and types). A note's text is free text. ATM-925 only audits for what is left at the end.\n\n## Done\n`edits.rs` gone or holding only what belongs to no type; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T15:02:01Z",
+      "updated_at": "2026-12-10T15:08:45Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22659,7 +22659,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 923,
       "started_at": "2026-12-10T15:02:01Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "927258f40bbe044d390dc35b62d7dbf39a80dea2",
+      "code_reviews": [
+        {
+          "id": "01a2607f-e9c4-71af-ae38-6b2db5f68b08",
+          "ref": "CR-286"
+        }
+      ],
+      "review_requested_at": "2026-12-10T15:08:45Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T15:08:45Z",
+          "kind": "review",
+          "text": "CR-286: A task's edits as methods",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a25f46-653e-72ef-a426-96e0aa091ba6",
@@ -22671,11 +22688,11 @@
       "description": "Follow-up of ATM-918 (the domain model). `ProjectRecord::stored_meta` (`crates/atm-common/src/project_record.rs`) hands out the project's `meta` as raw JSON; atm-lib's `snapshot.rs` and `sprints/views.rs` read it, besides tests.\n\n## Do\n- Each reader on the typed record's own fields; what only raw JSON can answer (a migration, `check`) stays explicit there.\n- `stored_meta` private to the record, or gone.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (the project's ID, its key, a workflow's type), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nNo raw `meta` outside the record but where kept on purpose; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:29:27Z",
+      "updated_at": "2026-12-10T15:08:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22685,7 +22702,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 924
+      "number": 924,
+      "started_at": "2026-12-10T15:08:51Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a25f46-6fe3-734d-96bd-a20beb414c24",
@@ -22711,7 +22730,7 @@
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T15:08:05Z",
+      "updated_at": "2026-12-10T15:10:04Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22728,6 +22747,12 @@
           "kind": "note",
           "text": "From ATM-923: `Task`’s writing API still takes time stamps (`at: &str`), a sprint’s ID (`set_sprint`), a status’s ID (`status_for`, `set_status`) and `start`/`complete`’s `by` (`Option<&str>`) as text. Each needs a type of its own first; see the handoff’s ATM-923 section.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-10T15:10:04Z",
+          "kind": "note",
+          "text": "From ATM-924: the project’s key (`ProjectRecord::key`, `Option<&str>`) is still text; it runs through every keyed lookup.",
+          "by": "claude:04883633"
         }
       ]
     },
@@ -22741,11 +22766,11 @@
       "description": "Follow-up of ATM-918. What talks to Tauri or binds a port has no unit tests: the app's window commands (`app/src-tauri/src/commands/windows.rs`, 0%), its start (`lib.rs`, 18%), and atm-api's server start (`crates/atm-api/src/lib.rs`, 14%: choosing the port, serving).\n\n## Do\nFor each, decide with the user: its logic on a real seam and unit-tested there, every case; or what really needs a window or a socket, left to the integration tests and said so.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a window's label, a port, an address), and give it one where it is. ATM-925 only audits for what is left at the end.\n\n## Done\nEach one unit-tested or named as integration-only with its reason; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T09:29:27Z",
+      "updated_at": "2026-12-10T15:10:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22755,7 +22780,14 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 926
+      "number": 926,
+      "waiting_on": "user",
+      "questions": [
+        "App window commands (`app/src-tauri/src/commands/windows.rs`): I recommend unit tests on Tauri’s mock runtime (`tauri::test`, which `windows.rs` already uses), with a `MemoryRuntime` workspace: subscribe to each kind, a missing workspace or project, unsubscribe. `agents_status` and `connect_agents` read the user’s real folders (`UserFolders::of_user()`). Should those folders come from `AppState`, so a `TestDir` stands in? OK?",
+        "The app’s start (`app/src-tauri/src/lib.rs`, 18%) builds the real app and window. I recommend leaving it to the integration tests, with that reason stated in the handoff. OK?",
+        "atm-api’s `serve` (`crates/atm-api/src/lib.rs`, 14%): choosing the port (`listen`, `port_in_use`) and the serve loop need real sockets and signals, so I recommend leaving them integration-only. The server record (written at the start, `forget` at the end: only this process’s own) can be unit-tested in a `TestDir`. OK, or should the port choice go behind a seam?"
+      ],
+      "blocked_at": "2026-12-10T15:10:28Z"
     },
     {
       "id": "01a25f46-7689-7163-a0d7-400d7be2386e",
@@ -22767,11 +22799,11 @@
       "description": "Follow-up of ATM-918. The CLI's commands still on the process's own folder have no unit tests: `atm service` and `atm _serve` (`commands/maintenance.rs`, 14% of lines), `process.rs` (0%), completion (20%), the auto heartbeat and the watch reminder, the claim watcher, `atm init`, the merge driver; and `main.rs` (8%).\n\n## Do\nFor each, decide with the user: its logic on a real seam (the runtime, a `WorkingFolder`) and unit-tested there, every case; or what really needs a process, a port or the user's shell, left to the CLI suite and said so.\n\n## Typed strings\nEvery `str` and `String` this task touches or adds: ask whether it is any text or a value with its own type (a port, an address, a path, a shell's name), and give it one where it is, parsed where the command reads its arguments. ATM-925 only audits for what is left at the end.\n\n## Done\nEach one unit-tested or named as integration-only with its reason; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:23Z",
-      "updated_at": "2026-12-10T09:29:27Z",
+      "updated_at": "2026-12-10T15:10:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22781,7 +22813,14 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 927
+      "number": 927,
+      "waiting_on": "user",
+      "questions": [
+        "main.rs (8%): I recommend unit tests for its pure parts (`leading_dir`, `wants_json`, `agent_arg`, `as_someone_else`, `parse_error`, and the command table: `renews_claims`, `reminds_to_watch`, `refreshes_server`, `agent_is_a_filter`, one row per command), and moving `renew_own_claims` and `remind_to_watch` onto a `WorkingFolder`, so they are unit-tested in memory. `main` and `run` (the process’s arguments, exit code and cwd) stay with the CLI suite. OK?",
+        "`process.rs` (0%: pids, process start times, signals, the shell’s pid) and `atm service`/`atm _serve` starting and stopping a detached server need a real process and a port. I recommend leaving them to the CLI suite, with that reason stated, and unit-testing only the decisions around them (is the recorded server ours and current, what to restart) on the state folder in a `TestDir`. OK?",
+        "Completion (20%), `atm init`, the merge driver, the claim watcher and the heartbeat: I recommend running each as a command in a `WorkingFolder` (`atm init` and the merge driver on a `TestDir` folder; completion by the script text it prints per shell, with the shell’s name typed as an enum), all unit-tested. The claim watcher’s loop (it lives as long as a shell) stays with the CLI suite. OK?"
+      ],
+      "blocked_at": "2026-12-10T15:10:33Z"
     },
     {
       "id": "01a25f4f-6933-7365-bd54-10be9b46a0ec",
