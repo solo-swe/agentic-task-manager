@@ -73,8 +73,9 @@ flowchart TB
     ApiSource["atm-api Source traits: typed returns, no JSON left (documents, inbox, its changes last)"]:::done
     AppWorkspaces["the app takes Workspaces"]:::done
     Folder["WorkingFolder (atm-cli): the folder a command runs in, its project opened once when asked, who runs it; output read by the test"]:::done
-    CliDone["on MemoryStore, tested: label, release, component, sprint, project"]:::done
-    CliTodo["on MemoryStore, still to do: task, inbox, claim, loop, vcs, review, db, agents, completion, maintenance"]:::doing
+    CliDone["on MemoryStore, tested: label, release, component, sprint, project, task, claim, loop, vcs, db, doctor, inbox, agents --project"]:::done
+    CliTodo["on MemoryStore, still to do: review (its store in memory)"]:::doing
+    CliProcess["kept on the process's folder: completion, the auto heartbeat and the watch reminder, the claim watcher, service, init, the merge driver"]:::kept
     Foreign["the registry looked up in the project's state folder (other_projects, registered_project, the key warning); the default base asked of its version control"]:::done
   end
 
@@ -95,7 +96,11 @@ flowchart TB
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a
   project on atm-lib's `MemoryStore` (the `memory` feature, a dev-dependency only, so the CLI's own code still can't
   reach a store) and read what the command printed (`output::out`, `output::err`). Done: `atm label`, `release`,
-  `component`, `sprint`, `project`. On the way: the other projects are looked up in the project's state folder, not the
+  `component`, `sprint`, `project`, `task`, `claim`, `loop`, `vcs`, `db`, `doctor`, `inbox` and `agents` (with
+  `--project`, in a folder of the test's own; the user's folders are atm-lib's to test, on folders of their own).
+  What runs around a command rather than in it stays on the process's folder: shell completion, the claims renewed and
+  the watch reminder after each command (atm-lib's rules, tested there), the claim watcher, the service, `atm init`
+  and git's merge driver. On the way: the other projects are looked up in the project's state folder, not the
   process's, and the remote's default branch is asked of the project's version control, so a unit test reads neither
   the user's workspaces nor git.
 - **Done last:** the agents' record (`SkillRecord` of `RecordedSkill`s, read by its fields, each entry kept whole when
@@ -118,5 +123,5 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** the CLI's other commands (task, inbox, claim, loop, vcs, review, db, agents, completion, maintenance).
+- **Next:** `atm review`, on a review store in memory (`Project::with_reviews`).
 - **Then:** the rename, the docs, coverage and the review.

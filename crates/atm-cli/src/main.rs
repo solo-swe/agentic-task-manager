@@ -442,7 +442,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
         Command::Release(command) => commands::release::run(command, ctx, folder).map(|()| 0),
         Command::Component(command) => commands::component::run(command, ctx, folder).map(|()| 0),
         Command::Label(command) => commands::label::run(command, ctx, folder).map(|()| 0),
-        Command::Inbox(command) => commands::inbox::run(command, ctx, &cwd).map(|()| 0),
+        Command::Inbox(command) => commands::inbox::run(command, ctx, folder).map(|()| 0),
         Command::Loop(command) => commands::loop_::run(command, ctx, folder),
         Command::Claim(command) => commands::claim::run(command, ctx, folder).map(|()| 0),
         Command::Review(command) => commands::review::run(command, ctx, &cwd),
@@ -468,7 +468,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
             commands::maintenance::service(&args, ctx, &cwd).map(|()| 0)
         }
         Command::Serve { home, port } => Ok(commands::maintenance::serve(&home, port)),
-        Command::Agents(command) => commands::agents::run(command, ctx, &cwd),
+        Command::Agents(command) => commands::agents::run(command, ctx, folder),
         Command::Help => {
             print!("{}", cli_command().render_long_help());
             Ok(0)

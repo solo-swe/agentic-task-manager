@@ -8,12 +8,11 @@ use std::path::Path;
 use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ReplyKind, ShownItem};
 use atm_common::{Error, Result};
 use atm_lib::Project;
-use atm_lib::actor::agent_identity;
 use atm_lib::inbox;
 use clap::{Args, Subcommand};
 use serde_json::json;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// An item's text: given, or from a file.
 #[derive(Debug, Args, Default)]
@@ -145,10 +144,6 @@ pub enum InboxCommand {
     },
 }
 
-fn opened(cwd: &Path, agent: Option<&str>) -> Result<Project> {
-    Ok(Project::open(cwd)?.with_actor(Some(agent_identity(agent, cwd))))
-}
-
 fn text_of(text: Text, cwd: &Path) -> Result<String> {
     match (text.text, text.text_file) {
         (Some(text), _) => Ok(text),
@@ -245,18 +240,13 @@ fn print_thread(item: &InboxItem) {
     }
 }
 
-/// The project an inbox is read from (ATM-773): this one, or the user's registered one `project` names (its key or
-/// ID, never a path), read only.
-fn inbox_project(cwd: &Path, project: Option<&str>) -> Result<Project> {
-    let here = Project::open(cwd)?;
-    match project {
-        None => Ok(here),
-        Some(name) => Project::open(&atm_lib::foreign::registered_project(
-            &here.state_dir(),
-            name,
-            here.root(),
-        )?),
-    }
+/// The user's registered project `name` names (its key or ID, never a path), other than `here` (ATM-773).
+fn other_project(here: &Project, name: &str) -> Result<Project> {
+    Project::open(&atm_lib::foreign::registered_project(
+        &here.state_dir(),
+        name,
+        here.root(),
+    )?)
 }
 
 /// An item as `atm inbox show` and `reply` take it: `ATM-IN-3` or `IN-3`; another registered project's by its key
@@ -310,15 +300,24 @@ struct ListOf<'a> {
 
 /// `atm inbox list`: the items `state` names (the open ones without it), of the inbox or its archive, of this project
 /// or another registered one; `mine`, those the one asking added (from this project, to another's)
-fn list(ctx: Context, cwd: &Path, of: &ListOf) -> Result<()> {
-    let project = inbox_project(cwd, of.project)?;
-    let mut listed = inbox::list(&project, inbox::listing_of(of.state)?, of.archived)?;
+fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
+    let listing = inbox::listing_of(of.state)?;
+    let who = folder.actor(of.agent).to_string();
+    let here = folder.project()?;
+    let from = match of.project {
+        Some(_) => Some(inbox::project_name(here)?),
+        None => None,
+    };
+    let there;
+    let project = match of.project {
+        None => &*here,
+        Some(name) => {
+            there = other_project(here, name)?;
+            &there
+        }
+    };
+    let mut listed = inbox::list(project, listing, of.archived)?;
     if of.mine {
-        let who = agent_identity(of.agent, cwd).to_string();
-        let from = match of.project {
-            Some(_) => Some(inbox::project_name(&Project::open(cwd)?)?),
-            None => None,
-        };
         listed = inbox::added_by(listed, &who, from.as_deref());
     }
     let archived = of.archived;
@@ -348,10 +347,14 @@ fn list(ctx: Context, cwd: &Path, of: &ListOf) -> Result<()> {
 }
 
 /// `atm inbox show`: an item in full, of this project or another registered one (`--project`, `KEY:IN-3`)
-fn show(ctx: Context, cwd: &Path, item: &str, project: Option<&str>) -> Result<()> {
-    let here = inbox::key_of(&Project::open(cwd)?)?;
-    let (id, project) = item_and_project(item, project, here.as_deref())?;
-    let shown = inbox::show(&inbox_project(cwd, project)?, id)?;
+fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&str>) -> Result<()> {
+    let here = folder.project()?;
+    let key = inbox::key_of(here)?;
+    let (id, project) = item_and_project(item, project, key.as_deref())?;
+    let shown = match project {
+        None => inbox::show(here, id)?,
+        Some(name) => inbox::show(&other_project(here, name)?, id)?,
+    };
     if ctx.json {
         print_json(&shown.to_value());
         return Ok(());
@@ -418,8 +421,9 @@ struct ReplyTo {
     agent: Option<String>,
 }
 
-fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
-    let here_key = inbox::key_of(&Project::open(cwd)?)?;
+fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
+    let actor = folder.actor(to.agent.as_deref());
+    let here_key = inbox::key_of(folder.project()?)?;
     let (id, project) = item_and_project(&to.item, to.project.as_deref(), here_key.as_deref())?;
     let (kind, answers) = match (&to.kind.answer, to.kind.question) {
         (Some(question), _) => (
@@ -429,21 +433,20 @@ fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
         (None, true) => (atm_common::inbox::ReplyKind::Question, None),
         (None, false) => (atm_common::inbox::ReplyKind::Note, None),
     };
-    let here = Project::open(cwd)?;
-    let (mut target, from) = match project {
-        None => (here, None),
+    let mut there;
+    let (target, from) = match project {
+        None => (folder.project_as(to.agent.as_deref())?, None),
         Some(name) => {
-            let from = inbox::project_name(&here)?;
-            let folder =
-                atm_lib::foreign::registered_project(&here.state_dir(), name, here.root())?;
-            (Project::open(&folder)?, Some(from))
+            let here = folder.project()?;
+            let from = inbox::project_name(here)?;
+            there = other_project(here, name)?.with_actor(Some(actor));
+            (&mut there, Some(from))
         }
     };
-    target = target.with_actor(Some(agent_identity(to.agent.as_deref(), cwd)));
     if ctx.dry(&format!("reply on {id} ({})", kind.as_str())) {
         return Ok(());
     }
-    let reply = inbox::reply(&mut target, id, kind, answers, &to.body, from.as_deref())?;
+    let reply = inbox::reply(target, id, kind, answers, &to.body, from.as_deref())?;
     if ctx.json {
         print_json(&reply.to_value());
     } else {
@@ -465,16 +468,16 @@ fn reply(ctx: Context, cwd: &Path, to: &ReplyTo) -> Result<()> {
 /// recorded as coming from this project. The project is the user's registered one the key or ID names, never a path.
 fn add_elsewhere(
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
     name: &str,
     text: Text,
     agent: Option<&str>,
 ) -> Result<()> {
-    let text = text_of(text, cwd)?;
-    let here = Project::open(cwd)?;
-    let from = inbox::project_name(&here)?;
-    let folder = atm_lib::foreign::registered_project(&here.state_dir(), name, here.root())?;
-    let mut there = Project::open(&folder)?.with_actor(Some(agent_identity(agent, cwd)));
+    let text = text_of(text, folder.path())?;
+    let actor = folder.actor(agent);
+    let here = folder.project()?;
+    let from = inbox::project_name(here)?;
+    let mut there = other_project(here, name)?.with_actor(Some(actor));
     let to = inbox::project_name(&there)?;
     if ctx.dry(&format!("add an item to {to}'s inbox, from {from}")) {
         return Ok(());
@@ -498,7 +501,7 @@ fn add_elsewhere(
 /// `atm inbox inject`: the tasks an open item became, and with `note`, the decision in its thread (ATM-810)
 fn inject(
     ctx: Context,
-    cwd: &Path,
+    folder: &mut WorkingFolder,
     item: &str,
     tasks: &[String],
     note: Option<&str>,
@@ -507,42 +510,47 @@ fn inject(
     if ctx.dry(&format!("record that {item} became {}", tasks.join(", "))) {
         return Ok(());
     }
-    let item = inbox::inject(&mut opened(cwd, agent)?, item, tasks, note)?;
+    let item = inbox::inject(folder.project_as(agent)?, item, tasks, note)?;
     let keys = item.item.tasks().collect::<Vec<_>>().join(", ");
     report(ctx, &item, &format!("injected → {keys}"));
     Ok(())
 }
 
-/// Run an inbox command in `cwd`.
+/// `atm inbox add`: an item in this project's inbox (a person only).
+fn add(ctx: Context, folder: &mut WorkingFolder, text: Text, agent: Option<&str>) -> Result<()> {
+    let text = text_of(text, folder.path())?;
+    if ctx.dry("add an item to the inbox") {
+        return Ok(());
+    }
+    let item = inbox::add(folder.project_as(agent)?, &text, None)?;
+    report(ctx, &item, &format!("added · {}", title(&item.item)));
+    Ok(())
+}
+
+/// Run an inbox command in `folder`.
 ///
 /// # Errors
 /// What atm-lib refuses (an agent adding, an item not open, a task that doesn't exist), and an inbox that can't be
 /// read.
-pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
+pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+    let cwd = folder.path();
     match command {
         InboxCommand::Add {
             text,
             agent,
             project: None,
-        } => {
-            let text = text_of(text, cwd)?;
-            if ctx.dry("add an item to the inbox") {
-                return Ok(());
-            }
-            let item = inbox::add(&mut opened(cwd, agent.as_deref())?, &text, None)?;
-            report(ctx, &item, &format!("added · {}", title(&item.item)));
-        }
+        } => add(ctx, folder, text, agent.as_deref())?,
         InboxCommand::Add {
             text,
             agent,
             project: Some(name),
-        } => add_elsewhere(ctx, cwd, &name, text, agent.as_deref())?,
+        } => add_elsewhere(ctx, folder, &name, text, agent.as_deref())?,
         InboxCommand::Edit { item, text, agent } => {
             let text = text_of(text, cwd)?;
             if ctx.dry(&format!("change {item}'s text")) {
                 return Ok(());
             }
-            let item = inbox::edit(&mut opened(cwd, agent.as_deref())?, &item, &text)?;
+            let item = inbox::edit(folder.project_as(agent.as_deref())?, &item, &text)?;
             report(ctx, &item, "text changed");
         }
         InboxCommand::List {
@@ -553,7 +561,7 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
             agent,
         } => list(
             ctx,
-            cwd,
+            folder,
             &ListOf {
                 state: state.as_deref(),
                 archived,
@@ -562,7 +570,7 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 agent: agent.as_deref(),
             },
         )?,
-        InboxCommand::Show { item, project } => show(ctx, cwd, &item, project.as_deref())?,
+        InboxCommand::Show { item, project } => show(ctx, folder, &item, project.as_deref())?,
         InboxCommand::Discard {
             item,
             reason,
@@ -571,7 +579,7 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
             if ctx.dry(&format!("discard {item}")) {
                 return Ok(());
             }
-            let item = inbox::discard(&mut opened(cwd, agent.as_deref())?, &item, &reason)?;
+            let item = inbox::discard(folder.project_as(agent.as_deref())?, &item, &reason)?;
             report(ctx, &item, &format!("discarded · {reason}"));
         }
         InboxCommand::Inject {
@@ -585,7 +593,14 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 (None, None) => None,
                 (note, file) => Some(body_of(note, file, cwd, "note-file")?),
             };
-            inject(ctx, cwd, &item, &tasks, note.as_deref(), agent.as_deref())?;
+            inject(
+                ctx,
+                folder,
+                &item,
+                &tasks,
+                note.as_deref(),
+                agent.as_deref(),
+            )?;
         }
         InboxCommand::Reply {
             item,
@@ -603,15 +618,18 @@ pub fn run(command: InboxCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 project,
                 agent,
             };
-            reply(ctx, cwd, &to)?;
+            reply(ctx, folder, &to)?;
         }
         InboxCommand::Restore { item, agent } => {
             if ctx.dry(&format!("restore {item}")) {
                 return Ok(());
             }
-            let item = inbox::restore(&mut opened(cwd, agent.as_deref())?, &item)?;
+            let item = inbox::restore(folder.project_as(agent.as_deref())?, &item)?;
             report(ctx, &item, "open again");
         }
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

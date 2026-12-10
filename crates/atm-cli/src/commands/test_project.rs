@@ -59,6 +59,19 @@ pub fn folder_with_records(list: Value, records: Value) -> WorkingFolder<'static
     WorkingFolder::with(Path::new(NOWHERE), on(store))
 }
 
+/// A folder whose project holds `list` and `meta`, its inbox `items` (its archive empty).
+pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolder<'static> {
+    use atm_common::inbox::Inbox;
+    let next = items.as_array().map_or(0, Vec::len) + 1;
+    let mut stored = json!({"version": 1, "next": next});
+    stored["items"] = items;
+    let inbox = Inbox::from_value(stored).expect("an inbox");
+    let store = MemoryStore::new(tasks(list), Vec::new(), &object(meta))
+        .expect("a store")
+        .with_inbox(inbox, Inbox::empty());
+    WorkingFolder::with(Path::new(NOWHERE), on(store))
+}
+
 /// A claim on `task` by `agent` in `/wt/main`, its lease running out at `until`.
 pub fn claim(task: &str, agent: &str, until: &str) -> Value {
     json!({"task": task, "agent": agent, "branch": "main", "worktree": "/wt/main",

@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::Result;
-use atm_lib::Project;
 use atm_lib::agents::{
     FolderSkills, SkillAction, UserFolders, install_skills, project_folder, skills_status,
     uninstall_skills,
@@ -12,7 +11,7 @@ use atm_lib::agents::{
 use clap::{Args, Subcommand};
 use serde_json::json;
 
-use super::{Context, print_json};
+use super::{Context, WorkingFolder, print_json};
 
 /// Where the skills go: the user's folder, or this project's.
 #[derive(Debug, Args)]
@@ -82,23 +81,24 @@ pub enum HooksAction {
 }
 
 /// The project's root for `atm agents hooks --project`: Claude Code reads `.claude/` there.
-fn hooks_dir(scope: &Scope, cwd: &Path) -> Result<Option<PathBuf>> {
+fn hooks_dir(scope: &Scope, folder: &mut WorkingFolder) -> Result<Option<PathBuf>> {
     if !scope.project {
         return Ok(None);
     }
-    let project = Project::open(cwd)?;
+    let cwd = folder.path();
     Ok(Some(
-        project
+        folder
+            .project()?
             .root()
             .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf),
     ))
 }
 
-fn run_hooks(action: HooksAction, ctx: Context, cwd: &Path) -> Result<u8> {
+fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     use atm_lib::agent_hooks::{HOOK_EVENTS, hooks_status, install_hooks, uninstall_hooks};
     let (change, verb) = match action {
         HooksAction::Status { scope } => {
-            let (file, on) = hooks_status(hooks_dir(&scope, cwd)?.as_deref())?;
+            let (file, on) = hooks_status(hooks_dir(&scope, folder)?.as_deref())?;
             if ctx.json {
                 print_json(&json!({"file": file, "events": on}));
             } else if on.is_empty() {
@@ -122,11 +122,11 @@ fn run_hooks(action: HooksAction, ctx: Context, cwd: &Path) -> Result<u8> {
             return Ok(0);
         }
         HooksAction::Install { scope } => (
-            install_hooks(hooks_dir(&scope, cwd)?.as_deref())?,
+            install_hooks(hooks_dir(&scope, folder)?.as_deref())?,
             "added to",
         ),
         HooksAction::Uninstall { scope } => (
-            uninstall_hooks(hooks_dir(&scope, cwd)?.as_deref())?,
+            uninstall_hooks(hooks_dir(&scope, folder)?.as_deref())?,
             "removed from",
         ),
     };
@@ -145,12 +145,13 @@ fn run_hooks(action: HooksAction, ctx: Context, cwd: &Path) -> Result<u8> {
 }
 
 /// The project's folder for `--project`: where the task folder is (the working copy), else `cwd`.
-fn project_dir(scope: &Scope, cwd: &Path) -> Result<Option<PathBuf>> {
+fn project_dir(scope: &Scope, folder: &mut WorkingFolder) -> Result<Option<PathBuf>> {
     if !scope.project {
         return Ok(None);
     }
+    let cwd = folder.path();
     Ok(Some(
-        project_folder(&Project::open(cwd)?).unwrap_or_else(|| cwd.to_path_buf()),
+        project_folder(folder.project()?).unwrap_or_else(|| cwd.to_path_buf()),
     ))
 }
 
@@ -196,21 +197,21 @@ fn status_lines(f: &FolderSkills) -> Vec<String> {
     lines
 }
 
-/// Run an `atm agents` command in `cwd`. Returns the exit code: 1 when install left a folder alone.
+/// Run an `atm agents` command in `folder`. Returns the exit code: 1 when install left a folder alone.
 ///
 /// # Errors
 /// An unknown harness; a folder or file that can't be written or removed.
-pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
+pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let version = atm_common::VERSION;
     let folders = UserFolders::of_user();
     match command {
-        AgentsCommand::Hooks { action } => run_hooks(action, ctx, cwd),
+        AgentsCommand::Hooks { action } => run_hooks(action, ctx, folder),
         AgentsCommand::Install {
             harness,
             scope,
             copy,
         } => {
-            let project = project_dir(&scope, cwd)?;
+            let project = project_dir(&scope, folder)?;
             let result = install_skills(
                 &folders,
                 harness.as_deref(),
@@ -243,7 +244,7 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             Ok(u8::from(!result.refused.is_empty()))
         }
         AgentsCommand::Status { scope } => {
-            let report = skills_status(&folders, project_dir(&scope, cwd)?.as_deref(), version);
+            let report = skills_status(&folders, project_dir(&scope, folder)?.as_deref(), version);
             if ctx.json {
                 print_json(&json!(report));
                 return Ok(0);
@@ -256,7 +257,7 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
             let removed = uninstall_skills(
                 &folders,
                 harness.as_deref(),
-                project_dir(&scope, cwd)?.as_deref(),
+                project_dir(&scope, folder)?.as_deref(),
             )?;
             if ctx.json {
                 print_json(&json!({"removed": removed}));
@@ -270,3 +271,6 @@ pub fn run(command: AgentsCommand, ctx: Context, cwd: &Path) -> Result<u8> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
