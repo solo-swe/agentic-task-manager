@@ -176,6 +176,31 @@ fn the_release_list_counts_each_tasks_effective_release_by_kind_and_stage() {
     assert_eq!(list_releases(&none, true).unwrap(), (Vec::new(), false));
 }
 
+/// A release is served as its entry, its state said after its fields only where the entry has none
+#[test]
+fn a_release_is_served_as_its_entry_with_its_state_said_once() {
+    let served = |entry: &str| {
+        let release = serde_json::from_str(entry).unwrap();
+        serde_json::to_string(&ReleaseDetails::of(release)).unwrap()
+    };
+    for (entry, text) in [
+        (
+            r#"{"id":"1.0","name":"One"}"#,
+            r#"{"id":"1.0","name":"One","state":"planned"}"#,
+        ),
+        (
+            r#"{"state":"archived","id":"1.0"}"#,
+            r#"{"state":"archived","id":"1.0"}"#,
+        ),
+        (
+            r#"{"id":"1.0","state":"gone"}"#,
+            r#"{"id":"1.0","state":"gone"}"#,
+        ),
+    ] {
+        assert_eq!(served(entry), text, "{entry}");
+    }
+}
+
 #[test]
 fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
     let mut p = project(
@@ -189,7 +214,7 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
     let (release, changed) = edit_release(&mut p, "1.0", &named("One")).unwrap();
     assert_eq!(changed.len(), 0);
     assert_eq!(
-        json!(release),
+        json!(ReleaseDetails::of(release)),
         json!({"id": "1.0", "name": "One", "state": "planned"}),
         "served with its state said"
     );
@@ -209,8 +234,8 @@ fn editing_a_release_leaves_what_isnt_given_and_refuses_an_unknown_one() {
     let (release, changed) = edit_release(&mut p, "1.0", &edit).unwrap();
     assert_eq!(changed, ["name", "target"]);
     assert_eq!(
-        json!(release),
-        json!({"id": "1.0", "state": "planned", "target": "2026-12-01"})
+        json!(ReleaseDetails::of(release)),
+        json!({"id": "1.0", "target": "2026-12-01", "state": "planned"})
     );
     let mut empty = project(json!([]), json!({}));
     assert_eq!(
@@ -343,7 +368,7 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
         }),
     );
     let notes = release_notes(&p, "1.0").unwrap();
-    assert_eq!(notes.release.id(), "1.0");
+    assert_eq!(notes.release.release().id(), "1.0");
     let groups: Vec<(Option<&str>, Vec<Option<&str>>)> = notes
         .draft
         .groups
@@ -377,7 +402,11 @@ fn release_notes_group_the_done_tasks_by_type_in_the_projects_order() {
     assert_eq!(groups[2].label.as_deref(), Some("odd"));
     // Served as the release, its groups and its open tasks; a task without a key has none
     let served = serde_json::to_value(&notes).unwrap();
-    assert_eq!(served["release"]["id"], json!("1.0"));
+    assert_eq!(
+        served["release"],
+        json!({"id": "1.0", "state": "planned"}),
+        "its state said where its entry has none"
+    );
     assert_eq!(
         served["groups"][1],
         json!({"type": "bugfix", "label": groups[1].label, "tasks": [{"id": "T-1", "name": "Fix", "outcome": "last"}]})
@@ -505,8 +534,8 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
         .iter()
         .map(|r| {
             (
-                r.release.id().as_str(),
-                r.release.state(),
+                r.release.release().id().as_str(),
+                r.release.release().state(),
                 r.sprints.clone(),
                 r.total,
                 r.done,
@@ -552,6 +581,19 @@ fn each_release_with_its_sprints_counts_by_stage_and_notes() {
     // Served as the release's stored fields, then its figures and notes
     let served = serde_json::to_value(&views[0]).unwrap();
     assert_eq!(served["name"], json!("First"));
+    let keys: Vec<&str> = served
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "id", "name", "state", "sprints", "total", "done", "in_pr", "merged", "notes"
+        ],
+        "its state said after its entry's fields, where the entry has none"
+    );
     assert_eq!(
         (served["total"].clone(), served["merged"].clone()),
         (json!(4), json!(1))

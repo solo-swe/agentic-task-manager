@@ -5,9 +5,9 @@ use std::fmt::Write;
 
 use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintState};
 use atm_lib::sprints::{
-    SprintClosure, SprintDeletion, SprintEdit, SprintOverview, add_sprint, backlog_tasks,
-    close_sprint, delete_sprint, edit_sprint, list_sprints, move_tasks, rename_sprint,
-    start_sprint,
+    SprintClosure, SprintDeletion, SprintDetails, SprintEdit, SprintOverview, add_sprint,
+    backlog_tasks, close_sprint, delete_sprint, edit_sprint, list_sprints, move_tasks,
+    rename_sprint, start_sprint,
 };
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -163,7 +163,7 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
     use crate::output::{Cell, DIM, Table, kind_style};
     let mut table = Table::new().right(4);
     for listed in sprints {
-        let s = &listed.sprint;
+        let s = listed.sprint.sprint();
         let state_kind = match s.state() {
             SprintState::Active => Some(Kind::Active),
             SprintState::Closed => Some(Kind::Skipped),
@@ -217,8 +217,8 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
     for (n, line) in table.lines().into_iter().enumerate() {
         lines.push(line);
         if let Some(listed) = sprints.get(n)
-            && listed.sprint.state() != SprintState::Closed
-            && let Some(goal) = listed.sprint.goal().filter(|g| !g.is_empty())
+            && listed.sprint.sprint().state() != SprintState::Closed
+            && let Some(goal) = listed.sprint.sprint().goal().filter(|g| !g.is_empty())
         {
             lines.extend(crate::output::wrap(
                 &format!("  {goal}"),
@@ -231,7 +231,10 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
 
 fn show_close(result: &SprintClosure, ctx: Context) {
     if ctx.json {
-        print_json(&json!({"sprint": result.sprint, "created": result.created}));
+        print_json(&json!({
+            "sprint": SprintDetails::of(result.sprint.clone()),
+            "created": result.created.clone().map(SprintDetails::of),
+        }));
         return;
     }
     let (done, carried, added) = (
@@ -355,7 +358,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             let project = folder.project_as(agent.as_deref())?;
             let sprint = add_sprint(project, name.as_deref(), &edit, after.as_deref())?;
             if ctx.json {
-                print_json(&sprint);
+                print_json(&SprintDetails::of(sprint));
             } else {
                 println!("Added the sprint “{}” (planned).", sprint.id());
             }
@@ -374,7 +377,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             let project = folder.project_as(agent.as_deref())?;
             let (sprint, changed) = edit_sprint(project, &name, &edit)?;
             if ctx.json {
-                print_json(&sprint);
+                print_json(&SprintDetails::of(sprint));
             } else if changed.is_empty() {
                 println!("{}: nothing changed", sprint.id());
             } else {
@@ -418,7 +421,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             }
             let sprint = start_sprint(folder.project_as(agent.as_deref())?, &name)?;
             if ctx.json {
-                print_json(&sprint);
+                print_json(&SprintDetails::of(sprint));
             } else {
                 println!("The sprint “{}” is now active.", sprint.id());
             }

@@ -6,8 +6,8 @@ use std::fmt::Write;
 use atm_common::py::repr_str;
 use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseState, Result};
 use atm_lib::releases::{
-    Mark, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release, edit_release,
-    list_releases, mark_release, release_notes, rename_release,
+    Mark, ReleaseDetails, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release,
+    edit_release, list_releases, mark_release, release_notes, rename_release,
 };
 use clap::Subcommand;
 use serde_json::json;
@@ -115,14 +115,15 @@ fn release_lines(releases: &[ReleaseOverview]) -> Vec<String> {
     use crate::output::{Cell, DIM, Table, kind_style};
     let mut sorted: Vec<&ReleaseOverview> = releases.iter().collect();
     sorted.sort_by(|a, b| {
-        let planned = |r: &ReleaseOverview| r.release.state() != ReleaseState::Released;
+        let planned = |r: &ReleaseOverview| r.release.release().state() != ReleaseState::Released;
         planned(a).cmp(&planned(b)).then_with(|| {
-            version_key(a.release.id().as_str()).cmp(&version_key(b.release.id().as_str()))
+            version_key(a.release.release().id().as_str())
+                .cmp(&version_key(b.release.release().id().as_str()))
         })
     });
     let mut table = Table::new().right(4);
     for listed in sorted {
-        let r = &listed.release;
+        let r = listed.release.release();
         let shipped = r.state() == ReleaseState::Released;
         let mut state = r.state().name().to_string();
         if let Some(at) = r.released_at() {
@@ -194,7 +195,7 @@ fn version_key(id: &str) -> (Vec<u64>, String) {
 fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
     // A field the task lacks shows as the Python atm printed it
     let shown = |text: &Option<String>| text.clone().unwrap_or_else(|| "None".into());
-    let mut lines = vec![format!("# {}", titled(&notes.release))];
+    let mut lines = vec![format!("# {}", titled(notes.release.release()))];
     let groups = &notes.draft.groups;
     if groups.is_empty() {
         lines.extend([String::new(), "Nothing done in it yet.".into()]);
@@ -280,7 +281,10 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let edit = release_edit(name, target.as_deref())?;
             let added = add_release(folder.project()?, &release_id, &edit, &pr, released_at)?;
             if ctx.json {
-                print_json(&json!({"release": added.release, "tasks": added.tasks}));
+                print_json(&json!({
+                    "release": ReleaseDetails::of(added.release),
+                    "tasks": added.tasks,
+                }));
                 return Ok(());
             }
             let mut line = format!(
@@ -360,11 +364,12 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 (None, None) => return Ok(()),
             };
             if ctx.json {
+                let details = ReleaseDetails::of(release);
                 match &marked {
                     Some(m) => print_json(
-                        &json!({"release": release, "open": m.open, "unmerged": m.unmerged}),
+                        &json!({"release": details, "open": m.open, "unmerged": m.unmerged}),
                     ),
-                    None => print_json(&release),
+                    None => print_json(&details),
                 }
                 return Ok(());
             }
@@ -433,7 +438,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             }
             let release = archive_release(folder.project()?, &release_id)?;
             if ctx.json {
-                print_json(&release);
+                print_json(&ReleaseDetails::of(release));
             } else {
                 println!("Archived the release “{}”.", release.id());
             }

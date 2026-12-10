@@ -13276,7 +13276,7 @@
       "description": "Follow-up of ATM-935. The stored records (`ProjectEntry`, `Release`, `Sprint`, `Component`, the inbox, the coordination record, the workspaces) now read a field of the wrong type as absent and keep it, unread, in their `StoredLayout`. `atm db doctor` doesn't name these fields yet, and one check went quiet: a sprint whose `release` isn't a release's ID is no longer reported as \"not one of meta.releases\" (it used to be).\n\n## Do\n- A record can say which of its known fields it kept unread because they were malformed, as opposed to fields this atm doesn't know. Each record's known field names come from its own declaration, not from a hand-kept list.\n- `atm db doctor` names each malformed field: the record, the field, and what it holds. A malformed sprint release is reported again.\n- Unit tests for each record and for the doctor's report.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a26138-bc84-7049-9ef0-dd950a4816f4"
       ],
@@ -13285,7 +13285,7 @@
         "crates/atm-lib/src/check.rs"
       ],
       "created_at": "2026-12-10T19:14:11Z",
-      "updated_at": "2026-12-10T21:20:05Z",
+      "updated_at": "2026-12-10T21:34:24Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13298,7 +13298,24 @@
       "review": "async",
       "number": 936,
       "started_at": "2026-12-10T21:20:05Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "c8d7dd7ce9c366b68c102ff5d485d930851fa7d1",
+      "code_reviews": [
+        {
+          "id": "01a261e0-fe1b-75b1-a135-50069b622b59",
+          "ref": "CR-298"
+        }
+      ],
+      "review_requested_at": "2026-12-10T21:34:24Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-10T21:34:24Z",
+          "kind": "review",
+          "text": "CR-298: atm db doctor names the typed records malformed fields",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }

@@ -250,24 +250,11 @@ impl Layout {
             .serialize(serializer)
     }
 
-    /// Writes the record's object ([`Layout::to_map`]) with the field `name` as `value` after the others when the
-    /// object has no such field: what atm serves of a record says what its file may leave to a default (a sprint's
-    /// state).
-    ///
-    /// # Errors
-    /// The serializer's, or when `written` fails.
-    pub(crate) fn write_saying<S: Serializer>(
-        &self,
-        written: serde_json::Result<Value>,
-        (name, value): (&str, impl Serialize),
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let mut fields = self.to_map(written).map_err(S::Error::custom)?;
-        if !fields.contains_key(name) {
-            let said = serde_json::to_value(value).map_err(S::Error::custom)?;
-            fields.insert(name.to_string(), said);
-        }
-        fields.serialize(serializer)
+    /// Whether the record's object ([`Layout::to_map`]) has the field `name`: what atm serves of a record says what
+    /// its file may leave to a default (a sprint's state) when it doesn't.
+    pub(crate) fn writes(&self, written: serde_json::Result<Value>, name: &str) -> bool {
+        self.to_map(written)
+            .is_ok_and(|fields| fields.contains_key(name))
     }
 
     /// Whether the record's object has no field ([`Layout::to_map`]).
@@ -493,8 +480,8 @@ fn not_an_object() -> serde_json::Error {
 }
 
 /// The reading of a record whose derived traits are `#[serde(remote = "Self")]`, through its `layout` ([`Layout`]),
-/// and `layout()`, what its checks read of what it refused. With `Serialize`, it is also written as its file has it (a
-/// record served otherwise writes its own, its file's object through the derived writing and [`Layout::write`]).
+/// and `layout()`, what its checks read of what it refused. With `Serialize`, it is also written as its file has it:
+/// its only serialized form (what atm serves of a record with fields added is a view of its own, in atm-lib).
 macro_rules! json_record {
     ($record:ty) => {
         impl<'de> serde::Deserialize<'de> for $record {

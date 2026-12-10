@@ -44,12 +44,37 @@ impl StageCounts {
     }
 }
 
+/// A release as atm serves and prints it: its entry as the task file has it, then its state when the file leaves it to
+/// the default (planned).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReleaseDetails {
+    #[serde(flatten)]
+    release: Release,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<ReleaseState>,
+}
+
+impl ReleaseDetails {
+    /// What atm serves of `release`.
+    #[must_use]
+    pub fn of(release: Release) -> Self {
+        let state = (!release.stores_state()).then(|| release.state());
+        Self { release, state }
+    }
+
+    /// The release served.
+    #[must_use]
+    pub fn release(&self) -> &Release {
+        &self.release
+    }
+}
+
 /// A release as `atm release list` gives it: the release and its tasks (by effective release, both files), counted
 /// by kind and, the done ones, by stage. `tasks` counts those whose status has a kind, as `by_kind` does.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReleaseOverview {
     #[serde(flatten)]
-    pub release: Release,
+    pub release: ReleaseDetails,
     pub tasks: usize,
     pub by_kind: KindCounts,
     pub by_stage: StageCounts,
@@ -102,7 +127,7 @@ fn release_overview(
                 }
             }
             ReleaseOverview {
-                release: r.clone(),
+                release: ReleaseDetails::of(r.clone()),
                 tasks: by_kind.total(),
                 by_kind,
                 by_stage,
@@ -531,7 +556,7 @@ pub struct NoteDraft {
 /// What `atm release notes` gives: the release and the draft of its notes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReleaseNotes {
-    pub release: Release,
+    pub release: ReleaseDetails,
     #[serde(flatten)]
     pub draft: NoteDraft,
 }
@@ -547,7 +572,7 @@ pub fn release_notes(project: &Project, id: &str) -> Result<ReleaseNotes> {
     let mut tasks = store.list_tasks()?;
     tasks.extend(store.list_archived()?);
     Ok(ReleaseNotes {
-        release: release.clone(),
+        release: ReleaseDetails::of(release.clone()),
         draft: notes_of(vocab, &own_tasks(vocab, &tasks, id)),
     })
 }
@@ -619,7 +644,7 @@ fn notes_of(vocab: &Vocabulary, own: &[&Task]) -> NoteDraft {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReleaseView {
     #[serde(flatten)]
-    pub release: Release,
+    pub release: ReleaseDetails,
     pub sprints: Vec<String>,
     pub total: usize,
     pub done: usize,
@@ -652,7 +677,7 @@ pub fn release_views(project: &Project) -> Result<Vec<ReleaseView>> {
                 .filter_map(|t| crate::query::task_stage(vocab, t))
                 .collect();
             ReleaseView {
-                release: r.clone(),
+                release: ReleaseDetails::of(r.clone()),
                 sprints: vocab
                     .sprints
                     .iter()

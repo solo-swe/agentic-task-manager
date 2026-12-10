@@ -5,7 +5,7 @@
 //! its place. What a setting may be is the vocabulary's to check ([`crate::Vocabulary::of_info`]); the record reads
 //! and changes them ([`crate::ProjectRecord`]).
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::ids::{ProjectKey, ProjectUid};
 use crate::json_record::{
@@ -181,25 +181,23 @@ pub struct ProjectInfo {
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) default_priority: Option<String>,
-    /// Each in its place, none for an entry that isn't a sprint (no name, or one a sprint can't have).
+    /// Each in its place, none for an entry that isn't a sprint (no name, or one a sprint can't have): the list is
+    /// written back as the file had it while it reads the same.
     #[serde(
         default,
         deserialize_with = "lenient_each",
-        serialize_with = "entries",
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) sprints: Option<Vec<Option<Sprint>>>,
     #[serde(
         default,
         deserialize_with = "lenient_each",
-        serialize_with = "entries",
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) releases: Option<Vec<Option<Release>>>,
     #[serde(
         default,
         deserialize_with = "lenient_each",
-        serialize_with = "entries",
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) components: Option<Vec<Option<Component>>>,
@@ -222,46 +220,6 @@ pub struct ProjectInfo {
 }
 
 json_record!(ProjectInfo, Serialize);
-
-/// An entry of `meta.sprints`, `meta.releases` or `meta.components`, written as the task file keeps it (its
-/// `Serialize` is how atm serves it).
-struct Entry<'a, T>(&'a T);
-
-impl Serialize for Entry<'_, Sprint> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize_entry(serializer)
-    }
-}
-
-impl Serialize for Entry<'_, Release> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize_entry(serializer)
-    }
-}
-
-impl Serialize for Entry<'_, Component> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize_entry(serializer)
-    }
-}
-
-/// A list of entries, each as the task file keeps it.
-#[allow(
-    clippy::ref_option,
-    reason = "serde's `serialize_with` hands the field as it is"
-)]
-fn entries<S: Serializer, T>(
-    list: &Option<Vec<Option<T>>>,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    for<'a> Entry<'a, T>: Serialize,
-{
-    match list {
-        Some(items) => serializer.collect_seq(items.iter().map(|item| item.as_ref().map(Entry))),
-        None => serializer.serialize_none(),
-    }
-}
 
 /// `slot`, the setting `name`, is `value` now, in its place (after the others for one the settings didn't have).
 pub(crate) fn put<T>(slot: &mut Option<T>, layout: &mut Layout, name: &str, value: T) {

@@ -4,7 +4,7 @@ use atm_common::{Instant, SprintState, Task};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
-use super::{SprintViews, sprint_views};
+use super::{SprintDetails, SprintViews, sprint_views};
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
 
@@ -14,6 +14,29 @@ const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
 #[test]
 fn the_tests_now_is_the_one_written() {
     assert_eq!(NOW.to_string(), "2026-05-01T08:00:00Z");
+}
+
+/// A sprint is served as its entry, its state said after its fields only where the entry has none
+#[test]
+fn a_sprint_is_served_as_its_entry_with_its_state_said_once() {
+    let served = |entry: &str| {
+        let sprint = serde_json::from_str(entry).unwrap();
+        serde_json::to_string(&SprintDetails::of(sprint)).unwrap()
+    };
+    for (entry, text) in [
+        (
+            r#"{"id":"A","goal":"g"}"#,
+            r#"{"id":"A","goal":"g","state":"planned"}"#,
+        ),
+        (
+            r#"{"state":"closed","id":"A"}"#,
+            r#"{"state":"closed","id":"A"}"#,
+        ),
+        // one the file has but atm can't read is served as the file has it
+        (r#"{"id":"A","state":5}"#, r#"{"id":"A","state":5}"#),
+    ] {
+        assert_eq!(served(entry), text, "{entry}");
+    }
 }
 
 /// `at`'s local day, as `YYYY-MM-DD`
@@ -111,7 +134,7 @@ fn each_sprint_in_order_with_its_figures_by_one_rule() {
         .iter()
         .map(|s| {
             (
-                s.sprint.id().as_str(),
+                s.sprint.sprint().id().as_str(),
                 s.progress.done,
                 s.progress.total,
                 s.progress.percent,
@@ -175,8 +198,8 @@ fn an_unmigrated_projects_phases_are_the_sprints_the_migration_would_make() {
         .iter()
         .map(|s| {
             (
-                s.sprint.id().as_str(),
-                s.sprint.state(),
+                s.sprint.sprint().id().as_str(),
+                s.sprint.sprint().state(),
                 s.progress.done,
                 s.progress.total,
             )

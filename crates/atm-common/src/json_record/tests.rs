@@ -278,23 +278,21 @@ fn a_malformed_text_is_given_as_text() {
 }
 
 #[test]
-fn a_record_served_says_a_field_its_file_left_out() {
-    let say = |note: &Note| {
-        let mut out = serde_json::Serializer::new(Vec::new());
+fn a_record_writes_a_field_its_file_had_or_it_was_given() {
+    let writes = |note: &Note, name: &str| {
         note.layout
-            .write_saying(
-                Note::serialize(note, serde_json::value::Serializer),
-                ("text", "said"),
-                &mut out,
-            )
-            .unwrap();
-        String::from_utf8(out.into_inner()).unwrap()
+            .writes(Note::serialize(note, serde_json::value::Serializer), name)
     };
-    assert_eq!(say(&read(r#"{"id":"n1"}"#)), r#"{"id":"n1","text":"said"}"#);
-    assert_eq!(
-        say(&read(r#"{"text":"own","id":"n1"}"#)),
-        r#"{"text":"own","id":"n1"}"#
-    );
+    // left out, and left to its default
+    assert!(!writes(&read(r#"{"id":"n1"}"#), "text"));
+    assert!(!writes(&read(r#"{"id":"n1"}"#), "tags"));
+    // read, kept as the file had it, or given since
+    assert!(writes(&read(r#"{"text":"own","id":"n1"}"#), "text"));
+    assert!(writes(&read(r#"{"id":"n1","text":5}"#), "text"));
+    assert!(writes(&read(r#"{"id":"n1","text":null}"#), "text"));
+    let mut given = read(r#"{"id":"n1"}"#);
+    given.text = Some("new".into());
+    assert!(writes(&given, "text"));
 }
 
 #[derive(Debug, Deserialize)]

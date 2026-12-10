@@ -106,13 +106,38 @@ impl SprintDeadline {
     }
 }
 
+/// A sprint as atm serves and prints it: its entry as the task file has it, then its state when the file leaves it to
+/// the default (planned).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SprintDetails {
+    #[serde(flatten)]
+    sprint: Sprint,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<SprintState>,
+}
+
+impl SprintDetails {
+    /// What atm serves of `sprint`.
+    #[must_use]
+    pub fn of(sprint: Sprint) -> Self {
+        let state = (!sprint.stores_state()).then(|| sprint.state());
+        Self { sprint, state }
+    }
+
+    /// The sprint served.
+    #[must_use]
+    pub fn sprint(&self) -> &Sprint {
+        &self.sprint
+    }
+}
+
 /// A sprint as the dashboard shows it: its stored fields, its progress, how many of its tasks were pulled in after it
 /// started (`added`), were in another sprint before (`carried`) or wait for the end-of-sprint review
 /// (`review_pending`), and its deadline.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SprintView {
     #[serde(flatten)]
-    pub sprint: Sprint,
+    pub sprint: SprintDetails,
     #[serde(flatten)]
     pub progress: SprintProgress,
     pub added: usize,
@@ -131,7 +156,7 @@ fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instan
     let kinds: Vec<Option<Kind>> = own.iter().map(|t| t.kind(vocab)).collect();
     let count = |f: &dyn Fn(&Task) -> bool| own.iter().filter(|t| f(t)).count();
     SprintView {
-        sprint: sprint.clone(),
+        sprint: SprintDetails::of(sprint.clone()),
         progress: SprintProgress::of(&kinds),
         added: count(&|t| added_mid_sprint(t, sprint)),
         carried: count(&|t| carried_through(t, id) > 0),

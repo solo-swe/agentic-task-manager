@@ -781,6 +781,23 @@ outside serde.
   that is a bare text is no entry to rename (it was refused by the vocabulary's check anyway). A
   `--max-rounds` below zero is refused before anything is read (the same message). Task numbers in IDs past `i64`
   aren't counted for the next ID.
+- CR-297 (the review): a sprint, release and component have one serialized form, the file's: each is
+  `json_record!(T, Serialize)` like the other records, and `ProjectInfo`'s `sprints`, `releases` and `components`
+  (still read leniently, an entry that isn't one still `None` in its place, so the list is written back as the file
+  had it) serialize with the plain derive (`Entry`, `entries`, the three `serialize_entry`s and `Layout::write_saying`
+  gone). What atm serves of one is a view in atm-lib, the record flattened and its derived field after it:
+  `sprints::SprintDetails` (`state`), `releases::ReleaseDetails` (`state`), `components::ComponentDetails`
+  (`paths`), each built by `of(record)`, the record read back with `sprint()`, `release()`, `component()`. The field is
+  said only where the entry doesn't write it, which the record tells: `Sprint::stores_state`, `Release::stores_state`,
+  `Component::stores_paths` (`Layout::writes`: the file's object has the field, read, kept as stored or given since),
+  so it is never written twice. API, old → new: `SprintOverview.sprint`, `SprintView.sprint` are `SprintDetails`;
+  `ReleaseOverview.release`, `ReleaseView.release`, `ReleaseNotes.release` are `ReleaseDetails`;
+  `ListedComponent.component` is `ComponentDetails`; the CLI prints `SprintDetails::of(..)` etc. for `atm sprint
+  add/edit/start/close --json`, `atm release add/edit/archive --json` and `atm component add/edit --json`, where it
+  printed the record. `serde_json::to_value(&sprint)` is now the file's entry (no `state` said); a test of what is
+  served goes through the view. The served JSON is unchanged (the REST snapshot, `atm sprint list`, `atm release list`,
+  `atm release notes`, `atm component list` and the commands above); `malformed_fields()` is unchanged, as the
+  records' declared fields are the file's.
 
 ## ATM-936: doctor names the records' malformed fields
 

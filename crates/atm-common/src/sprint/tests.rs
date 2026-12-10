@@ -13,12 +13,7 @@ fn sprint(stored: Value) -> Sprint {
 
 /// The sprint as the task file keeps it.
 fn entry(sprint: &Sprint) -> String {
-    serde_json::to_string(
-        &sprint
-            .serialize_entry(serde_json::value::Serializer)
-            .unwrap(),
-    )
-    .unwrap()
+    serde_json::to_string(sprint).unwrap()
 }
 
 fn name(text: &str) -> SprintId {
@@ -122,15 +117,30 @@ fn a_sprint_that_carried_nothing_names_no_sprint_to_rename() {
     );
     let mut open = sprint(json!({"id": "A"}));
     open.rename_carried_to("B");
-    assert_eq!(json!(open), json!({"id": "A", "state": "planned"}));
+    assert_eq!(entry(&open), r#"{"id":"A"}"#);
 }
 
 #[test]
-fn a_sprint_without_a_state_is_planned_and_says_so_when_served() {
+fn a_sprint_without_a_state_is_planned_and_its_entry_says_none() {
     let plain = sprint(json!({"id": "Alpha"}));
     assert_eq!(plain.state(), SprintState::Planned);
-    assert_eq!(json!(plain), json!({"id": "Alpha", "state": "planned"}));
     assert_eq!(entry(&plain), r#"{"id":"Alpha"}"#);
+    assert!(!plain.stores_state());
+}
+
+#[test]
+fn a_sprint_stores_its_state_when_its_file_has_one_or_it_was_given_one() {
+    for stored in [
+        json!({"id": "A", "state": "closed"}),
+        json!({"id": "A", "state": 5}),
+        json!({"id": "A", "state": null}),
+    ] {
+        assert!(sprint(stored.clone()).stores_state(), "{stored}");
+    }
+    let mut started = sprint(json!({"id": "A"}));
+    started.start(at(AT));
+    assert!(started.stores_state());
+    assert!(Sprint::planned(name("B")).stores_state());
 }
 
 #[test]

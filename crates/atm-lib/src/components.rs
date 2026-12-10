@@ -45,11 +45,37 @@ fn component_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
         })
 }
 
+/// A component as atm serves and prints it: its entry as the task file has it, then its paths when the file leaves
+/// them out (it has none).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ComponentDetails {
+    #[serde(flatten)]
+    component: Component,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paths: Option<Vec<String>>,
+}
+
+impl ComponentDetails {
+    /// What atm serves of `component`.
+    #[must_use]
+    pub fn of(component: Component) -> Self {
+        let paths =
+            (!component.stores_paths()).then(|| component.paths().map(String::from).collect());
+        Self { component, paths }
+    }
+
+    /// The component served.
+    #[must_use]
+    pub fn component(&self) -> &Component {
+        &self.component
+    }
+}
+
 /// A component as `atm component list` gives it: the component, and how many tasks have it, archived ones too.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ListedComponent {
     #[serde(flatten)]
-    pub component: Component,
+    pub component: ComponentDetails,
     pub tasks: usize,
 }
 
@@ -66,7 +92,7 @@ pub fn list_components(project: &Project) -> Result<Vec<ListedComponent>> {
         .components
         .iter()
         .map(|c| ListedComponent {
-            component: c.clone(),
+            component: ComponentDetails::of(c.clone()),
             tasks: tasks
                 .iter()
                 .filter(|t| t.components().any(|own| c.id() == own))

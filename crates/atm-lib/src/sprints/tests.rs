@@ -142,7 +142,7 @@ fn editing_a_sprint_changes_removes_or_leaves_each_field() {
     let (sprint, changed) = edit_sprint(&mut p, "a", &edit).unwrap();
     assert_eq!(changed, ["goal", "due"]);
     assert_eq!(
-        json!(sprint),
+        json!(SprintDetails::of(sprint)),
         json!({"id": "A", "goal": "new", "state": "planned"}),
         "served with its state said"
     );

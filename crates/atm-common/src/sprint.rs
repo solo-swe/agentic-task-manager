@@ -1,10 +1,9 @@
 //! A sprint of the project (`meta.sprints`, docs/sprints-and-releases-design.md): a named batch of the work agents do
 //! next. A [`Sprint`] is one the project's vocabulary checked, so its name is a sprint's, its state one of the three,
 //! its due date a date and its goal, release, start and end texts; read leniently ([`crate::json_record`]), it is
-//! written back as the task file had it ([`Sprint::serialize_entry`]), and served with its state said (its
-//! `Serialize`).
+//! written back as the task file had it (its `Serialize`). What atm serves of it, its state said, is atm-lib's view.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::Instant;
 use crate::date::Date;
@@ -140,28 +139,16 @@ pub struct Sprint {
 }
 
 // Read from an object whose `id` is a sprint's name; the vocabulary checks what else it refused
-json_record!(Sprint);
-
-/// The sprint as atm serves and prints it: as the task file has it, with its state said.
-impl Serialize for Sprint {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.layout.write_saying(
-            Self::serialize(self, serde_json::value::Serializer),
-            ("state", self.state()),
-            serializer,
-        )
-    }
-}
+json_record!(Sprint, Serialize);
 
 impl Sprint {
-    /// Writes the entry as the task file keeps it (`meta.sprints`).
-    ///
-    /// # Errors
-    /// The serializer's.
-    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.layout.write(
+    /// Whether its entry in the task file says its state (as read, or as the file had it when it couldn't be read):
+    /// one that doesn't is planned, and what atm serves of it says so.
+    #[must_use]
+    pub fn stores_state(&self) -> bool {
+        self.layout.writes(
             Self::serialize(self, serde_json::value::Serializer),
-            serializer,
+            "state",
         )
     }
 

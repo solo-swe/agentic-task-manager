@@ -4,16 +4,39 @@
 use serde_json::json;
 
 use super::test_support::{document, project};
-use super::{ComponentMove, add_component, list_components};
+use super::{ComponentDetails, ComponentMove, add_component, list_components};
 
 fn no_paths() -> Vec<String> {
     Vec::new()
 }
 
+/// A component is served as its entry, its paths said after its fields only where the entry has none
+#[test]
+fn a_component_is_served_as_its_entry_with_its_paths_said_once() {
+    let served = |entry: &str| {
+        let component = serde_json::from_str(entry).unwrap();
+        serde_json::to_string(&ComponentDetails::of(component)).unwrap()
+    };
+    for (entry, text) in [
+        (
+            r#"{"id":"ui","label":"UI"}"#,
+            r#"{"id":"ui","label":"UI","paths":[]}"#,
+        ),
+        (
+            r#"{"paths":["a/**"],"id":"ui"}"#,
+            r#"{"paths":["a/**"],"id":"ui"}"#,
+        ),
+        (r#"{"id":"ui","paths":5}"#, r#"{"id":"ui","paths":5}"#),
+    ] {
+        assert_eq!(served(entry), text, "{entry}");
+    }
+}
+
 #[test]
 fn the_components_are_listed_in_order_with_their_tasks_in_both_files() {
-    let meta =
-        json!({"components": [{"id": "ui", "paths": ["ui/**"]}, {"id": "cli", "paths": []}]});
+    let meta = json!({"components": [
+        {"id": "ui", "paths": ["ui/**"]}, {"id": "cli", "paths": []}, {"id": "docs"}
+    ]});
     let p = project(
         &json!([{"id": "T-1", "components": ["ui"]}, {"id": "T-2", "components": ["ui", "cli"]}, {"id": "T-3"}]),
         &json!([{"id": "T-0", "components": ["ui"]}]),
@@ -22,15 +45,16 @@ fn the_components_are_listed_in_order_with_their_tasks_in_both_files() {
     let listed = list_components(&p).unwrap();
     let counts: Vec<(&str, usize)> = listed
         .iter()
-        .map(|c| (c.component.id().as_str(), c.tasks))
+        .map(|c| (c.component.component().id().as_str(), c.tasks))
         .collect();
-    assert_eq!(counts, [("ui", 3), ("cli", 1)]);
-    // Served as the component with its count beside its fields
+    assert_eq!(counts, [("ui", 3), ("cli", 1), ("docs", 0)]);
+    // Served as the component with its count beside its fields, its paths said where its entry has none
     assert_eq!(
         serde_json::to_value(&listed).unwrap(),
         json!([
             {"id": "ui", "paths": ["ui/**"], "tasks": 3},
             {"id": "cli", "paths": [], "tasks": 1},
+            {"id": "docs", "paths": [], "tasks": 0},
         ])
     );
     let none = list_components(&project(&json!([]), &json!([]), &json!({}))).unwrap();

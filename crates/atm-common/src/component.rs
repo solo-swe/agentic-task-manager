@@ -1,10 +1,10 @@
 //! A component of the project (`meta.components`, docs/sprints-and-releases-design.md §2, SR-2.7): a part of it, with
 //! the globs of its files. A [`Component`] is one the project's vocabulary checked, so its ID is a short ID, its paths
 //! globs, its review mode one atm knows and its label a text; read leniently ([`crate::json_record`]), it is written
-//! back as the task file had it ([`Component::serialize_entry`]), and served with its paths said (its `Serialize`).
-//! Which files a glob matches is [`crate::components`]'s rule.
+//! back as the task file had it (its `Serialize`). What atm serves of it, its paths said, is atm-lib's view. Which
+//! files a glob matches is [`crate::components`]'s rule.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::ids::ComponentId;
 use crate::json_record::{Layout, json_record, lenient, lenient_elements, set_field};
@@ -36,28 +36,16 @@ pub struct Component {
 }
 
 // Read from an object whose `id` is a component's ID; the vocabulary checks what else it refused
-json_record!(Component);
-
-/// The component as atm serves and prints it: as the task file has it, with its paths said.
-impl Serialize for Component {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.layout.write_saying(
-            Self::serialize(self, serde_json::value::Serializer),
-            ("paths", &self.paths),
-            serializer,
-        )
-    }
-}
+json_record!(Component, Serialize);
 
 impl Component {
-    /// Writes the entry as the task file keeps it (`meta.components`).
-    ///
-    /// # Errors
-    /// The serializer's.
-    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.layout.write(
+    /// Whether its entry in the task file lists its paths (as read, or as the file had them when they couldn't be
+    /// read): one that doesn't has none, and what atm serves of it says so.
+    #[must_use]
+    pub fn stores_paths(&self) -> bool {
+        self.layout.writes(
             Self::serialize(self, serde_json::value::Serializer),
-            serializer,
+            "paths",
         )
     }
 

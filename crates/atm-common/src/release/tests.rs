@@ -23,12 +23,7 @@ fn release(stored: Value) -> Release {
 
 /// The release as the task file keeps it.
 fn entry(release: &Release) -> String {
-    serde_json::to_string(
-        &release
-            .serialize_entry(serde_json::value::Serializer)
-            .unwrap(),
-    )
-    .unwrap()
+    serde_json::to_string(release).unwrap()
 }
 
 #[test]
@@ -95,11 +90,26 @@ fn a_merge_releases_it_with_its_pull_request_then_when() {
 }
 
 #[test]
-fn a_release_without_a_state_is_planned_and_says_so_when_served() {
+fn a_release_without_a_state_is_planned_and_its_entry_says_none() {
     let plain = release(json!({"id": "1.0"}));
     assert_eq!(plain.state(), ReleaseState::Planned);
-    assert_eq!(json!(plain), json!({"id": "1.0", "state": "planned"}));
     assert_eq!(entry(&plain), r#"{"id":"1.0"}"#);
+    assert!(!plain.stores_state());
+}
+
+#[test]
+fn a_release_stores_its_state_when_its_file_has_one_or_it_was_given_one() {
+    for stored in [
+        json!({"id": "1.0", "state": "released"}),
+        json!({"id": "1.0", "state": "gone"}),
+        json!({"id": "1.0", "state": null}),
+    ] {
+        assert!(release(stored.clone()).stores_state(), "{stored}");
+    }
+    let mut archived = release(json!({"id": "1.0"}));
+    archived.archive();
+    assert!(archived.stores_state());
+    assert!(Release::planned(id("2.0")).stores_state());
 }
 
 #[test]

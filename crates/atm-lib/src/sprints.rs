@@ -21,7 +21,8 @@ use crate::project::Project;
 mod views;
 pub(crate) use views::planned_vocabulary;
 pub use views::{
-    SprintDeadline, SprintProgress, SprintView, SprintViews, TaskSprint, sprint_views, task_sprints,
+    SprintDeadline, SprintDetails, SprintProgress, SprintView, SprintViews, TaskSprint,
+    sprint_views, task_sprints,
 };
 
 /// A refusal of what was asked (exit code 2).
@@ -64,7 +65,7 @@ fn new_name(vocab: &Vocabulary, taken: &[String], now: Instant, seed: Option<&st
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SprintOverview {
     #[serde(flatten)]
-    pub sprint: Sprint,
+    pub sprint: SprintDetails,
     pub tasks: usize,
     pub by_kind: KindCounts,
     pub review_pending: usize,
@@ -86,7 +87,7 @@ fn sprint_overview(
                 .collect();
             let by_kind: KindCounts = own.iter().filter_map(|task| task.kind(vocab)).collect();
             SprintOverview {
-                sprint: s.clone(),
+                sprint: SprintDetails::of(s.clone()),
                 tasks: by_kind.total(),
                 by_kind,
                 review_pending: own

@@ -17,21 +17,31 @@ fn component(stored: Value) -> Component {
 
 /// The component as the task file keeps it.
 fn entry(component: &Component) -> String {
-    serde_json::to_string(
-        &component
-            .serialize_entry(serde_json::value::Serializer)
-            .unwrap(),
-    )
-    .unwrap()
+    serde_json::to_string(component).unwrap()
 }
 
 #[test]
-fn a_component_without_paths_has_none_and_says_so_when_served() {
+fn a_component_without_paths_has_none_and_its_entry_lists_none() {
     let plain = component(json!({"id": "cli"}));
     assert_eq!(plain.paths().count(), 0);
     assert!(!plain.holds("crates/atm-cli/src/main.rs"));
-    assert_eq!(json!(plain), json!({"id": "cli", "paths": []}));
     assert_eq!(entry(&plain), r#"{"id":"cli"}"#);
+    assert!(!plain.stores_paths());
+}
+
+#[test]
+fn a_component_stores_its_paths_when_its_file_lists_them_or_it_was_given_some() {
+    for stored in [
+        json!({"id": "cli", "paths": []}),
+        json!({"id": "cli", "paths": ["a/**"]}),
+        json!({"id": "cli", "paths": 5}),
+    ] {
+        assert!(component(stored.clone()).stores_paths(), "{stored}");
+    }
+    let mut given = component(json!({"id": "cli"}));
+    given.add_path("a/**");
+    assert!(given.stores_paths());
+    assert!(Component::new(id("ui"), None, &[]).stores_paths());
 }
 
 #[test]
@@ -135,7 +145,7 @@ fn a_field_set_or_removed_says_whether_that_changed_the_component() {
         assert!(set(&mut ui, Some("batch".into())));
         assert_eq!(json!(ui)[name], "batch");
         assert!(set(&mut ui, None));
-        assert_eq!(json!(ui), json!({"id": "ui", "paths": []}));
+        assert_eq!(json!(ui), json!({"id": "ui"}));
     }
 }
 

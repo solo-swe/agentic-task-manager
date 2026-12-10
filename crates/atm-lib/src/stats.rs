@@ -215,10 +215,10 @@ pub fn overview(project: &Project, now: Instant) -> Result<ProgressOverview> {
         .count();
     let open_releases: Vec<ReleaseProgress> = crate::releases::release_views(project)?
         .into_iter()
-        .filter(|r| r.release.state() == atm_common::ReleaseState::Planned)
+        .filter(|r| r.release.release().state() == atm_common::ReleaseState::Planned)
         .map(|r| ReleaseProgress {
-            id: r.release.id().to_string(),
-            name: r.release.name().map(String::from),
+            id: r.release.release().id().to_string(),
+            name: r.release.release().name().map(String::from),
             done: r.done,
             total: r.total,
         })

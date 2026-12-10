@@ -2,7 +2,8 @@
 
 use atm_common::{FieldChange, Result};
 use atm_lib::components::{
-    ComponentEdit, ComponentMove, add_component, edit_component, list_components, rename_component,
+    ComponentDetails, ComponentEdit, ComponentMove, add_component, edit_component, list_components,
+    rename_component,
 };
 use clap::Subcommand;
 use serde_json::json;
@@ -112,7 +113,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                 println!("No components yet: atm component add <id> --path GLOB.");
             } else {
                 for listed in &listed {
-                    let c = &listed.component;
+                    let c = listed.component.component();
                     let mut details = Vec::new();
                     if let Some(label) = c.label().filter(|l| !l.is_empty()) {
                         details.push(format!("“{label}”"));
@@ -167,9 +168,11 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                 assign,
             )?;
             if ctx.json {
-                print_json(
-                    &json!({"component": component, "from_label": moved.from_label, "by_files": moved.by_files}),
-                );
+                print_json(&json!({
+                    "component": ComponentDetails::of(component),
+                    "from_label": moved.from_label,
+                    "by_files": moved.by_files,
+                }));
                 return Ok(());
             }
             let text = moved_text(from_label.as_deref(), &moved, assign);
@@ -214,7 +217,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
             )?;
             if ctx.json {
                 print_json(&json!({
-                    "component": edited.component,
+                    "component": ComponentDetails::of(edited.component),
                     "changed": edited.changed,
                     "from_label": edited.moved.from_label,
                     "by_files": edited.moved.by_files,

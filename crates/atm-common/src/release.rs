@@ -1,9 +1,9 @@
 //! A release of the project (`meta.releases`, docs/sprints-and-releases-design.md §3.3): what sprints and tasks
 //! deliver to. A [`Release`] is one the project's vocabulary checked, so its ID is a short ID, its state one of the
 //! three, its target a date and its name and release time texts; read leniently ([`crate::json_record`]), it is written
-//! back as the task file had it ([`Release::serialize_entry`]), and served with its state said (its `Serialize`).
+//! back as the task file had it (its `Serialize`). What atm serves of it, its state said, is atm-lib's view.
 
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::Instant;
 use crate::date::Date;
@@ -126,28 +126,16 @@ pub struct Release {
 }
 
 // Read from an object whose `id` is a release's ID; the vocabulary checks what else it refused
-json_record!(Release);
-
-/// The release as atm serves and prints it: as the task file has it, with its state said.
-impl Serialize for Release {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.layout.write_saying(
-            Self::serialize(self, serde_json::value::Serializer),
-            ("state", self.state()),
-            serializer,
-        )
-    }
-}
+json_record!(Release, Serialize);
 
 impl Release {
-    /// Writes the entry as the task file keeps it (`meta.releases`).
-    ///
-    /// # Errors
-    /// The serializer's.
-    pub(crate) fn serialize_entry<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.layout.write(
+    /// Whether its entry in the task file says its state (as read, or as the file had it when it couldn't be read):
+    /// one that doesn't is planned, and what atm serves of it says so.
+    #[must_use]
+    pub fn stores_state(&self) -> bool {
+        self.layout.writes(
             Self::serialize(self, serde_json::value::Serializer),
-            serializer,
+            "state",
         )
     }
 
