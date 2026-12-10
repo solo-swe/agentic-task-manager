@@ -2,7 +2,6 @@
 
 use atm_common::coordination::WaitingEntry;
 use atm_common::{Error, Kind, PathText, Result};
-use serde_json::Value;
 
 use crate::project::Project;
 use crate::query::{Filters, task_views};
@@ -18,14 +17,8 @@ use crate::tasks::show_tasks;
 /// `Invalid` when the task is to do already; `NotFound` when there is no such task.
 pub fn todo_command(project: &Project, task_id: &str, failing: bool) -> Result<Command> {
     let views = task_views(project, &Filters::default())?;
-    let mut kind = if let Some(view) = views
-        .iter()
-        .find(|v| v["task"]["id"].as_str() == Some(task_id))
-    {
-        view["derived"]
-            .get("kind")
-            .and_then(Value::as_str)
-            .and_then(Kind::parse)
+    let mut kind = if let Some(view) = views.iter().find(|v| v.id() == Some(task_id)) {
+        view.derived.kind
     } else {
         show_tasks(project, &[atm_common::TaskId::new(task_id)])?; // NotFound when it doesn't exist
         Some(Kind::Done) // otherwise it is archived: finished

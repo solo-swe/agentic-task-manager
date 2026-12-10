@@ -16,6 +16,19 @@ fn error(value: Value) -> String {
 }
 
 #[test]
+fn a_kind_is_named_parsed_and_served_by_its_name() {
+    for kind in Kind::ALL {
+        assert_eq!(Kind::parse(kind.as_str()), Some(kind));
+        assert_eq!(json!(kind), json!(kind.as_str()));
+    }
+    assert_eq!(
+        Kind::ALL.map(Kind::as_str),
+        ["todo", "active", "review", "blocked", "done", "skipped"]
+    );
+    assert_eq!(Kind::parse("in_progress"), None, "a status, not a kind");
+}
+
+#[test]
 fn an_empty_meta_has_the_defaults() {
     let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
     assert_eq!(

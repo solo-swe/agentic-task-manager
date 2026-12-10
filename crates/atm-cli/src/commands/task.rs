@@ -7,7 +7,7 @@ use atm_common::py::{py_str, py_str_opt, splitlines, strip, truthy};
 use atm_common::{Result, TaskId};
 use atm_lib::Project;
 use atm_lib::query::{Filters, task_dependencies, task_views};
-use atm_lib::tasks::{TaskView, show_tasks};
+use atm_lib::tasks::{TaskDetails, show_tasks};
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
@@ -169,23 +169,16 @@ fn delete(
         atm_lib::Project::open(cwd)?.with_actor(Some(atm_lib::actor::agent_identity(agent, cwd)));
     let answer = atm_lib::delete::delete_tasks(&mut project, &ids, force)?;
     if ctx.json {
-        print_json(&answer);
+        print_json(&json!(answer));
         return Ok(());
     }
-    for task in answer["deleted"].as_array().into_iter().flatten() {
-        let from = if task["archived"] == true {
+    for task in &answer.deleted {
+        let from = if task.archived {
             " (from the archive)"
         } else {
             ""
         };
-        super::say(
-            cwd,
-            &format!(
-                "Deleted {} {}{from}",
-                py_str(&task["key"]),
-                py_str(&task["name"])
-            ),
-        );
+        super::say(cwd, &format!("Deleted {} {}{from}", task.key, task.name));
     }
     Ok(())
 }
@@ -234,10 +227,13 @@ fn list(args: ListArgs, ctx: Context, cwd: &Path) -> Result<()> {
     let views = task_views(&project, &filters)?;
     if derived {
         // JSON either way: it is for tools (the dashboard's tests take atm's own values from it)
-        print_json(&Value::Array(views));
+        print_json(&json!(views));
         return Ok(());
     }
-    let rows: Vec<Value> = views.iter().map(view_row).collect();
+    let rows: Vec<Value> = views
+        .iter()
+        .map(|v| task_row(&v.task, v.derived.kind, &v.derived.priority))
+        .collect();
     if ctx.json {
         print_json(&Value::Array(rows));
     } else if rows.is_empty() {
@@ -277,35 +273,31 @@ pub fn count_line(rows: &[Value]) -> String {
     )
 }
 
-/// The fields `atm task list` shows of a task, from its view (`{task, derived}`), as `--json` prints them.
+/// The fields `atm task list` shows of a task (with its key, as [`atm_common::keys::with_key`] gives it), its kind and
+/// its effective priority, as `--json` prints them: `{id, label?, status, kind, sprint, priority, labels, name, pr?,
+/// merged_at?, key?}`. With task keys (ADR-007 §1) its label and key are its key, plain (ADR-009); before them, the ID
+/// is all there is.
 #[must_use]
-pub fn view_row(view: &Value) -> Value {
-    let task = &view["task"];
-    let derived = &view["derived"];
-    let mut row = json!({
-        "id": task.get("id").cloned().unwrap_or(Value::Null),
-        "label": atm_common::keys::label_of(task),
-        "status": task.get("status").cloned().unwrap_or(Value::Null),
-        "kind": derived.get("kind").cloned().unwrap_or(Value::Null),
-        "sprint": task.get("sprint").cloned().unwrap_or(Value::Null),
-        "priority": derived.get("priority").cloned().unwrap_or(Value::Null),
-        "labels": task.get("labels").cloned().unwrap_or_else(|| json!([])),
-        "name": task.get("name").cloned().unwrap_or_else(|| json!("")),
-    });
-    if let Some(pr) = task.get("pr").filter(|p| p.is_object()) {
-        row["pr"] = pr.clone();
-        row["merged_at"] = task.get("merged_at").cloned().unwrap_or(Value::Null);
+pub fn task_row(task: &atm_common::Task, kind: Option<atm_common::Kind>, priority: &str) -> Value {
+    let mut row = serde_json::Map::new();
+    row.insert("id".into(), json!(task.id()));
+    if let Some(key) = task.key() {
+        row.insert("label".into(), json!(key));
     }
-    // With task keys (ADR-007 §1): the key, plain (ADR-009); before them, the ID is all there is
-    if let (Some(key), Some(map)) = (task.get("key"), row.as_object_mut()) {
-        map.insert("key".into(), key.clone());
+    row.insert("status".into(), json!(task.status()));
+    row.insert("kind".into(), json!(kind));
+    row.insert("sprint".into(), json!(task.sprint()));
+    row.insert("priority".into(), json!(priority));
+    row.insert("labels".into(), json!(task.labels().collect::<Vec<_>>()));
+    row.insert("name".into(), json!(task.name().unwrap_or_default()));
+    if let Some(pr) = task.pull_request() {
+        row.insert("pr".into(), json!(pr));
+        row.insert("merged_at".into(), json!(task.merged_at()));
     }
-    if let Some(map) = row.as_object_mut()
-        && !map.contains_key("key")
-    {
-        map.shift_remove("label");
+    if let Some(key) = task.key() {
+        row.insert("key".into(), json!(key));
     }
-    row
+    Value::Object(row)
 }
 
 /// One line per task, as `atm task list` prints them (docs/cli-output-design.md §4): ID, status, priority, name,
@@ -383,7 +375,7 @@ fn join(labels: &Value) -> String {
 /// in_progress` prints the same). Its heading, its facts in a labeled column (lists one item per line), then its
 /// description and notes as sections.
 #[must_use]
-pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String {
+pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> String {
     use crate::output::{Cell, DIM, Table};
     let task = &view.task;
     let mut lines = heading(view, palette);
@@ -451,7 +443,7 @@ pub fn render_task(view: &TaskView, palette: &crate::output::Palette) -> String 
 }
 
 /// The task's first two lines: its ID and name, bold, then its status, sprint, type and priority.
-fn heading(view: &TaskView, palette: &crate::output::Palette) -> Vec<String> {
+fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> {
     use crate::output::{HEADING, paint};
     let task = &view.task;
     // A field the task doesn't have reads `None`, as the Python atm printed it
@@ -484,7 +476,7 @@ fn heading(view: &TaskView, palette: &crate::output::Palette) -> Vec<String> {
 }
 
 /// When it was created, started, sent for review and completed, and by whom: a field each.
-fn who(view: &TaskView) -> Vec<(&'static str, Vec<String>)> {
+fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     let task = &view.task;
     let started_by = view.started_by.as_ref().and_then(Value::as_str);
     [

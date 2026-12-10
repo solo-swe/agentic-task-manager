@@ -1,0 +1,102 @@
+//! A task as the REST API, the app and `atm task list --derived` serve it (docs/layered-architecture.md §6.2): the
+//! task with its key, and what atm derives for it, so no front end works it out. What doesn't apply is left out, not
+//! null; the fields are served in the order they are declared.
+
+use atm_common::{Kind, Task};
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::waiting::{CodeReviewStatuses, ReviewLink, UserNeed, WaitState};
+use crate::work::Work;
+
+/// `{task, derived}`.
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskView {
+    /// With its key beside its UUID, with task keys (ADR-007 §1).
+    pub task: Task,
+    pub derived: DerivedFacts,
+}
+
+impl TaskView {
+    #[must_use]
+    pub fn id(&self) -> Option<&str> {
+        self.task.id()
+    }
+}
+
+/// What atm derives for a task.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[allow(clippy::struct_excessive_bools)] // reason: each is a fact of the served view, not a state of this struct
+pub struct DerivedFacts {
+    /// Its status's kind; none for a status the project doesn't define.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Kind>,
+    /// Its work by one rule, every attempt and round (ATM-721).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work: Option<Work>,
+    /// Its sprint, as the sprints served with the tasks count them (ATM-720).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sprint: Option<String>,
+    /// How many sprints it was carried through before this one.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub carried: usize,
+    /// Left unfinished in a closed sprint (ATM-719): the loop never takes it until it is moved.
+    #[serde(skip_serializing_if = "is_false")]
+    pub in_closed_sprint: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
+    /// The tasks that depend on it, relate to it and duplicate it (ATM-719).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub required_by: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub related_by: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub duplicated_by: Vec<String>,
+    /// To do, every dependency done, and nothing wrong with it.
+    pub ready: bool,
+    /// A to-do task's unfinished dependencies.
+    pub waiting_for: Vec<String>,
+    /// What a tolerant read found wrong with it (T-377), as atm-db reports it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problems: Option<Value>,
+    /// Who a blocked task waits on, as written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_on: Option<String>,
+    pub priority: String,
+    pub effective_review: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effective_release: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<&'static str>,
+    /// From the archive.
+    pub archived: bool,
+    /// The other projects' tasks it names, by reference, as they are there (ADR-007 §7).
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub foreign: Map<String, Value>,
+    /// Who it waits on, since when (ATM-717).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<WaitState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_you: Option<UserNeed>,
+    /// Whether agent work is left on it.
+    pub agent_work: bool,
+    /// The code review it waits on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewLink>,
+    /// Where each of its code reviews stands (ATM-621).
+    #[serde(skip_serializing_if = "CodeReviewStatuses::is_empty")]
+    pub review_statuses: CodeReviewStatuses,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's skip_serializing_if passes a reference
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+#[cfg(test)]
+mod tests;

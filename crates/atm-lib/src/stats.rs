@@ -12,7 +12,7 @@ use atm_common::{Kind, Result, Task, Vocabulary};
 use serde_json::{Value, json};
 
 use crate::project::Project;
-use crate::query::{Filters, task_views};
+use crate::query::{Filters, TaskView, task_views};
 
 mod forecast;
 mod intervals;
@@ -44,8 +44,8 @@ pub(crate) struct Item {
     pub sprint: Option<String>,
     /// Agent work is left on it (atm's `agent_work`); a task atm says nothing of counts as work left.
     pub agent_work: bool,
-    /// Who it waits on now (`waiting.on`): `reviewer`, `user`, `agent`, `dependencies`.
-    pub waiting_on: Option<String>,
+    /// Who it waits on now (`waiting.on`).
+    pub waiting_on: Option<crate::waiting::WaitParty>,
     /// Done together with the user (`with: user`): its time includes waiting on them.
     pub with_user: bool,
     /// From the archive.
@@ -60,30 +60,19 @@ pub(crate) fn ms(at: Option<&str>) -> Option<i64> {
 }
 
 impl Item {
-    fn of(view: &Value, vocab: &Vocabulary, now: i64) -> Option<Self> {
-        let task = Task::from_value(view.get("task")?.clone())?;
-        let derived = view.get("derived");
-        let text = |key: &str| derived.and_then(|d| d.get(key)).and_then(Value::as_str);
+    fn of(view: &TaskView, vocab: &Vocabulary, now: i64) -> Option<Self> {
+        let task = view.task.clone();
+        let derived = &view.derived;
         let id = task.id()?.to_string();
         let work = crate::work::work_of(vocab, &task, now / 1000);
         Some(Self {
             key: task.key().map(String::from),
             kind: task.kind(vocab),
-            sprint: text("sprint").map(String::from),
-            agent_work: derived
-                .and_then(|d| d.get("agent_work"))
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-            waiting_on: derived
-                .and_then(|d| d.get("waiting"))
-                .and_then(|w| w.get("on"))
-                .and_then(Value::as_str)
-                .map(String::from),
+            sprint: derived.sprint.clone(),
+            agent_work: derived.agent_work,
+            waiting_on: derived.waiting.as_ref().map(|w| w.on),
             with_user: task.is_with_user(),
-            archived: derived
-                .and_then(|d| d.get("archived"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+            archived: derived.archived,
             spans: work
                 .map(|w| {
                     w.spans

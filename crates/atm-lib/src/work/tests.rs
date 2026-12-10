@@ -2,7 +2,7 @@ use atm_common::Vocabulary;
 use atm_common::time::parse_iso;
 use serde_json::{Map, Value, json};
 
-use super::work_of;
+use super::{Span, Work, work_of};
 
 /// Minutes from 08:00 on 2026-05-01, as atm writes a time
 fn at(minutes: i64) -> String {
@@ -154,7 +154,20 @@ fn as_the_views_give_it() {
     );
     let w = work_of(&vocab, &t, 0).unwrap();
     assert_eq!(
-        w.to_json(),
+        json!(w),
         json!({"minutes": 90.0, "live": false, "spans": [{"from": at(0), "to": at(90), "by": "claude:a"}]})
+    );
+    // A span nobody is named for has no `by`; minutes are fractional
+    let anonymous = Work {
+        spans: vec![Span {
+            from: 0,
+            to: 90,
+            by: None,
+        }],
+        live: true,
+    };
+    assert_eq!(
+        json!(anonymous),
+        json!({"minutes": 1.5, "live": true, "spans": [{"from": "1970-01-01T00:00:00Z", "to": "1970-01-01T00:01:30Z"}]})
     );
 }

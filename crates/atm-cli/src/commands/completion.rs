@@ -52,8 +52,8 @@ fn task_ids() -> Vec<(String, String)> {
         .unwrap_or_default()
         .iter()
         .filter_map(|v| {
-            let id = v["task"].get("id")?.as_str()?.to_string();
-            Some((id, text(v["task"].get("name"))))
+            let name = v.task.name().unwrap_or_default().to_string();
+            Some((v.id()?.to_string(), name))
         })
         .collect()
 }

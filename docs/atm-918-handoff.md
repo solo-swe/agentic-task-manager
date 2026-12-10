@@ -107,6 +107,12 @@ Left, roughly in the order I would take it:
    histories (`attempts`, `blocks`, `review_rounds`, `sprint_history`, `last_failure`) are atm-common's borrowed
    `HistoryEntry`, read by field, so `work.rs`, `stats/time.rs` and the sprints no longer parse them each their way.
    An attempt's `by` that isn't text now reads as nobody (it was its JSON text), as any wrong-typed task field does.
+   `delete_tasks` gives a `DeletionReport` of `TaskRemoval`s. The task views are typed: `query::task_views` gives
+   `TaskView { task, derived: DerivedFacts }` (`query/view.rs`), its fields served in their declared order (a test
+   pins it), with `Work` and `Span` serializing themselves, `waiting::ReviewLink` and `CodeReviewStatuses`, and `Kind`
+   serializing as its name; the stats, `todo_command`, the worktrees and the CLI read them by field. The detail view
+   `atm task show` prints was also called `TaskView`; it is `tasks::TaskDetails` now. The CLI's row for
+   `atm task list` and `atm sprint backlog` is `task_row(task, kind, priority)`, no longer a fake view.
 6. ~~**The claims store**~~ Done, as atm-common's **`CoordinationRecord`** (`coordination.rs`): how a clone's
    working copies coordinate, shared outside git so each sees a change at once. Its sections are `claims`,
    `completed`, `waiting`, `resolved` and `hints`; its entries `Claim`, `Completion`, `WaitingEntry` and
@@ -149,6 +155,9 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
   or question that isn't text is dropped, a branch that isn't text lists as `-`); `atm claim list` and the claims
   snapshot sort a claim without a task first (it sorted as "None"); an empty `{}` decision outside git is kept for
   its worktree rather than dropped.
+- `atm task list --json` and `atm sprint backlog --json`, on a task field of the wrong type: a `sprint` or `name`
+  that isn't text reads as absent, and a label that isn't text is left out (they were copied as stored); a `pr` that
+  isn't an object was already left out.
 
 ## How each step is checked
 

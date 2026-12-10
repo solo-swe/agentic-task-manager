@@ -257,9 +257,9 @@ struct KeyContext<'a> {
     /// A task (a dependency) by its label: its key, another project's by its key there, else
     /// its ID.
     label: &'a dyn Fn(&str) -> String,
-    /// A task's code review, as its view's `derived.review` has it (`{id, ref, status}`), for the review column's
-    /// cards (ATM-832: All projects' board and List link it, as a project's cards do)
-    review: &'a dyn Fn(&Task) -> Option<Value>,
+    /// A task's code review, as its view's `derived.review` has it, for the review column's cards (ATM-832: All
+    /// projects' board and List link it, as a project's cards do)
+    review: &'a dyn Fn(&Task) -> Option<crate::waiting::ReviewLink>,
 }
 
 /// What a project's Kanban card shows, nothing more, and `extra`.
@@ -425,7 +425,7 @@ fn board(
         .map(|t| {
             let mut extra = vec![("since", json!(since(t, t.review_requested_at())))];
             if let Some(review) = (shown.review)(t) {
-                extra.push(("review", review));
+                extra.push(("review", json!(review)));
             }
             board_card(shown, t, &extra)
         })

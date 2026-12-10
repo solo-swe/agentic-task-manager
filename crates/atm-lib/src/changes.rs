@@ -24,7 +24,7 @@ use follow_ups::{archive_hint_once, newly_ready, stranded};
 use crate::leases::{check_holder, expire, own_lease_expired};
 use crate::project::Project;
 use crate::state::{Command, Options, change_status};
-use crate::tasks::{TaskView, view_task};
+use crate::tasks::{TaskDetails, view_task};
 
 /// For a command an agent runs on its own claimed task (done, release, fail, review, block): the `atm task state` to
 /// run it again with, which a claim that just expired explains instead of refusing. None for the others.
@@ -68,7 +68,7 @@ pub struct StatusChange {
     /// The claims whose lease ran out on the way.
     pub expired: Vec<Claim>,
     /// The task with what is derived for it.
-    pub view: Option<TaskView>,
+    pub view: Option<TaskDetails>,
 }
 
 /// The tasks as a list to read, and the index of the one with this ID (the first, as `find_task` takes it).

@@ -104,7 +104,7 @@ impl Drop for Scene {
 }
 
 fn derived(a: &Project) -> Value {
-    task_views(a, &Filters::default()).unwrap()[0]["derived"].clone()
+    json!(task_views(a, &Filters::default()).unwrap()[0].derived)
 }
 
 #[test]

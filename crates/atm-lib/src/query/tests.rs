@@ -162,8 +162,7 @@ fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
         json!([]),
     );
     let views = task_views(&p, &Filters::default()).unwrap();
-    let derived =
-        |id: &str| views.iter().find(|v| v["task"]["id"] == id).unwrap()["derived"].clone();
+    let derived = |id: &str| json!(views.iter().find(|v| v.id() == Some(id)).unwrap().derived);
     let one = derived("T-1");
     assert_eq!(one["required_by"], json!(["T-2", "T-4"]));
     // Its own related (T-3) isn't listed again; one written as a text is no list, and names nothing
@@ -301,13 +300,13 @@ fn views_carry_the_effective_release_and_say_when_they_are_the_archives() {
         json!([{"id": "T-0", "status": "done", "pr": {"number": 1}, "merged_at": "M"}]),
     );
     let views = task_views(&p, &Filters::default()).unwrap();
-    assert_eq!(views[0]["derived"]["effective_release"], json!("1.0"));
+    assert_eq!(views[0].derived.effective_release.as_deref(), Some("1.0"));
     let archived = task_views(&p, &filters(|f| f.archived = true)).unwrap();
     assert_eq!(archived.len(), 1);
-    assert_eq!(archived[0]["derived"]["archived"], json!(true));
-    assert_eq!(archived[0]["derived"]["stage"], json!("merged"));
+    let facts = &archived[0].derived;
+    assert_eq!((facts.archived, facts.stage), (true, Some("merged")));
     // an archived task is never ready: it isn't a working one
-    assert_eq!(archived[0]["derived"]["ready"], json!(false));
+    assert!(!facts.ready);
 }
 
 #[test]
@@ -534,7 +533,8 @@ fn views_derive_what_applies_and_leave_out_the_rest() {
         ]),
         json!([{"id": "T-1", "status": "done"}]),
     );
-    let views = task_views(&p, &Filters::default()).unwrap();
+    // As served
+    let views = json!(task_views(&p, &Filters::default()).unwrap());
     assert_eq!(
         views[0]["derived"],
         json!({

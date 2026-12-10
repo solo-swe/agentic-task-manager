@@ -63,6 +63,16 @@ impl Kind {
     }
 }
 
+/// Served as its name ([`Kind::as_str`]).
+impl serde::Serialize for Kind {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
 /// An entry of a vocabulary: a type or a priority.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Term {

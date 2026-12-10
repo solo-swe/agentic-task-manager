@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::Item;
 use super::intervals::{Interval, clip, covered, gaps, median, merge, subtract};
+use crate::waiting::WaitParty;
 
 /// Shorter pauses (an agent picking up the next task) aren't idle.
 pub const MIN_IDLE_MS: i64 = 10 * 60_000;
@@ -71,7 +72,7 @@ fn waiting_intervals(item: &Item, now: i64) -> Vec<Interval> {
     }
     let requested = item.task.review_requested_at();
     let recorded = item.task.review_rounds().any(|r| r.from() == requested);
-    let on_you = matches!(item.waiting_on.as_deref(), Some("reviewer" | "user"));
+    let on_you = matches!(item.waiting_on, Some(WaitParty::Reviewer | WaitParty::User));
     match item.kind {
         Some(Kind::Review) if on_you => add(super::ms(requested), Some(now)),
         Some(Kind::Done) if !recorded => {

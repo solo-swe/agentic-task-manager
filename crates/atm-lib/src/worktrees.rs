@@ -26,10 +26,7 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<String, Value> {
     };
     views
         .into_iter()
-        .filter_map(|v| {
-            let id = v["task"].get("id").and_then(Value::as_str)?.to_string();
-            Some((id, v))
-        })
+        .filter_map(|v| Some((v.id()?.to_string(), json!(v))))
         .collect()
 }
 

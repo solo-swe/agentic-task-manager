@@ -1,14 +1,14 @@
-use atm_lib::tasks::{Dependency, TaskView};
+use atm_lib::tasks::{Dependency, TaskDetails};
 use serde_json::{Value, json};
 
-use super::render_task;
+use super::{render_task, task_row};
 use crate::output::Palette;
 
-fn view(task: Value) -> TaskView {
+fn view(task: Value) -> TaskDetails {
     let Value::Object(task) = task else {
         panic!("not a task: {task}")
     };
-    TaskView {
+    TaskDetails {
         task: task.into(),
         archived: false,
         priority: "P2".into(),
@@ -19,8 +19,27 @@ fn view(task: Value) -> TaskView {
     }
 }
 
-fn render(v: &TaskView) -> String {
+fn render(v: &TaskDetails) -> String {
     render_task(v, &Palette::default())
+}
+
+#[test]
+fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one() {
+    let keyed = atm_common::Task::from_value(json!({
+        "id": "u1", "key": "ATM-1", "name": "One", "status": "done", "sprint": "S1", "labels": ["api"],
+        "pr": {"number": 3}, "merged_at": "2026-05-01T08:00:00Z"
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_string(&task_row(&keyed, Some(atm_common::Kind::Done), "P1")).unwrap(),
+        r#"{"id":"u1","label":"ATM-1","status":"done","kind":"done","sprint":"S1","priority":"P1","labels":["api"],"name":"One","pr":{"number":3},"merged_at":"2026-05-01T08:00:00Z","key":"ATM-1"}"#
+    );
+    // Before task keys, an unknown status and no name: no label or key, and nulls and empties where it has nothing
+    let bare = atm_common::Task::from_value(json!({"id": "T-1", "status": "odd"})).unwrap();
+    assert_eq!(
+        task_row(&bare, None, "P2"),
+        json!({"id": "T-1", "status": "odd", "kind": null, "sprint": null, "priority": "P2", "labels": [], "name": ""})
+    );
 }
 
 #[test]

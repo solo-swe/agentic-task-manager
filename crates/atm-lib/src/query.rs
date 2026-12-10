@@ -9,6 +9,11 @@ use atm_common::{Claim, Error, Kind, Result, Sprint, Task, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
+use crate::waiting::CodeReviewStatuses;
+
+mod view;
+
+pub use view::{DerivedFacts, TaskView};
 
 /// What a read keeps (`atm task list`'s options); what isn't given keeps everything.
 #[derive(Debug, Clone, Default)]
@@ -283,53 +288,30 @@ impl ReviewStatuses {
 
     /// The statuses of task `t`'s code reviews (`code_reviews`: their IDs and references), by review ID: its status,
     /// or `unreadable`; one this working copy doesn't have (another branch's) is left out
-    pub(crate) fn of_task(&self, t: &Task) -> Map<String, Value> {
-        let mut out = Map::new();
+    pub(crate) fn of_task(&self, t: &Task) -> CodeReviewStatuses {
+        let mut out = CodeReviewStatuses::default();
         for link in t.code_reviews() {
             let Some(id) = link.get("id").and_then(Value::as_str) else {
                 continue;
             };
             let reference = link.get("ref").and_then(Value::as_str).unwrap_or_default();
             if let Some(status) = self.by_id.get(id) {
-                out.insert(id.to_string(), json!(status));
+                out.insert(id, status);
             } else if self.unreadable.contains(reference) {
-                out.insert(id.to_string(), json!("unreadable"));
+                out.insert(id, "unreadable");
             }
         }
         out
     }
 }
 
-/// A task's resolution and the links pointing at it (ATM-719): the tasks that depend on it, relate to it and
-/// duplicate it, each left out when there is none
-fn links_and_resolution(
-    vocab: &Vocabulary,
-    links: &crate::tasks::Backlinks,
-    t: &Task,
-    derived: &mut Map<String, Value>,
-) {
-    if let Some(resolution) = task_resolution(vocab, t) {
-        derived.insert("resolution".into(), json!(resolution));
-    }
-    for (field, ids) in [
-        ("required_by", links.required_by(t)),
-        ("related_by", links.related_by(t)),
-        ("duplicated_by", links.duplicated_by(t)),
-    ] {
-        if !ids.is_empty() {
-            derived.insert(field.into(), json!(ids));
-        }
-    }
-}
-
-/// The tasks the filters keep, each as `{task, derived}`: what atm derives for it (the REST API's tasks,
+/// The tasks the filters keep, each with what atm derives for it (the REST API's tasks,
 /// docs/layered-architecture.md §6.2): its kind, whether it is ready, the dependencies it waits for, who a blocked
-/// task waits on, its effective priority, review mode and release, its stage, and whether it is archived. What
-/// doesn't apply is left out, not null.
+/// task waits on, its effective priority, review mode and release, its stage, and whether it is archived.
 ///
 /// # Errors
 /// As [`list_matching`].
-pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<Value>> {
+pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
@@ -358,53 +340,10 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<Value>> {
         } else {
             Vec::new()
         };
-        let mut derived = Map::new();
-        if let Some(kind) = kind {
-            derived.insert("kind".into(), json!(kind.as_str()));
-        }
-        // Its work by one rule, every attempt and round (ATM-721)
-        if let Some(work) = crate::work::work_of(vocab, t, project.now()) {
-            derived.insert("work".into(), work.to_json());
-        }
-        if let Some(place) = id_of(t).and_then(|id| sprints.get(id)) {
-            derived.insert("sprint".into(), json!(place.sprint));
-            if place.carried > 0 {
-                derived.insert("carried".into(), json!(place.carried));
-            }
-            // Left unfinished in a closed sprint (ATM-719): the loop never takes it until it is moved
-            if place.closed && !matches!(kind, Some(Kind::Done | Kind::Skipped)) {
-                derived.insert("in_closed_sprint".into(), json!(true));
-            }
-        }
-        links_and_resolution(vocab, &links, t, &mut derived);
+        let place = id_of(t).and_then(|id| sprints.get(id));
         let is_ready = id_of(t).is_some_and(|id| ready.contains(id)) && problems.is_none();
-        derived.insert("ready".into(), json!(is_ready));
-        derived.insert("waiting_for".into(), json!(waiting_for));
-        if let Some(problems) = problems {
-            derived.insert("problems".into(), problems.clone());
-        }
-        if kind == Some(Kind::Blocked)
-            && let Some(on) = t.waiting_on()
-        {
-            derived.insert("waiting_on".into(), json!(on));
-        }
-        derived.insert("priority".into(), json!(vocab.priority_of(t)));
-        derived.insert("effective_review".into(), json!(vocab.effective_review(t)));
-        if let Some(release) = vocab.effective_release(t) {
-            derived.insert("effective_release".into(), json!(release));
-        }
-        if let Some(stage) = task_stage(vocab, t) {
-            derived.insert("stage".into(), json!(stage));
-        }
-        derived.insert("archived".into(), json!(filters.archived));
-        // The other projects' tasks it names, as they are there (ADR-007 §7), so a front end shows them with only
-        // this project open
-        let others = foreign_views(t, &mut lookup);
-        if !others.is_empty() {
-            derived.insert("foreign".into(), Value::Object(others));
-        }
         // Where each of its code reviews stands (ATM-621), so its badge says so from the first load
-        let reviews = statuses.of_task(t);
+        let review_statuses = statuses.of_task(t);
         // Who it waits on, whether it needs the user, whether agent work is left, and the review it waits on
         // (ATM-717): atm's one rule, so no front end works them out
         let answer = crate::waiting::of(
@@ -416,22 +355,41 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<Value>> {
                 in_scope: crate::waiting::in_active_scope(vocab, t),
             },
         );
-        if let Some(waiting) = &answer.waiting {
-            derived.insert("waiting".into(), json!(waiting));
-        }
-        if let Some(reason) = answer.needs_you {
-            derived.insert("needs_you".into(), json!(reason));
-        }
-        derived.insert("agent_work".into(), json!(answer.agent_work));
-        if let Some(review) = crate::waiting::review_of(t, &reviews) {
-            derived.insert("review".into(), review);
-        }
-        if !reviews.is_empty() {
-            derived.insert("review_statuses".into(), Value::Object(reviews));
-        }
-        // Its key beside its UUID, with task keys (ADR-007 §1)
-        let shown = atm_common::keys::with_key(store.document()?, t);
-        views.push(json!({"task": shown, "derived": derived}));
+        let derived = DerivedFacts {
+            kind,
+            work: crate::work::work_of(vocab, t, project.now()),
+            sprint: place.map(|p| p.sprint.clone()),
+            carried: place.map_or(0, |p| p.carried),
+            in_closed_sprint: place.is_some_and(|p| p.closed)
+                && !matches!(kind, Some(Kind::Done | Kind::Skipped)),
+            resolution: task_resolution(vocab, t),
+            required_by: links.required_by(t),
+            related_by: links.related_by(t),
+            duplicated_by: links.duplicated_by(t),
+            ready: is_ready,
+            problems: problems.cloned(),
+            waiting_on: t
+                .waiting_on()
+                .filter(|_| kind == Some(Kind::Blocked))
+                .map(String::from),
+            priority: vocab.priority_of(t),
+            effective_review: vocab.effective_review(t),
+            effective_release: vocab.effective_release(t).map(String::from),
+            stage: task_stage(vocab, t),
+            archived: filters.archived,
+            // The other projects' tasks it names, so a front end shows them with only this project open
+            foreign: foreign_views(t, &mut lookup),
+            review: crate::waiting::review_of(t, &review_statuses),
+            waiting: answer.waiting,
+            needs_you: answer.needs_you,
+            agent_work: answer.agent_work,
+            review_statuses,
+            waiting_for,
+        };
+        views.push(TaskView {
+            task: atm_common::keys::with_key(store.document()?, t),
+            derived,
+        });
     }
     Ok(views)
 }

@@ -15,7 +15,7 @@ use atm_lib::sprints::{
 use clap::Subcommand;
 use serde_json::{Value, json};
 
-use super::task::{list_lines, view_row};
+use super::task::{list_lines, task_row};
 use super::{Context, print_json};
 
 const NONE_ACTIVE: &str = "No sprint is active now: start the next one (atm sprint start <name>), or plan one with /atm-plan-sprint.";
@@ -503,10 +503,7 @@ pub fn run(command: SprintCommand, ctx: Context, cwd: &Path) -> Result<()> {
                 .iter()
                 // Their keys, as `atm task list` shows them (ATM-557)
                 .map(|t| atm_common::keys::with_key(document, t))
-                .map(|t| {
-                    let kind = t.kind(&vocab).map(atm_common::Kind::as_str);
-                    view_row(&json!({"task": t, "derived": {"kind": kind, "priority": vocab.priority_of(&t)}}))
-                })
+                .map(|t| task_row(&t, t.kind(&vocab), &vocab.priority_of(&t)))
                 .collect();
             if ctx.json {
                 print_json(&Value::Array(rows));

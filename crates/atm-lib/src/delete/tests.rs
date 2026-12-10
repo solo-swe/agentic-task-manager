@@ -54,7 +54,7 @@ fn ids(project: &Project) -> Vec<String> {
         .collect()
 }
 
-fn ask(project: &mut Project, ids: &[&str], force: bool) -> Result<Value> {
+fn ask(project: &mut Project, ids: &[&str], force: bool) -> Result<DeletionReport> {
     let ids: Vec<String> = ids.iter().map(|s| (*s).to_string()).collect();
     delete_tasks(project, &ids, force)
 }
@@ -67,9 +67,10 @@ fn a_task_is_deleted_and_leaves_a_tombstone_its_number_kept_used() {
         json!({}),
     );
     let answer = ask(&mut p, &["u5"], false).unwrap();
+    // Served as `{deleted: [{id, key, name, archived}]}`
     assert_eq!(
-        answer["deleted"],
-        json!([{"id": "u5", "key": "ATM-5", "name": "task 5", "archived": false}])
+        json!(answer),
+        json!({"deleted": [{"id": "u5", "key": "ATM-5", "name": "task 5", "archived": false}]})
     );
     assert_eq!(ids(&p), ["u1"]);
     let document = p.store().document().unwrap().to_value();
@@ -91,8 +92,12 @@ fn an_archived_task_and_several_at_once() {
     );
     // Named twice: once
     let answer = ask(&mut p, &["u2", "u3", "u2"], false).unwrap();
-    assert_eq!(answer["deleted"].as_array().unwrap().len(), 2);
-    assert_eq!(answer["deleted"][1]["archived"], json!(true));
+    let removed: Vec<(&str, bool)> = answer
+        .deleted
+        .iter()
+        .map(|r| (r.key.as_str(), r.archived))
+        .collect();
+    assert_eq!(removed, [("ATM-2", false), ("ATM-3", true)]);
     assert_eq!(ids(&p), ["u1"]);
     assert_eq!(p.store().list_archived().unwrap().len(), 0);
     assert_eq!(

@@ -259,12 +259,15 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
         {"id": "a", "ref": "CR-1"}, {"id": "b", "ref": "CR-2"}, {"id": "c", "ref": "CR-3"}
     ]});
     let t = task(links);
-    let statuses = |pairs: &[(&str, &str)]| -> Map<String, Value> {
-        pairs
-            .iter()
-            .map(|(id, s)| ((*id).to_string(), json!(s)))
-            .collect()
+    let statuses = |pairs: &[(&str, &'static str)]| -> CodeReviewStatuses {
+        let mut known = CodeReviewStatuses::default();
+        for (id, status) in pairs {
+            known.insert(id, status);
+        }
+        known
     };
+    let review_of =
+        |t: &Task, statuses: &CodeReviewStatuses| review_of(t, statuses).map(|r| json!(r));
     // An older one still open, the newest closed: the open one
     assert_eq!(
         review_of(
@@ -288,13 +291,31 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
     );
     // None it has (another branch's): the latest link, without a status
     assert_eq!(
-        review_of(&t, &Map::new()),
+        review_of(&t, &CodeReviewStatuses::default()),
         Some(json!({"id": "c", "ref": "CR-3"}))
     );
     // No links: none
     assert_eq!(
         review_of(&task(json!({})), &statuses(&[("a", "waiting")])),
         None
+    );
+}
+
+#[test]
+fn a_tasks_review_statuses_keep_the_order_its_links_give_and_are_served_as_an_object() {
+    let mut statuses = CodeReviewStatuses::default();
+    assert!(statuses.is_empty());
+    statuses.insert("b", "waiting");
+    statuses.insert("a", "unreadable");
+    // Given again: its place kept, its status the latest
+    statuses.insert("b", "approved");
+    assert_eq!(
+        (statuses.get("b"), statuses.get("z")),
+        (Some("approved"), None)
+    );
+    assert_eq!(
+        serde_json::to_string(&statuses).unwrap(),
+        r#"{"b":"approved","a":"unreadable"}"#
     );
 }
 

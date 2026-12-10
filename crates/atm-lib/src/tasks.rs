@@ -18,9 +18,9 @@ pub struct Dependency {
     pub archived: bool,
 }
 
-/// A task with what is derived from the rest of the project.
+/// A task with what `atm task show` derives for it from the rest of the project.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TaskView {
+pub struct TaskDetails {
     /// The task as stored.
     pub task: Task,
     /// Whether it came from the archive.
@@ -122,7 +122,7 @@ pub fn view_task(
     tasks: &[&Task],
     archived: &dyn Fn(&str) -> Result<Option<Task>>,
     vocab: &Vocabulary,
-) -> Result<TaskView> {
+) -> Result<TaskDetails> {
     let mut dependencies = Vec::new();
     for d in task.dependencies() {
         // The last task with the ID, as a dict of the tasks by ID has it
@@ -162,7 +162,7 @@ pub fn view_task(
     let links = Backlinks::of(tasks);
     let others = links.related_by(task);
     let duplicated_by = links.duplicated_by(task);
-    Ok(TaskView {
+    Ok(TaskDetails {
         task: task.clone(),
         archived: is_archived,
         priority: vocab.priority_of(task),
@@ -177,7 +177,7 @@ pub fn view_task(
 ///
 /// # Errors
 /// `NotFound` for an ID that is neither a working nor an archived task; any error reading the task data.
-pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskView>> {
+pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>> {
     let store = project.store();
     let tasks = store.list_tasks()?;
     let vocab = store.vocabulary()?;

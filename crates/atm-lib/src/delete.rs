@@ -10,18 +10,36 @@ use atm_common::ids::task_key;
 use atm_common::time::format_iso;
 use atm_common::{Error, Kind, ProjectRecord, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::Project;
 
-/// One task deleted: `{id, key, name, archived}`.
-fn deleted_view(task: &Task, key: &str, archived: bool) -> Value {
-    json!({
-        "id": task.id(),
-        "key": key,
-        "name": task.name().unwrap_or_default(),
-        "archived": archived,
-    })
+/// One task taken out of the task file or the archive: `{id, key, name, archived}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskRemoval {
+    pub id: Option<String>,
+    pub key: String,
+    /// Empty for a task without one.
+    pub name: String,
+    /// Whether it was taken out of the archive.
+    pub archived: bool,
+}
+
+impl TaskRemoval {
+    fn of(task: &Task, key: &str, archived: bool) -> Self {
+        Self {
+            id: task.id().map(String::from),
+            key: key.to_string(),
+            name: task.name().unwrap_or_default().to_string(),
+            archived,
+        }
+    }
+}
+
+/// What `atm task delete` took out, in the order the tasks were named: `{deleted: […]}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeletionReport {
+    pub deleted: Vec<TaskRemoval>,
 }
 
 /// What a task has that is worth keeping, in words, for the refusal: its commit, code reviews, pull request and
@@ -56,12 +74,12 @@ fn key_of(document: &ProjectRecord, task: &Task) -> String {
 }
 
 /// Delete the tasks `ids` (their IDs as stored: the CLI resolves keys first), each from the working tasks or the
-/// archive: `{deleted: [{id, key, name, archived}]}`. Nothing is deleted when any is refused, and every reason is given.
+/// archive. Nothing is deleted when any is refused, and every reason is given.
 ///
 /// # Errors
 /// No such task; refused (`Error::Refused`): a task in progress or claimed, one another task waits for (named), or,
 /// without `force`, one with history worth keeping (said which); task data that can't be read or written.
-pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Result<Value> {
+pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Result<DeletionReport> {
     let mut seen = HashSet::new();
     let ids: Vec<String> = ids
         .iter()
@@ -83,12 +101,12 @@ pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Resul
         };
         let gone = refused_or_gone(work, &found, &ids, &foreign, force, now)?;
         bury(work, &gone, &by, now)?;
-        Ok(json!({
-            "deleted": gone
+        Ok(DeletionReport {
+            deleted: gone
                 .iter()
-                .map(|(t, key, archived)| deleted_view(t, key, *archived))
-                .collect::<Vec<_>>(),
-        }))
+                .map(|(t, key, archived)| TaskRemoval::of(t, key, *archived))
+                .collect(),
+        })
     })
 }
 

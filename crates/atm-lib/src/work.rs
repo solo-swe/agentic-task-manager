@@ -6,17 +6,29 @@
 use atm_common::task::HistoryEntry;
 use atm_common::time::{format_iso, parse_iso};
 use atm_common::{Kind, Task, Vocabulary};
-use serde_json::{Value, json};
+use serde::ser::SerializeStruct;
+use serde::{Serialize, Serializer};
 
-/// A stretch of work: (start, end) in seconds since 1970, and who did it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A time in seconds since 1970, served as ISO 8601.
+#[allow(clippy::trivially_copy_pass_by_ref)] // reason: serde's serialize_with passes a reference
+fn iso<S: Serializer>(seconds: &i64, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&format_iso(*seconds))
+}
+
+/// A stretch of work: (start, end) in seconds since 1970, and who did it. Served as `{from, to, by?}`, the times in
+/// ISO 8601.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Span {
+    #[serde(serialize_with = "iso")]
     pub from: i64,
+    #[serde(serialize_with = "iso")]
     pub to: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
 }
 
-/// A task's work: its spans in time order, and whether it is going on now.
+/// A task's work: its spans in time order, and whether it is going on now. Served as the task views give it:
+/// `{minutes, live, spans}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Work {
     pub spans: Vec<Span>,
@@ -30,24 +42,17 @@ impl Work {
     pub fn seconds(&self) -> i64 {
         self.spans.iter().map(|s| s.to - s.from).sum()
     }
+}
 
-    /// As the task views give it: `{minutes, live, spans: [{from, to, by?}]}`.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
+impl Serialize for Work {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[allow(clippy::cast_precision_loss)] // reason: seconds of work, far below 2^52
         let minutes = self.seconds() as f64 / 60.0;
-        let spans: Vec<Value> = self
-            .spans
-            .iter()
-            .map(|s| {
-                let mut span = json!({"from": format_iso(s.from), "to": format_iso(s.to)});
-                if let Some(by) = &s.by {
-                    span["by"] = json!(by);
-                }
-                span
-            })
-            .collect();
-        json!({"minutes": minutes, "live": self.live, "spans": spans})
+        let mut served = serializer.serialize_struct("Work", 3)?;
+        served.serialize_field("minutes", &minutes)?;
+        served.serialize_field("live", &self.live)?;
+        served.serialize_field("spans", &self.spans)?;
+        served.end()
     }
 }
 
