@@ -185,16 +185,18 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
     } else {
         None
     };
-    let record = record.and_then(ServerRecord::of_value);
-    if let Some(record) = record
-        && let Some(info) = whoami(record.port)
+    let recorded = record
+        .and_then(ServerRecord::of_value)
+        .map(|record| record.server);
+    if let Some(recorded) = recorded
+        && let Some(info) = whoami(recorded.port)
     {
         let folder = task_dir.shown();
         if info.folder.as_deref() == Some(folder.as_str())
-            && info.pid == record.pid
-            && terminate(record.pid)
+            && info.pid == recorded.pid
+            && terminate(recorded.pid)
         {
-            stopped = Some(record.pid);
+            stopped = Some(recorded.pid);
         }
     }
     let mut had_files = false;

@@ -92,7 +92,7 @@ pub fn whoami(port: u16, timeout: std::time::Duration) -> Option<ServerIdentity>
     if head.split(' ').nth(1).is_none_or(|code| code != "200") {
         return None;
     }
-    ServerIdentity::parse(body)
+    ServerIdentity::parse(body, port)
 }
 
 /// Where `needle` starts in `haystack` at or after `from`, ASCII case ignored.

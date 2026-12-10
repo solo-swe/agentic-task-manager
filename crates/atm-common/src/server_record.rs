@@ -11,27 +11,13 @@ use serde_json::Value;
 use crate::Instant;
 use crate::stored::{lenient, lenient_rfc3339};
 
-/// The running server's record: written by the server, read by `atm service`.
+/// The running server's record: who the server is, and what only the record says (the program serving, when it
+/// started). Written by the server, read by `atm service`; stored flat, as whoami's answer is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerRecord {
-    /// The server's process.
-    pub pid: u32,
-    /// The port it listens on, on localhost.
-    pub port: u16,
-    /// The version of the dashboard it serves (atm's).
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub version: Option<String>,
-    /// The build of that dashboard: it changes when the dashboard is rebuilt.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub build: Option<String>,
+    /// The server.
+    #[serde(flatten)]
+    pub server: ServerIdentity,
     /// The program serving, as atm shows a path: another install's server isn't this one's to restart.
     #[serde(
         default,
@@ -39,13 +25,6 @@ pub struct ServerRecord {
         skip_serializing_if = "Option::is_none"
     )]
     pub plugin_root: Option<String>,
-    /// The ID of the state folder it serves ([`crate::dashboard::home_id`]).
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub home: Option<String>,
     /// When it started: written as atm writes a time; one written elsewhere with a fraction of a second is read to the
     /// second.
     #[serde(
@@ -73,34 +52,30 @@ impl ServerRecord {
     }
 }
 
-/// An atm server's answer to whoami: `atm: true` and what it is. Older servers answer with less; a per-project server
-/// (atm 0.10–0.14) names its task folder instead of a state folder.
+/// A dashboard server: its process, where it listens and what it serves, as it answers whoami (with `atm: true`) and
+/// as its record names it. Older servers say less; a per-project server (atm 0.10–0.14) names its task folder instead
+/// of a state folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerIdentity {
     /// Its process.
     pub pid: u32,
-    /// The port it listens on.
-    #[serde(
-        default,
-        deserialize_with = "lenient",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub port: Option<u16>,
-    /// The version of the dashboard it serves.
+    /// The port it listens on, on localhost.
+    pub port: u16,
+    /// The version of the dashboard it serves (atm's).
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
     pub version: Option<String>,
-    /// The build of that dashboard.
+    /// The build of that dashboard: it changes when the dashboard is rebuilt.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
     pub build: Option<String>,
-    /// The ID of the state folder it serves.
+    /// The ID of the state folder it serves ([`crate::dashboard::home_id`]).
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -118,14 +93,23 @@ pub struct ServerIdentity {
 
 impl ServerIdentity {
     /// The identity whoami's `body` gives: none unless it is an object whose `atm` is true (as the Python atm read
-    /// truth), with a pid.
+    /// truth), with a pid. Its port is the one it names, or `answered_on`, the one it was asked on, when it names none
+    /// (a per-project server's answer didn't).
     #[must_use]
-    pub fn parse(body: &str) -> Option<Self> {
-        let value: Value = serde_json::from_str(body).ok()?;
-        if !value.get("atm").is_some_and(crate::py::truthy) {
+    pub fn parse(body: &str, answered_on: u16) -> Option<Self> {
+        let Value::Object(mut answer) = serde_json::from_str(body).ok()? else {
+            return None;
+        };
+        if !answer.get("atm").is_some_and(crate::py::truthy) {
             return None;
         }
-        serde_json::from_value(value).ok()
+        if answer
+            .get("port")
+            .is_none_or(|port| serde_json::from_value::<u16>(port.clone()).is_err())
+        {
+            answer.insert("port".into(), answered_on.into());
+        }
+        serde_json::from_value(Value::Object(answer)).ok()
     }
 }
 

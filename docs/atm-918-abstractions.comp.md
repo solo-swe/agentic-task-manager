@@ -95,7 +95,7 @@ flowchart TB
     ProjectParts["a project made of its parts (ProjectParts: store, version control, review store), opened from a key=value ProjectConfig (atm-common) by its scheme, each part by its crate's factory (StoreKind, VcsKind, ReviewStoreKind); run in a narrow ProjectRuntime trait, which AtmRuntime implements; the CLI's WorkingFolder on an AtmRuntime (ATM-929)"]:::done
     OpenProjects["kept open projects (ATM-930): skipped, opening a project is cheap since ATM-929"]:::kept
     TypedTime["time typed: atm-common's Instant (UTC, to the second, written as atm writes a time), Clock::now an Instant, spans Durations, in every crate (ATM-933)"]:::done
-    ServerRecordNode["the dashboard server's record a ServerRecord, its whoami answer a ServerIdentity (atm-common), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
+    ServerRecordNode["a dashboard server one ServerIdentity (atm-common): whoami's answer, the server's facts, and its ServerRecord (the identity plus plugin_root and started_at), read leniently with serde; atm service reads no field by key (ATM-931)"]:::done
     StoredRecords["atm-common's stored records of typed fields, read and written with serde through one lenient reading and a StoredLayout that writes a file back as it was; ReleaseId, ComponentId, SprintId (ATM-935)"]:::done
     TypedRecords["a task of typed fields, JSON only in serde (ATM-932); the project's settings a ProjectInfo (ATM-934)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo

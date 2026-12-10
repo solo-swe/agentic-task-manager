@@ -40,10 +40,8 @@ const PORT_TRIES: u16 = 100;
 
 /// What every request can see: the server's own facts, worked out once.
 struct ServerFacts {
-    port: u16,
-    version: String,
-    build: String,
-    home: String,
+    /// Who it is: this process, its port, the page's version and build, the state folder's ID
+    identity: ServerIdentity,
     hashes: Vec<String>,
     projects: routes::Projects,
     /// This start's session token (ATM-572): in the page it serves, asked of every write
@@ -59,10 +57,14 @@ impl ServerFacts {
         let (version, build) = page_tags(PAGE);
         let session = session_token();
         Self {
-            port,
-            version,
-            build,
-            home: home_id(runtime.config().state_dir()),
+            identity: ServerIdentity {
+                pid: std::process::id(),
+                port,
+                version: Some(version),
+                build: Some(build),
+                home: Some(home_id(runtime.config().state_dir())),
+                folder: None,
+            },
             hashes: script_hashes(PAGE),
             projects: routes::Projects::of(runtime.workspaces()),
             page: with_session(PAGE, &session),
@@ -71,8 +73,7 @@ impl ServerFacts {
     }
 
     /// Write the server's record at `path` (docs/multi-project-api.md: `atm service` finds the server by it), private to
-    /// the user: this process's ID, its port, the page's version and build, the program serving (`plugin_root`), the
-    /// state folder's ID and when it started.
+    /// the user: who it is, the program serving (`plugin_root`) and when it started.
     ///
     /// # Errors
     /// The file can't be written.
@@ -83,33 +84,22 @@ impl ServerFacts {
         started_at: Instant,
     ) -> std::io::Result<()> {
         let record = ServerRecord {
-            pid: std::process::id(),
-            port: self.port,
-            version: Some(self.version.clone()),
-            build: Some(self.build.clone()),
+            server: self.identity.clone(),
             plugin_root: Some(plugin_root.to_string()),
-            home: Some(self.home.clone()),
             started_at: Some(started_at),
         };
         write_private_atomic(path, &(to_json(&record) + "\n"))
     }
 
-    /// Who this server is, as it answers whoami.
-    fn identity(&self) -> ServerIdentity {
-        ServerIdentity {
-            pid: std::process::id(),
-            port: Some(self.port),
-            version: Some(self.version.clone()),
-            build: Some(self.build.clone()),
-            home: Some(self.home.clone()),
-            folder: None,
-        }
+    /// The version of the dashboard it serves.
+    fn version(&self) -> &str {
+        self.identity.version.as_deref().unwrap_or_default()
     }
 
     /// Whether `host` (a Host header, or an Origin without its scheme) is this server's own: `localhost:<port>` or
     /// `127.0.0.1:<port>`, never another name pointed at it (DNS rebinding). ATM-682: the one check, for both.
     fn is_own_host(&self, host: &str) -> bool {
-        let port = self.port;
+        let port = self.identity.port;
         host == format!("localhost:{port}") || host == format!("127.0.0.1:{port}")
     }
 }
@@ -402,7 +392,7 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
         // (vite.config.ts `version.name`), and atm's own whoami decides when to offer a reload
         return send(
             StatusCode::OK,
-            to_json(&json!({"version": served.version})).into_bytes(),
+            to_json(&json!({"version": served.version()})).into_bytes(),
             "application/json",
             None,
             &[],
@@ -411,14 +401,14 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     if path == WHOAMI {
         /// whoami's answer: that it is an atm server, and who.
         #[derive(serde::Serialize)]
-        struct WhoamiAnswer {
+        struct WhoamiAnswer<'a> {
             atm: bool,
             #[serde(flatten)]
-            identity: ServerIdentity,
+            identity: &'a ServerIdentity,
         }
         let info = WhoamiAnswer {
             atm: true,
-            identity: served.identity(),
+            identity: &served.identity,
         };
         return send(
             StatusCode::OK,

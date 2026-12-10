@@ -17,7 +17,7 @@ fn record(value: Value) -> ServerRecord {
 
 /// `value` as a whoami answer
 fn identity(value: &Value) -> ServerIdentity {
-    ServerIdentity::parse(&value.to_string()).expect("an atm server's answer")
+    ServerIdentity::parse(&value.to_string(), 7777).expect("an atm server's answer")
 }
 
 /// `value` as an object
@@ -143,7 +143,7 @@ fn the_record_is_read_from_the_state_folder() {
     }
     dir.with_file(SERVER_RECORD, r#"{"pid": 42, "port": 7777}"#);
     let read = read_record(dir.path()).expect("a record");
-    assert_eq!((read.pid, read.port), (42, 7777));
+    assert_eq!((read.server.pid, read.server.port), (42, 7777));
 }
 
 /// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
@@ -154,6 +154,7 @@ fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
     let recorded = record(json!({"pid": 42, "port": 7777}));
     let answers = |mut info: Value| {
         info["atm"] = json!(true);
+        info["port"] = json!(7777);
         answers_for(&identity(&info), &recorded, dir.path())
     };
     assert!(answers(json!({"pid": 42, "home": mine})));
@@ -209,9 +210,9 @@ fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
     let dir = TestDir::new();
     let mine = json!(home_id(dir.path()));
     let servers = [
-        identity(&json!({"atm": true, "pid": 1, "home": mine})),
-        identity(&json!({"atm": true, "pid": 2, "home": mine})),
-        identity(&json!({"atm": true, "pid": 3, "home": "another"})),
+        identity(&json!({"atm": true, "pid": 1, "port": 8765, "home": mine})),
+        identity(&json!({"atm": true, "pid": 2, "port": 8766, "home": mine})),
+        identity(&json!({"atm": true, "pid": 3, "port": 8767, "home": "another"})),
     ];
     let pids = |found: Vec<ServerIdentity>| found.iter().map(|s| s.pid).collect::<Vec<_>>();
     assert_eq!(pids(unrecorded_servers(dir.path(), &servers, Some(1))), [2]);

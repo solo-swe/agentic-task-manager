@@ -583,6 +583,11 @@ From CR-290 (ATM-927's review).
   migration cleans up is a `ServerRecord` too.
 - Behavior: a record whose pid or port isn't a number is no record now (it was a record of pid none, port 0, which
   nothing could reach); a record's time with an offset is read (it was refused). Files and output unchanged.
+- CR-293: one `ServerIdentity` for a server (`pid`, `port: u16`, `version`, `build`, `home`, the old `folder`), no
+  longer three structs repeating its fields. `ServerRecord` is that identity flattened in (`server`) plus what only
+  the record says (`plugin_root`, `started_at`); the server's `ServerFacts` holds its `ServerIdentity`, which whoami
+  answers and the record carries. A whoami answer's port is the one it names, or the port it was asked on when it
+  names none (a per-project server's didn't). `server.json` now has `home` before `plugin_root`.
 
 ## ATM-935: atm-common's stored records typed
 

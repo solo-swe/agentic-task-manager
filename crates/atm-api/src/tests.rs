@@ -87,12 +87,18 @@ fn a_servers_facts_are_its_page_its_state_folder_and_a_session_of_its_own() {
         .with_state_dir(dir.path())
         .runtime();
     let facts = ServerFacts::of(&runtime, PORT);
-    assert_eq!(facts.port, PORT);
+    let (version, build) = page_tags(PAGE);
     assert_eq!(
-        (facts.version.clone(), facts.build.clone()),
-        page_tags(PAGE)
+        facts.identity,
+        ServerIdentity {
+            pid: std::process::id(),
+            port: PORT,
+            version: Some(version),
+            build: Some(build),
+            home: Some(home_id(runtime.config().state_dir())),
+            folder: None,
+        }
     );
-    assert_eq!(facts.home, home_id(runtime.config().state_dir()));
     assert_eq!(facts.hashes, script_hashes(PAGE));
     assert_eq!(facts.page, with_session(PAGE, &facts.session));
     // 64 hex digits, another each start
@@ -219,12 +225,12 @@ fn the_page_whoami_and_the_version_are_this_servers() {
     let whoami = take(&facts, get(WHOAMI, &[]));
     assert_eq!(
         whoami.json(),
-        json!({"atm": true, "pid": std::process::id(), "port": PORT, "version": facts.version,
-            "build": facts.build, "home": facts.home})
+        json!({"atm": true, "pid": std::process::id(), "port": PORT, "version": facts.identity.version,
+            "build": facts.identity.build, "home": facts.identity.home})
     );
     assert_eq!(
         take(&facts, get(APP_VERSION, &[])).json(),
-        json!({"version": facts.version})
+        json!({"version": facts.identity.version})
     );
 }
 
@@ -342,8 +348,9 @@ fn the_record_is_written_and_forgotten_only_by_its_own_process() {
     assert!(text.ends_with('\n'));
     assert_eq!(
         serde_json::from_str::<Value>(&text).expect("JSON"),
-        json!({"pid": std::process::id(), "port": PORT, "version": facts.version, "build": facts.build,
-            "plugin_root": "/opt/atm/bin/atm", "home": facts.home, "started_at": "2026-05-01T08:00:30Z"})
+        json!({"pid": std::process::id(), "port": PORT, "version": facts.identity.version,
+            "build": facts.identity.build, "home": facts.identity.home, "plugin_root": "/opt/atm/bin/atm",
+            "started_at": "2026-05-01T08:00:30Z"})
     );
     #[cfg(unix)]
     {
