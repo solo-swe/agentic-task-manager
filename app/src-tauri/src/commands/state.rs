@@ -8,7 +8,6 @@ use crate::badge::BadgeTracker;
 use crate::links::Links;
 use crate::menu::Menus;
 use crate::session::Session;
-use atm_lib::agents::UserFolders;
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};
 use serde::{Deserialize, Serialize};
@@ -23,13 +22,11 @@ struct LiveSubscription {
     _subscription: Subscription,
 }
 
-/// What every command shares: the user's workspaces, opened when the app starts, the user's folders the agents'
-/// skills are installed in, the live subscriptions (each its window's, T-511), the links for each window's page, and
+/// What every command shares: the user's workspaces, opened when the app starts (and the atm they run in, with the
+/// agents' harnesses), the live subscriptions (each its window's, T-511), the links for each window's page, and
 /// which window is in front.
 pub struct AppState {
     pub(super) workspaces: Workspaces,
-    /// Where the agents' skills are read and installed (the user's home and atm's state folder)
-    pub(super) folders: UserFolders,
     subscriptions: Mutex<HashMap<u32, LiveSubscription>>,
     next: AtomicU32,
     /// The deep links the app was opened with (T-459), and each new window's first page
@@ -47,14 +44,11 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// The app's state on `workspaces`, its commands' now from their runtime's clock, the agents' skills in the user's
-    /// folders as that runtime has them (its environment's home, its configuration's state folder).
+    /// The app's state on `workspaces`: its commands' now from their runtime's clock, the agents' harnesses theirs.
     #[must_use]
     pub fn new(workspaces: Workspaces) -> Self {
-        let folders = UserFolders::of(workspaces.runtime());
         Self {
             workspaces,
-            folders,
             subscriptions: Mutex::new(HashMap::new()),
             next: AtomicU32::new(1),
             links: Links::default(),

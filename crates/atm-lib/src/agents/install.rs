@@ -11,7 +11,7 @@ use atm_common::{Error, Result};
 use serde::Serialize;
 
 use super::record::{RecordedSkill, SkillRecord};
-use super::{SkillFolder, SkillScope, UserFolders, to_install, to_uninstall};
+use super::{Harnesses, SkillFolder, SkillScope, UserFolders, to_install, to_uninstall};
 
 fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
     move |e| Error::failed(format!("{}: {e}", path.shown()))
@@ -135,14 +135,40 @@ pub struct RefusedFolder {
     pub reason: &'static str,
 }
 
-/// Write the skills for the skill folders and link or copy them there: the user's folders, or `project_dir`'s with a
-/// project. `harness` names a folder (or a harness that reads it); without it, those installed into by default and
-/// those whose harnesses are in the user's home folder. Idempotent; a folder in the way that atm didn't write is
-/// refused, not replaced.
-///
-/// # Errors
-/// `Invalid` for a harness atm doesn't know; a folder or file that can't be written.
-pub fn install_skills(
+impl Harnesses {
+    /// Write the skills for the skill folders and link or copy them there: the user's folders, or `project_dir`'s with a
+    /// project. `harness` names a folder (or a harness that reads it); without it, those installed into by default and
+    /// those whose harnesses are in the user's home folder. Idempotent; a folder in the way that atm didn't write is
+    /// refused, not replaced.
+    ///
+    /// # Errors
+    /// `Invalid` for a harness atm doesn't know; a folder or file that can't be written.
+    pub fn install(
+        &self,
+        harness: Option<&str>,
+        project_dir: Option<&Path>,
+        copy: bool,
+        version: &str,
+    ) -> Result<SkillInstallReport> {
+        install_skills(&self.folders, harness, project_dir, copy, version)
+    }
+
+    /// Remove what install wrote in the skill folders (and, with a project, only that project's): the links or copies,
+    /// and the user's copies in atm's folder. Returns the paths removed.
+    ///
+    /// # Errors
+    /// `Invalid` for a harness atm doesn't know; something that can't be removed.
+    pub fn uninstall(
+        &self,
+        harness: Option<&str>,
+        project_dir: Option<&Path>,
+    ) -> Result<Vec<String>> {
+        uninstall_skills(&self.folders, harness, project_dir)
+    }
+}
+
+/// [`Harnesses::install`], in its folders.
+pub(super) fn install_skills(
     folders: &UserFolders,
     harness: Option<&str>,
     project_dir: Option<&Path>,
@@ -218,12 +244,8 @@ pub fn install_skills(
     Ok(SkillInstallReport { written, refused })
 }
 
-/// Remove what install wrote in the skill folders (and, with a project, only that project's): the links or copies, and
-/// the user's copies in atm's folder. Returns the paths removed.
-///
-/// # Errors
-/// `Invalid` for a harness atm doesn't know; something that can't be removed.
-pub fn uninstall_skills(
+/// [`Harnesses::uninstall`], in its folders.
+fn uninstall_skills(
     folders: &UserFolders,
     harness: Option<&str>,
     project_dir: Option<&Path>,

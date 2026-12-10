@@ -4,9 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::Result;
-use atm_lib::agents::{
-    FolderSkills, SkillAction, install_skills, project_folder, skills_status, uninstall_skills,
-};
+use atm_lib::agents::{FolderSkills, SkillAction, project_folder};
 use clap::{Args, Subcommand};
 use serde_json::json;
 
@@ -202,7 +200,6 @@ fn status_lines(f: &FolderSkills) -> Vec<String> {
 /// An unknown harness; a folder or file that can't be written or removed.
 pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     let version = atm_common::VERSION;
-    let folders = folder.user_folders()?;
     match command {
         AgentsCommand::Hooks { action } => run_hooks(action, ctx, folder),
         AgentsCommand::Install {
@@ -211,8 +208,7 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             copy,
         } => {
             let project = project_dir(&scope, folder)?;
-            let result = install_skills(
-                &folders,
+            let result = folder.runtime()?.harnesses().install(
                 harness.as_deref(),
                 project.as_deref(),
                 copy,
@@ -243,7 +239,11 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             Ok(u8::from(!result.refused.is_empty()))
         }
         AgentsCommand::Status { scope } => {
-            let report = skills_status(&folders, project_dir(&scope, folder)?.as_deref(), version);
+            let project = project_dir(&scope, folder)?;
+            let report = folder
+                .runtime()?
+                .harnesses()
+                .status(project.as_deref(), version);
             if ctx.json {
                 print_json(&json!(report));
                 return Ok(0);
@@ -253,11 +253,11 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             Ok(0)
         }
         AgentsCommand::Uninstall { harness, scope } => {
-            let removed = uninstall_skills(
-                &folders,
-                harness.as_deref(),
-                project_dir(&scope, folder)?.as_deref(),
-            )?;
+            let project = project_dir(&scope, folder)?;
+            let removed = folder
+                .runtime()?
+                .harnesses()
+                .uninstall(harness.as_deref(), project.as_deref())?;
             if ctx.json {
                 print_json(&json!({"removed": removed}));
             } else if removed.is_empty() {

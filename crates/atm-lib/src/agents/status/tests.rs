@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use atm_common::skills::SKILLS;
 use serde_json::json;
 
-use super::super::install_skills;
+use super::super::install::install_skills;
 use super::super::tests::folders;
 use super::{FolderSkills, SkillState, skills_status};
 use atm_common::test_dir::TestDir;

@@ -145,14 +145,6 @@ impl<'a> WorkingFolder<'a> {
         Ok(self.project.insert(project))
     }
 
-    /// The user's folders atm installs skills in, as the atm it runs in has them (a unit test's, of memory parts).
-    ///
-    /// # Errors
-    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
-    pub fn user_folders(&self) -> atm_common::Result<atm_lib::agents::UserFolders> {
-        Ok(atm_lib::agents::UserFolders::of(self.runtime()?))
-    }
-
     /// The user's workspaces: its runtime's (a unit test's own state folder, clock and environment).
     ///
     /// # Errors

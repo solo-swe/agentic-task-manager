@@ -441,12 +441,15 @@ Decided with the user, case by case:
   store tells its listeners as it is written) until its own window ends it, another window unable to; each refusal
   (no such workspace or project, an ID that isn't one, a working copy not in git or with no folder to watch) keeping
   nothing; a window's links waiting for its page; the agents' skills read and installed.
-  - `AppState::new(workspaces)`: the user's folders the agents' skills are read from and installed in
-    (`UserFolders`) are the state's, as its workspaces' runtime has them (`UserFolders::of(runtime)`: its
-    environment's `HOME`, its configuration's state folder; CR-289), a `TestDir`'s in the tests. Before, the two
-    commands read the user's own folders, so no test could run `connect_agents` for a harness atm knows. The CLI's
-    `atm agents` takes them from its `WorkingFolder`'s runtime the same way (`UserFolders::of_user` and `of_project`
-    are gone).
+  - The agents' harnesses are the runtime's (CR-289, the user's decision: `Harnesses` from the runtime, no trait):
+    `AtmRuntime::harnesses()` gives the user's `Harnesses`, whose `install`, `uninstall` and `status` are what the
+    front ends call. Where they are (the home folder the environment's `HOME` names, atm's state folder its
+    configuration names) is theirs to know: `UserFolders` is private to atm-lib's `agents`, and no front end holds a
+    folder (`AppState::new(workspaces)`; the CLI's `atm agents` asks its `WorkingFolder`'s runtime). A test sets
+    `HOME` and the state folder on its runtime (`MemoryRuntime::in_environment`, `with_state_dir`), a `TestDir`'s.
+    Before, the two app commands read the user's own folders, so no test could run `connect_agents` for a harness
+    atm knows. No trait: every harness atm knows reads skill folders, so there is one implementation; a harness that
+    keeps skills elsewhere would be the time for one.
   - The app's integration tests' state is on their scratch state folder (`state_in`), its home inside it: they no
     longer read the user's home for the agents' status.
   - A working copy's watcher on a real folder stays the integration tests' (`commands/integration_tests.rs`).
@@ -465,8 +468,11 @@ Decided with the user, case by case:
     and one that reaches its route), the session token, the cross-site test, and the record
     (`ServerFacts::write_record`, private, and `forget`, which removes only this process's).
 - Typed strings: the commands' workspace and project IDs are parsed at their edge already; the agents' harness stays
-  text (`install_skills`' own parameter, the CLI's too), left for ATM-925; the window label is Tauri's.
-- Behavior: none. The record and the facts are the same; the app reads the same folders in a real run.
+  text (`Harnesses::install`'s own parameter, the CLI's too), left for ATM-925; the window label is Tauri's.
+- Behavior: the record and the facts are the same; the app reads the same folders in a real run. `atm agents
+  install`, `status` and `uninstall` now load atm's configuration (for the harnesses' folders), so one that can't be
+  read stops them, as it stops `atm workspace`; its state folder (`state.dir`) is now where atm keeps the skills'
+  copies and record for them too.
 - Left: the app's other commands (`reads`, `reviews`, `workspaces`, `inbox`, `timeline`) have no unit tests, only the
   integration tests' agreement with the REST routes: ATM-918's front-end coverage step.
 

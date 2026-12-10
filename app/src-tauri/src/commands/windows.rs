@@ -84,11 +84,13 @@ pub async fn subscribe_working_copy<R: Runtime>(
 #[tauri::command]
 #[specta::specta]
 pub async fn agents_status(state: State<'_, AppState>) -> Result<Json, AppError> {
-    Ok(Json(json!(atm_lib::agents::skills_status(
-        &state.folders,
-        None,
-        atm_common::VERSION
-    ))))
+    Ok(Json(json!(
+        state
+            .workspaces
+            .runtime()
+            .harnesses()
+            .status(None, atm_common::VERSION)
+    )))
 }
 
 /// `atm agents install --harness <harness>` (T-458): this version's skills where the harness reads the user's, the
@@ -100,8 +102,7 @@ pub async fn agents_status(state: State<'_, AppState>) -> Result<Json, AppError>
 #[tauri::command]
 #[specta::specta]
 pub async fn connect_agents(state: State<'_, AppState>, harness: String) -> Result<Json, AppError> {
-    let installed = atm_lib::agents::install_skills(
-        &state.folders,
+    let installed = state.workspaces.runtime().harnesses().install(
         Some(&harness),
         None,
         false,

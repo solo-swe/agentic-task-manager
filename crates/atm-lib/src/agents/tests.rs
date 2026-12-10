@@ -153,16 +153,18 @@ fn every_harness_id_is_unique_and_no_folder_is_written_twice_for_a_project() {
     }
 }
 
+/// A runtime's harnesses are in the home its environment names, else the user's, and keep atm's copies and record in
+/// its state folder
 #[test]
-fn the_users_folders_are_the_home_its_runtimes_environment_names_else_the_users_and_its_state_folder()
- {
+fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and_its_state_folder()
+{
     let in_env = |vars: &[(&str, &str)]| {
-        UserFolders::of(
-            &crate::runtime::MemoryRuntime::default()
-                .in_environment(atm_common::environment::FakeEnvironment::of(vars))
-                .with_state_dir(Path::new("/s"))
-                .runtime(),
-        )
+        crate::runtime::MemoryRuntime::default()
+            .in_environment(atm_common::environment::FakeEnvironment::of(vars))
+            .with_state_dir(Path::new("/s"))
+            .runtime()
+            .harnesses()
+            .folders
     };
     let folders = in_env(&[("HOME", "/h")]);
     assert_eq!(folders.home, Path::new("/h"));
@@ -173,4 +175,39 @@ fn the_users_folders_are_the_home_its_runtimes_environment_names_else_the_users_
         home,
         atm_common::home::home_dir().unwrap_or_else(|| Path::new("~").to_path_buf())
     );
+}
+
+/// What a runtime's harnesses install, they report and uninstall: in the test's own home and state folders
+#[test]
+fn a_runtimes_harnesses_install_report_and_uninstall_in_its_folders() {
+    let dir = TestDir::new();
+    let home = dir.path().join("home");
+    let harnesses = crate::runtime::MemoryRuntime::default()
+        .in_environment(atm_common::environment::FakeEnvironment::of(&[(
+            "HOME",
+            home.to_str().unwrap(),
+        )]))
+        .with_state_dir(dir.path())
+        .runtime()
+        .harnesses();
+    assert_eq!(harnesses.folders, folders(&dir));
+    let report = harnesses
+        .install(Some("claude"), None, false, "1.0")
+        .unwrap();
+    assert_eq!(report.written.len(), SKILLS.len());
+    assert!(home.join(".claude/skills").join(SKILLS[0].name).exists());
+    let status = harnesses.status(None, "1.0");
+    let claude = status
+        .iter()
+        .find(|f| f.folder.id == "claude" && f.scope == SkillScope::User)
+        .unwrap();
+    assert!(
+        claude
+            .skills
+            .iter()
+            .all(|s| s.state == super::SkillState::Linked)
+    );
+    let removed = harnesses.uninstall(Some("claude"), None).unwrap();
+    assert_eq!(removed.len(), SKILLS.len());
+    assert!(!home.join(".claude/skills").join(SKILLS[0].name).exists());
 }

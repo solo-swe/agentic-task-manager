@@ -130,6 +130,13 @@ impl AtmRuntime {
         Workspaces::of(self.clone())
     }
 
+    /// The user's agent harnesses, which atm installs its skills for: theirs as its environment and configuration have
+    /// them (a test's runtime, the test's own).
+    #[must_use]
+    pub fn harnesses(&self) -> crate::agents::Harnesses {
+        crate::agents::Harnesses::of(self)
+    }
+
     /// The project at `address`, opened by its scheme in this runtime: on this clock and environment and with this
     /// state folder; with `tolerant`, a malformed task file is read as far as it can be (to show it).
     ///

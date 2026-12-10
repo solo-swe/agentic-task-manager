@@ -10,7 +10,7 @@ use serde::{Serialize, Serializer};
 
 use super::install::{is_link, lexists, read_skill};
 use super::record::{RecordedSkill, SkillRecord};
-use super::{AgentHarness, SKILL_FOLDERS, SkillFolder, SkillScope, UserFolders};
+use super::{AgentHarness, Harnesses, SKILL_FOLDERS, SkillFolder, SkillScope, UserFolders};
 
 /// A skill folder in one scope, and what is there (`atm agents status`). `--json` serves it as atm always has, for the
 /// dashboard and the app: `{harness, label, detected, scope, folder, version, skills, tools, duplicates}`, the folder
@@ -137,9 +137,16 @@ fn state_of(
     }
 }
 
-/// Per skill folder and scope, the user's and with `project_dir` that project's: where it is and what is there.
-#[must_use]
-pub fn skills_status(
+impl Harnesses {
+    /// Per skill folder and scope, the user's and with `project_dir` that project's: where it is and what is there.
+    #[must_use]
+    pub fn status(&self, project_dir: Option<&Path>, version: &str) -> Vec<FolderSkills> {
+        skills_status(&self.folders, project_dir, version)
+    }
+}
+
+/// [`Harnesses::status`], in its folders.
+fn skills_status(
     folders: &UserFolders,
     project_dir: Option<&Path>,
     version: &str,

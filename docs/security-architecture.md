@@ -836,7 +836,7 @@ with only this project open.
 
 **The app's "Connect your agents" button (T-458).** The app's one command that writes outside atm's own folders:
 `connect_agents(harness)` puts this version's skills where the harness reads the user's (`~/.claude/skills` for
-Claude Code, `~/.agents/skills` for the tools that share it, `~/.gemini/config/skills` for Antigravity: T-413), through the same atm-lib `install_skills` as `atm agents install`, with its rules (a harness atm knows,
+Claude Code, `~/.agents/skills` for the tools that share it, `~/.gemini/config/skills` for Antigravity: T-413), through the same atm-lib `Harnesses::install` as `atm agents install`, with its rules (a harness atm knows,
 or `Invalid` before anything is written; a folder in the way that atm didn't write is refused, never replaced; every
 path written recorded in `agents.json` and listed back). It runs only on the user's click in the dialog; opening it
 calls only `agents_status`, a read (`app.spec.ts` checks the calls). The main window's capability allows both; a page

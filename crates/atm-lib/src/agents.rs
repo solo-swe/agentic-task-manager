@@ -16,11 +16,8 @@ mod install;
 mod record;
 mod status;
 
-pub use install::{
-    RefusedFolder, SkillAction, SkillCopy, SkillInstallReport, WrittenSkill, install_skills,
-    uninstall_skills,
-};
-pub use status::{FolderSkills, HarnessPresence, PlacedSkill, SkillState, skills_status};
+pub use install::{RefusedFolder, SkillAction, SkillCopy, SkillInstallReport, WrittenSkill};
+pub use status::{FolderSkills, HarnessPresence, PlacedSkill, SkillState};
 
 use std::path::{Path, PathBuf};
 
@@ -31,22 +28,38 @@ use serde::{Serialize, Serializer};
 
 use crate::project::{Project, ProjectRuntime};
 
-/// A user's folders atm installs skills in: their home folder, where the harnesses read the user's skills and leave
-/// their traces, and atm's state folder, where atm keeps its copies and the record of what it wrote.
+/// The user's agent harnesses, as the atm it runs in has them ([`crate::AtmRuntime::harnesses`]): what atm installs
+/// its skills for, uninstalls them from and reports on ([`Harnesses::install`], [`Harnesses::uninstall`],
+/// [`Harnesses::status`]). Where they are is theirs to know: the harnesses read skill folders in the user's home, and
+/// atm keeps its copies and the record of what it wrote in its state folder; no caller is given a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UserFolders {
-    /// The user's home folder.
-    pub home: PathBuf,
-    /// atm's state folder.
-    pub state: PathBuf,
+pub struct Harnesses {
+    folders: UserFolders,
+}
+
+impl Harnesses {
+    /// The harnesses of the user `runtime` runs for (a unit test's runtime is one of memory parts, so the test never
+    /// reads or writes the user's).
+    #[must_use]
+    pub(crate) fn of(runtime: &dyn ProjectRuntime) -> Self {
+        Self {
+            folders: UserFolders::of(runtime),
+        }
+    }
+}
+
+/// Where the harnesses are, for [`Harnesses`] alone: the user's home folder, where the harnesses read the user's skills
+/// and leave their traces, and atm's state folder, where atm keeps its copies and the record of what it wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UserFolders {
+    home: PathBuf,
+    state: PathBuf,
 }
 
 impl UserFolders {
-    /// The folders of the user atm runs for, as `runtime` has them (ATM-918: a unit test's runtime is one of memory
-    /// parts, so the test never reads or writes the user's): its environment's `HOME`, else the user's home folder (as
-    /// `in_home` names one it can't find: `~`), and its state folder, as atm's configuration says.
-    #[must_use]
-    pub fn of(runtime: &dyn ProjectRuntime) -> Self {
+    /// As `runtime` has them: its environment's `HOME`, else the user's home folder (as `in_home` names one it can't
+    /// find: `~`), and its state folder, as atm's configuration says.
+    fn of(runtime: &dyn ProjectRuntime) -> Self {
         Self {
             home: runtime
                 .environment()
