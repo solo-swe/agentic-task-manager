@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::super::test_support::{a_project, a_project_with, listing_in_default};
+use super::super::test_support::{a_project, a_project_with, listing_in_default, project_named};
 use super::super::{SEARCH_QUERY_CAP, Workspaces};
 use super::par_map;
 use crate::test_dir::TestDir;
@@ -54,7 +54,10 @@ fn a_missing_project_is_listed_as_missing_and_never_searched() {
     );
     assert_eq!(projects[0].shown_name(), "Gone");
     assert!(workspace.search("anything").is_empty());
-    assert!(workspace.find("gone").is_some() && workspace.find("x").is_none());
+    assert!(
+        workspace.find(&project_named("gone")).is_some()
+            && workspace.find(&project_named("x")).is_none()
+    );
     assert!(workspace.members()[0].missing);
 }
 

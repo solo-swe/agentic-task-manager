@@ -86,7 +86,8 @@ macro_rules! text_id {
     ($id:ident) => {
         impl fmt::Display for $id {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(&self.0)
+                // Padded, so a width or an alignment holds as for the text
+                f.pad(&self.0)
             }
         }
 
@@ -99,6 +100,18 @@ macro_rules! text_id {
         impl PartialEq<str> for $id {
             fn eq(&self, other: &str) -> bool {
                 self.0 == other
+            }
+        }
+
+        impl PartialEq<&str> for $id {
+            fn eq(&self, other: &&str) -> bool {
+                self.0 == *other
+            }
+        }
+
+        impl PartialEq<String> for $id {
+            fn eq(&self, other: &String) -> bool {
+                &self.0 == other
             }
         }
 

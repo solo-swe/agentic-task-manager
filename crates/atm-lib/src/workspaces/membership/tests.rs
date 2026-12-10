@@ -3,11 +3,11 @@
 
 use std::path::PathBuf;
 
-use atm_common::Error;
+use atm_common::{Error, ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 
 use super::super::Workspaces;
-use super::super::test_support::{a_project, ids_in};
+use super::super::test_support::{a_project, ids_in, project_named, workspace_named};
 use super::FolderAddition;
 use crate::test_dir::TestDir;
 
@@ -20,26 +20,28 @@ fn a_known_project_joins_another_workspace_by_its_id() {
         .default_workspace()
         .add_project(Some(&app.to_string_lossy()), home.path())
         .unwrap();
-    workspaces.create("work").unwrap();
+    let (work, default, app_id) = (
+        workspace_named("work"),
+        workspace_named("default"),
+        project_named("app-id"),
+    );
+    workspaces.create(&work).unwrap();
     let added = workspaces
-        .add_known_project("work", "default", "app-id")
+        .add_known_project(&work, &default, &app_id)
         .unwrap()
         .to_value();
     assert_eq!(added["result"], json!("added"), "{added}");
-    assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+    assert_eq!(ids_in(&workspaces.get(&work).unwrap()), vec!["app-id"]);
     let again = workspaces
-        .add_known_project("work", "default", "app-id")
+        .add_known_project(&work, &default, &app_id)
         .unwrap()
         .to_value();
     assert_ne!(again["result"], json!("added"), "{again}");
-    assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
-    // A path for a project is never taken (ATM-841)
+    assert_eq!(ids_in(&workspaces.get(&work).unwrap()), vec!["app-id"]);
+    // A path for a project is never taken (ATM-841): it can't be a project's ID
     for path in ["/Users/ana/app", "../app", "~/app", "C:\\app"] {
         assert!(
-            matches!(
-                workspaces.add_known_project("work", "default", path),
-                Err(Error::Invalid(_))
-            ),
+            matches!(ProjectId::parse(path), Err(Error::Invalid(_))),
             "{path}"
         );
     }
@@ -50,7 +52,11 @@ fn a_known_project_joins_another_workspace_by_its_id() {
     ] {
         assert!(
             matches!(
-                workspaces.add_known_project(to, from, project),
+                workspaces.add_known_project(
+                    &workspace_named(to),
+                    &workspace_named(from),
+                    &project_named(project)
+                ),
                 Err(Error::NotFound(_))
             ),
             "{to} {from} {project}"
@@ -62,17 +68,20 @@ fn a_known_project_joins_another_workspace_by_its_id() {
 fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
     let home = TestDir::new();
     let workspaces = Workspaces::at(home.path());
-    workspaces.create("home").unwrap();
+    let home_id = workspace_named("home");
+    workspaces.create(&home_id).unwrap();
     let app = a_project(home.path(), "app");
-    workspaces.add_folder("home", &app).unwrap();
+    workspaces.add_folder(&home_id, &app).unwrap();
     workspaces
         .default_workspace()
         .add_project(Some(&app.to_string_lossy()), home.path())
         .unwrap();
-    let removed = workspaces.remove_listed_project("home", "app-id").unwrap();
+    let removed = workspaces
+        .remove_listed_project(&home_id, &project_named("app-id"))
+        .unwrap();
     assert_eq!(removed.removed.id(), Some("app-id"));
     assert_eq!(
-        ids_in(&workspaces.get("home").unwrap()),
+        ids_in(&workspaces.get(&home_id).unwrap()),
         Vec::<String>::new()
     );
     assert_eq!(
@@ -86,7 +95,7 @@ fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
     );
     for (w, p) in [("home", "app-id"), ("nope", "app-id")] {
         assert!(matches!(
-            workspaces.remove_listed_project(w, p),
+            workspaces.remove_listed_project(&workspace_named(w), &project_named(p)),
             Err(Error::NotFound(_))
         ));
     }
@@ -96,28 +105,30 @@ fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
 fn a_picked_folder_joins_with_its_project_a_folder_in_it_too() {
     let home = TestDir::new();
     let workspaces = Workspaces::at(home.path());
-    workspaces.create("work").unwrap();
+    let work = workspace_named("work");
+    workspaces.create(&work).unwrap();
     let app = a_project(home.path(), "app");
     assert_eq!(
-        workspaces.add_folder("work", &app).unwrap().to_value()["result"],
+        workspaces.add_folder(&work, &app).unwrap().to_value()["result"],
         json!("added")
     );
     std::fs::create_dir_all(app.join("src")).unwrap();
     assert!(matches!(
-        workspaces.add_folder("work", &app.join("src")).unwrap(),
+        workspaces.add_folder(&work, &app.join("src")).unwrap(),
         FolderAddition::Added(_)
     ));
-    assert_eq!(ids_in(&workspaces.get("work").unwrap()), vec!["app-id"]);
+    assert_eq!(ids_in(&workspaces.get(&work).unwrap()), vec!["app-id"]);
 }
 
 #[test]
 fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
     let home = TestDir::new();
     let workspaces = Workspaces::at(home.path());
-    workspaces.create("work").unwrap();
+    let work = workspace_named("work");
+    workspaces.create(&work).unwrap();
     let plain = home.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
-    let none = workspaces.add_folder("work", &plain).unwrap();
+    let none = workspaces.add_folder(&work, &plain).unwrap();
     assert!(matches!(none, FolderAddition::NoProject(_)), "{none:?}");
     // Served in this order
     assert_eq!(
@@ -131,7 +142,7 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
         !plain.join(atm_common::TASK_DIR).exists(),
         "nothing written"
     );
-    let set = workspaces.set_up_folder("work", &plain).unwrap().to_value();
+    let set = workspaces.set_up_folder(&work, &plain).unwrap().to_value();
     assert_eq!(
         (&set["result"], &set["set_up"]),
         (&json!("added"), &json!(true)),
@@ -147,7 +158,7 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
         "{data}"
     );
     let id = data["meta"]["id"].as_str().unwrap().to_string();
-    assert!(ids_in(&workspaces.get("work").unwrap()).contains(&id));
+    assert!(ids_in(&workspaces.get(&work).unwrap()).contains(&id));
     assert!(
         !ids_in(&workspaces.default_workspace()).contains(&id),
         "not default too"
@@ -158,11 +169,12 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
 fn a_folder_set_up_already_is_only_added_its_data_untouched() {
     let home = TestDir::new();
     let workspaces = Workspaces::at(home.path());
-    workspaces.create("work").unwrap();
+    let work = workspace_named("work");
+    workspaces.create(&work).unwrap();
     let app = a_project(home.path(), "app");
     let file = app.join(atm_common::TASK_DIR).join("tasks.json");
     let before = std::fs::read_to_string(&file).unwrap();
-    let again = workspaces.set_up_folder("work", &app).unwrap();
+    let again = workspaces.set_up_folder(&work, &app).unwrap();
     assert_eq!(again.set_up, Some(false), "{again:?}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
 }
@@ -171,7 +183,8 @@ fn a_folder_set_up_already_is_only_added_its_data_untouched() {
 fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
     let home = TestDir::new();
     let workspaces = Workspaces::at(home.path());
-    workspaces.create("work").unwrap();
+    let work = workspace_named("work");
+    workspaces.create(&work).unwrap();
     let file = home.path().join("file.txt");
     std::fs::write(&file, "text").unwrap();
     let app = a_project(home.path(), "app");
@@ -181,9 +194,9 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
         home.path().join("gone"),
     ] {
         for result in [
-            workspaces.add_folder("work", &folder).map(|a| a.to_value()),
+            workspaces.add_folder(&work, &folder).map(|a| a.to_value()),
             workspaces
-                .set_up_folder("work", &folder)
+                .set_up_folder(&work, &folder)
                 .map(|a| a.to_value()),
         ] {
             assert!(
@@ -202,9 +215,9 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
         )
         .unwrap();
         for result in [
-            workspaces.add_folder("work", &linked).map(|a| a.to_value()),
+            workspaces.add_folder(&work, &linked).map(|a| a.to_value()),
             workspaces
-                .set_up_folder("work", &linked)
+                .set_up_folder(&work, &linked)
                 .map(|a| a.to_value()),
         ] {
             let message = format!("{result:?}");
@@ -212,15 +225,15 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
         }
     }
     assert!(matches!(
-        workspaces.add_folder("nope", &app),
+        workspaces.add_folder(&workspace_named("nope"), &app),
         Err(Error::NotFound(_))
     ));
     assert!(matches!(
-        workspaces.set_up_folder("nope", &app),
+        workspaces.set_up_folder(&workspace_named("nope"), &app),
         Err(Error::NotFound(_))
     ));
     assert_eq!(
-        ids_in(&workspaces.get("work").unwrap()),
+        ids_in(&workspaces.get(&work).unwrap()),
         Vec::<String>::new()
     );
 }
@@ -242,23 +255,24 @@ fn the_projects_sharing_a_short_name_are_found_in_every_workspace_but_the_one_as
         keyed("other", "atm"),
         keyed("unrelated", "XYZ"),
     );
-    workspaces.create("work").unwrap();
+    let work = workspace_named("work");
+    workspaces.create(&work).unwrap();
     for folder in [&mine, &other, &unrelated] {
         workspaces
             .default_workspace()
             .add_project(Some(&folder.to_string_lossy()), home.path())
             .unwrap();
     }
-    workspaces.add_folder("work", &other).unwrap();
+    workspaces.add_folder(&work, &other).unwrap();
     assert_eq!(
         workspaces.key_users("ATM", &mine),
         [
-            ("default".to_string(), "other".to_string()),
-            ("work".to_string(), "other".to_string())
+            (workspace_named("default"), "other".to_string()),
+            (work, "other".to_string())
         ]
     );
     assert_eq!(
         workspaces.key_users("NONE", &mine),
-        Vec::<(String, String)>::new()
+        Vec::<(WorkspaceId, String)>::new()
     );
 }

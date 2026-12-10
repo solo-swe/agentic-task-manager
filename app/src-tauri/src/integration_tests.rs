@@ -8,8 +8,19 @@ use super::commands::{
     projects_of, review_of, reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
 };
 use super::*;
+use atm_common::{ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+
+/// `id` as a workspace's ID, which a test gives as a valid one
+fn workspace_named(id: &str) -> WorkspaceId {
+    WorkspaceId::parse(id).expect("a workspace ID")
+}
+
+/// `id` as a project's ID, which a test gives as a valid one
+fn project_named(id: &str) -> ProjectId {
+    ProjectId::parse(id).expect("a project ID")
+}
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("atm-app-{name}-{}", std::process::id()));
@@ -260,7 +271,9 @@ fn each_command_answers_what_its_rest_route_does() {
     let members = members_of(&workspaces, "work").expect("the members");
     assert_eq!(members["members"][0]["id"], json!("abcd1234"), "{members}");
     assert_eq!(ok(rest(&home, &format!("{v2}/members"), "")), members);
-    workspaces.opened("default").expect("recent.json");
+    workspaces
+        .opened(&WorkspaceId::default_workspace())
+        .expect("recent.json");
     let _ = members_of(&workspaces, "work");
     let _ = rest(&home, &format!("{v2}/members"), "");
     assert_eq!(workspaces.recent(), "default", "was {recent}");
@@ -568,7 +581,9 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
     let request = ipc_request;
     // Each command reaches its atm-lib call: it answers what the plain function does. `work` is opened first, as
     // list_projects (last) opens it
-    workspaces.opened("work").expect("recent.json");
+    workspaces
+        .opened(&workspace_named("work"))
+        .expect("recent.json");
     for (command, args, expected) in expected_answers(&workspaces, &head_of(&home)) {
         let answer =
             tauri::test::get_ipc_response(&window, request(command, &args, "tauri://localhost"))
@@ -1698,8 +1713,9 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
             "create_workspace",
             json!({"workspace": "home", "look": {"name": "Home", "icon": "house", "color": "green"}}),
             Box::new(|| {
-                assert!(cli.create("home").expect("made"));
-                cli.edit("home", Some("Home"), Some("house"), Some("green"))
+                let home = workspace_named("home");
+                assert!(cli.create(&home).expect("made"));
+                cli.edit(&home, Some("Home"), Some("house"), Some("green"))
                     .expect("its look");
             }),
         ),
@@ -1707,32 +1723,39 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
             "edit_workspace",
             json!({"workspace": "home", "edit": {"color": "", "order": {"before": "default"}}}),
             Box::new(|| {
-                cli.edit("home", None, None, Some(""))
+                let home = workspace_named("home");
+                cli.edit(&home, None, None, Some(""))
                     .expect("its color cleared");
-                cli.move_before("home", Some("default")).expect("moved");
+                cli.move_before(&home, Some(&WorkspaceId::default_workspace()))
+                    .expect("moved");
             }),
         ),
         (
             "edit_workspace",
             json!({"workspace": "home", "edit": {"order": {"before": null}}}),
             Box::new(|| {
-                cli.move_before("home", None).expect("moved to the end");
+                cli.move_before(&workspace_named("home"), None)
+                    .expect("moved to the end");
             }),
         ),
         (
             "add_workspace_project",
             json!({"workspace": "home", "from": {"kind": "known", "workspace": "work", "project": "abcd1234"}}),
             Box::new(|| {
-                cli.add_known_project("home", "work", "abcd1234")
-                    .expect("added");
+                cli.add_known_project(
+                    &workspace_named("home"),
+                    &workspace_named("work"),
+                    &project_named("abcd1234"),
+                )
+                .expect("added");
             }),
         ),
         (
             "remove_workspace_project",
             json!({"workspace": "home", "project": "abcd1234"}),
             Box::new(|| {
-                let home = cli.get("home").expect("home");
-                let entry = home.find("abcd1234").expect("listed");
+                let home = cli.get(&workspace_named("home")).expect("home");
+                let entry = home.find(&project_named("abcd1234")).expect("listed");
                 home.remove_project("abcd1234", &entry.folder())
                     .expect("removed");
             }),
@@ -1741,28 +1764,33 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
             "add_workspace_project",
             json!({"workspace": "home", "from": {"kind": "folder", "path": project.to_string_lossy()}}),
             Box::new(move || {
-                cli.add_folder("home", project).expect("added");
+                cli.add_folder(&workspace_named("home"), project)
+                    .expect("added");
             }),
         ),
         (
             "add_workspace_project",
             json!({"workspace": "home", "from": {"kind": "folder", "path": gone.to_string_lossy()}}),
             Box::new(move || {
-                cli.add_folder("home", gone).expect("added");
+                cli.add_folder(&workspace_named("home"), gone)
+                    .expect("added");
             }),
         ),
         (
             "prune_workspace",
             json!({"workspace": "home"}),
             Box::new(|| {
-                cli.get("home").expect("home").prune().expect("pruned");
+                cli.get(&workspace_named("home"))
+                    .expect("home")
+                    .prune()
+                    .expect("pruned");
             }),
         ),
         (
             "delete_workspace",
             json!({"workspace": "home"}),
             Box::new(|| {
-                cli.delete("home").expect("deleted");
+                cli.delete(&workspace_named("home")).expect("deleted");
             }),
         ),
     ]
@@ -2043,8 +2071,16 @@ fn the_workspace_commands_answer_and_only_from_the_apps_page() {
             );
         }
     }
-    assert!(atm_lib::Workspaces::at(&home).get("home").is_some());
-    assert!(atm_lib::Workspaces::at(&home).get("x").is_none());
+    assert!(
+        atm_lib::Workspaces::at(&home)
+            .get(&workspace_named("home"))
+            .is_some()
+    );
+    assert!(
+        atm_lib::Workspaces::at(&home)
+            .get(&workspace_named("x"))
+            .is_none()
+    );
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 

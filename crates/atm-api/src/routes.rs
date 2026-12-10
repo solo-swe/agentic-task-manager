@@ -31,6 +31,7 @@ use atm_common::sha1::sha1_hex;
 use atm_common::time::format_iso;
 use atm_lib::reviews::ReviewRef;
 use atm_lib::workspaces::Member;
+use atm_lib::workspaces::{project_id, workspace_id};
 use atm_lib::{AtmRuntime, Workspace, Workspaces};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -197,7 +198,7 @@ fn serve_project_read(
     query: &Query,
     request: &HeaderMap,
 ) -> Response {
-    let project = match workspace.member(id) {
+    let project = match project_id(id).and_then(|id| workspace.member(&id)) {
         Ok(project) => project,
         Err(e) => return error_response(&e),
     };
@@ -229,8 +230,8 @@ fn serve_workspace_read(
     let parts: Vec<&str> = rest.split('/').collect();
     let Some(workspace) = parts
         .first()
-        .filter(|w| !w.is_empty())
-        .and_then(|w| projects.workspaces.get(w))
+        .and_then(|w| workspace_id(w).ok())
+        .and_then(|w| projects.workspaces.get(&w))
     else {
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };

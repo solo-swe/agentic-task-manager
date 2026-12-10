@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use atm_common::{
-    ConfigValues, Error, FakeEnvironment, FixedClock, ProjectAddress, ProjectEntry, TASK_DIR, Task,
-    WorkspaceId,
+    ConfigValues, Error, FakeEnvironment, FixedClock, ProjectAddress, ProjectEntry, ProjectId,
+    TASK_DIR, Task, WorkspaceId,
 };
 use atm_db::{MemoryStore, MemoryWorkspaceStore};
 use serde_json::{Map, json};
@@ -22,6 +22,16 @@ fn memory(address: &str) -> ProjectAddress {
     ProjectAddress::parse(address).unwrap()
 }
 
+/// `id` as a workspace's ID, which a test gives as a valid one
+fn workspace_named(id: &str) -> WorkspaceId {
+    WorkspaceId::parse(id).expect("a workspace ID")
+}
+
+/// `id` as a project's ID, which a test gives as a valid one
+fn project_named(id: &str) -> ProjectId {
+    ProjectId::parse(id).expect("a project ID")
+}
+
 /// A project in memory with one task, `T-1`
 fn app() -> MemoryProject {
     let task = Task::from_value(json!({"id": "T-1", "name": "One"})).unwrap();
@@ -34,7 +44,7 @@ fn of_parts() -> AtmRuntime {
     let entry = || vec![ProjectEntry::new("app-id", "app", "memory:app", AT)];
     let store = MemoryWorkspaceStore::new()
         .with_projects(&WorkspaceId::default_workspace(), entry())
-        .with_projects(&WorkspaceId::parse("work").unwrap(), entry());
+        .with_projects(&workspace_named("work"), entry());
     AtmRuntime::new(
         AtmConfig::new("/nonexistent/atm-state".into()),
         Arc::new(store),
@@ -50,7 +60,12 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
     let environment = FakeEnvironment::of(&[("ATM_STATE_DIR", dir.path().to_str().unwrap())]);
     let runtime = AtmRuntime::load_in(Arc::new(environment), &ConfigValues::default()).unwrap();
     assert_eq!(runtime.config().state_dir(), dir.path());
-    assert!(runtime.workspaces().create("work").unwrap());
+    assert!(
+        runtime
+            .workspaces()
+            .create(&workspace_named("work"))
+            .unwrap()
+    );
     assert!(dir.path().join("workspaces/work.json").is_file());
     // What loading refuses, it refuses
     let refused = AtmRuntime::load_in(
@@ -97,7 +112,12 @@ fn a_projects_runtime_is_its_state_folder_clock_and_environment() {
         runtime.environment().var("ATM_AGENT").as_deref(),
         Some("claude:x")
     );
-    assert!(runtime.workspaces().create("work").unwrap());
+    assert!(
+        runtime
+            .workspaces()
+            .create(&workspace_named("work"))
+            .unwrap()
+    );
     assert!(dir.path().join("workspaces/work.json").is_file());
 }
 
@@ -147,7 +167,7 @@ fn a_project_two_workspaces_list_is_one_project() {
     let workspaces = runtime.workspaces();
     let mut one = workspaces
         .default_workspace()
-        .member("app-id")
+        .member(&project_named("app-id"))
         .unwrap()
         .project()
         .unwrap();
@@ -157,7 +177,11 @@ fn a_project_two_workspaces_list_is_one_project() {
         Ok(())
     })
     .unwrap();
-    let other = workspaces.get("work").unwrap().member("app-id").unwrap();
+    let other = workspaces
+        .get(&workspace_named("work"))
+        .unwrap()
+        .member(&project_named("app-id"))
+        .unwrap();
     assert!(
         other
             .project()
@@ -194,6 +218,9 @@ fn a_workspace_lists_whether_each_memory_project_is_there() {
     let missing: Vec<(Option<&str>, bool)> =
         members.iter().map(|m| (m.entry.id(), m.missing)).collect();
     assert_eq!(missing, [(Some("app-id"), false), (Some("gone-id"), true)]);
-    let gone = runtime.workspaces().default_workspace().member("gone-id");
+    let gone = runtime
+        .workspaces()
+        .default_workspace()
+        .member(&project_named("gone-id"));
     assert!(matches!(gone, Err(Error::NotFound(_))));
 }

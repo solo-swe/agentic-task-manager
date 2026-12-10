@@ -7,8 +7,9 @@
 
 use std::path::Path;
 
+use atm_common::workspace_ids::WorkspaceId;
 use atm_lib::Workspaces;
-use atm_lib::workspaces::{NewWorkspace, WorkspaceChange};
+use atm_lib::workspaces::{NewWorkspace, WorkspaceChange, project_id, workspace_id};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specta::Type;
@@ -82,7 +83,7 @@ pub fn create_workspace_in(
     look: &WorkspaceLook,
 ) -> Result<Value, AppError> {
     Ok(json!(workspaces.create_with(&NewWorkspace {
-        id: id.to_string(),
+        id: WorkspaceId::parse(id)?,
         name: look.name.clone(),
         icon: look.icon.clone(),
         color: look.color.clone(),
@@ -99,22 +100,19 @@ pub fn edit_workspace_in(
     id: &str,
     edit: &WorkspaceEdit,
 ) -> Result<Value, AppError> {
-    Ok(json!(
-        workspaces.change(
-            id,
-            &WorkspaceChange {
-                name: edit.name.clone(),
-                icon: edit.icon.clone(),
-                color: edit.color.clone(),
-                order: edit
-                    .order
-                    .as_ref()
-                    .map(|o| atm_lib::workspaces::WorkspaceOrder {
-                        before: o.before.clone(),
-                    }),
-            },
-        )?
-    ))
+    let order = match &edit.order {
+        Some(o) => Some(atm_lib::workspaces::WorkspaceOrder {
+            before: o.before.as_deref().map(workspace_id).transpose()?,
+        }),
+        None => None,
+    };
+    let change = WorkspaceChange {
+        name: edit.name.clone(),
+        icon: edit.icon.clone(),
+        color: edit.color.clone(),
+        order,
+    };
+    Ok(json!(workspaces.change(&workspace_id(id)?, &change)?))
 }
 
 /// Delete workspace `id`; its projects stay on disk and in the other workspaces: `{workspace, deleted}`.
@@ -122,9 +120,9 @@ pub fn edit_workspace_in(
 /// # Errors
 /// `default`, no such workspace, the state folder's lock or the file.
 pub fn delete_workspace_in(workspaces: &Workspaces, id: &str) -> Result<Value, AppError> {
-    workspace(workspaces, id)?;
-    workspaces.delete(id)?;
-    Ok(json!({"workspace": id, "deleted": true}))
+    let found = workspace(workspaces, id)?;
+    workspaces.delete(found.id())?;
+    Ok(json!({"workspace": found.id(), "deleted": true}))
 }
 
 /// Add to workspace `id` the project `from` names: `{result, project, damaged}`, or for a folder with no project yet
@@ -138,11 +136,12 @@ pub fn add_project_in(
     id: &str,
     from: &ProjectSource,
 ) -> Result<Value, AppError> {
+    let id = workspace_id(id)?;
     Ok(match from {
         ProjectSource::Known { workspace, project } => workspaces
-            .add_known_project(id, workspace, project)?
+            .add_known_project(&id, &workspace_id(workspace)?, &project_id(project)?)?
             .to_value(),
-        ProjectSource::Folder { path } => workspaces.add_folder(id, Path::new(path))?.to_value(),
+        ProjectSource::Folder { path } => workspaces.add_folder(&id, Path::new(path))?.to_value(),
     })
 }
 
@@ -152,7 +151,9 @@ pub fn add_project_in(
 /// # Errors
 /// As [`add_project_in`] for a folder, and what setting it up refuses.
 pub fn set_up_project_in(workspaces: &Workspaces, id: &str, path: &str) -> Result<Value, AppError> {
-    Ok(workspaces.set_up_folder(id, Path::new(path))?.to_value())
+    Ok(workspaces
+        .set_up_folder(&workspace_id(id)?, Path::new(path))?
+        .to_value())
 }
 
 /// Remove project `project` (its ID) from workspace `id` only; its folder and tasks stay: `{removed, damaged}`.
@@ -164,7 +165,9 @@ pub fn remove_project_in(
     id: &str,
     project: &str,
 ) -> Result<Value, AppError> {
-    Ok(workspaces.remove_listed_project(id, project)?.to_value())
+    Ok(workspaces
+        .remove_listed_project(&workspace_id(id)?, &project_id(project)?)?
+        .to_value())
 }
 
 /// Remove from workspace `id` the projects whose folder is gone (`atm workspace prune`): `{removed, damaged}`.

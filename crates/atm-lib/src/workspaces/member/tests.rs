@@ -3,7 +3,7 @@
 use atm_common::{Error, Revision};
 use serde_json::json;
 
-use super::super::test_support::a_project_with;
+use super::super::test_support::{a_project_with, project_named, workspace_named};
 use super::super::{MAX_SERVED_BYTES, StoreStamp, Workspaces, too_large};
 use super::Member;
 use crate::query::Filters;
@@ -22,7 +22,7 @@ fn member(home: &TestDir) -> Member {
     workspace
         .add_project(Some(&folder.to_string_lossy()), home.path())
         .unwrap();
-    workspace.member("app-id").unwrap()
+    workspace.member(&project_named("app-id")).unwrap()
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn a_member_is_found_by_its_id_with_its_data_there() {
     assert!(found.stamp.has_tasks());
     let workspace = Workspaces::at(home.path()).default_workspace();
     assert_eq!(
-        workspace.member("nope").err(),
+        workspace.member(&project_named("nope")).err(),
         Some(Error::NotFound("unknown project".into()))
     );
     // Its task data gone: not found
@@ -46,7 +46,7 @@ fn a_member_is_found_by_its_id_with_its_data_there() {
     )
     .unwrap();
     assert_eq!(
-        workspace.member("app-id").err(),
+        workspace.member(&project_named("app-id")).err(),
         Some(Error::NotFound("not found".into()))
     );
 }
@@ -102,7 +102,7 @@ fn in_memory(vcs: Option<atm_vcs::MockVersionControl>) -> Member {
     ))
     .workspaces()
     .default_workspace()
-    .member("app-id")
+    .member(&project_named("app-id"))
     .unwrap()
 }
 
@@ -151,10 +151,11 @@ fn task_data_is_too_large_to_show_only_past_the_limit() {
 fn a_logo_is_served_at_the_v1_address_in_default_and_the_v2_one_elsewhere() {
     let home = TestDir::new();
     let workspaces = Workspaces::at(home.path());
-    workspaces.create("work").unwrap();
+    let work = workspace_named("work");
+    workspaces.create(&work).unwrap();
     assert_eq!(workspaces.default_workspace().logo_route("p1"), "p/p1/logo");
     assert_eq!(
-        workspaces.get("work").unwrap().logo_route("p1"),
+        workspaces.get(&work).unwrap().logo_route("p1"),
         "api/v2/workspaces/work/projects/p1/logo"
     );
 }

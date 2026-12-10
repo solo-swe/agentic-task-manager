@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::workspace_record::{AddedProject, RemovedProject};
-use atm_common::{Error, Result};
+use atm_common::{Error, ProjectId, Result, WorkspaceId};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value, json};
@@ -17,9 +17,9 @@ use super::Workspaces;
 #[serde(deny_unknown_fields)]
 pub struct KnownProject {
     /// The workspace that lists it.
-    pub workspace: String,
-    /// Its ID there.
-    pub project: String,
+    pub workspace: WorkspaceId,
+    /// Its ID there (never a path: an ID can't be one).
+    pub project: ProjectId,
 }
 
 /// What adding a folder the user picked did (ATM-840).
@@ -77,26 +77,29 @@ impl Workspaces {
     ///
     /// # Errors
     /// No such workspace or project, the state folder's lock or the file.
-    pub fn remove_listed_project(&self, id: &str, project: &str) -> Result<RemovedProject> {
+    pub fn remove_listed_project(
+        &self,
+        id: &WorkspaceId,
+        project: &ProjectId,
+    ) -> Result<RemovedProject> {
         let found = self.existing(id)?;
         let entry = found.find(project).ok_or_else(|| {
             Error::NotFound(format!("no project {project} in the workspace {id}"))
         })?;
-        found.remove_project(project, &entry.folder())
+        found.remove_project(project.as_str(), &entry.folder())
     }
 
     /// Add to workspace `id` the project `project` of workspace `from` (ATM-840): a project atm knows, named by its ID
-    /// there, never by a path. `{result, project, damaged}`, as [`Workspace::add_project`].
+    /// there (an ID is never a path). `{result, project, damaged}`, as [`Workspace::add_project`].
     ///
     /// # Errors
-    /// No such workspace or project, a path for a project, the project's folder no longer a project, the state
-    /// folder's lock or the file.
-    pub fn add_known_project(&self, id: &str, from: &str, project: &str) -> Result<AddedProject> {
-        if project.contains(['/', '\\']) || project.starts_with('~') {
-            return Err(Error::Invalid(format!(
-                "{project}: a project is named by its ID, never by a path"
-            )));
-        }
+    /// No such workspace or project, the project's folder no longer a project, the state folder's lock or the file.
+    pub fn add_known_project(
+        &self,
+        id: &WorkspaceId,
+        from: &WorkspaceId,
+        project: &ProjectId,
+    ) -> Result<AddedProject> {
         let to = self.existing(id)?;
         let entry = self.existing(from)?.find(project).ok_or_else(|| {
             Error::NotFound(format!("no project {project} in the workspace {from}"))
@@ -113,7 +116,7 @@ impl Workspaces {
     /// # Errors
     /// No such workspace, not an absolute path to a folder, a symlinked task folder, a project that opted out of the
     /// dashboard, the state folder's lock or the file.
-    pub fn add_folder(&self, id: &str, folder: &Path) -> Result<FolderAddition> {
+    pub fn add_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<FolderAddition> {
         let to = self.existing(id)?;
         let root = project_folder(folder)?;
         if !has_task_file(&root) {
@@ -130,7 +133,7 @@ impl Workspaces {
     ///
     /// # Errors
     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
-    pub fn set_up_folder(&self, id: &str, folder: &Path) -> Result<AddedProject> {
+    pub fn set_up_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<AddedProject> {
         let to = self.existing(id)?;
         let root = project_folder(folder)?;
         let set_up = !has_task_file(&root);
@@ -152,7 +155,7 @@ impl Workspaces {
     /// than the one in `except`: `(workspace, project's name)`, for `atm project key set`'s warning. A project that
     /// can't be read is left out.
     #[must_use]
-    pub fn key_users(&self, key: &str, except: &Path) -> Vec<(String, String)> {
+    pub fn key_users(&self, key: &str, except: &Path) -> Vec<(WorkspaceId, String)> {
         let except = std::fs::canonicalize(except).unwrap_or_else(|_| except.to_path_buf());
         let mut found = Vec::new();
         for id in self.ids() {

@@ -84,7 +84,8 @@ flowchart TB
     Revisions["StoreStamp: a Revision per part (a file's, or a memory store's write count); SharedMemoryStore: one project's data every open shares"]:::done
     Runtime["AtmRuntime (its config, WorkspaceStore, clock, environment, ProjectSchemes): Workspaces and projects opened through it; ProjectAddress (atm-common); ProjectScheme: FileScheme, MemoryScheme of MemoryProjects"]:::done
     NoSource["atm-api on atm-lib's own types (Member, Workspace, Query of a QueryString, ObjectId), no Source traits or AtmLib adapter; routes unit-tested on fixtures: an AtmRuntime of memory projects, FakeRepository (atm-vcs) where git is read"]:::done
-    AppCli["the app and the CLI on AtmRuntime; typed IDs at the edges"]:::todo
+    AppCli["the server, the app and the CLI on AtmRuntime (AtmRuntime::of_project for a project's own); atm-lib's workspace API on WorkspaceId and ProjectId, parsed at each front end's edge"]:::done
+    FollowUps["follow-ups: foreign on the runtime; Workspace's own clock; one FakeRepository and one TestDir"]:::todo
   end
 
   subgraph finish["closing ATM-918"]
@@ -126,7 +127,12 @@ flowchart TB
   on fixtures, an `AtmRuntime` whose workspaces list memory projects (tasks, a review store, and the shared
   `FakeRepository` of atm-vcs where git is read), one file per route, and check the route's own work: status, body,
   `ETag`s and headers, and that a refusal writes nothing.
-  **Next (R4):** the app and the CLI on `AtmRuntime`; typed IDs at atm-lib's edges.
+- **Slice 5 done (R4):** the dashboard server, the app and the CLI run on an `AtmRuntime` (a project's own,
+  `AtmRuntime::of_project`, where a command has one open); the app says in a message box when atm's configuration
+  can't be read. atm-lib's workspace API takes and gives `WorkspaceId` and `ProjectId`; each front end parses the
+  text it is given at its edge (a name to look up is not found when it can't be an ID; a new one is refused).
+  **Next:** unit coverage of the front ends (the app's commands, the CLI's service and review commands, the server's
+  start), then the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

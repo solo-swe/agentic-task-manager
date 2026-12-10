@@ -9,6 +9,7 @@ use atm_db::OnChange;
 use serde_json::json;
 
 use super::Workspaces;
+use super::test_support::project_named;
 use crate::test_dir::TestDir;
 
 /// Whether nothing more is told for a second, what was told so far dropped first
@@ -75,7 +76,7 @@ fn a_members_documents_are_its_working_copys_markdown_with_a_stamp() {
     workspace
         .add_project(Some(&project.to_string_lossy()), home.path())
         .unwrap();
-    let member = workspace.member("one").unwrap();
+    let member = workspace.member(&project_named("one")).unwrap();
     let listing = member.documents("").unwrap();
     let first = &listing.documents[0];
     assert_eq!(
@@ -116,7 +117,7 @@ fn a_project_subscription_is_told_of_what_the_page_shows_not_a_lease_renewed() {
     workspace
         .add_project(Some(&project.to_string_lossy()), home.path())
         .unwrap();
-    let member = workspace.member("one").unwrap();
+    let member = workspace.member(&project_named("one")).unwrap();
     let (sent, received) = channel();
     let on_change: OnChange = Arc::new(move || {
         let _ = sent.send(());

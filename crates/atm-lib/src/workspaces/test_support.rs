@@ -2,9 +2,20 @@
 
 use std::path::{Path, PathBuf};
 
+use atm_common::{ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 
 use super::{Workspace, Workspaces};
+
+/// `id` as a workspace's ID, which a test gives as a valid one
+pub(super) fn workspace_named(id: &str) -> WorkspaceId {
+    WorkspaceId::parse(id).expect("a workspace ID")
+}
+
+/// `id` as a project's ID, which a test gives as a valid one
+pub(super) fn project_named(id: &str) -> ProjectId {
+    ProjectId::parse(id).expect("a project ID")
+}
 
 /// Workspaces kept in memory, only `default` there, their projects opened in an empty environment and with a state
 /// folder that isn't there: a test that writes atm's state fails rather than writing the user's.

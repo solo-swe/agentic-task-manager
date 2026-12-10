@@ -18,7 +18,7 @@ use atm_common::py::to_json;
 use atm_common::workspace_record::Registration;
 use atm_lib::Workspace;
 use atm_lib::review_requests::request_from;
-use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange};
+use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange, project_id, workspace_id};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
@@ -121,23 +121,28 @@ pub fn serve_workspace_change(
         Route::Change(w) => answer(
             StatusCode::OK,
             body.and_then(request_from::<WorkspaceChange>)
-                .and_then(|change| workspaces.change(w, &change)),
+                .and_then(|change| workspaces.change(&workspace_id(w)?, &change)),
             now,
         ),
         Route::Delete(w) => answer(
             StatusCode::OK,
-            body.and_then(|_| match workspaces.get(w) {
-                Some(_) => workspaces.delete(w),
-                None => Err(atm_common::Error::NotFound("unknown workspace".into())),
-            })
-            .map(|()| json!({"workspace": w, "deleted": true})),
+            body.and_then(|_| workspace_id(w))
+                .and_then(|w| match workspaces.get(&w) {
+                    Some(_) => workspaces.delete(&w),
+                    None => Err(atm_common::Error::NotFound("unknown workspace".into())),
+                })
+                .map(|()| json!({"workspace": w, "deleted": true})),
             now,
         ),
         Route::AddProject(w) => {
             let added = body
                 .and_then(request_from::<KnownProject>)
                 .and_then(|known| {
-                    workspaces.add_known_project(w, &known.workspace, &known.project)
+                    workspaces.add_known_project(
+                        &workspace_id(w)?,
+                        &known.workspace,
+                        &known.project,
+                    )
                 });
             // Made when it joined; already there, as it was
             let status = match &added {
@@ -148,7 +153,7 @@ pub fn serve_workspace_change(
         }
         Route::RemoveProject(w, p) => answer(
             StatusCode::OK,
-            body.and_then(|_| workspaces.remove_listed_project(w, p)),
+            body.and_then(|_| workspaces.remove_listed_project(&workspace_id(w)?, &project_id(p)?)),
             now,
         ),
     }

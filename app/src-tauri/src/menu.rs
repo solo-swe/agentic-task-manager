@@ -489,8 +489,8 @@ fn workspace_label(entry: &WorkspaceOverview) -> (String, String) {
         .name
         .as_deref()
         .filter(|n| !n.is_empty())
-        .unwrap_or(&entry.id);
-    (entry.id.clone(), name.to_owned())
+        .unwrap_or(entry.id.as_str());
+    (entry.id.to_string(), name.to_owned())
 }
 
 /// The menus' places: the workspaces, and the projects of `workspace` (else the one opened last).
@@ -498,7 +498,10 @@ fn workspace_label(entry: &WorkspaceOverview) -> (String, String) {
 pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&str>) -> Places {
     let summary = workspaces.summary();
     let ids: Vec<(String, String)> = summary.workspaces.iter().map(workspace_label).collect();
-    let shown = workspace.map(str::to_owned).or(Some(summary.recent));
+    let shown = match workspace {
+        Some(w) => atm_lib::workspaces::workspace_id(w).ok(),
+        None => Some(summary.recent),
+    };
     // From the workspace's entries alone (ATM-677, audit A7): the menu is rebuilt on every focus change, on the main
     // thread, and a listing reads every project's tasks for an ID and a name the entries have
     let projects = shown
@@ -991,6 +994,8 @@ mod tests {
 
     /// Workspaces in a state folder of their own, for real
     mod integration_tests {
+        use atm_common::WorkspaceId;
+
         use super::*;
 
         /// A workspace's label is its name, with an icon too (ATM-885: a line icon, which a menu can't draw); its ID
@@ -1000,17 +1005,19 @@ mod tests {
             let home = std::env::temp_dir().join(format!("atm-menu-places-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&home);
             std::fs::create_dir_all(&home).expect("a state folder");
+            let named = |id: &str| WorkspaceId::parse(id).expect("a workspace ID");
+            let (work, home_id) = (named("work"), named("home"));
             let workspaces = atm_lib::Workspaces::at(&home);
-            workspaces.create("work").expect("work");
-            workspaces.create("home").expect("home");
+            workspaces.create(&work).expect("work");
+            workspaces.create(&home_id).expect("home");
             workspaces
-                .edit("work", Some("Work"), Some("briefcase"), None)
+                .edit(&work, Some("Work"), Some("briefcase"), None)
                 .expect("its look");
             workspaces
-                .edit("home", Some("Home"), None, None)
+                .edit(&home_id, Some("Home"), None, None)
                 .expect("its name");
             workspaces
-                .move_before("home", Some("default"))
+                .move_before(&home_id, Some(&WorkspaceId::default_workspace()))
                 .expect("moved");
             let labels = |w: &atm_lib::Workspaces| places_of(w, None).workspaces;
             assert_eq!(
@@ -1021,7 +1028,7 @@ mod tests {
                     ("work".into(), "Work".into()),
                 ]
             );
-            workspaces.rename("work", "office").expect("renamed");
+            workspaces.rename(&work, &named("office")).expect("renamed");
             assert!(
                 labels(&workspaces).contains(&("office".into(), "Work".into())),
                 "{:?}",

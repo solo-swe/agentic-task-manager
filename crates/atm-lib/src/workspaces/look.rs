@@ -1,18 +1,17 @@
 //! A workspace's look and place (ATM-839, ATM-840, ATM-841): made with its name, icon and color, changed, and moved
 //! among the others; and the request bodies that ask for them.
 
-use atm_common::{Error, Result, WorkspaceLook};
+use atm_common::{Error, Result, WorkspaceId, WorkspaceLook};
 use atm_db::LookEdit;
 use serde::{Deserialize, Serialize};
 
-use super::{Workspaces, known};
+use super::Workspaces;
 
 /// A new workspace (the server's POST body; the app's `create_workspace`): its ID and, when given, its look.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewWorkspace {
-    /// Its ID, a file name.
-    pub id: String,
+    pub id: WorkspaceId,
     /// The name it shows.
     #[serde(default)]
     pub name: Option<String>,
@@ -44,13 +43,13 @@ pub struct WorkspaceChange {
 #[serde(default, deny_unknown_fields)]
 pub struct WorkspaceOrder {
     /// The workspace it goes before.
-    pub before: Option<String>,
+    pub before: Option<WorkspaceId>,
 }
 
 /// A workspace in the list of them: how many projects it lists, and how it looks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WorkspaceOverview {
-    pub id: String,
+    pub id: WorkspaceId,
     /// How many projects it lists.
     pub projects: usize,
     #[serde(flatten)]
@@ -58,16 +57,16 @@ pub struct WorkspaceOverview {
 }
 
 /// The workspaces, in the user's order (ATM-839), and the one opened last.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WorkspaceList {
     pub workspaces: Vec<WorkspaceOverview>,
-    pub recent: String,
+    pub recent: WorkspaceId,
 }
 
 /// A workspace made or changed: its look afterwards and, when it was moved, the order afterwards.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WorkspaceEdit {
-    pub workspace: String,
+    pub workspace: WorkspaceId,
     /// Whether it was made here (served only then).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub created: bool,
@@ -75,13 +74,13 @@ pub struct WorkspaceEdit {
     #[serde(flatten)]
     pub look: WorkspaceLook,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub order: Option<Vec<String>>,
+    pub order: Option<Vec<WorkspaceId>>,
 }
 
 impl WorkspaceEdit {
-    fn of(id: &str) -> Self {
+    fn of(id: &WorkspaceId) -> Self {
         Self {
-            workspace: id.to_string(),
+            workspace: id.clone(),
             created: false,
             look: WorkspaceLook::default(),
             order: None,
@@ -97,7 +96,7 @@ impl Workspaces {
     /// No such workspace, a value that isn't one, the store.
     pub fn edit(
         &self,
-        id: &str,
+        id: &WorkspaceId,
         name: Option<&str>,
         icon: Option<&str>,
         color: Option<&str>,
@@ -109,7 +108,7 @@ impl Workspaces {
         };
         // A value that isn't one is refused before whether the workspace is there is asked
         edit.check()?;
-        let look = self.store().edit_look(&known(id)?, &edit)?;
+        let look = self.store().edit_look(id, &edit)?;
         Ok(WorkspaceEdit {
             look,
             ..WorkspaceEdit::of(id)
@@ -120,10 +119,12 @@ impl Workspaces {
     ///
     /// # Errors
     /// No such workspace, `before` the workspace itself, the store.
-    pub fn move_before(&self, id: &str, before: Option<&str>) -> Result<Vec<String>> {
-        let before = before.map(known).transpose()?;
-        let order = self.store().move_before(&known(id)?, before.as_ref())?;
-        Ok(order.iter().map(ToString::to_string).collect())
+    pub fn move_before(
+        &self,
+        id: &WorkspaceId,
+        before: Option<&WorkspaceId>,
+    ) -> Result<Vec<WorkspaceId>> {
+        self.store().move_before(id, before)
     }
 
     /// Make a workspace with its look (the app's `create_workspace`, the server's POST; ATM-840, ATM-841). A look atm
@@ -132,7 +133,7 @@ impl Workspaces {
     /// # Errors
     /// An ID that isn't one, one taken (`Conflict`), a look that isn't one, the state folder's lock or the file.
     pub fn create_with(&self, new: &NewWorkspace) -> Result<WorkspaceEdit> {
-        let id = new.id.as_str();
+        let id = &new.id;
         if !self.create(id)? {
             return Err(Error::Conflict(format!(
                 "there is a workspace {id} already"
@@ -164,7 +165,7 @@ impl Workspaces {
     /// # Errors
     /// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
     /// folder's lock or the files.
-    pub fn change(&self, id: &str, change: &WorkspaceChange) -> Result<WorkspaceEdit> {
+    pub fn change(&self, id: &WorkspaceId, change: &WorkspaceChange) -> Result<WorkspaceEdit> {
         self.existing(id)?;
         let looks = change.name.is_some() || change.icon.is_some() || change.color.is_some();
         if !looks && change.order.is_none() {
@@ -184,7 +185,7 @@ impl Workspaces {
                 .look;
         }
         if let Some(order) = &change.order {
-            answer.order = Some(self.move_before(id, order.before.as_deref())?);
+            answer.order = Some(self.move_before(id, order.before.as_ref())?);
         }
         Ok(answer)
     }

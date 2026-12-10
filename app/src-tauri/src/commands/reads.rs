@@ -6,7 +6,9 @@ use std::sync::Arc;
 use atm_common::ObjectId;
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
-use atm_lib::workspaces::{Member, ProjectListEntry, Workspace, too_large};
+use atm_lib::workspaces::{
+    Member, ProjectListEntry, Workspace, project_id, too_large, workspace_id,
+};
 use serde_json::{Value, json};
 use tauri::State;
 
@@ -14,13 +16,14 @@ use super::reviews::review_ref;
 use super::state::{AppError, AppState, FileData, Json, ReloadAnswer, ReviewFilters, TaskFilters};
 
 pub(super) fn workspace(workspaces: &Workspaces, id: &str) -> Result<Arc<Workspace>, AppError> {
-    workspaces
-        .get(id)
+    workspace_id(id)
+        .ok()
+        .and_then(|id| workspaces.get(&id))
         .ok_or_else(|| AppError::NotFound("unknown workspace".into()))
 }
 
 pub(super) fn member(workspaces: &Workspaces, w: &str, p: &str) -> Result<Member, AppError> {
-    Ok(workspace(workspaces, w)?.member(p)?)
+    Ok(workspace(workspaces, w)?.member(&project_id(p)?)?)
 }
 
 /// Workspace `w`'s projects as `list_projects` lists them, without making it the one opened last (the badge and the
@@ -48,7 +51,7 @@ pub fn workspaces_of(workspaces: &Workspaces) -> Value {
 /// No such workspace.
 pub fn projects_of(workspaces: &Workspaces, w: &str) -> Result<Value, AppError> {
     let found = workspace(workspaces, w)?;
-    let _ = workspaces.opened(w);
+    let _ = workspaces.opened(found.id());
     Ok(json!({"projects": found.listing().projects()}))
 }
 
@@ -72,7 +75,7 @@ pub fn fresh_projects(
     known: Option<&str>,
 ) -> Result<ReloadAnswer, AppError> {
     let found = workspace(workspaces, w)?;
-    let _ = workspaces.opened(w);
+    let _ = workspaces.opened(found.id());
     let listing = found.listing();
     ReloadAnswer::of(known, &json!(listing.stamp), || {
         Ok(json!({"projects": listing.projects()}))

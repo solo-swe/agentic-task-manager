@@ -11,7 +11,7 @@
 
 use atm_lib::Workspace;
 use atm_lib::timeline::{self, Bucket, Window, across, window_of};
-use atm_lib::workspaces::Member;
+use atm_lib::workspaces::{Member, project_id};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
@@ -86,7 +86,11 @@ pub(super) fn get_all_timeline(
         .filter_map(|p| {
             let id = p.id.as_deref()?;
             let name = p.shown_name();
-            let project = workspace.member(id).ok()?.project().ok()?;
+            let project = project_id(id)
+                .and_then(|id| workspace.member(&id))
+                .ok()?
+                .project()
+                .ok()?;
             let timeline = timeline::timeline(&project, window, None, now).ok()?;
             Some((id.to_owned(), name.to_owned(), timeline))
         })

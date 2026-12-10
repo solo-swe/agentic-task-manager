@@ -24,7 +24,7 @@ use atm_lib::review_drafts::{self, Draft};
 use atm_lib::review_pages::ReviewQuery;
 use atm_lib::review_requests::{self, request_from};
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
-use atm_lib::workspaces::Member;
+use atm_lib::workspaces::{Member, project_id, workspace_id};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
@@ -369,12 +369,16 @@ pub fn serve_review_change(
         Ok(route) => route,
         Err((status, why)) => return send_error(status, why),
     };
-    let Some(workspace) = projects.workspaces.get(w) else {
+    let Some(workspace) = workspace_id(w)
+        .ok()
+        .and_then(|w| projects.workspaces.get(&w))
+    else {
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };
     let now = now_in(&workspace);
     // As the user at the machine, never an agent's identity
-    let mut project = match workspace.member(p).and_then(|m| m.project_as_user()) {
+    let member = project_id(p).and_then(|p| workspace.member(&p));
+    let mut project = match member.and_then(|m| m.project_as_user()) {
         Ok(project) => project,
         Err(e) => return error_response(&e),
     };

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use atm_common::{Error, FakeEnvironment, FixedClock, ProjectEntry, Task, WorkspaceId};
+use atm_common::{Error, FakeEnvironment, FixedClock, ProjectEntry, ProjectId, Task, WorkspaceId};
 use atm_lib::schemes::{MemoryProject, MemoryScheme};
 use atm_lib::workspaces::Member;
 use atm_lib::{AtmConfig, AtmRuntime, MemoryStore, MemoryWorkspaceStore, Workspaces};
@@ -143,7 +143,7 @@ impl Fixture {
     }
 
     fn workspace_mut(&mut self, workspace: &str) -> &mut Vec<(String, Listed)> {
-        let id = WorkspaceId::parse(workspace).expect("a workspace ID");
+        let id = workspace_named(workspace);
         let at = self
             .listed
             .iter()
@@ -199,9 +199,19 @@ impl Fixture {
     pub fn member(&self, id: &str) -> Member {
         self.workspaces()
             .default_workspace()
-            .member(id)
+            .member(&project_named(id))
             .expect("the project")
     }
+}
+
+/// `id` as a workspace's ID, which a test gives as a valid one
+pub(super) fn workspace_named(id: &str) -> WorkspaceId {
+    WorkspaceId::parse(id).expect("a workspace ID")
+}
+
+/// `id` as a project's ID, which a test gives as a valid one
+pub(super) fn project_named(id: &str) -> ProjectId {
+    ProjectId::parse(id).expect("a project ID")
 }
 
 /// `text` as a route gets its query.

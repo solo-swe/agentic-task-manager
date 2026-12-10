@@ -2,16 +2,17 @@
 
 use atm_common::{Order, Result, WorkspaceId};
 
-use super::{Workspaces, known};
+use super::Workspaces;
 
 impl Workspaces {
     /// The workspace opened last, if it is still there; else the first in the user's order (`default` until moved).
     #[must_use]
-    pub fn recent(&self) -> String {
+    pub fn recent(&self) -> WorkspaceId {
         self.store()
             .workspaces(Order::LastAccessed)
-            .first()
-            .map_or_else(|| WorkspaceId::DEFAULT.to_string(), ToString::to_string)
+            .into_iter()
+            .next()
+            .unwrap_or_else(WorkspaceId::default_workspace)
     }
 
     /// Workspace `id` was opened (in the dashboard or the app): it goes first in what was opened. The store writes
@@ -19,8 +20,8 @@ impl Workspaces {
     ///
     /// # Errors
     /// No such workspace, the store.
-    pub fn opened(&self, id: &str) -> Result<()> {
-        self.store().accessed(&known(id)?, None)
+    pub fn opened(&self, id: &WorkspaceId) -> Result<()> {
+        self.store().accessed(id, None)
     }
 }
 

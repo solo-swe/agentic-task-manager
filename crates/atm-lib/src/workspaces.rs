@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use atm_common::{ConfigValues, Error, Order, Result, WorkspaceId};
+use atm_common::{ConfigValues, Error, Order, ProjectId, Result, WorkspaceId};
 use atm_db::WorkspaceStore;
 
 use crate::{AtmConfig, AtmRuntime};
@@ -45,10 +45,24 @@ pub struct Workspaces {
     opened: Mutex<HashMap<WorkspaceId, Arc<Workspace>>>,
 }
 
-/// `id` as the ID of a workspace that should be there: one that isn't an ID is no workspace (`NotFound`).
-fn known(id: &str) -> Result<WorkspaceId> {
-    WorkspaceId::parse(id)
-        .map_err(|_| Error::NotFound(format!("no workspace {id} (see `atm workspace list`)")))
+/// `text`, from a front end, as the ID of a workspace to look for: one that can't be an ID names no workspace
+/// (`NotFound`, as one that isn't there). A new workspace's ID is [`WorkspaceId::parse`]d instead, its refusal saying
+/// what an ID is.
+///
+/// # Errors
+/// `NotFound`: `text` isn't a workspace ID.
+pub fn workspace_id(text: &str) -> Result<WorkspaceId> {
+    WorkspaceId::parse(text)
+        .map_err(|_| Error::NotFound(format!("no workspace {text} (see `atm workspace list`)")))
+}
+
+/// `text`, from a front end, as the ID of a project to look for: one that can't be an ID names no project
+/// (`NotFound`, as one that isn't listed).
+///
+/// # Errors
+/// `NotFound`: `text` isn't a project ID.
+pub fn project_id(text: &str) -> Result<ProjectId> {
+    ProjectId::parse(text).map_err(|_| Error::NotFound("unknown project".into()))
 }
 
 impl Workspaces {
@@ -87,12 +101,8 @@ impl Workspaces {
 
     /// Their IDs, in the user's order (ATM-839): `default` first and the rest sorted, until they are moved.
     #[must_use]
-    pub fn ids(&self) -> Vec<String> {
-        self.store()
-            .workspaces(Order::Display)
-            .iter()
-            .map(ToString::to_string)
-            .collect()
+    pub fn ids(&self) -> Vec<WorkspaceId> {
+        self.store().workspaces(Order::Display)
     }
 
     /// The workspaces, in the user's order, and the one opened last.
@@ -104,7 +114,7 @@ impl Workspaces {
                 .iter()
                 .filter_map(|id| self.get(id))
                 .map(|w| WorkspaceOverview {
-                    id: w.id().to_string(),
+                    id: w.id().clone(),
                     projects: w.entries().len(),
                     look: w.look(),
                 })
@@ -114,54 +124,51 @@ impl Workspaces {
     }
 
     /// Workspace `id`, or `NotFound` (the app's and the routes' answer for one that isn't there).
-    fn existing(&self, id: &str) -> Result<Arc<Workspace>> {
+    fn existing(&self, id: &WorkspaceId) -> Result<Arc<Workspace>> {
         self.get(id)
             .ok_or_else(|| Error::NotFound("unknown workspace".into()))
     }
 
     /// The workspace `id`, if there is one.
     #[must_use]
-    pub fn get(&self, id: &str) -> Option<Arc<Workspace>> {
-        let id = WorkspaceId::parse(id)
-            .ok()
-            .filter(|id| self.store().exists(id))?;
+    pub fn get(&self, id: &WorkspaceId) -> Option<Arc<Workspace>> {
+        if !self.store().exists(id) {
+            return None;
+        }
         let mut opened = self
             .opened
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Some(Arc::clone(opened.entry(id.clone()).or_insert_with(|| {
-            Arc::new(Workspace::new(self.runtime.clone(), id))
+            Arc::new(Workspace::new(self.runtime.clone(), id.clone()))
         })))
     }
 
     /// Make workspace `id`, with no projects. Whether it was made (false: it was there already).
     ///
     /// # Errors
-    /// An invalid ID, the store.
-    pub fn create(&self, id: &str) -> Result<bool> {
-        self.store().create(&WorkspaceId::parse(id)?)
+    /// The store.
+    pub fn create(&self, id: &WorkspaceId) -> Result<bool> {
+        self.store().create(id)
     }
 
     /// Delete workspace `id`; its projects stay where they are, and in the other workspaces that list them.
     ///
     /// # Errors
     /// `default`, no such workspace, the store.
-    pub fn delete(&self, id: &str) -> Result<()> {
-        let id = known(id)?;
-        self.store().delete(&id)?;
-        self.forget(&id);
+    pub fn delete(&self, id: &WorkspaceId) -> Result<()> {
+        self.store().delete(id)?;
+        self.forget(id);
         Ok(())
     }
 
     /// Rename workspace `id` to `new`; what was opened in it follows it.
     ///
     /// # Errors
-    /// `default` on either side, an invalid or taken new ID, no such workspace, the store.
-    pub fn rename(&self, id: &str, new: &str) -> Result<()> {
-        let new = WorkspaceId::parse(new)?;
-        let id = known(id)?;
-        self.store().rename(&id, &new)?;
-        self.forget(&id);
+    /// `default` on either side, a taken new ID, no such workspace, the store.
+    pub fn rename(&self, id: &WorkspaceId, new: &WorkspaceId) -> Result<()> {
+        self.store().rename(id, new)?;
+        self.forget(id);
         Ok(())
     }
 
@@ -178,7 +185,7 @@ impl Workspaces {
     /// Never: `default` is always there.
     #[must_use]
     pub fn default_workspace(&self) -> Arc<Workspace> {
-        self.get(WorkspaceId::DEFAULT)
+        self.get(&WorkspaceId::default_workspace())
             .expect("default is always there")
     }
 }

@@ -5,10 +5,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use atm_common::workspace_ids::WorkspaceId;
 use atm_common::workspace_record::Registration;
 use atm_common::{Error, ProjectEntry, Result, WorkspaceLook};
 use atm_lib::Workspaces;
-use atm_lib::workspaces::Workspace;
+use atm_lib::workspaces::{Workspace, workspace_id};
 use clap::Subcommand;
 use serde_json::json;
 
@@ -95,9 +96,9 @@ fn dry(ctx: Context, what: &str) -> bool {
 }
 
 fn workspace(workspaces: &Workspaces, id: Option<&str>) -> Result<Arc<Workspace>> {
-    let id = id.unwrap_or(DEFAULT);
+    let id = workspace_id(id.unwrap_or(DEFAULT))?;
     workspaces
-        .get(id)
+        .get(&id)
         .ok_or_else(|| Error::NotFound(format!("no workspace {id} (see `atm workspace list`)")))
 }
 
@@ -111,7 +112,7 @@ fn describe_entry(entry: &ProjectEntry) -> String {
     )
 }
 
-fn damaged_notice(workspace: &str, damaged: Option<&str>) {
+fn damaged_notice(workspace: &WorkspaceId, damaged: Option<&str>) {
     if let Some(damaged) = damaged {
         println!(
             "The workspace {workspace} (workspaces/{workspace}.json) was unreadable: moved it to {damaged} and started an empty one."
@@ -158,7 +159,7 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             if dry(ctx, &format!("make the workspace {workspace}")) {
                 return Ok(());
             }
-            let made = workspaces.create(&workspace)?;
+            let made = workspaces.create(&WorkspaceId::parse(&workspace)?)?;
             if ctx.json {
                 print_json(&serde_json::json!({"workspace": workspace, "created": made}));
             } else if made {
@@ -174,7 +175,7 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             if dry(ctx, &format!("delete the workspace {workspace}")) {
                 return Ok(());
             }
-            workspaces.delete(&workspace)?;
+            workspaces.delete(&workspace_id(&workspace)?)?;
             if ctx.json {
                 print_json(&serde_json::json!({"workspace": workspace, "deleted": true}));
             } else {
@@ -186,7 +187,7 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             if dry(ctx, &format!("rename the workspace {workspace} to {new}")) {
                 return Ok(());
             }
-            workspaces.rename(&workspace, &new)?;
+            workspaces.rename(&workspace_id(&workspace)?, &WorkspaceId::parse(&new)?)?;
             if ctx.json {
                 print_json(&serde_json::json!({"workspace": new, "was": workspace}));
             } else {
@@ -239,7 +240,7 @@ fn edit(
     if dry(ctx, &format!("change how the workspace {workspace} looks")) {
         return Ok(());
     }
-    let edited = workspaces.edit(workspace, name, icon, color)?;
+    let edited = workspaces.edit(&workspace_id(workspace)?, name, icon, color)?;
     if ctx.json {
         print_json(&json!(edited));
     } else {
@@ -259,10 +260,12 @@ fn move_workspace(
     if dry(ctx, &format!("move the workspace {workspace} {to}")) {
         return Ok(());
     }
-    let order = workspaces.move_before(workspace, before)?;
+    let before = before.map(workspace_id).transpose()?;
+    let order = workspaces.move_before(&workspace_id(workspace)?, before.as_ref())?;
     if ctx.json {
         print_json(&serde_json::json!({"workspace": workspace, "order": order}));
     } else {
+        let order: Vec<&str> = order.iter().map(WorkspaceId::as_str).collect();
         println!(
             "Moved the workspace {workspace} {to}: {}.",
             order.join(", ")
@@ -374,7 +377,11 @@ fn list(workspaces: &Workspaces, ctx: Context) {
         return;
     }
     let all = &summary.workspaces;
-    let width = all.iter().map(|w| w.id.chars().count()).max().unwrap_or(0);
+    let width = all
+        .iter()
+        .map(|w| w.id.as_str().chars().count())
+        .max()
+        .unwrap_or(0);
     for w in all {
         let id = &w.id;
         let opened = if *id == summary.recent && all.len() > 1 {
@@ -414,7 +421,7 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
     damaged_notice(found.id(), result.damaged.as_deref());
     let listed = result.projects;
     if listed.is_empty() {
-        if found.id() == DEFAULT {
+        if found.id().is_default() {
             println!(
                 "No projects in default. `atm workspace add-project` adds this folder's; atm adds a project when it runs there."
             );

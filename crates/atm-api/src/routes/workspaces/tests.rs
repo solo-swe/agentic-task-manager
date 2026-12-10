@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::super::test_support::{
     Answer, Fixture, add_task, answer, folder_project, having, plain, project, project_with, query,
+    workspace_named,
 };
 use super::super::{QueryString, serve};
 use super::*;
@@ -40,7 +41,7 @@ fn change(projects: &Projects, method: &str, path: &str, body: Value) -> Answer 
 fn listed_in(projects: &Projects, workspace: &str) -> Vec<String> {
     projects
         .workspaces
-        .get(workspace)
+        .get(&workspace_named(workspace))
         .map(|w| {
             w.members()
                 .iter()
@@ -57,7 +58,7 @@ fn workspace_ids(projects: &Projects) -> Vec<String> {
         .summary()
         .workspaces
         .into_iter()
-        .map(|w| w.id)
+        .map(|w| w.id.to_string())
         .collect()
 }
 
@@ -79,7 +80,7 @@ fn a_workspaces_projects_none_or_several_are_listed_as_atm_lib_lists_them() {
     let (fixture, _) = two_projects();
     let workspaces = fixture.workspaces();
     for (id, ids) in [("work", vec![]), ("default", vec!["p1", "p2"])] {
-        let workspace = workspaces.get(id).expect("the workspace");
+        let workspace = workspaces.get(&workspace_named(id)).expect("the workspace");
         let got = answer(get_projects(&workspace, &plain()));
         assert_eq!(got.status, StatusCode::OK, "{id}");
         assert_eq!(

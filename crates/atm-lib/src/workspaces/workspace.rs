@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex};
 use atm_common::workspace_record::{
     AddedProject, ListedProject, ProjectList, PrunedProjects, RemovedProject,
 };
-use atm_common::{Error, FolderStamp, Order, ProjectEntry, Result, Revision, WorkspaceId};
+use atm_common::{
+    Error, FolderStamp, Order, ProjectEntry, ProjectId, Result, Revision, WorkspaceId,
+};
 use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
 use super::listing::SummaryRecord;
@@ -66,8 +68,8 @@ impl Workspace {
 
     /// Its ID.
     #[must_use]
-    pub fn id(&self) -> &str {
-        self.id.as_str()
+    pub fn id(&self) -> &WorkspaceId {
+        &self.id
     }
 
     /// What it is kept in and its projects opened with: its clock is the time its answers are given at.
@@ -130,8 +132,10 @@ impl Workspace {
 
     /// The entry of its project `id`.
     #[must_use]
-    pub fn find(&self, id: &str) -> Option<ProjectEntry> {
-        self.entries().into_iter().find(|e| e.id() == Some(id))
+    pub fn find(&self, id: &ProjectId) -> Option<ProjectEntry> {
+        self.entries()
+            .into_iter()
+            .find(|e| e.id() == Some(id.as_str()))
     }
 
     /// The project of `entry`, opened by its address's scheme ([`AtmRuntime::open_project`]).
@@ -172,7 +176,7 @@ impl Workspace {
     /// # Errors
     /// `NotFound`: "unknown project" when it has no such project, "not found" when the project's task data is missing
     /// or refused.
-    pub fn member(&self, id: &str) -> Result<Member> {
+    pub fn member(&self, id: &ProjectId) -> Result<Member> {
         let entry = self
             .find(id)
             .ok_or_else(|| Error::NotFound("unknown project".into()))?;

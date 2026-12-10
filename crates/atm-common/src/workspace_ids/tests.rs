@@ -58,6 +58,10 @@ fn an_id_reads_and_writes_as_its_text_and_refuses_one_that_isnt_one() {
     let work = WorkspaceId::parse("work").unwrap();
     assert_eq!(work.to_string(), "work");
     assert_eq!(work, *"work");
+    assert_eq!(work, "work");
+    assert_eq!(work, "work".to_string());
+    // Laid out as its text is: a width and an alignment hold
+    assert_eq!(format!("[{work:<6}][{work:>6}]"), "[work  ][  work]");
     assert_eq!(
         serde_json::to_value(&work).unwrap(),
         serde_json::json!("work")

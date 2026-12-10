@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex};
 use atm_lib::schemes::MemoryProject;
 use atm_lib::{FakeRepository, ReviewMemoryStore};
 
-use super::test_support::{Answer, Fixture, answer, having, plain, project_with, query, refusals};
+use super::test_support::{
+    Answer, Fixture, answer, having, plain, project_named, project_with, query, refusals,
+    workspace_named,
+};
 use super::*;
 
 #[test]
@@ -200,9 +203,9 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
         for workspace in ["work", "default"] {
             let member = projects
                 .workspaces
-                .get(workspace)
+                .get(&workspace_named(workspace))
                 .unwrap()
-                .member("p1")
+                .member(&project_named("p1"))
                 .unwrap();
             let expected = answer(read(&member, &query(text), &plain()));
             let path = format!("/api/v2/workspaces/{workspace}/projects/p1/{v2}");
@@ -211,7 +214,7 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
         let default = projects
             .workspaces
             .default_workspace()
-            .member("p1")
+            .member(&project_named("p1"))
             .unwrap();
         let expected = answer(read(&default, &query(text), &plain()));
         let v1 = if v1 == "claims.json" || v1 == "worktrees.json" || v1 == "logo" {
@@ -224,9 +227,9 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
     // A review's drafts: v2's only
     let work = projects
         .workspaces
-        .get("work")
+        .get(&workspace_named("work"))
         .unwrap()
-        .member("p1")
+        .member(&project_named("p1"))
         .unwrap();
     let expected = answer(reviews::get_drafts(&work, &ReviewRef("CR-1".into())));
     let path = "/api/v2/workspaces/work/projects/p1/reviews/CR-1/drafts";
@@ -239,7 +242,7 @@ fn each_workspace_path_answers_its_read_of_that_workspace() {
     let dir = crate::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = fixture.projects();
-    let workspace = |id: &str| projects.workspaces.get(id).unwrap();
+    let workspace = |id: &str| projects.workspaces.get(&workspace_named(id)).unwrap();
     for (path, text, expected) in [
         (
             "/api/v2/workspaces",

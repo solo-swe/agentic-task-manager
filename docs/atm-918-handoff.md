@@ -37,7 +37,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2 | `AtmConfig` and `ProjectConfig`; `Workspaces` and project opening through it | done |
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
-| R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | not started |
+| R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -234,11 +234,31 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   fakes of their own of that name: merging them into it is a follow-up.
 - A revision a route or the app reads at is an `ObjectId` (atm-common), parsed at the edge: `Member::document_at`,
   `image_at`, `document_version` and `head` take or give one (member.rs's own lower-case check is gone).
-- Left for R4 (typed IDs at the edges): atm-lib's own ID parameters are still `&str` (`Workspaces::get`,
-  `Workspace::member`, `add_project`'s target, a review's `ReviewRef` from text); `foreign::other_projects` (the
-  inbox's asked-of-you, a task's other-project links) reads the file registry, not the runtime, so a memory fixture
-  can't list other projects there; `Workspace` keeps a `clock` its runtime has too. There are six copies of
-  `TestDir` (atm-common has none to share), worth one in a test-support crate.
+- Left for R4 (typed IDs at the edges), done there: atm-lib's own ID parameters were still `&str` (`Workspaces::get`,
+  `Workspace::member`). Still open: `foreign::other_projects` (the inbox's asked-of-you, a task's other-project
+  links) reads the file registry, not the runtime, so a memory fixture can't list other projects there; `Workspace`
+  keeps a `clock` its runtime has too. There are six copies of `TestDir` (atm-common has none to share), worth one in
+  a test-support crate.
+
+## R4: the runtime and typed IDs at the edges
+
+- The dashboard server runs on an `AtmRuntime` (`atm_api::serve(runtime, port)`; `atm _serve` loads it with the state
+  folder it is given), and its `Projects` are only a runtime's workspaces. The app opens its workspaces through the
+  runtime (`Workspaces::open`), and its commands' now is the runtime's clock. The CLI's workspaces, with a project
+  open, are those of the runtime the project runs in (`AtmRuntime::of_project`: its state folder, clock and
+  environment), as are `atm project key`'s other users of a key.
+- atm-lib's workspace API takes and gives `WorkspaceId` and `ProjectId`: `Workspaces::{get, create, delete, rename,
+  edit, move_before, change, opened, add_known_project, add_folder, set_up_folder, remove_listed_project}`,
+  `Workspace::{id, find, member}`, and the request and answer types (`NewWorkspace`, `WorkspaceOrder`,
+  `WorkspaceChange`, `KnownProject`, `WorkspaceOverview`, `WorkspaceList`, `WorkspaceEdit`). The front ends parse at
+  their edge: a name to look up with `workspaces::workspace_id` and `project_id` (one that can't be an ID is not
+  found, as before), a new one with `WorkspaceId::parse` (refused as invalid); a request body's IDs are parsed by
+  serde. The app's IPC arguments stay text, since specta writes their TypeScript types and atm-common's IDs have
+  none: they are parsed in the commands.
+- An ID's `Display` pads, so `{id:<width$}` lines up as the text did.
+- Left as follow-ups: `foreign::other_projects` reads the file registry, not the runtime; `Workspace` keeps a `clock`
+  its runtime has too; the other `FakeRepository`s (atm-review's, atm-lib's `code/test_support.rs`) and the six
+  `TestDir`s; `Workspace::add_project` and `remove_project` take a folder or an ID as the user typed it, rightly text.
 
 ## The stores' contracts
 
