@@ -188,7 +188,7 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
     let (items, tasks): (Vec<String>, Vec<String>) = ids
         .iter()
         .cloned()
-        .partition(|id| atm_common::inbox::item_reference(id).is_some());
+        .partition(|id| atm_common::inbox::ItemReference::parse(id).is_some());
     let back = if items.is_empty() {
         Vec::new()
     } else {

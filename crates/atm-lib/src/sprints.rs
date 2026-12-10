@@ -200,7 +200,8 @@ pub fn backlog_tasks(project: &Project, finished: bool) -> Result<(Vec<Task>, Vo
 }
 
 /// The place among the project's sprints of the one called `name`, or an error naming the sprints.
-fn sprint_place(vocab: &Vocabulary, name: &str) -> Result<usize> {
+fn sprint_place(vocab: &Vocabulary, name: &SprintId) -> Result<usize> {
+    let name = name.as_str();
     vocab
         .sprints
         .iter()
@@ -226,17 +227,17 @@ fn store_sprints(work: &mut ChangeData, sprints: &[Sprint]) -> Result<()> {
     Ok(())
 }
 
-/// A name for a new sprint: the one given (trimmed), else one generated at `now` ([`new_name`], with `seed`); refused
-/// when taken or too long.
+/// A name for a new sprint: the one given, else one generated at `now` ([`new_name`], with `seed`); refused when
+/// taken or not one a sprint may have.
 fn checked_name(
     vocab: &Vocabulary,
-    given: Option<&str>,
+    given: Option<&SprintId>,
     taken: impl FnOnce() -> Vec<String>,
     now: Instant,
     seed: Option<&str>,
-) -> Result<String> {
-    let name = match given.map(atm_common::py::strip).filter(|n| !n.is_empty()) {
-        Some(name) => name.to_string(),
+) -> Result<SprintId> {
+    let name = match given {
+        Some(name) => name.as_str().to_string(),
         None => new_name(vocab, &taken(), now, seed),
     };
     if let Some(existing) = vocab.find_sprint(&name) {
@@ -246,7 +247,20 @@ fn checked_name(
         )));
     }
     usable_name(&name)?;
-    Ok(name)
+    SprintId::parse(&name)
+}
+
+/// A name a person gave a sprint (`atm sprint add`, `rename`, `close --name`), trimmed and checked: the edge's parser.
+///
+/// # Errors
+/// An empty name, one too long or not shell-safe, or a word atm takes for itself.
+pub fn sprint_name(text: &str) -> Result<SprintId> {
+    let name = atm_common::py::strip(text);
+    if name.is_empty() {
+        return Err(invalid("a sprint needs a name"));
+    }
+    usable_name(name)?;
+    SprintId::parse(name)
 }
 
 /// A new name for a sprint, checked (ATM-665): at most [`MAX_SPRINT_NAME`] characters, shell-safe, and none of the
@@ -278,9 +292,9 @@ fn usable_name(name: &str) -> Result<()> {
 /// A name taken or too long, an unknown release or `after`.
 pub fn add_sprint(
     project: &mut Project,
-    name: Option<&str>,
+    name: Option<&SprintId>,
     edit: &SprintEdit,
-    after: Option<&str>,
+    after: Option<&SprintId>,
 ) -> Result<Sprint> {
     let now = project.now();
     let seed = project.var("ATM_SEED");
@@ -294,15 +308,15 @@ pub fn add_sprint(
             now,
             seed.as_deref(),
         )?;
-        let mut sprint = Sprint::planned(SprintId::parse(&sprint_name)?);
+        let mut sprint = Sprint::planned(sprint_name);
         edit.clone().apply(&mut sprint, &vocab)?;
         let mut sprints = vocab.sprints.clone();
         let mut position = sprints.len();
-        if let Some(after) = after.filter(|a| !a.is_empty()) {
-            let Some(previous) = sprints.iter().position(|s| s.is_named(after)) else {
+        if let Some(after) = after {
+            let Some(previous) = sprints.iter().position(|s| s.is_named(after.as_str())) else {
                 return Err(not_found(format!(
                     "no sprint {} to add it after",
-                    repr_str(after)
+                    repr_str(after.as_str())
                 )));
             };
             position = previous + 1;
@@ -320,7 +334,7 @@ pub fn add_sprint(
 /// An unknown sprint or release.
 pub fn edit_sprint(
     project: &mut Project,
-    name: &str,
+    name: &SprintId,
     edit: &SprintEdit,
 ) -> Result<(Sprint, Vec<String>)> {
     project.change(|work: &mut ChangeData| {
@@ -339,9 +353,9 @@ pub fn edit_sprint(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SprintRename {
     /// Its name before.
-    pub from: String,
+    pub from: SprintId,
     /// Its name now.
-    pub to: String,
+    pub to: SprintId,
     /// The tasks in tasks.json that name it (their sprint or their history).
     pub tasks: usize,
     /// The archived tasks that name it.
@@ -360,18 +374,21 @@ fn rename_in_task(task: &mut Task, from: &str, to: &SprintId) -> bool {
 /// the rename is the sprint's, not a change to the task.
 ///
 /// # Errors
-/// An unknown sprint; an empty or too long name, or one another sprint has or had (a task's history names it).
-pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<SprintRename> {
+/// An unknown sprint; a name a sprint can't have (a word atm takes), or one another sprint has or had (a task's history
+/// names it).
+pub fn rename_sprint(
+    project: &mut Project,
+    name: &SprintId,
+    new: &SprintId,
+) -> Result<SprintRename> {
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
+        let from_id = sprints[at].id().clone();
         let from = sprint_id(&sprints[at]);
-        let to = atm_common::py::strip(new).to_string();
-        if to.is_empty() {
-            return Err(invalid("a sprint needs a name"));
-        }
-        usable_name(&to)?;
+        let to = new.as_str();
+        usable_name(to)?;
         if to == from {
             return Err(invalid(format!(
                 "the sprint is already called {}",
@@ -390,18 +407,17 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
                 repr_str(&taken)
             )));
         }
-        let to_id = SprintId::parse(&to)?;
-        sprints[at].rename(to_id.clone());
+        sprints[at].rename(new.clone());
         let tasks = work
             .tasks()
             .iter_mut()
-            .map(|t| rename_in_task(t, &from, &to_id))
+            .map(|t| rename_in_task(t, &from, new))
             .filter(|changed| *changed)
             .count();
         let mut reports = 0;
         for sprint in &mut sprints {
             if sprint.carried_to().is_some_and(same_sprint) {
-                sprint.rename_carried_to(&to);
+                sprint.rename_carried_to(to);
                 reports += 1;
             }
         }
@@ -409,13 +425,13 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
             .archive()?
             .tasks_mut()
             .iter_mut()
-            .map(|t| rename_in_task(t, &from, &to_id))
+            .map(|t| rename_in_task(t, &from, new))
             .filter(|changed| *changed)
             .count();
         store_sprints(work, &sprints)?;
         Ok(SprintRename {
-            from: from.clone(),
-            to: to.clone(),
+            from: from_id,
+            to: new.clone(),
             tasks,
             archived,
             reports,
@@ -427,7 +443,7 @@ pub fn rename_sprint(project: &mut Project, name: &str, new: &str) -> Result<Spr
 ///
 /// # Errors
 /// An unknown sprint, a closed or active one, another sprint active.
-pub fn start_sprint(project: &mut Project, name: &str) -> Result<Sprint> {
+pub fn start_sprint(project: &mut Project, name: &SprintId) -> Result<Sprint> {
     let stamp = project.now();
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
@@ -494,7 +510,7 @@ pub struct SprintClosure {
     /// The new sprint the unfinished tasks went to, with `--carry-to new`.
     pub created: Option<Sprint>,
     /// Where the unfinished tasks went; none for the backlog.
-    pub target: Option<String>,
+    pub target: Option<SprintId>,
     /// Whether the sprint was the active one.
     pub was_active: bool,
 }
@@ -542,9 +558,9 @@ fn move_task(
 #[allow(clippy::too_many_lines)] // reason: one step per rule, in the order the Python close_sprint checks them
 pub fn close_sprint(
     project: &mut Project,
-    name: &str,
+    name: &SprintId,
     carry_to: Option<&str>,
-    new_sprint: Option<&str>,
+    new_sprint: Option<&SprintId>,
     reviewed: bool,
 ) -> Result<SprintClosure> {
     let actor = project.actor().cloned();
@@ -622,7 +638,7 @@ pub fn close_sprint(
         let mut report = SprintReport::new(done, task_ids_of(&unfinished, record), added, None);
         let (mut target, mut created) = (None, None);
         if let Some(to) = carry_to.filter(|_| !unfinished.is_empty()) {
-            if new_sprint.is_some_and(|n| !n.is_empty()) && to != "new" {
+            if new_sprint.is_some() && to != "new" {
                 return Err(invalid("--name names a new sprint: use it with --carry-to new"));
             }
             match to {
@@ -631,7 +647,6 @@ pub fn close_sprint(
                     let taken = taken_names(&vocab, record, &archived);
                     let fresh =
                         checked_name(&vocab, new_sprint, || taken, when, seed.as_deref())?;
-                    let fresh = SprintId::parse(&fresh)?;
                     let new = Sprint::planned(fresh.clone());
                     created = Some(new.clone());
                     sprints.insert(at + 1, new);
@@ -653,7 +668,6 @@ pub fn close_sprint(
         for i in &unfinished {
             move_task(&mut work.record, *i, target.as_ref(), actor.as_ref(), when, true);
         }
-        let target = target.as_ref().map(ToString::to_string);
         for i in &pending {
             let task = &mut work.tasks()[*i];
             task.pass_sprint_review();
@@ -678,7 +692,7 @@ pub struct SprintDeletion {
     /// The tasks moved out of it.
     pub moved: Vec<String>,
     /// Where they went; none for the backlog.
-    pub target: Option<String>,
+    pub target: Option<SprintId>,
 }
 
 /// `atm sprint delete` (T-339): a sprint created by mistake. An empty one (no task in it, none ever) goes at once,
@@ -690,7 +704,7 @@ pub struct SprintDeletion {
 /// take its tasks.
 pub fn delete_sprint(
     project: &mut Project,
-    name: &str,
+    name: &SprintId,
     move_to: Option<&str>,
     force: bool,
 ) -> Result<SprintDeletion> {
@@ -761,7 +775,6 @@ pub fn delete_sprint(
         for i in &moving {
             move_task(&mut work.record, *i, target.as_ref(), actor.as_ref(), when, true);
         }
-        let target = target.as_ref().map(ToString::to_string);
         sprints.remove(at);
         store_sprints(work, &sprints)?;
         Ok(SprintDeletion { sprint, state, moved, target })
@@ -823,8 +836,8 @@ fn worked_on(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskMove {
     pub id: Option<String>,
-    pub from: Option<String>,
-    pub to: Option<String>,
+    pub from: Option<SprintId>,
+    pub to: Option<SprintId>,
 }
 
 /// `atm sprint move`: to-do, blocked or in-review tasks into a sprint, the next planned one, the active one, or the
@@ -858,7 +871,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
         Ok(plans
             .into_iter()
             .map(|(at, target)| {
-                let from = work.record.tasks()[at].sprint().map(ToString::to_string);
+                let from = work.record.tasks()[at].sprint().cloned();
                 move_task(
                     &mut work.record,
                     at,
@@ -871,7 +884,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
                 TaskMove {
                     id,
                     from,
-                    to: target.as_ref().map(ToString::to_string),
+                    to: target,
                 }
             })
             .collect())

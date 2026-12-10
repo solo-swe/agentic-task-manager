@@ -60,17 +60,12 @@ fn refused<T: std::fmt::Debug>(
 }
 
 #[test]
-fn a_release_id_is_a_short_id() {
-    let mut p = project(json!([]), json!({}));
-    for bad in ["", "1 0", "a/b", &"x".repeat(65)] {
-        assert!(
-            refused(&mut p, |p| add_release(p, bad, &kept(), &[], None))
-                .ends_with(": a release ID is letters, digits, '.', '-' and '_' (at most 64)"),
-            "{bad}"
-        );
-    }
-    add_release(&mut p, &"x".repeat(64), &kept(), &[], None).unwrap();
-    add_release(&mut p, "v1.0_rc-1", &kept(), &[], None).unwrap();
+fn a_release_already_there_is_refused() {
+    let mut p = project(json!([]), json!({"releases": [{"id": "1.0"}]}));
+    assert_eq!(
+        refused(&mut p, |p| add_release(p, &id("1.0"), &kept(), &[], None)),
+        "there is already a release '1.0'"
+    );
 }
 
 #[test]
@@ -78,7 +73,7 @@ fn a_new_release_checks_its_pr_numbers_and_takes_its_target() {
     let mut p = project(json!([]), json!({}));
     for n in [0, -3] {
         assert_eq!(
-            refused(&mut p, |p| add_release(p, "1.0", &kept(), &[n], None)),
+            refused(&mut p, |p| add_release(p, &id("1.0"), &kept(), &[n], None)),
             "--pr needs a pull request number"
         );
     }
@@ -88,7 +83,7 @@ fn a_new_release_checks_its_pr_numbers_and_takes_its_target() {
     };
     let added = add_release(
         &mut p,
-        "1.0",
+        &id("1.0"),
         &target,
         &[],
         atm_common::Instant::parse("2026-10-24T18:00:00Z"),
@@ -113,10 +108,16 @@ fn a_release_from_pull_requests_takes_their_tasks_in_both_files() {
         json!({}),
     );
     assert_eq!(
-        refused(&mut p, |p| add_release(p, "1.0", &kept(), &[7, 5], None)),
+        refused(&mut p, |p| add_release(
+            p,
+            &id("1.0"),
+            &kept(),
+            &[7, 5],
+            None
+        )),
         "no task is in pull request #5"
     );
-    let added = add_release(&mut p, "1.0", &kept(), &[7, 8], None).unwrap();
+    let added = add_release(&mut p, &id("1.0"), &kept(), &[7, 8], None).unwrap();
     assert_eq!(added.tasks, ["T-1", "T-0", "T-2"]);
     // the PR recorded is the last one with an address
     assert_eq!(
@@ -429,19 +430,18 @@ fn a_release_takes_the_tasks_of_its_pull_requests() {
         ]),
         json!({}),
     );
-    assert!(add_release(&mut p, "1 0", &kept(), &[], None).is_err());
-    assert!(add_release(&mut p, "1.0", &kept(), &[9], None).is_err());
+    assert!(add_release(&mut p, &id("1.0"), &kept(), &[9], None).is_err());
     let one = ReleaseEdit {
         name: FieldChange::Set("One".into()),
         ..kept()
     };
-    let added = add_release(&mut p, "1.0", &one, &[7], None).unwrap();
+    let added = add_release(&mut p, &id("1.0"), &one, &[7], None).unwrap();
     assert_eq!(added.tasks, ["T-1"]);
     assert_eq!(
         added.release.pull_request(),
         Some(&PullRequestRef::new(7, Some("https://x/7")))
     );
-    assert!(add_release(&mut p, "1.0", &kept(), &[], None).is_err());
+    assert!(add_release(&mut p, &id("1.0"), &kept(), &[], None).is_err());
     let (listed, any) = list_releases(&p, false).unwrap();
     assert!(any);
     assert_eq!(

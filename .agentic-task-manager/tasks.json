@@ -12485,7 +12485,7 @@
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T22:19:06Z",
+      "updated_at": "2026-12-10T22:34:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12517,7 +12517,8 @@
         }
       ],
       "started_at": "2026-12-10T22:19:06Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "b1e186057a8b339603ac6394ac208ba593532037"
     },
     {
       "id": "01a25f46-7065-71db-9f89-397c1517df14",

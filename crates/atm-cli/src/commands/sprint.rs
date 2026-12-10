@@ -3,11 +3,11 @@
 
 use std::fmt::Write;
 
-use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintState};
+use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintId, SprintState};
 use atm_lib::sprints::{
     SprintClosure, SprintDeletion, SprintDetails, SprintEdit, SprintOverview, add_sprint,
     backlog_tasks, close_sprint, delete_sprint, edit_sprint, list_sprints, move_tasks,
-    rename_sprint, start_sprint,
+    rename_sprint, sprint_name, start_sprint,
 };
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -273,6 +273,13 @@ fn show_close(result: &SprintClosure, ctx: Context) {
     }
 }
 
+/// The name given for a new sprint (`--name`, `add`'s argument), parsed; none when blank (atm makes one up).
+fn given_name(text: Option<&str>) -> Result<Option<SprintId>> {
+    text.filter(|n| !atm_common::py::strip(n).is_empty())
+        .map(sprint_name)
+        .transpose()
+}
+
 /// Where a task is, as `atm sprint move` says it: its sprint, or the backlog.
 fn sprint_or_backlog(sprint: Option<&str>) -> &str {
     sprint.filter(|s| !s.is_empty()).unwrap_or("backlog")
@@ -284,7 +291,7 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
             "deleted": result.sprint.id(),
             "state": result.state,
             "moved": result.moved,
-            "to": result.target.clone().unwrap_or_else(|| "backlog".into()),
+            "to": result.target.as_ref().map_or("backlog", SprintId::as_str),
         }));
         return;
     }
@@ -355,8 +362,14 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 return Ok(());
             }
             let edit = sprint_edit(goal, release.as_deref(), due.as_deref())?;
+            let name = given_name(name.as_deref())?;
+            let after = after
+                .as_deref()
+                .filter(|a| !a.is_empty())
+                .map(SprintId::parse)
+                .transpose()?;
             let project = folder.project_as(agent.as_deref())?;
-            let sprint = add_sprint(project, name.as_deref(), &edit, after.as_deref())?;
+            let sprint = add_sprint(project, name.as_ref(), &edit, after.as_ref())?;
             if ctx.json {
                 print_json(&SprintDetails::of(sprint));
             } else {
@@ -374,6 +387,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 return Ok(());
             }
             let edit = sprint_edit(goal, release.as_deref(), due.as_deref())?;
+            let name = SprintId::parse(&name)?;
             let project = folder.project_as(agent.as_deref())?;
             let (sprint, changed) = edit_sprint(project, &name, &edit)?;
             if ctx.json {
@@ -388,6 +402,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if dry(ctx, &format!("rename the sprint {name} to {new}")) {
                 return Ok(());
             }
+            let (name, new) = (SprintId::parse(&name)?, sprint_name(&new)?);
             let renamed = rename_sprint(folder.project_as(agent.as_deref())?, &name, &new)?;
             if ctx.json {
                 print_json(&json!({
@@ -419,6 +434,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if dry(ctx, &format!("start the sprint {name}")) {
                 return Ok(());
             }
+            let name = SprintId::parse(&name)?;
             let sprint = start_sprint(folder.project_as(agent.as_deref())?, &name)?;
             if ctx.json {
                 print_json(&SprintDetails::of(sprint));
@@ -436,12 +452,14 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if dry(ctx, &format!("close the sprint {name}")) {
                 return Ok(());
             }
+            let name = SprintId::parse(&name)?;
+            let new_name = given_name(new_name.as_deref())?;
             let project = folder.project_as(agent.as_deref())?;
             let closed = close_sprint(
                 project,
                 &name,
                 carry_to.as_deref(),
-                new_name.as_deref(),
+                new_name.as_ref(),
                 reviewed,
             )?;
             show_close(&closed, ctx);
@@ -455,6 +473,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             if dry(ctx, &format!("delete the sprint {name}")) {
                 return Ok(());
             }
+            let name = SprintId::parse(&name)?;
             let project = folder.project_as(agent.as_deref())?;
             show_delete(
                 &delete_sprint(project, &name, move_to.as_deref(), force)?,
@@ -478,8 +497,8 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             }
             for m in &moved {
                 let (before, after) = (
-                    sprint_or_backlog(m.from.as_deref()),
-                    sprint_or_backlog(m.to.as_deref()),
+                    sprint_or_backlog(m.from.as_ref().map(SprintId::as_str)),
+                    sprint_or_backlog(m.to.as_ref().map(SprintId::as_str)),
                 );
                 // A task without an ID shows as the Python atm printed it
                 let id = m.id.as_deref().unwrap_or("None");

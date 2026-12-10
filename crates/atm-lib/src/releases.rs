@@ -236,24 +236,23 @@ fn take_pr_tasks(
 /// task of those PRs, in both files, goes into it; with `released_at` it shipped already.
 ///
 /// # Errors
-/// A malformed ID or PR number, a release already there, a PR with no tasks.
+/// A malformed PR number, a release already there, a PR with no tasks.
 pub fn add_release(
     project: &mut Project,
-    id: &str,
+    new_id: &ReleaseId,
     edit: &ReleaseEdit,
     prs: &[i64],
     released_at: Option<Instant>,
 ) -> Result<AddedRelease> {
-    let new_id = ReleaseId::parse(id)?;
     if prs.iter().any(|n| *n <= 0) {
         return Err(invalid("--pr needs a pull request number"));
     }
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
-        if find_release(&vocab, id).is_some() {
+        if find_release(&vocab, new_id.as_str()).is_some() {
             return Err(invalid(format!(
                 "there is already a release {}",
-                repr_str(id)
+                repr_str(new_id.as_str())
             )));
         }
         let mut release = Release::planned(new_id.clone());
@@ -263,11 +262,11 @@ pub fn add_release(
         // the last PR given (the one that shipped it)
         for number in prs {
             let mut own = Vec::new();
-            own.extend(take_pr_tasks(work.tasks(), *number, &new_id, &mut release));
+            own.extend(take_pr_tasks(work.tasks(), *number, new_id, &mut release));
             own.extend(take_pr_tasks(
                 work.archive()?.tasks_mut(),
                 *number,
-                &new_id,
+                new_id,
                 &mut release,
             ));
             if own.is_empty() {

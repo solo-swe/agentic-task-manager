@@ -24,9 +24,8 @@
 use atm_common::Task;
 use atm_common::archive::recent_since;
 use atm_common::inbox::{
-    ChangedItem, Inbox, InboxItem, InboxReply, InboxState, MAX_REPLIES, NewReply, ReplyKind,
-    ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
-    item_reference,
+    ChangedItem, Inbox, InboxItem, InboxReply, InboxState, ItemReference, MAX_REPLIES, NewReply,
+    ReplyKind, ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
 };
 use atm_common::vocabulary::Kind;
 use atm_common::{Error, ProjectKey, ProjectUid, Result};
@@ -217,12 +216,12 @@ fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
 /// The item `id` names in `project` (`ATM-IN-3` or `IN-3`, any case) and its name; another project's key is refused,
 /// naming that project
 fn parsed(project: &Project, id: &str) -> Result<(u64, String)> {
-    let (key, number) = item_reference(id).ok_or_else(|| {
+    let ItemReference { key, number } = ItemReference::parse(id).ok_or_else(|| {
         Error::Invalid(format!("{id:?} is no inbox item (KEY-IN-<n>, or IN-<n>)"))
     })?;
     let own = key_of(project)?;
     if let Some(key) = key
-        && !own.as_ref().is_some_and(|o| o.is_named(key))
+        && !own.as_ref().is_some_and(|o| o.is_named(key.as_str()))
     {
         return Err(Error::Invalid(format!(
             "{} is an item of {key}'s inbox, not {}'s",

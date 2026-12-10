@@ -279,7 +279,8 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             }
             let released_at = released_at.as_deref().map(released_time).transpose()?;
             let edit = release_edit(name, target.as_deref())?;
-            let added = add_release(folder.project()?, &release_id, &edit, &pr, released_at)?;
+            let id = ReleaseId::parse(&release_id)?;
+            let added = add_release(folder.project()?, &id, &edit, &pr, released_at)?;
             if ctx.json {
                 print_json(&json!({
                     "release": ReleaseDetails::of(added.release),

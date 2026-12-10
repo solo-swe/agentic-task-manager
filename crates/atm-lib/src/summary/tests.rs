@@ -353,7 +353,7 @@ fn the_recent_sprints_are_the_open_ones_with_tasks_then_the_latest_closed_up_to_
     let ids: Vec<String> = recent_sprints(&v, &refs, &kinds, NOW)
         .unwrap()
         .into_iter()
-        .map(|s| s.id)
+        .map(|s| s.id.to_string())
         .collect();
     // in the project's order; an empty sprint is left out; C1 ended first and has no room
     assert_eq!(ids, ["C2", "C3", "Now", "P1"]);

@@ -942,8 +942,21 @@ was looked at; what names something got its type, the existing ones reused, and 
   `edit::new_task`/`add_tasks(.., Option<&Actor>)`, one rule for the name (`writing::named`: an empty name is no one).
 - `ReleaseId`/`ComponentId` for a new ID: `rename_release(project, id, &ReleaseId)`, `rename_component(project, id,
   &ComponentId)`, their `RenamedRelease`/`RenamedComponent { from, to }` typed; parsed at the CLI's edge.
-- Kept as text, each with its reason: a task's ID, references and fields (ATM-932); a name to look up (`--status`,
-  a release, component or sprint ID given to find one: one that can't be one is not found, with the list, as before);
+- Second round (the leftovers): the sprints take `SprintId`: `add_sprint(project, Option<&SprintId>, edit,
+  after: Option<&SprintId>)`, `edit_sprint`/`start_sprint`/`close_sprint`/`delete_sprint(project, &SprintId, ..)`,
+  `close_sprint`'s new sprint's name `Option<&SprintId>`, `rename_sprint(project, &SprintId, &SprintId)`;
+  `SprintRename { from, to }`, `SprintClosure.target`, `SprintDeletion.target` and `TaskMove { from, to }` typed. The
+  CLI parses each at its edge: a sprint to find with `SprintId::parse`, a name given to a sprint with
+  `sprints::sprint_name` (trimmed; refuses an empty name, one too long or not shell-safe, a word atm takes), blank
+  `--name`/`add` names still made up. `SprintNumbers { id: SprintId, state: SprintState, due: Option<Date>, release:
+  Option<ReleaseId> }`. `add_release(project, &ReleaseId, ..)`, parsed at the CLI's edge (`ReleaseId`'s own test moved
+  to `ids.rs`). The inbox item's reference is an `ItemReference { key: Option<ProjectKey>, number }`
+  (`ItemReference::parse`, in place of `item_reference -> Option<(Option<&str>, u64)>`), used by atm-lib's `inbox`, the
+  CLI's `item_and_project` (which gives the other project's name as a `String`) and `atm db unarchive`.
+- Kept as text, each with its reason: a task's ID, references and fields (ATM-932); a name to look up where the
+  lookup lists what there is (`--status`, a release's or component's ID given to find one: one that can't be one is not
+  found, with the list, as before); a sprint destination (`--carry-to`, `--move-to`, `sprint move --to`: a sprint's
+  name or one of the words `backlog`, `new`, `active`, `next`); the project before `KEY:IN-3`'s colon (a key or an ID);
   `key_users` and `shared_key_warning` (doctor asks with a malformed `meta.key`'s text); `registered_project`'s name (a
   key or an ID as typed); `KeySet.history` (a legacy prefix is no key); `SearchResults` and `AskedItem.project` (served
   as `""` for a project without an ID); `window_of` (it is the edge's parser); messages, notes, labels and lines.
@@ -953,9 +966,18 @@ was looked at; what names something got its type, the existing ones reused, and 
   `completed_by` and `created_by` skip an actor with an empty name, as `updated_by` did. `atm project key set`, `atm
   release rename` and `atm component rename` check the new ID before opening the project (the same messages; a run
   outside a project now names the bad ID first). A waiting copy's status that is no status ID is left out (`wait_as`).
-- Left: the sprint lookups and `rename_sprint`'s new name (`SprintId`); `archive_release`/`release_notes`/`edit_release`/
-  `mark_release`/`add_release`'s ID (a lookup or parsed inside); the inbox item's reference (`IN-N` or `KEY-IN-N`);
-  `SprintNumbers`' fields; `RenamedTerm`'s IDs (a type or priority ID has no type).
+  Second round: a sprint named on the command line that can't be a sprint's name (`atm sprint start 's1;x'`) is
+  refused with why (`'s1;x' is not a sprint name: …`) where it was `no sprint 's1;x'; the sprints: …` (same exit
+  code); `atm sprint rename`'s new name is checked before the sprint is looked up, so an unknown sprint renamed to a
+  blank name says `a sprint needs a name`; `atm sprint close --name` is checked before the close, so a bad `--name`
+  with `--carry-to` other than `new` names the bad name rather than `--name names a new sprint`; `atm sprint add`,
+  `release add` check the name or ID before opening the project. An inbox reference whose key can't be a project's
+  (`AB-IN-3`, 2 or 7 characters) is no item reference: `atm inbox show` says `"AB-IN-3" is no inbox item` (it said
+  it was an item of AB's inbox), and `atm db unarchive AB-IN-3` looks for a task of that ID.
+- Left: `RenamedTerm`'s IDs (a type or priority ID has no type of its own); atm-lib's inbox commands (`show`, `edit`,
+  `discard`, `restore`, `reply`, `inject`, `decide`, `reply_to`, `unarchive`) take the reference as text and parse it
+  with `ItemReference` inside (the CLI, the REST routes and the app pass the text through): moving that parse to the
+  three front ends is a change of their error mapping, not done here.
 
 ## ATM-933: time typed
 

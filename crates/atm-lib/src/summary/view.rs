@@ -2,7 +2,7 @@
 //! always had them, a task's `key` last and only in a keys-format project.
 
 use atm_common::review::ReviewRef;
-use atm_common::{Instant, ProjectKey};
+use atm_common::{Date, Instant, ProjectKey, ReleaseId, SprintId, SprintState};
 use serde::Serialize;
 
 use crate::sprints::{SprintDeadline, SprintProgress};
@@ -12,10 +12,10 @@ use crate::waiting::ReviewLink;
 /// A sprint on the overview's rings and cards: its progress by the one rule, and its deadline while open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SprintNumbers {
-    pub id: String,
-    pub state: &'static str,
-    pub due: Option<String>,
-    pub release: Option<String>,
+    pub id: SprintId,
+    pub state: SprintState,
+    pub due: Option<Date>,
+    pub release: Option<ReleaseId>,
     #[serde(flatten)]
     pub progress: SprintProgress,
     #[serde(flatten)]

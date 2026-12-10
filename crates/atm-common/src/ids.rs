@@ -467,6 +467,22 @@ mod tests {
     }
 
     #[test]
+    fn a_release_id_is_a_short_id() {
+        for bad in ["", "1 0", "a/b", &"x".repeat(65)] {
+            assert!(
+                ReleaseId::parse(bad)
+                    .unwrap_err()
+                    .to_string()
+                    .ends_with(": a release ID is letters, digits, '.', '-' and '_' (at most 64)"),
+                "{bad}"
+            );
+        }
+        for ok in [&"x".repeat(64), "v1.0_rc-1"] {
+            assert_eq!(ReleaseId::parse(ok).unwrap().as_str(), ok);
+        }
+    }
+
+    #[test]
     fn branches_may_have_slashes_but_no_double_dot() {
         assert!(valid_branch("dev/0.32.0"));
         assert!(valid_branch(&"a".repeat(200)), "at the limit");

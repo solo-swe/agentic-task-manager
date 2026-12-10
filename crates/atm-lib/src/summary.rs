@@ -79,10 +79,10 @@ fn count(kinds: &[Option<Kind>], kind: Kind) -> usize {
 /// and in the sprints atm serves with the tasks.
 pub(crate) fn sprint_numbers(sprint: &Sprint, own: &[Option<Kind>], now: Instant) -> SprintNumbers {
     SprintNumbers {
-        id: sprint.id().to_string(),
-        state: sprint.state().name(),
-        due: sprint.due().map(ToString::to_string),
-        release: sprint.release().map(ToString::to_string),
+        id: sprint.id().clone(),
+        state: sprint.state(),
+        due: sprint.due().cloned(),
+        release: sprint.release().cloned(),
         progress: crate::sprints::SprintProgress::of(own),
         // Days to its due date, by the one rule (ATM-720)
         deadline: crate::sprints::SprintDeadline::of(sprint, now),

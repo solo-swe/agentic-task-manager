@@ -170,23 +170,34 @@ pub fn item_key(project_key: Option<&ProjectKey>, n: u64) -> String {
     }
 }
 
-/// What a reference to an item names (ATM-831): `IN-12` (any case) its number in the project it is given in;
-/// `ATM-IN-12` the project's key too (as written, letters and digits). None for anything else.
-#[must_use]
-pub fn item_reference(reference: &str) -> Option<(Option<&str>, u64)> {
-    let reference = reference.trim();
-    if let Some(n) = item_number(reference) {
-        return Some((None, n));
+/// What a person's reference to an inbox item names (ATM-831): `IN-12` (any case), its number in the project it is
+/// given in; `ATM-IN-12`, the project's key too (as written).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemReference {
+    /// The project's key, when the reference names one.
+    pub key: Option<ProjectKey>,
+    /// The item's number.
+    pub number: u64,
+}
+
+impl ItemReference {
+    /// The item `reference` names, or none for anything else (a key that can't be a project's too).
+    #[must_use]
+    pub fn parse(reference: &str) -> Option<Self> {
+        let reference = reference.trim();
+        if let Some(number) = item_number(reference) {
+            return Some(Self { key: None, number });
+        }
+        // The key is before the last `-IN-` (a key has no `-`: letters and digits). Only ASCII changes case, so the
+        // index is at the same `-` in both
+        let upper = reference.to_ascii_uppercase();
+        let split = upper.rfind("-IN-")?;
+        let key = ProjectKey::parse(&reference[..split]).ok()?;
+        item_number(&reference[split + 1..]).map(|number| Self {
+            key: Some(key),
+            number,
+        })
     }
-    // The key is before the last `-IN-` (a key has no `-`: letters and digits). Only ASCII changes case, so the index
-    // is at the same `-` in both
-    let upper = reference.to_ascii_uppercase();
-    let split = upper.rfind("-IN-")?;
-    let key = &reference[..split];
-    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return None;
-    }
-    item_number(&reference[split + 1..]).map(|n| (Some(key), n))
 }
 
 /// An item's text, trimmed, or why it can't be one: empty, or longer than [`MAX_TEXT`] characters.
@@ -248,14 +259,19 @@ mod tests {
         let atm = ProjectKey::parse("ATM").unwrap();
         assert_eq!(item_key(Some(&atm), 15), "ATM-IN-15");
         assert_eq!(item_key(None, 15), "IN-15");
-        for (reference, named) in [
-            ("IN-15", Some((None, 15))),
-            ("in-3", Some((None, 3))),
-            ("ATM-IN-15", Some((Some("ATM"), 15))),
-            ("atm-in-15", Some((Some("atm"), 15))),
-            (" CMD2-IN-7 ", Some((Some("CMD2"), 7))),
+        for (reference, key, number) in [
+            ("IN-15", None, 15),
+            ("in-3", None, 3),
+            ("ATM-IN-15", Some("ATM"), 15),
+            ("atm-in-15", Some("atm"), 15),
+            (" CMD2-IN-7 ", Some("CMD2"), 7),
         ] {
-            assert_eq!(item_reference(reference), named, "{reference}");
+            let named = ItemReference::parse(reference).unwrap();
+            assert_eq!(
+                (named.key.as_ref().map(ProjectKey::as_str), named.number),
+                (key, number),
+                "{reference}"
+            );
         }
         for reference in [
             "-IN-15",
@@ -267,8 +283,11 @@ mod tests {
             "ÁTM-IN-1",
             "ATM-IN-",
             "",
+            // a key no project can have
+            "AB-IN-1",
+            "ABCDEFG-IN-1",
         ] {
-            assert_eq!(item_reference(reference), None, "{reference}");
+            assert_eq!(ItemReference::parse(reference), None, "{reference}");
         }
     }
 

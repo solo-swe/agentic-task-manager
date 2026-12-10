@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ReplyKind, ShownItem};
+use atm_common::inbox::{ChangedItem, InboxItem, InboxState, ItemReference, ReplyKind, ShownItem};
 use atm_common::{Error, Instant, ProjectKey, Result};
 use atm_lib::Project;
 use atm_lib::inbox;
@@ -261,26 +261,29 @@ fn item_and_project<'a>(
     item: &'a str,
     project: Option<&'a str>,
     here: Option<&ProjectKey>,
-) -> Result<(&'a str, Option<&'a str>)> {
+) -> Result<(&'a str, Option<String>)> {
+    // The project named before a `:` is a key or an ID as typed (other_project's name): text
     let elsewhere = match item.split_once(':') {
-        Some((key, id)) if !key.trim().is_empty() => Some((key.trim(), id)),
-        _ => match atm_common::inbox::item_reference(item) {
-            Some((Some(key), _)) if project.is_some() || !here.is_some_and(|h| h.is_named(key)) => {
-                Some((key, item))
+        Some((key, id)) if !key.trim().is_empty() => Some((key.trim().to_string(), id)),
+        _ => match ItemReference::parse(item) {
+            Some(ItemReference { key: Some(key), .. })
+                if project.is_some() || !here.is_some_and(|h| h.is_named(key.as_str())) =>
+            {
+                Some((key.as_str().to_string(), item))
             }
             _ => None,
         },
     };
     match elsewhere {
         Some((key, id)) => {
-            if project.is_some_and(|p| !p.eq_ignore_ascii_case(key)) {
+            if project.is_some_and(|p| !p.eq_ignore_ascii_case(&key)) {
                 return Err(Error::Invalid(format!(
                     "{item} names the project {key}, and --project another: give one"
                 )));
             }
             Ok((id, Some(key)))
         }
-        None => Ok((item, project)),
+        None => Ok((item, project.map(String::from))),
     }
 }
 
@@ -357,7 +360,7 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
     let (id, project) = item_and_project(item, project, key.as_ref())?;
     let shown = match project {
         None => inbox::show(here, id)?,
-        Some(name) => inbox::show(&other_project(here, name)?, id)?,
+        Some(name) => inbox::show(&other_project(here, &name)?, id)?,
     };
     if ctx.json {
         print_json(&shown);
@@ -443,7 +446,7 @@ fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
         Some(name) => {
             let here = folder.project()?;
             let from = inbox::project_name(here)?;
-            there = other_project(here, name)?.with_actor(Some(actor));
+            there = other_project(here, &name)?.with_actor(Some(actor));
             (&mut there, Some(from))
         }
     };
