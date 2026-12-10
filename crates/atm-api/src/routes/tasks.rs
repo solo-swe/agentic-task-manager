@@ -1,29 +1,24 @@
 //! A project's tasks, with what atm derives for them (docs/multi-project-api.md §2.5).
 
 use atm_lib::query::Filters;
-use atm_lib::workspaces::too_large;
+use atm_lib::workspaces::{Member, too_large};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde_json::json;
 
-use super::query::parse_query;
-use super::source::ProjectSource;
-use super::{error_response, etag, not_modified, ok_json, stamped, unchanged};
+use super::query::Query;
+use super::{error_response, etag, not_modified, now_of, ok_json, stamped, unchanged};
 
-/// atm-lib's filters from the route's query string (docs/layered-architecture.md §6.2): the list filters repeatable,
-/// the flags `true` or `1`, other parameters ignored.
-fn task_filters(query: &str) -> Filters {
-    let given = parse_query(query);
-    let all = |name: &str| -> Vec<String> {
-        given
-            .iter()
-            .filter(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
-            .collect()
+/// atm-lib's filters from the route's query (docs/layered-architecture.md §6.2): the list filters repeatable, the
+/// flags `true` or `1`, other parameters ignored.
+fn task_filters(query: &Query) -> Filters {
+    let all = |name: &str| -> Vec<String> { query.all(name).map(String::from).collect() };
+    let first = |name: &str| query.first(name).map(String::from);
+    let flag = |name: &str| {
+        query
+            .first(name)
+            .is_some_and(|v| matches!(v.to_lowercase().as_str(), "true" | "1"))
     };
-    let first = |name: &str| all(name).into_iter().next();
-    let flag =
-        |name: &str| first(name).is_some_and(|v| matches!(v.to_lowercase().as_str(), "true" | "1"));
     Filters {
         sprint: all("sprint"),
         backlog: flag("backlog"),
@@ -47,8 +42,8 @@ fn task_filters(query: &str) -> Filters {
 /// with it (T-377). The `ETag` changes with the task data, the archive, the query, and the task data of the other
 /// projects its tasks name (docs/cross-project-freshness-design.md §5.3 D): a poll sees another project's change, and
 /// still gets a 304 for anything else.
-pub(super) fn get_tasks(project: &dyn ProjectSource, query: &str, request: &HeaderMap) -> Response {
-    let stamp = project.stamp();
+pub(super) fn get_tasks(project: &Member, query: &Query, request: &HeaderMap) -> Response {
+    let stamp = &project.stamp;
     // Each request reads the whole task data into memory: a runaway file is refused before anything is worked out
     if too_large(stamp)
         && let Err(e) = project.tasks(&Filters::default())
@@ -65,222 +60,11 @@ pub(super) fn get_tasks(project: &dyn ProjectSource, query: &str, request: &Head
         return not_modified(&tag, &[]);
     }
     match project.tasks(&task_filters(query)) {
-        Ok(snapshot) => ok_json(&stamped(json!(snapshot), project.now()), Some(&tag)),
+        Ok(snapshot) => ok_json(&stamped(json!(snapshot), now_of(project)), Some(&tag)),
         // As every route maps them (ATM-664): a filter naming no such sprint or release 400, an unreadable task file 500
         Err(e) => error_response(&e),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use atm_common::Error;
-    use atm_lib::foreign::ProjectVersions;
-    use atm_lib::snapshot::TaskSnapshot;
-    use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
-    use axum::http::StatusCode;
-
-    use super::super::test_support::{Call, FakeProject, answer, bound, having, plain, store_at};
-    use super::*;
-
-    #[test]
-    fn no_query_keeps_every_task() {
-        for query in ["", "unknown=x", "&&", "=x"] {
-            assert_eq!(
-                format!("{:?}", task_filters(query)),
-                format!("{:?}", Filters::default()),
-                "{query}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_list_filters_repeat_and_the_others_take_the_first() {
-        let filters = task_filters(
-            "sprint=S1&sprint=S+2&status=todo&status=blocked&label=a&label=b\
-             &release=1.0&release=2.0&component=api&type=bugfix&priority=P1&agent=claude%3Aa",
-        );
-        assert_eq!(filters.sprint, ["S1", "S 2"]);
-        assert_eq!(filters.status, ["todo", "blocked"]);
-        assert_eq!(filters.label, ["a", "b"]);
-        assert_eq!(filters.release.as_deref(), Some("1.0"));
-        assert_eq!(filters.component.as_deref(), Some("api"));
-        assert_eq!(filters.type_.as_deref(), Some("bugfix"));
-        assert_eq!(filters.priority.as_deref(), Some("P1"));
-        assert_eq!(filters.agent.as_deref(), Some("claude:a"));
-        // A blank value is no value
-        assert_eq!(task_filters("sprint=&status=").sprint, Vec::<String>::new());
-    }
-
-    #[test]
-    fn a_flag_is_on_only_for_true_or_1() {
-        type Flag = fn(&Filters) -> bool;
-        let flags: [(&str, Flag); 6] = [
-            ("backlog", |f| f.backlog),
-            ("ready", |f| f.ready),
-            ("blocked", |f| f.blocked),
-            ("in_pr", |f| f.in_pr),
-            ("with_user", |f| f.with_user),
-            ("archived", |f| f.archived),
-        ];
-        for (name, on) in flags {
-            for (value, expected) in [
-                ("true", true),
-                ("TRUE", true),
-                ("True", true),
-                ("1", true),
-                ("0", false),
-                ("false", false),
-                ("yes", false),
-                ("", false),
-            ] {
-                let filters = task_filters(&format!("{name}={value}"));
-                assert_eq!(on(&filters), expected, "{name}={value}");
-                // Only its own flag
-                let others_on = flags
-                    .iter()
-                    .filter(|(n, f)| *n != name && f(&filters))
-                    .count();
-                assert_eq!(others_on, 0, "{name}={value}");
-            }
-        }
-        // The first value counts
-        assert!(task_filters("ready=1&ready=0").ready);
-        assert!(!task_filters("ready=0&ready=1").ready);
-    }
-
-    fn fake(
-        stamp: StoreStamp,
-        tasks: atm_common::Result<TaskSnapshot>,
-        others: ProjectVersions,
-    ) -> FakeProject {
-        FakeProject {
-            stamp,
-            tasks,
-            others,
-            ..FakeProject::default()
-        }
-    }
-
-    /// The task file at version `tasks`, the archive at `archive` (none: not there), the claims store at `claims`
-    fn stamp(tasks: u64, archive: Option<u64>, claims: u64) -> StoreStamp {
-        store_at(Some(tasks), archive, Some(claims))
-    }
-
-    /// The one other project its tasks name at version `n`
-    fn other_at(n: u64) -> ProjectVersions {
-        ProjectVersions(vec![Some(n)])
-    }
-
-    fn no_others() -> ProjectVersions {
-        ProjectVersions::default()
-    }
-
-    #[test]
-    fn the_tasks_are_atm_libs_snapshot_for_the_querys_filters() {
-        let mut snapshot = TaskSnapshot {
-            bytes: 1,
-            ..TaskSnapshot::default()
-        };
-        snapshot.meta.insert("project".into(), json!("P"));
-        let (project, calls) = bound(fake(stamp(1, None, 1), Ok(snapshot.clone()), no_others()));
-        let answer = answer(get_tasks(project.as_ref(), "status=todo&ready=1", &plain()));
-        assert_eq!(answer.status, StatusCode::OK);
-        assert_eq!(answer.unstamped(), json!(snapshot));
-        assert!(answer.json()["generated_at"].is_string());
-        assert_eq!(
-            calls.taken(),
-            [
-                Call::OthersVersion,
-                Call::Tasks(task_filters("status=todo&ready=1"))
-            ]
-        );
-    }
-
-    #[test]
-    fn the_tasks_are_a_304_without_being_read_until_what_they_depend_on_changes() {
-        let base = || fake(stamp(1, None, 1), Ok(TaskSnapshot::default()), other_at(1));
-        let (project_now, calls) = bound(base());
-        let tag = answer(get_tasks(project_now.as_ref(), "status=todo", &plain())).tag();
-        calls.taken();
-        let again = answer(get_tasks(
-            project_now.as_ref(),
-            "status=todo",
-            &having(&tag),
-        ));
-        assert_eq!(again.status, StatusCode::NOT_MODIFIED);
-        assert_eq!(again.body, b"");
-        assert_eq!(calls.taken(), [Call::OthersVersion], "not read");
-
-        // The task data, the archive, the query and the other projects its tasks name each change it; claims don't
-        let with = |stamp: StoreStamp, others: ProjectVersions| {
-            fake(stamp, Ok(TaskSnapshot::default()), others)
-        };
-        let cases = vec![
-            (with(stamp(2, None, 1), other_at(1)), "status=todo", true),
-            (with(stamp(1, Some(5), 1), other_at(1)), "status=todo", true),
-            (base(), "status=done", true),
-            (with(stamp(1, None, 1), other_at(2)), "status=todo", true),
-            (with(stamp(1, None, 9), other_at(1)), "status=todo", false),
-        ];
-        for (fake, query, changed) in cases {
-            let (other, _) = bound(fake);
-            let status = answer(get_tasks(other.as_ref(), query, &having(&tag))).status;
-            assert_eq!(status == StatusCode::OK, changed, "{query} {changed}");
-        }
-    }
-
-    /// atm-lib's refusals, mapped as every route maps them (ATM-664): a filter naming no such sprint or release is
-    /// the request's fault (400), anything else by its kind, an unreadable task file atm's (500)
-    #[test]
-    fn a_refused_read_is_400_for_a_bad_filter_and_by_its_kind_otherwise() {
-        for (error, status) in [
-            (
-                Error::Invalid("no sprint Nope".into()),
-                StatusCode::BAD_REQUEST,
-            ),
-            (Error::NotFound("no such".into()), StatusCode::NOT_FOUND),
-            (Error::Conflict("claimed".into()), StatusCode::CONFLICT),
-            (
-                Error::failed("unreadable"),
-                StatusCode::INTERNAL_SERVER_ERROR,
-            ),
-        ] {
-            let (project, _) = bound(fake(stamp(1, None, 1), Err(error.clone()), no_others()));
-            let answer = answer(get_tasks(project.as_ref(), "sprint=Nope", &plain()));
-            assert_eq!(answer.status, status, "{error}");
-            assert_eq!(answer.json(), json!({"error": error.to_string()}));
-            assert_eq!(answer.tag(), "", "a refusal isn't cached");
-        }
-    }
-
-    /// Task data over the limit is refused before anything is worked out for it, with atm-lib's word for it
-    #[test]
-    fn task_data_too_large_is_413_before_anything_is_worked_out() {
-        for size in [MAX_SERVED_BYTES + 1, u64::MAX] {
-            let too_large = Error::TooLarge("larger than 100 MB".into());
-            let (project, calls) = bound(fake(stamp(size, None, 1), Err(too_large), no_others()));
-            let answer = answer(get_tasks(
-                project.as_ref(),
-                "status=todo",
-                &having("\"any\""),
-            ));
-            assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
-            assert_eq!(answer.json(), json!({"error": "larger than 100 MB"}));
-            assert_eq!(calls.taken(), [Call::Tasks(Filters::default())]);
-        }
-        // At the limit it is read
-        let (at_limit, calls) = bound(fake(
-            stamp(MAX_SERVED_BYTES, None, 1),
-            Ok(TaskSnapshot::default()),
-            no_others(),
-        ));
-        assert_eq!(
-            answer(get_tasks(at_limit.as_ref(), "", &plain())).status,
-            StatusCode::OK
-        );
-        assert_eq!(
-            calls.taken(),
-            [Call::OthersVersion, Call::Tasks(Filters::default())]
-        );
-    }
-}
+mod tests;

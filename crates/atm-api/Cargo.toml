@@ -21,6 +21,9 @@ serde_json.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+# The routes' unit tests run on a runtime of memory parts (ADR-013 §5): workspaces and projects in memory, version
+# control mocked
+atm-lib = { workspace = true, features = ["memory"] }
 # CompMD's registry on the machine, for the proxy route's tests
 compmd-host = { workspace = true, features = ["client", "local-registry"] }
 

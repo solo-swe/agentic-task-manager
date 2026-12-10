@@ -1,47 +1,56 @@
-//! A repository for the unit tests (ATM-918): files in a working copy and in commits, held in memory, with what git
-//! would say of each (ignored, tracked, its submodule); [`FakeRepository::handle`] is a mock version control answering
-//! from them.
+//! A repository for other crates' unit tests (ATM-918): files in a working copy and in commits, held in memory, with
+//! what git would say of each (ignored, tracked, its submodule); [`FakeRepository::handle`] is a mock version control
+//! answering from them. atm-docs' tests read files through it, atm-api's routes' fixtures serve them.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
 
 use atm_common::document::DocumentSubmodule;
 use atm_common::{Error, FileStamp, Result};
-use atm_vcs::{ListedFile, ListedSubmodule, Listing, MockVersionControl, Rev, Vcs};
+
+use crate::{
+    ChangedFile, Diff, ListedFile, ListedSubmodule, Listing, MockVersionControl, Rev, Vcs,
+};
 
 /// A full object ID made from `name`.
-pub(crate) fn id(name: &str) -> String {
+#[must_use]
+pub fn id(name: &str) -> String {
     atm_common::sha1::sha1_hex(name.as_bytes())
 }
 
 /// A file of the working copy: its bytes, mtime (seconds) and what git says of it.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct WorkingFile {
-    pub(crate) data: Vec<u8>,
-    pub(crate) modified: u64,
-    pub(crate) tracked: bool,
-    pub(crate) ignored: bool,
+pub struct WorkingFile {
+    pub data: Vec<u8>,
+    pub modified: u64,
+    pub tracked: bool,
+    pub ignored: bool,
     /// Reached through a symbolic link, or not a regular file: git has it, the viewer doesn't read it
-    pub(crate) not_regular: bool,
+    pub not_regular: bool,
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct FakeRepository {
-    pub(crate) not_a_repository: bool,
-    pub(crate) head: Option<String>,
-    pub(crate) working: HashMap<String, WorkingFile>,
+pub struct FakeRepository {
+    pub not_a_repository: bool,
+    pub head: Option<String>,
+    pub working: HashMap<String, WorkingFile>,
     /// Commits by SHA, each its files
-    pub(crate) commits: HashMap<String, HashMap<String, Vec<u8>>>,
+    pub commits: HashMap<String, HashMap<String, Vec<u8>>>,
     /// Revision names (a tag, `HEAD`) to their commits' SHAs
-    pub(crate) names: HashMap<String, String>,
+    pub names: HashMap<String, String>,
     /// Trees by their object ID, each its files
-    pub(crate) trees: HashMap<String, HashMap<String, Vec<u8>>>,
+    pub trees: HashMap<String, HashMap<String, Vec<u8>>>,
     /// Submodules by folder: checked out ones are repositories of their own
-    pub(crate) submodules: Vec<(String, Option<FakeRepository>)>,
+    pub submodules: Vec<(String, Option<FakeRepository>)>,
+    /// The trees made from a patch (a review's round of files): each its patch, shared by every handle
+    made: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl FakeRepository {
-    pub(crate) fn with_files(files: &[(&str, &str)]) -> Self {
+    /// A working copy of `files` (path, text), each tracked, modified at 2026-05-01T08:00:00Z; `HEAD` is `id("HEAD")`.
+    #[must_use]
+    pub fn with_files(files: &[(&str, &str)]) -> Self {
         Self {
             head: Some(id("HEAD")),
             working: files
@@ -62,12 +71,13 @@ impl FakeRepository {
         }
     }
 
-    pub(crate) fn file(&mut self, path: &str) -> &mut WorkingFile {
+    /// The working copy's file `path`, made empty when it isn't there.
+    pub fn file(&mut self, path: &str) -> &mut WorkingFile {
         self.working.entry(path.to_owned()).or_default()
     }
 
     /// A commit named `name` (its SHA is `id(name)`) holding `files`.
-    pub(crate) fn commit(&mut self, name: &str, files: &[(&str, &[u8])]) {
+    pub fn commit(&mut self, name: &str, files: &[(&str, &[u8])]) {
         self.commits.insert(
             id(name),
             files
@@ -90,7 +100,8 @@ impl FakeRepository {
 
 impl FakeRepository {
     /// The version control the viewer reads it through: a mock answering from what it holds.
-    pub(crate) fn handle(&self) -> Vcs {
+    #[must_use]
+    pub fn handle(&self) -> Vcs {
         let mut git = MockVersionControl::new();
         let held = self.clone();
         let it = held.clone();
@@ -130,8 +141,27 @@ impl FakeRepository {
         let it = held.clone();
         git.expect_listed_files()
             .returning(move || it.listed_files());
+        let it = held.clone();
         git.expect_submodule_at()
-            .returning(move |folder| held.submodule_at(folder).map(|s| s.handle()));
+            .returning(move |folder| it.submodule_at(folder).map(|s| s.handle()));
+        // A review of files: its paths, its diff, the tree it makes, what it is seen against
+        git.expect_shown_folder().return_const(None);
+        git.expect_remote_url().return_const(None);
+        git.expect_paths().returning(|files, _| paths(files));
+        let it = held.clone();
+        git.expect_diff_files().returning(move |p| it.diff_files(p));
+        let it = held.clone();
+        git.expect_diff_working()
+            .returning(move |base, _| Ok(it.diff_working(base)));
+        let it = held.clone();
+        git.expect_tree_after()
+            .returning(move |_, patch, _| Ok(it.tree_after(patch)));
+        git.expect_empty_tree().returning(|| Ok(id("empty tree")));
+        let it = held.clone();
+        git.expect_diff_between()
+            .returning(move |_, after, _, _| Ok(it.diff_to(after)));
+        git.expect_working_state()
+            .returning(move || held.working_state());
         Vcs::new(Arc::new(git))
     }
 
@@ -171,6 +201,10 @@ impl FakeRepository {
     }
     fn resolve(&self, rev: &Rev) -> Option<String> {
         let name = rev.as_str();
+        if (name == "HEAD" && !self.names.contains_key(name)) || self.head.as_deref() == Some(name)
+        {
+            return self.head.clone();
+        }
         self.names
             .get(name)
             .cloned()
@@ -243,4 +277,109 @@ impl FakeRepository {
             .find(|(f, _)| f == folder)
             .and_then(|(_, sub)| sub.clone())
     }
+    /// The working copy's files, each added whole: git's patch of them, as `git diff --no-index /dev/null` makes it.
+    fn diff_files(&self, paths: &[String]) -> Result<Diff> {
+        let mut diff = Diff::default();
+        for path in paths {
+            let file = self
+                .working
+                .get(path)
+                .ok_or_else(|| Error::NotFound(format!("{path}: not in the working copy")))?;
+            added(&mut diff, path, &file.data);
+        }
+        Ok(diff)
+    }
+    /// The working copy's files that `base`'s commit doesn't have as they are now, each as added whole (the fake keeps
+    /// no history to diff a line against).
+    fn diff_working(&self, base: &Rev) -> Diff {
+        let had = self.commits.get(base.as_str());
+        let mut paths: Vec<&String> = self
+            .working
+            .iter()
+            .filter(|(path, f)| !f.ignored && had.and_then(|h| h.get(*path)) != Some(&f.data))
+            .map(|(path, _)| path)
+            .collect();
+        paths.sort();
+        let mut diff = Diff::default();
+        for path in paths {
+            added(&mut diff, path, &self.working[path].data);
+        }
+        diff
+    }
+    fn tree_after(&self, patch: &str) -> String {
+        let tree = id(&format!("tree {patch}"));
+        self.made
+            .lock()
+            .expect("the trees made")
+            .insert(tree.clone(), patch.to_owned());
+        tree
+    }
+    /// From the empty tree (or anything else) to a tree made from a patch: that patch; to any other, nothing.
+    fn diff_to(&self, after: &Rev) -> Diff {
+        let made = self.made.lock().expect("the trees made");
+        let Some(patch) = made.get(after.as_str()) else {
+            return Diff::default();
+        };
+        let files = patch
+            .lines()
+            .filter_map(|l| l.strip_prefix("+++ b/"))
+            .map(|path| ChangedFile {
+                path: path.to_owned(),
+                status: 'A',
+                from: None,
+                binary: false,
+            })
+            .collect();
+        Diff {
+            patch: patch.clone(),
+            files,
+        }
+    }
+    /// What the working copy is now: `HEAD` and each file's path, size and time.
+    fn working_state(&self) -> Option<String> {
+        if self.not_a_repository {
+            return None;
+        }
+        let mut files: Vec<String> = self
+            .working
+            .iter()
+            .map(|(path, f)| format!("{path} {}:{}", f.data.len(), f.modified))
+            .collect();
+        files.sort();
+        Some(format!("{:?}\n{}", self.head, files.join("\n")))
+    }
+}
+
+/// `path`, holding `data`, added to `diff` whole.
+fn added(diff: &mut Diff, path: &str, data: &[u8]) {
+    let text = String::from_utf8_lossy(data);
+    let lines: Vec<&str> = text.lines().collect();
+    let _ = write!(
+        diff.patch,
+        "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{} @@\n",
+        lines.len()
+    );
+    for line in lines {
+        let _ = writeln!(diff.patch, "+{line}");
+    }
+    diff.files.push(ChangedFile {
+        path: path.to_owned(),
+        status: 'A',
+        from: None,
+        binary: false,
+    });
+}
+
+/// Paths named from the project's root, `./` dropped; one outside it refused.
+fn paths(files: &[String]) -> Result<Vec<String>> {
+    files
+        .iter()
+        .map(|f| {
+            if f.starts_with("../") || f.starts_with('/') {
+                Err(Error::Invalid(format!("{f} is outside the repository")))
+            } else {
+                Ok(f.trim_start_matches("./").to_owned())
+            }
+        })
+        .collect()
 }

@@ -7,10 +7,13 @@ use super::{Error, Project, Result};
 /// The project's git, for a review's rounds.
 ///
 /// # Errors
-/// The project isn't in a git repository: reviews are of changes in git.
+/// `Refused`: the project isn't in a git repository, and reviews are of changes in git (the request's to change, not
+/// atm's failure).
 pub fn vcs(project: &Project) -> Result<Vcs> {
     project.vcs().filter(|v| v.in_repository()).ok_or_else(|| {
-        Error::failed("reviews are of changes in git: this project isn't in a git repository")
+        Error::Refused(
+            "reviews are of changes in git: this project isn't in a git repository".into(),
+        )
     })
 }
 /// The repository a round made in `cwd` is of (ATM-583): in a submodule, the submodule's (its revisions and

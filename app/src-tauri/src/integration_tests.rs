@@ -104,7 +104,12 @@ fn head_of(home: &Path) -> String {
 /// it is JSON).
 fn rest(home: &Path, path: &str, query: &str) -> (u16, Value, Vec<u8>) {
     let projects = atm_api::routes::Projects::new(home);
-    let response = atm_api::routes::serve(&projects, path, query, &axum::http::HeaderMap::new());
+    let response = atm_api::routes::serve(
+        &projects,
+        path,
+        atm_api::routes::QueryString(query),
+        &axum::http::HeaderMap::new(),
+    );
     let status = response.status().as_u16();
     let bytes =
         tauri::async_runtime::block_on(axum::body::to_bytes(response.into_body(), usize::MAX))

@@ -1,248 +1,211 @@
 //! The timeline's rules (what each kind of event is, the window's edges, the buckets) are atm-lib's and its tests'.
-//! Here: the window and bucket each query becomes, the status each answer becomes, the `ETag`, and All projects' read
-//! over the workspace's projects.
+//! Here, on fixtures: the window and bucket each query becomes, atm-lib's answer at the clock's minute, the `ETag`, and
+//! All projects' read over the workspace's projects.
 
-use atm_common::Error;
-use atm_lib::timeline::{ReleaseMark, SprintSpan, TaskEvent, TaskEventKind, TaskEvents, Timeline};
+use std::sync::Arc;
+
+use atm_common::FixedClock;
+use atm_lib::schemes::MemoryProject;
 
 use super::super::test_support::{
-    Call, Fake, FakeProject, answer, bound, having, listed as listed_project, plain, refusals,
+    Answer, Fixture, NOW, add_task, answer, having, plain, project_with, query,
 };
 use super::*;
 
-fn sprint(id: &str) -> SprintSpan {
-    SprintSpan {
-        id: id.into(),
-        name: id.into(),
-        state: "active",
-        start: NOVEMBER,
-        end: NOW,
-        due: None,
-        release: None,
-    }
-}
-
-fn release(id: &str) -> ReleaseMark {
-    ReleaseMark {
-        id: id.into(),
-        name: id.into(),
-        state: "planned",
-        at: NOW,
-        planned: true,
-    }
-}
-
-/// A timeline with these sprints and releases, and a task's event
-fn timeline(sprints: Vec<SprintSpan>, releases: Vec<ReleaseMark>) -> Timeline {
-    Timeline {
-        sprints,
-        releases,
-        tasks: TaskEvents::Each(vec![TaskEvent {
-            at: NOW,
-            kind: TaskEventKind::Done,
-            key: "A-1".into(),
-            name: "One".into(),
-        }]),
-        ..Timeline::default()
-    }
-}
-
-/// Now: 2026-11-20T12:00:00Z, a minute's start
-const NOW: i64 = NOVEMBER + 19 * DAY + 12 * 3_600;
+/// [`NOW`] (08:00:30) to the minute: 08:00:00
+const MINUTE: i64 = NOW - 30;
 const DAY: i64 = 86_400;
-/// 2026-11-01T00:00:00Z
-const NOVEMBER: i64 = 1_793_491_200;
+/// 2026-04-01T00:00:00Z
+const APRIL: i64 = 1_775_001_600;
+
+/// A project with the sprint `S1` going since April, the release `1.0` planned for May 10th, and a task done this
+/// morning.
+fn planned(key: &str) -> MemoryProject {
+    project_with(
+        &json!([{
+            "id": format!("{key}-1"), "name": "One", "status": "done",
+            "created_at": "2026-04-02T09:00:00Z", "completed_at": "2026-05-01T07:00:00Z",
+        }]),
+        &json!({
+            "project": key, "key": key,
+            "sprints": [{"id": "S1", "state": "active", "start": "2026-04-01T09:00:00Z", "due": "2026-05-15"}],
+            "releases": [{"id": "1.0", "target": "2026-05-10"}],
+        }),
+    )
+}
+
+fn get(project: &Member, text: &str, request: &HeaderMap) -> Answer {
+    answer(get_timeline(project, &query(text), request))
+}
+
+fn get_all(fixture: &Fixture, text: &str, request: &HeaderMap) -> Answer {
+    let workspaces = fixture.workspaces();
+    answer(get_all_timeline(
+        &workspaces.default_workspace(),
+        &query(text),
+        request,
+    ))
+}
+
+/// atm-lib's timeline of `project` for the window and bucket, at the clock's minute.
+fn timeline_of(project: &Member, window: Window, bucket: Option<Bucket>) -> Value {
+    json!(timeline::timeline(&project.project().unwrap(), window, bucket, MINUTE).unwrap())
+}
 
 #[test]
 fn the_query_names_the_window_and_the_bucket_the_last_30_days_by_default() {
-    for (query, from, to, bucket) in [
-        ("", NOW - 30 * DAY, NOW, None),
-        ("bucket=week", NOW - 30 * DAY, NOW, Some(Bucket::Week)),
+    let project = Fixture::of(planned("APP")).member("p1");
+    for (text, from, to, bucket) in [
+        ("", MINUTE - 30 * DAY, MINUTE, None),
+        ("bucket=week", MINUTE - 30 * DAY, MINUTE, Some(Bucket::Week)),
         (
-            "from=2026-11-01&to=2026-11-02&bucket=day",
-            NOVEMBER,
-            NOVEMBER + 2 * DAY - 1,
+            "from=2026-04-01&to=2026-04-02&bucket=day",
+            APRIL,
+            APRIL + 2 * DAY - 1,
             Some(Bucket::Day),
         ),
-        ("from=&to=&bucket=", NOW - 30 * DAY, NOW, None),
+        ("from=&to=&bucket=", MINUTE - 30 * DAY, MINUTE, None),
     ] {
-        let (project, calls) = bound(FakeProject::default());
-        let got = answer(get_timeline_at(project.as_ref(), query, &plain(), NOW));
-        assert_eq!(got.status, StatusCode::OK, "{query}");
+        let got = get(&project, text, &plain());
+        assert_eq!(got.status, StatusCode::OK, "{text}");
         assert_eq!(
-            calls.taken(),
-            [Call::Timeline(
-                "p1".into(),
-                Window { from, to },
-                bucket,
-                NOW
-            )],
-            "{query}"
+            got.unstamped(),
+            timeline_of(&project, Window { from, to }, bucket),
+            "{text}"
         );
     }
 }
 
 #[test]
-fn a_window_or_bucket_that_isnt_one_is_a_bad_request_before_atm_lib_is_asked() {
-    for query in [
+fn a_window_or_bucket_that_isnt_one_is_a_bad_request() {
+    let project = Fixture::of(planned("APP")).member("p1");
+    for text in [
         "from=yesterday",
         "to=2026-13-01",
         "from=2026-11-30&to=2026-11-01",
         "bucket=month",
     ] {
-        let (project, calls) = bound(FakeProject::default());
-        let got = answer(get_timeline_at(project.as_ref(), query, &plain(), NOW));
-        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{query}");
-        assert_eq!(calls.taken(), Vec::<Call>::new(), "{query}");
+        let got = get(&project, text, &plain());
+        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{text}");
+        assert_ne!(got.error(), "", "{text}");
+        assert_eq!(got.tag(), "", "{text}");
     }
 }
 
+/// Tagged by what it holds: a poll of it unchanged is a 304, until the data or the minute changes (a sprint going
+/// runs to now)
 #[test]
-fn the_timeline_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
-    let timeline = timeline(vec![sprint("S1")], Vec::new());
-    let (project, _) = bound(FakeProject {
-        timeline: Ok(timeline.clone()),
-        ..FakeProject::default()
-    });
-    let got = answer(get_timeline_at(project.as_ref(), "", &plain(), NOW));
-    assert_eq!(got.unstamped(), json!(timeline));
-    let tag = got.tag();
+fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
+    let one = planned("APP");
+    let fixture = Fixture::of(one.clone());
+    let tag = get(&fixture.member("p1"), "", &plain()).tag();
+    assert_ne!(tag, "");
+    let again = get(&fixture.member("p1"), "", &having(&tag));
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(again.body, b"");
+    // Later in the same minute: the same
+    let mut later = fixture.member("p1");
+    later.runtime = later
+        .runtime
+        .clone()
+        .with_clock(Arc::new(FixedClock::at(NOW + 29)));
     assert_eq!(
-        answer(get_timeline_at(project.as_ref(), "", &having(&tag), NOW)).status,
+        get(&later, "", &having(&tag)).status,
         StatusCode::NOT_MODIFIED
     );
-    // Another answer, another tag
-    let (changed, _) = bound(FakeProject::default());
-    assert_eq!(
-        answer(get_timeline_at(changed.as_ref(), "", &having(&tag), NOW)).status,
-        StatusCode::OK
+    // The next minute: the sprint going is a minute longer
+    let mut next = fixture.member("p1");
+    next.runtime = next
+        .runtime
+        .clone()
+        .with_clock(Arc::new(FixedClock::at(NOW + 30)));
+    let moved = get(&next, "", &having(&tag));
+    assert_eq!(moved.status, StatusCode::OK);
+    assert_ne!(moved.tag(), tag);
+    // Another task done: another tag
+    add_task(
+        &one,
+        &json!({"id": "APP-2", "name": "Two", "status": "done",
+                "created_at": "2026-04-02T09:00:00Z", "completed_at": "2026-05-01T07:30:00Z"}),
     );
+    let changed = get(&fixture.member("p1"), "", &having(&tag));
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_ne!(changed.tag(), tag);
+}
+
+/// A workspace listing `p1` and `p2` (in memory), `gone` (its folder missing) and `broken` (a folder whose task file
+/// isn't one)
+fn workspace(dir: &crate::test_dir::TestDir) -> Fixture {
+    dir.with_file(
+        &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
+        "not JSON",
+    );
+    Fixture::default()
+        .listing("default", "p1", planned("ONE"))
+        .listing(
+            "default",
+            "p2",
+            project_with(&json!([]), &json!({"project": "Two"})),
+        )
+        .listing_folder("default", "gone", &dir.path().join("gone"))
+        .listing_folder("default", "broken", &dir.path().join("broken"))
 }
 
 #[test]
-fn each_refusal_of_the_timeline_is_its_status() {
-    for (error, status) in refusals() {
-        let (project, _) = bound(FakeProject {
-            timeline: Err(error.clone()),
-            ..FakeProject::default()
-        });
-        let got = answer(get_timeline_at(project.as_ref(), "", &plain(), NOW));
-        assert_eq!(got.status, status, "{error}");
-        assert_eq!(got.json(), json!({"error": error.to_string()}));
-    }
-}
-
-/// A workspace listing `p1`, `p2`, `gone` (missing) and `broken` (refused to open), each shown by its name upper-cased
-/// (which name a project is shown by is atm-lib's rule: `ProjectListEntry::shown_name`)
-fn workspace() -> Fake {
-    let one = FakeProject {
-        timeline: Ok(timeline(vec![sprint("S1")], Vec::new())),
-        ..FakeProject::default()
-    };
-    let mut fake = Fake::with(one.clone());
-    let listed = &mut fake.workspaces[0].1;
-    listed.projects = vec![
-        listed_project("p1", "/p1", false),
-        listed_project("p2", "/p2", false),
-        listed_project("gone", "/gone", true),
-        listed_project("broken", "/broken", false),
-    ];
-    listed.members = vec![
-        ("p1".into(), Ok(one.clone())),
-        (
-            "p2".into(),
-            Ok(FakeProject {
-                timeline: Ok(timeline(Vec::new(), vec![release("1.0")])),
-                ..FakeProject::default()
-            }),
-        ),
-        ("broken".into(), Err(Error::Refused("unreadable".into()))),
-    ];
-    fake
-}
-
-#[test]
-fn all_projects_have_each_listed_project_s_sprints_and_releases_the_missing_and_unreadable_left_out()
- {
-    let (projects, calls) = workspace().projects();
-    let default = projects.source.default_workspace();
-    let got = answer(get_all_timeline_at(
-        default.as_ref(),
-        "from=2026-11-01&to=2026-11-30",
-        &plain(),
-        NOW,
-    ));
+fn all_projects_have_each_listed_projects_sprints_and_releases_the_missing_and_unreadable_left_out()
+{
+    let dir = crate::test_dir::TestDir::new();
+    let fixture = workspace(&dir);
+    let text = "from=2026-04-01&to=2026-05-31";
+    let got = get_all(&fixture, text, &plain());
     assert_eq!(got.status, StatusCode::OK);
     let body = got.unstamped();
-    assert_eq!(body["from"], "2026-11-01T00:00:00Z");
-    // Their sprints and releases only, each named
+    assert_eq!(body["from"], "2026-04-01T00:00:00Z");
+    assert_eq!(body["to"], "2026-05-31T23:59:59Z");
+    // Their sprints and releases only, each named as its workspace shows it
+    let window = Window {
+        from: APRIL,
+        to: APRIL + 61 * DAY - 1,
+    };
+    let one = timeline_of(&fixture.member("p1"), window, None);
     assert_eq!(
         body["projects"],
         json!([
-            {"id": "p1", "name": "P1", "sprints": [sprint("S1")], "releases": []},
-            {"id": "p2", "name": "P2", "sprints": [], "releases": [release("1.0")]},
+            {"id": "p1", "name": "ONE", "sprints": one["sprints"], "releases": one["releases"]},
+            {"id": "p2", "name": "p2", "sprints": [], "releases": []},
         ])
     );
-    // Each project asked for the window, without a bucket
-    let window = Window {
-        from: NOVEMBER,
-        to: NOVEMBER + 30 * DAY - 1,
-    };
-    let asked: Vec<Call> = calls
-        .taken()
-        .into_iter()
-        .filter(|c| matches!(c, Call::Timeline(..)))
-        .collect();
-    assert_eq!(
-        asked,
-        [
-            Call::Timeline("p1".into(), window, None, NOW),
-            Call::Timeline("p2".into(), window, None, NOW)
-        ]
-    );
+    assert_eq!(body["projects"][0]["sprints"][0]["id"], "S1");
+    assert_eq!(body["projects"][0]["releases"][0]["id"], "1.0");
     // Tagged: a poll of it unchanged is a 304
-    let tag = got.tag();
-    assert_eq!(
-        answer(get_all_timeline_at(
-            default.as_ref(),
-            "from=2026-11-01&to=2026-11-30",
-            &having(&tag),
-            NOW
-        ))
-        .status,
-        StatusCode::NOT_MODIFIED
-    );
+    let again = get_all(&fixture, text, &having(&got.tag()));
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
 }
 
 #[test]
 fn all_projects_take_no_bucket_and_a_bad_window_is_a_bad_request() {
-    let (projects, _) = workspace().projects();
-    let default = projects.source.default_workspace();
-    for query in ["bucket=day", "from=nope"] {
-        let got = answer(get_all_timeline_at(default.as_ref(), query, &plain(), NOW));
-        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{query}");
+    let fixture = Fixture::of(planned("APP"));
+    for text in ["bucket=day", "bucket=month", "from=nope"] {
+        let got = get_all(&fixture, text, &plain());
+        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{text}");
+        assert_ne!(got.error(), "", "{text}");
     }
+    assert_eq!(
+        get_all(&fixture, "bucket=day", &plain()).error(),
+        "All projects' timeline has no tasks to bucket"
+    );
 }
 
 #[test]
-fn now_is_the_sources_to_the_minute() {
-    assert_eq!(to_the_minute(NOW + 59), NOW);
-    assert_eq!(to_the_minute(NOW), NOW);
-    // A project's timeline asks for it at its clock's minute: 08:00:30 is 08:00
-    let (project, calls) = bound(FakeProject::default());
-    let got = answer(get_timeline(project.as_ref(), "", &plain()));
+fn all_projects_of_an_empty_workspace_are_none() {
+    let got = get_all(&Fixture::default(), "", &plain());
     assert_eq!(got.status, StatusCode::OK);
-    let minute = super::super::test_support::FAKE_NOW - 30;
-    assert!(matches!(&calls.taken()[..], [Call::Timeline(_, _, None, at)] if *at == minute));
-    // All projects' at the workspace's
-    let (projects, calls) = Fake::with(FakeProject::default()).projects();
-    let default = projects.source.default_workspace();
-    calls.taken();
-    answer(get_all_timeline(default.as_ref(), "", &plain()));
-    assert!(
-        calls
-            .taken()
-            .iter()
-            .any(|c| matches!(c, Call::Timeline(_, _, None, at) if *at == minute))
-    );
+    assert_eq!(got.unstamped()["projects"], json!([]));
+}
+
+#[test]
+fn now_is_to_the_minute() {
+    assert_eq!(to_the_minute(MINUTE + 59), MINUTE);
+    assert_eq!(to_the_minute(MINUTE), MINUTE);
+    assert_eq!(to_the_minute(MINUTE - 1), MINUTE - 60);
 }

@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use atm_common::ObjectId;
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
 use atm_lib::workspaces::{Member, ProjectListEntry, Workspace, too_large};
@@ -216,7 +217,7 @@ pub fn document_of(
 ) -> Result<Value, AppError> {
     let member = member(workspaces, w, p)?;
     let document = match at.filter(|a| !a.is_empty()) {
-        Some(revision) => member.document_at(path, revision)?,
+        Some(revision) => member.document_at(path, &ObjectId::parse(revision)?)?,
         None => member.document(path)?,
     };
     Ok(document.to_value())
@@ -276,7 +277,7 @@ pub fn file_of(
 ) -> Result<FileData, AppError> {
     let member = member(workspaces, w, p)?;
     let (data, content_type) = match at.filter(|a| !a.is_empty()) {
-        Some(revision) => member.image_at(path, revision)?,
+        Some(revision) => member.image_at(path, &ObjectId::parse(revision)?)?,
         None => member.image(path)?,
     };
     Ok(FileData {

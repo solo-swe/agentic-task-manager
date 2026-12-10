@@ -1,38 +1,75 @@
 //! The inbox's rules (who may add, from which state) are atm-lib's and its tests'; the checks before a change reaches
-//! a route (Host, Origin, session token, JSON) are `serve_request`'s, as for reviews. Here: which route each method and
-//! resource reach, the request each body becomes, the status each answer becomes, and the read's `ETag`.
+//! a route (Host, Origin, session token, JSON) are `serve_request`'s, as for reviews. Here, on fixtures: which route
+//! each method and resource reach, what each change writes and the status it answers, and the read's `ETag`.
 
-use atm_common::inbox::{InboxReply, InboxState};
-use atm_lib::inbox::{AskedItem, InboxPage, ItemDecisionKind, Listing};
+use atm_common::inbox::InboxState;
+use atm_lib::inbox::{InboxPage, Listing};
+use atm_lib::schemes::MemoryProject;
 use serde_json::json;
 
-use super::super::test_support::{
-    Answer, Call, Fake, FakeProject, answer, bound, changed_item, having, inbox_page, plain,
-    refusals, reply, shown_item,
-};
+use super::super::test_support::{Answer, Fixture, answer, having, plain, project_with, query};
 use super::*;
 
-const INBOX: &str = "/api/v2/workspaces/work/projects/p1/inbox";
+const INBOX: &str = "/api/v2/workspaces/default/projects/p1/inbox";
 
-fn send(fake: Fake, method: &Method, resource: &str, body: Value) -> (Answer, Vec<Call>) {
-    let (projects, calls) = fake.projects();
-    let answer = answer(serve_inbox_change(
-        &projects,
+/// A project keyed `APP`, its inbox empty.
+fn app() -> MemoryProject {
+    project_with(&json!([]), &json!({"project": "App", "key": "APP"}))
+}
+
+/// `app()` with the open item 1 (`Open one`) and item 2 (`Old one`) discarded, as the user left them.
+fn with_items() -> (Fixture, MemoryProject) {
+    let project = app();
+    let fixture = Fixture::of(project.clone());
+    let mut user = fixture.member("p1").project_as_user().unwrap();
+    inbox::add(&mut user, "Open one", None).unwrap();
+    let old = inbox::add(&mut user, "Old one", None).unwrap();
+    inbox::discard(&mut user, old.item.id(), "Done already").unwrap();
+    (fixture, project)
+}
+
+/// What atm-lib lists of the project `p1`.
+fn listed(fixture: &Fixture, which: Listing, archived: bool) -> InboxPage {
+    inbox::list(&fixture.member("p1").project().unwrap(), which, archived).unwrap()
+}
+
+/// The items of `p1`'s inbox: their IDs, texts and states.
+fn items(fixture: &Fixture) -> Value {
+    let page = listed(fixture, Listing::All, false);
+    let page = serde_json::to_value(&page).unwrap();
+    json!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| json!([i["id"], i["text"], i["state"]]))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// The ID of the item in `state` among `items`.
+fn item_in(items: &Value, state: &str) -> String {
+    items
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i[2] == state)
+        .and_then(|i| i[0].as_str())
+        .expect("an item in that state")
+        .to_owned()
+}
+
+fn list(fixture: &Fixture, text: &str, request: &HeaderMap) -> Answer {
+    answer(get_inbox(&fixture.member("p1"), &query(text), request))
+}
+
+fn send(fixture: &Fixture, method: &Method, resource: &str, body: Value) -> Answer {
+    answer(serve_inbox_change(
+        &fixture.projects(),
         method,
         &format!("{INBOX}{resource}"),
         body,
-    ));
-    (answer, calls.taken())
-}
-
-fn ok() -> Fake {
-    Fake::with(FakeProject::default())
-}
-
-const OPENED: [Call; 0] = [];
-
-fn opened() -> Vec<Call> {
-    vec![Call::Project("work".into(), "p1".into()), Call::InboxAsUser]
+    ))
 }
 
 #[test]
@@ -58,8 +95,9 @@ fn only_a_projects_inbox_takes_changes() {
 }
 
 #[test]
-fn the_list_asks_for_the_state_and_the_archive_the_query_names() {
-    for (query, which, archived) in [
+fn the_list_is_the_state_and_the_archive_the_query_names() {
+    let (fixture, _) = with_items();
+    for (text, which, archived) in [
         ("", Listing::Open, false),
         ("state=created", Listing::Open, false),
         ("state=discarded", Listing::In(InboxState::Discarded), false),
@@ -69,277 +107,281 @@ fn the_list_asks_for_the_state_and_the_archive_the_query_names() {
             true,
         ),
         ("state=all&archived=true", Listing::All, true),
+        ("state=all", Listing::All, false),
         ("archived=0", Listing::Open, false),
+        ("archived=false", Listing::Open, false),
     ] {
-        let (project, calls) = bound(FakeProject::default());
-        let got = answer(get_inbox(project.as_ref(), query, &plain()));
-        assert_eq!(got.status, StatusCode::OK, "{query}");
-        assert_eq!(calls.taken(), [Call::Inbox(which, archived)], "{query}");
+        let got = list(&fixture, text, &plain());
+        assert_eq!(got.status, StatusCode::OK, "{text}");
+        assert_eq!(
+            got.unstamped(),
+            json!(listed(&fixture, which, archived)),
+            "{text}"
+        );
     }
+    let open = list(&fixture, "", &plain()).unstamped();
+    assert_eq!(open["items"].as_array().unwrap().len(), 1);
+    assert_eq!(open["items"][0]["text"], "Open one");
 }
 
 #[test]
-fn a_state_or_an_archive_that_isnt_one_is_a_bad_request_before_atm_lib_is_asked() {
-    for query in ["state=open", "archived=yes"] {
-        let (project, calls) = bound(FakeProject::default());
-        let got = answer(get_inbox(project.as_ref(), query, &plain()));
-        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{query}");
-        assert_eq!(calls.taken(), OPENED, "{query}");
+fn a_state_or_an_archive_that_isnt_one_is_a_bad_request() {
+    let (fixture, _) = with_items();
+    for (text, error) in [
+        ("state=open", "no inbox state \"open\""),
+        ("archived=yes", "archived is 1 or 0"),
+    ] {
+        let got = list(&fixture, text, &plain());
+        assert_eq!(got.status, StatusCode::BAD_REQUEST, "{text}");
+        assert_eq!(got.error(), error, "{text}");
+        assert_eq!(got.tag(), "", "{text}");
     }
 }
 
+/// Tagged by what it holds: a poll of it unchanged is a 304, until the inbox changes; the archive's listing is another
+/// version, even with the same items
 #[test]
-fn the_list_is_atm_libs_answer_stamped_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
-    let listed = inbox_page(vec![shown_item(2)]);
-    let (project, _) = bound(FakeProject {
-        inbox: Ok(listed.clone()),
-        ..FakeProject::default()
-    });
-    let got = answer(get_inbox(project.as_ref(), "", &plain()));
-    assert_eq!(got.unstamped(), json!(listed));
-    assert_eq!(got.unstamped()["items"][0]["id"], "IN-2");
-    let tag = got.tag();
+fn the_list_is_a_304_until_the_inbox_changes() {
+    let (fixture, _) = with_items();
+    let tag = list(&fixture, "", &plain()).tag();
     assert!(tag.starts_with('"'), "{tag}");
-    let again = answer(get_inbox(project.as_ref(), "", &having(&tag)));
+    let again = list(&fixture, "", &having(&tag));
     assert_eq!(again.status, StatusCode::NOT_MODIFIED);
-    assert_eq!(again.body, Vec::<u8>::new());
-    // The archive's listing is another version, even with the same items
-    let archived = answer(get_inbox(project.as_ref(), "archived=1", &having(&tag)));
+    assert_eq!(again.body, b"");
+    let archived = list(&fixture, "archived=1", &having(&tag));
     assert_eq!(archived.status, StatusCode::OK);
     assert_ne!(archived.tag(), tag);
-    // Another answer, another tag
-    let (changed, _) = bound(FakeProject {
-        inbox: Ok(InboxPage {
-            discarded: 1,
-            ..inbox_page(Vec::new())
-        }),
-        ..FakeProject::default()
-    });
-    assert_eq!(
-        answer(get_inbox(changed.as_ref(), "", &having(&tag))).status,
-        StatusCode::OK
-    );
+    let added = send(&fixture, &Method::POST, "", json!({"text": "Another"}));
+    assert_eq!(added.status, StatusCode::CREATED);
+    let changed = list(&fixture, "", &having(&tag));
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_ne!(changed.tag(), tag);
 }
 
+/// The other projects an item was left in are found through the user's registry, not the runtime's workspaces
+/// (ATM-918 R4): here, none, so none asked
 #[test]
-fn asked_of_you_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
-    let asked = vec![AskedItem {
-        project: "p2".into(),
-        project_name: "LFB".into(),
-        item: shown_item(4),
-    }];
-    let (project, calls) = bound(FakeProject {
-        asked: Ok(asked.clone()),
-        ..FakeProject::default()
-    });
-    let got = answer(get_asked(project.as_ref(), &plain()));
+fn asked_of_you_with_none_asked_is_an_empty_list_a_poll_of_it_a_304() {
+    let (fixture, _) = with_items();
+    let got = answer(get_asked(&fixture.member("p1"), &plain()));
     assert_eq!(got.status, StatusCode::OK);
-    assert_eq!(got.unstamped(), json!({ "asked": asked }));
-    assert_eq!(got.unstamped()["asked"][0]["item"]["id"], "IN-4");
-    assert_eq!(calls.taken(), [Call::Asked]);
+    assert_eq!(got.unstamped(), json!({ "asked": [] }));
     let tag = got.tag();
+    assert_eq!(tag, etag(&json!(["asked", []])));
     assert_eq!(
-        answer(get_asked(project.as_ref(), &having(&tag))).status,
+        answer(get_asked(&fixture.member("p1"), &having(&tag))).status,
         StatusCode::NOT_MODIFIED
     );
-    // None asked: an empty list, its own tag
-    let (none, _) = bound(FakeProject::default());
-    let empty = answer(get_asked(none.as_ref(), &having(&tag)));
-    assert_eq!(empty.unstamped(), json!({ "asked": [] }));
-    assert_ne!(empty.tag(), tag);
 }
 
 #[test]
-fn each_refusal_of_asked_of_you_is_its_status() {
-    for (error, status) in refusals() {
-        let (project, _) = bound(FakeProject {
-            asked: Err(error.clone()),
-            ..FakeProject::default()
-        });
-        let got = answer(get_asked(project.as_ref(), &plain()));
-        assert_eq!(got.status, status, "{error}");
-        assert_eq!(got.json(), json!({"error": error.to_string()}));
-    }
+fn asked_of_a_project_with_no_name_is_refused() {
+    let fixture = Fixture::of(project_with(&json!([]), &json!({})));
+    let got = answer(get_asked(&fixture.member("p1"), &plain()));
+    assert_eq!(got.status, StatusCode::BAD_REQUEST);
+    assert_eq!(got.error(), "this project has no key or ID to name it by");
 }
 
+/// Each change, as the user at the machine (only a person adds to a project's own inbox): what it wrote, and its
+/// answer, the item it made or changed, 201 or 200, never kept
 #[test]
-fn each_refusal_of_the_list_is_its_status() {
-    for (error, status) in refusals() {
-        let (project, _) = bound(FakeProject {
-            inbox: Err(error.clone()),
-            ..FakeProject::default()
-        });
-        let got = answer(get_inbox(project.as_ref(), "", &plain()));
-        assert_eq!(got.status, status, "{error}");
-        assert_eq!(got.json(), json!({"error": error.to_string()}));
-    }
-}
-
-#[test]
-fn each_change_reaches_its_call_as_the_user_with_its_status() {
-    let item = || json!(changed_item(1));
-    for (method, resource, body, call, status) in [
+fn each_change_writes_as_the_user_and_answers_the_item() {
+    let fixture = Fixture::of(app());
+    let added = send(&fixture, &Method::POST, "", json!({"text": "Note"}));
+    assert_eq!(added.status, StatusCode::CREATED);
+    assert_eq!(added.header("cache-control"), "no-store");
+    let item = added.unstamped()["item"].clone();
+    let id = item["id"].as_str().unwrap().to_owned();
+    assert_eq!(item["text"], "Note");
+    assert_eq!(items(&fixture), json!([[id, "Note", "created"]]));
+    for (method, resource, body, status, text, state) in [
+        (
+            Method::PATCH,
+            format!("/{id}"),
+            json!({"text": "Better"}),
+            StatusCode::OK,
+            "Better",
+            "created",
+        ),
         (
             Method::POST,
-            "",
-            json!({"text": "Note"}),
-            Call::AddItem(NewItem {
-                text: "Note".into(),
-            }),
+            format!("/{id}/decisions"),
+            json!({"decision": "discarded", "reason": "Done already"}),
             StatusCode::CREATED,
+            "Better",
+            "discarded",
+        ),
+        (
+            Method::POST,
+            format!("/{id}/decisions"),
+            json!({"decision": "restored"}),
+            StatusCode::CREATED,
+            "Better",
+            "created",
+        ),
+    ] {
+        let got = send(&fixture, &method, &resource, body);
+        assert_eq!(got.status, status, "{method} {resource}");
+        assert_eq!(got.header("cache-control"), "no-store");
+        assert_eq!(got.unstamped()["item"]["id"], id.as_str());
+        assert_eq!(got.unstamped()["item"]["text"], text);
+        assert_eq!(
+            items(&fixture),
+            json!([[id, text, state]]),
+            "{method} {resource}"
+        );
+    }
+}
+
+#[test]
+fn a_reply_is_written_and_answered_201_with_the_reply() {
+    let fixture = Fixture::of(app());
+    let id = send(&fixture, &Method::POST, "", json!({"text": "Note"})).unstamped()["item"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let question = send(
+        &fixture,
+        &Method::POST,
+        &format!("/{id}/replies"),
+        json!({"kind": "question", "body": "Which one?"}),
+    );
+    assert_eq!(question.status, StatusCode::CREATED);
+    assert_eq!(question.header("cache-control"), "no-store");
+    let asked = question.unstamped()["reply"].clone();
+    assert_eq!(asked["kind"], "question");
+    assert_eq!(asked["body"], "Which one?");
+    let answered = send(
+        &fixture,
+        &Method::POST,
+        &format!("/{id}/replies"),
+        json!({"kind": "answer", "body": "The first.", "answers": asked["id"]}),
+    );
+    assert_eq!(answered.status, StatusCode::CREATED);
+    assert_eq!(answered.unstamped()["reply"]["answers"], asked["id"]);
+    let shown =
+        json!(inbox::show(&fixture.member("p1").project().unwrap(), &id).unwrap()).to_string();
+    assert!(
+        shown.contains("Which one?") && shown.contains("The first."),
+        "{shown}"
+    );
+}
+
+/// What atm-lib refuses: its status and message, and nothing written
+#[test]
+fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
+    let (fixture, _) = with_items();
+    let before = items(&fixture);
+    let open = item_in(&before, "created");
+    let discarded = item_in(&before, "discarded");
+    for (method, resource, body, status) in [
+        (
+            Method::POST,
+            String::new(),
+            json!({"text": "  "}),
+            StatusCode::BAD_REQUEST,
         ),
         (
             Method::PATCH,
-            "/IN-3",
-            json!({"text": "Better"}),
-            Call::EditItem(
-                "IN-3".into(),
-                ItemEdit {
-                    text: "Better".into(),
-                },
-            ),
-            StatusCode::OK,
+            "/APP-IN-99".into(),
+            json!({"text": "x"}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::PATCH,
+            format!("/{discarded}"),
+            json!({"text": "x"}),
+            StatusCode::FORBIDDEN,
         ),
         (
             Method::POST,
-            "/IN-3/decisions",
-            json!({"decision": "discarded", "reason": "Done already"}),
-            Call::DecideItem(
-                "IN-3".into(),
-                ItemDecision {
-                    decision: ItemDecisionKind::Discarded,
-                    reason: Some("Done already".into()),
-                },
-            ),
-            StatusCode::CREATED,
+            format!("/{open}/decisions"),
+            json!({"decision": "discarded"}),
+            StatusCode::BAD_REQUEST,
         ),
         (
             Method::POST,
-            "/IN-3/decisions",
+            format!("/{open}/decisions"),
             json!({"decision": "restored"}),
-            Call::DecideItem(
-                "IN-3".into(),
-                ItemDecision {
-                    decision: ItemDecisionKind::Restored,
-                    reason: None,
-                },
-            ),
-            StatusCode::CREATED,
-        ),
-    ] {
-        let (got, calls) = send(ok(), &method, resource, body);
-        assert_eq!(got.status, status, "{method} {resource}");
-        assert_eq!(got.unstamped(), json!({ "item": item() }));
-        assert_eq!(got.header("cache-control"), "no-store");
-        let mut expected = opened();
-        expected.push(call);
-        assert_eq!(calls, expected, "{method} {resource}");
-    }
-}
-
-#[test]
-fn a_reply_reaches_its_call_as_the_user_and_is_201_with_the_reply() {
-    let stored = InboxReply {
-        kind: atm_common::inbox::ReplyKind::Answer,
-        body: "Yes.".into(),
-        answers: Some("r1".into()),
-        ..reply("r2")
-    };
-    for (body, reply) in [
-        (
-            json!({"kind": "answer", "body": "Yes.", "answers": "r1"}),
-            ItemReply {
-                kind: "answer".into(),
-                body: "Yes.".into(),
-                answers: Some("r1".into()),
-            },
+            StatusCode::FORBIDDEN,
         ),
         (
-            json!({"kind": "note", "body": "One task."}),
-            ItemReply {
-                kind: "note".into(),
-                body: "One task.".into(),
-                answers: None,
-            },
+            Method::POST,
+            format!("/{open}/replies"),
+            json!({"kind": "shout", "body": "x"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            Method::POST,
+            format!("/{open}/replies"),
+            json!({"kind": "answer", "body": "x", "answers": "r9"}),
+            StatusCode::NOT_FOUND,
         ),
     ] {
-        let (got, calls) = send(
-            Fake::with(FakeProject {
-                inbox_changes: Ok(Ok((changed_item(3), stored.clone()))),
-                ..FakeProject::default()
-            }),
-            &Method::POST,
-            "/IN-3/replies",
-            body.clone(),
-        );
-        assert_eq!(got.status, StatusCode::CREATED, "{body}");
-        assert_eq!(got.unstamped(), json!({ "reply": stored }));
-        assert_eq!(got.unstamped()["reply"]["answers"], "r1");
-        assert_eq!(got.header("cache-control"), "no-store");
-        let mut expected = opened();
-        expected.push(Call::ReplyToItem("IN-3".into(), reply));
-        assert_eq!(calls, expected, "{body}");
+        let got = send(&fixture, &method, &resource, body.clone());
+        assert_eq!(got.status, status, "{method} {resource} {body}");
+        assert_ne!(got.error(), "", "{method} {resource} {body}");
+        assert_eq!(items(&fixture), before, "{method} {resource} {body}");
     }
 }
 
 #[test]
-fn each_refusal_of_a_reply_is_its_status() {
-    for (error, status) in refusals() {
-        let (got, _) = send(
-            Fake::with(FakeProject {
-                inbox_changes: Ok(Err(error.clone())),
-                ..FakeProject::default()
-            }),
-            &Method::POST,
-            "/IN-3/replies",
-            json!({"kind": "question", "body": "Which?"}),
-        );
-        assert_eq!(got.status, status, "{error}");
-        assert_eq!(got.json(), json!({"error": error.to_string()}));
-    }
-}
-
-#[test]
-fn a_body_that_isnt_the_request_is_a_bad_request_and_atm_lib_changes_nothing() {
+fn a_body_that_isnt_the_request_is_a_bad_request_and_writes_nothing() {
+    let (fixture, _) = with_items();
+    let before = items(&fixture);
+    let open = item_in(&before, "created");
     for (method, resource, body) in [
         // An unknown field: deny_unknown_fields
-        (Method::POST, "", json!({"text": "x", "by": "claude:a"})),
-        (Method::POST, "", json!({})),
-        (Method::POST, "", json!(["x"])),
-        (Method::PATCH, "/IN-3", json!({"text": 3})),
+        (
+            Method::POST,
+            String::new(),
+            json!({"text": "x", "by": "claude:a"}),
+        ),
+        (Method::POST, String::new(), json!({})),
+        (Method::POST, String::new(), json!(["x"])),
+        (Method::PATCH, format!("/{open}"), json!({"text": 3})),
         // An injection isn't the page's: no such decision
         (
             Method::POST,
-            "/IN-3/decisions",
+            format!("/{open}/decisions"),
             json!({"decision": "injected", "tasks": ["ATM-1"]}),
         ),
         (
             Method::POST,
-            "/IN-3/decisions",
+            format!("/{open}/decisions"),
             json!({"decision": "discarded", "why": "x"}),
         ),
         // A reply is this project's: no origin, no author from the body
         (
             Method::POST,
-            "/IN-3/replies",
+            format!("/{open}/replies"),
             json!({"kind": "answer", "body": "x", "answers": "r1", "from_project": "LFB"}),
         ),
         (
             Method::POST,
-            "/IN-3/replies",
+            format!("/{open}/replies"),
             json!({"kind": "note", "body": "x", "by": "claude:a"}),
         ),
-        (Method::POST, "/IN-3/replies", json!({"kind": "note"})),
-        (Method::POST, "/IN-3/replies", json!(["note", "x"])),
+        (
+            Method::POST,
+            format!("/{open}/replies"),
+            json!({"kind": "note"}),
+        ),
+        (
+            Method::POST,
+            format!("/{open}/replies"),
+            json!(["note", "x"]),
+        ),
     ] {
-        let (got, calls) = send(ok(), &method, resource, body.clone());
+        let got = send(&fixture, &method, &resource, body.clone());
         assert_eq!(got.status, StatusCode::BAD_REQUEST, "{body}");
-        assert_eq!(calls, opened(), "{body}");
+        assert_eq!(items(&fixture), before, "{body}");
     }
 }
 
 #[test]
-fn a_resource_no_route_has_is_404_and_a_method_it_isnt_for_405_before_the_project_is_opened() {
+fn a_resource_no_route_has_is_404_and_a_method_it_isnt_for_405() {
+    let (fixture, _) = with_items();
     for (method, resource, status) in [
         (Method::GET, "", StatusCode::METHOD_NOT_ALLOWED),
         (Method::PUT, "", StatusCode::METHOD_NOT_ALLOWED),
@@ -360,52 +402,27 @@ fn a_resource_no_route_has_is_404_and_a_method_it_isnt_for_405_before_the_projec
         (Method::POST, "/IN-3/decisions/x", StatusCode::NOT_FOUND),
         (Method::PATCH, "//", StatusCode::NOT_FOUND),
     ] {
-        let (got, calls) = send(ok(), &method, resource, json!({}));
+        let got = send(&fixture, &method, resource, json!({"text": "x"}));
         assert_eq!(got.status, status, "{method} {resource}");
-        assert_eq!(calls, OPENED, "{method} {resource}");
     }
 }
 
 #[test]
-fn each_refusal_of_a_change_is_its_status_and_a_project_not_opened_too() {
-    for (error, status) in refusals() {
-        let (got, _) = send(
-            Fake::with(FakeProject {
-                inbox_changes: Ok(Err(error.clone())),
-                ..FakeProject::default()
-            }),
-            &Method::POST,
-            "",
-            json!({"text": "x"}),
-        );
-        assert_eq!(got.status, status, "{error}");
-        assert_eq!(got.json(), json!({"error": error.to_string()}));
-        let (got, _) = send(
-            Fake::with(FakeProject {
-                inbox_changes: Err(error.clone()),
-                ..FakeProject::default()
-            }),
-            &Method::POST,
-            "",
-            json!({"text": "x"}),
-        );
-        assert_eq!(got.status, status, "{error}");
-    }
-}
-
-#[test]
-fn an_unknown_workspace_or_project_is_404() {
-    let (projects, _) = ok().projects();
+fn an_unknown_workspace_or_project_or_a_path_outside_is_404() {
+    let fixture = Fixture::of(app());
     for path in [
         "/api/v2/workspaces/nope/projects/p1/inbox",
-        "/api/v2/workspaces/work/projects/nope/inbox",
+        "/api/v2/workspaces/default/projects/nope/inbox",
+        "/api/v2/workspaces/default/projects/p1/tasks",
+        "/api/v1/projects/p1/inbox",
     ] {
         let got = answer(serve_inbox_change(
-            &projects,
+            &fixture.projects(),
             &Method::POST,
             path,
             json!({"text": "x"}),
         ));
         assert_eq!(got.status, StatusCode::NOT_FOUND, "{path}");
     }
+    assert_eq!(items(&fixture), json!([]));
 }

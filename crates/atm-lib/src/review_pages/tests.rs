@@ -271,6 +271,53 @@ fn a_status_list_with_one_unknown_status_is_refused_before_anything_is_read() {
     ));
 }
 
+/// A project without a folder (one in memory) lists its store's reviews, on no branch, the query's filters applied
+#[test]
+fn a_project_in_memory_lists_its_stores_reviews() {
+    use crate::reviews::test_support::{AGENT, HAKAN, new_review, project, with_status};
+    let project = project(
+        &json!([
+            with_status("T-1", "in_review"),
+            with_status("T-2", "in_review")
+        ]),
+        HAKAN,
+    );
+    let mut store = crate::reviews::store(&project).unwrap();
+    store
+        .create_review(new_review(&["T-1"], Status::Waiting, Some(AGENT)))
+        .unwrap();
+    store
+        .create_review(new_review(&["T-2"], Status::Closed, Some(AGENT)))
+        .unwrap();
+    let listed = |query: ReviewQuery| -> Vec<String> {
+        list_reviews(&project, &query)
+            .unwrap()
+            .reviews
+            .into_iter()
+            .map(|r| {
+                assert_eq!(r.branch, None);
+                r.review.reference.0
+            })
+            .collect()
+    };
+    assert_eq!(listed(ReviewQuery::default()).len(), 2);
+    let open = ReviewQuery {
+        status: vec!["open".into()],
+        ..ReviewQuery::default()
+    };
+    assert_eq!(listed(open), ["CR-1"]);
+    let of_t2 = ReviewQuery {
+        task: Some("T-2".into()),
+        ..ReviewQuery::default()
+    };
+    assert_eq!(listed(of_t2), ["CR-2"]);
+    let none = ReviewQuery {
+        q: "nothing like it".into(),
+        ..ReviewQuery::default()
+    };
+    assert_eq!(listed(none), Vec::<String>::new());
+}
+
 #[test]
 fn the_reviews_list_is_served_in_its_order() {
     let list = ReviewList {

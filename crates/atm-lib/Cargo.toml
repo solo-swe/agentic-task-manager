@@ -22,9 +22,9 @@ serde_json.workspace = true
 sysinfo.workspace = true
 
 [features]
-# The in-memory store, re-exported for a front end's unit tests (ATM-918): only their dev-dependency turns it on, so
-# a front end's own code still can't reach a store
-memory = []
+# The in-memory stores and the mock version control, re-exported for a front end's unit tests (ATM-918): only their
+# dev-dependency turns it on, so a front end's own code still can't reach a store
+memory = ["atm-vcs/mock"]
 
 [dev-dependencies]
 # Rules that read a repository, or reviews, on a mock one (ATM-918)

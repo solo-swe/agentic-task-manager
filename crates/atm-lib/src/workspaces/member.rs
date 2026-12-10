@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use atm_common::document::{Document, DocumentList};
-use atm_common::{Error, ProjectEntry, Result};
+use atm_common::{Error, FileStamp, ObjectId, ProjectEntry, Result};
 use atm_db::{OnChange, StoreStamp, Subscription};
 
 use super::MAX_SERVED_BYTES;
@@ -15,29 +15,6 @@ use crate::query::Filters;
 use crate::snapshot::{TaskSnapshot, task_snapshot};
 use crate::worktrees::worktree_copies;
 use crate::{AtmRuntime, Project};
-
-/// A full git object ID: 40 hex digits (SHA-1) or 64 (SHA-256), in lower case as git writes them. Anything shorter
-/// could name another object later; a name (`HEAD`, a branch) moves; an expression (`HEAD~1`, `:/fix`) is git's to
-/// work out. A file is read at a revision a page names only by one (ATM-671, audit H6), the REST routes and the app's
-/// commands alike.
-#[must_use]
-pub fn is_object_id(revision: &str) -> bool {
-    matches!(revision.len(), 40 | 64)
-        && revision
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-/// `revision` as a page may name one, or why not.
-fn checked_revision(revision: &str) -> Result<()> {
-    if is_object_id(revision) {
-        Ok(())
-    } else {
-        Err(Error::Invalid(format!(
-            "at={revision}: a revision is a full object ID"
-        )))
-    }
-}
 
 /// Refused for task data over [`MAX_SERVED_BYTES`].
 fn not_too_large(stamp: &StoreStamp) -> Result<()> {
@@ -56,8 +33,8 @@ pub struct Member {
     pub entry: ProjectEntry,
     /// What its store's data is made of, for `ETag`s.
     pub stamp: StoreStamp,
-    /// What it is opened with: its workspace's runtime
-    pub(super) runtime: AtmRuntime,
+    /// What it is opened with: its workspace's runtime, whose clock is the time its answers are given at
+    pub runtime: AtmRuntime,
 }
 
 impl Member {
@@ -145,6 +122,26 @@ impl Member {
         logo_of(&self.project_tolerant().ok()?)
     }
 
+    /// The version of the file at `path` in its working copy, once atm-docs has checked the path: what a document's
+    /// or an image's `ETag` is made of.
+    ///
+    /// # Errors
+    /// No working copy (`NotFound`), or a path atm-docs refuses: malformed, not there, too large, not shown.
+    pub fn document_version(&self, path: &str) -> Result<FileStamp> {
+        let vcs = self
+            .project()
+            .ok()
+            .and_then(|p| p.vcs())
+            .ok_or_else(|| Error::NotFound("not found".into()))?;
+        crate::documents::document_stamp(Some(&vcs), path)
+    }
+
+    /// Its working copy's current commit; none outside version control.
+    #[must_use]
+    pub fn head(&self) -> Option<String> {
+        self.project().ok()?.vcs()?.head()
+    }
+
     /// The document at `path` in its working copy, as the viewer shows it.
     ///
     /// # Errors
@@ -175,10 +172,9 @@ impl Member {
     /// The document at `path` as the commit or tree `revision` has it (a review's round's side).
     ///
     /// # Errors
-    /// As [`Member::document`], and a revision that isn't one, or doesn't have the file.
-    pub fn document_at(&self, path: &str, revision: &str) -> Result<Document> {
-        checked_revision(revision)?;
-        crate::documents::read_document_at(self.project()?.vcs().as_ref(), revision, path)
+    /// As [`Member::document`], and a revision that doesn't have the file.
+    pub fn document_at(&self, path: &str, revision: &ObjectId) -> Result<Document> {
+        crate::documents::read_document_at(self.project()?.vcs().as_ref(), revision.as_str(), path)
     }
 
     /// Its reviews the query keeps, the latest activity first, which need the user.
@@ -231,9 +227,8 @@ impl Member {
     ///
     /// # Errors
     /// As [`Member::document_at`], and a file that isn't an image.
-    pub fn image_at(&self, path: &str, revision: &str) -> Result<(Vec<u8>, &'static str)> {
-        checked_revision(revision)?;
-        crate::documents::read_image_at(self.project()?.vcs().as_ref(), revision, path)
+    pub fn image_at(&self, path: &str, revision: &ObjectId) -> Result<(Vec<u8>, &'static str)> {
+        crate::documents::read_image_at(self.project()?.vcs().as_ref(), revision.as_str(), path)
     }
 
     /// Be told when its data changes (its store's subscription), until the subscription is dropped. `on_change` runs

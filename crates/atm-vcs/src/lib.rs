@@ -15,6 +15,8 @@ use atm_common::{Error, Result};
 
 mod commit;
 pub mod diff;
+#[cfg(feature = "mock")]
+pub mod fake;
 pub use diff::{ChangedFile, Diff};
 mod files;
 pub use files::{ListedFile, ListedSubmodule, Listing};

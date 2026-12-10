@@ -16,33 +16,38 @@
 
 use atm_common::inbox::ChangedItem;
 use atm_common::py::to_json;
-use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, NewItem, listing_of};
+use atm_lib::Project;
+use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, NewItem, listing_of};
 use atm_lib::review_requests::request_from;
+use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::query::parameter;
-use super::source::{InboxChanges, ProjectSource};
-use super::{Projects, error_response, etag, not_modified, ok_json, stamped, unchanged};
+use super::query::Query;
+use super::{
+    Projects, error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged,
+};
 use crate::{send, send_error};
 
 /// `GET …/inbox?state=&archived=`: the items `state` names (`created`, the open ones, by default; `discarded`,
 /// `injected`, `all`), of the archive with `archived=1`, newest first, with the counts. Tagged by what it holds, so a
 /// poll of an unchanged inbox is a 304.
-pub(super) fn get_inbox(project: &dyn ProjectSource, query: &str, request: &HeaderMap) -> Response {
-    let state = parameter(query, "state");
-    let which = match listing_of((!state.is_empty()).then_some(state.as_str())) {
+pub(super) fn get_inbox(project: &Member, query: &Query, request: &HeaderMap) -> Response {
+    let which = match listing_of(query.first("state")) {
         Ok(which) => which,
         Err(e) => return error_response(&e),
     };
-    let archived = match parameter(query, "archived").as_str() {
+    let archived = match query.parameter("archived") {
         "" | "0" | "false" => false,
         "1" | "true" => true,
         _ => return send_error(StatusCode::BAD_REQUEST, "archived is 1 or 0"),
     };
-    let listed = match project.inbox(which, archived) {
+    let listed = match project
+        .project()
+        .and_then(|p| inbox::list(&p, which, archived))
+    {
         Ok(listed) => listed,
         Err(e) => return error_response(&e),
     };
@@ -51,7 +56,7 @@ pub(super) fn get_inbox(project: &dyn ProjectSource, query: &str, request: &Head
         return not_modified(&tag, &[]);
     }
     ok_json(
-        &stamped(serde_json::json!(listed), project.now()),
+        &stamped(serde_json::json!(listed), now_of(project)),
         Some(&tag),
     )
 }
@@ -59,8 +64,8 @@ pub(super) fn get_inbox(project: &dyn ProjectSource, query: &str, request: &Head
 /// `GET …/inbox/asked` (ATM-814, docs/inbox-replies-design.md §4): *Asked of you*, the open items this project left in
 /// the user's other registered projects with a question waiting on it, each with the project it is in. Read only;
 /// tagged by what it holds, so a poll of it unchanged is a 304.
-pub(super) fn get_asked(project: &dyn ProjectSource, request: &HeaderMap) -> Response {
-    let asked = match project.asked_of() {
+pub(super) fn get_asked(project: &Member, request: &HeaderMap) -> Response {
+    let asked = match project.project().and_then(|p| inbox::asked_of(&p)) {
         Ok(asked) => asked,
         Err(e) => return error_response(&e),
     };
@@ -69,7 +74,7 @@ pub(super) fn get_asked(project: &dyn ProjectSource, request: &HeaderMap) -> Res
         return not_modified(&tag, &[]);
     }
     ok_json(
-        &stamped(serde_json::json!({ "asked": asked }), project.now()),
+        &stamped(serde_json::json!({ "asked": asked }), now_of(project)),
         Some(&tag),
     )
 }
@@ -150,43 +155,44 @@ pub(super) fn object(body: Value) -> atm_common::Result<Value> {
     }
 }
 
-fn add(inbox: &mut dyn InboxChanges, body: Value, now: i64) -> Response {
+/// The page's: the user adding to the project shown, its own inbox
+fn add(project: &mut Project, body: Value, now: i64) -> Response {
     answer(
         true,
         object(body)
             .and_then(request_from::<NewItem>)
-            .and_then(|item| inbox.add_item(&item)),
+            .and_then(|item| inbox::add(project, &item.text, None)),
         now,
     )
 }
 
-fn edit(inbox: &mut dyn InboxChanges, item: &str, body: Value, now: i64) -> Response {
+fn edit(project: &mut Project, item: &str, body: Value, now: i64) -> Response {
     answer(
         false,
         object(body)
             .and_then(request_from::<ItemEdit>)
-            .and_then(|e| inbox.edit_item(item, &e)),
+            .and_then(|e| inbox::edit(project, item, &e.text)),
         now,
     )
 }
 
-fn decide(inbox: &mut dyn InboxChanges, item: &str, body: Value, now: i64) -> Response {
+fn decide(project: &mut Project, item: &str, body: Value, now: i64) -> Response {
     answer(
         true,
         object(body)
             .and_then(request_from::<ItemDecision>)
-            .and_then(|d| inbox.decide_item(item, &d)),
+            .and_then(|d| inbox::decide(project, item, &d)),
         now,
     )
 }
 
-fn reply(inbox: &mut dyn InboxChanges, item: &str, body: Value, now: i64) -> Response {
+fn reply(project: &mut Project, item: &str, body: Value, now: i64) -> Response {
     answer_as(
         "reply",
         true,
         object(body)
             .and_then(request_from::<ItemReply>)
-            .and_then(|r| inbox.reply_to_item(item, &r)),
+            .and_then(|r| inbox::reply_to(project, item, &r)),
         now,
     )
 }
@@ -213,20 +219,21 @@ pub fn serve_inbox_change(
         Ok(route) => route,
         Err((status, why)) => return send_error(status, why),
     };
-    let Some(workspace) = projects.source.workspace(w) else {
+    let Some(workspace) = projects.workspaces.get(w) else {
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };
-    let now = workspace.now();
-    let mut inbox = match workspace.project(p).and_then(|m| m.inbox_as_user()) {
-        Ok(inbox) => inbox,
+    let now = now_in(&workspace);
+    // As the user at the machine, never an agent's identity
+    let mut project = match workspace.member(p).and_then(|m| m.project_as_user()) {
+        Ok(project) => project,
         Err(e) => return error_response(&e),
     };
-    let inbox = inbox.as_mut();
+    let project = &mut project;
     match route {
-        Route::Add => add(inbox, body, now),
-        Route::Edit(item) => edit(inbox, item, body, now),
-        Route::Decide(item) => decide(inbox, item, body, now),
-        Route::Reply(item) => reply(inbox, item, body, now),
+        Route::Add => add(project, body, now),
+        Route::Edit(item) => edit(project, item, body, now),
+        Route::Decide(item) => decide(project, item, body, now),
+        Route::Reply(item) => reply(project, item, body, now),
     }
 }
 

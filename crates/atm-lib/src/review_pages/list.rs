@@ -143,7 +143,7 @@ pub struct ReviewList {
 /// The reviews of every working copy the query keeps.
 ///
 /// # Errors
-/// A status that isn't one; the project has no folder; a review that can't be read.
+/// A status that isn't one; the project has neither a folder nor reviews given; a review that can't be read.
 pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList> {
     let statuses = query
         .status
@@ -151,9 +151,11 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
         .map(|s| status_named(s))
         .collect::<Result<Vec<_>>>()?
         .concat();
-    let root = project
-        .root()
-        .ok_or_else(|| Error::NotFound("this project has no folder with reviews".into()))?;
+    if project.root().is_none() && project.given_reviews().is_none() {
+        return Err(Error::NotFound(
+            "this project has no folder with reviews".into(),
+        ));
+    }
     let store = reviews::store(project)?;
     let filter = ReviewFilter {
         statuses,
@@ -163,14 +165,36 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
             .filter(|t| !t.is_empty())
             .map(|t| reviews::task_reference(project, t)),
     };
+    // A project in a folder has its reviews in each of its working copies; one without (a project in memory) has its
+    // store's only, on no branch
+    let (found, mut wholes) = match project.root() {
+        Some(root) => (
+            reviews::list_naming(project, root, &filter)?,
+            Some(Wholes::default()),
+        ),
+        None => (
+            store
+                .list_reviews(&filter)?
+                .into_iter()
+                .map(|header| reviews::ReviewLocation {
+                    header,
+                    branch: None,
+                    working_copy: PathBuf::new(),
+                })
+                .collect(),
+            None,
+        ),
+    };
     let (me, words) = (me(project), words(&query.q));
     let mut listed: Vec<ListedReview> = Vec::new();
-    let mut wholes = Wholes::default();
-    for found in reviews::list_naming(project, root, &filter)? {
+    for found in found {
         if !fits(&found.header, found.branch.as_deref(), query) {
             continue;
         }
-        let review = wholes.of(&found, &store)?;
+        let review = match &mut wholes {
+            Some(wholes) => wholes.of(&found, &store)?,
+            None => store.get_review(&found.header.reference)?,
+        };
         if !mentions(&review, &words) {
             continue;
         }

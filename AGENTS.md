@@ -160,15 +160,19 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   are tested. Keep them maintainable with judgment: one test per behavior, tables of cases for one rule over many
   inputs, shared fixtures rather than copies, and no test of the framework or of another layer's rule.
 - **A unit test tests its unit alone.** What it calls in another layer is replaced by a fake behind a trait (in
-  TypeScript, a stub of the module or the API): a REST route's tests give it a fake atm-lib that answers each class of
-  result (data, nothing, each refusal) and records what it was asked, and check the route's own work: the call it
-  makes, the status and body it maps each answer to, its `ETag`s and headers. The rules below (who may claim a task,
+  TypeScript, a stub of the module or the API). A REST route's tests are the exception that proves it (ADR-013 §5):
+  a route is a thin mapping of atm-lib onto HTTP, so its tests give it fixtures, an `AtmRuntime` of memory parts (a
+  `MemoryWorkspaceStore` listing `memory:` projects, each a `MemoryProject` with its task data, reviews and, where
+  git is needed, a `MockVersionControl`), built per class of result (data, nothing, too large, each refusal), and
+  check the route's own work: the status and body it maps each to, its `ETag`s (that they move when the data does)
+  and headers. The rules below (who may claim a task,
   from which worktree) are that layer's own unit tests. Going through the layers together is what the integration
   tests are for: a crate's `tests/`, the CLI suite (`tests/scripts/`) for behavior as users run it, e2e for the
   dashboard's flows. The seams atm has: the task store (`MemoryStore`), the review store (`Project::with_reviews`:
   atm-review's `MemoryStore`, or `MockReviewStore` with its `mock` feature), the clock (`FixedClock`), the
   environment (`FakeEnvironment`, which also names atm's state folder: `Project::state_dir`), version control
-  (`VersionControl`, mocked with mockall's `MockVersionControl`, atm-vcs's `mock` feature) and atm-api's `Source`. A
+  (`VersionControl`, mocked with mockall's `MockVersionControl`, atm-vcs's `mock` feature), and the projects a
+  workspace lists (`AtmRuntime` with `ProjectSchemes`: `MemoryScheme`'s `MemoryProject`s, atm-lib's `memory` feature). A
   fake is hand-written where it is small; a trait's mock is mockall's. A front end reaches the stores in memory
   through atm-lib's `memory` feature (`MemoryStore`, `ReviewMemoryStore`), turned on in its dev-dependency only. A CLI
   command runs in a `WorkingFolder` (`crates/atm-cli/src/commands.rs`: the folder, its project opened when first asked

@@ -1,0 +1,198 @@
+//! The tasks route on a project in memory: the query read as atm-lib's filters, the snapshot it answers with, its
+//! `ETag` moving with the task data and the query only, and its refusals.
+
+use atm_lib::workspaces::{MAX_SERVED_BYTES, Member, StoreStamp};
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::routes::test_support::{
+    Fixture, add_task, answer, claim, having, plain, project, query,
+};
+
+#[test]
+fn no_query_keeps_every_task() {
+    for text in ["", "unknown=x", "&&", "=x"] {
+        assert_eq!(
+            format!("{:?}", task_filters(&query(text))),
+            format!("{:?}", Filters::default()),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn the_list_filters_repeat_and_the_others_take_the_first() {
+    let filters = task_filters(&query(
+        "sprint=S1&sprint=S+2&status=todo&status=blocked&label=a&label=b\
+         &release=1.0&release=2.0&component=api&type=bugfix&priority=P1&agent=claude%3Aa",
+    ));
+    assert_eq!(filters.sprint, ["S1", "S 2"]);
+    assert_eq!(filters.status, ["todo", "blocked"]);
+    assert_eq!(filters.label, ["a", "b"]);
+    assert_eq!(filters.release.as_deref(), Some("1.0"));
+    assert_eq!(filters.component.as_deref(), Some("api"));
+    assert_eq!(filters.type_.as_deref(), Some("bugfix"));
+    assert_eq!(filters.priority.as_deref(), Some("P1"));
+    assert_eq!(filters.agent.as_deref(), Some("claude:a"));
+    // A blank value is no value
+    assert_eq!(
+        task_filters(&query("sprint=&status=")).sprint,
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_flag_is_on_only_for_true_or_1() {
+    type Flag = fn(&Filters) -> bool;
+    let flags: [(&str, Flag); 6] = [
+        ("backlog", |f| f.backlog),
+        ("ready", |f| f.ready),
+        ("blocked", |f| f.blocked),
+        ("in_pr", |f| f.in_pr),
+        ("with_user", |f| f.with_user),
+        ("archived", |f| f.archived),
+    ];
+    for (name, on) in flags {
+        for (value, expected) in [
+            ("true", true),
+            ("TRUE", true),
+            ("True", true),
+            ("1", true),
+            ("0", false),
+            ("false", false),
+            ("yes", false),
+            ("", false),
+        ] {
+            let filters = task_filters(&query(&format!("{name}={value}")));
+            assert_eq!(on(&filters), expected, "{name}={value}");
+            // Only its own flag
+            let others_on = flags
+                .iter()
+                .filter(|(n, f)| *n != name && f(&filters))
+                .count();
+            assert_eq!(others_on, 0, "{name}={value}");
+        }
+    }
+    // The first value counts
+    assert!(task_filters(&query("ready=1&ready=0")).ready);
+    assert!(!task_filters(&query("ready=0&ready=1")).ready);
+}
+
+/// A project with T-1 to do and T-2 done
+fn two_tasks() -> atm_lib::schemes::MemoryProject {
+    project(&json!([
+        {"id": "T-1", "name": "One", "status": "todo"},
+        {"id": "T-2", "name": "Two", "status": "done"}
+    ]))
+}
+
+fn ids(body: &Value) -> Vec<&str> {
+    body["tasks"]
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .filter_map(|t| t["task"]["id"].as_str())
+        .collect()
+}
+
+#[test]
+fn the_tasks_are_those_the_querys_filters_keep_with_the_projects_meta() {
+    let fixture = Fixture::of(two_tasks());
+    let member = fixture.member("p1");
+    let all = answer(get_tasks(&member, &query(""), &plain()));
+    assert_eq!(all.status, StatusCode::OK);
+    assert_eq!(all.header("content-type"), "application/json");
+    let body = all.unstamped();
+    assert_eq!(ids(&body), ["T-1", "T-2"], "{body}");
+    assert_eq!(body["meta"]["project"], "App");
+    assert_ne!(all.tag(), "");
+    let todo = answer(get_tasks(&member, &query("status=todo"), &plain()));
+    assert_eq!(ids(&todo.unstamped()), ["T-1"]);
+    // None kept: an empty list, still the project's
+    let none = answer(get_tasks(&member, &query("status=blocked"), &plain()));
+    assert_eq!(ids(&none.unstamped()), Vec::<&str>::new());
+}
+
+#[test]
+fn the_tasks_are_a_304_until_the_task_data_or_the_query_changes() {
+    let shared = two_tasks();
+    let fixture = Fixture::of(shared.clone());
+    let tag = answer(get_tasks(
+        &fixture.member("p1"),
+        &query("status=todo"),
+        &plain(),
+    ))
+    .tag();
+    let again = answer(get_tasks(
+        &fixture.member("p1"),
+        &query("status=todo"),
+        &having(&tag),
+    ));
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(again.body, b"");
+    assert_eq!(again.tag(), tag);
+    // Another query is another version; the same one written another way is the same
+    for (text, changed) in [("status=done", true), ("status=todo&unknown=", false)] {
+        let status = answer(get_tasks(
+            &fixture.member("p1"),
+            &query(text),
+            &having(&tag),
+        ))
+        .status;
+        assert_eq!(status == StatusCode::OK, changed, "{text}");
+    }
+    // A claim isn't the task data: still unchanged
+    claim(&shared, "T-1", "claude:a", "/main", "2026-05-01T10:00:00Z");
+    let claimed = answer(get_tasks(
+        &fixture.member("p1"),
+        &query("status=todo"),
+        &having(&tag),
+    ));
+    assert_eq!(claimed.status, StatusCode::NOT_MODIFIED);
+    // A task written is
+    add_task(
+        &shared,
+        &json!({"id": "T-3", "name": "Three", "status": "todo"}),
+    );
+    let changed = answer(get_tasks(
+        &fixture.member("p1"),
+        &query("status=todo"),
+        &having(&tag),
+    ));
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_eq!(ids(&changed.unstamped()), ["T-1", "T-3"]);
+}
+
+/// A filter naming no such sprint or release is the request's fault (400, ATM-664), and a refusal isn't tagged
+#[test]
+fn a_filter_naming_no_such_sprint_or_release_is_400_untagged() {
+    let member = Fixture::of(two_tasks()).member("p1");
+    for text in ["sprint=Nope", "release=9.9"] {
+        let refused = answer(get_tasks(&member, &query(text), &plain()));
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{text}");
+        assert_ne!(refused.error(), "", "{text}");
+        assert_eq!(refused.tag(), "", "{text}");
+    }
+}
+
+/// Task data over the limit is refused before anything is worked out for it, whatever version the client has
+#[test]
+fn task_data_too_large_is_413_and_at_the_limit_it_is_read() {
+    let found = Fixture::of(two_tasks()).member("p1");
+    let sized = |size: u64| Member {
+        entry: found.entry.clone(),
+        stamp: StoreStamp {
+            size,
+            ..found.stamp.clone()
+        },
+        runtime: found.runtime.clone(),
+    };
+    for size in [MAX_SERVED_BYTES + 1, u64::MAX] {
+        let refused = answer(get_tasks(&sized(size), &query(""), &having("\"any\"")));
+        assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(refused.json(), json!({"error": "larger than 100 MB"}));
+    }
+    let at_limit = answer(get_tasks(&sized(MAX_SERVED_BYTES), &query(""), &plain()));
+    assert_eq!(at_limit.status, StatusCode::OK);
+}

@@ -109,6 +109,40 @@ pub fn is_object_id(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// A git object's full ID as git writes it, in lower case: what a page names a revision by (a review round's side; the
+/// REST routes' and the app's `at`; ATM-671, audit H6). Never a name or an expression git would work out: a name moves,
+/// and `:/<regex>` searches every commit's message.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ObjectId(String);
+
+impl ObjectId {
+    /// `text`, when it is a full object ID in lower case.
+    ///
+    /// # Errors
+    /// `Invalid` for anything else.
+    pub fn parse(text: &str) -> crate::Result<Self> {
+        if is_object_id(text) && !text.bytes().any(|b| b.is_ascii_uppercase()) {
+            Ok(Self(text.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "at={text}: a revision is a full object ID"
+            )))
+        }
+    }
+
+    /// The ID's digits.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ObjectId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +166,36 @@ mod tests {
             String::new(),
         ] {
             assert!(!is_object_id(&bad), "{bad}");
+        }
+    }
+
+    /// A page names a revision by its full ID as git writes it; a name, a short ID, an expression or an ID in upper
+    /// case is refused with why
+    #[test]
+    fn a_revision_a_page_names_is_a_full_object_id_in_lower_case() {
+        for id in [
+            "0123456789abcdef".repeat(3)[..40].to_string(),
+            "f".repeat(64),
+        ] {
+            assert_eq!(ObjectId::parse(&id).unwrap().as_str(), id);
+            assert_eq!(ObjectId::parse(&id).unwrap().to_string(), id);
+        }
+        for name in [
+            "HEAD",
+            "main",
+            "abc1234",
+            "HEAD~1",
+            ":/fix",
+            &"A".repeat(40),
+            "",
+        ] {
+            assert_eq!(
+                ObjectId::parse(name),
+                Err(crate::Error::Invalid(format!(
+                    "at={name}: a revision is a full object ID"
+                ))),
+                "{name}"
+            );
         }
     }
 

@@ -16,7 +16,7 @@ pub use listing::{Listing, ListingStamp, ProjectListEntry, SearchResults, Summar
 pub use look::{
     NewWorkspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, WorkspaceOrder, WorkspaceOverview,
 };
-pub use member::{Member, is_object_id};
+pub use member::Member;
 pub use membership::KnownProject;
 pub use workspace::{ProjectStamp, Workspace, too_large};
 // What a member's store is made of, for the front ends' `ETag`s (they depend on atm-lib, not atm-db)
@@ -67,11 +67,18 @@ impl Workspaces {
     }
 
     /// The workspaces `runtime` keeps ([`AtmRuntime::workspaces`]).
-    pub(crate) fn of(runtime: AtmRuntime) -> Self {
+    #[must_use]
+    pub fn of(runtime: AtmRuntime) -> Self {
         Self {
             runtime,
             opened: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// What they are kept in and their projects opened with: its clock is the time their answers are given at.
+    #[must_use]
+    pub fn runtime(&self) -> &AtmRuntime {
+        &self.runtime
     }
 
     fn store(&self) -> &dyn WorkspaceStore {

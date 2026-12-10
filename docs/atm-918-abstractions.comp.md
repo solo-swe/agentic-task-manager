@@ -70,7 +70,7 @@ flowchart TB
   end
 
   subgraph fronts["front ends (step 7)"]
-    ApiSource["atm-api Source traits: typed returns, no JSON left (documents, inbox, its changes last)"]:::done
+    ApiSource["atm-api Source traits: typed returns, no JSON left (then removed in R3)"]:::done
     AppWorkspaces["the app takes Workspaces"]:::done
     Folder["WorkingFolder (atm-cli): the folder a command runs in, its project opened once when asked, who runs it; output read by the test"]:::done
     CliDone["on MemoryStore, tested: label, release, component, sprint, project, task, claim, loop, vcs, db, doctor, inbox, agents --project, review (its store in memory: ReviewMemoryStore)"]:::done
@@ -83,7 +83,7 @@ flowchart TB
     AtmConfig["AtmConfig (parameters, ATM_ variables, the config file, defaults): values only; ConfigValues, ConfigFile (atm-common); ProjectConfig from the project's config file"]:::done
     Revisions["StoreStamp: a Revision per part (a file's, or a memory store's write count); SharedMemoryStore: one project's data every open shares"]:::done
     Runtime["AtmRuntime (its config, WorkspaceStore, clock, environment, ProjectSchemes): Workspaces and projects opened through it; ProjectAddress (atm-common); ProjectScheme: FileScheme, MemoryScheme of MemoryProjects"]:::done
-    NoSource["atm-api on atm-lib's own types, no Source traits or AtmLib adapter, unit-tested on a memory workspace listing memory projects"]:::todo
+    NoSource["atm-api on atm-lib's own types (Member, Workspace, Query of a QueryString, ObjectId), no Source traits or AtmLib adapter; routes unit-tested on fixtures: an AtmRuntime of memory projects, FakeRepository (atm-vcs) where git is read"]:::done
     AppCli["the app and the CLI on AtmRuntime; typed IDs at the edges"]:::todo
   end
 
@@ -121,8 +121,12 @@ flowchart TB
   run, and in a test `MemoryScheme`, its `MemoryProject`s each one project however many workspaces list it (task data
   in a `SharedMemoryStore`, its reviews and version control the same ones). A store's stamp is a `Revision` per part,
   so a memory project is found, and its `ETag`s move, as a folder's do.
-  **Next:** atm-api without its `Source` traits, its routes on atm-lib's types through an `AtmRuntime`, unit-tested on
-  memory workspaces listing memory projects.
+- **Slice 4 done (R3):** atm-api has no `Source` traits or adapter: its routes take atm-lib's `Member` and
+  `Workspace`, a `Query` parsed from the request's `QueryString`, a revision as an `ObjectId`. Their unit tests run
+  on fixtures, an `AtmRuntime` whose workspaces list memory projects (tasks, a review store, and the shared
+  `FakeRepository` of atm-vcs where git is read), one file per route, and check the route's own work: status, body,
+  `ETag`s and headers, and that a refusal writes nothing.
+  **Next (R4):** the app and the CLI on `AtmRuntime`; typed IDs at atm-lib's edges.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

@@ -70,6 +70,12 @@ impl Workspace {
         self.id.as_str()
     }
 
+    /// What it is kept in and its projects opened with: its clock is the time its answers are given at.
+    #[must_use]
+    pub fn runtime(&self) -> &AtmRuntime {
+        &self.runtime
+    }
+
     /// How it looks: its name, icon and color, those set (ATM-839).
     pub(super) fn look(&self) -> atm_common::WorkspaceLook {
         self.store().look(&self.id)

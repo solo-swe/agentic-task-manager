@@ -9,14 +9,15 @@
 //! `from` and `to` are dates (`2026-11-30`) or times; without them, the last 30 days. *Now* is to the minute, so a
 //! sprint or review still going changes the answer (and its `ETag`) once a minute, not on every poll.
 
-use atm_lib::timeline::{Bucket, Window, across, window_of};
+use atm_lib::Workspace;
+use atm_lib::timeline::{self, Bucket, Window, across, window_of};
+use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
 
-use super::query::parameter;
-use super::source::{ProjectSource, WorkspaceSource};
-use super::{error_response, etag, not_modified, ok_json, stamped, unchanged};
+use super::query::Query;
+use super::{error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged};
 use crate::send_error;
 
 /// `now`, to the minute
@@ -25,18 +26,13 @@ fn to_the_minute(now: i64) -> i64 {
 }
 
 /// The window and the bucket a query names, or why not
-fn window_and_bucket(query: &str, now: i64) -> atm_common::Result<(Window, Option<Bucket>)> {
+fn window_and_bucket(query: &Query, now: i64) -> atm_common::Result<(Window, Option<Bucket>)> {
     let window = window_of(
-        Some(&parameter(query, "from")),
-        Some(&parameter(query, "to")),
+        Some(query.parameter("from")),
+        Some(query.parameter("to")),
         now,
     )?;
-    let bucket = parameter(query, "bucket");
-    let bucket = if bucket.is_empty() {
-        None
-    } else {
-        Some(Bucket::parse(&bucket)?)
-    };
+    let bucket = query.first("bucket").map(Bucket::parse).transpose()?;
     Ok((window, bucket))
 }
 
@@ -50,26 +46,17 @@ fn tagged(answer: &Value, request: &HeaderMap, now: i64) -> Response {
 }
 
 /// `GET …/projects/<p>/timeline?from=&to=&bucket=`: the project's timeline in the window
-pub(super) fn get_timeline(
-    project: &dyn ProjectSource,
-    query: &str,
-    request: &HeaderMap,
-) -> Response {
-    get_timeline_at(project, query, request, to_the_minute(project.now()))
-}
-
-fn get_timeline_at(
-    project: &dyn ProjectSource,
-    query: &str,
-    request: &HeaderMap,
-    now: i64,
-) -> Response {
+pub(super) fn get_timeline(project: &Member, query: &Query, request: &HeaderMap) -> Response {
+    let now = to_the_minute(now_of(project));
     let (window, bucket) = match window_and_bucket(query, now) {
         Ok(asked) => asked,
         Err(e) => return error_response(&e),
     };
-    match project.timeline(window, bucket, now) {
-        Ok(timeline) => tagged(&json!(timeline), request, project.now()),
+    match project
+        .project()
+        .and_then(|p| timeline::timeline(&p, window, bucket, now))
+    {
+        Ok(timeline) => tagged(&json!(timeline), request, now_of(project)),
         Err(e) => error_response(&e),
     }
 }
@@ -77,19 +64,11 @@ fn get_timeline_at(
 /// `GET <w>/timeline?from=&to=`: each of the workspace's projects there with its sprints and releases in the window;
 /// one that can't be read, or is missing, is left out
 pub(super) fn get_all_timeline(
-    workspace: &dyn WorkspaceSource,
-    query: &str,
+    workspace: &Workspace,
+    query: &Query,
     request: &HeaderMap,
 ) -> Response {
-    get_all_timeline_at(workspace, query, request, to_the_minute(workspace.now()))
-}
-
-fn get_all_timeline_at(
-    workspace: &dyn WorkspaceSource,
-    query: &str,
-    request: &HeaderMap,
-    now: i64,
-) -> Response {
+    let now = to_the_minute(now_in(workspace));
     let window = match window_and_bucket(query, now) {
         Ok((window, None)) => window,
         Ok((_, Some(_))) => {
@@ -100,22 +79,19 @@ fn get_all_timeline_at(
         }
         Err(e) => return error_response(&e),
     };
-    let listed = (workspace.projects().projects)();
+    let listed = workspace.listing().projects();
     let projects = listed
         .iter()
         .filter(|p| !p.missing)
         .filter_map(|p| {
             let id = p.id.as_deref()?;
             let name = p.shown_name();
-            let timeline = workspace
-                .project(id)
-                .ok()?
-                .timeline(window, None, now)
-                .ok()?;
+            let project = workspace.member(id).ok()?.project().ok()?;
+            let timeline = timeline::timeline(&project, window, None, now).ok()?;
             Some((id.to_owned(), name.to_owned(), timeline))
         })
         .collect();
-    tagged(&json!(across(window, projects)), request, workspace.now())
+    tagged(&json!(across(window, projects)), request, now_in(workspace))
 }
 
 #[cfg(test)]

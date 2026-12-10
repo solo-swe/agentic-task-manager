@@ -71,3 +71,11 @@ pub use atm_db::MemoryWorkspaceStore;
 /// A project's reviews in memory: given to a front end's test project with [`Project::with_reviews`].
 #[cfg(feature = "memory")]
 pub use atm_review::memory::MemoryStore as ReviewMemoryStore;
+
+/// A project's version control, mocked: given to a front end's test project with
+/// [`schemes::MemoryProject::with_vcs`], for what reads a repository (documents, review rounds): a
+/// [`FakeRepository`]'s files and commits, or a mock's answers.
+#[cfg(feature = "memory")]
+pub use atm_vcs::fake::{FakeRepository, WorkingFile};
+#[cfg(feature = "memory")]
+pub use atm_vcs::{MockVersionControl, Vcs};

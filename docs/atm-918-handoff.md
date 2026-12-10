@@ -36,7 +36,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R1 | `WorkspaceStore` (files, memory), `WorkspaceId`/`ProjectId`, access as an `Order`; `Workspaces` and the registry on it | done |
 | R2 | `AtmConfig` and `ProjectConfig`; `Workspaces` and project opening through it | done |
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
-| R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | not started |
+| R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | not started |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
@@ -85,10 +85,9 @@ Vocabulary::of_document(&work.document)?; // checked again before it is written
 
 Done: the workspace's project listing and add, remove and prune results; the inbox's items as given out.
 
-Where a front end still needs JSON, the typed result is turned into it at the edge with `to_value()`: atm-api's
-adapter (`crates/atm-api/src/routes/source.rs`) and the app's commands (`app/src-tauri/src/commands/`). atm-api's
-`Source` traits still return `Value`; typing them, and their fakes in `routes/test_support.rs`, is part of what is
-left.
+Where a front end still needs JSON, the typed result is turned into it at the edge with `to_value()`: the app's
+commands (`app/src-tauri/src/commands/`). atm-api's `Source` traits and their adapter are gone (R3): its routes
+serialize atm-lib's types themselves.
 
 Left, roughly in the order I would take it:
 
@@ -220,6 +219,27 @@ Left, roughly in the order I would take it:
 To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Value {" -e "Vec<Value>" crates/atm-lib/src`
 (without `-c`, which prints every file).
 
+## R3: atm-api on atm-lib
+
+- The routes take atm-lib's `Member` and `Workspace` (`Workspaces::of(runtime)`), and a parsed `Query` of the
+  request's `QueryString`; `routes/source.rs` (the `Source` traits, the `AtmLib` adapter and the fakes) is gone.
+- Their unit tests run on fixtures (`routes/test_support.rs`, `Fixture`): an `AtmRuntime` whose workspaces list
+  `memory:<workspace>.<id>` projects, each a `MemoryProject` with its tasks, reviews (`ReviewMemoryStore`) and, where
+  git is read, the `FakeRepository`; a project in a folder, or one that is gone, is a `TestDir`'s. One test file per
+  route (`routes/<route>/tests.rs`); `routes/tests.rs` checks the dispatch: each path answers its route's own answer,
+  in v2 and v1, in its own workspace only.
+- `FakeRepository` (a repository's files, commits and names, as a `MockVersionControl` answers them) moved from
+  atm-docs' tests to atm-vcs (`fake`, its `mock` feature), shared by atm-docs' tests and atm-api's; atm-lib's `memory`
+  feature re-exports it. atm-review's `rounds/tests/repository.rs` and atm-lib's `code/test_support.rs` still have
+  fakes of their own of that name: merging them into it is a follow-up.
+- A revision a route or the app reads at is an `ObjectId` (atm-common), parsed at the edge: `Member::document_at`,
+  `image_at`, `document_version` and `head` take or give one (member.rs's own lower-case check is gone).
+- Left for R4 (typed IDs at the edges): atm-lib's own ID parameters are still `&str` (`Workspaces::get`,
+  `Workspace::member`, `add_project`'s target, a review's `ReviewRef` from text); `foreign::other_projects` (the
+  inbox's asked-of-you, a task's other-project links) reads the file registry, not the runtime, so a memory fixture
+  can't list other projects there; `Workspace` keeps a `clock` its runtime has too. There are six copies of
+  `TestDir` (atm-common has none to share), worth one in a test-support crate.
+
 ## Behavior changes made on the way
 
 - A task in a closed sprint whose `id` or `status` isn't text: `atm db check`'s warning and the status report's
@@ -254,6 +274,9 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
   nothing on disk changes. One naming another scheme (`memory:app`) is refused in a real run ("atm opens no memory:
   projects"), never listed as missing by the registry (so `prune` keeps it). Every `ETag` built from a store's stamp
   changes once on upgrade (its parts are revisions now, not `[size, "time"]`): a poll reloads once.
+- R3: a review asked of a project outside git is refused (`Refused`): the REST API answers 403 (it answered 500);
+  the CLI's exit code is 1, as before. A project without a folder (only in memory, in a test) lists its review
+  store's reviews, where it was refused as having no review folder.
 - A field that should hold a list and holds a text reads as no list (five tests had pinned the Python-style reading
   of a text as its characters).
 - `Task::rename_in` renames in place and keeps the first of `from` and `to` when a task had both.

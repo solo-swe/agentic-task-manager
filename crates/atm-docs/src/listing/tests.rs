@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::served::list_documents;
-use crate::tests::fake::FakeRepository;
+use atm_vcs::fake::FakeRepository;
 
 /// The paths a listing gives, in its order
 fn listed(listing: &Value) -> Vec<&str> {
@@ -124,10 +124,8 @@ fn a_query_of_200_characters_is_taken_and_a_longer_one_refused() {
 #[test]
 fn without_git_there_are_no_documents_and_no_stamp() {
     let none = json!({"git": false, "documents": [], "submodules": [], "more": 0});
-    let outside = FakeRepository {
-        not_a_repository: true,
-        ..FakeRepository::with_files(&[("a.md", "a")])
-    };
+    let mut outside = FakeRepository::with_files(&[("a.md", "a")]);
+    outside.not_a_repository = true;
     assert_eq!(list_documents(Some(&outside.handle()), "").unwrap(), none);
     assert_eq!(list_documents(None::<&atm_vcs::Vcs>, "").unwrap(), none);
     assert_eq!(documents_stamp(Some(&outside.handle())), None);
@@ -142,7 +140,7 @@ fn the_stamp_is_each_heads_and_each_documents_path_size_time_and_tracking() {
         stamp,
         format!(
             "{}\na.md\t3\t1777622400000000000\ttrue\n{}",
-            crate::tests::fake::id("HEAD"),
+            atm_vcs::fake::id("HEAD"),
             json!({"path": "vendor", "checked_out": false})
         )
     );

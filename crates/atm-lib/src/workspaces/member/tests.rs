@@ -1,14 +1,15 @@
-//! One of a workspace's projects: found by its ID with its data there, its reads, and a revision a page names only by
-//! a full object ID.
+//! One of a workspace's projects: found by its ID with its data there, and its reads.
 
 use atm_common::{Error, Revision};
 use serde_json::json;
 
 use super::super::test_support::a_project_with;
 use super::super::{MAX_SERVED_BYTES, StoreStamp, Workspaces, too_large};
-use super::{Member, is_object_id};
+use super::Member;
 use crate::query::Filters;
+use crate::schemes::{MemoryProject, MemoryScheme};
 use crate::test_dir::TestDir;
+use crate::{AtmConfig, AtmRuntime};
 
 /// A workspace listing `app`, its tasks T-1 and T-2; and the member
 fn member(home: &TestDir) -> Member {
@@ -77,36 +78,46 @@ fn a_members_tasks_and_stats_are_read_as_shown_and_refused_when_too_large() {
     );
 }
 
+/// `app`, in memory, with this version control (none: a project outside one), listed in `default`
+fn in_memory(vcs: Option<atm_vcs::MockVersionControl>) -> Member {
+    let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
+    let mut project = MemoryProject::new(store);
+    if let Some(vcs) = vcs {
+        project = project.with_vcs(atm_vcs::Vcs::new(std::sync::Arc::new(vcs)));
+    }
+    let entries = vec![atm_common::ProjectEntry::new(
+        "app-id",
+        "app",
+        "memory:app",
+        "2026-12-10T00:00:00Z",
+    )];
+    let store = atm_db::MemoryWorkspaceStore::new()
+        .with_projects(&atm_common::WorkspaceId::default_workspace(), entries);
+    AtmRuntime::new(
+        AtmConfig::new("/nonexistent/atm-state".into()),
+        std::sync::Arc::new(store),
+    )
+    .with_scheme(std::sync::Arc::new(
+        MemoryScheme::default().with("app", project),
+    ))
+    .workspaces()
+    .default_workspace()
+    .member("app-id")
+    .unwrap()
+}
+
+/// A document's version and the head are its version control's: outside one, neither
 #[test]
-fn a_file_is_read_at_a_revision_only_by_its_full_object_id() {
-    for id in [
-        "0".repeat(40),
-        "a".repeat(64),
-        "0123456789abcdef0123456789abcdef01234567".into(),
-    ] {
-        assert!(is_object_id(&id), "{id}");
-    }
-    for name in [
-        "HEAD",
-        "main",
-        "HEAD~1",
-        &"A".repeat(40),
-        &"0".repeat(39),
-        &"0".repeat(41),
-        ":/fix",
-    ] {
-        assert!(!is_object_id(name), "{name}");
-    }
-    let home = TestDir::new();
-    let found = member(&home);
-    for refused in [
-        found.document_at("README.md", "HEAD").map(|_| json!(null)),
-        found.image_at("a.png", "main").map(|_| json!(null)),
-    ] {
-        assert!(
-            matches!(refused, Err(Error::Invalid(m)) if m.ends_with("a revision is a full object ID"))
-        );
-    }
+fn a_documents_version_and_the_head_are_its_version_controls() {
+    let outside = in_memory(None);
+    assert_eq!(outside.head(), None);
+    assert_eq!(
+        outside.document_version("a.md"),
+        Err(Error::NotFound("not found".into()))
+    );
+    let mut vcs = atm_vcs::MockVersionControl::new();
+    vcs.expect_head().returning(|| Some("c".repeat(40)));
+    assert_eq!(in_memory(Some(vcs)).head(), Some("c".repeat(40)));
 }
 
 /// A store whose working tasks are `size` bytes, or that has none

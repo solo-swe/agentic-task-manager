@@ -19,55 +19,46 @@
 //! And one read here, as the user: `GET reviews/<CR>/drafts`, their drafts (another's are never shown).
 
 use atm_common::py::to_json;
-use atm_lib::review_drafts::Draft;
-use atm_lib::review_requests::request_from;
+use atm_lib::Project;
+use atm_lib::review_drafts::{self, Draft};
+use atm_lib::review_pages::ReviewQuery;
+use atm_lib::review_requests::{self, request_from};
 use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
+use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde_json::{Value, json};
 
-use atm_lib::review_pages::ReviewQuery;
-
-use super::query::{parameter, parse_query};
-use super::source::{ProjectSource, ReviewChanges};
-use super::{Projects, error_response, etag, not_modified, ok_json, stamped, unchanged};
+use super::query::Query;
+use super::{
+    Projects, error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged,
+};
 use crate::{send, send_error};
 
 /// `GET …/reviews?q=&status=&author=&reviewer=&task=&branch=`: the reviews the query keeps (`status` repeats; the
 /// others are each their first value), the latest activity first, which need the user. Never cached: a review changes
 /// with each comment.
-pub(super) fn get_reviews(project: &dyn ProjectSource, query: &str) -> Response {
-    let given = parse_query(query);
-    let first = |name: &str| {
-        given
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
-    };
+pub(super) fn get_reviews(project: &Member, query: &Query) -> Response {
+    let first = |name: &str| query.first(name).map(String::from);
     let wanted = ReviewQuery {
-        q: first("q").unwrap_or_default(),
-        status: given
-            .iter()
-            .filter(|(n, _)| n == "status")
-            .map(|(_, v)| v.clone())
-            .collect(),
+        q: query.parameter("q").to_string(),
+        status: query.all("status").map(String::from).collect(),
         author: first("author"),
         reviewer: first("reviewer"),
         task: first("task"),
         branch: first("branch"),
     };
     match project.reviews(&wanted) {
-        Ok(listed) => ok_json(&stamped(json!(listed), project.now()), None),
+        Ok(listed) => ok_json(&stamped(json!(listed), now_of(project)), None),
         Err(e) => error_response(&e),
     }
 }
 
 /// A round's number from the query: none when it isn't given; else a whole number from 1, or why it isn't one.
-fn round_number(query: &str, name: &str) -> Result<Option<u32>, String> {
-    let given = parameter(query, name);
-    if given.is_empty() {
+fn round_number(query: &Query, name: &str) -> Result<Option<u32>, String> {
+    let Some(given) = query.first(name) else {
         return Ok(None);
-    }
+    };
     given
         .parse::<u32>()
         .ok()
@@ -81,17 +72,16 @@ fn round_number(query: &str, name: &str) -> Result<Option<u32>, String> {
 /// now (ATM-607): tagged from what it is made of (the reviews, the working copy's state, who asks), so the page's poll
 /// gets a 304 without a diff being made while nothing changed.
 pub(super) fn get_review(
-    project: &dyn ProjectSource,
-    review: &str,
-    query: &str,
+    project: &Member,
+    review: &ReviewRef,
+    query: &Query,
     request: &HeaderMap,
 ) -> Response {
     let (round, against) = match (round_number(query, "round"), round_number(query, "against")) {
         (Ok(round), Ok(against)) => (round, against),
         (Err(why), _) | (_, Err(why)) => return send_error(StatusCode::BAD_REQUEST, &why),
     };
-    let reference = ReviewRef(review.to_string());
-    let tag = match project.live_review_stamp(&reference, round, against) {
+    let tag = match project.live_review_stamp(review, round, against) {
         Ok(stamp) => stamp.map(|s| etag(&json!(s))),
         Err(e) => return error_response(&e),
     };
@@ -100,8 +90,8 @@ pub(super) fn get_review(
     {
         return not_modified(tag, &[]);
     }
-    match project.review(&reference, round, against) {
-        Ok(page) => ok_json(&stamped(json!(page), project.now()), tag.as_deref()),
+    match project.review(review, round, against) {
+        Ok(page) => ok_json(&stamped(json!(page), now_of(project)), tag.as_deref()),
         Err(e) => error_response(&e),
     }
 }
@@ -129,83 +119,63 @@ fn as_json(header: &ReviewHeader) -> atm_common::Result<Value> {
 }
 
 /// `POST …/reviews`: a review opened (or a draft, or a live review).
-fn post_review(reviews: &mut dyn ReviewChanges, body: Value, now: i64) -> Response {
+fn post_review(project: &mut Project, body: Value, now: i64) -> Response {
     review_answer(
         now,
         true,
         request_from(body)
-            .and_then(|opening| reviews.open_review(opening))
+            .and_then(|opening| review_requests::open_review(project, opening))
             .and_then(|h| as_json(&h)),
     )
 }
 
 /// `PATCH …/reviews/<CR>`: the review closed.
-fn patch_review(
-    reviews: &mut dyn ReviewChanges,
-    review: &ReviewRef,
-    body: Value,
-    now: i64,
-) -> Response {
+fn patch_review(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
     review_answer(
         now,
         false,
         request_from(body)
-            .and_then(|closing| reviews.close_review(review, &closing))
+            .and_then(|closing| review_requests::close_review(project, review, &closing))
             .and_then(|h| as_json(&h)),
     )
 }
 
 /// `PUT …/reviews/<CR>/tasks`: the tasks it reviews, as a whole.
-fn put_review_tasks(
-    reviews: &mut dyn ReviewChanges,
-    review: &ReviewRef,
-    body: Value,
-    now: i64,
-) -> Response {
+fn put_review_tasks(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
     review_answer(
         now,
         false,
         request_from(body)
-            .and_then(|tasks| reviews.set_review_tasks(review, &tasks))
+            .and_then(|tasks| review_requests::set_review_tasks(project, review, &tasks))
             .and_then(|h| as_json(&h)),
     )
 }
 
 /// `POST …/reviews/<CR>/decisions`: a reviewer's decision (or the user's, overriding who decides).
-fn post_decision(
-    reviews: &mut dyn ReviewChanges,
-    review: &ReviewRef,
-    body: Value,
-    now: i64,
-) -> Response {
+fn post_decision(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
     review_answer(
         now,
         true,
         request_from(body)
-            .and_then(|decision| reviews.submit_decision(review, &decision))
+            .and_then(|decision| review_requests::submit_decision(project, review, &decision))
             .and_then(|h| as_json(&h)),
     )
 }
 
 /// `POST …/reviews/<CR>/comments`: a new chain.
-fn post_comment(
-    reviews: &mut dyn ReviewChanges,
-    review: &ReviewRef,
-    body: Value,
-    now: i64,
-) -> Response {
+fn post_comment(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
     review_answer(
         now,
         true,
         request_from(body)
-            .and_then(|comment| reviews.add_comment(review, comment))
+            .and_then(|comment| review_requests::add_comment(project, review, comment))
             .map(|id| json!({ "review": review.0, "comment": id })),
     )
 }
 
 /// `PATCH …/reviews/<CR>/comments/<c>`: a comment's text, or its resolved box.
 fn patch_comment(
-    reviews: &mut dyn ReviewChanges,
+    project: &mut Project,
     review: &ReviewRef,
     comment: &CommentId,
     body: Value,
@@ -215,14 +185,14 @@ fn patch_comment(
         now,
         false,
         request_from(body)
-            .and_then(|update| reviews.update_comment(review, comment, update))
+            .and_then(|update| review_requests::update_comment(project, review, comment, update))
             .map(|()| json!({ "review": review.0, "comment": comment })),
     )
 }
 
 /// `POST …/reviews/<CR>/comments/<c>/replies`: a reply.
 fn post_reply(
-    reviews: &mut dyn ReviewChanges,
+    project: &mut Project,
     review: &ReviewRef,
     comment: &CommentId,
     body: Value,
@@ -232,23 +202,18 @@ fn post_reply(
         now,
         true,
         request_from(body)
-            .and_then(|reply| reviews.reply_to_comment(review, comment, &reply))
+            .and_then(|reply| review_requests::reply_to_comment(project, review, comment, &reply))
             .map(|id| json!({ "review": review.0, "comment": id, "reply_to": comment })),
     )
 }
 
 /// `POST …/reviews/<CR>/pokes` (ATM-611): a poke, with an optional message.
-fn post_poke(
-    reviews: &mut dyn ReviewChanges,
-    review: &ReviewRef,
-    body: Value,
-    now: i64,
-) -> Response {
+fn post_poke(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
     review_answer(
         now,
         true,
         request_from(body)
-            .and_then(|poke| reviews.poke_review(review, &poke))
+            .and_then(|poke| review_requests::poke_review(project, review, &poke))
             .map(|id| json!({ "review": review.0, "poke": id })),
     )
 }
@@ -258,18 +223,17 @@ fn draft_json(draft: &Draft) -> atm_common::Result<Value> {
 }
 
 /// `GET …/reviews/<CR>/drafts` (ATM-612): the user's drafts on the review, read as the user; never cached.
-pub(super) fn get_drafts(project: &dyn ProjectSource, review: &str) -> Response {
-    let reference = ReviewRef(review.to_string());
+pub(super) fn get_drafts(project: &Member, review: &ReviewRef) -> Response {
     let listed = project
-        .reviews_as_user()
-        .and_then(|reviews| reviews.list_drafts(&reference));
+        .project_as_user()
+        .and_then(|user| review_drafts::list_drafts(&user, review));
     match listed.and_then(|drafts| {
         serde_json::to_value(&drafts).map_err(|e| atm_common::Error::failed(e.to_string()))
     }) {
         Ok(drafts) => ok_json(
             &stamped(
-                json!({ "review": reference.0, "drafts": drafts }),
-                project.now(),
+                json!({ "review": review.0, "drafts": drafts }),
+                now_of(project),
             ),
             None,
         ),
@@ -278,24 +242,19 @@ pub(super) fn get_drafts(project: &dyn ProjectSource, review: &str) -> Response 
 }
 
 /// `POST …/reviews/<CR>/drafts`: a draft.
-fn post_draft(
-    reviews: &mut dyn ReviewChanges,
-    review: &ReviewRef,
-    body: Value,
-    now: i64,
-) -> Response {
+fn post_draft(project: &mut Project, review: &ReviewRef, body: Value, now: i64) -> Response {
     review_answer(
         now,
         true,
         request_from(body)
-            .and_then(|draft| reviews.add_draft(review, draft))
+            .and_then(|draft| review_drafts::add_draft(project, review, draft))
             .and_then(|d| draft_json(&d)),
     )
 }
 
 /// `PATCH …/reviews/<CR>/drafts/<d>`: a draft's text.
 fn patch_draft(
-    reviews: &mut dyn ReviewChanges,
+    project: &mut Project,
     review: &ReviewRef,
     draft: &str,
     body: Value,
@@ -305,14 +264,14 @@ fn patch_draft(
         now,
         false,
         request_from(body)
-            .and_then(|update| reviews.update_draft(review, draft, &update))
+            .and_then(|update| review_drafts::update_draft(project, review, draft, &update))
             .and_then(|d| draft_json(&d)),
     )
 }
 
 /// `DELETE …/reviews/<CR>/drafts/<d>`: a draft thrown away; its body, if any, an empty object.
 fn delete_draft(
-    reviews: &mut dyn ReviewChanges,
+    project: &mut Project,
     review: &ReviewRef,
     draft: &str,
     body: &Value,
@@ -327,8 +286,7 @@ fn delete_draft(
     review_answer(
         now,
         false,
-        reviews
-            .remove_draft(review, draft)
+        review_drafts::remove_draft(project, review, draft)
             .map(|()| json!({ "review": review.0, "draft": draft, "removed": true })),
     )
 }
@@ -411,15 +369,16 @@ pub fn serve_review_change(
         Ok(route) => route,
         Err((status, why)) => return send_error(status, why),
     };
-    let Some(workspace) = projects.source.workspace(w) else {
+    let Some(workspace) = projects.workspaces.get(w) else {
         return send_error(StatusCode::NOT_FOUND, "unknown workspace");
     };
-    let now = workspace.now();
-    let mut reviews = match workspace.project(p).and_then(|m| m.reviews_as_user()) {
-        Ok(reviews) => reviews,
+    let now = now_in(&workspace);
+    // As the user at the machine, never an agent's identity
+    let mut project = match workspace.member(p).and_then(|m| m.project_as_user()) {
+        Ok(project) => project,
         Err(e) => return error_response(&e),
     };
-    let reviews = reviews.as_mut();
+    let reviews = &mut project;
     match route {
         Route::OpenReview => post_review(reviews, body, now),
         Route::CloseReview(review) => patch_review(reviews, &review, body, now),
