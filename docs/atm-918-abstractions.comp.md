@@ -90,7 +90,9 @@ flowchart TB
     OneFake["one FakeRepository (atm-vcs): a VersionControl over a repository's data, diffs and trees worked out from its files; atm-review's and atm-lib's copies gone (ATM-921)"]:::done
     OneTestDir["one TestDir (atm-common, test-dir feature): every crate's tests on it, the six copies gone (ATM-922)"]:::done
     FollowUps["other projects' task lookups through the runtime: its ForeignProjectCache (one per state folder's files), the rules given the lookup of a ForeignReference, no process-wide hook (ATM-928)"]:::done
-    Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927), blocked on the user's choice per case"]:::todo
+    AppServer["the app's window commands on Tauri's mock runtime and MemoryRuntime, the skills' folders the state's; the server's facts, requests and record unit-tested, its port and loop integration-only (ATM-926)"]:::done
+    Seams["a seam or integration: the CLI's process-bound commands (ATM-927)"]:::todo
+    ProjectParts["a project made of its parts from a key=value ProjectConfig by its scheme, a narrow ProjectRuntime trait (ATM-929); the runtime's workspaces keep their open projects (ATM-930)"]:::todo
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
   end
 
@@ -155,9 +157,14 @@ flowchart TB
 - **ATM-928 done (in review):** other projects' tasks are looked up through the runtime: its `ForeignProjectCache`
   (shared by the runtimes of one state folder's files), projects by address, opened by their schemes; the rules are
   given the lookup of a `ForeignReference`, and the process-wide hook and `TestStateFolder` are gone.
-  **Next:** ATM-926 and ATM-927, once the user decides each case (seam or integration; blocked with the questions);
-  then ATM-925, the typed-strings audit; then ATM-918's unit coverage of the front ends, the report and the code
-  review.
+- **ATM-926 done (in review):** the app's window commands unit-tested on Tauri's mock runtime over `MemoryRuntime`,
+  the agents' skills' folders the app state's; atm-api's server facts, requests and record unit-tested, its port and
+  loop integration-only; the app's start integration-only.
+- **From CR-282 (ATM-919's review):** the `given_` names gone; ATM-929 makes every project of its parts, opened by its
+  scheme from its key=value `ProjectConfig` with a narrow `ProjectRuntime` trait, no folder in `Project`; ATM-930
+  keeps the opened projects in the runtime's workspaces.
+  **Next:** ATM-927 (the CLI's process-bound commands, as decided), ATM-929, ATM-930; then ATM-925, the typed-strings
+  audit; then ATM-918's unit coverage of the front ends, the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
   run opens none, as before) and says who runs it (`--agent`, else whoever runs atm there); its unit tests give it a

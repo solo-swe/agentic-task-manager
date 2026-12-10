@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 and ATM-928 in review (see their sections below); ATM-926 and ATM-927 blocked on the user (seam or integration, case by case: their questions are on the tasks); ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924, ATM-926 and ATM-928 in review (see their sections below); ATM-927, ATM-929 and ATM-930 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
 
 ## What exists now (atm-common)
@@ -418,6 +418,54 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
   - `resolve_in_other_project` refuses a task there without a UUID instead of storing a reference that isn't one. A
     keys-format project's tasks all have one, so this can't happen in practice.
   - The CLI suite passes unchanged.
+
+## ATM-919's second round (CR-282)
+
+- The reviewer's comments: `GivenReviews` and the `given_` methods were bad names, and the comments made it look as
+  if a project had default parts that "given" ones replace. That is what the code did, so the names are fixed now and
+  the design is two new tasks:
+  - `GivenReviews` (an alias) is gone; `given_runtime` is `runtime()`, `given_reviews` is `review_store()`.
+  - ATM-929: every project is made of its parts (task store, version control, review store), the same way: a
+    workspace's `ProjectEntry` opens it, its scheme reading a key=value `ProjectConfig` (like `AtmConfig`, no more) and
+    calling `Project::open(config, …)`; folders only in the file scheme. The project is given a narrow
+    `ProjectRuntime` trait (clock, environment, state folder, other projects), never `AtmRuntime`, which has too much
+    surface for a project. Parts are built once, with the runtime's clock and environment.
+  - ATM-930: the runtime's workspaces keep the projects they opened, opened once; the actor given per command.
+
+## ATM-926: the app's window commands and the server's start
+
+Decided with the user, case by case:
+- The app's window commands (`commands/windows.rs`, from 0% to 93% of lines): unit-tested on Tauri's mock runtime
+  (`commands/windows/tests.rs`), each called as the page calls it from a mock app's window, its `AppState` on
+  `MemoryRuntime`'s workspaces. Cases: a workspace's and a project's subscription telling of a change (a memory
+  store tells its listeners as it is written) until its own window ends it, another window unable to; each refusal
+  (no such workspace or project, an ID that isn't one, a working copy not in git or with no folder to watch) keeping
+  nothing; a window's links waiting for its page; the agents' skills read and installed.
+  - `AppState::new(workspaces, folders)`: the user's folders the agents' skills are read from and installed in
+    (`UserFolders`) are the state's, `UserFolders::of_user()` in the app, a `TestDir`'s in the tests. Before, the two
+    commands read the user's own folders, so no test could run `connect_agents` for a harness atm knows.
+  - The app's integration tests' state is on their scratch state folder (`state_in`), its home inside it: they no
+    longer read the user's home for the agents' status.
+  - A working copy's watcher on a real folder stays the integration tests' (`commands/integration_tests.rs`).
+- The app's start (`lib.rs`'s `run`, `say_unreadable_configuration`): integration-only. They build the real app and
+  window, Tauri's event loop and the system's message box; what they set up is tested where it lives (the
+  plugins and context by `the_app_starts_with_its_plugins`, the state's reactions to window events by `AppState`'s
+  tests). The run loop's window events are handled inline; they could become a function of the app handle, unit-tested
+  on the mock runtime, if that is wanted later.
+- atm-api's server (`crates/atm-api/src/lib.rs`, new `tests.rs`):
+  - Integration-only: choosing the port (`listen`, `port_in_use`: real sockets) and the serve loop (`serve`: binding,
+    `stopped` waiting for signals), the CLI suite's `atm service`. `serve` now only binds, builds the facts, writes the
+    record and waits.
+  - Unit-tested: the server's facts (`ServerFacts::of`, from the runtime: the page's tags and hashes, the state
+    folder's ID, a new session token in the page), every request as `serve_request` takes it (the Host, the methods,
+    the page and its policy, whoami, the version check, reads from another site, the assets, each check of a change
+    and one that reaches its route), the session token, the cross-site test, and the record
+    (`ServerFacts::write_record`, private, and `forget`, which removes only this process's).
+- Typed strings: the commands' workspace and project IDs are parsed at their edge already; the agents' harness stays
+  text (`install_skills`' own parameter, the CLI's too), left for ATM-925; the window label is Tauri's.
+- Behavior: none. The record and the facts are the same; the app reads the same folders in a real run.
+- Left: the app's other commands (`reads`, `reviews`, `workspaces`, `inbox`, `timeline`) have no unit tests, only the
+  integration tests' agreement with the REST routes: ATM-918's front-end coverage step.
 
 ## The stores' contracts
 

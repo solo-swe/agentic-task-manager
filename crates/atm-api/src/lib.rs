@@ -53,6 +53,47 @@ struct ServerFacts {
 }
 
 impl ServerFacts {
+    /// The facts of a server on `port` serving `runtime`'s workspaces: the embedded page's tags and script hashes, the
+    /// state folder it is recorded in, and a new session token, put in the page.
+    fn of(runtime: &atm_lib::AtmRuntime, port: u16) -> Self {
+        let (version, build) = page_tags(PAGE);
+        let session = session_token();
+        Self {
+            port,
+            version,
+            build,
+            home: home_id(runtime.config().state_dir()),
+            hashes: script_hashes(PAGE),
+            projects: routes::Projects::of(runtime.workspaces()),
+            page: with_session(PAGE, &session),
+            session,
+        }
+    }
+
+    /// Write the server's record at `path` (docs/multi-project-api.md: `atm service` finds the server by it), private to
+    /// the user: this process's ID, its port, the page's version and build, the program serving (`plugin_root`), the
+    /// state folder's ID and when it started.
+    ///
+    /// # Errors
+    /// The file can't be written.
+    fn write_record(
+        &self,
+        path: &Path,
+        plugin_root: &str,
+        started_at: &str,
+    ) -> std::io::Result<()> {
+        let record = json!({
+            "pid": std::process::id(),
+            "port": self.port,
+            "version": self.version,
+            "build": self.build,
+            "plugin_root": plugin_root,
+            "home": self.home,
+            "started_at": started_at,
+        });
+        write_private_atomic(path, &(to_json(&record) + "\n"))
+    }
+
     /// Whether `host` (a Host header, or an Origin without its scheme) is this server's own: `localhost:<port>` or
     /// `127.0.0.1:<port>`, never another name pointed at it (DNS rebinding). ATM-682: the one check, for both.
     fn is_own_host(&self, host: &str) -> bool {
@@ -451,11 +492,12 @@ fn forget(record_path: &Path) {
 /// The detached server process: serve `runtime`'s workspaces on the first free port from `first_port`, record it in
 /// its state folder, run until stopped (SIGTERM or SIGINT, which remove the record).
 ///
+/// What binds ports and waits for signals is the integration tests' (the CLI suite's `atm service`); the facts, the
+/// requests and the record are unit-tested.
+///
 /// # Errors
 /// No free port, the record can't be written, or the server can't run.
 pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), String> {
-    let home = runtime.config().state_dir();
-    let (version, build) = page_tags(PAGE);
     let Some((v4, v6)) = listen(first_port) else {
         return Err(format!(
             "no free port in {first_port}-{}",
@@ -463,22 +505,12 @@ pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), Strin
         ));
     };
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
-    let session = session_token();
-    let served = Arc::new(ServerFacts {
-        port,
-        version: version.clone(),
-        build: build.clone(),
-        home: home_id(home),
-        hashes: script_hashes(PAGE),
-        projects: routes::Projects::of(runtime.workspaces()),
-        page: with_session(PAGE, &session),
-        session,
-    });
+    let served = Arc::new(ServerFacts::of(runtime, port));
+    let record_path: PathBuf = runtime.config().state_dir().join(SERVER_RECORD);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let record_path: PathBuf = home.join(SERVER_RECORD);
     runtime.block_on(async move {
         let app = Router::new()
             .fallback(serve_request)
@@ -497,16 +529,8 @@ pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), Strin
         let plugin_root = std::env::current_exe()
             .map(|p| p.shown())
             .unwrap_or_default();
-        let record = json!({
-            "pid": std::process::id(),
-            "port": port,
-            "version": version,
-            "build": build,
-            "plugin_root": plugin_root,
-            "home": served.home,
-            "started_at": now_iso(),
-        });
-        write_private_atomic(&record_path, &(to_json(&record) + "\n"))
+        served
+            .write_record(&record_path, &plugin_root, &now_iso())
             .map_err(|e| e.to_string())?;
         stopped().await;
         forget(&record_path);
@@ -536,3 +560,6 @@ async fn stopped() {
         let _ = tokio::signal::ctrl_c().await;
     }
 }
+
+#[cfg(test)]
+mod tests;

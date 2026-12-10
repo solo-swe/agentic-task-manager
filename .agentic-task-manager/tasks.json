@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 929,
+    "next_number": 931,
     "review": "async"
   },
   "tasks": [
@@ -22454,7 +22454,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T09:26:18Z",
-      "updated_at": "2026-12-10T09:36:49Z",
+      "updated_at": "2026-12-10T16:28:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22467,7 +22467,7 @@
       "number": 919,
       "started_at": "2026-12-10T09:31:02Z",
       "started_by": "claude:04883633",
-      "commit": "e8058957f89169d5b01e55c0a1020b08e8a0b742",
+      "commit": "f0c5514d95aec1a75350d703b25269dd6e833006",
       "code_reviews": [
         {
           "id": "01a25f50-03ad-7405-bf2b-731ed18ea04e",
@@ -22743,11 +22743,13 @@
         "01a25f46-6455-7497-a4af-c319eb443d2d",
         "01a25f46-7065-71db-9f89-397c1517df14",
         "01a25f46-7689-7163-a0d7-400d7be2386e",
-        "01a25f4f-6933-7365-bd54-10be9b46a0ec"
+        "01a25f4f-6933-7365-bd54-10be9b46a0ec",
+        "01a260c8-d79f-74fe-a99f-c600d564e138",
+        "01a260c8-df8b-7532-9f02-9ae22db8f3de"
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T15:24:37Z",
+      "updated_at": "2026-12-10T16:28:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -22907,6 +22909,66 @@
           "by": "claude:04883633"
         }
       ]
+    },
+    {
+      "id": "01a260c8-d79f-74fe-a99f-c600d564e138",
+      "name": "Projects opened from their configuration through the runtime",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918 and of CR-282's comments on ATM-919. Today a `Project` is opened from a folder (`Project::open(cwd)`), and its version control and reviews have a default from that folder that a \"given\" part replaces (`with_vcs`, `with_reviews`, used only by tests and the `memory` scheme). Its clock and environment are set after it is built (`in_runtime`, `with_clock`), so parts built at open would keep the wrong ones.\n\n## Decided with the user\n- Every project is formed the same way: its task store, its version control (or none) and its review store, given when it is made. A folder's are git (as its settings say) and the review store in its task folder; a test's or a memory project's are others. No default, no override, no \"opened from a folder\" state in `Project`.\n- A workspace's `ProjectEntry` opens its project (`open_project` or similar): its address's scheme reads the project's `ProjectConfig` and calls `Project::open(config, …)`. There is no folder in this picture: the folder exists only in the file scheme, which turns `file:<folder>` into a configuration. The CLI's own project (the folder it runs in) is an address opened the same way.\n- `ProjectConfig` is a key=value map, like `AtmConfig`, no more than that: which store, version control and review store, and where, as its keys.\n- `Project::open` is given a `ProjectRuntime` trait, implemented by `AtmRuntime`: only what a project needs of the atm it runs in (its clock, its environment, its state folder, the other projects its workspaces list for the foreign lookups). Never `AtmRuntime` itself: it has too much surface for a project and would invite bad connections.\n- Everything is built once, with the runtime's clock and environment: no clock or environment swapped in after the parts exist (`in_runtime`, `with_clock`).\n- A store's own rules about its configuration are its own: the folder review store may refuse a symlinked reviews folder when it is built; another store may allow it.\n\n## Do\n- The three parts made by their crates' factories (atm-db, atm-vcs, atm-review) from the configuration's keys; one constructor of parts that the file scheme and the memory scheme both end in.\n- What needs a location (the store's maintenance, the merge driver, joining the default workspace) asks the part that has one, not `Project::root()`.\n- Unit tests for each case: a configuration of each kind, a key missing or unknown, a store refusing its configuration; the schemes opening through it.\n\n## Typed strings\nEvery `str` this touches: the configuration's keys and values, addresses, paths. ATM-925 only audits for what is left at the end.\n\n## Done\nNo folder, `root()`, fallback or `given_` in `Project`; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-10T16:28:24Z",
+      "updated_at": "2026-12-10T16:28:24Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T16:28:24Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "related": [
+        "01a25f46-62ca-7571-bfe6-146aaded1779"
+      ],
+      "number": 929
+    },
+    {
+      "id": "01a260c8-df8b-7532-9f02-9ae22db8f3de",
+      "name": "The runtime's workspaces keep their open projects",
+      "type": "refactor",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-918, decided with the user on CR-282 (ATM-919). Once a project's parts are built when it is opened (the task before this one), opening it again and again (every listing, every lookup of another project, every request) builds them again: a git process each time for a folder's.\n\n## Do\n- The runtime's workspaces keep the projects they have opened, each opened, and its parts built, once per runtime; opened again only when its configuration changes or it is gone.\n- A kept project is shared, so it holds only the project itself (its store, version control, review store, clock): who works on it (the actor, today stored in `Project` and set per command) is given per command instead; changes go through the store's own lock, not `&mut Project`.\n- Keep the freshness rules: a project's data is read again when its stamp changes (docs/cross-project-freshness-design.md §5); the foreign lookups' cache uses the kept projects.\n- Unit tests on `MemoryRuntime`: opened once, opened again after its configuration changes, forgotten when removed from the workspaces, two commands by different actors on one kept project.\n\n## Typed strings\nEvery `str` this touches. ATM-925 only audits for what is left at the end.\n\n## Done\nA project is opened once per runtime; no actor stored in a kept project; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a260c8-d79f-74fe-a99f-c600d564e138"
+      ],
+      "files": [],
+      "created_at": "2026-12-10T16:28:26Z",
+      "updated_at": "2026-12-10T16:28:26Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T16:28:26Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "related": [
+        "01a25f46-62ca-7571-bfe6-146aaded1779"
+      ],
+      "number": 930
     }
   ]
 }

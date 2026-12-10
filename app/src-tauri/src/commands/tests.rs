@@ -2,7 +2,7 @@
 
 use super::*;
 use atm_lib::query::Filters;
-use atm_lib::{OnChange, Subscription, Workspaces};
+use atm_lib::{OnChange, Subscription};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -44,7 +44,7 @@ impl FakeStore {
 }
 
 /// A channel that hands what it is sent to the returned receiver.
-fn recorded() -> (
+pub(super) fn recorded() -> (
     Channel<ChangeNotice>,
     std::sync::mpsc::Receiver<tauri::ipc::InvokeResponseBody>,
 ) {
@@ -56,16 +56,23 @@ fn recorded() -> (
     (channel, received)
 }
 
-fn json_of(body: tauri::ipc::InvokeResponseBody) -> Value {
+pub(super) fn json_of(body: tauri::ipc::InvokeResponseBody) -> Value {
     let tauri::ipc::InvokeResponseBody::Json(text) = body else {
         panic!("a JSON message");
     };
     serde_json::from_str(&text).expect("json")
 }
 
-/// Its workspaces are never read by these tests: the subscriptions are fakes
+/// Its workspaces (an atm of memory parts) and folders are never read by these tests: the subscriptions are fakes
 fn state() -> AppState {
-    AppState::new(Workspaces::at(&std::env::temp_dir().join("atm-app-unread")))
+    let unread = std::path::PathBuf::from("/nonexistent/atm-app-unread");
+    AppState::new(
+        atm_lib::runtime::MemoryRuntime::default().workspaces(),
+        atm_lib::agents::UserFolders {
+            home: unread.clone(),
+            state: unread,
+        },
+    )
 }
 
 fn changed(project: Option<&str>) -> ChangeNotice {

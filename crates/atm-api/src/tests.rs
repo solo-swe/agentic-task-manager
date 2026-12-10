@@ -1,0 +1,372 @@
+//! The server's own unit tests (ATM-926): its facts, every request as it takes it (the Host, the methods, the page,
+//! whoami, reads from another site, a change's checks), and its record. On an atm of memory parts; the ports it binds
+//! and the signals it waits for are the CLI suite's (`atm service`).
+
+use std::sync::Arc;
+
+use atm_common::test_dir::TestDir;
+use atm_lib::runtime::MemoryRuntime;
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use serde_json::{Value, json};
+
+use super::*;
+
+const PORT: u16 = 7781;
+const HOST: &str = "localhost:7781";
+
+fn facts() -> ServerFacts {
+    ServerFacts::of(&MemoryRuntime::default().runtime(), PORT)
+}
+
+/// What a response is: its status, headers and body
+struct Answer {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+
+    fn header(&self, name: &str) -> &str {
+        self.headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+    }
+}
+
+/// `request` taken by a server of `facts`, as axum hands it over
+fn take(facts: &Arc<ServerFacts>, request: Request) -> Answer {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let response = serve_request(State(Arc::clone(facts)), request).await;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("the body")
+            .to_vec();
+        Answer {
+            status,
+            headers,
+            body,
+        }
+    })
+}
+
+/// A request of `method` for `path`, to this server's Host unless `headers` name another, with `headers` and `body`
+fn request(method: Method, path: &str, headers: &[(&str, &str)], body: &str) -> Request {
+    let mut builder = Request::builder().method(method).uri(path);
+    if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("host")) {
+        builder = builder.header(header::HOST, HOST);
+    }
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    builder
+        .body(Body::from(body.to_owned()))
+        .expect("a request")
+}
+
+fn get(path: &str, headers: &[(&str, &str)]) -> Request {
+    request(Method::GET, path, headers, "")
+}
+
+#[test]
+fn a_servers_facts_are_its_page_its_state_folder_and_a_session_of_its_own() {
+    let dir = TestDir::new();
+    let runtime = MemoryRuntime::default()
+        .with_state_dir(dir.path())
+        .runtime();
+    let facts = ServerFacts::of(&runtime, PORT);
+    assert_eq!(facts.port, PORT);
+    assert_eq!(
+        (facts.version.clone(), facts.build.clone()),
+        page_tags(PAGE)
+    );
+    assert_eq!(facts.home, home_id(runtime.config().state_dir()));
+    assert_eq!(facts.hashes, script_hashes(PAGE));
+    assert_eq!(facts.page, with_session(PAGE, &facts.session));
+    // 64 hex digits, another each start
+    assert_eq!(facts.session.len(), 64);
+    assert!(facts.session.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_ne!(ServerFacts::of(&runtime, PORT).session, facts.session);
+}
+
+#[test]
+fn the_session_token_goes_right_after_the_pages_head() {
+    assert_eq!(
+        with_session(b"<html><head><title>x</title>", "t0k"),
+        br#"<html><head><meta name="atm-session" content="t0k"><title>x</title>"#
+    );
+    // No head: the page as it is
+    assert_eq!(with_session(b"<p>x</p>", "t0k"), b"<p>x</p>");
+}
+
+#[test]
+fn tokens_are_the_same_only_byte_for_byte() {
+    for (a, b, same) in [
+        ("abc", "abc", true),
+        ("", "", true),
+        ("abc", "abd", false),
+        ("abc", "ab", false),
+        ("abc", "", false),
+    ] {
+        assert_eq!(same_token(a, b), same, "{a} {b}");
+    }
+}
+
+#[test]
+fn only_post_patch_put_and_delete_change_something() {
+    for (method, changes) in [
+        (Method::GET, false),
+        (Method::HEAD, false),
+        (Method::OPTIONS, false),
+        (Method::POST, true),
+        (Method::PATCH, true),
+        (Method::PUT, true),
+        (Method::DELETE, true),
+    ] {
+        assert_eq!(changes_something(&method), changes, "{method}");
+    }
+}
+
+/// ATM-671: another site's page, as the browser says (`Sec-Fetch-Site`) or by its `Origin`; this machine's at any
+/// port, and a client that says neither, isn't
+#[test]
+fn a_request_from_another_site_is_told_by_its_headers() {
+    for (headers, other) in [
+        (vec![], false),
+        (vec![("sec-fetch-site", "cross-site")], true),
+        (vec![("sec-fetch-site", "Cross-Site")], true),
+        (vec![("sec-fetch-site", "same-origin")], false),
+        (vec![("origin", "http://localhost:5173")], false),
+        (vec![("origin", "http://127.0.0.1")], false),
+        (vec![("origin", "https://example.com")], true),
+        (vec![("origin", "http://localhost.example.com")], true),
+        (vec![("origin", "null")], true),
+    ] {
+        let mut map = HeaderMap::new();
+        for (name, value) in &headers {
+            map.insert(*name, HeaderValue::from_static(value));
+        }
+        assert_eq!(from_another_site(&map), other, "{headers:?}");
+    }
+}
+
+/// DNS rebinding: only `localhost:<port>` and `127.0.0.1:<port>` are this server
+#[test]
+fn only_its_own_host_is_served() {
+    let facts = Arc::new(facts());
+    for (host, served) in [
+        (HOST, true),
+        ("127.0.0.1:7781", true),
+        ("localhost:7782", false),
+        ("localhost", false),
+        ("evil.example:7781", false),
+        ("", false),
+    ] {
+        let answer = take(&facts, get(WHOAMI, &[("host", host)]));
+        assert_eq!(answer.status == StatusCode::OK, served, "{host}");
+        if !served {
+            assert_eq!(answer.status, StatusCode::FORBIDDEN);
+            assert_eq!(answer.json(), json!({"error": "unexpected Host header"}));
+        }
+    }
+}
+
+/// Reads only, but for the changes on reviews, the inbox and the workspaces; no preflight is ever answered
+#[test]
+fn only_reads_are_taken_but_on_what_may_change() {
+    let facts = Arc::new(facts());
+    for (method, path) in [
+        (Method::OPTIONS, "/api/v2/workspaces"),
+        (Method::POST, WHOAMI),
+        (Method::DELETE, "/"),
+        (Method::PUT, "/api/v2/workspaces/default/projects/p1/tasks"),
+    ] {
+        let answer = take(&facts, request(method.clone(), path, &[], "{}"));
+        assert_eq!(
+            answer.status,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "{method} {path}"
+        );
+    }
+}
+
+/// The page with its session token and the policy of its own origin, opened from anywhere; whoami and the page's
+/// version check say this server's facts
+#[test]
+fn the_page_whoami_and_the_version_are_this_servers() {
+    let facts = Arc::new(facts());
+    let page = take(&facts, get("/", &[("sec-fetch-site", "cross-site")]));
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(page.header("content-type"), "text/html; charset=utf-8");
+    assert_eq!(page.body, facts.page);
+    assert_eq!(
+        page.header("content-security-policy"),
+        page_csp(&facts.hashes, &format!("http://{HOST}"))
+    );
+    assert_eq!(page.header("x-content-type-options"), "nosniff");
+    let whoami = take(&facts, get(WHOAMI, &[]));
+    assert_eq!(
+        whoami.json(),
+        json!({"atm": true, "pid": std::process::id(), "port": PORT, "version": facts.version,
+            "build": facts.build, "home": facts.home})
+    );
+    assert_eq!(
+        take(&facts, get(APP_VERSION, &[])).json(),
+        json!({"version": facts.version})
+    );
+}
+
+/// ATM-671: a read from another site's page is refused; its assets aren't (an unknown one is simply not there), and
+/// the read API answers this machine's page
+#[test]
+fn a_read_from_another_site_is_refused_but_the_assets() {
+    let facts = Arc::new(facts());
+    let elsewhere = [("origin", "https://example.com")];
+    let refused = take(&facts, get("/api/v2/workspaces", &elsewhere));
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        refused.json(),
+        json!({"error": "a read comes from atm's own page"})
+    );
+    assert_eq!(
+        take(&facts, get("/assets/none.js", &elsewhere)).status,
+        StatusCode::NOT_FOUND
+    );
+    let read = take(
+        &facts,
+        get("/api/v2/workspaces", &[("origin", "http://localhost:5173")]),
+    );
+    assert_eq!(read.status, StatusCode::OK);
+    assert_eq!(read.json()["workspaces"][0]["id"], json!("default"));
+}
+
+/// docs/code-review-design.md §3.12: a change comes from this server's page, with its token, as JSON, of at most a
+/// megabyte; each refused before its route runs, and one that passes reaches its route
+#[test]
+fn a_change_is_checked_before_its_route_runs() {
+    let facts = Arc::new(facts());
+    let own = format!("http://{HOST}");
+    let token = facts.session.clone();
+    let path = "/api/v2/workspaces/nope";
+    let change = |headers: &[(&str, &str)], body: &str| {
+        take(&facts, request(Method::DELETE, path, headers, body))
+    };
+    let all = |origin: &str, token: &str, kind: &str| {
+        vec![
+            ("origin", origin.to_owned()),
+            (SESSION_HEADER, token.to_owned()),
+            ("content-type", kind.to_owned()),
+        ]
+    };
+    let refused = |headers: Vec<(&str, String)>, body: &str| {
+        let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        let answer = change(&headers, body);
+        (answer.status, answer.json()["error"].clone())
+    };
+    let forbidden = |why: &str| (StatusCode::FORBIDDEN, json!(why));
+    let from_page = "a change comes from atm's own page";
+    // Its origin: none, another site's, this machine's at another port, or not the Host it was sent to
+    assert_eq!(refused(Vec::new(), "{}"), forbidden(from_page));
+    for origin in [
+        "https://example.com",
+        "http://localhost:5173",
+        "http://127.0.0.1:7781",
+    ] {
+        assert_eq!(
+            refused(all(origin, &token, "application/json"), "{}"),
+            forbidden(from_page),
+            "{origin}"
+        );
+    }
+    // Its token: none, or not this server's
+    let no_token = vec![
+        ("origin", own.clone()),
+        ("content-type", "application/json".to_owned()),
+    ];
+    let not_ours = "no session token, or not this server's";
+    assert_eq!(refused(no_token, "{}"), forbidden(not_ours));
+    assert_eq!(
+        refused(all(&own, "0".repeat(64).as_str(), "application/json"), "{}"),
+        forbidden(not_ours)
+    );
+    // Its body: not said to be JSON, not JSON, or too large
+    assert_eq!(
+        refused(all(&own, &token, "text/plain"), "{}"),
+        (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!("the body is JSON")
+        )
+    );
+    assert_eq!(
+        refused(all(&own, &token, "application/json"), "{"),
+        (StatusCode::BAD_REQUEST, json!("the body isn't JSON"))
+    );
+    let large = format!("\"{}\"", "x".repeat(MAX_CHANGE_BYTES));
+    assert_eq!(
+        refused(all(&own, &token, "application/json"), &large),
+        (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!("the body is too large")
+        )
+    );
+    // All there (JSON with its charset): the route's answer
+    assert_eq!(
+        refused(all(&own, &token, "Application/JSON; charset=utf-8"), "{}"),
+        (StatusCode::NOT_FOUND, json!("unknown workspace"))
+    );
+}
+
+/// The record says this process, its port, the page's tags, the program and the state folder, private to the user;
+/// it is forgotten only by the process it names
+#[test]
+fn the_record_is_written_and_forgotten_only_by_its_own_process() {
+    let dir = TestDir::new();
+    let facts = facts();
+    let path = dir.path().join(SERVER_RECORD);
+    facts
+        .write_record(&path, "/opt/atm/bin/atm", "2026-05-01T08:00:30Z")
+        .expect("written");
+    let text = std::fs::read_to_string(&path).expect("the record");
+    assert!(text.ends_with('\n'));
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).expect("JSON"),
+        json!({"pid": std::process::id(), "port": PORT, "version": facts.version, "build": facts.build,
+            "plugin_root": "/opt/atm/bin/atm", "home": facts.home, "started_at": "2026-05-01T08:00:30Z"})
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path)
+            .expect("its mode")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0, "private: {mode:o}");
+    }
+    forget(&path);
+    assert!(!path.exists());
+    // Another process's record (a newer server), or one that isn't a record, stays; none is nothing to do
+    for other in [
+        r#"{"pid": 1, "port": 7781}"#,
+        "not json",
+        r#"{"port": 7781}"#,
+    ] {
+        std::fs::write(&path, other).expect("a record");
+        forget(&path);
+        assert_eq!(std::fs::read_to_string(&path).expect("kept"), other);
+    }
+    std::fs::remove_file(&path).expect("removed");
+    forget(&path);
+    assert!(!path.exists());
+}

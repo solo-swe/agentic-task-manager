@@ -83,9 +83,9 @@ pub async fn subscribe_working_copy<R: Runtime>(
 /// None: a `Result`, as every async command is.
 #[tauri::command]
 #[specta::specta]
-pub async fn agents_status() -> Result<Json, AppError> {
+pub async fn agents_status(state: State<'_, AppState>) -> Result<Json, AppError> {
     Ok(Json(json!(atm_lib::agents::skills_status(
-        &atm_lib::agents::UserFolders::of_user(),
+        &state.folders,
         None,
         atm_common::VERSION
     ))))
@@ -99,9 +99,9 @@ pub async fn agents_status() -> Result<Json, AppError> {
 /// A harness atm doesn't know; a folder or file that can't be written.
 #[tauri::command]
 #[specta::specta]
-pub async fn connect_agents(harness: String) -> Result<Json, AppError> {
+pub async fn connect_agents(state: State<'_, AppState>, harness: String) -> Result<Json, AppError> {
     let installed = atm_lib::agents::install_skills(
-        &atm_lib::agents::UserFolders::of_user(),
+        &state.folders,
         Some(&harness),
         None,
         false,
@@ -140,3 +140,6 @@ pub async fn unsubscribe<R: Runtime>(
 ) -> Result<bool, AppError> {
     Ok(state.unwatch(window.label(), id))
 }
+
+#[cfg(test)]
+mod tests;

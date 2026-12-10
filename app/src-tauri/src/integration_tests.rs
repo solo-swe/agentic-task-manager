@@ -56,6 +56,18 @@ const PIXEL: [u8; 67] = [
     0x42, 0x60, 0x82,
 ];
 
+/// The app's state on the state folder `home`, the agents' skills read and installed in a home folder inside it, so a
+/// test never touches the user's.
+fn state_in(home: &Path) -> AppState {
+    AppState::new(
+        atm_lib::Workspaces::at(home),
+        atm_lib::agents::UserFolders {
+            home: home.join("user-home"),
+            state: home.to_path_buf(),
+        },
+    )
+}
+
 /// A state folder whose `default` and `work` workspaces list one project (a git repository with a task, a
 /// document, an image and a logo).
 fn a_state_with_a_project(name: &str) -> PathBuf {
@@ -506,7 +518,7 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
     };
     let serving_compmd = |builder: tauri::Builder<tauri::test::MockRuntime>| {
         builder
-            .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+            .manage(state_in(&home))
             .register_uri_scheme_protocol("compmd", |_context, _request| {
                 tauri::http::Response::new(Vec::new())
             })
@@ -551,7 +563,7 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
     let home = a_state_with_a_project("ipc");
     let workspaces = atm_lib::Workspaces::at(&home);
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+        .manage(state_in(&home))
         .invoke_handler(tauri::generate_handler![
             version,
             shell,
@@ -673,7 +685,7 @@ fn ipc_request(command: &str, args: &Value, url: &str) -> tauri::webview::Invoke
 fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
     let home = a_state_with_a_project("review-ipc");
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+        .manage(state_in(&home))
         .invoke_handler(tauri::generate_handler![
             create_review,
             close_review,
@@ -754,7 +766,7 @@ fn the_review_commands_reach_atm_lib_and_only_from_the_apps_page() {
 fn a_window_the_app_opens_has_the_main_windows_capability_and_no_other() {
     let home = scratch("windows");
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+        .manage(state_in(&home))
         .invoke_handler(tauri::generate_handler![
             version,
             shell,
@@ -807,7 +819,7 @@ fn a_window_the_app_opens_has_the_main_windows_capability_and_no_other() {
 fn the_window_opens_links_only_through_open_url() {
     let home = scratch("open-url");
     let app = with_plugins(tauri::test::mock_builder())
-        .manage(AppState::new(atm_lib::Workspaces::at(&home)))
+        .manage(state_in(&home))
         .invoke_handler(tauri::generate_handler![open_url])
         .build(context())
         .expect("the mock app");
@@ -870,7 +882,7 @@ fn mock_app(
     Vec<tauri::WebviewWindow<tauri::test::MockRuntime>>,
 ) {
     let app = tauri::test::mock_builder()
-        .manage(AppState::new(atm_lib::Workspaces::at(home)))
+        .manage(state_in(home))
         .invoke_handler(handler)
         .build(context())
         .expect("the mock app");
