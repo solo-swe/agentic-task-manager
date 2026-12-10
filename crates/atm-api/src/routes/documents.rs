@@ -160,14 +160,14 @@ mod tests {
     use atm_common::Error;
 
     use super::super::test_support::{
-        Answer, Call, FakeFile, FakeProject, answer, bound, having, plain, refusals,
+        Answer, Call, FakeFile, FakeProject, answer, bound, document, having, plain, refusals,
     };
     use super::*;
 
     fn file((size, modified): (u64, u128)) -> FakeFile {
         FakeFile {
             version: atm_common::FileStamp { size, modified },
-            document: Ok(json!({"path": "docs/a b.md", "kind": "markdown"})),
+            document: Ok(document(PATH)),
             image: Ok((b"\x89PNG".to_vec(), "image/png")),
         }
     }
@@ -188,10 +188,8 @@ mod tests {
         let (project, calls) = bound(fake(PATH, Ok(file((10, 20))), Some("aaaa")));
         let answer = answer(get_document(project.as_ref(), QUERY, &plain()));
         assert_eq!(answer.status, StatusCode::OK);
-        assert_eq!(
-            answer.json(),
-            json!({"path": "docs/a b.md", "kind": "markdown"})
-        );
+        assert_eq!(answer.json(), json!(document(PATH)));
+        assert_eq!(answer.json()["path"], PATH);
         assert_eq!(answer.header("content-type"), "application/json");
         assert_ne!(answer.tag(), "");
         // The path as the query has it, decoded; checked before it is read
@@ -355,9 +353,10 @@ mod tests {
             assert_eq!(answer.status, StatusCode::OK, "{query}");
             assert_eq!(
                 answer.json(),
-                json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
+                json!(FakeProject::default().documents.unwrap()),
                 "{query}"
             );
+            assert_eq!(answer.json()["documents"][0]["path"], "README.md");
             assert_eq!(answer.header("content-type"), "application/json");
             assert_eq!(
                 answer.tag(),
@@ -493,7 +492,11 @@ mod tests {
             let (project, calls) = bound(fake(PATH, Ok(file((1, 1))), Some("aaaa")));
             let first = answer(get_document(project.as_ref(), &query, &plain()));
             assert_eq!(first.status, StatusCode::OK, "{revision}");
-            assert_eq!(first.json(), json!({"path": "a.md", "revision": "t1"}));
+            assert_eq!(
+                first.json(),
+                json!(FakeProject::default().at_revision.unwrap())
+            );
+            assert_eq!(first.json()["revision"], "t1");
             assert_eq!(
                 first.header("cache-control"),
                 "private, max-age=31536000, immutable"

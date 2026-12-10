@@ -62,7 +62,7 @@ flowchart TB
   end
 
   subgraph fronts["front ends (step 7)"]
-    ApiSource["atm-api Source traits: typed returns"]:::doing
+    ApiSource["atm-api Source traits: typed returns, no JSON left (documents, inbox, its changes last)"]:::done
     FrontProject["front ends take Project / Workspaces, tested on MemoryStore"]:::todo
   end
 
@@ -78,7 +78,9 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** where the task files are and what the keys migration did (`TaskPaths`, `KeysMigration`), the
+- **Done last:** the `Source` traits return no JSON: a document and the documents' list, the inbox's page, what is
+  asked of the project, and an inbox change's item or reply are atm-common's and atm-lib's types; before that,
+  where the task files are and what the keys migration did (`TaskPaths`, `KeysMigration`), the
   submodule a document is in and those a listing has (`DocumentSubmodule`, `ListedSubmodule`), a working copy
   file's `FileStamp`; before them, what changes when stored data does (`FileStamp`, `StoreStamp` and what is made
   of them, for the `ETag`s and the caches), what `atm vcs commit` makes and records (`TaskCommit`, `RecordedCommit`), `Actor` in
@@ -86,6 +88,6 @@ flowchart TB
   listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** the rest of step 6 (red in atm-lib), and the `Source` traits' remaining `Value` returns.
-- **Then:** the rest of step 6 (red in atm-lib), the `Source` traits' remaining `Value` returns (amber: stats,
-  worktrees, timeline and the workspaces are typed), step 7, the rename, the docs, coverage and the review.
+- **Next:** the rest of step 6 (red in atm-lib: archive, check, edit, the agents' status and install, the sprint
+  views' settings, components' moving, `SprintReport`).
+- **Then:** step 7 (the front ends on `Project` and `Workspaces`), the rename, the docs, coverage and the review.

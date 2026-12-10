@@ -14,11 +14,13 @@
 //! No route injects an item: an agent records the tasks an item became, with `atm inbox inject`. A reply is this
 //! project's: answering from the project an item came from is the CLI's `--project`.
 
+use atm_common::inbox::ChangedItem;
 use atm_common::py::to_json;
 use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, NewItem, listing_of};
 use atm_lib::review_requests::request_from;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
+use serde::Serialize;
 use serde_json::Value;
 
 use super::query::parameter;
@@ -48,7 +50,10 @@ pub(super) fn get_inbox(project: &dyn ProjectSource, query: &str, request: &Head
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
-    ok_json(&stamped(listed, project.now()), Some(&tag))
+    ok_json(
+        &stamped(serde_json::json!(listed), project.now()),
+        Some(&tag),
+    )
 }
 
 /// `GET …/inbox/asked` (ATM-814, docs/inbox-replies-design.md §4): *Asked of you*, the open items this project left in
@@ -70,13 +75,18 @@ pub(super) fn get_asked(project: &dyn ProjectSource, request: &HeaderMap) -> Res
 }
 
 /// The answer to an inbox change at `now`: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
-fn answer(made: bool, result: atm_common::Result<Value>, now: i64) -> Response {
+fn answer(made: bool, result: atm_common::Result<ChangedItem>, now: i64) -> Response {
     answer_as("item", made, result, now)
 }
 
 /// The answer to a change at `now`: 201 with what it made, 200 with what it changed, under `field`; or atm-lib's
 /// refusal.
-fn answer_as(field: &str, made: bool, result: atm_common::Result<Value>, now: i64) -> Response {
+fn answer_as<T: Serialize>(
+    field: &str,
+    made: bool,
+    result: atm_common::Result<T>,
+    now: i64,
+) -> Response {
     match result {
         Ok(value) => send(
             if made {

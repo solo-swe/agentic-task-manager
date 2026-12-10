@@ -2,12 +2,13 @@
 //! a route (Host, Origin, session token, JSON) are `serve_request`'s, as for reviews. Here: which route each method and
 //! resource reach, the request each body becomes, the status each answer becomes, and the read's `ETag`.
 
-use atm_common::inbox::InboxState;
-use atm_lib::inbox::{ItemDecisionKind, Listing};
+use atm_common::inbox::{InboxReply, InboxState};
+use atm_lib::inbox::{AskedItem, InboxPage, ItemDecisionKind, Listing};
 use serde_json::json;
 
 use super::super::test_support::{
-    Answer, Call, Fake, FakeProject, answer, bound, having, plain, refusals,
+    Answer, Call, Fake, FakeProject, answer, bound, changed_item, having, inbox_page, plain,
+    refusals, reply, shown_item,
 };
 use super::*;
 
@@ -89,13 +90,14 @@ fn a_state_or_an_archive_that_isnt_one_is_a_bad_request_before_atm_lib_is_asked(
 
 #[test]
 fn the_list_is_atm_libs_answer_stamped_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
-    let listed = json!({"items": [{"id": "IN-2"}], "created": 1, "discarded": 0, "injected": 0});
+    let listed = inbox_page(vec![shown_item(2)]);
     let (project, _) = bound(FakeProject {
         inbox: Ok(listed.clone()),
         ..FakeProject::default()
     });
     let got = answer(get_inbox(project.as_ref(), "", &plain()));
-    assert_eq!(got.unstamped(), listed);
+    assert_eq!(got.unstamped(), json!(listed));
+    assert_eq!(got.unstamped()["items"][0]["id"], "IN-2");
     let tag = got.tag();
     assert!(tag.starts_with('"'), "{tag}");
     let again = answer(get_inbox(project.as_ref(), "", &having(&tag)));
@@ -107,7 +109,10 @@ fn the_list_is_atm_libs_answer_stamped_with_an_etag_a_poll_of_it_unchanged_is_a_
     assert_ne!(archived.tag(), tag);
     // Another answer, another tag
     let (changed, _) = bound(FakeProject {
-        inbox: Ok(json!({"items": [], "created": 0, "discarded": 1, "injected": 0})),
+        inbox: Ok(InboxPage {
+            discarded: 1,
+            ..inbox_page(Vec::new())
+        }),
         ..FakeProject::default()
     });
     assert_eq!(
@@ -118,7 +123,11 @@ fn the_list_is_atm_libs_answer_stamped_with_an_etag_a_poll_of_it_unchanged_is_a_
 
 #[test]
 fn asked_of_you_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304() {
-    let asked = vec![json!({"project": "p2", "project_name": "LFB", "item": {"id": "IN-4"}})];
+    let asked = vec![AskedItem {
+        project: "p2".into(),
+        project_name: "LFB".into(),
+        item: shown_item(4),
+    }];
     let (project, calls) = bound(FakeProject {
         asked: Ok(asked.clone()),
         ..FakeProject::default()
@@ -126,6 +135,7 @@ fn asked_of_you_is_atm_libs_answer_with_an_etag_a_poll_of_it_unchanged_is_a_304(
     let got = answer(get_asked(project.as_ref(), &plain()));
     assert_eq!(got.status, StatusCode::OK);
     assert_eq!(got.unstamped(), json!({ "asked": asked }));
+    assert_eq!(got.unstamped()["asked"][0]["item"]["id"], "IN-4");
     assert_eq!(calls.taken(), [Call::Asked]);
     let tag = got.tag();
     assert_eq!(
@@ -167,7 +177,7 @@ fn each_refusal_of_the_list_is_its_status() {
 
 #[test]
 fn each_change_reaches_its_call_as_the_user_with_its_status() {
-    let item = || json!({"id": "IN-1", "state": "created"});
+    let item = || json!(changed_item(1));
     for (method, resource, body, call, status) in [
         (
             Method::POST,
@@ -229,8 +239,12 @@ fn each_change_reaches_its_call_as_the_user_with_its_status() {
 
 #[test]
 fn a_reply_reaches_its_call_as_the_user_and_is_201_with_the_reply() {
-    let stored =
-        json!({"id": "r2", "kind": "answer", "answers": "r1", "body": "Yes.", "by": "Hakan Serce"});
+    let stored = InboxReply {
+        kind: atm_common::inbox::ReplyKind::Answer,
+        body: "Yes.".into(),
+        answers: Some("r1".into()),
+        ..reply("r2")
+    };
     for (body, reply) in [
         (
             json!({"kind": "answer", "body": "Yes.", "answers": "r1"}),
@@ -251,7 +265,7 @@ fn a_reply_reaches_its_call_as_the_user_and_is_201_with_the_reply() {
     ] {
         let (got, calls) = send(
             Fake::with(FakeProject {
-                inbox_changes: Ok(Ok(stored.clone())),
+                inbox_changes: Ok(Ok((changed_item(3), stored.clone()))),
                 ..FakeProject::default()
             }),
             &Method::POST,
@@ -260,6 +274,7 @@ fn a_reply_reaches_its_call_as_the_user_and_is_201_with_the_reply() {
         );
         assert_eq!(got.status, StatusCode::CREATED, "{body}");
         assert_eq!(got.unstamped(), json!({ "reply": stored }));
+        assert_eq!(got.unstamped()["reply"]["answers"], "r1");
         assert_eq!(got.header("cache-control"), "no-store");
         let mut expected = opened();
         expected.push(Call::ReplyToItem("IN-3".into(), reply));

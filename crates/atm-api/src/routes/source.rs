@@ -4,11 +4,15 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use atm_common::document::{Document, DocumentList};
+use atm_common::inbox::{ChangedItem, InboxReply};
 use atm_common::workspace_record::{AddedProject, ListedProject, RemovedProject};
 use atm_common::{Claim, Error, FileStamp, Result};
 use atm_lib::Project;
 use atm_lib::foreign::ProjectVersions;
-use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
+use atm_lib::inbox::{
+    self, AskedItem, InboxPage, ItemDecision, ItemEdit, ItemReply, Listing, NewItem,
+};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{self, Draft, DraftUpdate, NewDraft};
 use atm_lib::review_pages::{LivePageStamp, ReviewList, ReviewPage, ReviewQuery};
@@ -25,7 +29,6 @@ use atm_lib::workspaces::{
     Workspace, WorkspaceChange, WorkspaceEdit, WorkspaceList, Workspaces,
 };
 use atm_lib::worktrees::WorktreeCopy;
-use serde_json::Value;
 
 /// The workspaces of the state folder.
 pub trait Source: Send + Sync {
@@ -138,13 +141,13 @@ pub trait ProjectSource {
     ///
     /// # Errors
     /// As [`ProjectSource::file_version`].
-    fn document(&self, path: &str) -> Result<Value>;
+    fn document(&self, path: &str) -> Result<Document>;
     /// Its documents, for the Documents page (ATM-765): those `query` names (titles and paths), at most 500, with its
-    /// submodules and how many more there were (`{documents, submodules, more}`).
+    /// submodules and how many more there were.
     ///
     /// # Errors
     /// A project that can't be opened; a query longer than 200 characters (`Invalid`).
-    fn documents(&self, query: &str) -> Result<Value>;
+    fn documents(&self, query: &str) -> Result<DocumentList>;
     /// What its documents' listing is made from, for its `ETag`: none without git (then it isn't tagged).
     ///
     /// # Errors
@@ -165,7 +168,7 @@ pub trait ProjectSource {
     ///
     /// # Errors
     /// As [`ProjectSource::file_version`], and a revision that isn't one or doesn't have the file.
-    fn document_at(&self, path: &str, revision: &str) -> Result<Value>;
+    fn document_at(&self, path: &str, revision: &str) -> Result<Document>;
     /// Its reviews the query keeps, read as the user (which need them).
     ///
     /// # Errors
@@ -197,16 +200,16 @@ pub trait ProjectSource {
     /// # Errors
     /// The project can't be opened.
     fn reviews_as_user(&self) -> Result<Box<dyn ReviewChanges>>;
-    /// Its inbox's items `which` lists, of the inbox or its archive (ATM-761): `{items, created, discarded, injected}`.
+    /// Its inbox's items `which` lists, of the inbox or its archive (ATM-761), with the counts.
     ///
     /// # Errors
     /// The project or its inbox can't be read.
-    fn inbox(&self, which: Listing, archived: bool) -> Result<Value>;
+    fn inbox(&self, which: Listing, archived: bool) -> Result<InboxPage>;
     /// *Asked of you* (ATM-814): the open items it left in the user's other projects with a question waiting on it.
     ///
     /// # Errors
     /// The project can't be read, or has no name to be known by elsewhere.
-    fn asked_of(&self) -> Result<Vec<Value>>;
+    fn asked_of(&self) -> Result<Vec<AskedItem>>;
     /// Its timeline in `window` (ATM-816), task events per `bucket` when given, as of `now`.
     ///
     /// # Errors
@@ -225,22 +228,22 @@ pub trait InboxChanges {
     ///
     /// # Errors
     /// What atm-lib refuses.
-    fn add_item(&mut self, item: &NewItem) -> Result<Value>;
+    fn add_item(&mut self, item: &NewItem) -> Result<ChangedItem>;
     /// An open item's new text.
     ///
     /// # Errors
     /// What atm-lib refuses.
-    fn edit_item(&mut self, id: &str, edit: &ItemEdit) -> Result<Value>;
+    fn edit_item(&mut self, id: &str, edit: &ItemEdit) -> Result<ChangedItem>;
     /// A person's decision: discarded, or restored.
     ///
     /// # Errors
     /// What atm-lib refuses.
-    fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value>;
+    fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<ChangedItem>;
     /// A reply on an item (ATM-811): a note, a question, or an answer; the reply, as stored.
     ///
     /// # Errors
     /// What atm-lib refuses.
-    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value>;
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<InboxReply>;
 }
 
 /// A project's reviews, changed (atm-lib's `review_requests`).
@@ -472,12 +475,12 @@ impl ProjectSource for Member {
             .and_then(|v| v.head())
     }
 
-    fn document(&self, path: &str) -> Result<Value> {
-        Member::document(self, path).map(|document| document.to_value())
+    fn document(&self, path: &str) -> Result<Document> {
+        Member::document(self, path)
     }
 
-    fn documents(&self, query: &str) -> Result<Value> {
-        Member::documents(self, query).map(|list| list.to_value())
+    fn documents(&self, query: &str) -> Result<DocumentList> {
+        Member::documents(self, query)
     }
 
     fn documents_stamp(&self) -> Result<Option<String>> {
@@ -492,8 +495,8 @@ impl ProjectSource for Member {
         Member::image_at(self, path, revision)
     }
 
-    fn document_at(&self, path: &str, revision: &str) -> Result<Value> {
-        Member::document_at(self, path, revision).map(|document| document.to_value())
+    fn document_at(&self, path: &str, revision: &str) -> Result<Document> {
+        Member::document_at(self, path, revision)
     }
 
     fn reviews(&self, query: &ReviewQuery) -> Result<ReviewList> {
@@ -522,18 +525,16 @@ impl ProjectSource for Member {
         Ok(Box::new(self.project_as_user()?))
     }
 
-    fn inbox(&self, which: Listing, archived: bool) -> Result<Value> {
-        let listed = inbox::list(&self.project()?, which, archived)?;
-        Ok(serde_json::json!(listed))
+    fn inbox(&self, which: Listing, archived: bool) -> Result<InboxPage> {
+        inbox::list(&self.project()?, which, archived)
     }
 
     fn inbox_as_user(&self) -> Result<Box<dyn InboxChanges>> {
         Ok(Box::new(self.project_as_user()?))
     }
 
-    fn asked_of(&self) -> Result<Vec<Value>> {
-        let asked = inbox::asked_of(&self.project()?)?;
-        Ok(asked.iter().map(|item| serde_json::json!(item)).collect())
+    fn asked_of(&self) -> Result<Vec<AskedItem>> {
+        inbox::asked_of(&self.project()?)
     }
 
     fn timeline(&self, window: Window, bucket: Option<Bucket>, now: i64) -> Result<Timeline> {
@@ -542,21 +543,21 @@ impl ProjectSource for Member {
 }
 
 impl InboxChanges for Project {
-    fn add_item(&mut self, item: &NewItem) -> Result<Value> {
+    fn add_item(&mut self, item: &NewItem) -> Result<ChangedItem> {
         // The page's: the user adding to the project shown, its own inbox
-        inbox::add(self, &item.text, None).map(|added| added.to_value())
+        inbox::add(self, &item.text, None)
     }
 
-    fn edit_item(&mut self, id: &str, edit: &ItemEdit) -> Result<Value> {
-        inbox::edit(self, id, &edit.text).map(|edited| edited.to_value())
+    fn edit_item(&mut self, id: &str, edit: &ItemEdit) -> Result<ChangedItem> {
+        inbox::edit(self, id, &edit.text)
     }
 
-    fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value> {
-        inbox::decide(self, id, decision).map(|decided| decided.to_value())
+    fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<ChangedItem> {
+        inbox::decide(self, id, decision)
     }
 
-    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {
-        inbox::reply_to(self, id, reply).map(|added| added.to_value())
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<InboxReply> {
+        inbox::reply_to(self, id, reply)
     }
 }
 

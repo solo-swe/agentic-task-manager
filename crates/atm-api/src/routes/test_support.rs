@@ -5,10 +5,12 @@
 use std::sync::{Arc, Mutex};
 
 use atm_common::ProjectEntry;
+use atm_common::document::{Document, DocumentKind, DocumentList, DocumentSummary};
+use atm_common::inbox::{ChangedItem, InboxItem, InboxReply, ReplyKind, ShownItem};
 use atm_common::workspace_record::{AddedProject, ListedProject, Registration, RemovedProject};
 use atm_common::{Claim, Error, FileStamp, Result};
 use atm_lib::foreign::ProjectVersions;
-use atm_lib::inbox::{ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
+use atm_lib::inbox::{AskedItem, InboxPage, ItemDecision, ItemEdit, ItemReply, Listing, NewItem};
 use atm_lib::query::Filters;
 use atm_lib::review_drafts::{Draft, DraftUpdate, NewDraft, Place};
 use atm_lib::review_pages::{LivePageStamp, ReviewList, ReviewPage, ReviewQuery, ReviewView};
@@ -122,7 +124,7 @@ impl Calls {
 #[derive(Clone)]
 pub(super) struct FakeFile {
     pub version: FileStamp,
-    pub document: Result<Value>,
+    pub document: Result<Document>,
     pub image: Result<(Vec<u8>, &'static str)>,
 }
 
@@ -183,6 +185,70 @@ impl Default for FakeReviews {
     }
 }
 
+/// Item `IN-<n>`, open, as Ana noted it
+pub(super) fn inbox_item(n: u64) -> InboxItem {
+    InboxItem::new(n, "Note", "Ana", "2026-11-17T10:00:00Z", None)
+}
+
+/// Item `IN-<n>` after a change, in a project without a key
+pub(super) fn changed_item(n: u64) -> ChangedItem {
+    ChangedItem {
+        item: inbox_item(n),
+        project_key: None,
+    }
+}
+
+/// Item `IN-<n>` as a listing shows it, its tasks not read
+pub(super) fn shown_item(n: u64) -> ShownItem {
+    ShownItem {
+        item: inbox_item(n),
+        project_key: None,
+        task_states: None,
+    }
+}
+
+/// A listing of these items, all open
+pub(super) fn inbox_page(items: Vec<ShownItem>) -> InboxPage {
+    InboxPage {
+        created: items.len(),
+        items,
+        discarded: 0,
+        injected: 0,
+    }
+}
+
+/// A note `id` by Ana
+pub(super) fn reply(id: &str) -> InboxReply {
+    InboxReply {
+        id: id.into(),
+        kind: ReplyKind::Note,
+        by: "Ana".into(),
+        at: "2026-11-17T10:00:00Z".into(),
+        body: "One task.".into(),
+        answers: None,
+        from_project: None,
+    }
+}
+
+/// A document of the working copy at `path`
+pub(super) fn document(path: &str) -> Document {
+    Document {
+        path: path.into(),
+        kind: DocumentKind::Markdown,
+        language: None,
+        text: Some("# A\n".into()),
+        document: "# A\n".into(),
+        line_offset: 0,
+        lines: 1,
+        bytes: 4,
+        modified_at: Some("2026-11-17T10:00:00Z".into()),
+        tracked: Some(true),
+        commit: Some("aaaa".into()),
+        revision: None,
+        submodule: None,
+    }
+}
+
 /// A file's stamp at version `n`: one of `n` bytes
 pub(super) const fn file_at(n: u64) -> FileStamp {
     FileStamp {
@@ -239,7 +305,7 @@ pub(super) struct FakeProject {
     /// What its reviews answer; an error refuses to open the project as the user
     pub reviews: Result<FakeReviews>,
     /// A file at a revision: what any is
-    pub at_revision: Result<Value>,
+    pub at_revision: Result<Document>,
     /// An image at a revision: what any is
     pub image_at: Result<(Vec<u8>, &'static str)>,
     /// What listing its reviews answers
@@ -249,15 +315,16 @@ pub(super) struct FakeProject {
     /// What a live review's page is made from (ATM-607): none, a page that isn't tagged
     pub live_stamp: Result<Option<LivePageStamp>>,
     /// What listing its inbox answers (ATM-761)
-    pub inbox: Result<Value>,
-    /// What a change of its inbox answers (the item); an error refuses to open the project as the user
-    pub inbox_changes: Result<Result<Value>>,
+    pub inbox: Result<InboxPage>,
+    /// What a change of its inbox answers: the item an item's change gives, the reply a reply gives; an error
+    /// refuses to open the project as the user
+    pub inbox_changes: Result<Result<(ChangedItem, InboxReply)>>,
     /// What *Asked of you* answers (ATM-814)
-    pub asked: Result<Vec<Value>>,
+    pub asked: Result<Vec<AskedItem>>,
     /// What its timeline answers (ATM-816)
     pub timeline: Result<Timeline>,
     /// What listing its documents answers (ATM-765)
-    pub documents: Result<Value>,
+    pub documents: Result<DocumentList>,
     /// What its documents' listing is made from: none without git
     pub documents_stamp: Result<Option<String>>,
 }
@@ -276,7 +343,11 @@ impl Default for FakeProject {
             files: Vec::new(),
             head: Some("aaaa".into()),
             reviews: Ok(FakeReviews::default()),
-            at_revision: Ok(json!({"path": "a.md", "revision": "t1"})),
+            at_revision: Ok(Document {
+                revision: Some("t1".into()),
+                modified_at: None,
+                ..document("a.md")
+            }),
             image_at: Ok((b"GIF89a".to_vec(), "image/gif")),
             listed: Ok(ReviewList {
                 reviews: Vec::new(),
@@ -285,13 +356,22 @@ impl Default for FakeProject {
             }),
             page: Ok(page(1)),
             live_stamp: Ok(None),
-            inbox: Ok(json!({"items": [], "created": 0, "discarded": 0, "injected": 0})),
-            inbox_changes: Ok(Ok(json!({"id": "IN-1", "state": "created"}))),
+            inbox: Ok(inbox_page(Vec::new())),
+            inbox_changes: Ok(Ok((changed_item(1), reply("r1")))),
             asked: Ok(Vec::new()),
             timeline: Ok(Timeline::default()),
-            documents: Ok(
-                json!({"documents": [{"path": "README.md", "title": "Read me"}], "submodules": [], "more": 0}),
-            ),
+            documents: Ok(DocumentList {
+                git: true,
+                more: 0,
+                documents: vec![DocumentSummary {
+                    path: "README.md".into(),
+                    title: "Read me".into(),
+                    bytes: 10,
+                    modified_at: "2026-11-17T10:00:00Z".into(),
+                    tracked: true,
+                }],
+                submodules: Vec::new(),
+            }),
             documents_stamp: Ok(Some("s1".into())),
         }
     }
@@ -615,12 +695,12 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.head.clone()
     }
 
-    fn document(&self, path: &str) -> Result<Value> {
+    fn document(&self, path: &str) -> Result<Document> {
         self.calls.note(Call::Document(path.into()));
         self.file(path)?.document
     }
 
-    fn documents(&self, query: &str) -> Result<Value> {
+    fn documents(&self, query: &str) -> Result<DocumentList> {
         self.calls.note(Call::Documents(query.into()));
         self.fake.documents.clone()
     }
@@ -630,7 +710,7 @@ impl ProjectSource for RecordingFake<FakeProject> {
         self.fake.documents_stamp.clone()
     }
 
-    fn document_at(&self, path: &str, revision: &str) -> Result<Value> {
+    fn document_at(&self, path: &str, revision: &str) -> Result<Document> {
         self.calls
             .note(Call::DocumentAt(path.into(), revision.into()));
         self.fake.at_revision.clone()
@@ -680,12 +760,12 @@ impl ProjectSource for RecordingFake<FakeProject> {
         }))
     }
 
-    fn inbox(&self, which: Listing, archived: bool) -> Result<Value> {
+    fn inbox(&self, which: Listing, archived: bool) -> Result<InboxPage> {
         self.calls.note(Call::Inbox(which, archived));
         self.fake.inbox.clone()
     }
 
-    fn asked_of(&self) -> Result<Vec<Value>> {
+    fn asked_of(&self) -> Result<Vec<AskedItem>> {
         self.calls.note(Call::Asked);
         self.fake.asked.clone()
     }
@@ -706,29 +786,35 @@ impl ProjectSource for RecordingFake<FakeProject> {
     }
 }
 
-/// What a fake project's inbox changes answer: the item.
-pub(super) struct FakeInbox(Result<Value>);
+/// What a fake project's inbox changes answer: the item an item's change gives, the reply a reply gives.
+pub(super) struct FakeInbox(Result<(ChangedItem, InboxReply)>);
+
+impl FakeInbox {
+    fn item(&self) -> Result<ChangedItem> {
+        self.0.clone().map(|(item, _)| item)
+    }
+}
 
 impl InboxChanges for RecordingFake<FakeInbox> {
-    fn add_item(&mut self, item: &NewItem) -> Result<Value> {
+    fn add_item(&mut self, item: &NewItem) -> Result<ChangedItem> {
         self.calls.note(Call::AddItem(item.clone()));
-        self.fake.0.clone()
+        self.fake.item()
     }
 
-    fn edit_item(&mut self, id: &str, edit: &ItemEdit) -> Result<Value> {
+    fn edit_item(&mut self, id: &str, edit: &ItemEdit) -> Result<ChangedItem> {
         self.calls.note(Call::EditItem(id.into(), edit.clone()));
-        self.fake.0.clone()
+        self.fake.item()
     }
 
-    fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<Value> {
+    fn decide_item(&mut self, id: &str, decision: &ItemDecision) -> Result<ChangedItem> {
         self.calls
             .note(Call::DecideItem(id.into(), decision.clone()));
-        self.fake.0.clone()
+        self.fake.item()
     }
 
-    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<Value> {
+    fn reply_to_item(&mut self, id: &str, reply: &ItemReply) -> Result<InboxReply> {
         self.calls.note(Call::ReplyToItem(id.into(), reply.clone()));
-        self.fake.0.clone()
+        self.fake.0.clone().map(|(_, reply)| reply)
     }
 }
 

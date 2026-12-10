@@ -91,7 +91,7 @@ fn stamped(body: Value, now: i64) -> Value {
     out
 }
 
-fn ok_json(body: &Value, tag: Option<&str>) -> Response {
+fn ok_json<T: serde::Serialize + ?Sized>(body: &T, tag: Option<&str>) -> Response {
     send(
         StatusCode::OK,
         to_json(body).into_bytes(),
