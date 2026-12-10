@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 935,
+    "next_number": 936,
     "review": "async"
   },
   "tasks": [
@@ -12480,11 +12480,12 @@
         "01a260e5-e86e-7536-94a3-2f8ebdff18f9",
         "01a260e6-c13d-72d8-9e35-19c24be24449",
         "01a260e9-0135-7432-beb5-f0b47fb4dc6b",
-        "01a26110-503e-7218-8cb1-3655acee442c"
+        "01a26110-503e-7218-8cb1-3655acee442c",
+        "01a26138-bc84-7049-9ef0-dd950a4816f4"
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T17:46:32Z",
+      "updated_at": "2026-12-10T18:30:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12774,9 +12775,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-10T16:28:24Z",
-      "updated_at": "2026-12-10T17:37:43Z",
+      "updated_at": "2026-12-10T18:25:05Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -12790,15 +12791,14 @@
       "number": 929,
       "started_at": "2026-12-10T16:36:47Z",
       "started_by": "claude:04883633",
-      "commit": "98a17ef5d6591e687f62963ffc3d617778cb4344",
+      "commit": "91daae76640ef8671871f303d839ce97661a4634",
       "code_reviews": [
         {
           "id": "01a260f5-4ef4-76f7-b1aa-1432b07443e4",
           "ref": "CR-291"
         }
       ],
-      "review_requested_at": "2026-12-10T17:16:59Z",
-      "review_state": "changes_requested",
+      "review_requested_at": "2026-12-10T18:25:05Z",
       "notes": [
         {
           "at": "2026-12-10T17:16:59Z",
@@ -12811,9 +12811,22 @@
           "kind": "rejection",
           "text": "CR-291 round 1: 2 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-10T18:25:05Z",
+          "kind": "review",
+          "text": "CR-291: round 2",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-10T17:37:43Z"
+      "reviews": [
+        {
+          "from": "2026-12-10T17:16:59Z",
+          "to": "2026-12-10T17:37:43Z",
+          "outcome": "changes_requested"
+        }
+      ],
+      "review_state": "waiting"
     },
     {
       "id": "01a260c8-df8b-7532-9f02-9ae22db8f3de",
@@ -12988,6 +13001,45 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 934
+    },
+    {
+      "id": "01a26138-bc84-7049-9ef0-dd950a4816f4",
+      "name": "The stored records of typed fields: ProjectEntry, Release, Sprint, Component, the inbox, the coordination record, the workspaces",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "From CR-291 c7 (`ProjectEntry`: \"turn these into typed fields\") and c8 (`Release`: \"typed fields here as well\").\n\nEvery stored record in atm-common is a struct of typed fields, read and written by serde, rather than a `Map<String, Value>` behind getters. Fields that only atm writes are typed: IDs are `ProjectId`, `ReleaseId`, …, times are `Instant`, states are enums, addresses are `ProjectAddress`, a pull request is a `PullRequestRef`, and so on.\n\nThe records:\n- `ProjectEntry`\n- `WorkspaceRecord`\n- `AccessRecord`\n- `Release`\n- `Sprint`\n- `Component`\n- `InboxItem` and `Inbox`\n- `CoordinationRecord` and its entries: `Claim`, `Completion`, `WaitingEntry`, `Resolution`\n- `ProjectRecord`, except `meta`, which is ATM-934's\n\n`Task` is ATM-932's.\n\nRules (as ATM-932's):\n- A file atm wrote reads and writes back byte for byte the same: the same field order, and its unknown fields kept, after the known ones (`#[serde(flatten)]`).\n- A stored field of the wrong type is read as absent, and `atm db doctor` names it.\n- The vocabulary's checks stay where they are and build the typed record.\n- Each record's tests cover a round trip, unknown fields, malformed fields, and each change it makes.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a260e9-0135-7432-beb5-f0b47fb4dc6b"
+      ],
+      "files": [
+        "crates/atm-common/src/project_entry.rs",
+        "crates/atm-common/src/release.rs",
+        "crates/atm-common/src/sprint.rs",
+        "crates/atm-common/src/component.rs",
+        "crates/atm-common/src/inbox/item.rs",
+        "crates/atm-common/src/coordination/entry.rs",
+        "crates/atm-common/src/workspace_record.rs",
+        "crates/atm-common/src/access_record.rs"
+      ],
+      "created_at": "2026-12-10T18:30:37Z",
+      "updated_at": "2026-12-10T18:30:37Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T18:30:37Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 935
     }
   ]
 }

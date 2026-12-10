@@ -29,11 +29,31 @@ impl Instant {
         Self { seconds }
     }
 
+    /// The time `millis` milliseconds after 1970-01-01T00:00:00Z (or before, negative), to the second: the fraction
+    /// of one is dropped, towards the earlier second.
+    #[must_use]
+    pub const fn from_unix_millis(millis: i64) -> Self {
+        Self::from_unix_seconds(millis.div_euclid(1000))
+    }
+
+    /// The time `nanos` nanoseconds after 1970-01-01T00:00:00Z, to the second (a file stamp's modification time); the
+    /// latest time there is past `i64`'s seconds.
+    #[must_use]
+    pub fn from_unix_nanos(nanos: u128) -> Self {
+        Self::from_unix_seconds(i64::try_from(nanos / 1_000_000_000).unwrap_or(i64::MAX))
+    }
+
     /// Seconds since 1970-01-01T00:00:00Z, for what counts time that way (the system's file times, a lock file's
     /// stamp, a time zone's offset).
     #[must_use]
     pub const fn unix_seconds(self) -> i64 {
         self.seconds
+    }
+
+    /// Milliseconds since 1970-01-01T00:00:00Z, as the dashboard counts time (its statistics' periods).
+    #[must_use]
+    pub const fn unix_millis(self) -> i64 {
+        self.seconds.saturating_mul(1000)
     }
 
     /// The current time; in a debug build, `ATM_NOW` (a time as atm writes one) replaces it, for the CLI suite and

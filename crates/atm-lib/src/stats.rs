@@ -61,7 +61,7 @@ pub(crate) struct Item {
 
 /// A time in ms since 1970, as the page counts time (and the period it asks for).
 pub(crate) fn millis(at: Instant) -> i64 {
-    at.unix_seconds().saturating_mul(1000)
+    at.unix_millis()
 }
 
 /// A time written on a task, in ms.

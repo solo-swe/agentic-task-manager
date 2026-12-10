@@ -9,7 +9,7 @@ use crate::runtime::MemoryRuntime;
 /// 2026-11-01T00:00:00Z in ms (the stats' unit), and n minutes after it
 const T0: i64 = 1_793_491_200_000;
 fn at(minutes: i64) -> atm_common::Instant {
-    atm_common::Instant::from_unix_seconds((T0 + minutes * 60_000) / 1000)
+    atm_common::Instant::from_unix_millis(T0 + minutes * 60_000)
 }
 
 #[test]

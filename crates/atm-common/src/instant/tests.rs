@@ -116,6 +116,30 @@ fn a_system_time_is_the_time_it_says_to_the_second() {
     assert_eq!(Instant::from(before).to_string(), "1969-12-31T23:59:00Z");
 }
 
+/// Milliseconds (the dashboard's) and nanoseconds (a file stamp's) since 1970 are read to the second, a fraction of
+/// one dropped towards the earlier second; a time is given back in milliseconds whole
+#[test]
+fn milliseconds_and_nanoseconds_since_1970_are_read_to_the_second() {
+    let half_past = at("2026-05-01T08:30:00Z");
+    assert_eq!(Instant::from_unix_millis(1_777_624_200_900), half_past);
+    assert_eq!(Instant::from_unix_millis(-1), at("1969-12-31T23:59:59Z"));
+    assert_eq!(half_past.unix_millis(), 1_777_624_200_000);
+    assert_eq!(
+        Instant::from_unix_millis(half_past.unix_millis()),
+        half_past
+    );
+    assert_eq!(
+        Instant::from_unix_nanos(1_777_624_200_999_999_999),
+        half_past
+    );
+    assert_eq!(Instant::from_unix_nanos(0), Instant::EPOCH);
+    assert_eq!(
+        Instant::from_unix_nanos(u128::MAX),
+        Instant::from_unix_seconds(i64::MAX),
+        "past i64's seconds, the latest time"
+    );
+}
+
 #[test]
 fn now_is_a_time_after_atms_first() {
     assert!(Instant::now() > at("2023-11-14T22:13:20Z"));
