@@ -1,13 +1,11 @@
 //! Recording a commit that exists (`atm vcs commit --record`, T-343): the one a rebase or a cherry-pick made of the
 //! task's commit, on the current branch, without committing anything.
 
+use super::commit::{needs_git, record_on_task, short_id};
+use crate::project::Project;
 use atm_common::py::repr_str;
 use atm_common::{Error, Result};
 use atm_vcs::Vcs;
-use serde_json::{Value, json};
-
-use super::commit::{needs_git, record_on_task};
-use crate::project::Project;
 
 /// Whether `id` appears in `text` as a whole word (not inside a longer ID: no letter, digit, `_` or `-` on either
 /// side).
@@ -38,8 +36,40 @@ fn names_of(document: &atm_common::ProjectRecord, task: &atm_common::Task) -> Ve
     names
 }
 
-/// `atm vcs commit --record`: record an existing commit on the current branch on the task. Returns `{task, commit,
-/// recorded, summary, hint}`: the hint when the commit's message names the task by none of its names.
+/// An existing commit `atm vcs commit --record` recorded on a task. `--json` prints it as it is, every field always
+/// there (ATM-679, audit C11): `hint` null when there is none.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RecordedCommit {
+    /// The task's stored ID
+    pub task: String,
+    /// Its full object ID
+    pub commit: String,
+    /// The commit message's first line
+    pub summary: String,
+    /// Always true: what a reader of `--json` checks that the commit was recorded by
+    pub recorded: bool,
+    /// When the message names the task by none of its names: whether it is the task's commit at all
+    pub hint: Option<String>,
+}
+
+impl RecordedCommit {
+    /// What `atm vcs commit --record` says: the task, the commit's short ID and its summary, then the hint
+    #[must_use]
+    pub fn lines(&self) -> Vec<String> {
+        let line = format!(
+            "{}: recorded {} {}",
+            self.task,
+            short_id(&self.commit),
+            self.summary
+        );
+        std::iter::once(line.trim_end().to_string())
+            .chain(self.hint.iter().map(|hint| format!("  {hint}")))
+            .collect()
+    }
+}
+
+/// `atm vcs commit --record`: record an existing commit on the current branch on the task, with a hint when the
+/// commit's message names the task by none of its names.
 ///
 /// # Errors
 /// No git repository, an option given as the revision, no such commit, one not on the current branch.
@@ -48,7 +78,7 @@ pub fn record_commit(
     vcs: Option<&Vcs>,
     task_id: &str,
     rev: &str,
-) -> Result<Value> {
+) -> Result<RecordedCommit> {
     let vcs = needs_git(vcs)?;
     let given = atm_vcs::Rev::new(rev).map_err(|_| {
         Error::Invalid(format!(
@@ -63,7 +93,7 @@ pub fn record_commit(
     if !vcs.in_history(&commit) {
         return Err(Error::failed(format!(
             "{} is not on the current branch (an ancestor of HEAD)",
-            &sha[..7.min(sha.len())]
+            short_id(&sha)
         )));
     }
     let text = vcs.message(&commit)?;
@@ -72,8 +102,14 @@ pub fn record_commit(
     let shown = names.get(1).unwrap_or(&names[0]).clone();
     let hint = (!names.iter().any(|n| mentions(&text, n)))
         .then(|| format!("its message doesn't mention {shown}: is it the task's commit?"));
-    let summary = text.lines().next().unwrap_or_default();
-    Ok(json!({"task": names[0], "commit": sha, "recorded": true, "summary": summary, "hint": hint}))
+    let summary = text.lines().next().unwrap_or_default().to_string();
+    Ok(RecordedCommit {
+        task: names[0].clone(),
+        commit: sha,
+        summary,
+        recorded: true,
+        hint,
+    })
 }
 
 #[cfg(test)]

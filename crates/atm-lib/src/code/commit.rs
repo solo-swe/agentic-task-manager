@@ -6,7 +6,7 @@ use atm_common::py::{py_str, strip};
 use atm_common::{Actor, Claim, Error, Result, TASK_DIR, TASKS_FILE, Task};
 use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::lookup::{no_task, task_at};
 use crate::project::Project;
@@ -114,8 +114,38 @@ pub fn folder_changes(
     Ok(changed)
 }
 
+/// A commit `atm vcs commit` made for a task and recorded on it: `--json` prints it as it is.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TaskCommit {
+    /// The task's stored ID
+    pub task: String,
+    /// Its full object ID
+    pub commit: String,
+    pub message: String,
+    /// What went in, relative to the repository: the files named, the task file, and the inbox when git has it
+    pub files: Vec<String>,
+}
+
+impl TaskCommit {
+    /// What `atm vcs commit` says: the task, the commit's short ID and its message's first line.
+    #[must_use]
+    pub fn line(&self) -> String {
+        format!(
+            "{}: committed {} {}",
+            self.task,
+            short_id(&self.commit),
+            self.message.lines().next().unwrap_or_default()
+        )
+    }
+}
+
+/// A commit's short ID, as git shows it: its first seven characters.
+pub(super) fn short_id(commit: &str) -> &str {
+    &commit[..7.min(commit.len())]
+}
+
 /// `atm vcs commit`: commit exactly `files` (relative to the repository) plus tasks.json, with the workflow's message,
-/// then record the commit on the task. Returns `{task, commit, message, files}`.
+/// then record the commit on the task.
 ///
 /// # Errors
 /// No git repository or no files, an unknown task, an empty message, what git refuses.
@@ -125,7 +155,7 @@ pub fn commit_task(
     task_id: &str,
     files: &[String],
     message: Option<&str>,
-) -> Result<Value> {
+) -> Result<TaskCommit> {
     let vcs = needs_git(vcs)?;
     if files.is_empty() {
         return Err(Error::Invalid(
@@ -183,7 +213,12 @@ pub fn commit_task(
     }
     let sha = vcs.commit(&picked, &text)?;
     let task = record_on_task(project, task_id, &sha)?;
-    Ok(json!({"task": task.id(), "commit": sha, "message": text, "files": picked}))
+    Ok(TaskCommit {
+        task: task.id().unwrap_or(task_id).to_string(),
+        commit: sha,
+        message: text,
+        files: picked,
+    })
 }
 
 /// The commit the project's working copy at `root` is on, by its full object ID, through the project's version

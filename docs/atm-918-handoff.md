@@ -180,7 +180,9 @@ Left, roughly in the order I would take it:
    and the listeners (`watch`, `wait`, `inbox`, `unread_line`, `watch_state`, `reminder`) take one. The stored
    task fields that name an actor (a claim's `agent`, `started_by`, a change's `by`) stay strings in the task
    model, compared with an `Actor` by its name (`PartialEq<str>`): typing them is the task model's, not a reason
-   to change what is stored. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`,
+   to change what is stored. What `atm vcs commit` makes is a `TaskCommit` and what `--record` records a
+   `RecordedCommit`, each saying itself (`line`, `lines`); the workflow's commit template and trailer rule are still
+   read from its map, with the rest of the settings. Still JSON: the stores' stamps (`Store::stamp`, `shown_stamp`, a member's `stamp`,
    `others_version`, `reviews_stamp`, `live_page_stamp`), read by name in the routes for `ETag`s and the size limit:
    a `StoreStamp` is a slice of its own.
 5. ~~**atm-db's registry**~~ Done: a workspace's look is atm-common's `WorkspaceLook` (`look`, `edit_look`,

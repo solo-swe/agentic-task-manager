@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use atm_common::py::py_str;
 use atm_common::{Error, Result};
 use atm_lib::Project;
 use atm_lib::actor::agent_identity;
@@ -135,28 +134,13 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                         "--record records an existing commit: no --file, --dir or --message".into(),
                     ));
                 }
-                let result = record_commit(&mut project, vcs, &task_id, &rev)?;
+                let recorded = record_commit(&mut project, vcs, &task_id, &rev)?;
                 if ctx.json {
-                    // Every field the text says, always there (ATM-679, audit C11): `hint` null when there is none
-                    print_json(&json!({
-                        "task": result["task"],
-                        "commit": result["commit"],
-                        "summary": result["summary"],
-                        "recorded": true,
-                        "hint": result["hint"],
-                    }));
-                    return Ok(());
-                }
-                let sha = py_str(&result["commit"]);
-                let line = format!(
-                    "{}: recorded {} {}",
-                    py_str(&result["task"]),
-                    &sha[..7.min(sha.len())],
-                    py_str(&result["summary"])
-                );
-                println!("{}", line.trim_end());
-                if let Some(hint) = result["hint"].as_str() {
-                    println!("  {hint}");
+                    print_json(&json!(recorded));
+                } else {
+                    for line in recorded.lines() {
+                        println!("{line}");
+                    }
                 }
                 return Ok(());
             }
@@ -168,32 +152,13 @@ pub fn run(command: VcsCommand, ctx: Context, cwd: &Path) -> Result<()> {
                     }
                 }
             }
-            let result = commit_task(&mut project, vcs, &task_id, &files, message.as_deref())?;
+            let made = commit_task(&mut project, vcs, &task_id, &files, message.as_deref())?;
             if ctx.json {
-                print_json(&result);
+                print_json(&json!(made));
                 return Ok(());
             }
-            let sha = py_str(&result["commit"]);
-            let first = py_str(&result["message"])
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .to_string();
-            super::say(
-                cwd,
-                &format!(
-                    "{}: committed {} {first}",
-                    py_str(&result["task"]),
-                    &sha[..7.min(sha.len())]
-                ),
-            );
-            let listed: Vec<String> = result["files"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(py_str)
-                .collect();
-            println!("  {}", listed.join(", "));
+            super::say(cwd, &made.line());
+            println!("  {}", made.files.join(", "));
         }
         VcsCommand::Pr {
             ids,

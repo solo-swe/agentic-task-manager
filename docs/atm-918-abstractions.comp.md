@@ -53,7 +53,7 @@ flowchart TB
     ReviewPages["ReviewList, ListedReview; ReviewPage, ReviewView, ViewFile, ShownChain, ShownComment, ShownDraft"]:::done
     ReviewListen["ReviewEvent, HeardComment, HeardDecision, ReviewSubmission; HookAnswer"]:::done
     Actor["Actor: User or Agent (AgentId, Harness), in atm-common; is_agent, the identities, the listeners"]:::done
-    Commit["code/commit, commit_record"]:::todo
+    Commit["TaskCommit, RecordedCommit (code/commit, commit_record)"]:::done
     Misc["archive, check, edit, agents/status, agents/install, sprint views' settings, components/moving, served vocabulary"]:::todo
     SprintReport["SprintReport (a sprint's close report)"]:::todo
     Doctor["reviews doctor"]:::kept
@@ -76,10 +76,11 @@ flowchart TB
 
 ## Where the work is
 
-- **Done last:** `Actor` in atm-common (a user or an agent: who works on a project, who wrote a comment, whom the
-  listeners tell); before it, what the listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
+- **Done last:** what `atm vcs commit` makes and records (`TaskCommit`, `RecordedCommit`); before it, `Actor` in
+  atm-common (a user or an agent: who works on a project, who wrote a comment, whom the listeners tell), what the
+  listeners tell (`ReviewEvent`) and the hook's answer (`HookAnswer`), the
   review pages (`ReviewList`, `ReviewPage`), a folder added to a workspace, the task snapshot, the workspaces and
   the registry.
-- **Next:** code/commit, then the stores' stamps.
+- **Next:** the stores' stamps (`StoreStamp`), then the rest of step 6.
 - **Then:** the rest of step 6 (red in atm-lib), the `Source` traits' remaining `Value` returns (amber: stats,
   worktrees, timeline and the workspaces are typed), step 7, the rename, the docs, coverage and the review.

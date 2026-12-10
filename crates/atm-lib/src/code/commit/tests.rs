@@ -6,7 +6,7 @@ use atm_vcs::Vcs;
 use serde_json::{Value, json};
 
 use super::super::test_support::{FakeRepository, NOW, project, stored};
-use super::{commit_message, commit_task, folder_changes};
+use super::{TaskCommit, commit_message, commit_task, folder_changes};
 use crate::project::Project;
 
 /// T-1 in progress, T-2 another agent's (its files a folder), T-0 archived; `meta` and `claims` as given
@@ -78,14 +78,32 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
         ]
     );
     assert_eq!(message, "feat(T-1): Fix it");
+    // Served in this order
     assert_eq!(
-        made,
-        json!({"task": "T-1", "commit": made["commit"], "message": "feat(T-1): Fix it", "files": files})
+        json!(made).to_string(),
+        json!({"task": "T-1", "commit": made.commit, "message": "feat(T-1): Fix it", "files": files})
+            .to_string()
     );
     // Recorded on the task, as the project's actor, at its clock's time
     let task = stored(&p, "T-1");
-    assert_eq!(task["commit"], made["commit"]);
+    assert_eq!(task["commit"], json!(made.commit));
     assert_eq!(task["updated_at"], json!(NOW));
+}
+
+#[test]
+fn a_commit_says_its_task_short_id_and_its_messages_first_line() {
+    let made = |commit: &str, message: &str| TaskCommit {
+        task: "T-1".into(),
+        commit: commit.into(),
+        message: message.into(),
+        files: Vec::new(),
+    };
+    assert_eq!(
+        made("0123456789abcdef", "feat(T-1): Fix it\n\nWhy.").line(),
+        "T-1: committed 0123456 feat(T-1): Fix it"
+    );
+    // An ID shorter than seven characters is shown whole
+    assert_eq!(made("abc", "x").line(), "T-1: committed abc x");
 }
 
 #[test]

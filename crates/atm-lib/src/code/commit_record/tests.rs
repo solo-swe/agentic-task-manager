@@ -2,10 +2,10 @@
 //! recorded, and the hint when one's message names the task by none of its names.
 
 use atm_common::Error;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::super::test_support::{FakeRepository, SHA, project, stored};
-use super::{mentions, record_commit};
+use super::{RecordedCommit, mentions, record_commit};
 use crate::project::Project;
 
 fn plain() -> Project {
@@ -19,10 +19,14 @@ fn plain() -> Project {
 }
 
 /// The hint recording a commit with `message` gives
-fn hint_for(p: &mut Project, task: &str, message: &str) -> Value {
+fn hint_for(p: &mut Project, task: &str, message: &str) -> Option<String> {
     let vcs = FakeRepository::with_commit("abc1234", message, true);
-    record_commit(p, Some(&vcs.handle()), task, "abc1234").unwrap()["hint"].clone()
+    record_commit(p, Some(&vcs.handle()), task, "abc1234")
+        .unwrap()
+        .hint
 }
+
+const HINT: &str = "its message doesn't mention T-1: is it the task's commit?";
 
 #[test]
 fn a_task_id_is_mentioned_only_as_a_whole_word() {
@@ -39,9 +43,15 @@ fn a_commit_on_the_branch_is_recorded_with_its_summary() {
     let mut p = plain();
     let named = FakeRepository::with_commit("abc1234", "fix(T-1): the fix\n\nbody", true);
     let recorded = record_commit(&mut p, Some(&named.handle()), "T-1", "abc1234").unwrap();
+    // Served in this order, every field there, the hint null without one
     assert_eq!(
-        recorded,
-        json!({"task": "T-1", "commit": SHA, "recorded": true, "summary": "fix(T-1): the fix", "hint": null})
+        json!(recorded).to_string(),
+        json!({"task": "T-1", "commit": SHA, "summary": "fix(T-1): the fix", "recorded": true, "hint": null})
+            .to_string()
+    );
+    assert_eq!(
+        recorded.lines(),
+        ["T-1: recorded 0123456 fix(T-1): the fix"]
     );
     assert_eq!(stored(&p, "T-1")["commit"], json!(SHA));
 }
@@ -50,8 +60,23 @@ fn a_commit_on_the_branch_is_recorded_with_its_summary() {
 fn a_commit_whose_message_names_another_task_is_recorded_with_a_hint() {
     let mut p = plain();
     assert_eq!(
-        hint_for(&mut p, "T-1", "fix(T-12): another"),
-        json!("its message doesn't mention T-1: is it the task's commit?")
+        hint_for(&mut p, "T-1", "fix(T-12): another").as_deref(),
+        Some(HINT)
+    );
+}
+
+#[test]
+fn a_recorded_commit_says_its_hint_under_it_and_no_trailing_space_without_a_summary() {
+    let recorded = RecordedCommit {
+        task: "T-1".into(),
+        commit: SHA.into(),
+        summary: String::new(),
+        recorded: true,
+        hint: Some(HINT.into()),
+    };
+    assert_eq!(
+        recorded.lines(),
+        ["T-1: recorded 0123456".to_string(), format!("  {HINT}")]
     );
 }
 
@@ -71,12 +96,12 @@ fn with_task_keys_the_key_an_earlier_prefixs_key_or_an_alias_names_the_task() {
         "feat(ATM-3): x",
         &format!("x ({uuid})"),
     ] {
-        assert_eq!(hint_for(&mut p, uuid, message), Value::Null, "{message}");
+        assert_eq!(hint_for(&mut p, uuid, message), None, "{message}");
     }
     // Named by none: the hint shows its key
     assert_eq!(
-        hint_for(&mut p, uuid, "feat(ATM-8): x"),
-        json!("its message doesn't mention ATM-7: is it the task's commit?")
+        hint_for(&mut p, uuid, "feat(ATM-8): x").as_deref(),
+        Some("its message doesn't mention ATM-7: is it the task's commit?")
     );
 }
 
