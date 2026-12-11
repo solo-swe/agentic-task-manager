@@ -6,11 +6,11 @@
   import { boardSearch } from './board-search.svelte';
   import type { ProjectEntry } from '../load';
   import { dashboard } from '../state.svelte';
-  import { kindStyle, priorityStyle, typeStyle } from '../theme';
-  import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
+  import { kindStyle } from '../theme';
   import KanbanScroll from '../kanban/KanbanScroll.svelte';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import ProjectColorLegend from './ProjectColorLegend.svelte';
+  import SummaryChips from './SummaryChips.svelte';
   import { projectColor, projectColors } from '../project-colors';
   import TaskKey from '../ui/TaskKey.svelte';
   import ReviewLink from '../details/ReviewLink.svelte';
@@ -46,7 +46,6 @@
   );
   const colorOf = (id: string) => projectColor(colors.get(id) ?? 0);
   const KINDS = { todo: 'todo', active: 'active', review: 'review', blocked: 'blocked', done: 'done' } as const;
-  const LABELS_SHOWN = 2;
 
   /** The card's last line, by column (allboard.ts, shared with All's List) */
   const status = ({ card }: AllBoardCard, column: string) => cardStatus(card, column, dashboard.loadedAt);
@@ -70,7 +69,6 @@
       <KanbanScroll>
         {#each column.cards as item (item.project.id + '/' + item.card.id)}
           {@const card = item.card}
-          {@const ts = typeStyle(card.type ?? '')}
           {@const line = status(item, column.id)}
           <div
             class="kanban-card board-card"
@@ -95,27 +93,7 @@
                 >
               {/if}
               <span class="kanban-card-id"><TaskKey task={card} /></span>
-              <span class="badge" style="background:{ts.bg};color:{ts.color}">{card.type}</span>
-              {#if card.priority}
-                {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
-                <span
-                  class="badge priority-badge"
-                  data-priority={card.priority}
-                  style="background:{ps.bg};color:{ps.color}">{card.priority}</span
-                >
-              {/if}
-              {#if card.labels.length}
-                <span class="label-chips compact"
-                  >{#each card.labels.slice(0, LABELS_SHOWN) as label (label)}<span
-                      class="label-chip"
-                      data-label={label}
-                      title="Label: {label}">{label}</span
-                    >{/each}{#if card.labels.length > LABELS_SHOWN}<span
-                      class="label-chip label-more"
-                      title={card.labels.join(', ')}>+{card.labels.length - LABELS_SHOWN}</span
-                    >{/if}</span
-                >
-              {/if}
+              <SummaryChips {card} compact />
             </div>
             <!-- A real link (ATM-698): the task on its project's page; a plain click opens its details over the board -->
             <a

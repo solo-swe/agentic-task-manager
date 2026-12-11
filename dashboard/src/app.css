@@ -1670,6 +1670,25 @@ li.customize-option {
 .customize-end {
   height: var(--space-4);
 }
+/* A chip's text or color (ATM-905), at the row's end */
+.customize-look {
+  margin-left: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--text-xs);
+  padding: 0 var(--space-1);
+}
+/* A chip shown as color on a card (ATM-905): a swatch, its name in its tooltip and for screen readers */
+.chip-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-round);
+  align-self: center;
+}
 .customize-problem {
   color: var(--red);
   font-size: var(--text-sm);

@@ -25,7 +25,8 @@ test.describe('edge cases', () => {
 
   test('unknown status renders with the todo style but is not counted as todo', async ({ page }) => {
     await expect(card(page, 'T-002')).toHaveClass(/status-review kind-none/);
-    const statusBadge = card(page, 'T-002').locator('.task-meta .badge').nth(1);
+    // After its kind and priority (ATM-905)
+    const statusBadge = card(page, 'T-002').locator('.task-meta .badge').nth(2);
     await expect(statusBadge).toHaveText('Review');
     await expect(statusBadge).toHaveCSS('color', MUTED);
     await openFilters(page);

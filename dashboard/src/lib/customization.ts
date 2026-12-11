@@ -1,14 +1,36 @@
 // The user's customization (docs/ui-simplification-design.md §5.1, ATM-903): which tabs each view shows, in which
-// order. A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
+// order, and which chips task cards show, in which order, each as text or color (§5.2, ATM-905). A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
 // shows, and the All Projects view. One at least is always shown. atm keeps it (api/customization.ts); what it answers,
 // or the page's own copy, is read here as atm reads it: a tab this dashboard doesn't know left out, one it lacks added
-// hidden at the end, a view showing nothing its default.
+// hidden at the end, a view showing nothing its default; the chips the same way, though cards may show none.
 import type { OverviewTab } from './address';
 import { ALL_TABS, PROJECT_TABS, type ViewId } from './tabs';
 
 export interface ViewTab<T extends string = string> {
   tab: T;
   shown: boolean;
+}
+
+/** The chips a task card can show (§5.2), in their default order: what describes a task. Those saying where it stands
+ * (its sprint, stage, review, branch) aren't chosen: a card shows them when they apply */
+export const CARD_CHIPS = ['priority', 'kind', 'labels', 'components'] as const;
+export type CardChipName = (typeof CARD_CHIPS)[number];
+
+export const CHIP_LABELS: Record<CardChipName, string> = {
+  priority: 'Priority',
+  kind: 'Kind',
+  labels: 'Labels',
+  components: 'Components',
+};
+
+/** How a card shows a chip: its name (the badge cards have always had), or a swatch of its color, its name in its
+ * tooltip and for screen readers */
+export type ChipLook = 'text' | 'color';
+
+export interface CardChip {
+  chip: CardChipName;
+  shown: boolean;
+  look: ChipLook;
 }
 
 export type ProjectView = ViewTab<ViewId>[];
@@ -21,6 +43,8 @@ export interface Customization {
   all_projects_view: AllProjectsView;
   /** All Projects' Overview shows its timeline strip */
   timeline_strip: boolean;
+  /** The chips task cards show, in their order, each as text or color: every chip, shown or not */
+  card_chips: CardChip[];
 }
 
 /** The page a view is of: a project's (every project's), or All Projects' */
@@ -29,21 +53,32 @@ export type Page = 'project' | 'all';
 const viewOf = <T extends string>(tabs: readonly T[], shown: readonly T[]): ViewTab<T>[] =>
   tabs.map((tab) => ({ tab, shown: shown.includes(tab) }));
 
-/** A new user's (§5.1): projects show Kanban only, All Projects its Overview only, without the timeline strip */
+/** Every chip, in `order`, those in `shown` shown, each as text */
+const chipsOf = (order: readonly CardChipName[], shown: readonly CardChipName[]): CardChip[] =>
+  order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
+
+/** The chips in the order cards had them before they could be chosen */
+const CARDS_AS_THEY_WERE: CardChipName[] = ['kind', 'priority', 'components', 'labels'];
+
+/** A new user's (§5.1, §5.2): projects show Kanban only, All Projects its Overview only, without the timeline strip;
+ * cards their priority only, as text */
 export function defaultCustomization(): Customization {
   return {
     project_view: viewOf(PROJECT_TABS, ['kanban']),
     all_projects_view: viewOf(ALL_TABS, ['projects']),
     timeline_strip: false,
+    card_chips: chipsOf(CARD_CHIPS, ['priority']),
   };
 }
 
-/** Show everything (§5.4): every tab of both views, in the default order, and the timeline strip */
+/** Show everything (§5.4): every tab of both views, in the default order, the timeline strip, and every chip as text,
+ * in the order cards had them */
 export function everything(): Customization {
   return {
     project_view: viewOf(PROJECT_TABS, PROJECT_TABS),
     all_projects_view: viewOf(ALL_TABS, ALL_TABS),
     timeline_strip: true,
+    card_chips: chipsOf(CARDS_AS_THEY_WERE, CARDS_AS_THEY_WERE),
   };
 }
 
@@ -63,6 +98,23 @@ function viewFrom<T extends string>(entries: unknown, tabs: readonly T[]): ViewT
   return view.some((t) => t.shown) ? view : null;
 }
 
+/** The cards' chips `entries` (a record's) give: each entry naming a chip, the first for a chip only, in their order,
+ * then each chip no entry names, hidden, as text; null when `entries` isn't a list */
+function chipsFrom(entries: unknown): CardChip[] | null {
+  if (!Array.isArray(entries)) return null;
+  const chips: CardChip[] = [];
+  for (const entry of entries) {
+    if (!isObject(entry) || typeof entry.shown !== 'boolean' || (entry.look !== 'text' && entry.look !== 'color'))
+      continue;
+    const chip = entry.chip as CardChipName;
+    if (CARD_CHIPS.includes(chip) && !chips.some((c) => c.chip === chip))
+      chips.push({ chip, shown: entry.shown, look: entry.look });
+  }
+  for (const chip of CARD_CHIPS)
+    if (!chips.some((c) => c.chip === chip)) chips.push({ chip, shown: false, look: 'text' });
+  return chips;
+}
+
 /** `value` (atm's answer, or the page's copy) read as a customization: what isn't one is the defaults' */
 export function readCustomization(value: unknown): Customization {
   const defaults = defaultCustomization();
@@ -71,7 +123,31 @@ export function readCustomization(value: unknown): Customization {
     project_view: viewFrom(record.project_view, PROJECT_TABS) ?? defaults.project_view,
     all_projects_view: viewFrom(record.all_projects_view, ALL_TABS) ?? defaults.all_projects_view,
     timeline_strip: typeof record.timeline_strip === 'boolean' ? record.timeline_strip : defaults.timeline_strip,
+    card_chips: chipsFrom(record.card_chips) ?? defaults.card_chips,
   };
+}
+
+/** The chips cards show, in their order */
+export function shownChips(chips: readonly CardChip[]): CardChip[] {
+  return chips.filter((c) => c.shown);
+}
+
+/** The chips as a list's rows (`ViewList`'s): each by its name, shown or not */
+export function chipRows(chips: readonly CardChip[]): ViewTab<CardChipName>[] {
+  return chips.map(({ chip, shown }) => ({ tab: chip, shown }));
+}
+
+/** `chips` in `rows`' order, each shown as they say, its look kept */
+export function withChipRows(chips: readonly CardChip[], rows: readonly ViewTab<CardChipName>[]): CardChip[] {
+  return rows.flatMap(({ tab, shown }) => {
+    const chip = chips.find((c) => c.chip === tab);
+    return chip ? [{ ...chip, shown }] : [];
+  });
+}
+
+/** A copy of `chips` with `chip` shown as `look` */
+export function withLook(chips: readonly CardChip[], chip: CardChipName, look: ChipLook): CardChip[] {
+  return chips.map((c) => (c.chip === chip ? { ...c, look } : c));
 }
 
 /** The tabs a view shows, in its order */
@@ -91,10 +167,15 @@ export function withView(c: Customization, page: Page, view: ViewTab[]): Customi
     : { ...c, all_projects_view: view as AllProjectsView };
 }
 
+/** A copy of `view` with `tab` shown or hidden, whatever the others are */
+export function setShown<T extends string>(view: readonly ViewTab<T>[], tab: T, shown: boolean): ViewTab<T>[] {
+  return view.map((t) => (t.tab === tab ? { ...t, shown } : t));
+}
+
 /** A copy of `view` with `tab` shown or hidden; the same tabs when that would hide its last shown one (one stays) */
 export function toggle<T extends string>(view: readonly ViewTab<T>[], tab: T, shown: boolean): ViewTab<T>[] {
   if (!shown && shownTabs(view).every((t) => t === tab)) return [...view];
-  return view.map((t) => (t.tab === tab ? { ...t, shown } : t));
+  return setShown(view, tab, shown);
 }
 
 /** Whether `tab` is `view`'s last shown tab, which can't be hidden */

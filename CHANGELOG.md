@@ -32,6 +32,14 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   `{"before": <project> | null}` (last), as JSON from atm's own page with its token, and the app's
   `move_workspace_project` command, from atm-lib's `Workspaces::move_listed_project`; a project before itself is a
   400, one the workspace doesn't list a 404. It answers the workspace's order.
+- **The chips task cards show** (ATM-905, §5.2): Customization's _Task cards_ chooses which of a task's priority, kind,
+  labels and components cards show, in which order (dragged by ⠿, or ⌥↑ and ⌥↓), and each _as text_ (its badge) or
+  _as color_ (a swatch, named in its tooltip and for screen readers; a label's or component's color is its ID's, the
+  same on every board). Kanban's cards, the Task List's, the Omniboard's and All Projects' Task List's alike; the chips
+  saying where a task stands (its sprint, stage, review, branch, _with you_, _Next up_) show as before. Showing none
+  is a choice too. A new user's cards show their priority only; _Show everything_ shows every chip as text, as cards
+  were. Kept with the rest as `card_chips` (`{chip, shown, look}`), read leniently: a chip this atm doesn't know is
+  left out, one missing added hidden.
 
 ### Changed
 

@@ -10,11 +10,9 @@
   import { cardFacts, cardNote } from '../cardfacts';
   import { markdownPlainText } from '../plain-text';
   import { noteKindLabel } from '../notes';
-  import { statusLabel, typeLabel } from '../vocab';
+  import { statusLabel } from '../vocab';
   import BranchChip from '../ui/BranchChip.svelte';
-  import ComponentChips from '../ui/ComponentChips.svelte';
-  import LabelChips from '../ui/LabelChips.svelte';
-  import PriorityBadge from '../ui/PriorityBadge.svelte';
+  import CardChips from '../ui/CardChips.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
   import StageChip from '../ui/StageChip.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
@@ -24,7 +22,7 @@
 
   // Its sprint and color, type, kind, claim, wait and review: the same as the Kanban card's (ATM-683)
   const card = $derived(taskCardState(task, dashboard));
-  const { sprint, sprintColor: pc, typeStyle: ts, stranded, kind, claim, wait, codeReview } = $derived(card);
+  const { sprint, sprintColor: pc, stranded, kind, claim, wait, codeReview } = $derived(card);
   const ss = $derived(kindStyle(kind));
   const deps = $derived(task.dependencies ?? []);
   // The row's width (T-338): the description's start and the latest note on the left, who and when on the right
@@ -56,15 +54,11 @@
           >{#if stranded}<SprintMarker state="closed" />{/if}{sprint ?? 'Backlog'}</span
         >
       {/if}
-      <span class="badge" style="background:{ts.bg};color:{ts.color}" title={typeLabel(dashboard.vocab, task.type)}
-        >{task.type}</span
-      >
+      <!-- What describes it, as the user chose (ATM-905); then where it stands -->
+      <CardChips {task} />
       <span class="badge" style="background:{ss.bg};color:{ss.color}">{statusLabel(dashboard.vocab, task.status)}</span>
-      <PriorityBadge {task} />
       <StageChip {task} />
       <BranchChip {task} />
-      <ComponentChips {task} />
-      <LabelChips {task} />
       {#if deps.length}
         <span class="deps-label">needs:</span>
         {#each deps as dep (dep)}

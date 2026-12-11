@@ -94,6 +94,43 @@ test.describe('customization', () => {
     expect((tasksServer.customization as typeof DEFAULTS).project_view).toEqual(DEFAULTS.project_view);
   });
 
+  // ATM-905, §5.2: the cards' chips
+  test('Task cards: a new user’s show their priority only; checked, the kind shows, and labels as color, on Kanban and the Task List', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.customize(DEFAULTS);
+    // T-007: a feature labeled api, in progress
+    await openDashboard(page, tasksServer, 'v4', { tab: 'kanban' });
+    const card = page.locator('.kanban-card[data-id="T-007"]');
+    await expect(card.locator('.priority-badge')).toBeVisible();
+    await expect(card.locator('.kind-chip, .label-chip, .component-chip, .chip-swatch')).toHaveCount(0);
+    await openCustomization(page);
+    await page.locator('#customize-chips-kind').check();
+    await page.locator('#customize-chips-kind').press('Alt+ArrowUp');
+    await page.locator('#customize-chips-labels').check();
+    await page.locator('#customize-chips-labels-look').selectOption('color');
+    await page.keyboard.press('Escape');
+    await expect(card.locator('.kanban-card-top > .kind-chip')).toHaveText('feature');
+    // The kind first now, then the priority
+    await expect(card.locator('.kind-chip + .priority-badge')).toHaveCount(1);
+    await expect(card.locator('.label-chip')).toHaveCount(0);
+    const swatches = card.locator('.chip-swatch[data-label]');
+    await expect(swatches.first()).toHaveAttribute('role', 'img');
+    await expect(swatches.first()).toHaveAttribute('aria-label', /^Label: /);
+    const kept = () => (tasksServer.customization as typeof DEFAULTS).card_chips.filter((c) => c.shown);
+    await expect.poll(kept).toEqual([
+      { chip: 'kind', shown: true, look: 'text' },
+      { chip: 'priority', shown: true, look: 'text' },
+      { chip: 'labels', shown: true, look: 'color' },
+    ]);
+    // The Task List's cards the same
+    await page.goto(`/projects/${tasksServer.projectId}/list`);
+    const row = page.locator('.task-card[data-id="T-007"]');
+    await expect(row.locator('.kind-chip')).toHaveText('feature');
+    await expect(row.locator('.chip-swatch[data-label]').first()).toBeVisible();
+  });
+
   test('Show everything asks first, then shows every tab and the strip; Back to the defaults likewise', async ({
     page,
     tasksServer,

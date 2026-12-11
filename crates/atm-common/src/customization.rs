@@ -1,11 +1,12 @@
 //! What a user chose of how atm shows itself to them (docs/ui-simplification-design.md §5, §6; ATM-903): which tabs
-//! each view shows, in which order. Everyone has their own, the same in the app and every browser, and none of it is
+//! each view shows, in which order, and which chips task cards show, in which order and how (ATM-905). Everyone has their own, the same in the app and every browser, and none of it is
 //! in a project's files: atm keeps it per user (atm-db's `CustomizationStore`).
 //!
 //! What is kept is a [`CustomizationRecord`], read leniently: a field of the wrong type reads as not set, and the
 //! fields a newer atm added are written back as they were. What atm serves and takes is a [`Customization`]: each view
 //! made from the record's entries against the tabs this atm has, a tab it doesn't know left out and one the record
-//! lacks added, hidden, at the end. Every project shows the same view: a project of its own is for later.
+//! lacks added, hidden, at the end; the cards' chips the same way. Every project shows the same view and the same
+//! chips: a project of its own is for later.
 
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,83 @@ pub const PROJECT_TABS: [&str; 10] = [
 pub const ALL_PROJECTS_TABS: [&str; 7] = [
     "projects", "board", "list", "reviews", "timeline", "progress", "agents",
 ];
+
+/// The chips a task card can show (§5.2), in their default order: what describes a task. Those saying where it stands
+/// (its sprint, stage, review, branch) aren't chosen: a card shows them when they apply.
+pub const CARD_CHIPS: [&str; 4] = ["priority", "kind", "labels", "components"];
+
+/// How a card shows a chip: as text, its name (the badge cards have always had), or as color, a swatch of the chip's
+/// color with its name in its tooltip and for screen readers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChipLook {
+    Text,
+    Color,
+}
+
+/// A chip task cards can show, whether they show it, and how.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardChip {
+    pub chip: String,
+    pub shown: bool,
+    pub look: ChipLook,
+}
+
+impl CardChip {
+    fn of(chip: &str, shown: bool) -> Self {
+        Self {
+            chip: chip.to_string(),
+            shown,
+            look: ChipLook::Text,
+        }
+    }
+}
+
+/// A new user's cards' chips (§5.2): every chip in the default order, the priority alone shown, each as text.
+fn default_card_chips() -> Vec<CardChip> {
+    CARD_CHIPS
+        .iter()
+        .map(|chip| CardChip::of(chip, *chip == "priority"))
+        .collect()
+}
+
+/// The cards' chips that `entries` give, as a record holds them: each entry naming a chip, the first for a chip only, in
+/// their order; then each chip no entry names, hidden, as text, in the default order. Showing none is a choice too.
+fn card_chips_from(entries: &[CardChip]) -> Vec<CardChip> {
+    let mut chips: Vec<CardChip> = Vec::new();
+    for entry in entries {
+        if CARD_CHIPS.contains(&entry.chip.as_str()) && !chips.iter().any(|c| c.chip == entry.chip)
+        {
+            chips.push(entry.clone());
+        }
+    }
+    for chip in CARD_CHIPS {
+        if !chips.iter().any(|c| c.chip == chip) {
+            chips.push(CardChip::of(chip, false));
+        }
+    }
+    chips
+}
+
+/// Whether `chips` may be kept as the cards' chips: each one of [`CARD_CHIPS`], none twice.
+fn check_card_chips(chips: &[CardChip]) -> Result<()> {
+    for (at, entry) in chips.iter().enumerate() {
+        if !CARD_CHIPS.contains(&entry.chip.as_str()) {
+            return Err(Error::Invalid(format!(
+                "{:?} isn't a chip task cards show: one of {}",
+                entry.chip,
+                CARD_CHIPS.join(", ")
+            )));
+        }
+        if chips[..at].iter().any(|c| c.chip == entry.chip) {
+            return Err(Error::Invalid(format!(
+                "the cards' chips have {:?} twice",
+                entry.chip
+            )));
+        }
+    }
+    Ok(())
+}
 
 /// A tab of a view, and whether the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,27 +208,33 @@ pub struct Customization {
     pub all_projects_view: Vec<ViewTab>,
     /// Whether All Projects' Overview shows its timeline strip.
     pub timeline_strip: bool,
+    /// The chips task cards show, in their order, each as text or color: every chip this atm has, shown or not.
+    pub card_chips: Vec<CardChip>,
 }
 
 impl Default for Customization {
-    /// A new user's (§5.1): projects show Kanban only, All Projects its Overview only, without the timeline strip.
+    /// A new user's (§5.1, §5.2): projects show Kanban only, All Projects its Overview only, without the timeline
+    /// strip; cards their priority only, as text.
     fn default() -> Self {
         Self {
             project_view: Page::Project.default_view(),
             all_projects_view: Page::AllProjects.default_view(),
             timeline_strip: false,
+            card_chips: default_card_chips(),
         }
     }
 }
 
 impl Customization {
-    /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown.
+    /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown; the cards' chips this atm's,
+    /// each once.
     ///
     /// # Errors
-    /// `Invalid`, naming the view and what is wrong with it.
+    /// `Invalid`, naming the view or the chips and what is wrong with them.
     pub fn check(&self) -> Result<()> {
         Page::Project.check(&self.project_view, "project view")?;
-        Page::AllProjects.check(&self.all_projects_view, "All Projects view")
+        Page::AllProjects.check(&self.all_projects_view, "All Projects view")?;
+        check_card_chips(&self.card_chips)
     }
 }
 
@@ -177,6 +261,12 @@ pub struct CustomizationRecord {
         skip_serializing_if = "Option::is_none"
     )]
     timeline_strip: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    card_chips: Option<Vec<CardChip>>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -185,7 +275,8 @@ json_record!(CustomizationRecord, Serialize);
 
 impl CustomizationRecord {
     /// The customization it keeps, each view made from its entries against this atm's tabs: a view not kept, or
-    /// showing none of them, is its default.
+    /// showing none of them, is its default. The cards' chips are made from its entries the same way, the defaults'
+    /// when it keeps none.
     #[must_use]
     pub fn customization(&self) -> Customization {
         let view = |page: Page, entries: &Option<Vec<ViewTab>>| {
@@ -200,6 +291,10 @@ impl CustomizationRecord {
             timeline_strip: self
                 .timeline_strip
                 .unwrap_or(Customization::default().timeline_strip),
+            card_chips: self
+                .card_chips
+                .as_deref()
+                .map_or_else(default_card_chips, card_chips_from),
         }
     }
 
@@ -209,12 +304,18 @@ impl CustomizationRecord {
     /// What [`Customization::check`] refuses, nothing changed then.
     pub fn set(&mut self, customization: &Customization) -> Result<()> {
         customization.check()?;
-        for name in ["project_view", "all_projects_view", "timeline_strip"] {
+        for name in [
+            "project_view",
+            "all_projects_view",
+            "timeline_strip",
+            "card_chips",
+        ] {
             self.layout.forget(name);
         }
         self.project_view = Some(customization.project_view.clone());
         self.all_projects_view = Some(customization.all_projects_view.clone());
         self.timeline_strip = Some(customization.timeline_strip);
+        self.card_chips = Some(customization.card_chips.clone());
         Ok(())
     }
 }

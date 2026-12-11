@@ -66,19 +66,25 @@ const PROJECT_TABS = [
 ];
 const ALL_TABS = ['projects', 'board', 'list', 'reviews', 'timeline', 'progress', 'agents'];
 
-/** Every tab of every view, and the timeline strip: the dashboard as it was before customization, which the specs
- * written before it expect */
+/** The cards' chips (ATM-905), in `order`, those in `shown` shown, each as text */
+const chipsOf = (order: string[], shown = order) =>
+  order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
+
+/** Every tab of every view, the timeline strip, and every chip on the cards as they were: the dashboard as it was
+ * before customization, which the specs written before it expect */
 export const EVERYTHING = {
   project_view: viewOf(PROJECT_TABS),
   all_projects_view: viewOf(ALL_TABS),
   timeline_strip: true,
+  card_chips: chipsOf(['kind', 'priority', 'components', 'labels']),
 };
 
-/** A new user's: Kanban only, Overview only, no strip */
+/** A new user's: Kanban only, Overview only, no strip, the priority only on cards */
 export const DEFAULTS = {
   project_view: viewOf(PROJECT_TABS, ['kanban']),
   all_projects_view: viewOf(ALL_TABS, ['projects']),
   timeline_strip: false,
+  card_chips: chipsOf(['priority', 'kind', 'labels', 'components'], ['priority']),
 };
 
 /** An inbox item, as atm keeps it */

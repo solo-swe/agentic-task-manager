@@ -17,6 +17,22 @@ fn order(view: &[ViewTab]) -> Vec<&str> {
     view.iter().map(|t| t.tab.as_str()).collect()
 }
 
+/// The cards' chips: each chip, whether shown, and how
+fn chips(chips: &[CardChip]) -> Vec<(&str, bool, ChipLook)> {
+    chips
+        .iter()
+        .map(|c| (c.chip.as_str(), c.shown, c.look))
+        .collect()
+}
+
+fn chip(chip: &str, shown: bool, look: ChipLook) -> CardChip {
+    CardChip {
+        chip: chip.to_string(),
+        shown,
+        look,
+    }
+}
+
 fn tabs(entries: &[(&str, bool)]) -> Vec<ViewTab> {
     entries
         .iter()
@@ -33,6 +49,16 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
     assert_eq!(shown(&customization.all_projects_view), ["projects"]);
     assert_eq!(order(&customization.all_projects_view), ALL_PROJECTS_TABS);
     assert!(!customization.timeline_strip);
+    // Cards: their priority only, as text; every chip there, in the default order
+    assert_eq!(
+        chips(&customization.card_chips),
+        [
+            ("priority", true, ChipLook::Text),
+            ("kind", false, ChipLook::Text),
+            ("labels", false, ChipLook::Text),
+            ("components", false, ChipLook::Text),
+        ]
+    );
 }
 
 #[test]
@@ -41,6 +67,11 @@ fn a_saved_customization_reads_back_as_it_was_set() {
         project_view: tabs(&[("reviews", true), ("kanban", true)]),
         all_projects_view: tabs(&[("board", true), ("projects", false)]),
         timeline_strip: true,
+        card_chips: vec![
+            chip("labels", true, ChipLook::Color),
+            chip("priority", false, ChipLook::Text),
+            chip("kind", true, ChipLook::Text),
+        ],
     };
     let mut record = CustomizationRecord::default();
     record.set(&chosen).unwrap();
@@ -57,6 +88,62 @@ fn a_saved_customization_reads_back_as_it_was_set() {
     );
     assert_eq!(shown(&customization.all_projects_view), ["board"]);
     assert!(customization.timeline_strip);
+    // The chip it lacked follows, hidden, as text
+    assert_eq!(
+        chips(&customization.card_chips),
+        [
+            ("labels", true, ChipLook::Color),
+            ("priority", false, ChipLook::Text),
+            ("kind", true, ChipLook::Text),
+            ("components", false, ChipLook::Text),
+        ]
+    );
+}
+
+#[test]
+fn the_cards_chips_are_read_as_the_views_are_and_may_show_none() {
+    let cases = [
+        (
+            "none shown: cards show no chip",
+            json!([
+                {"chip": "kind", "shown": false, "look": "color"},
+                {"chip": "priority", "shown": false, "look": "text"}
+            ]),
+            vec![
+                ("kind", false, ChipLook::Color),
+                ("priority", false, ChipLook::Text),
+                ("labels", false, ChipLook::Text),
+                ("components", false, ChipLook::Text),
+            ],
+        ),
+        (
+            "a newer atm's chip left out, one twice kept once, a look it doesn't know or none left out",
+            json!([
+                {"chip": "estimate", "shown": true, "look": "text"},
+                {"chip": "components", "shown": true, "look": "color"},
+                {"chip": "components", "shown": false, "look": "text"},
+                {"chip": "labels", "shown": true, "look": "icon"},
+                {"chip": "kind", "shown": true},
+                5
+            ]),
+            vec![
+                ("components", true, ChipLook::Color),
+                ("priority", false, ChipLook::Text),
+                ("kind", false, ChipLook::Text),
+                ("labels", false, ChipLook::Text),
+            ],
+        ),
+    ];
+    for (case, kept, expected) in cases {
+        let customization = record(json!({"card_chips": kept})).customization();
+        assert_eq!(chips(&customization.card_chips), expected, "{case}");
+    }
+    // Not a list: the defaults'
+    let customization = record(json!({"card_chips": {"priority": "text"}})).customization();
+    assert_eq!(
+        customization.card_chips,
+        Customization::default().card_chips
+    );
 }
 
 #[test]
@@ -172,6 +259,16 @@ fn a_view_that_cant_be_kept_is_refused_and_nothing_changes() {
             Box::new(|c| c.all_projects_view.iter_mut().for_each(|t| t.shown = false)),
             "the All Projects view shows no tab",
         ),
+        (
+            "an unknown chip",
+            Box::new(|c| c.card_chips.push(chip("estimate", true, ChipLook::Text))),
+            "\"estimate\" isn't a chip task cards show",
+        ),
+        (
+            "a chip twice",
+            Box::new(|c| c.card_chips.push(chip("labels", true, ChipLook::Color))),
+            "the cards' chips have \"labels\" twice",
+        ),
     ];
     for (case, change, message) in cases {
         let mut chosen = Customization::default();
@@ -184,6 +281,21 @@ fn a_view_that_cant_be_kept_is_refused_and_nothing_changes() {
         );
         assert_eq!(record, CustomizationRecord::default(), "{case}");
     }
+}
+
+#[test]
+fn a_chip_is_written_with_its_look_by_name() {
+    let value = serde_json::to_value(chip("labels", true, ChipLook::Color)).unwrap();
+    assert_eq!(
+        value,
+        json!({"chip": "labels", "shown": true, "look": "color"})
+    );
+    let mut value = serde_json::to_value(Customization::default()).unwrap();
+    value["card_chips"][0]["look"] = json!("icon");
+    assert!(
+        serde_json::from_value::<Customization>(value).is_err(),
+        "a look this atm doesn't have isn't one"
+    );
 }
 
 #[test]

@@ -1,5 +1,6 @@
 // Colors and icons, lifted from the legacy dashboard (v0.4.0). Every color is a CSS token from tokens.css (or a tint of
 // one), so themes can change them.
+import { idHash } from './projects';
 import type { StatusKind } from './vocab';
 
 export interface ColorStyle {
@@ -79,6 +80,12 @@ export const KIND_EMOJI: Record<StatusKind, string> = {
 
 export function phaseColor(phase: number): string {
   return PHASE_PALETTE[phase % PHASE_PALETTE.length];
+}
+
+/** A label's or a component's color, when a card shows it as color (ATM-905): from its ID, so the same in every
+ * project and on every board, the summaries' cards included */
+export function tagColor(id: string): string {
+  return PHASE_PALETTE[idHash(id) % PHASE_PALETTE.length];
 }
 
 export function typeStyle(type: string): ColorStyle {

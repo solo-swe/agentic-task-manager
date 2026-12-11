@@ -11,11 +11,11 @@
   import { dashboard } from '../state.svelte';
   import { followInPlace } from '../new-tab-clicks';
   import { withTask } from '../routes';
-  import { kindStyle, priorityStyle, typeStyle } from '../theme';
-  import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
+  import { kindStyle } from '../theme';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import ReviewLink from '../details/ReviewLink.svelte';
+  import SummaryChips from './SummaryChips.svelte';
 
   let { projects }: { projects: ProjectEntry[] } = $props();
 
@@ -53,7 +53,6 @@
       <div class="task-grid all-list-rows">
         {#each group.cards as row (row.project.id + '/' + row.card.id)}
           {@const card = row.card}
-          {@const ts = typeStyle(card.type ?? '')}
           {@const ks = kindStyle(group.id)}
           {@const line = cardStatus(card, group.id, dashboard.loadedAt)}
           <div
@@ -81,22 +80,8 @@
                 >
                 {#if card.sprint}<span class="badge all-list-sprint" title="Sprint: {card.sprint}">{card.sprint}</span
                   >{/if}
-                {#if card.type}<span class="badge" style="background:{ts.bg};color:{ts.color}">{card.type}</span>{/if}
+                <SummaryChips {card} />
                 <span class="badge" style="background:{ks.bg};color:{ks.color}">{group.label}</span>
-                {#if card.priority}
-                  {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
-                  <span
-                    class="badge priority-badge"
-                    data-priority={card.priority}
-                    style="background:{ps.bg};color:{ps.color}">{card.priority}</span
-                  >
-                {/if}
-                {#if card.labels.length}
-                  <span class="label-chips"
-                    >{#each card.labels as label (label)}<span class="label-chip" data-label={label}>{label}</span
-                      >{/each}</span
-                  >
-                {/if}
               </div>
               <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
               {#if group.id === 'review' && card.review}

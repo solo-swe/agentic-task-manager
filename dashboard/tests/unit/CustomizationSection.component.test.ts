@@ -126,6 +126,40 @@ describe('CustomizationSection', () => {
     expect(api.saved).toHaveLength(2);
   });
 
+  // ATM-905, §5.2: the cards' chips
+  it('Task cards: every chip in its order, the priority alone checked, each with its look', () => {
+    const { container } = render(CustomizationSection);
+    expect(checks(container, 'customize-chips')).toEqual(['☑ Priority', '☐ Kind', '☐ Labels', '☐ Components']);
+    const look = container.querySelector<HTMLSelectElement>('#customize-chips-labels-look')!;
+    expect(look).toHaveAccessibleName('How cards show Labels');
+    expect(look.value).toBe('text');
+  });
+
+  it('Task cards: a chip checked, moved or shown as color at once and sent; the last unchecked too, cards then show none', async () => {
+    const { container } = render(CustomizationSection);
+    await fireEvent.click(container.querySelector('#customize-chips-labels')!);
+    await settle();
+    const labels = container.querySelector<HTMLInputElement>('#customize-chips-labels')!;
+    await fireEvent.keyDown(labels, { key: 'ArrowUp', altKey: true });
+    await fireEvent.keyDown(labels, { key: 'ArrowUp', altKey: true });
+    await settle();
+    expect(document.activeElement).toBe(labels);
+    await fireEvent.change(container.querySelector('#customize-chips-labels-look')!, { target: { value: 'color' } });
+    await settle();
+    expect(customization.value.card_chips.slice(0, 2)).toEqual([
+      { chip: 'labels', shown: true, look: 'color' },
+      { chip: 'priority', shown: true, look: 'text' },
+    ]);
+    // None need stay checked
+    const priority = container.querySelector<HTMLInputElement>('#customize-chips-priority')!;
+    expect(priority).toHaveAttribute('aria-disabled', 'false');
+    await fireEvent.click(priority);
+    await fireEvent.click(labels);
+    await settle();
+    expect(customization.value.card_chips.filter((c) => c.shown)).toEqual([]);
+    expect(api.saved).toHaveLength(6);
+  });
+
   it('Show everything asks first: Cancel (or Escape) changes nothing, confirmed it shows every tab', async () => {
     const { container } = render(CustomizationSection);
     await fireEvent.click(container.querySelector('#customize-everything')!);

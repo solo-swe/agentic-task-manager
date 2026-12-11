@@ -1,10 +1,10 @@
-//! The user's customization (docs/ui-simplification-design.md §6, ATM-903): which tabs each view shows, the same in
-//! the app and every browser. One resource, read and replaced whole, each one atm-lib call:
+//! The user's customization (docs/ui-simplification-design.md §6, ATM-903): which tabs each view shows, and which chips
+//! task cards show (ATM-905), the same in the app and every browser. One resource, read and replaced whole, each one atm-lib call:
 //!
 //! | Method | Resource | Body | Does |
 //! |---|---|---|---|
 //! | GET | `/api/v1/customization` | | `{customization}`, its revision the `ETag` |
-//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip}` | it replaced, if still at `If-Match` |
+//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip, card_chips}` | it replaced, if still at `If-Match` |
 //!
 //! A PUT is a change behind `serve_request`'s checks (the Host, the server's own Origin, the session token, JSON), its
 //! body at most [`MAX_CUSTOMIZATION_BYTES`]. With `If-Match`, it is kept only if the customization is still at that

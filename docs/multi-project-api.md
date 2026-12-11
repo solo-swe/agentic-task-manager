@@ -526,8 +526,8 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
 
 ### 2.11 The user's customization (ATM-903)
 
-Which tabs the user's pages show, in which order (docs/ui-simplification-design.md §5): the user's own, the same in
-the app and every browser, never a project's. Read and replaced whole:
+Which tabs the user's pages show, in which order, and which chips task cards show (docs/ui-simplification-design.md
+§5; ATM-905): the user's own, the same in the app and every browser, never a project's. Read and replaced whole:
 
 | Route | Body | Answer |
 |---|---|---|
@@ -538,7 +538,8 @@ the app and every browser, never a project's. Read and replaced whole:
 {
   "project_view": [{"tab": "kanban", "shown": true}, {"tab": "list", "shown": false}, …],
   "all_projects_view": [{"tab": "projects", "shown": true}, {"tab": "board", "shown": false}, …],
-  "timeline_strip": false
+  "timeline_strip": false,
+  "card_chips": [{"chip": "priority", "shown": true, "look": "text"}, {"chip": "kind", "shown": false, "look": "text"}, …]
 }
 ```
 
@@ -547,10 +548,13 @@ the app and every browser, never a project's. Read and replaced whole:
   `documents`, `timeline`, `progress` and `agents`; All Projects' `projects`, `board`, `list`, `reviews`, `timeline`,
   `progress` and `agents`. `timeline_strip` shows All Projects' Overview's timeline strip. A project with a view of its
   own is for later.
+- **`card_chips`** (ATM-905) is every chip a task card can show, in the user's order, each `shown` or not and its
+  `look`, `text` (its name) or `color` (a swatch): `priority`, `kind`, `labels` and `components`. Showing none is
+  allowed. By default, the priority only, as text.
 - **A PUT is checked** before anything is kept: exactly these fields, every tab one its view has, none twice, one at
-  least shown. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
-- **Read leniently:** a tab this atm doesn't know (a newer atm's) is left out of the answer, one missing is added hidden
-  at the end, and a view showing nothing is its default; what a newer atm keeps beside these fields stays through a
+  least shown; every chip one of the four, none twice, its look `text` or `color`. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
+- **Read leniently:** a tab or chip this atm doesn't know (a newer atm's) is left out of the answer, one missing is
+  added hidden at the end (a chip as text), and a view showing nothing is its default; what a newer atm keeps beside these fields stays through a
   change.
 - **`If-Match`** names the revision a change was made from: another window's change since is a `409`, never written
   over. Without it (or with `*`), the change is kept whatever the revision.

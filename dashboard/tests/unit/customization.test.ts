@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   addTab,
+  CARD_CHIPS,
+  chipRows,
   defaultCustomization,
   everything,
   isLastShown,
@@ -8,21 +10,29 @@ import {
   moveBefore,
   readCustomization,
   rowOf,
+  setShown,
+  shownChips,
   shownOr,
   shownTabs,
   toggle,
   viewFor,
+  withChipRows,
+  withLook,
   withView,
+  type CardChip,
   type Customization,
   type ViewTab,
 } from '../../src/lib/customization';
 import { ALL_TABS, PROJECT_TABS } from '../../src/lib/tabs';
 
-// The user's customization (lib/customization.ts, ATM-903): read as atm reads it, and the changes Settings makes
+// The user's customization (lib/customization.ts, ATM-903, ATM-905): read as atm reads it, and the changes Settings
+// makes
 
 const view = <T extends string>(entries: [T, boolean][]): ViewTab<T>[] =>
   entries.map(([tab, shown]) => ({ tab, shown }));
 const tabs = (v: readonly ViewTab[]) => v.map((t) => t.tab);
+/** The chips as `name:look`, those shown only */
+const showing = (chips: readonly CardChip[]) => shownChips(chips).map((c) => `${c.chip}:${c.look}`);
 
 describe('the defaults and Show everything', () => {
   it('a new user’s: Kanban only, Overview only, no strip, every tab listed in its order', () => {
@@ -32,13 +42,17 @@ describe('the defaults and Show everything', () => {
     expect(tabs(c.project_view)).toEqual(PROJECT_TABS);
     expect(tabs(c.all_projects_view)).toEqual(ALL_TABS);
     expect(c.timeline_strip).toBe(false);
+    // Cards: the priority only, as text; every chip listed in its order
+    expect(showing(c.card_chips)).toEqual(['priority:text']);
+    expect(c.card_chips.map((x) => x.chip)).toEqual(CARD_CHIPS);
   });
 
-  it('everything: every tab of both views, the strip', () => {
+  it('everything: every tab of both views, the strip, every chip as text in the order cards had them', () => {
     const c = everything();
     expect(shownTabs(c.project_view)).toEqual(PROJECT_TABS);
     expect(shownTabs(c.all_projects_view)).toEqual(ALL_TABS);
     expect(c.timeline_strip).toBe(true);
+    expect(showing(c.card_chips)).toEqual(['kind:text', 'priority:text', 'components:text', 'labels:text']);
   });
 });
 
@@ -77,6 +91,33 @@ describe('readCustomization', () => {
       ...PROJECT_TABS.filter((t) => t !== 'list' && t !== 'kanban'),
     ]);
     expect(shownTabs(read.project_view)).toEqual(['list']);
+  });
+
+  it('the chips: a newer atm’s left out, a repeat ignored, an entry without a look it knows left out, one missing added hidden as text', () => {
+    const read = readCustomization({
+      card_chips: [
+        { chip: 'estimate', shown: true, look: 'text' },
+        { chip: 'labels', shown: true, look: 'color' },
+        { chip: 'labels', shown: false, look: 'text' },
+        { chip: 'kind', shown: true, look: 'icon' },
+        { chip: 'priority', shown: true },
+        'components',
+      ],
+    });
+    expect(read.card_chips).toEqual([
+      { chip: 'labels', shown: true, look: 'color' },
+      { chip: 'priority', shown: false, look: 'text' },
+      { chip: 'kind', shown: false, look: 'text' },
+      { chip: 'components', shown: false, look: 'text' },
+    ]);
+  });
+
+  it('chips showing none are a choice, kept; chips that aren’t a list are the defaults’', () => {
+    const none = CARD_CHIPS.map((chip) => ({ chip, shown: false, look: 'color' }));
+    expect(readCustomization({ card_chips: none }).card_chips).toEqual(none);
+    expect(readCustomization({ card_chips: { priority: 'text' } }).card_chips).toEqual(
+      defaultCustomization().card_chips,
+    );
   });
 
   it('a view showing nothing, or not a view, is its default; a strip that isn’t a boolean is off', () => {
@@ -132,6 +173,25 @@ describe('a view’s changes', () => {
     expect(isLastShown(v, 'a')).toBe(false);
   });
 
+  it('setShown shows or hides a tab whatever the others are: the cards’ chips may show none', () => {
+    const one = view([
+      ['a', false],
+      ['b', true],
+    ]);
+    expect(setShown(one, 'b', false)).toEqual(
+      view([
+        ['a', false],
+        ['b', false],
+      ]),
+    );
+    expect(setShown(one, 'a', true)).toEqual(
+      view([
+        ['a', true],
+        ['b', true],
+      ]),
+    );
+  });
+
   it('move by a step, kept within the view; an unknown tab moves nothing', () => {
     expect(tabs(move(v, 'b', -1))).toEqual(['b', 'a', 'c']);
     expect(tabs(move(v, 'b', 1))).toEqual(['a', 'c', 'b']);
@@ -182,5 +242,41 @@ describe('Add to my tabs', () => {
       ]),
     };
     expect(tabs(addTab(c as Customization, 'all', 'board').all_projects_view)).toEqual(['projects', 'list', 'board']);
+  });
+});
+
+describe('the cards’ chips’ changes', () => {
+  const chips: CardChip[] = [
+    { chip: 'priority', shown: true, look: 'text' },
+    { chip: 'kind', shown: false, look: 'color' },
+    { chip: 'labels', shown: true, look: 'color' },
+    { chip: 'components', shown: false, look: 'text' },
+  ];
+
+  it('as a list’s rows and back: moved and shown as the rows say, each keeping its look', () => {
+    const rows = chipRows(chips);
+    expect(rows).toEqual(
+      view([
+        ['priority', true],
+        ['kind', false],
+        ['labels', true],
+        ['components', false],
+      ]),
+    );
+    const next = withChipRows(chips, setShown(moveBefore(rows, 'kind', 'priority'), 'kind', true));
+    expect(next).toEqual([
+      { chip: 'kind', shown: true, look: 'color' },
+      { chip: 'priority', shown: true, look: 'text' },
+      { chip: 'labels', shown: true, look: 'color' },
+      { chip: 'components', shown: false, look: 'text' },
+    ]);
+    // A row naming no chip adds none
+    expect(withChipRows(chips, [{ tab: 'estimate' as never, shown: true }])).toEqual([]);
+  });
+
+  it('withLook: one chip as text or color, the others as they were', () => {
+    expect(showing(withLook(chips, 'priority', 'color'))).toEqual(['priority:color', 'labels:color']);
+    expect(showing(withLook(chips, 'labels', 'text'))).toEqual(['priority:text', 'labels:text']);
+    expect(withLook(chips, 'kind', 'text')[1]).toEqual({ chip: 'kind', shown: false, look: 'text' });
   });
 });

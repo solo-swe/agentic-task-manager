@@ -370,6 +370,8 @@ fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_fr
     let tag = read.header("etag").to_string();
     let mut chosen = read.json()["customization"].clone();
     chosen["timeline_strip"] = json!(true);
+    // The cards' labels, as color (ATM-905)
+    chosen["card_chips"][2] = json!({"chip": "labels", "shown": true, "look": "color"});
     let body = chosen.to_string();
     let put = |if_match: &str| {
         let headers = [
@@ -386,6 +388,10 @@ fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_fr
     let kept = put(&tag);
     assert_eq!(kept.status, StatusCode::OK);
     assert_eq!(kept.json()["customization"]["timeline_strip"], json!(true));
+    assert_eq!(
+        kept.json()["customization"]["card_chips"][2],
+        json!({"chip": "labels", "shown": true, "look": "color"})
+    );
     // The same tag again: another window changed it since
     assert_eq!(put(&tag).status, StatusCode::CONFLICT);
     // Unchecked: refused before its route

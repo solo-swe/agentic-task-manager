@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { everything } from '../../src/lib/customization';
+import { customization } from '../../src/lib/customization.svelte';
 import TaskCard from '../../src/lib/tasks/TaskCard.svelte';
 import { scrollToTask } from '../../src/lib/scroll';
 import { dashboard } from '../../src/lib/state.svelte';
@@ -18,6 +20,8 @@ describe('TaskCard', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);
     vi.mocked(scrollToTask).mockClear();
+    // Every chip, as cards were before they could be chosen (ATM-905: CardChips.component.test.ts has the choice)
+    customization.value = everything();
   });
 
   it('renders the legacy card structure', () => {
@@ -27,11 +31,12 @@ describe('TaskCard', () => {
     expect(card).toHaveAttribute('data-id', 'T-004');
     expect(card).toHaveClass('status-done');
     expect(card).toHaveClass('kind-done');
-    // No phase badge (T-323): the sprint, only when the list shows several and doesn't group by them
+    // No phase badge (T-323): the sprint, only when the list shows several and doesn't group by them. What describes
+    // it first, then its status
     expect([...card.querySelectorAll('.task-meta .badge')].map((b) => b.textContent)).toEqual([
       'feature',
-      'Done',
       'P2',
+      'Done',
     ]);
     expect([...card.querySelectorAll('.uc-badge, .req-badge')].map((b) => b.textContent)).toEqual([
       'UC-001',
@@ -113,7 +118,8 @@ describe('TaskCard', () => {
     const { container } = render(TaskCard, { task: awaiting });
     const card = container.querySelector('.task-card')!;
     expect(card).toHaveClass('kind-review');
-    expect(card.querySelectorAll('.task-meta .badge')[1].textContent).toBe('Awaiting you');
+    // After its kind and priority
+    expect(card.querySelectorAll('.task-meta .badge')[2].textContent).toBe('Awaiting you');
   });
 
   it('names its sprint when asked (showSprint), the backlog muted (T-323)', () => {
