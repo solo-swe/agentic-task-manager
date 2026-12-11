@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use atm_common::{ConfigValues, Error, Order, ProjectId, Result, WorkspaceId};
+use atm_common::{Error, Order, ProjectId, Result, WorkspaceId};
 use atm_db::WorkspaceStore;
 
 use crate::{AtmConfig, AtmRuntime};
@@ -66,14 +66,6 @@ pub fn project_id(text: &str) -> Result<ProjectId> {
 }
 
 impl Workspaces {
-    /// The workspaces as atm's configuration has them ([`AtmRuntime::load`], with no parameters).
-    ///
-    /// # Errors
-    /// As [`AtmConfig::load`].
-    pub fn open() -> Result<Self> {
-        Ok(AtmRuntime::load(&ConfigValues::default())?.workspaces())
-    }
-
     /// The workspaces of the state folder `home` (the server's, given on its command line), kept in its files.
     #[must_use]
     pub fn at(home: &Path) -> Self {

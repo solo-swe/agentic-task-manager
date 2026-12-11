@@ -7,6 +7,9 @@ use super::{
 };
 use atm_common::TaskId;
 use atm_common::task::NoteText;
+use atm_vcs::Vcs;
+
+mod watch;
 
 /// Whether an approved live review covers a task's change now (§3.5): the review named the task, and the working
 /// tree's diff against the review's base is the approved checkpoint's. The review, when one does.
@@ -98,16 +101,21 @@ pub fn subscribe_working_copy(
     on_change: atm_db::subscription::OnChange,
 ) -> Result<atm_db::subscription::Subscription> {
     let vcs = vcs(project)?;
-    let root = project
+    // Watched by the adapter, run by the integration tests on a real repository
+    project
         .root()
-        .ok_or_else(|| Error::failed("this project has no folder to watch"))?;
-    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let inside = root.clone();
-    let keep: atm_db::subscription::PathFilter =
-        std::sync::Arc::new(move |paths: &[std::path::PathBuf]| {
-            vcs.any_not_ignored(&reviewable(&inside, paths))
-        });
-    atm_db::subscription::watch_tree_where(&[root], keep, on_change)
+        .ok_or_else(|| Error::failed("this project has no folder to watch"))
+        .and_then(|root| watch::working_copy(vcs, root, on_change))
+}
+
+/// Whether a burst of changes to `paths` in the working copy at `root` is one a live review shows: a file git doesn't
+/// ignore among those it could show ([`reviewable`]).
+pub(super) fn shows_change(
+    vcs: &Vcs,
+    root: &std::path::Path,
+    paths: &[std::path::PathBuf],
+) -> bool {
+    vcs.any_not_ignored(&reviewable(root, paths))
 }
 
 /// The paths among `paths` (changed in the working copy at `root`) a review could show, as the project names them:

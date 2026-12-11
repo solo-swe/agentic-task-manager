@@ -132,10 +132,12 @@ fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, 
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
-    for other in crate::foreign::other_projects(project) {
-        let Ok(record) = other.store().record() else {
-            continue;
-        };
+    let others = crate::foreign::other_projects(project);
+    // Each with its record, which the other projects are listed by
+    for (other, record) in others
+        .iter()
+        .filter_map(|o| Some((o, o.store().record().ok()?)))
+    {
         let tasks = other
             .store()
             .list_tasks()

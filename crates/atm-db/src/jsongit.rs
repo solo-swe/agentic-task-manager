@@ -137,24 +137,18 @@ impl JsonGitStore {
             write_text_atomic(&file, &(to_json(inbox) + "\n"))
                 .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
         };
-        let (inbox, archive) = (work.changed_inbox(), work.changed_inbox_archive());
-        if inbox.is_none() && archive.is_none() {
+        let mut files = [
+            (self.paths.inbox(), work.changed_inbox()),
+            (self.paths.inbox_archive(), work.changed_inbox_archive()),
+        ];
+        if files.iter().all(|(_, changed)| changed.is_none()) {
             return Ok(());
         }
         if work.inbox_archive_first() {
-            if let Some(archive) = archive {
-                write(self.paths.inbox_archive(), archive)?;
-            }
-            if let Some(inbox) = inbox {
-                write(self.paths.inbox(), inbox)?;
-            }
-        } else {
-            if let Some(inbox) = inbox {
-                write(self.paths.inbox(), inbox)?;
-            }
-            if let Some(archive) = archive {
-                write(self.paths.inbox_archive(), archive)?;
-            }
+            files.reverse();
+        }
+        for (file, changed) in files {
+            changed.map_or(Ok(()), |inbox| write(file, inbox))?;
         }
         setup::ensure_inbox_merge(&self.paths)?;
         Ok(())
@@ -194,18 +188,15 @@ impl JsonGitStore {
         );
         change(&mut work)?;
         let archive = work.changed_archive().cloned();
-        if work.archive_first() {
-            if let Some(archive) = &archive {
-                self.write_archive(archive)?;
-                // Tasks moved in: the archive merges task by task too
-                setup::ensure_archive_merge(&self.paths)?;
-            }
-            self.write_tasks(&work.record)?;
-        } else {
-            self.write_tasks(&work.record)?;
-            if let Some(archive) = &archive {
-                self.write_archive(archive)?;
-            }
+        let first = work.archive_first();
+        if first && let Some(archive) = &archive {
+            self.write_archive(archive)?;
+            // Tasks moved in: the archive merges task by task too
+            setup::ensure_archive_merge(&self.paths)?;
+        }
+        self.write_tasks(&work.record)?;
+        if !first && let Some(archive) = &archive {
+            self.write_archive(archive)?;
         }
         self.write_inbox(&work)?;
         if work.coordination_changed() {

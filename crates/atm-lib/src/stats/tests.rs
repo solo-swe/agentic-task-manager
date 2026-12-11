@@ -45,6 +45,26 @@ fn stats(p: &Project, query: &StatsQuery, now_minutes: i64) -> Value {
 
 /// What the dashboard reads, in the order it has always come: a project without tasks, and a sprint's forecast row with
 /// and without its completion and estimate
+/// An archive that can't be read: no figures, said so, rather than figures without it
+#[test]
+fn an_archive_that_cant_be_read_gives_no_figures() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let folder = atm_common::TASK_DIR;
+    dir.with_file(
+        &format!("{folder}/{}", atm_common::TASKS_FILE),
+        json!({"tasks": []}).to_string(),
+    );
+    dir.with_file(
+        &format!("{folder}/{}", atm_common::ARCHIVE_FILE),
+        "not json",
+    );
+    let p = MemoryRuntime::default()
+        .listing_folder("default", "p1", dir.path())
+        .open("p1");
+    assert!(overview(&p, at(0)).is_err());
+    assert!(project_stats(&p, &StatsQuery::default(), at(0)).is_err());
+}
+
 #[test]
 fn the_stats_are_served_in_their_order() {
     let empty = project(&json!({}), &[], &[]);

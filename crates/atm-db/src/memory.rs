@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn a_memory_store_tells_its_writes_to_its_subscriptions() {
         let mut store = MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap();
-        let (on_change, received) = crate::subscription::told();
+        let (on_change, received) = crate::test_support::told();
         let subscription = store.subscribe(on_change).unwrap();
         let mut clone = store.clone();
         clone.change(&mut |_| Ok(())).unwrap();
@@ -538,6 +538,12 @@ mod tests {
         drop(subscription);
         store.change(&mut |_| Ok(())).unwrap();
         assert!(received.try_recv().is_err(), "nothing once dropped");
+        // Shown with how many listen; a subscription that outlives its store is dropped all the same
+        let (on_change, _received) = crate::test_support::told();
+        let outliving = store.subscribe(on_change).unwrap();
+        assert!(format!("{store:?}").contains("Listeners(1)"), "{store:?}");
+        drop(store);
+        drop(outliving);
     }
 
     /// A store without data, as a project's before `atm db init`: its first data is what it is created with, once
@@ -545,8 +551,12 @@ mod tests {
     fn a_store_without_data_is_created_once_with_its_first_data() {
         let mut store = MemoryStore::without_data();
         assert!(!store.exists());
-        let (on_change, received) = crate::subscription::told();
+        let (on_change, received) = crate::test_support::told();
         let _subscription = store.subscribe(on_change).unwrap();
+        assert_eq!(
+            store.create(&json!([1])).unwrap_err().to_string(),
+            "not task data (an object with a 'tasks' list)"
+        );
         let bad = json!({"meta": {"types": []}, "tasks": []});
         assert!(store.create(&bad).is_err());
         assert!(

@@ -3,8 +3,6 @@
 //! store watches its files ([`watch`]), the memory store is told by its own writes, and a store that can't push may
 //! poll its stamp ([`poll_stamp`]). What subscribes can't tell which.
 
-#[cfg(test)]
-use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
@@ -45,26 +43,11 @@ pub fn poll_stamp<T: PartialEq + Send + 'static>(
     Ok(Subscription::new(stop))
 }
 
-/// An `OnChange` that sends on a channel, and its receiving end: for the tests.
-#[cfg(test)]
-pub(crate) fn told() -> (OnChange, std::sync::mpsc::Receiver<()>) {
-    let (sent, received) = channel();
-    let on_change: OnChange = Arc::new(move || {
-        let _ = sent.send(());
-    });
-    (on_change, received)
-}
-
-/// Whether nothing more is told on `received` for a while (a second): what was told so far is dropped first.
-#[cfg(test)]
-pub(crate) fn quiet(received: &std::sync::mpsc::Receiver<()>) -> bool {
-    while received.try_recv().is_ok() {}
-    received.recv_timeout(Duration::from_secs(1)).is_err()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::told;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[test]

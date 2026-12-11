@@ -78,10 +78,8 @@ pub fn sprint_destination(
     text: &str,
     words: &[SprintDestination],
 ) -> Result<SprintDestination> {
-    match SprintDestination::parse(text, words) {
-        Ok(destination) => Ok(destination),
-        Err(_) => sprint_named(project, text).map(SprintDestination::Sprint),
-    }
+    SprintDestination::parse(text, words)
+        .or_else(|_| sprint_named(project, text).map(SprintDestination::Sprint))
 }
 
 /// What is said when a destination is one of the words an option doesn't take (only a caller of the library can give

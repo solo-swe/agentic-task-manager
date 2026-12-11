@@ -21,6 +21,7 @@ use session::{
     pinned_tabs, reload_window, restored_tabs, save_tabs, set_pinned_tabs, subscribe_pinned_tabs,
 };
 
+use commands::workspaces::folder_dialog::choose_folder;
 use commands::{
     AppState, agents_status, claims, connect_agents, document, file, list_projects,
     list_workspaces, logo, project_documents, project_stats, project_tasks, search,
@@ -37,16 +38,17 @@ use commands::{
     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
 };
 use commands::{
-    add_workspace_project, choose_folder, create_workspace, delete_workspace, edit_workspace,
-    prune_workspace, remove_workspace_project, set_up_workspace_project,
+    add_workspace_project, create_workspace, delete_workspace, edit_workspace, prune_workspace,
+    remove_workspace_project, set_up_workspace_project,
 };
 use commands::{project_timeline, timeline};
-use external::open_url;
+use external::opener::open_url;
 use menu::{menu, menu_state, subscribe_menu};
-use updates::{check_update, install_update, restart_app};
-use windows::{
-    close_window, minimize, open_window, set_title, shell, start_dragging, toggle_maximize,
-};
+use updates::check::check_update;
+use updates::install::install_update;
+use updates::restart::restart_app;
+use windows::maximize::toggle_maximize;
+use windows::{close_window, minimize, open_window, set_title, shell, start_dragging};
 
 /// `mutex`, locked: a lock a panicking thread left poisoned is taken as it is, as the app's state is never left half
 /// changed by a panic (ATM-682: the one way the app locks).

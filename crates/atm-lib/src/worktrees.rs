@@ -62,15 +62,14 @@ pub fn working_copies(project: &Project) -> Vec<WorkingCopy> {
 /// The tasks of the working copy at `folder` as views, each worked out on that copy's own data: what `atm loop next`
 /// would say there. By task ID; none when the copy can't be read.
 fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
-    let Ok(store) = project.store().copy_store(folder) else {
-        return HashMap::new();
-    };
-    let copy = project.on_store(store);
-    let Ok(views) = task_views(&copy, &Filters::default()) else {
-        return HashMap::new();
-    };
+    let copy = project
+        .store()
+        .copy_store(folder)
+        .map(|store| project.on_store(store));
+    let views = copy.and_then(|copy| task_views(&copy, &Filters::default()));
     views
         .into_iter()
+        .flatten()
         .filter_map(|v| Some((v.id()?.clone(), v)))
         .collect()
 }

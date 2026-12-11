@@ -526,6 +526,26 @@ fn plain_terms<Id: Clone>(
         .collect()
 }
 
+/// The settings `usable` without the one `message` (why they don't read) names, `meta.<key>`, and with `priorities`
+/// the default priority, which names one of them. A message that names none that is there leaves nothing to narrow
+/// it to: the defaults, which always read, so [`Vocabulary::tolerant`] ends.
+fn narrow(usable: &mut ProjectInfo, message: &str) {
+    let key = message.find("meta.").map(|at| {
+        message[at + "meta.".len()..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect::<String>()
+    });
+    match key.filter(|k| !k.is_empty()) {
+        Some(key) if usable.remove(&key) => {
+            if key == "priorities" {
+                usable.remove("default_priority");
+            }
+        }
+        _ => *usable = ProjectInfo::default(),
+    }
+}
+
 /// `meta.workflow`, when set (docs/v4/skills-and-workflows.md S-1.1): an error naming what's wrong. A setting the
 /// workflow couldn't read as what it should be (kept as the file has it) is one it isn't.
 ///
@@ -906,23 +926,8 @@ impl Vocabulary {
                 Ok(vocab) => return (vocab, problems, usable),
                 Err(e) => {
                     let message = e.to_string();
-                    let key = message.find("meta.").map(|at| {
-                        message[at + "meta.".len()..]
-                            .chars()
-                            .take_while(|c| c.is_alphanumeric() || *c == '_')
-                            .collect::<String>()
-                    });
+                    narrow(&mut usable, &message);
                     problems.push(message);
-                    match key.filter(|k| !k.is_empty()) {
-                        Some(key) if usable.remove(&key) => {
-                            if key == "priorities" {
-                                // It names one of them
-                                usable.remove("default_priority");
-                            }
-                        }
-                        // Nothing to narrow it to: the defaults, which always read
-                        _ => usable = ProjectInfo::default(),
-                    }
                 }
             }
         }

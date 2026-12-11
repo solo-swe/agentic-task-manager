@@ -37,6 +37,33 @@ fn store(claims: Value, waiting: Value) -> Value {
     Value::Object(store)
 }
 
+/// An archive that can't be read: no report, whatever its scope, the archive named
+#[test]
+fn an_archive_that_cant_be_read_gives_no_report() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let folder = atm_common::TASK_DIR;
+    let tasks = json!({"tasks": [{"id": "T-1", "name": "a", "type": "feature", "status": "todo",
+        "dependencies": ["T-9"]}]});
+    dir.with_file(
+        &format!("{folder}/{}", atm_common::TASKS_FILE),
+        tasks.to_string(),
+    );
+    dir.with_file(
+        &format!("{folder}/{}", atm_common::ARCHIVE_FILE),
+        "not json",
+    );
+    let p = MemoryRuntime::default()
+        .listing_folder("default", "p1", dir.path())
+        .open("p1");
+    assert!(status_report(&p, &Filters::default()).is_err());
+    let finished = Filters {
+        status: vec!["done".into()],
+        ..Filters::default()
+    };
+    let error = status_report(&p, &finished).unwrap_err().to_string();
+    assert!(error.contains("tasks-archive.json"), "{error}");
+}
+
 #[test]
 fn the_report_counts_and_lists_what_waits() {
     let p = project(

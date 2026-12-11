@@ -139,15 +139,17 @@ fn uninstall_keeps_a_group_with_other_commands_and_events_it_cant_read() {
         {"type": "command", "command": "prettier"},
         {"type": "command", "command": HOOK_COMMAND},
     ]});
-    let project =
-        with_settings(&json!({"hooks": {"Stop": [mixed], "Odd": "not a list"}}).to_string());
+    let odd_group = json!({"hooks": "not a list"});
+    let project = with_settings(
+        &json!({"hooks": {"Stop": [mixed, odd_group], "Odd": "not a list"}}).to_string(),
+    );
     assert_eq!(
         uninstall_hooks(&settings(&project)).unwrap().changed,
         ["Stop"]
     );
     assert_eq!(
         settings_of(project.path()),
-        json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "prettier"}]}], "Odd": "not a list"}})
+        json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "prettier"}]}, {"hooks": "not a list"}], "Odd": "not a list"}})
     );
 }
 

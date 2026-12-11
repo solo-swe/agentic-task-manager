@@ -112,6 +112,8 @@ fn a_dependency_here_resolves_as_a_task_does() {
     );
     // Before task keys an unknown one is the ID, as for a task
     assert_eq!(shown(legacy().resolve_dependency("T-9").unwrap()), "T-9");
+    // One that can't be an ID: refused, as for a task, no other project asked
+    assert!(legacy().resolve_dependency("T 9").is_err());
 }
 
 #[test]

@@ -3,7 +3,7 @@
 use std::sync::mpsc::Sender;
 
 use atm_common::WakeUp;
-use atm_db::subscription::{OnChange, PathFilter, Subscription, watch_tree_where};
+use atm_db::subscription::{OnChange, Subscription, watch_tree_where};
 
 use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Lease, Ownership, Path,
@@ -27,6 +27,13 @@ struct Sources {
     working_copy: Option<Subscription>,
 }
 
+/// Whether a change to `paths` is to the task file: atm's lock files come and go beside it on every command.
+pub(super) fn is_task_file(paths: &[PathBuf]) -> bool {
+    paths
+        .iter()
+        .any(|p| p.file_name().is_some_and(|n| n == atm_common::TASKS_FILE))
+}
+
 impl Sources {
     fn notice(sent: &Sender<()>) -> OnChange {
         let sent = sent.clone();
@@ -42,14 +49,7 @@ impl Sources {
         let tasks = root
             .map(|r| r.join(atm_common::TASK_DIR))
             .filter(|dir| dir.is_dir())
-            .map(|dir| {
-                let keep: PathFilter = Arc::new(|paths: &[PathBuf]| {
-                    paths
-                        .iter()
-                        .any(|p| p.file_name().is_some_and(|n| n == atm_common::TASKS_FILE))
-                });
-                watch_tree_where(&[dir], keep, Self::notice(&sent))
-            })
+            .map(|dir| watch_tree_where(&[dir], Arc::new(is_task_file), Self::notice(&sent)))
             .transpose()?;
         Ok(Self {
             told,
@@ -73,20 +73,6 @@ impl Sources {
             self.working_copy =
                 reviews::subscribe_working_copy(project, Self::notice(&self.sent)).ok();
         }
-    }
-}
-
-/// The process that started this one, while it runs (ATM-727): once the shell that ran a watch is gone, the watch is
-/// another process's (the system's), and nothing reads what it prints. 0 where it can't be known (Windows): it never
-/// changes there.
-fn parent() -> u32 {
-    #[cfg(unix)]
-    {
-        std::os::unix::process::parent_id()
-    }
-    #[cfg(not(unix))]
-    {
-        0
     }
 }
 
@@ -125,7 +111,10 @@ pub fn watch(
     let lease = Lease::take(lease_file(&file));
     ready();
     let mut left = timeout;
-    let started_by = parent();
+    // The shell that ran it, while it runs (ATM-727): once it is gone, the watch is another process's (the
+    // system's), and nothing reads what it prints
+    let processes = project.processes();
+    let started_by = processes.shell();
     let mut count = 0;
     // The first look is at once: what came while no watch ran
     let mut first = true;
@@ -143,7 +132,7 @@ pub fn watch(
                 WakeUp::TimeUp => at_most,
             });
             // Its shell gone (stopped by its harness): no one reads it any more (ATM-727)
-            if parent() != started_by {
+            if processes.shell() != started_by {
                 return Ok(count);
             }
             if woken == WakeUp::TimeUp {

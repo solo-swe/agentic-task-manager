@@ -1,14 +1,14 @@
 {
   "adapter_max_lines": 40,
   "floors": {
-    "app/src-tauri": 96.99,
-    "crates/atm-api": 99.94,
-    "crates/atm-cli": 98.39,
-    "crates/atm-common": 99.8,
-    "crates/atm-db": 98.12,
+    "app/src-tauri": 100,
+    "crates/atm-api": 100,
+    "crates/atm-cli": 100,
+    "crates/atm-common": 100,
+    "crates/atm-db": 100,
     "crates/atm-docs": 100,
-    "crates/atm-fs": 96.24,
-    "crates/atm-lib": 99.12,
+    "crates/atm-fs": 100,
+    "crates/atm-lib": 100,
     "crates/atm-review": 100,
     "crates/atm-vcs": 100
   },
@@ -75,9 +75,26 @@
       "only_on": "win32"
     },
     {
+      "file": "crates/atm-lib/src/reviews/live/watch.rs",
+      "why": "starts the system's file watcher on a project's working copy for its live reviews; which changes it tells of is shows_change in live.rs, unit-tested on a mocked version control (ATM-956)",
+      "tested_by": "atm-lib's reviews integration tests (tests/reviews/live.rs): a change in a real repository told, an ignored one not"
+    },
+    {
       "file": "crates/atm-cli/src/main.rs",
       "why": "atm's start: the process's arguments, folder and stack handed to cli::run, unit-tested on a WorkingFolder (ATM-955)",
       "tested_by": "the CLI suite (tests/scripts), which runs every command through the built atm",
+      "run_by": "program"
+    },
+    {
+      "file": "crates/atm-cli/src/output/process.rs",
+      "why": "atm's process's output settings, set once: its terminal's styles and width, and the folder whose project labels its lines, through the labeler of the runtime atm loads; how lines are styled, cut and labeled is output.rs's and commands.rs's, unit-tested (ATM-956)",
+      "tested_by": "the CLI suite, which runs every command through the built atm, piped (plain, uncut) and labeled by task keys",
+      "run_by": "program"
+    },
+    {
+      "file": "crates/atm-cli/src/commands/completion/shell.rs",
+      "why": "answers the shell's completion request in the folder it is in, in the runtime atm loads there; what each argument completes to is candidates_in's, unit-tested (ATM-956)",
+      "tested_by": "the CLI suite's completion tests (cli.test.mjs), which ask the built atm for completions as a shell does",
       "run_by": "program"
     },
     {
@@ -114,6 +131,48 @@
       "file": "app/src-tauri/src/menu/bar.rs",
       "why": "sets the native menu bar, which Tauri's mock runtime hasn't; the menus it sets are front_menus', unit-tested (ATM-955)",
       "tested_by": "the app started by hand: its menu bar on macOS, hidden on Linux and Windows",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/commands/workspaces/folder_dialog.rs",
+      "why": "the system's folder dialog for Add project, on the system's windows, which Tauri's mock runtime hasn't; the folder picked is add_workspace_project's to check, unit-tested (ATM-956)",
+      "tested_by": "the app started by hand: Add project's folder dialog, picked and canceled",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/badge/notification.rs",
+      "why": "shows the system's notifications with the notification plugin, which Tauri's mock runtime hasn't; which notices are due is badge.rs's, unit-tested (ATM-956)",
+      "tested_by": "the app started by hand, behind another window, a task of a workspace's project blocked on the user",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/external/opener.rs",
+      "why": "opens a page's external link in the user's browser or mail app with the opener plugin, which Tauri's mock runtime hasn't; which links may be opened is external.rs's external_url, unit-tested, and a refused one never reaches the opener (its unit test) (ATM-956)",
+      "tested_by": "the app started by hand: a link in a task's description opened in the browser",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/updates/check.rs",
+      "why": "Tauri's updater, which only a release build has, and its check of the release's manifest on GitHub; what may be installed is updates.rs's, unit-tested (ATM-956)",
+      "tested_by": "a release build of the app checking for an update (the release task's check)",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/updates/install.rs",
+      "why": "the update's download and install with Tauri's updater, which only a release build has; whether a version may be installed and how its progress is told are updates.rs's, unit-tested (ATM-956)",
+      "tested_by": "a release build of the app updated to the next release",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/updates/restart.rs",
+      "why": "restarts the app into the update just installed, which quits the process (ATM-956)",
+      "tested_by": "a release build of the app updated to the next release, restarted from its Restart Now",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/windows/maximize.rs",
+      "why": "maximizes or restores a window as the system has it now, which the mock app's windows don't keep (ATM-956)",
+      "tested_by": "the app started by hand: its title bar's maximize button, and a double click on it, twice",
       "run_by": "program"
     }
   ]

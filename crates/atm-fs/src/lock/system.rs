@@ -1,5 +1,5 @@
-//! What the lock asks of the system: this machine's name, whether a process runs, and releasing the locks held when
-//! the process is stopped. The adapter (on the coverage allowlist), run by the lock's integration tests; when a lock is
+//! What the lock asks of the system: this machine's name, whether a process runs, a pause between tries, and
+//! releasing the locks held when the process is stopped. The adapter (on the coverage allowlist), run by the lock's integration tests; when a lock is
 //! stale is [`super::lock_is_stale`], unit-tested on the answers given.
 
 use std::fs;
@@ -21,6 +21,11 @@ pub(super) fn pid_alive(pid: u32) -> bool {
             .process(pid)
             .is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie)
     })
+}
+
+/// A moment between tries at the lock.
+pub(super) fn pause() {
+    std::thread::sleep(super::LOCK_POLL);
 }
 
 /// Without SIGTERM (Windows) there is nothing to release on.

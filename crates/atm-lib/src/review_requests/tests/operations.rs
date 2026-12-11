@@ -359,4 +359,7 @@ fn a_page_closes_a_review_and_names_its_tasks_as_a_whole() {
         close_review(&mut hakan, &cr1(), &closing).unwrap().status,
         Status::Closed
     );
+    // Closed already: the review's rules refuse it, nothing changed
+    let again = close_review(&mut hakan, &cr1(), &closing).unwrap_err();
+    assert_ne!(again.to_string(), "");
 }

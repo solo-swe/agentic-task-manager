@@ -72,8 +72,11 @@ describe('security invariants (docs/security-architecture.md)', () => {
     expect(read('crates/atm-cli/src/commands/claim.rs')).toContain('let own_binary = std::env::current_exe()');
     expect(maintenance).toContain('let line = CommandLine::of(&own_program()?, arguments);');
     expect(maintenance).toMatch(/fn own_program\(\) -> Result<PathBuf> \{\s*std::env::current_exe\(\)/);
+    // The opener is one of three fixed programs, by the system atm was built for (ATM-956: a function of the system's
+    // name, unit-tested), given the URL atm made
+    expect(maintenance).toContain('CommandLine::of(Path::new(opener_on(std::env::consts::OS)), [url])');
     expect(maintenance).toMatch(
-      /let opener = if cfg!\(target_os = "macos"\) \{\s*"open"\s*\} else if cfg!\(windows\) \{\s*"explorer\.exe"\s*\} else \{\s*"xdg-open"\s*\};/,
+      /fn opener_on\(os: &str\) -> &'static str \{\s*match os \{\s*"macos" => "open",\s*"windows" => "explorer\.exe",\s*_ => "xdg-open",\s*\}\s*\}/,
     );
     expect(read('crates/atm-fs/src/processes/integration_tests.rs')).toMatch(
       /fn sleeper_line\(\) -> CommandLine \{\s*let own = std::env::current_exe\(\)/,

@@ -248,6 +248,11 @@ impl FakeProcesses {
         self.state().running.remove(&pid);
     }
 
+    /// The shell that ran atm gone: atm's parent is `shell` now (the system's, as an orphan's is).
+    pub fn orphaned_to(&self, shell: u32) {
+        self.state().shell = shell;
+    }
+
     /// What it was asked to start, in order.
     #[must_use]
     pub fn started_processes(&self) -> Vec<StartedProcess> {

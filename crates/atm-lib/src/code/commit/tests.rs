@@ -249,7 +249,11 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
 
 #[test]
 fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
-    let claims = json!({"T-2": {"task": "T-2", "agent": "claude:other", "lease_expires_at": "2099-01-01T00:00:00Z"}});
+    // T-3's claim names no task: nobody's
+    let claims = json!({
+        "T-2": {"task": "T-2", "agent": "claude:other", "lease_expires_at": "2099-01-01T00:00:00Z"},
+        "T-3": {"agent": "claude:other"}
+    });
     // New files under src, one in the folder T-2 lists
     let vcs = FakeRepository::with_files(&[("src/mine.rs", "m"), ("src/shared/x.rs", "x")]);
     let changes = |p: &Project, vcs: &FakeRepository, task: &str| {

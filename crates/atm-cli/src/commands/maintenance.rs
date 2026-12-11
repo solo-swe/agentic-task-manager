@@ -4,12 +4,14 @@
 //! record in the user's atm folder, its pid); the server itself is atm-api's, run as `atm _serve <home> <port>`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use atm_common::dashboard::{
     PAGE, SCAN_PORTS, SERVER_LOG, SERVER_RECORD, home_id, page_tags, parse_version,
 };
 use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of};
+
 use atm_common::{
     Clock, CommandLine, Error, PathText, ProcessIdentity, Processes, Result, ServerIdentity,
     ServerRecord,
@@ -222,22 +224,27 @@ impl ServerLock {
             .write(true)
             .open(&path)
             .map_err(|e| failed(&e))?;
-        let mut refused = None;
-        let locked = wait_until(clock, SERVER_LOCK_WAIT, || match file.try_lock() {
-            Ok(()) => true,
-            Err(std::fs::TryLockError::WouldBlock) => false,
-            Err(std::fs::TryLockError::Error(e)) => {
-                refused = Some(e);
-                true
-            }
+        let mut attempt = Ok(false);
+        wait_until(clock, SERVER_LOCK_WAIT, || {
+            attempt = lock_taken(file.try_lock());
+            !matches!(attempt, Ok(false))
         });
-        match (locked, refused) {
-            (_, Some(e)) => Err(failed(&e)),
-            (true, None) => Ok(Self(file)),
-            (false, None) => Err(failed(
+        if attempt.map_err(|e| failed(&e))? {
+            Ok(Self(file))
+        } else {
+            Err(failed(
                 &"another `atm service` has been starting the server for too long; try again",
-            )),
+            ))
         }
+    }
+}
+
+/// What one try at the server's lock says: taken, held by another (wait), or refused by the system.
+fn lock_taken(tried: std::result::Result<(), std::fs::TryLockError>) -> std::io::Result<bool> {
+    match tried {
+        Ok(()) => Ok(true),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
 }
 
@@ -245,6 +252,8 @@ impl ServerLock {
 /// lock), among the machine's processes, waiting on a clock. A unit test gives it a runtime of memory parts.
 pub struct DashboardService<'a> {
     home: PathBuf,
+    /// The folder an older atm may still serve from (`legacy_folder_of`): its servers are reported, never stopped
+    legacy: Option<PathBuf>,
     processes: &'a dyn Processes,
     clock: &'a dyn Clock,
 }
@@ -253,8 +262,10 @@ impl<'a> DashboardService<'a> {
     /// The service of `runtime`'s state folder, among its processes, on its clock.
     #[must_use]
     pub fn of(runtime: &'a AtmRuntime) -> Self {
+        let home = runtime.config().state_dir().to_path_buf();
         Self {
-            home: runtime.config().state_dir().to_path_buf(),
+            legacy: legacy_folder_of(&home),
+            home,
             processes: &**runtime.processes(),
             clock: &**runtime.clock(),
         }
@@ -558,17 +569,14 @@ fn unrecorded_servers(
         .collect()
 }
 
-/// The servers among `servers` an older atm runs for `~/.agentic-task-manager`, after this state folder took its
-/// content (T-501): reported, never stopped. None for a state folder set with `ATM_STATE_DIR` (`legacy_folder_of`),
-/// and servers of any other folder aren't this atm's business.
-fn older_atms_servers(home: &Path, servers: &[ServerIdentity]) -> Vec<ServerIdentity> {
-    let Some(legacy) = legacy_folder_of(home) else {
-        return Vec::new();
-    };
-    let theirs = home_id(&legacy);
+/// The servers among `servers` an older atm runs for its `legacy` folder (`~/.agentic-task-manager`), after this state
+/// folder took its content (T-501): reported, never stopped. None without one (a state folder set with
+/// `ATM_STATE_DIR`, `legacy_folder_of`), and servers of any other folder aren't this atm's business.
+fn older_atms_servers(legacy: Option<&Path>, servers: &[ServerIdentity]) -> Vec<ServerIdentity> {
+    let theirs = legacy.map(home_id);
     servers
         .iter()
-        .filter(|info| info.home.as_deref() == Some(theirs.as_str()))
+        .filter(|info| theirs.is_some() && info.home == theirs)
         .cloned()
         .collect()
 }
@@ -736,7 +744,7 @@ impl DashboardService<'_> {
         let record = self.live_server();
         let servers = self.servers_on(port);
         let strays = unrecorded_servers(home, &servers, record.as_ref().map(|r| r.server.pid));
-        let older = older_atms_servers(home, &servers);
+        let older = older_atms_servers(self.legacy.as_deref(), &servers);
         if as_json {
             print_json(&ServiceStatus {
                 running: record.is_some(),
@@ -788,14 +796,16 @@ impl DashboardService<'_> {
 /// What opens `url` in the user's browser (`open` on macOS, `explorer.exe` on Windows, `xdg-open` elsewhere; ATM-673,
 /// audit C15: Windows has no `xdg-open`): atm's own command, with the URL it made, never through a shell.
 fn browser_opener(url: &str) -> CommandLine {
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(windows) {
-        "explorer.exe"
-    } else {
-        "xdg-open"
-    };
-    CommandLine::of(Path::new(opener), [url])
+    CommandLine::of(Path::new(opener_on(std::env::consts::OS)), [url])
+}
+
+/// The program that opens an address in the browser on the operating system `os` (as Rust names it).
+fn opener_on(os: &str) -> &'static str {
+    match os {
+        "macos" => "open",
+        "windows" => "explorer.exe",
+        _ => "xdg-open",
+    }
 }
 
 /// Open `url` in the user's browser, started among `processes` in `cwd`; said when it can't be.
@@ -873,20 +883,21 @@ pub fn service(args: &ServiceArgs, ctx: Context, folder: &WorkingFolder) -> Resu
 }
 
 /// `atm _serve <home> <port>`: the server process itself (atm-api), until it is stopped: atm's runtime as its
-/// configuration has it, in the state folder `home` (the one `atm service` records it in).
-pub fn serve(home: &Path, port: u16) -> u8 {
+/// configuration has it in the folder's environment, in the state folder `home` (the one `atm service` records it
+/// in). Served by atm-api's server, an adapter run by its integration tests and the CLI suite's `atm service`.
+pub fn serve(home: &Path, port: u16, folder: &WorkingFolder) -> u8 {
     let home = atm_common::home::absolute(home);
-    let served = atm_common::ConfigValues::of(&[(STATE_DIR_KEY, &home.to_string_lossy())])
-        .and_then(|parameters| atm_lib::AtmRuntime::load(&parameters))
+    let loaded = folder.runtime().and_then(|running| {
+        let parameters = atm_common::ConfigValues::of(&[(STATE_DIR_KEY, &home.to_string_lossy())])?;
+        atm_lib::AtmRuntime::load_in(Arc::clone(running.environment()), &parameters)
+    });
+    let served = loaded
         .map_err(|e| e.to_string())
         .and_then(|runtime| atm_api::serve(&runtime, port));
-    match served {
-        Ok(()) => 0,
-        Err(message) => {
-            eprintln!("atm: {message}");
-            1
-        }
+    if let Err(message) = &served {
+        eprintln!("atm: {message}");
     }
+    u8::from(served.is_err())
 }
 
 #[cfg(test)]

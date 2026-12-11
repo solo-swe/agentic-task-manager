@@ -167,6 +167,28 @@ fn a_watch_without_once_runs_until_its_time_and_one_since_a_time_tells_what_came
     assert!(run(command(&["watch", "--timeout", "never"]), TEXT, &mut f).is_err());
 }
 
+/// A wait on a review there is none of, and a watch whose reviews can't be read: refused, with why
+#[test]
+fn a_wait_on_no_review_and_a_watch_on_reviews_it_cant_read_are_refused() {
+    let dir = TestDir::new();
+    let (mut f, _) = reviewed(&dir);
+    assert!(run(command(&["wait", "CR-9"]), TEXT, &mut f).is_err());
+    let unreadable = TestDir::new();
+    let mut f = super::super::super::test_project::project_folder_in(&unreadable);
+    unreadable.with_file(".agentic-task-manager/tasks.json", r#"{"tasks": []}"#);
+    unreadable.with_file(".agentic-task-manager/reviews", "not a folder");
+    assert!(
+        run(
+            command(&["watch", "--once", "--timeout", "1s"]),
+            TEXT,
+            &mut f
+        )
+        .is_err(),
+        "{}",
+        printed_err()
+    );
+}
+
 /// What came while no watch ran is unread: listed until read, a line each, as text or as JSON
 #[test]
 fn the_inbox_lists_what_is_unread_until_it_is_read() {
@@ -215,6 +237,33 @@ fn the_hook_answers_what_is_unread_for_its_session() {
         (0, String::new()),
         "read"
     );
+    // Named by --agent, or without a session: the agent atm names here; nothing unread for either
+    for (input, words) in [
+        (
+            r#"{"session_id": "a", "hook_event_name": "Stop"}"#,
+            &["inbox", "--hook", "--agent", AGENT][..],
+        ),
+        (r#"{"hook_event_name": "Stop"}"#, &["inbox", "--hook"][..]),
+    ] {
+        let (f, _) = reviewed(&dir);
+        let mut f = f.given_input(input);
+        assert_eq!(listen(&mut f, words, TEXT), (0, String::new()), "{input}");
+    }
+    // A project that can't be opened (its settings name a store atm doesn't know), or reviews that can't be read: no
+    // answer
+    let unopened = TestDir::new();
+    unopened.with_file(".agentic-task-manager/config", "store = cloud\n");
+    let unreadable = TestDir::new();
+    unreadable.with_file(".agentic-task-manager/tasks.json", r#"{"tasks": []}"#);
+    unreadable.with_file(".agentic-task-manager/reviews", "not a folder");
+    for dir in [&unopened, &unreadable] {
+        let f = super::super::super::test_project::project_folder_in(dir);
+        let mut f = f.given_input(r#"{"hook_event_name": "Stop"}"#);
+        assert_eq!(
+            listen(&mut f, &["inbox", "--hook"], TEXT),
+            (0, String::new())
+        );
+    }
     for input in [
         "",
         "not JSON",

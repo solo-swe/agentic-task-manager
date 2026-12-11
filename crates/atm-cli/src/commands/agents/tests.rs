@@ -87,6 +87,29 @@ fn the_status_says_each_folder_and_each_skill_s_state() {
     );
 }
 
+/// A folder several harnesses read names those found here; one that also reads another folder atm is in lists its
+/// skills twice, and is said to
+#[test]
+fn the_status_names_the_harnesses_found_and_those_listing_the_skills_twice() {
+    let dir = TestDir::new();
+    let mut f = folder_in(&dir, json!([]));
+    std::fs::create_dir_all(dir.path().join("home/.cursor")).unwrap();
+    for harness in ["claude", "cursor"] {
+        agents(
+            &mut f,
+            &["install", "--project", "--harness", harness],
+            TEXT,
+        )
+        .unwrap();
+    }
+    let (_, out) = agents(&mut f, &["status", "--project"], TEXT).unwrap();
+    assert!(out.contains("  read by Cursor here\n"), "{out}");
+    assert!(
+        out.contains("  listed twice in Cursor (it reads another folder atm is in too"),
+        "{out}"
+    );
+}
+
 #[test]
 fn installed_as_json_names_what_was_written_and_an_unknown_harness_is_refused() {
     let dir = TestDir::new();

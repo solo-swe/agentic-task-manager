@@ -101,12 +101,15 @@ pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)>
     // A missing file can't be resolved: its folder decides whether it is inside
     let full = atm_common::pathtext::canonical(&joined).unwrap_or_else(|_| {
         let normal = normalize(&joined);
-        match (normal.parent(), normal.file_name()) {
-            (Some(parent), Some(name)) => {
-                atm_common::pathtext::canonical(parent).map_or(normal.clone(), |p| p.join(name))
-            }
-            _ => normal,
-        }
+        normal
+            .parent()
+            .zip(normal.file_name())
+            .and_then(|(parent, name)| {
+                atm_common::pathtext::canonical(parent)
+                    .ok()
+                    .map(|p| p.join(name))
+            })
+            .unwrap_or(normal)
     });
     if !full.starts_with(&real_root) {
         return Err(refused(format!(

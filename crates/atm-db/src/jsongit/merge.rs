@@ -100,13 +100,8 @@ fn list(value: Option<&Value>) -> Vec<Value> {
 
 /// Sort by a text key, keeping the order of equal keys.
 fn sorted_by(mut items: Vec<Value>, key: &str) -> Vec<Value> {
-    items.sort_by_cached_key(|i| {
-        if i.is_object() {
-            text_of(i.get(key))
-        } else {
-            String::new()
-        }
-    });
+    // Something that isn't an object has no key: it sorts first
+    items.sort_by_cached_key(|i| text_of(i.get(key)));
     items
 }
 
@@ -498,7 +493,6 @@ fn newer(a: &Value, b: &Value) -> Option<bool> {
 /// number, for `meta.next_number`, and what moved (`(from, to)` keys).
 fn renumber_clashes(
     tasks: &mut [Value],
-    ours: &[(Value, &Map<String, Value>)],
     key: &str,
     stored_next: u64,
     on_base: &dyn Fn(&str) -> bool,
@@ -527,18 +521,10 @@ fn renumber_clashes(
             (true, false) => i,
             (false, true) => j,
             // Both on it (two branches made it so) or neither: the newer moves; else theirs
+            // When that can't be told, theirs: the later of the two, as ours come first in the merged list
             _ => match newer(a, b) {
                 Some(true) => j,
-                Some(false) => i,
-                None => {
-                    if lookup(ours, &id_of_value(b)).is_some()
-                        && lookup(ours, &id_of_value(a)).is_none()
-                    {
-                        j
-                    } else {
-                        i
-                    }
-                }
+                Some(false) | None => i,
             },
         };
         if mover == j {
@@ -624,10 +610,6 @@ fn off_deleted_numbers(
     (next, moved)
 }
 
-fn id_of_value(task: &Value) -> Value {
-    task.get("id").cloned().unwrap_or(Value::Null)
-}
-
 /// Merge three versions of tasks.json: the merged document, and the conflicts in words (ours was kept for each). A
 /// side in the old format is migrated first when another is in the keys format ([`same_format`]); in the keys
 /// format, tasks match by UUID and numbers that clash are settled ([`renumber_clashes`]).
@@ -652,13 +634,17 @@ pub fn merge_task_files_with(
     // drops it, though the other branch changed it, and that is no conflict
     let deleted = tombstones(&merged);
     if !deleted.is_empty() {
-        if let Some(tasks) = merged.get_mut("tasks").and_then(Value::as_array_mut) {
-            tasks.retain(|t| {
-                !t.get("id")
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| deleted.iter().any(|(d, _)| d == id))
+        merged
+            .get_mut("tasks")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .for_each(|tasks| {
+                tasks.retain(|t| {
+                    !t.get("id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| deleted.iter().any(|(d, _)| d == id))
+                });
             });
-        }
         conflicts.retain(|c| {
             !deleted
                 .iter()
@@ -674,13 +660,11 @@ pub fn merge_task_files_with(
                 .unwrap_or(0)
         };
         let stored_next = stored(&ours).max(stored(&theirs));
-        let our_list = tasks_of(&ours);
-        let our_tasks = by_id(&our_list);
         let (next, mut moved) = merged
             .get_mut("tasks")
             .and_then(Value::as_array_mut)
             .map_or((stored_next, Vec::new()), |tasks| {
-                renumber_clashes(tasks, &our_tasks, &key, stored_next, on_base)
+                renumber_clashes(tasks, &key, stored_next, on_base)
             });
         // A deleted task's number stays its own: a task the other branch gave it moves to a free one
         let (next, off_tombstones) = merged
@@ -690,21 +674,17 @@ pub fn merge_task_files_with(
                 off_deleted_numbers(tasks, &deleted, &key, next)
             });
         moved.extend(off_tombstones);
-        if let Some(meta) = merged.get_mut("meta").and_then(Value::as_object_mut) {
-            meta.insert("next_number".into(), json!(next));
-            if !moved.is_empty() {
-                let mut renumbered = meta
-                    .get("renumbered")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                renumbered.extend(
-                    moved
-                        .into_iter()
-                        .map(|(from, to)| json!({"from": from, "to": to})),
-                );
-                meta.insert("renumbered".into(), Value::Array(renumbered));
-            }
+        // In the keys format, meta is an object (its format says so)
+        let meta = &mut merged["meta"];
+        meta["next_number"] = json!(next);
+        if !moved.is_empty() {
+            let mut renumbered = list(meta.get("renumbered"));
+            renumbered.extend(
+                moved
+                    .into_iter()
+                    .map(|(from, to)| json!({"from": from, "to": to})),
+            );
+            meta["renumbered"] = Value::Array(renumbered);
         }
     }
     (merged, conflicts)
@@ -886,24 +866,17 @@ pub fn merge_files_with(
     theirs: &Path,
     on_base: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<String>> {
-    let mut versions: Vec<Option<Value>> =
-        [base, ours, theirs].iter().map(|p| read_json(p)).collect();
+    let mut versions = [base, ours, theirs].map(read_json);
     if versions[0].is_none() && std::fs::metadata(base).is_ok_and(|m| m.len() == 0) {
         versions[0] = Some(json!({"tasks": []})); // the file was added on both branches
     }
-    let usable = |v: &Option<Value>| {
-        v.as_ref()
-            .is_some_and(|v| v.is_object() && v.get("tasks").is_none_or(Value::is_array))
-    };
-    if !versions.iter().all(usable) {
+    let usable = |v: &Value| v.is_object() && v.get("tasks").is_none_or(Value::is_array);
+    let [Some(b), Some(o), Some(t)] = versions.map(|v| v.filter(usable)) else {
         return Err(Error::failed(
             "tasks.json merge: one side is not valid JSON; resolve the conflict by hand",
         ));
-    }
-    let [Some(b), Some(o), Some(t)] = [&versions[0], &versions[1], &versions[2]] else {
-        return Err(Error::failed("tasks.json merge: one side is missing"));
     };
-    let (merged, conflicts) = merge_task_files_with(b, o, t, on_base);
+    let (merged, conflicts) = merge_task_files_with(&b, &o, &t, on_base);
     write_text_atomic(ours, &(to_json(&merged) + "\n"))
         .map_err(|e| Error::failed(format!("{}: {e}", ours.shown())))?;
     Ok(conflicts)

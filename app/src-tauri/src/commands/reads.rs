@@ -4,7 +4,7 @@
 use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
-use atm_lib::workspaces::too_large;
+use atm_lib::workspaces::{Member, too_large};
 use serde_json::{Value, json};
 use tauri::State;
 
@@ -66,7 +66,18 @@ pub fn fresh_tasks(
     filters: TaskFilters,
     known: Option<&str>,
 ) -> Result<ReloadAnswer, AppError> {
-    let member = workspaces.workspace(w)?.member(p)?;
+    member_tasks(&workspaces.workspace(w)?.member(p)?, filters, known)
+}
+
+/// [`fresh_tasks`] of a workspace's project, `member`.
+///
+/// # Errors
+/// Task data too large, a filter naming no such sprint or release.
+fn member_tasks(
+    member: &Member,
+    filters: TaskFilters,
+    known: Option<&str>,
+) -> Result<ReloadAnswer, AppError> {
     if too_large(&member.stamp) {
         member.tasks(&Filters::default())?;
     }

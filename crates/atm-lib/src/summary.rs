@@ -624,7 +624,8 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         &archived,
         &foreign,
         current,
-    )?;
+    );
+    let order = order?;
     let next_up: Vec<NamedTask> = order
         .ready
         .iter()

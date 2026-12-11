@@ -82,11 +82,16 @@ pub(crate) fn read_record(file: &Path) -> Result<(WorkspaceRecord, Option<PathBu
     Ok((WorkspaceRecord::empty(), Some(damaged)))
 }
 
+/// The folder `file` is in, made (private) if it isn't there.
+fn ensure_folder_of(file: &Path) -> Result<()> {
+    file.parent().map_or(Ok(()), |folder| {
+        ensure_home(folder).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))
+    })
+}
+
 /// Write `record` to `file`, atomically.
 pub(crate) fn write_record(file: &Path, record: &WorkspaceRecord) -> Result<()> {
-    if let Some(folder) = file.parent() {
-        ensure_home(folder).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
-    }
+    ensure_folder_of(file)?;
     write_private_atomic(file, &(to_json(record) + "\n"))
         .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
 }
@@ -153,9 +158,7 @@ impl FileWorkspaceStore {
 
     fn write_order(&self, order: &[WorkspaceId]) -> Result<()> {
         let file = self.order_file();
-        if let Some(folder) = file.parent() {
-            ensure_home(folder).map_err(|e| Error::failed(format!("{}: {e}", folder.shown())))?;
-        }
+        ensure_folder_of(&file)?;
         write_private_atomic(
             &file,
             &(to_json(&json!({"version": 1, "order": order})) + "\n"),

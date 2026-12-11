@@ -89,14 +89,19 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
 /// (`legacy_folder_of`). A failure leaves the `default` workspace as it was and is said on stderr (the server's log,
 /// for the server); the next read tries again.
 pub(crate) fn adopt_moved_away_projects(home: &Path) {
-    if let Some(legacy) = atm_common::home::legacy_folder_of(home)
-        && let Err(e) = adopt_legacy_projects(&legacy, home)
-    {
-        eprintln!(
-            "atm: couldn't add the projects an older atm listed in {}: {e}",
-            legacy.shown()
-        );
-    }
+    let said = adopted_from(atm_common::home::legacy_folder_of(home), home);
+    // Nothing at all when nothing is said
+    eprint!("{}", said.map(|line| line + "\n").unwrap_or_default());
+}
+
+/// [`adopt_legacy_projects`] from `legacy`, when there is one: what to say when it fails, none otherwise.
+fn adopted_from(legacy: Option<PathBuf>, home: &Path) -> Option<String> {
+    let legacy = legacy?;
+    let failed = adopt_legacy_projects(&legacy, home).err()?;
+    Some(format!(
+        "atm: couldn't add the projects an older atm listed in {}: {failed}",
+        legacy.shown()
+    ))
 }
 
 fn text(path: &Path) -> String {
@@ -324,7 +329,12 @@ fn resolve_project(
 
 /// `~` and `~/…` as the user's home folder.
 fn expand_home(path: &str) -> PathBuf {
-    match (path.strip_prefix('~'), atm_common::home::home_dir()) {
+    expand_home_in(path, atm_common::home::home_dir())
+}
+
+/// `~` and `~/…` in `home`; any other path, or without a home folder, as it is.
+fn expand_home_in(path: &str, home: Option<PathBuf>) -> PathBuf {
+    match (path.strip_prefix('~'), home) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
             home.join(rest.trim_start_matches('/'))
         }

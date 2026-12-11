@@ -10,6 +10,8 @@ use clap_complete::engine::{ArgValueCandidates, CompletionCandidate};
 
 use super::WorkingFolder;
 
+mod shell;
+
 /// The targets of `atm task state`, with what each runs.
 const STATE_TARGETS: [(&str, &str); 6] = [
     ("in_progress", "start"),
@@ -38,10 +40,11 @@ fn with_vocabulary(
 }
 
 fn task_ids(folder: &mut WorkingFolder) -> Vec<(String, String)> {
-    let Ok(project) = folder.project() else {
-        return Vec::new();
-    };
-    task_views(project, &Filters::default())
+    // None where there is no project
+    let views = folder
+        .project()
+        .and_then(|p| task_views(p, &Filters::default()));
+    views
         .unwrap_or_default()
         .iter()
         .filter_map(|v| {
@@ -173,15 +176,6 @@ fn values_for(path: &str, arg: &str) -> Option<Values> {
     })
 }
 
-/// `values` in the folder the shell is in, as completion candidates; nothing on any error (completion must never break
-/// the shell).
-fn candidates(values: Values) -> Vec<CompletionCandidate> {
-    std::env::current_dir()
-        .ok()
-        .map(|cwd| candidates_in(values, &mut WorkingFolder::new(&cwd)))
-        .unwrap_or_default()
-}
-
 /// `values` in `folder`, as completion candidates, each with its help when it has some; nothing when they fail.
 fn candidates_in(values: Values, folder: &mut WorkingFolder) -> Vec<CompletionCandidate> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| values(folder)))
@@ -218,7 +212,7 @@ pub fn settle(command: clap::Command, path: &str) -> clap::Command {
     for id in ids {
         if let Some(values) = values_for(path, &id) {
             command = command.mut_arg(id, |a| {
-                a.add(ArgValueCandidates::new(move || candidates(values)))
+                a.add(ArgValueCandidates::new(move || shell::candidates(values)))
             });
         }
     }

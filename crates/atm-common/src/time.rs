@@ -12,7 +12,12 @@ pub(crate) const CLOCK_OVERRIDE: bool = cfg!(debug_assertions);
 /// The current time in seconds since 1970 (UTC); in a debug build, `ATM_NOW` (ISO 8601) overrides it.
 #[must_use]
 pub(crate) fn now() -> i64 {
-    if CLOCK_OVERRIDE && let Some(at) = std::env::var("ATM_NOW").ok().and_then(|t| parse_iso(&t)) {
+    now_with(std::env::var("ATM_NOW").ok().as_deref())
+}
+
+/// The current time, `atm_now` (`ATM_NOW`'s value, if set) in its place in a debug build when it is a time.
+fn now_with(atm_now: Option<&str>) -> i64 {
+    if CLOCK_OVERRIDE && let Some(at) = atm_now.and_then(parse_iso) {
         return at;
     }
     real_now()
@@ -184,6 +189,17 @@ mod tests {
             "2024-02-29T23:59:59Z"
         );
         assert_eq!(format_iso(-1), "1969-12-31T23:59:59Z");
+    }
+
+    /// ATM-665: `ATM_NOW` replaces the clock in a debug build, when it is a time; otherwise the clock's time
+    #[test]
+    fn atm_now_replaces_the_clock_in_a_debug_build() {
+        assert_eq!(CLOCK_OVERRIDE, cfg!(debug_assertions));
+        let set = now_with(Some("2026-05-01T08:30:00Z"));
+        assert!(!CLOCK_OVERRIDE || set == 1_777_624_200, "{set}");
+        for clock in [now_with(None), now_with(Some("not a time"))] {
+            assert!((clock - real_now()).abs() <= 1);
+        }
     }
 
     #[test]

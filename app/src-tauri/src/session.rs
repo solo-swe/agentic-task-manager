@@ -524,9 +524,7 @@ impl Session {
         let Some(path) = self.inner().path.clone() else {
             return Ok(());
         };
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
+        path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
         atm_common::home::write_private_atomic(&path, &text_with(self.pins(), self.saved()))
     }
 }

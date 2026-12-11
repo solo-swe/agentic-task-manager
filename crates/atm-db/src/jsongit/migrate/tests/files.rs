@@ -260,6 +260,73 @@ fn finish_times_are_filled_in_the_archive_too() {
     );
 }
 
+/// Only the archive's tasks lack a finish time: the task file is left as it was, the archive written
+#[test]
+fn finish_times_filled_in_the_archive_alone_leave_the_task_file_alone() {
+    let tasks = r#"{"tasks": [{"id": "T-2", "status": "todo"}]}"#;
+    let (_dir, paths) = project(tasks);
+    std::fs::write(
+        paths.archive(),
+        r#"{"tasks": [{"id": "T-1", "status": "done", "updated_at": "2026-01-02T00:00:00Z"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(backfill_finish_times(&paths).unwrap(), 1);
+    assert_eq!(std::fs::read_to_string(&paths.tasks).unwrap(), tasks);
+}
+
+/// A project whose settings ask for archiving early is told to archive, last; one finished task, or one task, is
+/// said as one
+#[test]
+fn an_archive_suggestion_and_counts_of_one_are_said() {
+    let (_dir, paths) = project(
+        r#"{"meta": {"archive": {"threshold_tasks": 0, "keep_days": 0}}, "tasks": [
+            {"id": "T-1", "status": "done", "completed_at": "2020-01-01T00:00:00Z"}
+        ]}"#,
+    );
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
+    let said = describe_migration(&result, &paths);
+    assert!(
+        said.last()
+            .unwrap()
+            .contains("`atm db archive` would move 1"),
+        "{said:?}"
+    );
+    let ones = json!({"finish_times_filled": 1, "with_user_from_label": 1});
+    assert_eq!(
+        describe_migration(ones.as_object().unwrap(), &paths),
+        [
+            "Filled in the finish time of 1 finished task that had none, from the last update (completed_at/skipped_at).",
+            "Gave 1 task labeled interactive `with: user` (done together with you; unattended loops skip them)."
+        ]
+    );
+}
+
+/// A `.gitignore` of the user's without a last newline gets one before atm's lines
+#[test]
+fn the_users_gitignore_keeps_its_lines() {
+    let (_dir, paths) = project(r#"{"tasks": []}"#);
+    std::fs::write(paths.dir.join(".gitignore"), "mine").unwrap();
+    assert!(ensure_gitignore(&paths.dir).unwrap());
+    let text = std::fs::read_to_string(paths.dir.join(".gitignore")).unwrap();
+    assert!(text.starts_with("mine\ntasks-dashboard.html\n"), "{text}");
+    assert_eq!(
+        failed(&paths.dir, &std::io::Error::other("no")).to_string(),
+        format!("{}: no", paths.dir.shown())
+    );
+}
+
+/// The label move on a file with no settings gives it some, to record the move in
+#[test]
+fn the_label_move_on_a_file_without_settings_records_it() {
+    let (_dir, paths) =
+        project(r#"{"tasks": [{"id": "T-1", "status": "done", "labels": ["interactive"]}]}"#);
+    assert_eq!(migrate_interactive_label(&paths).unwrap(), 1);
+    assert_eq!(
+        read_json(&paths.tasks).unwrap()["meta"]["migrations"],
+        json!(["interactive-label-moved"])
+    );
+}
+
 /// A per-project dashboard's leftovers (its copy, its server's record and log) are removed and said so; a record
 /// that isn't one asks no server anything
 #[test]
@@ -412,7 +479,15 @@ fn the_keys_migration_rewrites_the_files_once() {
         r#"{"meta": {}, "tasks": [{"id": "T-001", "name": "one", "status": "done"}]}"#,
     )
     .unwrap();
+    // A claim on a task by its old ID: the claims store is rewritten by its UUID
+    let mut claims = crate::jsongit::claims::read_store(&paths);
+    claims.set_claim(
+        &atm_common::TaskId::parse("T-012").unwrap(),
+        &serde_json::from_value(json!({"task": "T-012"})).unwrap(),
+    );
+    crate::jsongit::claims::write_store(&paths, &claims).unwrap();
     let report = migrate_to_keys(&paths).unwrap().expect("migrated");
+    assert_ne!(crate::jsongit::claims::read_store(&paths), claims);
     assert_eq!((report.tasks, report.archived), (3, 1));
     assert_eq!(
         describe_keys_migration(&report),

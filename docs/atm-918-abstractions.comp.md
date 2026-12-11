@@ -127,8 +127,8 @@ flowchart TB
     ReviewCli["the CLI's review commands on a fake repository, the reviews' working copies from the task store (ATM-952)"]:::done
     Waiting["waiting on the runtime's clock: Clock::wait and pause (WakeUp), FixedClock's scripted events; review watch, wait, the inbox's cursor time and the claim watcher on it (ATM-953)"]:::doing
     Processes["Processes (atm-common), a part of the runtime: started, exists, command_line, signal, shell, user, start_detached, whoami; ProcessIdentity and CommandLine; FakeProcesses for tests, SystemProcesses (atm-fs adapters) for a real run; atm service's DashboardService, claim hold and migrate's old dashboard cleanup on it; atm-api's ports, server and stop signal adapters of their own (ATM-954)"]:::done
-    Mains["a thin main over a tested run: the CLI's cli::run on a WorkingFolder (its input, its address, who runs it from the runtime's environment and git), the app's app() and its windows' events on the mock runtime; the real program's start on the allowlist as run_by program (ATM-955)"]:::doing
-    Close["the adapters on the allowlist, every floor at 100%, the review (ATM-956)"]:::todo
+    Mains["a thin main over a tested run: the CLI's cli::run on a WorkingFolder (its input, its address, who runs it from the runtime's environment and git), the app's app() and its windows' events on the mock runtime; the real program's start on the allowlist as run_by program (ATM-955)"]:::done
+    Close["the adapters on the allowlist (the system's watcher, updater, dialog, notifications, opener), every crate's cases, every floor at 100% (ATM-956)"]:::doing
   end
 
   common --> db --> lib --> fronts --> redesign --> finish --> full

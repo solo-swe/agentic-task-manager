@@ -288,6 +288,28 @@ fn a_filter_atm_lib_refuses_is_its_refusal() {
     );
 }
 
+/// Task data over the limit is refused before anything is worked out for it, whatever version the page has; at the
+/// limit it is read
+#[test]
+fn task_data_too_large_is_refused_and_at_the_limit_read() {
+    use atm_lib::workspaces::{MAX_SERVED_BYTES, StoreStamp};
+    let found = member(&atm());
+    let sized = |size: u64| Member {
+        entry: found.entry.clone(),
+        stamp: StoreStamp {
+            size,
+            ..found.stamp.clone()
+        },
+        runtime: found.runtime.clone(),
+    };
+    for size in [MAX_SERVED_BYTES + 1, u64::MAX] {
+        let refused = member_tasks(&sized(size), TaskFilters::default(), Some("\"any\""));
+        assert!(matches!(refused, Err(AppError::TooLarge(_))), "{refused:?}");
+    }
+    let read = member_tasks(&sized(MAX_SERVED_BYTES), TaskFilters::default(), None);
+    assert!(body(read.expect("read")).0["tasks"].is_array());
+}
+
 /// The stats are atm-lib's for the slice and the period, the page's milliseconds whole; a period ending before it
 /// starts is refused, a time that isn't a number is no time, and an empty ID no task
 #[test]

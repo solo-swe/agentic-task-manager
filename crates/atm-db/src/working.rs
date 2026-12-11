@@ -286,6 +286,18 @@ mod tests {
             .push(serde_json::from_value::<Task>(json!({"id": "T-0"})).unwrap());
         w.moving_into_archive();
         assert!(w.changed_archive().is_some() && w.archive_first());
+        // An archive that isn't task data, or can't be read, is refused
+        let mut refused = working();
+        refused.load_archive = Box::new(|| Ok(json!([1])));
+        assert!(
+            refused
+                .archive()
+                .unwrap_err()
+                .to_string()
+                .contains("the archive is not valid")
+        );
+        refused.load_archive = Box::new(|| Err(Error::failed("unreadable")));
+        assert_eq!(refused.archive().unwrap_err(), Error::failed("unreadable"));
     }
 
     #[test]

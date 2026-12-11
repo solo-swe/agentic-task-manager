@@ -349,10 +349,41 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
         adopt_legacy_projects(&legacy, &home).unwrap(),
         vec![theirs.clone(), other.clone()]
     );
+    // Changed, but listing only projects listed already: nothing added, nothing written
+    older(&[&theirs]);
+    assert_eq!(
+        adopt_legacy_projects(&legacy, &home).unwrap(),
+        Vec::<String>::new()
+    );
+    // What is said: nothing without a legacy folder or when it works; why, when it fails (where it was seen can't
+    // be written)
+    assert_eq!(adopted_from(None, &home), None);
+    older(&[&kept]);
+    assert_eq!(adopted_from(Some(legacy.clone()), &home), None);
+    older(&[&other]);
+    std::fs::remove_file(home.join(LEGACY_ADOPTED_FILE)).unwrap();
+    std::fs::create_dir(home.join(LEGACY_ADOPTED_FILE)).unwrap();
+    let said = adopted_from(Some(legacy.clone()), &home).unwrap();
+    assert!(
+        said.starts_with("atm: couldn't add the projects an older atm listed in "),
+        "{said}"
+    );
+    std::fs::remove_dir(home.join(LEGACY_ADOPTED_FILE)).unwrap();
     // No legacy registry at all: nothing happens
     std::fs::remove_file(legacy.join(LEGACY_REGISTRY_FILE)).unwrap();
     assert_eq!(
         adopt_legacy_projects(&legacy, &home).unwrap(),
         Vec::<String>::new()
     );
+}
+
+/// `~` and `~/…` are in the home folder; another path, or one without a home folder, as it is
+#[test]
+fn a_tilde_is_the_home_folder() {
+    let home = || Some(PathBuf::from("/home/ana"));
+    assert_eq!(expand_home_in("~", home()), Path::new("/home/ana"));
+    assert_eq!(expand_home_in("~/p", home()), Path::new("/home/ana/p"));
+    assert_eq!(expand_home_in("~ana/p", home()), Path::new("~ana/p"));
+    assert_eq!(expand_home_in("~/p", None), Path::new("~/p"));
+    assert_eq!(expand_home_in("/abs", home()), Path::new("/abs"));
 }

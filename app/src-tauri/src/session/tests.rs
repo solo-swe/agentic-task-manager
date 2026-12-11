@@ -641,6 +641,10 @@ fn a_file_that_cant_be_written_is_an_error() {
     session.show("main", tabs(&["/board"], 0));
     session.keep_in(dir.path().join(FILE));
     assert!(session.write().is_err());
+    // Its folder's place is a file
+    dir.with_file("blocked", "a file");
+    session.keep_in(dir.path().join("blocked").join(FILE));
+    assert!(session.write().is_err());
 }
 
 #[test]

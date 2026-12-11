@@ -121,6 +121,15 @@ fn nothing_to_change_or_an_unknown_workspace_is_refused() {
         Error::NotFound("unknown workspace".into())
     );
     assert!(workspaces.edit(&nope, Some("N"), None, None).is_err());
+    // Its look alone: renamed, its place kept; a look that isn't one refused
+    let renamed = workspaces.change(&home_id, &named).unwrap();
+    assert_eq!(json!(renamed)["name"], "N");
+    assert_eq!(json!(renamed).get("order"), None);
+    let colored = WorkspaceChange {
+        color: Some("not a color".into()),
+        ..WorkspaceChange::default()
+    };
+    assert!(workspaces.change(&home_id, &colored).is_err());
 }
 
 #[test]

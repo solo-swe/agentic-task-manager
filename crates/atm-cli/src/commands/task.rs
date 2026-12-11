@@ -348,11 +348,10 @@ pub fn list_lines(rows: &[TaskRow], palette: &crate::output::Palette) -> Vec<Str
 
 /// A task's label (its key, `~` while provisional) where it has one, else its ID (`None` without one).
 fn label_text(row: &TaskRow) -> String {
-    match (row.label, row.id) {
-        (Some(key), _) => key.to_string(),
-        (None, Some(id)) => id.to_string(),
-        (None, None) => "None".into(),
-    }
+    let label = row.label.map(ToString::to_string);
+    label
+        .or_else(|| row.id.map(ToString::to_string))
+        .unwrap_or_else(|| "None".into())
 }
 
 /// A task as `atm task show --json` prints it: an archived one says so (T-353).

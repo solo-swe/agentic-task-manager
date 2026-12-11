@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-954 done; ATM-955 in review (its section below); ATM-956 to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-955 done; ATM-956 in review (its section below): every crate at 100% |
 
 ## What exists now (atm-common)
 
@@ -1548,6 +1548,39 @@ write under way, reopening a memory project only copies its data under its lock 
 ATM-948 saw was most likely the registry before ATM-949 and ATM-950, when a memory atm's workspaces still read the
 state folder on disk (not reproduced, so not confirmed). The foreign labels in the summary, the task views, the inbox
 and the lifecycle, left waiting on this task, are the close's (ATM-956).
+
+## ATM-956: the close, every crate at 100%
+
+Unit line coverage is 100% in every crate (the adapters left out), and every floor is 100: atm-lib from 99.12%,
+atm-cli from 98.39%, the app from 96.99%, atm-common, atm-db, atm-fs and atm-api to their last lines.
+`coverage-combined` runs every line of every adapter, or lists it as the program's own. What was done:
+
+- **Each case its test:** the rest of every crate's cases, written as their own tests (a review store that can't be
+  read failing a watch and the inbox, an archive that can't be read giving no stats, status or timeline, a project
+  whose settings name a store atm doesn't know, a drafts file or session file whose folder can't be made, the other
+  projects' labels in the summary, a live review covering a task finished, a task listed without an ID, a member
+  whose task data is over the limit, a menu's New Window whose label is taken, a restore without the main window).
+- **Merged where a branch can't be reached:** an error that a part of memory never gives (`MemoryStore`'s
+  vocabulary or archive, the review store's create) read in the same expression as its success (`map_or`,
+  `or_else`, `unwrap_or_default`, a result bound before its `?`), and a dead early return moved into the arm it
+  belongs to. The `'0'` glyph of the app's badge went: the overlay writes 1 to 9 and "9+".
+- **Rules out of the adapters:** `lock_taken` (a try at the servers' lock), `opener_on` (the browser opener by the
+  system's name), `is_task_file` and `shows_change` (what wakes a review watch), `due` (which notices to show),
+  `member_tasks` (a project's tasks over the limit), each unit-tested. `menu::chosen` says Quit as
+  `ControlFlow::Break`, and the app's start ends the app.
+- **New adapters**, each on the allowlist: `reviews/live/watch.rs` (the working copy's watcher), the CLI's
+  `output/process.rs` (the process's terminal settings and the folder its lines are labeled for) and
+  `completion/shell.rs` (the shell's completion request), the app's `updates/check.rs`, `install.rs` and
+  `restart.rs` (Tauri's updater, which only a release build has), `commands/workspaces/folder_dialog.rs`,
+  `badge/notification.rs`, `external/opener.rs` and `windows/maximize.rs` (the system's dialog, notifications,
+  opener and maximized state, which the mock runtime hasn't). The process's labeler takes its opener
+  (`labeled_with`).
+- **Test support out of the measure:** inline test modules and helpers moved to `tests.rs` or `test_support.rs`
+  files (atm-db's `test_support.rs`, atm-lib's `state/test_support.rs`, the app's `updates/tests.rs` and
+  `links/tests.rs`).
+
+Found on the way, not changed: `atm review live --task T-9` opens a live review naming a task the project hasn't,
+where `atm review create` refuses it.
 
 ## The stores' contracts
 

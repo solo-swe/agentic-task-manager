@@ -133,3 +133,22 @@ fn a_window_bucket_workspace_or_project_that_isnt_one_is_refused() {
         Err(AppError::NotFound(_))
     ));
 }
+
+/// A project whose archive can't be read has no timeline: atm-lib's refusal
+#[test]
+fn a_project_whose_archive_cant_be_read_has_no_timeline() {
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file(".agentic-task-manager/tasks.json", r#"{"tasks": []}"#);
+    dir.with_file(".agentic-task-manager/tasks-archive.json", "not json");
+    let atm = MemoryRuntime::default().listing_folder("default", "p1", dir.path());
+    let app = app_on(&atm);
+    let refused = block_on(project_timeline(
+        app.state(),
+        default(),
+        project_id("p1"),
+        None,
+        None,
+        None,
+    ));
+    assert!(refused.is_err(), "{refused:?}");
+}

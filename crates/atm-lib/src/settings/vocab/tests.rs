@@ -160,3 +160,22 @@ fn an_unknown_entry_a_taken_id_another_vocabularys_or_nothing_to_change_is_refus
     );
     assert_eq!(meta(&p).get("types"), None, "nothing written");
 }
+
+/// A field renamed to another vocabulary's term changes no task (`rename_term` refuses it first)
+#[test]
+fn a_task_field_is_renamed_only_within_its_vocabulary() {
+    let task: atm_common::Task = serde_json::from_value(
+        json!({"id": "T-1", "name": "a", "type": "feature", "status": "todo"}),
+    )
+    .unwrap();
+    let mut list = vec![task];
+    let (status, kind) = (
+        term(VocabList::Status, "todo"),
+        term(VocabList::Type, "bug"),
+    );
+    assert_eq!(super::rename_field(&mut list, &status, &kind), 0);
+    assert_eq!(
+        list[0].status().map(ToString::to_string).as_deref(),
+        Some("todo")
+    );
+}

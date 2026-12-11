@@ -482,6 +482,66 @@ fn another_projects_task_is_found_by_its_uuid_or_key_never_in_the_one_asking() {
     assert!(resolve_in_other_project(&a, "ATM-9").is_err());
 }
 
+/// A key another project has that names nothing usable: a project not in the keys format (none), one without a
+/// `meta.id`, one whose task has no UUID (each refused, saying what gives it one)
+#[test]
+fn a_key_of_a_project_that_cant_be_named_is_none_or_refused() {
+    let old = store(
+        &json!({"id": "o-id", "key": "OLD"}),
+        vec![json!({"id": "T-1"})],
+    );
+    let unnamed = store(
+        &json!({"format": 2, "key": "NID", "next_number": 2}),
+        vec![json!({"id": NONE, "number": 1})],
+    );
+    let plain = store(
+        &json!({"id": "bad-id", "format": 2, "key": "BAD", "next_number": 2}),
+        vec![json!({"id": "T-1", "number": 1})],
+    );
+    let runtime = scene()
+        .listing("work", "old", old)
+        .listing("work", "unnamed", unnamed)
+        .listing("work", "plain", plain)
+        .runtime();
+    let a = open(&runtime, "default.p1");
+    assert_eq!(resolve_in_other_project(&a, "OLD-1").unwrap(), None);
+    let refused = |key: &str| resolve_in_other_project(&a, key).unwrap_err().to_string();
+    assert_eq!(
+        refused("NID-1"),
+        "the project with the key NID has no meta.id (atm db init gives it one)"
+    );
+    assert_eq!(
+        refused("BAD-1"),
+        "the task BAD-1 of the project bad-id has no UUID (atm db migrate gives it one)"
+    );
+}
+
+/// What a workspace lists that is no project's address, or a project atm can't open, is no other project; a folder
+/// two workspaces list is one project; a lookup asked twice answers as it did
+#[test]
+fn listings_of_no_project_are_left_out_and_one_listed_twice_is_one() {
+    let dir = TestDir::new();
+    let document = json!({"meta": b_meta(), "tasks": [the_api("in_progress")]});
+    dir.with_file(&format!("b/{TASK_DIR}/tasks.json"), document.to_string());
+    let fixture = MemoryRuntime::of(a())
+        .listing_folder("default", "atm", &dir.path().join("b"))
+        .listing_folder("work", "atm", &dir.path().join("b"))
+        .listing_folder("default", "nowhere", Path::new(""))
+        .listing_folder("default", "unknown", Path::new("memory:nobody"));
+    let runtime = fixture.runtime();
+    assert!(status(&runtime, &reference()).is_some());
+    let a = open(&runtime, "default.p1");
+    assert_eq!(others_of(&a), ["b-id"]);
+    let mut lookup = Lookup::of(&a);
+    let first = lookup.view(&reference());
+    assert_eq!(lookup.view(&reference()), first);
+    // The project in the folder, opened as the fixture lists it
+    assert_eq!(
+        fixture.open("atm").store().record().unwrap().project_id(),
+        Some(&uid("b-id"))
+    );
+}
+
 /// The other projects a project's tasks name, its archive's too, in any of its links, each once; worked out again
 /// when its data changes
 #[test]

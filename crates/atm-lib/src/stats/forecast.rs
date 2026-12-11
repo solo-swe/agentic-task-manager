@@ -228,17 +228,17 @@ pub(crate) fn forecast(
         .collect();
     if let Some(pace) = pace {
         let mut order: Vec<usize> = (0..rows.len())
+            // One with nothing left adds nothing and gets no estimate
             .filter(|&n| {
-                rows[n].state != RowProgress::Done && loop_rank(&rows[n], &state_of).is_some()
+                rows[n].state != RowProgress::Done
+                    && rows[n].remaining > 0
+                    && loop_rank(&rows[n], &state_of).is_some()
             })
             .collect();
         order.sort_by_key(|&n| loop_rank(&rows[n], &state_of));
         let mut cumulative = 0usize;
         for n in order {
             cumulative += rows[n].remaining;
-            if rows[n].remaining == 0 {
-                continue;
-            }
             #[allow(clippy::cast_precision_loss)] // reason: a count of tasks
             let left = cumulative as f64;
             let minutes = [left * pace.likely, left * pace.low, left * pace.high];

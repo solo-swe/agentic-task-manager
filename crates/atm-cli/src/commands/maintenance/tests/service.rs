@@ -134,6 +134,34 @@ fn status_says_whether_the_server_runs_and_which_others_answer() {
     );
 }
 
+/// The successor of an older atm's folder (T-501) reports that atm's server still running there, and never stops it
+#[test]
+fn an_older_atms_server_is_reported() {
+    let dir = TestDir::new();
+    let legacy = dir.path().join("legacy");
+    let (version, _) = page_tags(PAGE);
+    let older = server(&legacy, 44, PORT);
+    let (_, runtime) = among(
+        &dir,
+        FakeProcesses::default().with_server(PORT, older),
+        None,
+    );
+    let atm = runtime.runtime();
+    let service = DashboardService {
+        legacy: Some(legacy),
+        ..DashboardService::of(&atm)
+    };
+    service.serve_status(false, PORT);
+    assert_eq!(
+        printed(),
+        format!(
+            "Dashboard server is not running.\nAlso running: an older atm's server, still on ~/.agentic-task-manager: \
+             pid 44 on port 7777 (dashboard {version}). It shows only the projects that atm listed; upgrade it, or \
+             stop it with its own `atm service stop`.\n"
+        )
+    );
+}
+
 /// A record whose server doesn't answer, or answers for another state folder, is stale: removed, nothing running
 #[test]
 fn a_record_whose_server_doesnt_answer_for_this_folder_is_removed() {
@@ -255,6 +283,17 @@ fn start_for_a_project_shows_the_projects_page() {
     assert_eq!(
         (&said["started"], &said["listed"]),
         (&json!(true), &json!(true))
+    );
+    // One that isn't listed on the dashboard: the overview's address, and said why
+    dir.with_file(
+        ".agentic-task-manager/tasks.json",
+        r#"{"meta": {"dashboard": {"listed": false}}, "tasks": []}"#,
+    );
+    service(&args("start"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        "This project isn't listed on the dashboard (meta.dashboard.listed is false).\n\
+         Dashboard server already running: http://localhost:7777/\n"
     );
 }
 

@@ -1,7 +1,7 @@
 //! The menu on a mock app: its places from the app's workspaces, the native menu built for each platform's
 //! definition, set when the window in front says what it shows, an item chosen reaching the page in front (a new
 //! window made by the app), and the commands a page calls. The definition itself (§6's table) is the inline tests'.
-//! Quit ends the process: not called here.
+//! Quit is the app's start's to do: `chosen` only says so.
 
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::workspaces::NewWorkspace;
@@ -103,7 +103,7 @@ fn each_platforms_menus_build() {
 
 /// The page's menu is the definition for what it shows; what it says it shows is checked from then on. A window not
 /// in front sets no bar, nor one in front that says what it said already; setting the bar (`refresh`, which hides
-/// each window's menu off macOS) is the integration tests': the mock runtime has no window menus
+/// each window's menu off macOS) is the app's start's: the mock runtime has no window menus
 #[test]
 fn a_pages_menu_shows_what_it_says() {
     let (app, main) = app();
@@ -142,7 +142,7 @@ fn a_pages_menu_shows_what_it_says() {
     // The window in front saying what it said already
     block_on(menu_state(
         app.handle().clone(),
-        main,
+        main.clone(),
         state(),
         MenuState::default(),
     ))
@@ -157,17 +157,26 @@ fn an_item_chosen_reaches_the_page_in_front_and_new_window_makes_one() {
     let (app, main) = app();
     let (channel, received) = listening();
     block_on(subscribe_menu(main, app.state(), channel)).expect("listening");
-    chosen(app.handle(), "show_kanban");
+    assert!(chosen(app.handle(), "show_kanban").is_continue());
     assert_eq!(
         received.try_iter().collect::<Vec<_>>(),
         [r#"{"kind":"show_kanban"}"#]
     );
-    chosen(app.handle(), "copy");
-    chosen(app.handle(), "project:not an ID");
+    assert!(chosen(app.handle(), "copy").is_continue());
+    assert!(chosen(app.handle(), "project:not an ID").is_continue());
     assert_eq!(received.try_iter().count(), 0);
-    chosen(app.handle(), "new_window");
+    assert!(chosen(app.handle(), "new_window").is_continue());
     assert!(app.get_webview_window("window-1").is_some());
     assert_eq!(received.try_iter().count(), 0, "the app's, not the page's");
+    // A window already there by the next one's label: none made, the app goes on
+    WebviewWindowBuilder::new(&app, "window-2", WebviewUrl::default())
+        .build()
+        .expect("a window");
+    assert!(chosen(app.handle(), "new_window").is_continue());
+    assert!(app.get_webview_window("window-3").is_none());
+    // Quit: the app's start ends the app
+    assert!(chosen(app.handle(), "quit").is_break());
+    assert_eq!(received.try_iter().count(), 0);
 }
 
 /// The bar shows the menus of the window in front, with what its page reports checked and its workspace's places;

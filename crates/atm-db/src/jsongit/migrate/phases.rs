@@ -205,7 +205,10 @@ pub fn phases_to_sprints(
         };
         let phase = task_phase(task.get("phase"));
         task.shift_remove("phase");
-        let Some(phase) = phase else { return };
+        // Every phase is a sprint by now
+        let Some(sprint) = phase.and_then(sprint_of) else {
+            return;
+        };
         if task
             .get("sprint")
             .and_then(Value::as_str)
@@ -213,9 +216,6 @@ pub fn phases_to_sprints(
         {
             return;
         }
-        let Some(sprint) = sprint_of(phase) else {
-            return;
-        };
         let from = task
             .get("created_at")
             .and_then(Value::as_str)

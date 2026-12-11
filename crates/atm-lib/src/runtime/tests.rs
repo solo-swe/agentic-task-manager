@@ -228,17 +228,65 @@ fn a_project_two_workspaces_list_is_one_project() {
     );
 }
 
+/// A workspace's subscription watches each project it can open, with its reviews when it has a reviews folder, and
+/// passes over one it can't
+#[test]
+fn a_workspace_subscribes_to_each_project_it_can_open_and_its_reviews() {
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file(
+        &format!("{TASK_DIR}/tasks.json"),
+        json!({"tasks": []}).to_string(),
+    );
+    std::fs::create_dir_all(dir.path().join(TASK_DIR).join("reviews")).unwrap();
+    let runtime = MemoryRuntime::default()
+        .listing_folder("default", "p1", dir.path())
+        .runtime();
+    also_listing(&runtime, "default", "gone-id", "memory:gone");
+    let workspace = runtime.workspaces().default_workspace();
+    let subscription = workspace.subscribe(Arc::new(|| {})).unwrap();
+    drop(subscription);
+}
+
+/// A project in a folder acts as the user git names there (the runtime's git), never the environment's agent
+#[test]
+fn a_member_in_a_folder_acts_as_the_user_git_names() {
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file(
+        &format!("{TASK_DIR}/tasks.json"),
+        json!({"tasks": []}).to_string(),
+    );
+    let runtime = MemoryRuntime::default()
+        .listing_folder("default", "p1", dir.path())
+        .runtime();
+    let member = runtime
+        .workspaces()
+        .default_workspace()
+        .member(&project_named("p1"))
+        .unwrap();
+    let actor = member.project_as_user().unwrap().actor().cloned();
+    assert!(actor.is_some_and(|a| !a.is_agent()), "the user");
+}
+
 /// A memory project is missing when its scheme can't open it; one that is there is listed as there
 #[test]
 fn a_workspace_lists_whether_each_memory_project_is_there() {
     let runtime = MemoryRuntime::of(app()).runtime();
     also_listing(&runtime, "default", "gone-id", "memory:gone");
+    // An entry with no address at all is missing too
+    also_listing(&runtime, "default", "nowhere", "");
     let members = runtime.workspaces().default_workspace().members();
     let missing: Vec<(Option<&str>, bool)> = members
         .iter()
         .map(|m| (m.entry.id().map(ProjectId::as_str), m.missing))
         .collect();
-    assert_eq!(missing, [(Some("p1"), false), (Some("gone-id"), true)]);
+    assert_eq!(
+        missing,
+        [
+            (Some("p1"), false),
+            (Some("gone-id"), true),
+            (Some("nowhere"), true)
+        ]
+    );
     let gone = runtime
         .workspaces()
         .default_workspace()

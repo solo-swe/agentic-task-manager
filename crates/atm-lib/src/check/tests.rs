@@ -448,6 +448,12 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
                 &json!({"dependencies": ["T-9"]}),
             ))
             .unwrap(),
+            // On another project's task, one no workspace lists: asked of the runtime, and said
+            serde_json::from_value::<atm_common::Task>(task(
+                "T-3",
+                &json!({"dependencies": ["b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01"]}),
+            ))
+            .unwrap(),
         ],
         vec![],
         &Map::new(),
@@ -459,8 +465,12 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
         report,
         DoctorReport {
             errors: vec!["T-2: depends on T-9, which doesn't exist".into()],
-            warnings: Vec::new(),
-            count: Some(2),
+            warnings: vec![
+                "T-3: depends on b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01, another project's task that can't be \
+                 found (its project not registered, or the task gone); it counts as not done"
+                    .into()
+            ],
+            count: Some(3),
         }
     );
 }

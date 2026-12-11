@@ -39,9 +39,8 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
         let mut archived = archive_document(paths)?;
         let before = super::claims::load_store(paths)?;
         // A migration works on the stored object, as the file has it
-        let Value::Object(mut stored) = json!(before) else {
-            unreachable!("the record is written as an object")
-        };
+        // The record is written as an object
+        let mut stored = json!(before).as_object().cloned().unwrap_or_default();
         let Some(report) = to_keys_format(&mut document, &mut archived, &mut stored) else {
             return Ok(None);
         };
@@ -718,11 +717,12 @@ pub fn migrate(
     result.insert("key_final_dropped".into(), json!(drop_key_final(paths)?));
     result.insert("renumbered".into(), Value::Array(take_renumbered(paths)?));
     // An unreadable file: the command the skill runs next reports the problem
-    if let Ok(loaded) = super::files::load_tasks(paths) {
+    let hint = super::files::load_tasks(paths).ok().and_then(|loaded| {
         let size = std::fs::metadata(&paths.tasks).map_or(0, |m| m.len());
-        if let Some(hint) = archive_hint(&loaded.record, &loaded.vocabulary, size, now) {
-            result.insert("suggest".into(), json!({"archive": hint}));
-        }
+        archive_hint(&loaded.record, &loaded.vocabulary, size, now)
+    });
+    if let Some(hint) = hint {
+        result.insert("suggest".into(), json!({"archive": hint}));
     }
     Ok(result)
 }

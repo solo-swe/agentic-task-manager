@@ -76,9 +76,7 @@ fn stranded(
 #[must_use]
 pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) {
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
-    let Ok(store) = store(project) else {
-        return (errors, warnings);
-    };
+    let store = project.review_store();
     match store.problems() {
         Ok(problems) => {
             for problem in problems {
@@ -154,7 +152,7 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
             }
         }
     }
-    warnings.extend(stranded(project, document, &*store, &headers, &warned));
+    warnings.extend(stranded(project, document, &store, &headers, &warned));
     let known: std::collections::HashSet<&str> = headers.iter().map(|h| h.id.0.as_str()).collect();
     for task in document["tasks"].as_array().into_iter().flatten() {
         for link in task

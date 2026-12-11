@@ -144,18 +144,20 @@ pub(crate) enum Opening {
 /// The open review, other than a draft or a live one, that already carries `task`'s review, if one does.
 pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<ReviewRef>> {
     let reviews = store(project)?;
-    for reference in task.code_reviews().filter_map(CodeReviewLink::reference) {
-        let Ok(found) = reviews.get_review(reference) else {
-            continue;
-        };
-        if matches!(
-            found.header.status,
-            Status::Waiting | Status::ChangesRequested
-        ) {
-            return Ok(Some(reference.clone()));
-        }
-    }
-    Ok(None)
+    // A review it names that can't be read carries nothing
+    let waiting = |reference: &&ReviewRef| {
+        reviews.get_review(reference).is_ok_and(|found| {
+            matches!(
+                found.header.status,
+                Status::Waiting | Status::ChangesRequested
+            )
+        })
+    };
+    Ok(task
+        .code_reviews()
+        .filter_map(CodeReviewLink::reference)
+        .find(waiting)
+        .cloned())
 }
 
 /// What opening a review waiting on its reviewers does to each of `ids`, decided before anything is written, so the

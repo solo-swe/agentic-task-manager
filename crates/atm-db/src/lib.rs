@@ -26,19 +26,4 @@ pub use workspace_store::{
 };
 
 #[cfg(test)]
-pub(crate) mod test_support {
-    use std::sync::Arc;
-
-    use atm_fs::git::scripted::ScriptedGit;
-    use atm_fs::git::{Git, GitCommands};
-
-    /// The git of a folder outside any repository: every question fails, as git's does there, and nothing is started.
-    pub(crate) fn outside_git() -> Git {
-        Git::of(Arc::new(ScriptedGit::new()) as Arc<dyn GitCommands>)
-    }
-
-    /// The git that answers from `script`.
-    pub(crate) fn scripted(script: &Arc<ScriptedGit>) -> Git {
-        Git::of(Arc::clone(script) as Arc<dyn GitCommands>)
-    }
-}
+pub(crate) mod test_support;

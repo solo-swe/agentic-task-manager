@@ -212,6 +212,37 @@ fn a_task_file_is_merged_task_by_task_asking_the_base_branch_once() {
     assert_eq!(ids, ["T-1", "T-2", "T-3"]);
 }
 
+/// ADR-009: of two tasks given one number, the one not on the base branch moves; the base branch's IDs as git has
+/// them, read from its task file's text
+#[test]
+fn a_number_clash_moves_the_task_not_on_the_base_branch() {
+    const B: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80b2";
+    const C: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80c3";
+    let dir = TestDir::new();
+    let keyed = |tasks: Value| {
+        json!({"meta": {"format": 2, "key": "ATM", "next_number": 5}, "tasks": tasks}).to_string()
+    };
+    let [base, ours, theirs] = versions(
+        &dir,
+        &keyed(json!([])),
+        &keyed(json!([{"id": B, "number": 5}])),
+        &keyed(json!([{"id": C, "number": 5}])),
+    );
+    merge_versions_on(&base, &ours, &theirs, None, || vec![C.to_string()]).unwrap();
+    let merged: Value = serde_json::from_str(&fs::read_to_string(&ours).unwrap()).unwrap();
+    assert_eq!(
+        merged["tasks"][0]["number"],
+        json!(6),
+        "B, not on the base branch"
+    );
+    assert_eq!(
+        super::ids_in(Some(&keyed(json!([{"id": C}, {"name": "no ID"}])))),
+        [C]
+    );
+    assert_eq!(super::ids_in(Some("not JSON")), Vec::<String>::new());
+    assert_eq!(super::ids_in(None), Vec::<String>::new());
+}
+
 #[test]
 fn the_inbox_is_merged_item_by_item_an_empty_version_being_an_empty_inbox() {
     let dir = TestDir::new();

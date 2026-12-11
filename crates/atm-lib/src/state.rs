@@ -546,43 +546,20 @@ fn apply(
         task.forget_review_decision();
     }
 
-    if new == Kind::Todo {
-        // Reopening, dropping a rejected task or failing one undoes its work; releasing or unblocking it doesn't
-        let keep_commit = !matches!(command, Command::Reopen | Command::Drop | Command::Fail);
-        task.back_to_todo(vocab, agent, stamp, keep_commit);
-        if command == Command::Unblock {
-            task.add_answers(asked, change.answers(), agent, stamp);
-        }
-        match command {
-            Command::Fail => {
-                let default = worded("verification failed".into())?;
-                task.add_note(NoteKind::Failure, reason.unwrap_or(&default), agent, stamp);
-            }
-            Command::Reopen => {
-                let given = reason.map_or("None", NoteText::as_str);
-                let text = worded(format!("Reopened: {given}"))?;
-                task.add_note(NoteKind::Note, &text, agent, stamp);
-            }
-            _ => {
-                if let Some(note) = note {
-                    task.add_note(NoteKind::Handoff, note, agent, stamp);
-                }
-            }
-        }
-        return Ok(());
+    // Back to to do, the task's status is the vocabulary's (`back_to_todo`); any other, set here
+    if new != Kind::Todo {
+        let status = if command.decision().is_some()
+            && status.is_none()
+            && let Some(current) = current
+        {
+            // It stays in its review status (a project may have several)
+            current.clone()
+        } else {
+            vocab.status_for(new, status)?
+        };
+        task.set_status(&status);
+        task.touch(agent, stamp);
     }
-
-    let status = if command.decision().is_some()
-        && status.is_none()
-        && let Some(current) = current
-    {
-        // It stays in its review status (a project may have several)
-        current.clone()
-    } else {
-        vocab.status_for(new, status)?
-    };
-    task.set_status(&status);
-    task.touch(agent, stamp);
 
     match change {
         StatusCommand::Block { on, cause } => {
@@ -658,7 +635,30 @@ fn apply(
         | StatusCommand::Release { .. }
         | StatusCommand::Drop { .. }
         | StatusCommand::Unblock { .. }
-        | StatusCommand::Reopen { .. } => {}
+        | StatusCommand::Reopen { .. } => {
+            // Reopening, dropping a rejected task or failing one undoes its work; releasing or unblocking it doesn't
+            let keep_commit = !matches!(command, Command::Reopen | Command::Drop | Command::Fail);
+            task.back_to_todo(vocab, agent, stamp, keep_commit);
+            if command == Command::Unblock {
+                task.add_answers(asked, change.answers(), agent, stamp);
+            }
+            match command {
+                Command::Fail => {
+                    let default = worded("verification failed".into())?;
+                    task.add_note(NoteKind::Failure, reason.unwrap_or(&default), agent, stamp);
+                }
+                Command::Reopen => {
+                    let given = reason.map_or("None", NoteText::as_str);
+                    let text = worded(format!("Reopened: {given}"))?;
+                    task.add_note(NoteKind::Note, &text, agent, stamp);
+                }
+                _ => {
+                    if let Some(note) = note {
+                        task.add_note(NoteKind::Handoff, note, agent, stamp);
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -667,39 +667,4 @@ fn apply(
 mod tests;
 
 #[cfg(test)]
-pub(crate) mod test_support {
-    use super::{BlockCause, BlockedOn, Command, NoteText, SkipResolution, StatusCommand};
-
-    /// `command` as a test runs it with nothing given: a decision that isn't approved with a reason, a block on the
-    /// user with one, as each needs.
-    pub(crate) fn plain(command: Command) -> StatusCommand {
-        let why = || NoteText::try_from("why").unwrap();
-        match command {
-            Command::Start => StatusCommand::Start,
-            Command::Review => StatusCommand::Review { note: None },
-            Command::Done => StatusCommand::Done {
-                note: None,
-                commit: None,
-            },
-            Command::Fail => StatusCommand::Fail { reason: None },
-            Command::Release => StatusCommand::Release { handoff: None },
-            Command::Approve => StatusCommand::Approve { note: None },
-            Command::RequestChanges => StatusCommand::RequestChanges { reason: why() },
-            Command::Reject => StatusCommand::Reject { reason: why() },
-            Command::Drop => StatusCommand::Drop { handoff: None },
-            Command::Block => StatusCommand::Block {
-                on: BlockedOn::User,
-                cause: BlockCause::new(Vec::new(), Some(why())).unwrap(),
-            },
-            Command::Unblock => StatusCommand::Unblock {
-                answers: Vec::new(),
-                handoff: None,
-            },
-            Command::Reopen => StatusCommand::Reopen { reason: None },
-            Command::Skip => StatusCommand::Skip {
-                resolution: SkipResolution::WontDo,
-                reason: None,
-            },
-        }
-    }
-}
+pub(crate) mod test_support;

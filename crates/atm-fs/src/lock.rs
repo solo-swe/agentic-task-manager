@@ -154,9 +154,7 @@ pub struct Lock {
 impl Drop for Lock {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
-        if let Ok(mut held) = HELD.lock() {
-            held.retain(|p| p != &self.path);
-        }
+        held().retain(|p| p != &self.path);
     }
 }
 
@@ -226,6 +224,84 @@ impl Queue {
     }
 }
 
+/// What to do after a try at creating the lock's folder.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// The lock is ours
+    Taken,
+    /// Try again at once: a stale lock was broken
+    Again,
+    /// Wait a moment, then try again
+    Wait,
+}
+
+/// After `tried`, creating the lock folder `lock` at `now`, waiting in `queue`: taken; a stale holder's lock broken,
+/// to try again; another's, waited for while the queue waits on; on Windows (`windows`), a folder whose last holder is
+/// still removing it (its delete pending), waited for, as the lock is about to be free.
+///
+/// # Errors
+/// The wait is over, naming who holds the lock; the folder can't be made.
+fn next(
+    tried: io::Result<()>,
+    lock: &Path,
+    queue: &mut Queue,
+    now: Instant,
+    windows: bool,
+) -> Result<Next> {
+    match tried {
+        Ok(()) => Ok(Next::Taken),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let owner = owner_of(lock);
+            if lock_is_stale(lock, owner.as_ref(), &host_name(), pid_alive)
+                && break_lock(lock, owner.as_ref())
+            {
+                return Ok(Next::Again);
+            }
+            // Another holder than the last one seen: the queue moves, so the wait starts again
+            if queue.waits_on(holding(owner.as_ref()), now) {
+                return Ok(Next::Wait);
+            }
+            Err(Error::failed(format!(
+                "timed out waiting for the lock {} (held by {})",
+                lock.shown(),
+                describe_owner(owner.as_ref())
+            )))
+        }
+        Err(e)
+            if windows && e.kind() == io::ErrorKind::PermissionDenied && now < queue.deadline =>
+        {
+            Ok(Next::Wait)
+        }
+        Err(e) => Err(io_error(lock)(e)),
+    }
+}
+
+/// Take the lock `lock`, waiting in `queue`, `pause` between tries ([`system::pause`]).
+///
+/// # Errors
+/// As [`next`].
+fn take(lock: &Path, queue: &mut Queue, pause: &mut dyn FnMut()) -> Result<()> {
+    loop {
+        match next(
+            fs::create_dir(lock),
+            lock,
+            queue,
+            Instant::now(),
+            cfg!(windows),
+        )? {
+            Next::Taken => return Ok(()),
+            Next::Again => {}
+            Next::Wait => pause(),
+        }
+    }
+}
+
+/// The locks this process holds, taken as they are from a panicking thread.
+fn held() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    HELD.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Take the lock of `directory` (creating the folder if needed), waiting for it up to `timeout` seconds
 /// (`ATM_LOCK_TIMEOUT`, else 10, when None; 0 tries once). The wait starts again each time the lock changes hands
 /// (a queue that moves, ATM-481), up to [`LOCK_QUEUE_WAITS`] times the wait in all ([`Queue`]).
@@ -238,41 +314,8 @@ pub fn lock(directory: &Path, timeout: Option<f64>) -> Result<Lock> {
     let wait = Duration::from_secs_f64(timeout.unwrap_or_else(lock_timeout).max(0.0));
     let mut queue = Queue::new(wait, Instant::now());
     release_on_sigterm();
-    loop {
-        match fs::create_dir(&lock) {
-            Ok(()) => break,
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                let owner = owner_of(&lock);
-                if lock_is_stale(&lock, owner.as_ref(), &host_name(), pid_alive)
-                    && break_lock(&lock, owner.as_ref())
-                {
-                    continue;
-                }
-                // Another holder than the last one seen: the queue moves, so the wait starts again
-                if !queue.waits_on(holding(owner.as_ref()), Instant::now()) {
-                    return Err(Error::failed(format!(
-                        "timed out waiting for the lock {} (held by {})",
-                        lock.shown(),
-                        describe_owner(owner.as_ref())
-                    )));
-                }
-                std::thread::sleep(LOCK_POLL);
-            }
-            // Windows refuses a folder whose last holder is still removing it (its delete pending): the lock is
-            // about to be free, so try again
-            Err(e)
-                if cfg!(windows)
-                    && e.kind() == io::ErrorKind::PermissionDenied
-                    && Instant::now() < queue.deadline =>
-            {
-                std::thread::sleep(LOCK_POLL);
-            }
-            Err(e) => return Err(io_error(&lock)(e)),
-        }
-    }
-    if let Ok(mut held) = HELD.lock() {
-        held.push(lock.clone());
-    }
+    take(&lock, &mut queue, &mut system::pause)?;
+    held().push(lock.clone());
     let held = Lock { path: lock };
     let owner = LockOwner {
         host: Some(host_name()),

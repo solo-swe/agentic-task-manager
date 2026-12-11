@@ -140,6 +140,12 @@ fn the_current_attempt_ends_where_it_stands_and_a_time_that_cant_be_is_no_work()
             None,
         ),
         (
+            "to do with a start left from an older atm: none",
+            json!({"status": "todo", "started_at": at(0)}),
+            50,
+            None,
+        ),
+        (
             "finished before it started (a time that can't be): none",
             json!({"status": "done", "started_at": at(30), "completed_at": at(10)}),
             50,

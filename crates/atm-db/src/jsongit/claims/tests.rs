@@ -30,6 +30,8 @@ fn paths_are_normalized_without_reading_links() {
         normalize(Path::new("/a/b/../c/./d")),
         PathBuf::from("/a/c/d")
     );
+    // A leading `.` is the only one a path keeps as a part
+    assert_eq!(normalize(Path::new("./a")), PathBuf::from("a"));
 }
 
 #[test]
@@ -41,6 +43,27 @@ fn outside_git_the_store_is_in_the_task_folder_and_reads_empty() {
         paths.dir.join("claims-store.json")
     );
     assert_eq!(read_store(&paths), CoordinationRecord::default());
+}
+
+/// In a repository the store is in the git common folder's `atm/`, shared by every worktree, and a change locks it
+/// after the task folder
+#[test]
+fn in_a_repository_the_store_is_in_the_common_git_folder() {
+    let dir = TestDir::new();
+    std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
+    let script = std::sync::Arc::new(
+        atm_fs::git::scripted::ScriptedGit::new()
+            .answers(&["rev-parse", "--git-common-dir"], "./.git\n"),
+    );
+    let paths = Paths {
+        git: crate::test_support::scripted(&script),
+        ..find_paths(dir.path(), &outside_git()).unwrap()
+    };
+    let common = dir.path().join(".git").join("atm");
+    assert_eq!(claims_store_path(&paths), common.join("claims.json"));
+    std::fs::create_dir_all(&common).unwrap();
+    let _locks = locked_with_claims(&paths).unwrap();
+    assert!(common.join(".lock").is_dir() && paths.dir.join(".lock").is_dir());
 }
 
 #[test]

@@ -309,6 +309,11 @@ fn only_an_agent_with_something_to_watch_is_reminded() {
     remind_to_watch(&mut as_person);
     remind_to_watch(&mut nowhere());
     remind_to_watch(&mut folder(json!([]), json!([]), json!({})));
+    // A project that can't be opened (its settings name a store atm doesn't know): nowhere to look
+    let dir = atm_common::test_dir::TestDir::new();
+    let mut unopened = crate::commands::test_project::project_folder_in(&dir);
+    dir.with_file(".agentic-task-manager/config", "store = cloud\n");
+    remind_to_watch(&mut unopened);
     assert_eq!(printed_err(), "");
 }
 
@@ -344,9 +349,28 @@ fn an_agent_with_an_open_review_and_no_watch_is_reminded() {
     );
 }
 
+/// `_serve` whose configuration can't be loaded in the folder's environment: said, ending with 1, no server started.
+/// One that serves runs till it is stopped: the CLI suite's `atm service` runs it
+#[test]
+fn a_server_whose_configuration_cant_be_loaded_ends_with_1() {
+    let memory =
+        atm_lib::runtime::MemoryRuntime::of(atm_lib::MemoryStore::without_data()).in_environment(
+            atm_common::FakeEnvironment::of(&[("ATM_WORKSPACES_STORE", "cloud")]),
+        );
+    let mut f = commands::WorkingFolder::with(
+        Path::new("/no/project/here"),
+        memory.runtime(),
+        memory.open("p1"),
+    );
+    let line = args(&["_serve", "/state", "7781"]);
+    assert_eq!(run(parse(&line).unwrap(), &line, &mut f), 1);
+    let said = printed_err();
+    assert!(said.starts_with("atm: workspaces.store = cloud"), "{said}");
+}
+
 /// Each command group reaches its command: a line of each, read-only, run on a project in memory ends with its exit
-/// code and prints what its command prints, or refuses as it does. Not here: `serve` (a server till it is stopped)
-/// and `_claim-watch` (a watcher till its shell ends), which the CLI suite runs
+/// code and prints what its command prints, or refuses as it does. Not here: `_serve` that serves (a server till it is
+/// stopped), and `_claim-watch` holding a claim (a watcher till its shell ends), which the CLI suite runs
 #[test]
 fn each_command_reaches_its_own() {
     let mut f = folder(
@@ -389,6 +413,25 @@ fn each_command_reaches_its_own() {
         (&["docs"], 0, "rules"),
         (&["help"], 0, "Usage"),
         (&["completion", "zsh"], 0, "atm"),
+        // A watch whose time is long past ends at once
+        (
+            &[
+                "_claim-watch",
+                "T-1",
+                "--shell",
+                "1",
+                "--started",
+                "1970-01-01T00:00:01Z",
+                "--until",
+                "1",
+                "--every",
+                "1",
+                "--agent",
+                "claude:a",
+            ],
+            0,
+            "",
+        ),
     ] {
         let line = args(words);
         let cli = parse(&line).unwrap_or_else(|c| panic!("{words:?}: {c}"));

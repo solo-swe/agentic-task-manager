@@ -171,22 +171,14 @@ pub fn waiting_entry(here: &WorkLocation, task: &Task, now: Instant) -> WaitingE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{Map, Value, json};
+    use serde_json::{Value, json};
 
     fn t1() -> TaskId {
         TaskId::parse("T-1").unwrap()
     }
 
-    fn map(v: Value) -> Map<String, Value> {
-        match v {
-            Value::Object(m) => m,
-            other => panic!("not an object: {other}"),
-        }
-    }
-
     fn claims(claims: &Value) -> CoordinationRecord {
-        serde_json::from_value(Value::Object(map(json!({ "claims": claims }))))
-            .expect("a coordination record")
+        serde_json::from_value(json!({ "claims": claims })).expect("a coordination record")
     }
 
     /// The tests' now: 2026-05-01T08:00:00Z
@@ -248,6 +240,15 @@ mod tests {
                 None
             )
             .is_none()
+        );
+        // Taken up again meanwhile: nothing to say
+        let restarted = serde_json::from_value::<ProjectRecord>(
+            json!({"tasks": [{"id": "T-1", "status": "in_progress"}]}),
+        )
+        .unwrap();
+        let agent = atm_common::Actor::named("a");
+        assert!(
+            own_lease_expired(&expired, &restarted, &vocab, &t1(), Some(&agent), None).is_none()
         );
     }
 

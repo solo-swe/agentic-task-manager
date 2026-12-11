@@ -33,6 +33,34 @@ fn the_inbox_starts_at_the_watchs_cursor_once_then_at_its_own() {
     assert_eq!(since, Some(now - CHANGED_SLACK));
 }
 
+/// Reviews that can't be read once the inbox has a cursor: the error comes back, and the cursor is kept as it was
+#[test]
+fn reviews_that_cant_be_read_fail_the_inbox() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    let state = atm_common::test_dir::TestDir::new();
+    let broken = Arc::new(AtomicBool::new(false));
+    let mut reviews = atm_review::MockReviewStore::new();
+    let fails = Arc::clone(&broken);
+    reviews.expect_reviews().returning(move || {
+        if fails.load(Ordering::SeqCst) {
+            Err(atm_common::Error::failed("the reviews can't be read"))
+        } else {
+            Ok(Vec::new())
+        }
+    });
+    let tasks = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
+    let p = crate::runtime::MemoryRuntime::of(tasks)
+        .with_state_dir(state.path())
+        .with_reviews("p1", Arc::new(Mutex::new(reviews)))
+        .open("p1");
+    let me = Actor::from("claude:me");
+    assert_eq!(super::super::inbox(&p, &me, false).unwrap(), []);
+    broken.store(true, Ordering::SeqCst);
+    let error = super::super::inbox(&p, &me, true).unwrap_err();
+    assert_eq!(error.to_string(), "the reviews can't be read");
+}
+
 /// A cursor an older atm wrote says no time: its file's stands for it; with neither, the inbox starts from now
 #[test]
 fn an_older_cursor_was_written_when_its_file_was() {

@@ -238,12 +238,5 @@ pub fn commit_task(
     })
 }
 
-/// The commit the project's working copy at `root` is on, by its full object ID, through the project's version
-/// control; none outside a repository. A front end names a revision so (ATM-671) without knowing which VCS it is.
-#[must_use]
-pub fn head_commit(root: &std::path::Path) -> Option<CommitSha> {
-    Vcs::git(root).head().as_ref().map(CommitSha::of)
-}
-
 #[cfg(test)]
 mod tests;

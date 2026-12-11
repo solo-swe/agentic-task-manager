@@ -51,9 +51,7 @@ pub(super) fn record_change(
 ) {
     let command = change.command();
     // A task without an ID is in no record
-    let Some(task_id) = task.id() else {
-        return;
-    };
+    let Some(task_id) = task.id() else { return };
     match command {
         Command::Start => {
             record_start(store, here, record, task_id, agent, now);

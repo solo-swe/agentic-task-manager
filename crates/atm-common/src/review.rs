@@ -604,12 +604,11 @@ mod tests {
                 "base",
             ),
         ] {
-            match bad.check() {
-                Err(crate::Error::Invalid(message)) => {
-                    assert!(message.contains(says), "{message}");
-                }
-                other => panic!("{bad:?}: {other:?}"),
-            }
+            let refused = bad.check();
+            assert!(
+                matches!(&refused, Err(crate::Error::Invalid(message)) if message.contains(says)),
+                "{bad:?}: {refused:?}"
+            );
         }
     }
 

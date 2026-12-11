@@ -107,6 +107,16 @@ fn archived_tasks_come_back_and_a_finished_one_is_said_to_go_again() {
         ["T-1", "T-2", "T-3", "T-0"]
     );
     assert!(db(&mut f, &["unarchive", "T-9"], TEXT).is_err());
+    // One finished too recently for the archive to take it again: nothing more to say
+    let mut recent = folder(
+        json!([]),
+        json!([{"id": "T-5", "status": "done", "type": "feature", "completed_at": "2099-01-01T00:00:00Z"}]),
+        json!({}),
+    );
+    assert_eq!(
+        db(&mut recent, &["unarchive", "T-5"], TEXT).unwrap(),
+        "Brought back T-5 from the archive.\n"
+    );
     assert_eq!(
         db(&mut nowhere(), &["unarchive", "T-0", "T-1"], DRY).unwrap(),
         "[dry-run] would unarchive T-0, T-1\n"

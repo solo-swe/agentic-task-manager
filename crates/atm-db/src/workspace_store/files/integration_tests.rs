@@ -6,7 +6,7 @@ use std::time::Duration;
 use atm_common::{ProjectEntry, ProjectId, WorkspaceId};
 
 use super::FileWorkspaceStore;
-use crate::subscription::{quiet, told};
+use crate::test_support::{quiet, told};
 use crate::workspace_store::WorkspaceStore;
 use atm_common::test_dir::TestDir;
 

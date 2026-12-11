@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use atm_common::config::variable_name;
 use atm_common::home::{STATE_DIR_KEY, absolute, state_dir_in};
-use atm_common::{ConfigFile, ConfigValues, Environment, Error, Result, SystemEnvironment};
+use atm_common::{ConfigFile, ConfigValues, Environment, Error, Result};
 
 /// The key naming where the workspaces are kept: `files`, in the state folder (the default, and the only one yet).
 pub const WORKSPACES_STORE_KEY: &str = "workspaces.store";
@@ -54,20 +54,13 @@ pub struct AtmConfig {
 }
 
 impl AtmConfig {
-    /// A real run's, in the process's environment: each key from `parameters` (the program's options), else its
-    /// environment variable, else the config file, else its default. With no file and nothing set, it is atm as it
-    /// always was: its state folder the platform's, its workspaces in files there.
+    /// A run's, in `environment` (a real run's is the process's, [`crate::AtmRuntime::load`]): each key from
+    /// `parameters` (the program's options), else its environment variable, else the config file, else its default.
+    /// With no file and nothing set, it is atm as it always was: its state folder the platform's, its workspaces in
+    /// files there.
     ///
     /// # Errors
     /// A config file that can't be read, a value atm can't work with.
-    pub fn load(parameters: &ConfigValues) -> Result<Self> {
-        Self::load_in(&SystemEnvironment, parameters)
-    }
-
-    /// [`AtmConfig::load`], in `environment`.
-    ///
-    /// # Errors
-    /// As [`AtmConfig::load`].
     pub fn load_in(environment: &dyn Environment, parameters: &ConfigValues) -> Result<Self> {
         let file = ConfigFile::read_in(environment)?;
         let state_dir = match parameters.get(STATE_DIR_KEY) {

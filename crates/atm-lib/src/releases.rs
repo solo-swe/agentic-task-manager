@@ -33,13 +33,12 @@ fn is_zero(n: &usize) -> bool {
 }
 
 impl StageCounts {
-    /// One more task at `stage`, as [`crate::query::task_stage`] names it.
+    /// One more task at `stage`, as [`crate::query::task_stage`] names it: `in_pr`, `merged`, or `done`.
     fn add(&mut self, stage: &str) {
         match stage {
-            "done" => self.done += 1,
             "in_pr" => self.in_pr += 1,
             "merged" => self.merged += 1,
-            _ => {}
+            _ => self.done += 1,
         }
     }
 }

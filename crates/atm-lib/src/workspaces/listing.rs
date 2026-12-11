@@ -277,15 +277,13 @@ impl Workspace {
             return results;
         }
         for entry in self.entries() {
-            let Some(stamp) = self.data_stamp(&entry) else {
+            // Left out: missing, broken or too large, or without an ID to give its results by
+            let readable = self
+                .data_stamp(&entry)
+                .is_some_and(|stamp| !too_large(&stamp.store));
+            let Some(id) = entry.id().cloned().filter(|_| readable) else {
                 continue;
             };
-            let Some(id) = entry.id().cloned() else {
-                continue;
-            };
-            if too_large(&stamp.store) {
-                continue;
-            }
             let name = entry.name().unwrap_or_default();
             let ids = self
                 .project(&entry)

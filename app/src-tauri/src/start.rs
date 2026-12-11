@@ -15,8 +15,8 @@ mod events;
 /// # Panics
 /// When Tauri can't start (no window system, a broken build).
 pub fn run() {
-    let workspaces = match atm_lib::Workspaces::open() {
-        Ok(workspaces) => workspaces,
+    let workspaces = match atm_lib::AtmRuntime::load(&atm_common::ConfigValues::default()) {
+        Ok(runtime) => runtime.workspaces(),
         Err(error) => return unreadable::say(&error),
     };
     // The single instance first, so a second instance stops before it sets anything up
@@ -30,7 +30,11 @@ pub fn run() {
                 page_started(webview.app_handle(), webview.label());
             }
         })
-        .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()))
+        .on_menu_event(|app, event| {
+            if menu::chosen(app, event.id().as_ref()).is_break() {
+                app.exit(0);
+            }
+        })
         .setup(move |app| {
             commands.mount_events(app);
             menu::refresh(app.handle());

@@ -138,6 +138,15 @@ fn the_watcher_renews_while_its_shell_lives() {
     let start = clock.now().unix_seconds();
     watch(&args(150.0), &f);
     let waited = clock.now().unix_seconds() - start;
+    assert!((149..=150).contains(&waited), "never renewed: {waited}");
+
+    // A project that can't be opened (its settings name a store atm doesn't know): tried again until the time is up
+    let unopened = atm_common::test_dir::TestDir::new();
+    let (f, runtime) = folder_among(&unopened, with_a_shell());
+    unopened.with_file(".agentic-task-manager/config", "store = cloud\n");
+    let start = runtime.clock().now().unix_seconds();
+    watch(&args(150.0), &f);
+    let waited = runtime.clock().now().unix_seconds() - start;
     assert!((149..=150).contains(&waited), "never opened: {waited}");
 
     let dir = atm_common::test_dir::TestDir::new();

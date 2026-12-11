@@ -60,10 +60,7 @@ fn link(source: &Path, path: &Path) -> std::io::Result<()> {
 }
 
 fn same_place(a: &Path, b: &Path) -> bool {
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    }
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// What `install_skills` did.
@@ -211,8 +208,8 @@ pub(super) fn install_skills(
                 remove(&path)?;
                 fs::create_dir_all(&folder).map_err(io(&folder))?;
                 // No links here (a file system or platform without them): a copy does
-                if how == SkillCopy::Link && link(&source, &path).is_err() {
-                    how = SkillCopy::Copy;
+                if how == SkillCopy::Link {
+                    how = link(&source, &path).map_or(SkillCopy::Copy, |()| SkillCopy::Link);
                 }
                 if how == SkillCopy::Copy {
                     write_skill(&path, &text)?;

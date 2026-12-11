@@ -451,6 +451,31 @@ fn what_a_tolerant_read_refuses_is_left_out_of_the_settings_and_said() {
     assert_eq!(serde_json::to_value(&usable).unwrap(), json!({"x": 1}));
 }
 
+/// What a problem names is left out; a message that names no setting there leaves the defaults
+#[test]
+fn a_problem_narrows_the_settings_to_the_rest() {
+    let mut usable =
+        info(json!({"project": "P", "review": "x", "priorities": "x", "default_priority": "a"}));
+    super::narrow(
+        &mut usable,
+        "meta.review must be one of blocker, async, batch, none",
+    );
+    super::narrow(&mut usable, "meta.priorities must be a non-empty list");
+    assert_eq!(
+        serde_json::to_value(&usable).unwrap(),
+        json!({"project": "P"})
+    );
+    for nothing in [
+        "something else is wrong",
+        "meta.",
+        "meta.types must be a non-empty list",
+    ] {
+        let mut usable = info(json!({"project": "P"}));
+        super::narrow(&mut usable, nothing);
+        assert_eq!(usable, ProjectInfo::default(), "{nothing}");
+    }
+}
+
 #[test]
 fn the_statuses_of_a_kind_are_in_the_projects_order() {
     let own = Vocabulary::of_info(&info(json!({"statuses": [

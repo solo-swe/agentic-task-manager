@@ -181,6 +181,33 @@ fn a_review_card_carries_its_code_review_and_no_other_card_does() {
     assert_eq!(s["board"]["done"]["cards"][0].get("review"), None);
 }
 
+/// ATM-606: a code review waiting on the user at the machine is one of what needs them, with its title and why
+#[test]
+fn a_code_review_waiting_on_the_user_needs_them() {
+    use crate::reviews::test_support::{AGENT, in_progress, new_review};
+    let dir = atm_common::test_dir::TestDir::new();
+    let tasks = json!({"tasks": [in_progress("T-1")]});
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        tasks.to_string(),
+    );
+    let mut p = MemoryRuntime::default()
+        .listing_folder("default", "p1", dir.path())
+        .open("p1")
+        .with_actor(Some(AGENT.into()));
+    // With no reviewers named, it waits on anyone but its author
+    let mut review = new_review(&["T-1"], crate::reviews::Status::Waiting, Some(AGENT));
+    review.reviewers.clear();
+    crate::reviews::create(&mut p, review).unwrap();
+    let s = served(&p).unwrap();
+    assert_eq!(s["needs_you"]["code_reviews"], 1);
+    let waiting = &s["needs_you_reviews"][0];
+    assert_eq!(
+        (waiting["title"].as_str(), waiting["why"].as_str()),
+        (Some("The change"), Some("review"))
+    );
+}
+
 #[test]
 fn a_keys_format_project_gives_its_tasks_keys_and_a_legacy_one_does_not() {
     const SETUP: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001";
@@ -458,6 +485,12 @@ fn waiting_to_dos_go_by_number_labeled_by_keys_and_the_finished_newest_first() {
         vec![
             task("21", 21, waiting.clone()),
             task("20", 20, waiting),
+            // Waiting on another project's task that can't be found
+            task(
+                "22",
+                22,
+                json!({"status": "todo", "dependencies": ["other-p:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8099"]}),
+            ),
             task(
                 "30",
                 30,
@@ -485,10 +518,18 @@ fn waiting_to_dos_go_by_number_labeled_by_keys_and_the_finished_newest_first() {
             .map(|c| c["key"].clone())
             .collect()
     };
-    assert_eq!(column("todo"), [json!("ATM-20"), json!("ATM-21")]);
+    assert_eq!(
+        column("todo"),
+        [json!("ATM-20"), json!("ATM-21"), json!("ATM-22")]
+    );
     assert_eq!(
         s["board"]["todo"]["cards"][0]["waiting_for_labels"],
         json!(["ATM-3"])
+    );
+    // Its project's ID and the UUID's first 8 characters
+    assert_eq!(
+        s["board"]["todo"]["cards"][2]["waiting_for_labels"],
+        json!(["other-p:0193a5b2"])
     );
     // The last day's only: one with no time isn't shown
     assert_eq!(column("done"), [json!("ATM-31"), json!("ATM-30")]);

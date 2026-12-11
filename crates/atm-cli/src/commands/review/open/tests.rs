@@ -200,6 +200,23 @@ fn a_live_review_is_of_the_working_copy_and_its_next_round_is_too() {
     assert_eq!(header["status"], json!("live"));
 }
 
+/// A task finished whose change an approved live review covers is approved in it, and said so
+#[test]
+fn a_task_done_under_an_approved_live_review_is_approved_in_it() {
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    review(&mut f, &["live", "--task", "T-1", "--base", "base"], TEXT).unwrap();
+    let person = ["submit", "CR-1", "--approve", "--agent", "Hakan Serce"];
+    review(&mut f, &person, TEXT).unwrap();
+    let state = command::<crate::commands::task::TaskCommand>(&["state", "T-1", "done"]);
+    crate::commands::task::run(state, TEXT, &mut f).unwrap();
+    let said = printed();
+    assert!(
+        said.starts_with("T-1: approved in the live review CR-1\n"),
+        "{said}"
+    );
+}
+
 #[test]
 fn uncommitted_changes_are_a_round_against_head_or_the_base_given() {
     let dir = TestDir::new();

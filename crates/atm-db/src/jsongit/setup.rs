@@ -141,12 +141,11 @@ fn ensure_lines(paths: &Paths, lines: &[&str]) -> Result<bool> {
         return Ok(false);
     }
     let separator = if text.ends_with('\n') { "" } else { "\n" };
-    write(
-        &attributes,
-        &format!("{text}{separator}{}\n", missing.join("\n")),
-    )?;
-    stage(paths, &[&attributes]);
-    Ok(true)
+    let text = format!("{text}{separator}{}\n", missing.join("\n"));
+    write(&attributes, &text).map(|()| {
+        stage(paths, &[&attributes]);
+        true
+    })
 }
 
 /// In git: the archive merges task by task too. Added when a project first archives, so projects that never do see no

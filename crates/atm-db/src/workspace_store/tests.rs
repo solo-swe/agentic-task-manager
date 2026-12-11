@@ -445,7 +445,7 @@ fn a_look_edit_checks_each_part_it_sets_and_clearing_always_may() {
 #[test]
 fn a_memory_store_tells_its_changes_to_its_subscriptions_until_dropped() {
     let store = MemoryWorkspaceStore::new();
-    let (on_change, received) = crate::subscription::told();
+    let (on_change, received) = crate::test_support::told();
     let subscription = store.subscribe(on_change).unwrap();
     store.create(&w("work")).unwrap();
     assert!(received.try_recv().is_ok(), "told of a workspace made");
@@ -473,6 +473,16 @@ fn a_memory_store_can_start_with_a_workspace_listing_projects() {
         ["three"],
         "nothing else"
     );
+}
+
+/// A store in files subscribes by watching its workspaces' folder, and stops when dropped; what it is told is the
+/// integration tests' (`files/integration_tests.rs`), on a real watcher's timing
+#[test]
+fn a_store_in_files_watches_its_workspaces_folder() {
+    let dir = TestDir::new();
+    let store = FileWorkspaceStore::at(dir.path());
+    store.create(&w("work")).unwrap();
+    drop(store.subscribe(std::sync::Arc::new(|| {})).unwrap());
 }
 
 #[test]

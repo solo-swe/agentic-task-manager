@@ -127,6 +127,31 @@ fn the_dashboards_address_is_the_projects_page_or_the_overview() {
 
 /// The server's record in the state folder: none when it is missing or isn't one (not JSON, not an object, no pid
 /// and port that are numbers; `ServerRecord`'s own tests have the rest)
+/// The browser is opened by each system's own opener: never `xdg-open` on Windows, which has none (ATM-673)
+#[test]
+fn each_system_opens_the_browser_with_its_own_opener() {
+    for (os, opener) in [
+        ("macos", "open"),
+        ("windows", "explorer.exe"),
+        ("linux", "xdg-open"),
+        ("freebsd", "xdg-open"),
+    ] {
+        assert_eq!(opener_on(os), opener, "{os}");
+    }
+}
+
+/// The server's lock is taken, waited for while another holds it, or refused as the system refuses it
+#[test]
+fn a_try_at_the_servers_lock_is_taken_waited_for_or_refused() {
+    use std::fs::TryLockError;
+    assert!(lock_taken(Ok(())).unwrap());
+    assert!(!lock_taken(Err(TryLockError::WouldBlock)).unwrap());
+    let refused = lock_taken(Err(TryLockError::Error(std::io::Error::other(
+        "no locks here",
+    ))));
+    assert_eq!(refused.unwrap_err().to_string(), "no locks here");
+}
+
 #[test]
 fn the_record_is_read_from_the_state_folder() {
     let dir = TestDir::new();
@@ -211,8 +236,13 @@ fn unrecorded_servers_are_this_folders_but_the_recorded_one() {
     let pids = |found: Vec<ServerIdentity>| found.iter().map(|s| s.pid).collect::<Vec<_>>();
     assert_eq!(pids(unrecorded_servers(dir.path(), &servers, Some(1))), [2]);
     assert_eq!(pids(unrecorded_servers(dir.path(), &servers, None)), [1, 2]);
-    // A state folder of its own is no older atm's successor (T-501): no older atm's servers are its to report
-    assert_eq!(older_atms_servers(dir.path(), &servers), Vec::new());
+    // A state folder of its own is no older atm's successor (T-501): no older atm's servers are its to report; the
+    // successor of one reports that folder's servers only
+    assert_eq!(older_atms_servers(None, &servers), Vec::new());
+    let legacy = dir.path().join("legacy");
+    let older = identity(&json!({"atm": true, "pid": 4, "port": 8768, "home": home_id(&legacy)}));
+    let with_older = [servers.as_slice(), &[older]].concat();
+    assert_eq!(pids(older_atms_servers(Some(&legacy), &with_older)), [4]);
 }
 
 /// A server is outdated when its dashboard is older than this atm's, or the same version of another build of this
@@ -278,6 +308,11 @@ fn a_service_command_refuses_a_bad_folder_and_a_dry_run_does_nothing() {
         matches!(&refused, Err(Error::Invalid(m)) if m == "--dir missing: not a directory"),
         "{refused:?}"
     );
+    // A folder that is one: the command runs there
+    let mut here = args("status");
+    here.dir = Some(".".into());
+    service(&here, TEXT, &folder).unwrap();
+    assert_eq!(printed(), "Dashboard server is not running.\n");
     for (action, refresh, line) in [
         (
             "start",

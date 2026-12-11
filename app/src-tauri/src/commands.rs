@@ -15,7 +15,7 @@ mod reviews;
 mod state;
 mod timeline;
 mod windows;
-mod workspaces;
+pub mod workspaces;
 
 pub use inbox::*;
 pub use reads::*;

@@ -107,13 +107,11 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                 };
             }
             // Another registered project's task, by its key
-            let Ok(Some(reference)) =
-                crate::foreign::resolve_in_other_project(project, &key.to_string())
-            else {
-                return TaskState::missing(key);
-            };
-            let view = lookup.view(&reference);
-            let Some((registration, facts)) = view.found() else {
+            let view = crate::foreign::resolve_in_other_project(project, &key.to_string())
+                .ok()
+                .flatten()
+                .map(|reference| lookup.view(&reference));
+            let Some((registration, facts)) = view.as_ref().and_then(|v| v.found()) else {
                 return TaskState::missing(key);
             };
             TaskState::Elsewhere {
@@ -843,19 +841,22 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
     Ok(crate::foreign::other_projects(project)
         .iter()
         .flat_map(|other| {
-            let Ok(record) = other.store().record() else {
-                return Vec::new();
-            };
             // One without an ID isn't listed: an answer there names the project by it
-            let Some(id) = record.project_id().cloned() else {
+            let id = other
+                .store()
+                .record()
+                .ok()
+                .and_then(|r| r.project_id().cloned());
+            let Some(id) = id else {
                 return Vec::new();
             };
             let shown = project_name(other).unwrap_or_else(|_| ProjectReference::Uid(id.clone()));
             let key = key_of(other).ok().flatten();
-            match other.store().inbox(false) {
-                Ok(inbox) => asked_in(&name, (&id, &shown), key.as_ref(), &inbox),
-                Err(_) => Vec::new(),
-            }
+            // An inbox that can't be read asks nothing
+            let inbox = other.store().inbox(false).ok();
+            inbox
+                .map(|inbox| asked_in(&name, (&id, &shown), key.as_ref(), &inbox))
+                .unwrap_or_default()
         })
         .collect())
 }

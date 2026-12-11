@@ -66,6 +66,11 @@ fn a_windows_tabs_are_kept_and_written() {
             .collect::<Vec<_>>(),
         [tabs(&["/board"], 0)]
     );
+    // The same tabs again: nothing to write
+    std::fs::remove_file(dir.path().join(FILE)).expect("removed");
+    block_on(save_tabs(main.clone(), app.state(), tabs(&["/board"], 0))).expect("saved");
+    assert!(!dir.path().join(FILE).exists());
+    app.state::<AppState>().session().write().expect("written");
     assert_eq!(
         block_on(save_tabs(
             main,
@@ -174,6 +179,36 @@ fn a_frame_on_no_screen_isnt_put_back() {
     let state = app.state::<AppState>();
     state.session().write().expect("written");
     assert_eq!(written(&dir).windows[0].frame, None);
+}
+
+/// Without the main window (gone before its page loaded), the first window kept doesn't come back; the others do
+#[test]
+fn without_the_main_window_the_first_kept_doesnt_come_back() {
+    let dir = TestDir::new();
+    let path = dir.path().join(FILE);
+    let kept = vec![
+        SavedWindow {
+            tabs: tabs(&["/board"], 0),
+            frame: None,
+        },
+        SavedWindow {
+            tabs: tabs(&["/projects/p1/list"], 0),
+            frame: None,
+        },
+    ];
+    std::fs::write(&path, text_with(Pins::new(), kept)).expect("the session's file");
+    let app = tauri::test::mock_builder()
+        .manage(AppState::new(MemoryRuntime::default().workspaces()))
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("the mock app");
+    restore(app.handle(), path, &[]);
+    let labels: Vec<String> = app.webview_windows().into_keys().collect();
+    assert_eq!(labels.len(), 1, "{labels:?}");
+    let state = app.state::<AppState>();
+    assert_eq!(
+        state.session().restored(&labels[0]),
+        Some(tabs(&["/projects/p1/list"], 0))
+    );
 }
 
 /// Without a session file, no window comes back, and the session is written there from then on

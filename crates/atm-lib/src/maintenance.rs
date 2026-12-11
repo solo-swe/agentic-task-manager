@@ -260,10 +260,8 @@ impl StoreMaintenance {
 /// branch), as `origin/<base>` has them in its task file and archive (ADR-009: a clash moves the task that isn't
 /// there). Git runs a merge driver at the working copy's top; none when git has no such branch here.
 fn tasks_on_base_branch(ours: &Path) -> Vec<String> {
-    let Ok(root) = std::env::current_dir() else {
-        return Vec::new();
-    };
-    let vcs = atm_vcs::GitVcs::new(&root);
+    // Where atm runs, else git's own idea of it
+    let vcs = atm_vcs::GitVcs::new(&std::env::current_dir().unwrap_or_default());
     let document = std::fs::read_to_string(ours)
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
@@ -273,25 +271,26 @@ fn tasks_on_base_branch(ours: &Path) -> Vec<String> {
         .and_then(serde_json::Value::as_str)
         .and_then(|base| atm_common::BranchName::parse(base).ok())
         .unwrap_or_else(|| vcs.default_base());
-    let mut ids = Vec::new();
-    for file in ["tasks.json", "tasks-archive.json"] {
-        let relative = format!("{}/{file}", atm_common::TASK_DIR);
-        let Some(text) = vcs.file_on_remote_branch(&branch, &relative) else {
-            continue;
-        };
-        let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) else {
-            continue;
-        };
-        ids.extend(
-            doc["tasks"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|t| t.get("id").and_then(serde_json::Value::as_str))
-                .map(String::from),
-        );
-    }
-    ids
+    ["tasks.json", "tasks-archive.json"]
+        .iter()
+        .flat_map(|file| {
+            let relative = format!("{}/{file}", atm_common::TASK_DIR);
+            ids_in(vcs.file_on_remote_branch(&branch, &relative).as_deref())
+        })
+        .collect()
+}
+
+/// The task IDs a task file's `text` lists; none without one, or from one that isn't JSON.
+fn ids_in(text: Option<&str>) -> Vec<String> {
+    let document = text.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
+    document
+        .as_ref()
+        .and_then(|d| d["tasks"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.get("id").and_then(serde_json::Value::as_str))
+        .map(String::from)
+        .collect()
 }
 
 /// `atm db merge-driver` (git runs it, on three files, outside any opened project): merge the versions of a task file

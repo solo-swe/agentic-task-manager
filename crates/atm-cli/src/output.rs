@@ -3,11 +3,13 @@
 //! color on a terminal unless `NO_COLOR` is set or `TERM` is `dumb` (anstream's rules, as clap's help has them).
 //! Agents run atm with standard output piped, so they get plain text, uncut, which the CLI suite checks.
 
-use std::io::IsTerminal;
 use std::sync::OnceLock;
 
 use anstyle::{AnsiColor, Effects, Style};
 use atm_common::vocabulary::{Kind, Vocabulary};
+
+mod process;
+pub use process::{init, set_project_dir};
 
 /// `--color`: when atm styles its output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
@@ -29,26 +31,13 @@ static SETTINGS: OnceLock<Settings> = OnceLock::new();
 
 impl ColorMode {
     /// What anstream makes of it.
-    fn choice(self) -> anstream::ColorChoice {
+    pub(crate) fn choice(self) -> anstream::ColorChoice {
         match self {
             Self::Auto => anstream::ColorChoice::Auto,
             Self::Always => anstream::ColorChoice::Always,
             Self::Never => anstream::ColorChoice::Never,
         }
     }
-}
-
-/// Decide, once per process, whether to style and how wide the terminal is. `--json` is never styled.
-pub fn init(when: ColorMode, json: bool) {
-    when.choice().write_global();
-    let stdout = std::io::stdout();
-    let color = !json && anstream::AutoStream::choice(&stdout) != anstream::ColorChoice::Never;
-    let width = stdout
-        .is_terminal()
-        .then(terminal_size::terminal_size)
-        .flatten();
-    let width = width.map(|(w, _)| usize::from(w.0));
-    let _ = SETTINGS.set(Settings { color, width });
 }
 
 fn settings() -> Settings {
@@ -101,24 +90,13 @@ pub fn printed() -> (String, String) {
     PRINTED.with_borrow_mut(std::mem::take)
 }
 
-static PROJECT_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
-
-/// The folder atm runs in, once per process: the project whose task keys [`for_people`] shows.
-pub fn set_project_dir(dir: &std::path::Path) {
-    let _ = PROJECT_DIR.set(dir.to_path_buf());
-}
-
 /// A line as people read it, as everything atm prints for them is (the crate's print macros): a task named by its
-/// UUID shown by its key (ATM-557: `crate::commands::labeled`, which opens the project only for a line holding a
+/// UUID shown by its key (ATM-557: `crate::commands::labeled_with`, which opens the project only for a line holding a
 /// UUID), and no control character of task text ([`clean`]). A table's cells get their keys before it is laid out,
 /// as the width would change here.
 #[must_use]
 pub fn for_people(text: &str) -> String {
-    let labeled = match PROJECT_DIR.get() {
-        Some(dir) => crate::commands::labeled(dir, text),
-        None => text.to_string(),
-    };
-    clean(&labeled).into_owned()
+    clean(&process::labeled(text)).into_owned()
 }
 
 /// The SGR parameters atm's own styles use (bold, dim, italic, underline and their ends, the 16 colors and the

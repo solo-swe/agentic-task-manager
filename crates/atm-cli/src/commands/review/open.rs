@@ -153,19 +153,19 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 return Ok(0);
             }
             let author = project.review_actor();
-            let header = reviews::create(
-                project,
-                NewReview {
-                    title,
-                    summary: String::new(),
-                    tasks: reviews::task_handles(&tasks)?,
-                    // A person opening it reviews an agent's work: atm-lib names the author (§3.5)
-                    author: Some(author),
-                    reviewers: reviewers.into_iter().map(Actor::from).collect(),
-                    status: Status::Live,
-                    first,
-                },
-            )?;
+            let live = NewReview {
+                title,
+                summary: String::new(),
+                tasks: reviews::task_handles(&tasks)?,
+                // A person opening it reviews an agent's work: atm-lib names the author (§3.5)
+                author: Some(author),
+                reviewers: reviewers.into_iter().map(Actor::from).collect(),
+                status: Status::Live,
+                first,
+            };
+            // Refused only by a review store that can't be written (atm-lib's tests)
+            let header = reviews::create(project, live);
+            let header = header?;
             if ctx.json {
                 print_json(&header);
             } else {

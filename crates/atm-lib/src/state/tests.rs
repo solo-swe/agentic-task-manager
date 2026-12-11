@@ -812,6 +812,8 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
         // a skipped task isn't done: what depends on it waits
         (json!(["T-S"]), Some("T-S (skipped)".into())),
         (json!(["T-X"]), Some("T-X (missing)".into())),
+        // one without a status
+        (json!(["T-N"]), Some("T-N (None)".into())),
         (json!([OTHER_DONE]), None),
         (
             json!([OTHER_WORKING]),
@@ -822,13 +824,14 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
         let done = task(json!({"id": "T-D", "status": "done"}));
         let skipped = task(json!({"id": "T-S", "status": "skipped"}));
         let working = task(json!({"id": "T-W", "status": "in_progress"}));
+        let without = task(json!({"id": "T-N"}));
         let mut t = task(json!({"id": "T-1", "status": "todo", "dependencies": deps}));
         let result = change_status(
             &mut t,
             &StatusCommand::Start,
             None,
             &vocab(),
-            &[&done, &skipped, &working],
+            &[&done, &skipped, &working, &without],
             None,
             STAMP,
             &archived,

@@ -80,12 +80,11 @@ fn get_working_document(project: &Member, path: &DocumentPath, request: &HeaderM
 /// `GET …/projects/<p>/documents` without `path` (`?q=` names some: titles and paths): the project's documents, its
 /// submodules, and how many more there were past the cap (`{documents, submodules, more}`). The `ETag` is what the
 /// listing is made from (the files git lists, their versions, the commit) and the query, so the page's poll gets a 304
-/// without the listing being made again; a project without git isn't tagged.
+/// without the listing being made again; a project without git isn't tagged, nor one that can't be opened, whose
+/// listing then says why.
 fn list_documents(project: &Member, q: &str, request: &HeaderMap) -> Response {
-    let tag = match project.documents_stamp() {
-        Ok(stamp) => stamp.map(|stamp| etag(&("documents", stamp, q))),
-        Err(e) => return error_response(&e),
-    };
+    let stamp = project.documents_stamp().ok().flatten();
+    let tag = stamp.map(|stamp| etag(&("documents", stamp, q)));
     if let Some(tag) = &tag
         && unchanged(request, tag)
     {

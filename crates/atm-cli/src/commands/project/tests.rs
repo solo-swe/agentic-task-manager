@@ -248,6 +248,33 @@ fn the_status_warns_of_a_key_another_project_uses() {
     );
 }
 
+/// A question this project left in another project's inbox, waiting on it: named by that project, with its count
+#[test]
+fn the_status_with_json_names_the_questions_asked_of_it_elsewhere() {
+    use atm_common::inbox::Inbox;
+    let keyed = |key: &str, items: Value| {
+        let meta = json!({"id": key.to_lowercase(), "key": key, "format": 2, "next_number": 1});
+        let stored = json!({"version": 1, "next": 2, "items": items});
+        atm_lib::MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap())
+            .unwrap()
+            .with_inbox(Inbox::read(stored).unwrap(), Inbox::empty())
+    };
+    let asking = json!([{"id": "IN-1", "text": "Export", "state": "created", "from_project": "LFB",
+        "created_at": "2026-01-01T09:00:00Z", "created_by": "hakan", "updated_at": "2026-01-01T09:00:00Z",
+        "replies": [{"id": "r1", "kind": "question", "body": "?"}]}]);
+    let runtime = atm_lib::runtime::MemoryRuntime::of(keyed("LFB", json!([]))).listing(
+        "default",
+        "p2",
+        keyed("ATM", asking),
+    );
+    let mut f = folder_on(&runtime, "p1", AGENT);
+    run(status(false), JSON, &mut f).unwrap();
+    assert_eq!(
+        printed_json()["inbox_asked_elsewhere"],
+        json!([{"project": "ATM", "questions": 1}])
+    );
+}
+
 #[test]
 fn the_status_with_json_is_the_report_with_the_forecast_and_the_inbox() {
     let mut f = folder(

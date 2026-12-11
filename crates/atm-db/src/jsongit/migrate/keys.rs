@@ -43,11 +43,8 @@ pub fn migrated_uuid(project: &str, old_id: &str) -> String {
 
 /// `(prefix, number)` of an ID that ends in digits (`T-007`: `("T-", 7)`).
 fn split(id: &str) -> Option<(&str, u64)> {
-    let digits = id.len() - id.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-    if digits == 0 {
-        return None;
-    }
-    let (prefix, number) = id.split_at(id.len() - digits);
+    let (prefix, number) = id.split_at(id.trim_end_matches(|c: char| c.is_ascii_digit()).len());
+    // No digits parse as no number
     Some((prefix, number.parse().ok()?))
 }
 
@@ -118,11 +115,9 @@ fn common_prefix(ids: &[String]) -> Option<String> {
 /// A list of task references (`dependencies`, `related`, a sprint report's lists) with old IDs replaced by UUIDs; an
 /// ID no task has is kept as it is (`atm doctor` reports it).
 fn rewrite_list(value: &mut Value, map: &HashMap<String, String>) {
-    if let Some(items) = value.as_array_mut() {
-        for item in items {
-            if let Some(uuid) = item.as_str().and_then(|s| map.get(s)) {
-                *item = json!(uuid);
-            }
+    for item in value.as_array_mut().into_iter().flatten() {
+        if let Some(uuid) = item.as_str().and_then(|s| map.get(s)) {
+            *item = json!(uuid);
         }
     }
 }

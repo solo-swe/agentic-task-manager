@@ -214,7 +214,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     // Live claims only, as `atm loop next` reads them (ATM-667)
     let now = project.now();
     let live = claims.live(now);
-    let (next, reason) = next_task(
+    let found = next_task(
         vocab,
         record,
         &all,
@@ -226,7 +226,8 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         &archived,
         &foreign,
         now,
-    )?;
+    );
+    let (next, reason) = found?;
     // The largest first, by their size as one line of JSON, then by ID (both from the largest down)
     let mut largest: Vec<(usize, String, Option<TaskId>)> = tasks
         .iter()

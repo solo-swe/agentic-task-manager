@@ -125,21 +125,8 @@ pub async fn minimize<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppErr
     Ok(window.minimize()?)
 }
 
-/// Maximize the calling window, or restore it when it is maximized (the page's button, a double click on its bars):
-/// Tauri has no toggle.
-///
-/// # Errors
-/// When the window can't.
-#[tauri::command]
-#[specta::specta]
-pub async fn toggle_maximize<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppError> {
-    if window.is_maximized()? {
-        window.unmaximize()?;
-    } else {
-        window.maximize()?;
-    }
-    Ok(())
-}
+/// Maximizing or restoring a window (`toggle_maximize`).
+pub mod maximize;
 
 /// Close the calling window, as a click on the system's close button would (its close handling runs).
 ///

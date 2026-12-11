@@ -161,6 +161,8 @@ fn a_question_on_an_item_is_in_its_thread_and_its_line() {
     );
     let dry = inbox(&mut f, &["reply", "IN-1", "--note", "--body", "x"], DRY).unwrap();
     assert_eq!(dry, "[dry-run] would reply on IN-1 (note)\n");
+    // An item the inbox doesn't have: refused, nothing written
+    assert!(inbox(&mut f, &["reply", "IN-9", "--note", "--body", "x"], TEXT).is_err());
 }
 
 #[test]

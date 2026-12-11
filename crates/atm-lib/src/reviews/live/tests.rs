@@ -156,6 +156,21 @@ fn a_change_a_review_could_show_is_under_the_copy_outside_git_and_atms_folder() 
         .map(ToString::to_string)
         .collect();
     assert_eq!(shown, ["src/a.rs"]);
+    // A burst is shown when git ignores none of what a review could show of it
+    for (ignored, shows) in [(false, true), (true, false)] {
+        let mut git = MockVersionControl::new();
+        git.expect_any_not_ignored().returning(move |files| {
+            assert_eq!(
+                files.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                ["src/a.rs"]
+            );
+            !ignored
+        });
+        assert_eq!(
+            super::shows_change(&Vcs::new(Arc::new(git)), root, &paths),
+            shows
+        );
+    }
 }
 
 #[test]

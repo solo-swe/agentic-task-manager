@@ -388,6 +388,118 @@ fn a_watch_with_a_live_review_open_goes_on_without_a_working_copy_to_follow() {
     assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
 }
 
+/// ATM-727: a watch whose shell is gone (atm's parent another now) ends at its next wake: nothing reads it any more
+#[test]
+fn a_watch_ends_once_its_shell_is_gone() {
+    let state = TestDir::new();
+    let runtime = MemoryRuntime::default()
+        .at_iso("2099-01-01T00:00:00Z")
+        .with_state_dir(state.path())
+        .among(atm_common::FakeProcesses::default().run_from(4242));
+    let (clock, processes) = (Arc::clone(runtime.clock()), Arc::clone(runtime.processes()));
+    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    clock.meanwhile(move || processes.orphaned_to(1));
+    let told = watch(
+        &p,
+        &the_agent(),
+        LONG,
+        &WatchOptions::default(),
+        &mut || {},
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(told, 0);
+    assert_eq!(
+        clock.now(),
+        at("2099-01-01T00:00:05Z"),
+        "one recheck's time"
+    );
+}
+
+/// A project in a folder: its task file watched too, and its tasks read again on every look
+#[test]
+fn a_watch_on_a_project_in_a_folder_reads_its_tasks_again() {
+    let (state, dir) = (TestDir::new(), TestDir::new());
+    let document = json!({"meta": {"review": "blocker"}, "tasks": [in_progress("T-1")]});
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        document.to_string(),
+    );
+    let runtime = MemoryRuntime::default()
+        .at_iso("2099-01-01T00:00:00Z")
+        .with_state_dir(state.path())
+        .listing_folder("default", "p1", dir.path());
+    let mut p = runtime.open("p1").with_actor(Some(AGENT.into()));
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    let p = commented(p, "Why?");
+    let once = WatchOptions {
+        once: true,
+        since: Some(at("2000-01-01T00:00:00Z")),
+    };
+    let mut heard = Vec::new();
+    watch(
+        &p,
+        &the_agent(),
+        Duration::ZERO,
+        &once,
+        &mut || {},
+        &mut |e| {
+            heard.push(e);
+        },
+    )
+    .unwrap();
+    assert_eq!(bodies(&heard), ["Why?"]);
+}
+
+/// Reviews that can't be read once the watch has started: the error ends it
+#[test]
+fn a_watch_ends_with_the_error_of_reviews_it_cant_read() {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let state = TestDir::new();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let mut reviews = atm_review::MockReviewStore::new();
+    reviews
+        .expect_subscribe()
+        .returning(|_| Ok(atm_db::Subscription::merged([])));
+    let counted = Arc::clone(&reads);
+    reviews.expect_reviews().returning(move || {
+        // Its starting point read, then its first look fails
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            Ok(Vec::new())
+        } else {
+            Err(atm_common::Error::failed("the reviews can't be read"))
+        }
+    });
+    let tasks = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
+    let p = MemoryRuntime::of(tasks)
+        .with_state_dir(state.path())
+        .with_reviews("p1", Arc::new(Mutex::new(reviews)))
+        .open("p1");
+    let error = watch(
+        &p,
+        &the_agent(),
+        LONG,
+        &WatchOptions::default(),
+        &mut || {},
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(error.to_string(), "the reviews can't be read");
+}
+
+/// A change to the task file wakes a watch; one to atm's lock files beside it doesn't
+#[test]
+fn only_the_task_file_wakes_a_watch() {
+    let folder = std::path::Path::new("p").join(atm_common::TASK_DIR);
+    assert!(super::super::watch::is_task_file(&[
+        folder.join(".lock"),
+        folder.join(atm_common::TASKS_FILE)
+    ]));
+    assert!(!super::super::watch::is_task_file(&[folder.join(".lock")]));
+}
+
 /// With nothing told, a watch wakes every few seconds only to see whether its time is up, then ends with none told
 #[test]
 fn a_watch_ends_when_its_time_is_up() {

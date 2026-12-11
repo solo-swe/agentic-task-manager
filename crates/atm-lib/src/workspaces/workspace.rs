@@ -218,8 +218,11 @@ impl Workspace {
                 let has_reviews = project
                     .root()
                     .is_some_and(|r| r.join(atm_common::TASK_DIR).join("reviews").is_dir());
-                if has_reviews && let Ok(store) = crate::reviews::store(&project) {
-                    parts.push(store.subscribe(Arc::clone(&on_change))?);
+                if has_reviews {
+                    let reviews = project.review_store();
+                    let watched =
+                        crate::reviews::ReviewStore::subscribe(&reviews, Arc::clone(&on_change));
+                    parts.push(watched?);
                 }
             }
         }

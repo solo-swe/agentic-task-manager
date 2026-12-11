@@ -6,7 +6,7 @@ use atm_common::TASK_DIR;
 
 use super::{JsonGitStore, claims, paths};
 use crate::Store;
-use crate::subscription::{quiet, told};
+use crate::test_support::{quiet, told};
 use atm_common::test_dir::TestDir;
 
 /// T-555: the store watches its own files: a change in its task file and in its claims store (in git's folder,

@@ -105,6 +105,24 @@ fn the_folders_watched_are_the_task_folders_there() {
     assert_eq!(deduped, folders);
 }
 
+/// In a repository (its `.git` folder, as the worktrees are read from it), each working copy's task file is in the
+/// store's stamp and its task folder watched
+#[test]
+fn each_working_copy_is_stamped_and_watched() {
+    let (dir, store) = project_with(r#"{"tasks": []}"#);
+    dir.with_file(".git/HEAD", "ref: refs/heads/main\n");
+    let copies = store.stamp().copies;
+    assert_eq!(copies.len(), 1, "the main working copy");
+    assert!(copies[0].1.is_some(), "its task file's revision");
+    let folders = store.watched_folders();
+    assert!(
+        folders.iter().filter(|f| **f == store.paths().dir).count() >= 1,
+        "{folders:?}"
+    );
+    // Subscribed by watching them, stopped when dropped; what it is told is the integration tests'
+    drop(store.subscribe(std::sync::Arc::new(|| {})).unwrap());
+}
+
 #[test]
 fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
@@ -212,6 +230,32 @@ fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
     assert_eq!(store.inbox(false).unwrap().items(), []);
     assert_eq!(store.inbox(true).unwrap().items()[0].number(), 1);
     assert!(store.paths().inbox_archive().is_file());
+}
+
+/// DM-5.2: a task moved into the archive is written there first, one moved out of it into the tasks first; either
+/// way each file holds it where it now is
+#[test]
+fn a_task_moves_into_the_archive_and_back() {
+    let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+    store
+        .change(&mut |work| {
+            let moving = std::mem::take(work.tasks());
+            work.moving_into_archive();
+            work.archive()?.tasks_mut().extend(moving);
+            Ok(())
+        })
+        .unwrap();
+    assert!(store.get_task(&tid("T-1")).unwrap().is_none());
+    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
+    store
+        .change(&mut |work| {
+            let back = std::mem::take(work.archive()?.tasks_mut());
+            work.tasks().extend(back);
+            Ok(())
+        })
+        .unwrap();
+    assert!(store.get_task(&tid("T-1")).unwrap().is_some());
+    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
 }
 
 #[test]

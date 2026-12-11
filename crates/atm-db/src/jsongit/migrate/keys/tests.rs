@@ -205,3 +205,15 @@ fn ids_without_a_dash_prefix_keep_their_old_ids_as_aliases() {
         "an empty archive stays as it was"
     );
 }
+
+/// A hand-edited file: an ID twice gets a UUID each, and a file or an archive without settings is given some
+#[test]
+fn a_repeated_id_and_files_without_settings_migrate() {
+    let mut document = json!({"tasks": [{"id": "T-1"}, {"id": "T-1"}]});
+    let mut archive = json!({"tasks": [{"id": "T-2"}]});
+    let report = to_keys_format(&mut document, &mut archive, &mut Map::new()).unwrap();
+    assert_eq!(report.tasks, 3);
+    assert_ne!(document["tasks"][0]["id"], document["tasks"][1]["id"]);
+    assert_eq!(document["meta"]["format"], json!(2));
+    assert_eq!(archive["meta"], json!({"format": 2}));
+}

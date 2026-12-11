@@ -318,6 +318,19 @@ fn drafts_that_cant_be_read_are_said_so() {
         error.starts_with("the drafts in ") && error.contains("can't be read"),
         "{error}"
     );
+    // Where they can't be written: said, the folder that can't be made, or the file
+    let blocked = dir.path().join("blocked");
+    std::fs::write(&blocked, "a file").unwrap();
+    let kept = super::DraftFile::default();
+    let error = Drafts::write(&blocked.join("drafts.json"), &kept).unwrap_err();
+    assert!(error.to_string().contains("can't be made"), "{error}");
+    let folder = dir.path().join("folder.json");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("inside"), "x").unwrap();
+    let error = Drafts::write(&folder, &kept).unwrap_err();
+    assert!(error.to_string().starts_with("the drafts in "), "{error}");
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::remove_file(&blocked).unwrap();
     // One that isn't a file at all
     for entry in std::fs::read_dir(dir.path()).unwrap().flatten() {
         if entry.path().extension().is_some_and(|e| e == "json") {

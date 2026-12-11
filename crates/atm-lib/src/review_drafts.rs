@@ -166,10 +166,10 @@ impl Drafts {
     fn write(file: &Path, kept: &DraftFile) -> Result<()> {
         let text = serde_json::to_string_pretty(kept)
             .map_err(|e| Error::failed(format!("the drafts can't be written: {e}")))?;
-        if let Some(dir) = file.parent() {
+        file.parent().map_or(Ok(()), |dir| {
             std::fs::create_dir_all(dir)
-                .map_err(|e| Error::failed(format!("{} can't be made: {e}", dir.display())))?;
-        }
+                .map_err(|e| Error::failed(format!("{} can't be made: {e}", dir.display())))
+        })?;
         atm_common::home::write_private_atomic(file, &text).map_err(|e| {
             Error::failed(format!(
                 "the drafts in {} can't be written: {e}",

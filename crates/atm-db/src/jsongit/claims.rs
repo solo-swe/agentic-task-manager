@@ -3,7 +3,7 @@
 //! hints were last shown. It lives in the git common folder, so all worktrees of a clone see it; outside git, in the
 //! task folder. Lock order: the task folder, then the claims store, so two commands can never wait on each other.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use atm_common::PathText;
 
@@ -14,6 +14,7 @@ use serde_json::json;
 
 use super::files::read_json;
 use super::lock::{Lock, lock};
+use super::logo::normalize;
 use super::paths::Paths;
 
 const CLAIMS_STORE: &str = "claims.json"; // in <git common dir>/atm/, shared by all worktrees of a clone
@@ -28,21 +29,6 @@ pub fn claims_dir(paths: &Paths) -> PathBuf {
         Some(common) => normalize(&paths.root.join(common)).join("atm"),
         None => paths.dir.clone(),
     }
-}
-
-/// A path with `.` and `..` worked out, without reading links.
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 /// The claims store's file.

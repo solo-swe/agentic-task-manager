@@ -188,26 +188,33 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
         task["id"] = json!(uuid(n));
         task
     };
-    let fixture = crate::runtime::MemoryRuntime::of(here(json!([keyed(1), keyed(2), keyed(3)])))
-        .listing(
-            "work",
-            "p2",
-            there(
-                json!([
-                    t(
-                        7,
-                        "todo",
-                        json!({"dependencies": [format!("here:{}", uuid(1))]})
-                    ),
-                    t(8, "todo", json!({"related": [format!("here:{}", uuid(3))]}))
-                ]),
-                json!([t(
-                    6,
-                    "done",
-                    json!({"dependencies": [format!("here:{}", uuid(2))]})
-                )]),
-            ),
-        );
+    let fixture = crate::runtime::MemoryRuntime::of(here(json!([
+        keyed(1),
+        keyed(2),
+        keyed(3),
+        t(9, "todo", json!({}))
+    ])))
+    // A project with no task data: nothing of it waits
+    .listing("work", "p3", MemoryStore::without_data())
+    .listing(
+        "work",
+        "p2",
+        there(
+            json!([
+                t(
+                    7,
+                    "todo",
+                    json!({"dependencies": [format!("here:{}", uuid(1))]})
+                ),
+                t(8, "todo", json!({"related": [format!("here:{}", uuid(3))]}))
+            ]),
+            json!([t(
+                6,
+                "done",
+                json!({"dependencies": [format!("here:{}", uuid(2))]})
+            )]),
+        ),
+    );
     let mut p = fixture
         .member("p1")
         .project()
@@ -219,10 +226,18 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
             if m.contains("ATM-1 is waited for by LFB-7") && m.contains("ATM-2 is waited for by LFB-6")),
         "{error:?}"
     );
-    assert_eq!(ids(&p), [uuid(1), uuid(2), uuid(3)], "nothing deleted");
+    assert_eq!(
+        ids(&p),
+        [uuid(1), uuid(2), uuid(3), "u9".into()],
+        "nothing deleted"
+    );
     // Only related there: deleted
     ask(&mut p, &[&uuid(3)], false).unwrap();
-    assert_eq!(ids(&p), [uuid(1), uuid(2)]);
+    assert_eq!(ids(&p), [uuid(1), uuid(2), "u9".into()]);
+    // A task no other project can name (not by UUID), numbered past the next number: deleted, the number kept used
+    ask(&mut p, &["u9"], false).unwrap();
+    let document = serde_json::to_value(p.store().record().unwrap()).unwrap();
+    assert_eq!(document["meta"]["next_number"], json!(10));
 }
 
 #[test]

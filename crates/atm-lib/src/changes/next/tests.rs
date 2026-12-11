@@ -36,6 +36,13 @@ fn next_shows_or_claims_the_loops_next_task_and_says_why_there_is_none() {
     let none = next_task_for(&mut p, &sel, false, false, None).unwrap();
     assert!(none.task.is_none());
     assert!(none.reason.is_some());
+    // A selection that can't be: refused
+    let unknown = Selection {
+        tasks: vec![tid("T-9")],
+        ..Selection::default()
+    };
+    let refused = next_task_for(&mut p, &unknown, false, false, None).unwrap_err();
+    assert_eq!(refused.to_string(), "--tasks: no task T-9");
 }
 
 #[test]

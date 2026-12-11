@@ -63,10 +63,9 @@ fn holder_then(
     header: &ReviewHeader,
     key: &str,
 ) -> Option<TaskId> {
-    let vcs = match reviews.working_copy() {
-        Some(working_copy) => Vcs::git(&working_copy),
-        None => project.vcs()?,
-    };
+    // Another worktree's git: run by the integration tests (`review_keys/integration_tests.rs`)
+    let in_copy = reviews.working_copy().map(|copy| Vcs::git(&copy));
+    let vcs = in_copy.or_else(|| project.vcs())?;
     let mut commits: Vec<atm_vcs::Rev> = Vec::new();
     // A submodule's round is of the submodule's commits, which have no tasks.json of the project's. A round's commit
     // is what its file says, and anyone who can change the review wrote it: only a full SHA is read, never text git

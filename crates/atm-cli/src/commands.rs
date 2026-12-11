@@ -350,13 +350,17 @@ pub fn print_json<T: serde::Serialize + ?Sized>(value: &T) {
 ///
 /// One [`Labeler`] a process (ATM-679, audit C8): each printed line used to open the project and read its archive
 /// again. It is opened again when the task file changed since it read it (the command wrote it: a key changed, a task
-/// added), or when a line names a task it doesn't know.
+/// added), or when a line names a task it doesn't know. `open` opens the labeler of a folder (the process's: in the
+/// runtime atm loads, `output::process`).
 #[must_use]
-pub fn labeled(cwd: &std::path::Path, text: &str) -> String {
+pub fn labeled_with(
+    cwd: &std::path::Path,
+    text: &str,
+    open: impl Fn(&std::path::Path) -> Labeler,
+) -> String {
     if !has_uuid(text) {
         return text.to_string();
     }
-    let open = |cwd: &std::path::Path| Labeler::open(&WorkingFolder::new(cwd));
     LABELER.with(|cell| relabeled(&mut cell.borrow_mut(), cwd, text, open))
 }
 

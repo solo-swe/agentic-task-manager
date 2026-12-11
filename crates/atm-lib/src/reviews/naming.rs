@@ -56,13 +56,10 @@ pub(super) fn naming(
     headers: Vec<ReviewHeader>,
     wanted: Option<&TaskHandle>,
 ) -> Vec<ReviewHeader> {
-    match wanted {
-        None => headers,
-        Some(key) => headers
-            .into_iter()
-            .filter(|h| names_task(project, Some(reviews), h, key))
-            .collect(),
-    }
+    headers
+        .into_iter()
+        .filter(|h| wanted.is_none_or(|key| names_task(project, Some(reviews), h, key)))
+        .collect()
 }
 
 /// The reviews of every working copy of the project (`list_everywhere`) that `filter` keeps, its task (a key now, as

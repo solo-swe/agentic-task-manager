@@ -373,6 +373,31 @@ mod tests {
         assert_eq!(merged["items"][0]["replies"].as_array().unwrap().len(), 2);
     }
 
+    /// The mirror cases: a reply only theirs added, an injection only ours made, and both injected, ours decided later
+    #[test]
+    fn ours_and_theirs_count_alike() {
+        let mut theirs = item("IN-1", "created", "a");
+        theirs["replies"] = json!([{"id": "r1", "at": "2026-11-24T10:00:00Z"}]);
+        let (merged, _) = merge_inbox(
+            &doc(&[]),
+            &doc(&[item("IN-1", "created", "a")]),
+            &doc(&[theirs]),
+        );
+        assert_eq!(merged["items"][0]["replies"][0]["id"], "r1");
+        let mut injected = item("IN-1", "injected", "a");
+        injected["decided_at"] = json!("2026-11-24T12:00:00Z");
+        let (merged, _) = merge_inbox(
+            &doc(&[]),
+            &doc(std::slice::from_ref(&injected)),
+            &doc(&[item("IN-1", "discarded", "z")]),
+        );
+        assert_eq!(merged["items"][0]["state"], "injected");
+        let mut earlier = item("IN-1", "injected", "b");
+        earlier["decided_at"] = json!("2026-11-24T11:00:00Z");
+        let (merged, _) = merge_inbox(&doc(&[]), &doc(&[injected]), &doc(&[earlier]));
+        assert_eq!(merged["items"][0]["decided_at"], "2026-11-24T12:00:00Z");
+    }
+
     fn text_of(value: &Value, key: &str) -> String {
         value
             .get(key)

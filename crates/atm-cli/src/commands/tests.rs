@@ -120,6 +120,21 @@ fn a_labeler_names_its_projects_tasks_by_their_keys() {
     let none = Labeler::open(&in_runtime_without_project(&empty));
     assert_eq!(none.text(SEVEN), SEVEN);
     assert!(none.stale(), "a labeler without a project is opened again");
+    // A folder whose project can't be opened (its settings name a store atm doesn't know): no project at all, every
+    // UUID one it doesn't know
+    let unreadable = TestDir::new();
+    let folder = project_folder_in(&unreadable);
+    unreadable.with_file(".agentic-task-manager/config", "store = cloud\n");
+    let unopened = Labeler::open(&folder);
+    assert!(unopened.project.is_none());
+    assert_eq!(unopened.labels(SEVEN), (SEVEN.to_string(), true));
+    assert!(unopened.stale());
+    // Text after the last UUID, long enough to hold one, is kept as it is
+    let tail = format!("{SEVEN} and then a long tail with no task in it at all");
+    assert_eq!(
+        labeler.text(&tail),
+        "ATM-7 and then a long tail with no task in it at all"
+    );
 }
 
 /// The process's labeler is kept for its folder while its task file is as it read it; another folder, a task file
@@ -159,6 +174,24 @@ fn the_process_labeler_is_opened_again_only_when_it_must() {
         "Started ATM-9"
     );
     assert_eq!(opened.get(), 5, "the task file was written");
+}
+
+/// A line through the process's labeler: one without a UUID never opens it, one with one is labeled
+#[test]
+fn a_line_is_labeled_by_the_process_labeler_only_when_it_names_a_task() {
+    let dir = TestDir::new();
+    let folder = keyed_folder_in(&dir);
+    let opened = std::cell::Cell::new(0);
+    let open = |_: &Path| {
+        opened.set(opened.get() + 1);
+        Labeler::open(&folder)
+    };
+    assert_eq!(
+        super::labeled_with(dir.path(), "no task here", open),
+        "no task here"
+    );
+    assert_eq!(opened.get(), 0, "not opened for a line without a task");
+    assert_eq!(super::labeled_with(dir.path(), SEVEN, open), "ATM-7");
 }
 
 /// A folder in an atm with no project there

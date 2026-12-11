@@ -72,6 +72,44 @@ fn a_decision_on_a_review_naming_a_task_the_project_hasnt_is_refused() {
     );
 }
 
+/// The author's own task its lapse sent back, waiting on tasks not done (another project's, unlisted, and one the
+/// project hasn't): it can't start again, so a review can't open on it, nor a round take it back
+#[test]
+fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
+    let waiting = json!({"id": "T-1", "name": "T-1", "type": "feature", "status": "todo", "started_by": AGENT,
+        "dependencies": ["b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01", "T-0"]});
+    let p = project(&tasks(std::slice::from_ref(&waiting)), AGENT);
+    let refused = check_open(&p, Status::Waiting, &[tid("T-1")]).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("T-1 can't go in review, so the review isn't opened: "),
+        "{refused}"
+    );
+    // A review opened while it was in progress: its round can't take it back
+    let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    p.change(|work| {
+        work.tasks()[0] = serde_json::from_value(waiting.clone()).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let refused = check(&p, &review(&p, "CR-1"), &Event::Round, &Actor::from(AGENT)).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("CR-1's round can't reach T-1, so it isn't added: "),
+        "{refused}"
+    );
+    // The task gone from the project since: the round has nothing of it to move
+    p.change(|work| {
+        work.tasks().clear();
+        Ok(())
+    })
+    .unwrap();
+    assert!(check(&p, &review(&p, "CR-1"), &Event::Round, &Actor::from(AGENT)).is_ok());
+}
+
 /// The author's own task whose claim ran out, not yet dropped: still in progress, it goes straight in review, and is
 /// one to take back
 #[test]

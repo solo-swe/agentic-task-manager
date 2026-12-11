@@ -6,7 +6,9 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::super::{LOCK_DIR, LOCK_OWNER, LockOwner, break_lock, host_name, lock, owner_of};
+use super::super::{
+    LOCK_DIR, LOCK_OWNER, LockOwner, Next, Queue, break_lock, host_name, lock, next, owner_of, take,
+};
 use atm_common::Instant;
 use atm_common::test_dir::TestDir;
 
@@ -52,6 +54,73 @@ fn a_fresh_lock_of_another_machine_is_respected_whatever_its_pid() {
         "{error}"
     );
     assert!(planted.exists(), "left in place");
+}
+
+/// After each try: taken; a live holder waited for while the queue waits on, then refused; on Windows a folder still
+/// being removed waited for, elsewhere its error; any other error the folder's
+#[test]
+fn each_try_at_the_lock_is_taken_waited_on_or_refused() {
+    use std::io::{Error as Io, ErrorKind};
+    use std::time::{Duration, Instant as Now};
+    let dir = TestDir::new();
+    let path = dir.path().join(LOCK_DIR);
+    plant(&path, "live");
+    let start = Now::now();
+    let queue = || Queue::new(Duration::from_secs(1), start);
+    let taken = next(Ok(()), &path, &mut queue(), start, false);
+    assert_eq!(taken.unwrap(), Next::Taken);
+    let exists = || Err(Io::from(ErrorKind::AlreadyExists));
+    assert_eq!(
+        next(exists(), &path, &mut queue(), start, false).unwrap(),
+        Next::Wait
+    );
+    let late = start + Duration::from_secs(2);
+    let over = next(exists(), &path, &mut queue(), late, false).unwrap_err();
+    assert!(
+        over.to_string()
+            .starts_with("timed out waiting for the lock"),
+        "{over}"
+    );
+    let pending = || Err(Io::from(ErrorKind::PermissionDenied));
+    assert_eq!(
+        next(pending(), &path, &mut queue(), start, true).unwrap(),
+        Next::Wait
+    );
+    assert!(
+        next(pending(), &path, &mut queue(), late, true).is_err(),
+        "not past the wait"
+    );
+    assert!(
+        next(pending(), &path, &mut queue(), start, false).is_err(),
+        "only on Windows"
+    );
+    // A stale holder's lock (another machine's, long ago) broken, to try again
+    let old = json!({"host": "elsewhere", "pid": 1, "acquired_at": "2020-01-01T00:00:00Z", "token": "old"});
+    fs::write(path.join(LOCK_OWNER), old.to_string()).unwrap();
+    assert_eq!(
+        next(exists(), &path, &mut queue(), start, false).unwrap(),
+        Next::Again
+    );
+}
+
+/// A waiter takes the lock once its live holder lets go, pausing between tries
+#[test]
+fn a_waiter_takes_the_lock_its_holder_lets_go() {
+    let dir = TestDir::new();
+    let path = dir.path().join(LOCK_DIR);
+    plant(&path, "live");
+    let mut queue = Queue::new(
+        std::time::Duration::from_secs(10),
+        std::time::Instant::now(),
+    );
+    let mut pauses = 0;
+    let mut let_go = || {
+        pauses += 1;
+        fs::remove_dir_all(&path).unwrap();
+    };
+    take(&path, &mut queue, &mut let_go).unwrap();
+    assert_eq!(pauses, 1);
+    assert!(path.is_dir(), "taken");
 }
 
 /// An old lock of another machine is broken and taken at once, without waiting

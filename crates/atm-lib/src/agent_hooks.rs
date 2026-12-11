@@ -75,10 +75,9 @@ fn read_settings(file: &Path) -> Result<Map<String, Value>> {
 }
 
 fn write_settings(file: &Path, settings: &Map<String, Value>) -> Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| Error::failed(format!("{}: {e}", dir.display())))?;
-    }
+    file.parent().map_or(Ok(()), |dir| {
+        std::fs::create_dir_all(dir).map_err(|e| Error::failed(format!("{}: {e}", dir.display())))
+    })?;
     let text = serde_json::to_string_pretty(&Value::Object(settings.clone()))
         .map_err(|e| Error::failed(e.to_string()))?;
     atm_common::home::write_text_atomic(file, &format!("{text}\n"))

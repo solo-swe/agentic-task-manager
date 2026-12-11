@@ -6,8 +6,8 @@ mod folders;
 use std::path::Path;
 
 use super::{
-    APP_ID, absolute, home_dir, in_home, keyed_file_name, legacy_folder_of, platform_state_dir,
-    state_dir_in,
+    APP_ID, absolute, home_dir, in_home, in_home_of, keyed_file_name, legacy_folder_of,
+    platform_state_dir, state_dir, state_dir_in,
 };
 use crate::FakeEnvironment;
 
@@ -25,6 +25,22 @@ fn a_keyed_file_is_named_by_its_keys_hash_whatever_the_key() {
 fn the_state_folder_is_named_by_the_identifier() {
     assert!(platform_state_dir().ends_with(APP_ID));
     assert!(absolute(Path::new("x")).is_absolute());
+}
+
+/// `~/<rest>` in the home folder; written as it is without one
+#[test]
+fn a_path_in_home_is_in_the_home_folder_if_there_is_one() {
+    assert_eq!(
+        in_home_of(Some("/home/ana".into()), ".x/y"),
+        Path::new("/home/ana/.x/y")
+    );
+    assert_eq!(in_home_of(None, ".x/y"), Path::new("~/.x/y"));
+}
+
+/// The state folder as the process's environment names it (the unit tests' own, `ATM_STATE_DIR`)
+#[test]
+fn the_state_folder_is_the_processs_environments() {
+    assert_eq!(state_dir(), state_dir_in(&crate::SystemEnvironment));
 }
 
 #[test]

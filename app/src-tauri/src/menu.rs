@@ -5,6 +5,7 @@
 //! view, the sidebar, the filters, archived tasks) the page reports with `menu_state`.
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::Mutex;
 
 use atm_common::{ProjectId, WorkspaceId};
@@ -604,26 +605,15 @@ fn add<R: Runtime>(
                 label,
                 accelerator,
                 checked: None,
-            } => to(&MenuItem::with_id(
-                app,
-                action.id(),
-                label,
-                true,
-                accelerator.as_deref(),
-            )?)?,
+            } => MenuItem::with_id(app, action.id(), label, true, accelerator.as_deref())
+                .and_then(|item| to(&item))?,
             MenuEntry::Item {
                 action,
                 label,
                 accelerator,
                 checked: Some(on),
-            } => to(&CheckMenuItem::with_id(
-                app,
-                action.id(),
-                label,
-                true,
-                *on,
-                accelerator.as_deref(),
-            )?)?,
+            } => CheckMenuItem::with_id(app, action.id(), label, true, *on, accelerator.as_deref())
+                .and_then(|item| to(&item))?,
             MenuEntry::System { item } => to(&predefined(app, *item)?)?,
             MenuEntry::Separator => to(&PredefinedMenuItem::separator(app)?)?,
             MenuEntry::Submenu { label, entries } => {
@@ -687,26 +677,27 @@ pub fn front_menus<R: Runtime>(app: &AppHandle<R>) -> Vec<MenuDef> {
     definition(Platform::current(), &shown, &places)
 }
 
-/// A menu item was chosen: Quit and New Window the app does; the rest goes to the page of the window in front.
-pub fn chosen<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    let Some(action) = MenuAction::from_id(id) else {
-        return;
-    };
+/// A menu item was chosen: Quit and New Window the app does; the rest goes to the page of the window in front. Quit
+/// is `Break`: the app's start ends the app.
+pub fn chosen<R: Runtime>(app: &AppHandle<R>, id: &str) -> ControlFlow<()> {
+    let action = MenuAction::from_id(id);
     match action {
-        MenuAction::Quit => app.exit(0),
-        MenuAction::NewWindow => {
+        None => {}
+        Some(MenuAction::Quit) => return ControlFlow::Break(()),
+        Some(MenuAction::NewWindow) => {
             let state = app.state::<AppState>();
             let label = state.new_window_label();
             if let Err(e) = crate::windows::build_window(app, &label) {
                 eprintln!("atm-app: a new window: {e}");
             }
         }
-        action => {
+        Some(action) => {
             if let Some(window) = crate::windows::front(app) {
                 app.state::<AppState>().menus().send(window.label(), action);
             }
         }
     }
+    ControlFlow::Continue(())
 }
 
 /// The calling window's page listens for its menu's actions on `channel` (the window in front gets them).
@@ -754,9 +745,8 @@ pub async fn menu_state<R: Runtime>(
     let changed = state.menus().state(window.label()) != shown;
     state.menus().set_state(window.label(), shown);
     let in_front = crate::windows::front(&app).is_some_and(|w| w.label() == window.label());
-    if changed && in_front {
-        refresh(&app);
-    }
+    // The bar is set by `bar.rs`, which the mock app can't run (it hides each window's menu off macOS)
+    (changed && in_front).then(|| refresh(&app));
     Ok(())
 }
 

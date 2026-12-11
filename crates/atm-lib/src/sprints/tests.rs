@@ -245,6 +245,16 @@ fn an_unknown_sprint_is_refused_with_the_sprints_named() {
     ] {
         assert_eq!(message, "no sprint 'X'; the sprints: A, B");
     }
+    // A destination: one of the words, else a sprint the project has
+    assert_eq!(
+        sprint_destination(&p, "next", EVERY_WORD).unwrap(),
+        SprintDestination::Next
+    );
+    assert_eq!(
+        sprint_destination(&p, "B", EVERY_WORD).unwrap(),
+        SprintDestination::Sprint(named("B"))
+    );
+    assert!(sprint_destination(&p, "a;b", EVERY_WORD).is_err());
 }
 
 #[test]

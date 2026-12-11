@@ -275,9 +275,7 @@ pub(crate) struct ReviewStatuses {
 impl ReviewStatuses {
     pub(crate) fn of(project: &Project) -> Self {
         use crate::reviews::ReviewStore as _;
-        let Ok(store) = crate::reviews::store(project) else {
-            return Self::default();
-        };
+        let store = project.review_store();
         let by_id = store
             .list_reviews(&crate::reviews::ReviewFilter::default())
             .unwrap_or_default()

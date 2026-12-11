@@ -40,11 +40,11 @@ pub struct AtmRuntime {
 }
 
 impl AtmRuntime {
-    /// A real run's: atm's configuration loaded ([`AtmConfig::load`]), its workspaces in its state folder's files, its
-    /// projects in folders, on the system's clock in the process's environment.
+    /// A real run's: atm's configuration loaded ([`AtmConfig::load_in`]), its workspaces in its state folder's files,
+    /// its projects in folders, on the system's clock in the process's environment.
     ///
     /// # Errors
-    /// As [`AtmConfig::load`].
+    /// As [`AtmConfig::load_in`].
     pub fn load(parameters: &ConfigValues) -> Result<Self> {
         Self::load_in(Arc::new(SystemEnvironment), parameters)
     }
@@ -52,7 +52,7 @@ impl AtmRuntime {
     /// [`AtmRuntime::load`], in `environment`.
     ///
     /// # Errors
-    /// As [`AtmConfig::load`].
+    /// As [`AtmConfig::load_in`].
     pub fn load_in(environment: Arc<dyn Environment>, parameters: &ConfigValues) -> Result<Self> {
         let config = AtmConfig::load_in(&*environment, parameters)?;
         Ok(Self::of(config).with_environment(environment))

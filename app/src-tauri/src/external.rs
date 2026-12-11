@@ -2,8 +2,7 @@
 //! each one to `open_url`, which checks it and opens it in the user's browser (or mail app) with Tauri's opener plugin,
 //! from Rust. The page has no permission of the plugin's (I25): this command is the one way to it.
 
-use tauri::{AppHandle, Runtime, Url};
-use tauri_plugin_opener::OpenerExt;
+use tauri::Url;
 
 use crate::commands::AppError;
 
@@ -28,22 +27,12 @@ pub fn external_url(url: &str) -> Result<Url, AppError> {
     Ok(parsed)
 }
 
-/// Open `url`, one of the page's external links, in the user's browser (a `mailto:` one in their mail app), after
-/// checking it (`external_url`).
-///
-/// # Errors
-/// A URL `external_url` refuses; the system not opening it.
-#[tauri::command]
-#[specta::specta]
-pub async fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), AppError> {
-    let url = external_url(&url)?;
-    app.opener()
-        .open_url(url.as_str(), None::<&str>)
-        .map_err(|e| AppError::Failed(e.to_string()))
-}
+/// The system's opener (`open_url`).
+pub mod opener;
 
 #[cfg(test)]
 mod tests {
+    use super::opener::open_url;
     use super::*;
 
     #[test]

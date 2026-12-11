@@ -39,9 +39,7 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
         others: Vec::new(),
         uncommitted: Vec::new(),
     };
-    let Ok(vocab) = project.store().vocabulary() else {
-        return work;
-    };
+    let vocab = project.store().vocabulary().ok();
     let vcs = reviews::vcs(project).ok();
     let known_file = commit_files_file(&project.state_dir(), project.root());
     let mut known: HashMap<String, Vec<String>> = std::fs::read_to_string(&known_file)
@@ -59,7 +57,7 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
             work.others.push((key, declared_files(task)));
             continue;
         }
-        if task.kind(vocab) == Some(Kind::Active) && started {
+        if started && vocab.is_some_and(|v| task.kind(v) == Some(Kind::Active)) {
             work.held = Some(key.clone());
         }
         let mut files = declared_files(task);

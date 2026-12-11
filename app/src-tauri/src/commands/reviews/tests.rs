@@ -357,6 +357,39 @@ fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
             "invalid",
         ),
         (
+            "a removal of no such draft",
+            kind(block_on(remove_review_draft(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                "d99".into(),
+            ))),
+            "not_found",
+        ),
+        (
+            "a decision on no such review",
+            kind(block_on(submit_review_decision(
+                state(),
+                default(),
+                p1(),
+                cr9(),
+                request(json!({"decision": "approve"})),
+            ))),
+            "not_found",
+        ),
+        (
+            "a closing of no such review",
+            kind(block_on(close_review(
+                state(),
+                default(),
+                p1(),
+                cr9(),
+                request(json!({"status": "closed", "reason": "Not now"})),
+            ))),
+            "not_found",
+        ),
+        (
             "tasks of no such review",
             kind(block_on(set_review_tasks(
                 state(),

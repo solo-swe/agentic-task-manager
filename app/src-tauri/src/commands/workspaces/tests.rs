@@ -116,6 +116,25 @@ fn a_workspace_is_made_changed_moved_and_deleted() {
     );
 }
 
+/// Where the app has its menus (the real app sets them as it starts), a change makes them again, and answers what
+/// it did all the same
+#[test]
+fn a_change_makes_the_menus_again_where_there_are_some() {
+    let atm = atm();
+    let app = app_on(&atm);
+    let menu = tauri::menu::Menu::new(app.handle()).expect("a menu");
+    app.set_menu(menu).expect("set");
+    assert!(app.menu().is_some());
+    let made = block_on(create_workspace(
+        app.handle().clone(),
+        app.state(),
+        "home".into(),
+        WorkspaceLook::default(),
+    ))
+    .expect("made");
+    assert_eq!(made.0["workspace"], "home");
+}
+
 /// A project of another workspace added by its ID, removed again; one in a folder added by its path
 #[test]
 fn a_project_is_added_by_its_id_or_folder_and_removed() {

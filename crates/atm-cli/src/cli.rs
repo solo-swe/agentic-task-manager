@@ -389,18 +389,20 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
 /// in a while, on stderr (ATM-642, `review_listen::reminder`): comments, pokes and decisions would go unseen. After
 /// the command, so its own output comes first; never with `--agent` (run as someone else), never in its way.
 fn remind_to_watch(folder: &mut commands::WorkingFolder) {
-    let Ok(me) = folder.actor(None) else {
+    // No one to remind, or nowhere to look
+    let found = folder
+        .actor(None)
+        .and_then(|me| folder.project().map(|project| (me, project)));
+    let Ok((me, project)) = found else {
         return;
     };
-    if let Ok(project) = folder.project() {
-        if let Some(line) = atm_lib::review_listen::reminder(project, &me) {
-            eprintln!("atm: {line}");
-        }
-        // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went
-        // to a file it never opened are still in front of it
-        if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
-            eprintln!("atm: {line}");
-        }
+    if let Some(line) = atm_lib::review_listen::reminder(project, &me) {
+        eprintln!("atm: {line}");
+    }
+    // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went to a
+    // file it never opened are still in front of it
+    if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
+        eprintln!("atm: {line}");
     }
 }
 
@@ -466,7 +468,7 @@ fn dispatch(
             };
             commands::maintenance::service(&args, ctx, folder).map(|()| 0)
         }
-        Command::Serve { home, port } => Ok(commands::maintenance::serve(&home, port)),
+        Command::Serve { home, port } => Ok(commands::maintenance::serve(&home, port, folder)),
         Command::Agents(command) => commands::agents::run(command, ctx, folder),
         Command::Help => {
             print!("{}", cli_command().render_long_help());

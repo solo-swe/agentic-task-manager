@@ -18,7 +18,12 @@ pub fn home_dir() -> Option<PathBuf> {
 /// `~/<rest>` as a path: in the home folder, or the text as it is when there is none.
 #[must_use]
 pub fn in_home(rest: &str) -> PathBuf {
-    home_dir().map_or_else(
+    in_home_of(home_dir(), rest)
+}
+
+/// `~/<rest>` in `home`, or the text as it is when there is none.
+fn in_home_of(home: Option<PathBuf>, rest: &str) -> PathBuf {
+    home.map_or_else(
         || PathBuf::from(format!("~/{rest}")),
         |home| home.join(rest),
     )

@@ -226,7 +226,19 @@ fn a_runtimes_harnesses_install_report_and_uninstall_in_its_folders() {
             .iter()
             .all(|s| s.state == super::SkillState::Linked)
     );
+    // One removed by hand meanwhile: the rest are removed, it is no longer listed
+    let gone = home.join(".claude/skills").join(SKILLS[0].name);
+    std::fs::remove_file(&gone)
+        .or_else(|_| std::fs::remove_dir(&gone))
+        .unwrap();
     let removed = harnesses.uninstall(Some("claude"), None).unwrap();
-    assert_eq!(removed.len(), SKILLS.len());
-    assert!(!home.join(".claude/skills").join(SKILLS[0].name).exists());
+    assert_eq!(removed.len(), SKILLS.len() - 1);
+    assert!(!home.join(".claude/skills").join(SKILLS[1].name).exists());
+    // A folder that can't be written in: refused, saying where
+    let _ = std::fs::remove_dir_all(home.join(".claude/skills"));
+    std::fs::write(home.join(".claude/skills"), "a file").unwrap();
+    let refused = harnesses
+        .install(Some("claude"), None, false, "1.0")
+        .unwrap_err();
+    assert!(refused.to_string().contains(".claude"), "{refused}");
 }

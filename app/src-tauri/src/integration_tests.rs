@@ -170,9 +170,13 @@ fn a_state_with_a_project(name: &str) -> PathBuf {
 /// The project's commit in a state from [`a_state_with_a_project`], by its full object ID: a page names a revision
 /// so (ATM-671)
 fn head_of(home: &Path) -> String {
-    atm_lib::code::head_commit(&home.join("project"))
-        .expect("the project's commit")
-        .to_string()
+    let done = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(home.join("project"))
+        .output()
+        .expect("git");
+    assert!(done.status.success(), "git rev-parse HEAD");
+    String::from_utf8_lossy(&done.stdout).trim().to_string()
 }
 
 /// What the REST API answers for `path?query`: its status, and its body (as JSON, without `generated_at`, when

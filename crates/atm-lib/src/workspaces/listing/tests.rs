@@ -220,4 +220,24 @@ fn a_workspace_search_finds_each_projects_tasks_and_ignores_a_blank_query() {
         json!(workspace.search("one other")),
         json!({"one-id": ["T-2"]})
     );
+    // Listed twice under one ID: its results once; listed without an ID: none to give them by
+    let two = a_project_with(
+        home.path(),
+        "two",
+        &json!([{"id": "T-1", "name": "Config too"}]),
+    );
+    let path = |p: &std::path::Path| p.to_string_lossy().to_string();
+    listing_in_default(
+        home.path(),
+        &json!([
+            {"id": "one-id", "name": "One", "path": path(&folder)},
+            {"id": "one-id", "name": "One", "path": path(&folder)},
+            {"name": "Two", "path": path(&two)},
+        ]),
+    );
+    let workspace = Workspaces::at(home.path()).default_workspace();
+    assert_eq!(
+        json!(workspace.search("config")),
+        json!({"one-id": ["T-1"]})
+    );
 }

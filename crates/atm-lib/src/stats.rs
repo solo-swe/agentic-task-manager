@@ -124,14 +124,14 @@ impl Item {
 
 /// Every task of the project, working and archived, as the figures read them.
 fn items(project: &Project, vocab: &Vocabulary, now: Instant) -> Result<Vec<Item>> {
-    let working = task_views(project, &Filters::default())?;
-    let archived = task_views(
-        project,
-        &Filters {
-            archived: true,
+    let views = |archived| {
+        let filters = Filters {
+            archived,
             ..Filters::default()
-        },
-    )?;
+        };
+        task_views(project, &filters)
+    };
+    let (working, archived) = (views(false)?, views(true)?);
     Ok(working
         .iter()
         .chain(&archived)

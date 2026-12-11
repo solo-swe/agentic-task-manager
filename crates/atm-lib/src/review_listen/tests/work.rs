@@ -57,6 +57,8 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
         serde_json::json!({"id": "T-2", "name": "b", "type": "feature", "status": "done",
             "completed_by": AGENT, "commit": "abc1234"}),
         serde_json::json!({"id": "T-3", "name": "c", "type": "feature", "status": "todo", "files": ["docs/"]}),
+        // One without an ID: no review can name it
+        serde_json::json!({"name": "d", "type": "feature", "status": "todo", "files": ["d/"]}),
     ]);
     let runtime = || {
         MemoryRuntime::default()

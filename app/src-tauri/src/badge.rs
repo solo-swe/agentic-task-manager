@@ -14,7 +14,6 @@ use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::summary::NeedsYouCounts;
 use atm_lib::workspaces::ProjectListEntry;
 use tauri::{Manager, Runtime, State, WebviewWindow};
-use tauri_plugin_notification::NotificationExt;
 
 use crate::commands::{AppError, AppState};
 
@@ -134,10 +133,10 @@ pub fn badge_count(count: Option<u32>) -> Option<i64> {
     count.filter(|n| *n > 0).map(i64::from)
 }
 
-/// A 3×5 glyph per character the overlay icon writes, a row per entry, its three bits left to right.
+/// A 3×5 glyph per character the overlay icon writes (1 to 9, and the `+` of "9+"), a row per entry, its three bits
+/// left to right.
 fn glyph(c: char) -> [u8; 5] {
     match c {
-        '0' => [0b111, 0b101, 0b101, 0b101, 0b111],
         '1' => [0b010, 0b110, 0b010, 0b010, 0b111],
         '2' => [0b111, 0b001, 0b111, 0b100, 0b111],
         '3' => [0b111, 0b001, 0b111, 0b001, 0b111],
@@ -244,13 +243,22 @@ pub async fn needs_you<R: Runtime>(
         .webview_windows()
         .values()
         .any(|w| w.is_focused().unwrap_or(false));
-    if notify && !in_front {
-        for text in notices {
-            let _ = app.notification().builder().title(TITLE).body(text).show();
-        }
-    }
+    notification::show(app, TITLE, due(notify, in_front, notices));
     Ok(())
 }
+
+/// The notices to show: none unless the page asks for them (`notify`), nor while one of the app's windows is in front,
+/// where the user sees the change.
+fn due(notify: bool, in_front: bool, notices: Vec<String>) -> Vec<String> {
+    if notify && !in_front {
+        notices
+    } else {
+        Vec::new()
+    }
+}
+
+/// The system's notifications.
+mod notification;
 
 #[cfg(test)]
 mod tests {
@@ -271,6 +279,15 @@ mod tests {
             together: 1,
             code_reviews,
         }
+    }
+
+    /// The notices are due when the page asks for them and none of the app's windows is in front
+    #[test]
+    fn notices_are_due_when_asked_for_and_the_app_is_behind() {
+        let notices = || vec!["Alpha needs you".to_owned()];
+        assert_eq!(due(true, false, notices()), notices());
+        assert_eq!(due(true, true, notices()), Vec::<String>::new());
+        assert_eq!(due(false, false, notices()), Vec::<String>::new());
     }
 
     /// A project's need is its counts added up (atm-lib's `NeedsYouCounts::total`), more than a `u32` holds its

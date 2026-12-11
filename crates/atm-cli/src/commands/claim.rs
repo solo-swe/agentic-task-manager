@@ -177,9 +177,7 @@ fn auto_heartbeat(agent: Option<&str>, here: &WorkingFolder) {
         .as_deref()
         .filter(|p| p.is_dir())
         .unwrap_or(here.path());
-    let Ok(runtime) = here.runtime() else {
-        return;
-    };
+    let Ok(runtime) = here.runtime() else { return };
     let env_agent = runtime.environment().var("ATM_AGENT").is_some();
     let actor = match call.session {
         // The same identity atm commands get in that folder: a subagent in a linked worktree renews its own claims
@@ -342,10 +340,7 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
 /// processes (ATM-954).
 pub fn watch(args: &WatchArgs, folder: &WorkingFolder) {
     // atm hold starts the watch with the task's stored ID: one that can't be one has no claim to hold
-    let Ok(task_id) = TaskId::parse(&args.task_id) else {
-        return;
-    };
-    let Ok(runtime) = folder.runtime() else {
+    let (Ok(task_id), Ok(runtime)) = (TaskId::parse(&args.task_id), folder.runtime()) else {
         return;
     };
     let clock = runtime.clock();
@@ -375,8 +370,9 @@ pub fn watch(args: &WatchArgs, folder: &WorkingFolder) {
                 .ok()
                 .map(|p| p.with_actor(Some(args.agent.as_str().into())));
         }
+        // Not opened this time: tried again at the next interval
         let Some(open) = project.as_mut() else {
-            continue; // not opened this time: tried again at the next interval
+            continue;
         };
         if !watch_goes_on(&renew_lease(open, &task_id, false)) {
             return; // released, finished or taken over: the claim lapses as usual

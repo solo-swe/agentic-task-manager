@@ -35,6 +35,13 @@ fn a_finished_task_without_a_finish_time_gets_its_update_time_once() {
 }
 
 #[test]
+fn a_document_without_a_list_of_tasks_is_given_an_empty_one() {
+    let mut document = json!({"tasks": {}});
+    assert_eq!(*tasks_mut(&mut document), Vec::<Value>::new());
+    assert_eq!(document, json!({"tasks": []}));
+}
+
+#[test]
 fn a_project_has_phases_in_its_meta_or_on_a_task_or_an_archived_one() {
     let none = json!({"tasks": []});
     // (document, archive, has phases)
@@ -156,7 +163,7 @@ fn odd_phases_and_sprints_there_already_are_converted_as_they_can_be() {
     assert_eq!(nothing["meta"], json!({}), "a meta to hold sprints");
     let mut document = json!({
         "meta": {
-            "phases": [{"id": "one", "name": "Not a number"}, {"id": 1, "name": "Setup"}],
+            "phases": [{"id": "one", "name": "Not a number"}, {"id": 1, "name": "Setup"}, {"id": 1.5, "name": " "}],
             "sprints": [{"id": "setup", "state": "active"}]
         },
         "tasks": [

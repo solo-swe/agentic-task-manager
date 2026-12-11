@@ -644,6 +644,22 @@ fn keyed_a_task_given_a_deleted_tasks_number_takes_a_free_one() {
     );
 }
 
+/// A file as a person may have left it: a task or a sprint stored twice (the last counts), and a keyed task with no
+/// number (neither renumbered nor moved off a deleted task's number)
+#[test]
+fn a_side_with_a_task_or_item_twice_or_a_task_without_a_number_merges() {
+    let twice = json!({"tasks": [{"id": "T-1", "v": 1}, {"id": "T-1", "v": 2}], "meta": {"sprints": [{"id": "s", "n": 1}, {"id": "S", "n": 2}]}});
+    let (merged, conflicts) = merge_task_files(&twice, &twice, &twice);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["meta"]["sprints"], json!([{"id": "S", "n": 2}]));
+    let tombstone = json!({"id": B, "key": "ATM-5", "at": "2026-12-02T00:00:00Z", "by": "me"});
+    let mut ours = keyed(json!([{"id": A}]));
+    ours["meta"]["deleted"] = json!([tombstone]);
+    let (merged, conflicts) = merge_task_files(&keyed(json!([])), &ours, &keyed(json!([])));
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["tasks"], json!([{"id": A}]));
+}
+
 #[test]
 fn the_same_task_added_on_both_sides_is_kept_once() {
     let added = json!({"tasks": [{"id": "T-2", "name": "n"}]});

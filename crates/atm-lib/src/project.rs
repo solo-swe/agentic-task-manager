@@ -218,9 +218,8 @@ impl Project {
             Ok(())
         })?;
         // The store runs a change once, so a store that returned without running it isn't one atm knows
-        out.ok_or_else(|| {
-            Error::failed("the task data wasn't changed: the store didn't run the change")
-        })
+        let skipped = "the task data wasn't changed: the store didn't run the change";
+        out.ok_or_else(|| Error::failed(skipped))
     }
 
     /// Its version control: none for a project outside one.

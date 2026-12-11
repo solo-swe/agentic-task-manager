@@ -172,11 +172,12 @@ pub fn review_decision(review: &Review, command: Command) -> Result<StatusComman
     let round = review.rounds.last().map_or(1, |r| r.number);
     let open = review.open_comments().count();
     let note = NoteText::try_from(format!("in {} (round {round})", review.header.reference))?;
-    let reason = NoteText::try_from(format!(
+    let reason = format!(
         "{} round {round}: {open} open comment{}",
         review.header.reference,
         if open == 1 { "" } else { "s" }
-    ))?;
+    );
+    let reason = NoteText::try_from(reason)?;
     StatusCommand::decision(command, Some(note), Some(reason))
 }
 

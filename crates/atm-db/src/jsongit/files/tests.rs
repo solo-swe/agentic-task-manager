@@ -5,7 +5,7 @@ mod folders;
 
 use serde_json::{Value, json};
 
-use super::{TaskFile, checked_tasks, last_with_id, task_document, tolerant_tasks};
+use super::{TaskFile, checked_tasks, last_with_id, record_of, task_document, tolerant_tasks};
 use crate::interface::Problems;
 use atm_common::{Result, Task, TaskId};
 
@@ -47,6 +47,18 @@ fn a_file_that_isnt_a_task_file_is_refused() {
             "{text}"
         );
     }
+}
+
+/// What the checks let through is a record; a document they would have refused, given anyway, is still refused
+#[test]
+fn a_record_is_made_of_a_checked_document_only() {
+    assert!(record_of(json!({"tasks": [{"id": "T-1"}]}), "tasks.json").is_ok());
+    assert_eq!(
+        record_of(json!({"tasks": {}}), "tasks.json")
+            .unwrap_err()
+            .to_string(),
+        "tasks.json is not a valid task file (expected an object with a 'tasks' list)"
+    );
 }
 
 #[test]

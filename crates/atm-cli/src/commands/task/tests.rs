@@ -49,6 +49,14 @@ fn the_list_is_a_line_a_task_and_their_count_by_status_or_says_none_match() {
         task(&mut f, &["list", "--archived"], TEXT).lines().last(),
         Some("1 task: 1 done")
     );
+    // A task without an ID, in a project without keys: shown as None
+    let mut f = folder(
+        json!([{"name": "Nameless", "status": "todo", "type": "feature"}]),
+        json!([]),
+        json!({}),
+    );
+    let out = task(&mut f, &["list"], TEXT);
+    assert!(out.starts_with("None  todo"), "{out}");
 }
 
 #[test]

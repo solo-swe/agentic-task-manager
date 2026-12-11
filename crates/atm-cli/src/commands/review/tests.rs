@@ -136,6 +136,14 @@ fn each_move_in_a_review_finds_it_first_so_a_dry_run_refuses_an_unknown_one() {
         unknown[1] = "CR-9";
         assert!(review(&mut f, &unknown, DRY).is_err(), "{unknown:?}");
     }
+    // A comment the review has none of: refused, the review found
+    for words in [
+        vec!["reply", "CR-1", "c99", "--body", "x"],
+        vec!["edit", "CR-1", "c99", "--body", "x"],
+        vec!["resolve", "CR-1", "c99"],
+    ] {
+        assert!(review(&mut f, &words, TEXT).is_err(), "{words:?}");
+    }
     assert_eq!(
         review(&mut f, &["tasks", "CR-1", "--add", "T-2"], DRY).unwrap(),
         "[dry-run] would change CR-1's tasks\n"
