@@ -1564,13 +1564,13 @@ allows. At atm's boundary:
   stripping and `secureLinks`' link stripping (CompMD's renderer follows a link and shows an image only by its
   `safeUrl`, and keeps raw HTML to its own tags: atm's was the same rule a second time, which each CompMD feature
   broke); `allowedOrigins: []` (none is CompMD's default). What stays is atm's integration, not a filter:
-  `projectTree` makes a relative link a `#doc=` viewer link, a relative image in the viewer the files route's, and a
-  task key a link to its task; `externalLinks` opens links out of the dashboard in a new tab without access to it.
+  `projectTree` makes a relative link a `#doc=` viewer link and a task key a link to its task (a relative image is
+  the view's resolver's since ATM-898); `externalLinks` opens links out of the dashboard in a new tab without access to it.
 - **Images:** the page's `img-src` is `'self' data: blob: https: http:` (atm serve's, the dev server's and the app's,
   I13), so a document's images from the web load as CompMD decides: its image gate asks the reader the first time an
   origin is drawn (*This document wants to show images from …*), shows its alt text and a button until allowed, and
   keeps the answer. A tracking pixel therefore needs the reader's yes for its origin. A document's relative images are
-  ATM-898's, waiting for CompMD's per-view resolver.
+  ATM-898's (below).
 - **Agent-facing text** (`/atm-create-tasks`' list of what renders, and the header of `atm docs compmd`): now says
   the basics and a text's own components render and that an image from the web shows once the reader allows it.
   Reviewed in writing (§3.3) in place of a sandbox run: it describes rendering only, asks an agent to run, fetch or
@@ -1625,6 +1625,28 @@ their newest). No dependency added or removed, on either side. At atm's boundary
   ATM-898 waits for; it is its own task.
 - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.20.0`, the same as at `v0.17.0`: only the copy's
   header names the new version.
+
+**A text's relative images, resolved by its view (ATM-898).** CompMD 0.18.0's `open()` takes a resolver per view, so
+atm no longer rewrites a relative image in the tree (`projectTree`'s `localImage` is gone): each view of a project's
+text resolves its relative destinations itself (`documentFolder` in `dashboard/src/lib/compmd.ts`). No entry point,
+route, command or field is added. At atm's boundary:
+- **What it reaches:** a relative image, font or file param, resolved from the document's folder (task text: the
+  project's root) by `resolvePath`, which refuses a scheme, `//host`, a backslash, a malformed `%` and a path
+  leaving the project; such a destination resolves to `data:,` and nothing is asked for. The rest go to the files route
+  (`api/v1/projects/<id>/files?path=…`, `&at=<revision>` on a review's side), whose checks are as before (images only,
+  no hidden, ignored or key file, the size cap, a revision only as a full object ID is kept). A relative link stays
+  `projectTree`'s viewer link.
+- **Where:** the document viewer (the working copy), a review's rendered sides (each at its own revision, where they
+  showed alt text), and a task's description, notes and questions (the project's working copy, from its root). Help,
+  What's new, the inbox and a review's comments get no resolver: their destinations stay as CompMD gives them.
+- **In the app:** the address is the same files route, which the page asks of the app's existing `file` command (the
+  one a review's image file uses, ATM-689) through `ipcFetch`; the bytes go to CompMD as a `Blob` (`files`) and show
+  from a `blob:` URL, which `img-src` allows (I13).
+- **The image gate:** every resolved address is on the page's own origin (a path), which CompMD's gate doesn't ask
+  about; a web image is still the gate's (ATM-896).
+- **Agent-facing text:** the create-tasks skill's line on images says a relative image shows the project's file from
+  the root, as a relative link does. It asks an agent to run, fetch or change nothing; the agent sandbox run before
+  the release PR covers it with this sprint's other skill changes.
 
 **Three more bundled packs (ATM-791).** `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
 `@comp-markdown/columns` 0.1.0 join Mermaid in `dashboard/compmd.config.json`: pinned exactly from the lockfile, ambient,
@@ -2038,8 +2060,8 @@ Such a PR adds the threat (with its boundary) and, if it needs one, the invarian
   - **In-app updates** (T-483) will add an entry point that downloads and installs code: its own review when it lands
     (blocked on the plugin, the key and the Homebrew choice).
   - **Windows and Linux** (T-482 and later): deep links need the deep-link plugin there; I28's checks are the same.
-  - **Accepted**: in the app a document's relative images show their alt text (T-457), and a reload on a deep page
-    has no fallback page yet; neither reaches anything outside the window.
+  - **Accepted**: a reload on a deep page has no fallback page yet; it reaches nothing outside the window. (A
+    document's relative images, alt text in the app until ATM-898, load through the app's `file` command.)
 - **Dependabot alert #5, `glib` < 0.20 (ATM-560, 2026-11-17):** unsound `Iterator` impls of `glib::VariantStrIter`.
   `glib` 0.18.5 is in the build only through Tauri's Linux stack (`gtk` 0.18, the GTK 3 bindings tao, wry, webkit2gtk
   and muda are built on). Nothing

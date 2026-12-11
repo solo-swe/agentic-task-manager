@@ -3,6 +3,7 @@
   import {
     blocksIn,
     dashboardAddress,
+    documentFolder,
     externalLinks,
     hrefOf,
     linkAt,
@@ -15,10 +16,14 @@
     taskData,
     taskOfHref,
     type CompmdModule,
+    type DestinationKind,
     type TaskLinks,
+    type ViewFolder,
     type DrawnLine,
   } from '../compmd';
   import { followScheme, sandboxOf } from '../compmd-runtime';
+  import { inApp } from '../api/http';
+  import { appFile } from '../api/images';
   import { docOf, referenceTo, viewerLink, type DocumentRef } from '../documents';
   import { navigate } from '../navigation';
   import { takeTurn } from '../render-turns';
@@ -33,7 +38,9 @@
   // CompMD has loaded the place is empty; if it can't load or the text can't be processed, the text shows as written
   // (R2). CompMD's diagnostics are never shown here (R2a). With `path`, `text` is a file of the project in the document
   // viewer: a document of its own, under that path, with its own frontmatter (docs/compmd-viewer-design.md §5).
-  // `localImage`, in the document viewer: a relative image's address on this server (null: shown as its alt text).
+  // `imageUrl`, in the document viewer, a review's rendered side and a task's text: a project file's address, from its
+  // path, which the text's relative images (resolved from the document's folder, task text's from the project's root)
+  // load from (null: shown as its alt text; ATM-898).
   // `onlines`, in the document viewer: each time the page's layout moved, where each line of the text was drawn
   // (CompMD's origins and its view's lines(), CompMD 0.5.0; T-406), for the viewer's line numbers, with the element the
   // lines' boxes are measured from. `onopen`: what a link to a document of the project does (the page showing the
@@ -42,7 +49,7 @@
     text,
     task,
     path,
-    localImage,
+    imageUrl,
     inline = false,
     plain,
     only,
@@ -54,7 +61,7 @@
     text: string;
     task?: TextData;
     path?: string;
-    localImage?: (url: string) => string | null;
+    imageUrl?: (path: string) => string | null;
     inline?: boolean;
     /** Code shown as written until CompMD has drawn the text, which then waits its turn among the page's other such
      * renders, the one nearest the view first (ATM-587: a review's runs of code, `render-turns.ts`) */
@@ -92,6 +99,18 @@
   );
 
   type View = ReturnType<ReturnType<CompmdModule['createSandbox']>['open']>;
+
+  /** The view's folder (ATM-898): its document's relative images, fonts and files load from `imageUrl`'s addresses,
+   * resolved from the document's folder; the props read each time CompMD asks, so a view kept for another document
+   * resolves from that one's. In the app, which has no server, the page reads each through the app's commands */
+  function folderOptions(): Partial<ViewFolder> {
+    if (!imageUrl) return {};
+    const fileUrl = (file: string) => imageUrl?.(file) ?? null;
+    return {
+      resolve: (destination: string, kind: DestinationKind) => documentFolder(fileUrl, path).resolve(destination, kind),
+      ...(inApp ? { files: appFile } : {}),
+    };
+  }
 
   /** CompMD's own element: the sandbox's page owns it, Svelte never renders into it */
   let host: HTMLElement | undefined = $state();
@@ -211,22 +230,14 @@
         return;
       }
       // Read for its lines (onlines): each node keeps where it came from, so the view can place every line
-      const processed = processText(
-        compmd,
-        text,
-        task,
-        path,
-        { localImage, docLink, taskKnown: tasks?.known },
-        !!onlines,
-        request,
-      );
+      const processed = processText(compmd, text, task, path, { docLink, taskKnown: tasks?.known }, !!onlines, request);
       const tree = only ? blocksIn(processed.tree, only) : processed.tree;
       const components = processed.components;
       if (!view) {
         // Host mode: the text renders here, in the page; a pack's component (a Mermaid diagram) in a strict frame
         // of its own. Where the frames and the packs' modules are, with their hashes: sandboxOptions (§3c; in the
         // app, under the origin CompMD's plugin gives the page, ADR-006). The document's one sandbox (ATM-646)
-        view = sandboxOf(compmd).open(target, { components });
+        view = sandboxOf(compmd).open(target, { components, ...folderOptions() });
         opened = true;
         view.on('rendered', () => {
           externalLinks(target);

@@ -42,8 +42,10 @@ backlog tasks of §9.
   T-284's settings, with no remote data, no packs but the plugin's (Mermaid), no component code from the document,
   no inputs that change anything.
 - **V5. Images render** (`![](./diagram.png)`, common in design documents): CompMD renders them as it renders any
-  image; the dashboard points a relative one at the files route (§4), so it loads from this server. An image from
-  anywhere else still shows its alt text (V7).
+  image; a relative one (Markdown's, a reference's, raw `<img>`'s, a font's) is resolved by the view, from the
+  document's folder, to the files route (§4), so it loads from this server: the working copy, or a review side's
+  revision; in the app, through its commands (ATM-898). One leaving the project loads nothing and shows its alt text.
+  An image from the web is CompMD's image gate's (ATM-896).
 - **V6. Fallbacks say what happened:** a missing file ("not in the project"), one the server won't show ("can't be
   shown here": hidden, ignored, a key file, over the cap), a project whose folder moved (the registry's missing
   project, as today).
@@ -143,8 +145,10 @@ layered architecture's rule that the server reads nothing itself.
   the registry, fetched through atm's proxy under the bundle (`@compmd/registry`'s `resolvePacks` before the
   document is processed), strict like every pack. Offline or missing, its uses show their fallbacks.
   ([security-architecture.md](security-architecture.md), ATM-897; ADR-010.)
-- **Images:** a relative image URL becomes the files route's URL for the resolved path (§3); `data:` stays; any other
-  image shows its alt text (`safeTree`'s rule for task text, which stays as it is for task text).
+- **Images:** each view gets a resolver (CompMD 0.18.0's `open()` `resolve`, ATM-898): a relative destination
+  becomes the files route's URL for the path resolved from the document's folder (§3), in task text from the
+  project's root; in the app the page reads it through the app's `file` command and gives CompMD the file (`files`).
+  A path leaving the project resolves to `data:,`, which loads nothing. `data:` and web images are CompMD's.
 - **Links:** a relative link becomes a viewer link (opened by the viewer's click handler, never by the browser);
   web links as in task text.
 - **Line numbers (V2a):** CompMD's tree keeps each node's source position. For `markdown`, the gutter shows each

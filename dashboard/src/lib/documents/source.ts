@@ -9,7 +9,8 @@ export interface DocumentSource {
   readonly id: string;
   /** A file, with `since` a conditional request (unchanged: `{ unchanged: true }`) */
   load(path: string, since?: Validators): Promise<DocumentResult>;
-  /** A relative image in a document, resolved from the project's root: its address, or null (its alt text shows) */
+  /** A file of the project by its path from the root (a document's relative image, ATM-898): its address on the
+   * files route, or null (an image shows its alt text). In the app, the page reads it through the app's commands */
   imageUrl(path: string): string | null;
   /** Where the file is on the repository's host (Open on GitHub), or null */
   repositoryLink(doc: ProjectDocument, ref: DocumentRef): { href: string; host: string } | null;

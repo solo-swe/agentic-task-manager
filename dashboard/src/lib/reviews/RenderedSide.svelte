@@ -29,6 +29,7 @@
     chains = [],
     chainBox,
     composer,
+    imageUrl,
     onpick,
   }: {
     /** The whole document, nothing folded: the final view (ATM-731) */
@@ -51,6 +52,8 @@
     picking?: [number, number] | null;
     label: string;
     docStyle?: string | null;
+    /** A project file's address at this side's revision: the document's relative images load from it (ATM-898) */
+    imageUrl?: (path: string) => string | null;
     /** Lines picked, and the bottom of their text on screen (a client y), where the comment box goes */
     onpick?: (picked: LineSelection, below: number) => void;
   } = $props();
@@ -271,6 +274,7 @@
       <DocumentPage
         {text}
         path={doc.path}
+        {imageUrl}
         kind="markdown"
         lines={doc.lines}
         {parts}

@@ -302,14 +302,13 @@ describe('task text through the real processor', () => {
     expect(projectTree(tree)).toEqual(tree);
   });
 
-  it('projectTree for a project’s text: a relative link opens the viewer, a relative image loads from this server', () => {
+  it('projectTree for a project’s text: a relative link opens the viewer, an image stays for the view to resolve', () => {
     const tree = projectTree(
       run(
         '[design](docs/x.md#L3) [out](../../etc) [site](https://example.com) ![flow](img/f.png) ![far](https://e.com/a.png)\n',
       ).expanded,
       {
         docLink: (url) => (url.startsWith('docs/') ? `#doc=${url.split('#')[0]}` : null),
-        localImage: (url) => (url.startsWith('img/') ? `api/files?path=${url}` : null),
       },
     );
     const urls: string[] = [];
@@ -318,12 +317,12 @@ describe('task text through the real processor', () => {
       (node.children as (typeof node)[] | undefined)?.forEach(walk);
     };
     walk(tree as never);
-    // What neither resolves stays as written, for CompMD
+    // What docLink doesn't resolve stays as written, for CompMD; a relative image is the view's (documentFolder)
     expect(urls).toEqual([
       'link #doc=docs/x.md',
       'link ../../etc',
       'link https://example.com',
-      'image api/files?path=img/f.png',
+      'image img/f.png',
       'image https://e.com/a.png',
     ]);
   });

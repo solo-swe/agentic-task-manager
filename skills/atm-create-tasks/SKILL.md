@@ -252,8 +252,8 @@ Rules for task generation:
   `:value[…]{of=(…)}`) and its basics (`::: tabs` with `::: tab {label=…}`, `::: foldable`, `::: steps`), math
   (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language. Raw HTML is CompMD's own short
   list; other tags show as text. An image from the web shows once the reader allows its site (CompMD asks them); a
-  relative image shows only in a document the viewer opens. Imports, data files and URLs don't render (their fallback
-  text shows)
+  relative image shows the project's image file, its path from the project's root, as a relative link's is.
+  Imports, data files and URLs don't render (their fallback text shows)
 - **The task's own data:** the dashboard puts its own frontmatter in front of every text (never write one: a text
   starting with `---` shows it as text), which gives the text its task as `md.data.task`: its fields and atm's derived
   values (`{{md.data.task.status}}`, `{{md.data.task.kind}}`). A list can't be written with `{{…}}`: use

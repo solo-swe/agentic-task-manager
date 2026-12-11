@@ -614,6 +614,7 @@
           <RenderedSide
             {doc}
             side={s}
+            imageUrl={(s === 'old' ? before : after)?.imageUrl}
             changed={s === 'old' ? changed.old : changed.new}
             selected={selectedChain?.anchor.side === s ? selectedChain.anchor.lines : null}
             selectedChain={selectedId}

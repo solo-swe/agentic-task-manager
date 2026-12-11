@@ -1,7 +1,7 @@
 // The task manager's side of the review tool (ATM-574): the reviews' reads through the client layer (the REST API, or
 // the app's commands), a round's sides as the document viewer's sources, and the files' *viewed* ticks, kept in this
 // browser by review, round and file content (docs/code-review-design.md §3.11).
-import { type Fetch, browserFetch, reviewUrl, reviewsUrl } from './api/http';
+import { type Fetch, browserFetch, reviewUrl, reviewsUrl, v1FileUrl } from './api/http';
 import { loadDocument } from './documents';
 import type { DocumentSource } from './documents/source';
 import { readStored, writeStored } from './prefs';
@@ -108,8 +108,8 @@ export function revisionDocuments(project: string, revision: string, fetchFn: Fe
       }
       return loading;
     },
-    // A rendered side's images show their alt text: the files route reads the working copy, not a revision
-    imageUrl: () => null,
+    // A rendered side's images as the revision has them (ATM-898)
+    imageUrl: (path) => v1FileUrl(project, path, revision),
     repositoryLink: () => null,
   };
   made.set(id, source);

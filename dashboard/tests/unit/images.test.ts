@@ -100,3 +100,33 @@ describe('imageSource', () => {
     expect(await imageSource('/p/p1/logo')).toBeNull();
   });
 });
+
+describe('appFile (ATM-898)', () => {
+  const url = '/api/v1/projects/p1/files?path=docs%2Fa.png';
+
+  it('in the browser is none, asking nothing: the page loads the address', async () => {
+    const { appFile } = await images();
+    expect(await appFile(url)).toBeUndefined();
+    expect(ipcFetch).not.toHaveBeenCalled();
+  });
+
+  it('in the app is the file the app read, with its type', async () => {
+    where.app = true;
+    ipcFetch.mockResolvedValue(png([137, 80]));
+    const { appFile } = await images();
+    const file = await appFile(url);
+    expect(file?.type).toBe('image/png');
+    expect([...new Uint8Array(await file!.arrayBuffer())]).toEqual([137, 80]);
+    expect(ipcFetch).toHaveBeenCalledWith(url);
+  });
+
+  it.each([
+    ['answers an error', () => Promise.resolve(new Response('{}', { status: 404 }))],
+    ['fails', () => Promise.reject(new Error('no app'))],
+  ])('in the app is none when the app %s', async (_, answer) => {
+    where.app = true;
+    ipcFetch.mockImplementation(answer);
+    const { appFile } = await images();
+    expect(await appFile(url)).toBeUndefined();
+  });
+});

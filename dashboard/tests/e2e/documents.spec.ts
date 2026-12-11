@@ -669,6 +669,59 @@ test.describe('the document viewer: lines, images, refreshing', () => {
     expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
   });
 
+  // ATM-898: the view resolves every relative image from the document's folder, not only Markdown's own
+  test('a relative image by reference and in raw HTML loads too; one leaving the project loads nothing', async ({
+    page,
+    tasksServer,
+  }) => {
+    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
+    tasksServer.setImage('logo.png', 'image/png', PNG);
+    tasksServer.setDocument(
+      projectDocument(
+        'docs/design.md',
+        '# Design\n\n![by reference][flow]\n\n<img src="../logo.png" alt="raw">\n\n![outside](../../x.png)\n\n' +
+          '[flow]: img/flow.png\n',
+      ),
+    );
+    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
+    await follow(page, '/projects/fixture/list?doc=docs/design.md');
+    const img = (alt: string) => viewer(page).locator(`.compmd-page img[alt="${alt}"]`);
+    for (const alt of ['by reference', 'raw'])
+      await expect.poll(() => img(alt).evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
+    expect(tasksServer.fileRequests.sort()).toEqual(['docs/img/flow.png', 'logo.png']);
+    // Outside the project: nothing asked for, its alt text in its place
+    await expect(viewer(page).locator('.compmd-page')).toContainText('outside');
+    await expect(img('outside')).toHaveCount(0);
+  });
+
+  // ATM-898: task text's relative images too, resolved from the project's root as its links are
+  test('a relative image in a task’s description loads from the project’s root', async ({ page, tasksServer }) => {
+    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
+    const project = {
+      ...PROJECT,
+      tasks: [{ ...PROJECT.tasks[0], description: 'The flow:\n\n![the flow](docs/img/flow.png)\n' }],
+    };
+    await openDashboard(page, tasksServer, project, { tab: 'list' });
+    await page.locator('.task-card[data-id="T-1"] .task-name').click();
+    const img = page.locator('#detail-overlay .compmd-page img[alt="the flow"]');
+    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
+    expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
+  });
+
+  // ATM-898: the app has no server: the page reads the image through the app's commands, and CompMD shows it from a blob
+  test('in the app, a relative image loads through the app’s commands', async ({ page, tasksServer }) => {
+    await tasksServer.asApp();
+    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
+    tasksServer.setDocument(projectDocument('docs/design.md', '# Design\n\n![the flow](img/flow.png)\n'));
+    tasksServer.use(PROJECT);
+    await page.goto('/projects/fixture/documents/docs/design.md');
+    const img = page.locator('#doc-page .compmd-page img[alt="the flow"]');
+    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
+    await expect(img).toHaveAttribute('src', /^blob:/);
+    expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
+    expect(tasksServer.httpRequests.filter((p) => p.includes('/files'))).toEqual([]);
+  });
+
   // ATM-896: atm lets CompMD decide; its image gate asks the reader about an origin the first time
   test('an image from elsewhere: CompMD asks the reader about its origin, and shows it once allowed', async ({
     page,

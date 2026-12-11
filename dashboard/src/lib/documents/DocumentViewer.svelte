@@ -10,7 +10,6 @@
     isGeometry,
     parseTextFragment,
     pathToCopy,
-    resolvePath,
     VIEWER_NARROW,
     type DocumentError,
     type DocumentRef,
@@ -165,12 +164,9 @@
   // Open on GitHub (or the project's host), as the source says
   const repoFile = $derived(doc && ref && source ? source.repositoryLink(doc, ref) : null);
 
-  /** A relative image in the document, resolved from its folder, loads as the source says (V5); any other image
-   * shows its alt text */
-  const localImage = (url: string): string | null => {
-    const resolved = doc && source ? resolvePath(url, doc.path) : null;
-    return resolved && source ? source.imageUrl(resolved) : null;
-  };
+  /** A project file's address as the source gives it: the document's relative images load from it, resolved from its
+   * folder (V5, ATM-898) */
+  const imageUrl = (path: string): string | null => source?.imageUrl(path) ?? null;
 
   // A code or text file's lines (V2a): CompMD renders it as one code block, its lines never wrapping, so the gutter
   // numbers them at the block's top and line height, measured after each render and on resize. A Markdown document's
@@ -864,7 +860,7 @@
               path={doc.path}
               kind={doc.kind}
               lines={doc.lines}
-              {localImage}
+              {imageUrl}
               {onopen}
               marked={inLink}
               onplaced={placedOn}

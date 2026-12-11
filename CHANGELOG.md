@@ -98,6 +98,13 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 ### Fixed
 
+- **Relative images show wherever a project's text renders** (ATM-898): each CompMD view resolves its text's
+  relative images, fonts and files itself (CompMD 0.18.0's per-view `resolve`, `documentFolder`), from the
+  document's folder, or a task text's from the project's root, to the files route. A review's rendered sides show
+  theirs at their own revision (they showed alt text), the app reads them through its `file` command and shows them
+  from a `blob:` URL (alt text before), and a task's description, notes and questions show theirs (they loaded
+  against the page's address); a reference and raw `<img>` resolve as Markdown's own images do. `projectTree`'s
+  `localImage` rewrite is gone; a path leaving the project still loads nothing. The create-tasks skill says so.
 - **The app's Check for Updates always answers** (ATM-908): a version put off with _Not now_ is offered again when
   asked for (it stayed hidden for good, the menu's check included, so a release could go unseen); otherwise the same
   line says the app is up to date, that a build doesn't update itself, or why the check failed (it said nothing). The

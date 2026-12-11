@@ -1681,13 +1681,19 @@ export class TasksServer {
       case 'document': {
         // At a revision (a review's sides, ATM-883's specs in the app), as `setRevisionDocument` gave it
         const path = String(args.path ?? '');
-        const found =
-          project !== this.projectId
-            ? undefined
-            : typeof args.at === 'string'
-              ? this.revisionDocuments.get(`${args.at}:${path}`)
-              : this.documents.get(path);
-        return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
+        const missing = { error: { kind: 'not_found', message: 'not in the project' } };
+        if (project !== this.projectId) return missing;
+        if (typeof args.at === 'string') {
+          const found = this.revisionDocuments.get(`${args.at}:${path}`);
+          return found ? { ok: found } : missing;
+        }
+        // The working copy's, kept as the documents route answers it: its document, or a refusal as the app's error
+        const found = this.documents.get(path);
+        if (!found) return missing;
+        if (found.status === 200) return { ok: found.body };
+        const kinds: Record<number, string> = { 400: 'invalid', 403: 'refused', 404: 'not_found', 413: 'too_large' };
+        const message = (found.body as { error?: string } | null)?.error ?? 'refused';
+        return { error: { kind: kinds[found.status] ?? 'failed', message } };
       }
       case 'inbox_asked':
         return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
@@ -1870,6 +1876,16 @@ export class TasksServer {
       case 'logo': {
         const svg = this.logos.get(project);
         return svg ? { ok: { content_type: 'image/svg+xml', data: [...Buffer.from(svg)] } } : { ok: null };
+      }
+      // An image file of the default project, as the files route serves it (ATM-898: a document's relative image)
+      case 'file': {
+        const path = String(args.path ?? '');
+        const at = typeof args.at === 'string' ? args.at : null;
+        this.fileRequests.push(at ? `${path}@${at}` : path);
+        const image = project === this.projectId ? this.images.get(at ? `${at}:${path}` : path) : undefined;
+        return image
+          ? { ok: { content_type: image.contentType, data: [...image.body] } }
+          : { error: { kind: 'not_found', message: 'not in the project' } };
       }
       // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
       case 'workspace_members':

@@ -9,6 +9,7 @@ import type { Request } from '@compmd/processor';
 import { version as compmdVersion } from 'virtual:atm-compmd';
 import type { Task } from './types';
 import { addressOf, isPagePath } from './address';
+import { resolvePath } from './documents';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { inApp } from './api/http';
 
@@ -301,7 +302,7 @@ export interface CompmdModule {
   }): {
     open(
       container: HTMLElement,
-      options: { components: readonly unknown[] },
+      options: { components: readonly unknown[] } & Partial<ViewFolder>,
     ): {
       render(tree: unknown): void;
       scheme(): void;
@@ -380,9 +381,39 @@ export function resetCompmd() {
   loading = null;
 }
 
-/** How a project's text reaches the project's files (projectTree) */
+/** What a destination is for, as `@compmd/render` asks its resolver (CompMD 0.18.0) */
+export type DestinationKind = 'link' | 'image' | 'font' | 'file';
+
+/** A view's document's folder, as the sandbox's `open()` takes it (CompMD 0.18.0): the address each relative
+ * destination of the document stands for, and, where the page can't load that address, its file */
+export interface ViewFolder {
+  resolve: (destination: string, kind: DestinationKind) => string;
+  files?: (url: string, kind: Exclude<DestinationKind, 'link'>) => Promise<Blob | undefined>;
+}
+
+/** An address that loads nothing: a relative image outside the project shows its alt text */
+export const NOWHERE = 'data:,';
+
+/**
+ * The folder of a project's text (ATM-898, docs/compmd-viewer-design.md V5): its relative images, fonts and files,
+ * resolved from the document's folder (`from`, its path; the project's root without one), load from `fileUrl`, the
+ * project file's address (the files route, at the working copy or a review's revision); a destination leaving the
+ * project, or one `fileUrl` has no address for, loads nothing. A relative link stays as written: projectTree made the
+ * project's documents viewer links. CompMD never asks it about a fragment, an address with a scheme or a pack's own
+ * file.
+ */
+export function documentFolder(fileUrl: (path: string) => string | null, from?: string): ViewFolder {
+  return {
+    resolve: (destination, kind) => {
+      if (kind === 'link') return destination;
+      const path = resolvePath(destination, from);
+      return (path && fileUrl(path)) || NOWHERE;
+    },
+  };
+}
+
+/** How a project's text links the project (projectTree) */
 export interface ProjectLinks {
-  localImage?: (url: string) => string | null;
   docLink?: (url: string) => string | null;
   /** A task key written in the text (ATM-593: `ATM-12`, `LFB-5`): whether it names a task the page knows, which then
    * links to it (`#task=<key>`); a key naming nothing stays text */
@@ -479,19 +510,13 @@ export function safeDecode(text: string): string | null {
 
 /**
  * The expanded tree tied to the project, for a project's text (task text, a document in the viewer;
- * docs/compmd-viewer-design.md): `localImage` gives a relative image's address on this server (the files route), so
- * it loads from there (V5); `docLink` gives a relative link's viewer link (`#doc=…`), which opens the document viewer
- * (V1a–V1c); `taskKnown` makes a task key a link to its task (ATM-593). Null from either: the node as CompMD gave it.
- * Nothing else changes: what the text may show and run is CompMD's to say.
+ * docs/compmd-viewer-design.md): `docLink` gives a relative link's viewer link (`#doc=…`), which opens the
+ * document viewer (V1a–V1c); `taskKnown` makes a task key a link to its task (ATM-593). Null from either: the node as
+ * CompMD gave it. A relative image is the view's to resolve (documentFolder, ATM-898). Nothing else changes: what the
+ * text may show and run is CompMD's to say.
  */
-export function projectTree<T>(tree: T, { localImage, docLink, taskKnown }: ProjectLinks = {}): T {
+export function projectTree<T>(tree: T, { docLink, taskKnown }: ProjectLinks = {}): T {
   const root = tree as TreeNode;
-  const definitions = new Map<string, string>();
-  const collect = (node: TreeNode) => {
-    if (node.type === 'definition' && node.identifier) definitions.set(node.identifier, node.url ?? '');
-    node.children?.forEach(collect);
-  };
-  collect(root);
   /** A text's task keys that name a task the page knows, as links to it; the rest as it was (ATM-593) */
   const withKeys = (node: TreeNode): TreeNode[] => {
     const text = String(node.value ?? '');
@@ -515,14 +540,6 @@ export function projectTree<T>(tree: T, { localImage, docLink, taskKnown }: Proj
     switch (node.type) {
       case 'text':
         return inLink ? [node] : withKeys(node);
-      case 'image': {
-        const local = localImage?.(node.url ?? '');
-        return [local ? { ...node, url: local } : node];
-      }
-      case 'imageReference': {
-        const local = localImage?.(definitions.get(node.identifier ?? '') ?? '');
-        return [local ? { type: 'image', url: local, alt: node.alt } : node];
-      }
       case 'link': {
         const inside = (node.children ?? []).flatMap((c) => visit(c, true));
         const viewer = docLink?.(node.url ?? '');

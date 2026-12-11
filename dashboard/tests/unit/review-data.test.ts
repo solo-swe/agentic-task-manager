@@ -132,13 +132,13 @@ describe('a tagged page asked for again', () => {
 describe('a round’s side', () => {
   const fetch = (() => Promise.resolve(new Response())) as unknown as Fetch;
 
-  it('loads each file at its revision by the client given, with no images and no repository link', async () => {
+  it('loads each file at its revision by the client given, its images at that revision, no repository link', async () => {
     const side = revisionDocuments('p1', '3fa1', fetch);
     expect(side.id).toBe('p1@3fa1');
     expect(side.id).not.toBe(revisionDocuments('p1', '3fa2', fetch).id);
     expect(await side.load('a.md')).toEqual({ unchanged: false, document: {}, validators: {} });
     expect(fakes.loads).toEqual([['p1', 'a.md', fetch, undefined, '3fa1']]);
-    expect(side.imageUrl('img.png')).toBeNull();
+    expect(side.imageUrl('img.png')).toBe('/api/v1/projects/p1/files?path=img.png&at=3fa1');
     expect(side.repositoryLink({} as never, { path: 'a.md', lines: null } as never)).toBeNull();
   });
 

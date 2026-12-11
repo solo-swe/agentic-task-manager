@@ -50,11 +50,11 @@ describe('projectDocuments', () => {
     expect(fakes.asked).toEqual([['load', 'p1', 'docs/a.md', fakes.fetch, { etag: '"e"' }]]);
   });
 
-  it('its images from the files route, none in the app', () => {
+  it('its images from the files route, in the app too, which reads it through its commands (ATM-898)', () => {
     const source = projectDocuments('p1', () => ({}));
     expect(source.imageUrl('docs/x.png')).toBe('files p1 docs/x.png');
     fakes.inApp = true;
-    expect(source.imageUrl('docs/x.png')).toBeNull();
+    expect(source.imageUrl('docs/x.png')).toBe('files p1 docs/x.png');
   });
 
   it('links to the file in its repository at the commit, with the repository read when asked', () => {

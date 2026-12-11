@@ -8,6 +8,7 @@ import {
   compmdOrigin,
   compmdRequest,
   dashboardAddress,
+  documentFolder,
   externalLinks,
   frontmatter,
   FRONTMATTER_LINES,
@@ -17,6 +18,7 @@ import {
   LINK_SELECTOR,
   linkAt,
   loadCompmd,
+  NOWHERE,
   resetCompmd,
   safeDecode,
   sandboxOptions,
@@ -330,6 +332,43 @@ describe('legibleRows', () => {
     expect(shown(rows)).toEqual([3, 4]);
     // A blank one with room before it stays
     expect(shown([row(1, 0, 20, false), row(2, 20, 4, false), row(3, 24, 20, true)])).toEqual([1, 3]);
+  });
+});
+
+describe('a view’s document folder (ATM-898)', () => {
+  const fileUrl = (path: string) => `/files?path=${path}`;
+
+  it.each([
+    ['img/a.png', 'docs/guide.md', '/files?path=docs/img/a.png'],
+    ['./img/a.png', 'docs/guide.md', '/files?path=docs/img/a.png'],
+    ['../logo.svg', 'docs/guide.md', '/files?path=logo.svg'],
+    ['/branding/logo.png', 'docs/deep/guide.md', '/files?path=branding/logo.png'],
+    ['img/a%20b.png', 'docs/guide.md', '/files?path=docs/img/a b.png'],
+    ['img/a.png?raw#top', 'docs/guide.md', '/files?path=docs/img/a.png'],
+    ['img/a.png', undefined, '/files?path=img/a.png'],
+  ])('an image %s in %s resolves from its folder to the project file’s address', (to, from, url) => {
+    expect(documentFolder(fileUrl, from).resolve(to, 'image')).toBe(url);
+  });
+
+  it('a font and a file param resolve the same way', () => {
+    const folder = documentFolder(fileUrl, 'docs/guide.md');
+    expect(folder.resolve('fonts/a.woff2', 'font')).toBe('/files?path=docs/fonts/a.woff2');
+    expect(folder.resolve('data.csv', 'file')).toBe('/files?path=docs/data.csv');
+  });
+
+  it.each([['../../etc/passwd'], ['..'], ['a\\b.png'], ['%E0.png'], ['']])(
+    'an image leaving the project or malformed (%s) loads nothing',
+    (to) => {
+      expect(documentFolder(fileUrl, 'docs/guide.md').resolve(to, 'image')).toBe(NOWHERE);
+    },
+  );
+
+  it('an image the source has no address for loads nothing', () => {
+    expect(documentFolder(() => null, 'docs/guide.md').resolve('img/a.png', 'image')).toBe(NOWHERE);
+  });
+
+  it('a relative link stays as written: the tree made a project’s documents viewer links', () => {
+    expect(documentFolder(fileUrl, 'docs/guide.md').resolve('other.md', 'link')).toBe('other.md');
   });
 });
 

@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CompMd from '../../src/lib/documents/CompMd.svelte';
-import type { CompmdModule } from '../../src/lib/compmd';
+import type { CompmdModule, ViewFolder } from '../../src/lib/compmd';
+import { appFile } from '../../src/lib/api/images';
 import { resetTurns, turnsWaiting } from '../../src/lib/render-turns';
 import { realCompmd } from './compmd.helpers';
 
@@ -9,6 +10,14 @@ import { realCompmd } from './compmd.helpers';
 // nothing, the text says so, and the console says why
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
+// Where the page runs: the browser unless a test says the app
+const where = vi.hoisted(() => ({ app: false }));
+vi.mock('../../src/lib/api/http', async (actual) => ({
+  ...(await actual<typeof import('../../src/lib/api/http')>()),
+  get inApp() {
+    return where.app;
+  },
+}));
 
 type Listener = (event: { component: string; reason: string; message: string }) => void;
 
@@ -26,11 +35,14 @@ async function compmdWithView() {
     lineHeights: vi.fn(),
   };
   const compmd = await realCompmd();
-  const createSandbox = vi.fn(() => ({ open: () => view }));
+  const open = vi.fn<(container: HTMLElement, options: Partial<ViewFolder>) => typeof view>(() => view);
+  const createSandbox = vi.fn(() => ({ open }));
   loadCompmd.mockResolvedValue({ ...compmd, createSandbox } as unknown as CompmdModule);
   return {
     raise: (event: string, data: Parameters<Listener>[0]) => listeners[event]?.forEach((l) => l(data)),
     createSandbox,
+    /** What the view was opened with: its folder */
+    opened: () => open.mock.calls[0]?.[1],
     lineHeights: view.lineHeights,
   };
 }
@@ -38,6 +50,7 @@ async function compmdWithView() {
 afterEach(() => {
   vi.restoreAllMocks();
   loadCompmd.mockReset();
+  where.app = false;
 });
 
 describe('CompMd', () => {
@@ -79,6 +92,39 @@ describe('CompMd', () => {
       'docs/design.md#routes',
       'src/a.rs#L3-L4',
     ]);
+  });
+
+  // ATM-898: a document's relative images, resolved from its folder by the view (CompMD 0.18.0's per-view resolver)
+  it('given imageUrl, the view resolves the document’s relative images from its folder, the one shown now', async () => {
+    const { opened } = await compmdWithView();
+    const imageUrl = (path: string) => `/files?path=${path}`;
+    const { rerender } = render(CompMd, { text: 'a', path: 'docs/a.md', imageUrl });
+    await vi.waitFor(() => expect(opened()).toBeDefined());
+    const folder = opened()!;
+    expect(folder.resolve!('img/x.png', 'image')).toBe('/files?path=docs/img/x.png');
+    expect(folder.resolve!('../../out.png', 'image')).toBe('data:,');
+    expect(folder.resolve!('b.md', 'link')).toBe('b.md');
+    // In the browser the page loads each address itself
+    expect(folder.files).toBeUndefined();
+    // The same view, kept for another document, resolves from that one's folder
+    await rerender({ text: 'b', path: 'notes/deep/b.md', imageUrl });
+    expect(folder.resolve!('img/x.png', 'image')).toBe('/files?path=notes/deep/img/x.png');
+  });
+
+  it('in the app, the view reads a document’s files through the app’s commands', async () => {
+    where.app = true;
+    const { opened } = await compmdWithView();
+    render(CompMd, { text: 'a', path: 'docs/a.md', imageUrl: (path: string) => `/files?path=${path}` });
+    await vi.waitFor(() => expect(opened()).toBeDefined());
+    expect(opened()!.files).toBe(appFile);
+  });
+
+  it('without imageUrl (task text, Help), the view has no folder: destinations stay as CompMD gives them', async () => {
+    const { opened } = await compmdWithView();
+    render(CompMd, { text: 'a' });
+    await vi.waitFor(() => expect(opened()).toBeDefined());
+    expect(opened()).not.toHaveProperty('resolve');
+    expect(opened()).not.toHaveProperty('files');
   });
 
   it('when CompMD can’t load, the text shows as written, with a note saying why', async () => {

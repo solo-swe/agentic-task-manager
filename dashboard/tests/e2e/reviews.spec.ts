@@ -1292,6 +1292,40 @@ test.describe('a review’s page', () => {
     await expect(sides('bin/tool.wasm')).toHaveCount(0);
   });
 
+  // ATM-898: a rendered side's relative images as its own revision has them, not the working copy's
+  test('Rendered: each side’s relative image loads at that side’s revision', async ({ page, tasksServer }) => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      'base64',
+    );
+    const doc = 'docs/guide.md';
+    const before = '# Guide\n\n![the old flow](img/flow.png)\n';
+    const after = '# Guide\n\n![the new flow](img/flow.png)\n';
+    tasksServer.setRevisionDocument('base1', projectDocument(doc, before, { kind: 'markdown', line_offset: 1 }));
+    tasksServer.setRevisionDocument('head3', projectDocument(doc, after, { kind: 'markdown', line_offset: 1 }));
+    tasksServer.setImage('docs/img/flow.png', 'image/png', png, 'base1');
+    tasksServer.setImage('docs/img/flow.png', 'image/png', png, 'head3');
+    const patch =
+      `diff --git a/${doc} b/${doc}\n--- a/${doc}\n+++ b/${doc}\n@@ -3,1 +3,1 @@\n` +
+      '-![the old flow](img/flow.png)\n+![the new flow](img/flow.png)\n';
+    await openReviews(page, tasksServer);
+    tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file(doc, patch)] } }));
+    await page.goto(reviewPath(tasksServer, '/CR-2'));
+    await page.getByRole('tab', { name: /^Diffs/ }).click();
+    await page.getByRole('button', { name: 'Rendered', exact: true }).click();
+    for (const alt of ['the old flow', 'the new flow'])
+      await expect
+        .poll(() =>
+          diffOf(page, doc)
+            .locator(`.doc-sheet img[alt="${alt}"]`)
+            .evaluate((el) => (el as HTMLImageElement).naturalWidth),
+        )
+        .toBe(1);
+    expect(tasksServer.fileRequests).toEqual(
+      expect.arrayContaining(['docs/img/flow.png@base1', 'docs/img/flow.png@head3']),
+    );
+  });
+
   // ATM-626 (Hakan, the app): the Rendered view of a new Markdown document showed only about its first page
   for (const added of [true, false])
     test(`Rendered: a long ${added ? 'new' : 'changed'} document is drawn to its end`, async ({

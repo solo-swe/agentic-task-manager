@@ -11113,7 +11113,7 @@
       "description": "atm shows a document's images as their alt text unless they are relative. A document's images load when it is opened, as in any document viewer or editor, and task text's too.\n\n## Change\n- CompMD's `origins: \"any\"` for the document viewer and for task text.\n- `safeTree` (`dashboard/src/lib/compmd.ts`) stops replacing remote images (Markdown's, references', raw `<img>`) with their text; relative ones keep resolving to the files route.\n- The page's Content-Security-Policy (`atm serve`'s, the app's, the dev server's in `build/security-headers.ts`) lets them load (`img-src` with `https:`).\n- Images inside a pack's components (`card`, `gallery`) load too.\n- `docs/compmd-viewer-design.md` (V5) and the task-text rules (`atm docs tasks`, the create-tasks skill's line on images) say so.\n\n## Security\n`docs/security-architecture.md`: the change to the page's policy and what an image request tells a remote site; the skills' and `docs/agent/` wording changes, so the agent sandbox review (§3.3).\n\n## Tests\nEach case renders its image: a relative image, a remote `https:` one, a reference, raw `<img>`, one in a pack's component; in a document and in a task's description. The CSP tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [
         "01a243ce-6167-75c5-9799-c1df8a6c6909"
       ],
@@ -11127,9 +11127,9 @@
         "docs/agent/tasks.md"
       ],
       "created_at": "2026-12-05T01:25:28Z",
-      "updated_at": "2026-12-07T06:06:26Z",
+      "updated_at": "2026-12-11T23:42:05Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11146,19 +11146,29 @@
         "dashboard",
         "docs"
       ],
-      "waiting_on": "user",
-      "questions": [
-        "Waiting for the next CompMD release: the sandbox’s `open()` takes a per-view resolver for relative destinations (images, and links and fonts), which the sandbox passes to the renderer and to frame mode. Then atm gives each view one bound to its document’s folder, at the working copy or a review’s revision (a `blob:` URL in the app), and drops its own `localImage` rewrite. Remote images are already CompMD’s, through its image gate (ATM-896). Answer when that CompMD release is out."
-      ],
-      "blocked_at": "2026-12-05T06:46:13Z",
       "notes": [
         {
           "at": "2026-12-07T06:06:26Z",
           "kind": "note",
           "text": "Asked of CompMD as CMD-IN-18: the sandbox’s `open()` passes a per-view resolver to the renderer and frame mode.",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-11T23:42:01Z",
+          "kind": "answer",
+          "text": "Waiting for the next CompMD release: the sandbox’s `open()` takes a per-view resolver for relative destinations (images, and links and fonts), which the sandbox passes to the renderer and to frame mode. Then atm gives each view one bound to its document’s folder, at the working copy or a review’s revision (a `blob:` URL in the app), and drops its own `localImage` rewrite. Remote images are already CompMD’s, through its image gate (ATM-896). Answer when that CompMD release is out. → CompMD 0.18.0 added it: the sandbox’s open() takes resolve and files per view. atm is on 0.20.0 since ATM-965.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "blocks": [
+        {
+          "from": "2026-12-05T06:46:13Z",
+          "to": "2026-12-11T23:42:01Z",
+          "on": "user"
+        }
+      ],
+      "started_at": "2026-12-11T23:42:05Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24562-cb03-7742-8af6-da02d52e5453",
@@ -15580,7 +15590,7 @@
       "description": "Asked by Hakan (2026-12-11): atm is on CompMD 0.17.0. Take its newest release (0.20.0), as atm always does for CompMD (no waiting period), the way ATM-917 did.\n\n## Change\n- `@compmd/processor`, `@compmd/registry`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` in `dashboard/package.json` to 0.20.0; the `tauri-plugin-compmd` and `compmd-host` crates in `Cargo.toml` with them (released together).\n- The bundled packs in `dashboard/compmd.config.json` and `package.json` to their newest.\n- Read the notes for 0.18.0 to 0.20.0 from the published packages (READMEs and changelogs in `node_modules`, and the crates), and fix what they change in the sandbox protocol, the host contract or the defaults.\n- Refresh `atm docs compmd` (`docs/agent/compmd-llms.txt`) from the new release, and the CompMD section of `docs/security-architecture.md`.\n\n## Tests\nThe unit tests, the e2e suite and `pnpm run size`; `cargo test`, `clippy` and `deny`. Screenshots that change are regenerated in the release task. A change to `docs/agent/` needs the agent sandbox before the release PR.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/package.json",
@@ -15590,7 +15600,7 @@
         "Cargo.lock"
       ],
       "created_at": "2026-12-11T23:31:03Z",
-      "updated_at": "2026-12-11T23:31:07Z",
+      "updated_at": "2026-12-11T23:41:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15605,7 +15615,44 @@
       ],
       "number": 965,
       "started_at": "2026-12-11T23:31:07Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "501b444c3b616a6ce3038b6a1e37c45bad78a939",
+      "code_reviews": [
+        {
+          "id": "01a26779-d66d-73cf-b2cf-6ef5e267ccf7",
+          "ref": "CR-337"
+        }
+      ],
+      "review_requested_at": "2026-12-11T23:39:27Z",
+      "notes": [
+        {
+          "at": "2026-12-11T23:39:27Z",
+          "kind": "review",
+          "text": "CR-337: CompMD 0.20.0: packages and crates from 0.17.0",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T23:41:40Z",
+          "kind": "note",
+          "text": "Approved: in CR-337 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T23:41:50Z",
+          "kind": "outcome",
+          "text": "CompMD 0.20.0 (packages and crates), approved in CR-337. The per-view resolver ATM-898 waits for is now available.",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T23:39:27Z",
+          "to": "2026-12-11T23:41:40Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T23:41:50Z",
+      "completed_by": "claude:04883633"
     }
   ]
 }
