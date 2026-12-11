@@ -334,3 +334,6 @@ pub async fn choose_folder<R: Runtime>(
         })
         .transpose()
 }
+
+#[cfg(test)]
+mod tests;

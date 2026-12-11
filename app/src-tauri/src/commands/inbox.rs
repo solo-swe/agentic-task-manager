@@ -140,3 +140,6 @@ pub async fn reply_inbox_item(
         json!({ "reply": inbox::reply_to(&mut project, &inbox::item_reference(&id)?, &reply)? }),
     ))
 }
+
+#[cfg(test)]
+mod tests;

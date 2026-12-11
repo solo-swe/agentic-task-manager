@@ -63,6 +63,43 @@ pub(super) fn json_of(body: tauri::ipc::InvokeResponseBody) -> Value {
     serde_json::from_str(&text).expect("json")
 }
 
+/// A mock app whose state is `atm`'s workspaces: what a command is given as the page calls it (`app.state()`)
+pub(super) fn app_on(
+    atm: &atm_lib::runtime::MemoryRuntime,
+) -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+        .manage(AppState::new(atm.workspaces()))
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("the mock app")
+}
+
+/// What atm-lib answered, as the JSON a command answers it
+pub(super) fn as_json(value: &impl serde::Serialize) -> Json {
+    Json(serde_json::to_value(value).expect("JSON"))
+}
+
+/// Task data in memory: `tasks` and the settings `meta`
+pub(super) fn tasks_with(tasks: &Value, meta: &Value) -> atm_lib::MemoryStore {
+    let tasks = tasks
+        .as_array()
+        .expect("a list of tasks")
+        .iter()
+        .map(|t| serde_json::from_value(t.clone()).expect("a task"))
+        .collect();
+    let meta = meta.as_object().cloned().unwrap_or_default();
+    atm_lib::MemoryStore::new(tasks, Vec::new(), &meta).expect("task data")
+}
+
+/// `id` as a workspace's ID, which a test gives as a valid one
+pub(super) fn workspace_id(id: &str) -> atm_common::WorkspaceId {
+    atm_common::WorkspaceId::parse(id).expect("a workspace ID")
+}
+
+/// `id` as a project's ID, which a test gives as a valid one
+pub(super) fn project_id(id: &str) -> atm_common::ProjectId {
+    atm_common::ProjectId::parse(id).expect("a project ID")
+}
+
 /// Its workspaces (an atm of memory parts) and the user's folders are never read by these tests: the subscriptions are
 /// fakes
 fn state() -> AppState {

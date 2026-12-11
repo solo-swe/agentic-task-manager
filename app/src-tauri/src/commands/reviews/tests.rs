@@ -1,0 +1,429 @@
+//! The review and draft commands, each called as the page calls it from a mock app whose state is an atm of memory
+//! parts (a project keyed `APP`, its reviews in memory, a fake repository whose files are reviewed whole, atm's state
+//! folder, the drafts', the test's own): what each writes as the user, what it answers, and each class of refusal
+//! as atm-lib's kind, nothing written. The review rules (who may decide, what a comment may say) are atm-lib's.
+
+use std::sync::{Arc, Mutex};
+
+use atm_common::test_dir::TestDir;
+use atm_lib::reviews::ReviewRef;
+use atm_lib::runtime::MemoryRuntime;
+use atm_lib::workspaces::Member;
+use atm_lib::{FakeRepository, ReviewMemoryStore};
+use serde_json::{Value, json};
+use tauri::Manager;
+use tauri::async_runtime::block_on;
+use tauri::test::MockRuntime;
+
+use super::super::tests::{app_on, project_id, tasks_with, workspace_id};
+use super::*;
+
+/// An atm listing as `p1` a project keyed `APP` with the tasks `APP-1` and `APP-2`, its reviews in memory, on a working
+/// copy of `a.txt` and `docs/plan.md`, atm's state folder in `dir`
+fn fixture(dir: &TestDir) -> MemoryRuntime {
+    let repo = FakeRepository::with_files(&[("a.txt", "one\ntwo\n"), ("docs/plan.md", "# Plan\n")]);
+    MemoryRuntime::of(tasks_with(
+        &json!([
+            {"id": "APP-1", "name": "One", "status": "in_progress"},
+            {"id": "APP-2", "name": "Two", "status": "pending"},
+        ]),
+        &json!({"project": "App", "key": "APP"}),
+    ))
+    .with_vcs("p1", repo.handle())
+    .with_reviews("p1", Arc::new(Mutex::new(ReviewMemoryStore::new())))
+    .with_state_dir(dir.path())
+}
+
+fn default() -> WorkspaceId {
+    WorkspaceId::default_workspace()
+}
+
+fn p1() -> ProjectId {
+    project_id("p1")
+}
+
+fn request(body: Value) -> ReviewRequest {
+    ReviewRequest(body)
+}
+
+/// `fixture`'s app with the review `CR-1` opened, of `a.txt`, as the user
+fn with_review(fixture: &MemoryRuntime) -> tauri::App<MockRuntime> {
+    let app = app_on(fixture);
+    let opened = block_on(create_review(
+        app.state(),
+        default(),
+        p1(),
+        request(json!({"title": "Look", "change": {"files": ["a.txt"]}})),
+    ))
+    .expect("CR-1 opened");
+    assert_eq!(opened.0["reference"], "CR-1");
+    app
+}
+
+fn member(atm: &MemoryRuntime) -> Member {
+    atm.workspaces()
+        .workspace(&default())
+        .and_then(|w| w.member(&p1()))
+        .expect("p1")
+}
+
+/// The project's reviews, `CR-1`'s page and the user's drafts on it, as atm-lib has them: what a change wrote
+fn written(atm: &MemoryRuntime) -> Value {
+    let member = member(atm);
+    let cr1 = ReviewRef("CR-1".into());
+    let reviews = member
+        .reviews(&atm_lib::review_pages::ReviewQuery::default())
+        .expect("its reviews");
+    let page = member.review(&cr1, None, None).ok();
+    let drafts = member
+        .project_as_user()
+        .and_then(|user| review_drafts::list_drafts(&user, &cr1))
+        .unwrap_or_default();
+    json!({"reviews": reviews, "page": page, "drafts": drafts})
+}
+
+/// `CR-1`'s page as JSON text, to look for what a change wrote
+fn page(atm: &MemoryRuntime) -> String {
+    json!(
+        member(atm)
+            .review(&ReviewRef("CR-1".into()), None, None)
+            .expect("CR-1")
+    )
+    .to_string()
+}
+
+/// A review opened is its header; its tasks, comments, replies, pokes and a comment resolved are each written as the
+/// user and answer what they made or changed
+#[test]
+fn each_change_writes_as_the_user_and_answers_what_it_made_or_changed() {
+    let dir = TestDir::new();
+    let atm = fixture(&dir);
+    let app = with_review(&atm);
+    let cr1 = || "CR-1".to_string();
+
+    let tasks = block_on(set_review_tasks(
+        app.state(),
+        default(),
+        p1(),
+        cr1(),
+        vec!["APP-1".into(), "APP-2".into()],
+    ))
+    .expect("its tasks");
+    assert_eq!(tasks.0["tasks"], json!(["APP-1", "APP-2"]));
+
+    let made = block_on(add_review_comment(
+        app.state(),
+        default(),
+        p1(),
+        cr1(),
+        request(json!({"path": "a.txt", "lines": [1, 2], "body": "Why?"})),
+    ))
+    .expect("a comment");
+    assert_eq!(made.0["review"], "CR-1");
+    let id = made.0["comment"].as_str().expect("its ID").to_owned();
+    assert!(page(&atm).contains("Why?"));
+
+    let edited = block_on(update_review_comment(
+        app.state(),
+        default(),
+        p1(),
+        cr1(),
+        id.clone(),
+        request(json!({"body": "Why, though?"})),
+    ))
+    .expect("edited");
+    assert_eq!(edited.0, json!({"review": "CR-1", "comment": id}));
+    assert!(page(&atm).contains("Why, though?"));
+
+    let reply = block_on(reply_to_review_comment(
+        app.state(),
+        default(),
+        p1(),
+        cr1(),
+        id.clone(),
+        "Because.".into(),
+    ))
+    .expect("a reply");
+    assert_eq!(
+        (&reply.0["review"], &reply.0["reply_to"]),
+        (&json!("CR-1"), &json!(id))
+    );
+    assert!(reply.0["comment"].is_string());
+    assert!(page(&atm).contains("Because."));
+
+    for body in [Some("Where are we?".to_string()), None] {
+        let poke =
+            block_on(poke_review(app.state(), default(), p1(), cr1(), body)).expect("a poke");
+        assert_eq!(poke.0["review"], "CR-1");
+        assert!(poke.0["poke"].is_string());
+    }
+    assert!(page(&atm).contains("Where are we?"));
+
+    let resolved = block_on(update_review_comment(
+        app.state(),
+        default(),
+        p1(),
+        cr1(),
+        id.clone(),
+        request(json!({"resolved": true})),
+    ))
+    .expect("resolved");
+    assert_eq!(resolved.0, json!({"review": "CR-1", "comment": id}));
+}
+
+/// A decision and closing answer the review's header with the status they leave
+#[test]
+fn a_decision_and_closing_answer_the_status_they_leave() {
+    let dir = TestDir::new();
+    let atm = fixture(&dir);
+    let app = with_review(&atm);
+    let decided = block_on(submit_review_decision(
+        app.state(),
+        default(),
+        p1(),
+        "CR-1".into(),
+        request(json!({"decision": "approve", "override_rules": {"reason": "On a call."}})),
+    ))
+    .expect("decided");
+    assert_eq!(decided.0["status"], "approved");
+    let another = block_on(create_review(
+        app.state(),
+        default(),
+        p1(),
+        request(json!({"title": "Another", "change": {"files": ["docs/plan.md"]}})),
+    ))
+    .expect("CR-2 opened");
+    assert_eq!(another.0["reference"], "CR-2");
+    let closed = block_on(close_review(
+        app.state(),
+        default(),
+        p1(),
+        "CR-2".into(),
+        request(json!({"status": "closed", "reason": "Not needed."})),
+    ))
+    .expect("closed");
+    assert_eq!(closed.0["status"], "closed");
+}
+
+/// The user's drafts: none, then one made, changed and thrown away, each answered as atm-lib has it
+#[test]
+fn the_drafts_are_the_users_each_made_changed_and_thrown_away() {
+    let dir = TestDir::new();
+    let atm = fixture(&dir);
+    let app = with_review(&atm);
+    let drafts = || {
+        block_on(list_review_drafts(
+            app.state(),
+            default(),
+            p1(),
+            "CR-1".into(),
+        ))
+        .expect("the drafts")
+        .0
+    };
+    assert_eq!(drafts(), json!({"review": "CR-1", "drafts": []}));
+    let made = block_on(add_review_draft(
+        app.state(),
+        default(),
+        p1(),
+        "CR-1".into(),
+        request(json!({"path": "a.txt", "lines": [1, 2], "body": "Why?"})),
+    ))
+    .expect("a draft")
+    .0;
+    assert_eq!(
+        (&made["body"], &made["path"]),
+        (&json!("Why?"), &json!("a.txt"))
+    );
+    let id = made["id"].as_str().expect("its ID").to_owned();
+    assert_eq!(drafts()["drafts"], json!([made]));
+    let changed = block_on(update_review_draft(
+        app.state(),
+        default(),
+        p1(),
+        "CR-1".into(),
+        id.clone(),
+        "Why not?".into(),
+    ))
+    .expect("changed");
+    assert_eq!(changed.0["body"], "Why not?");
+    assert_eq!(drafts()["drafts"][0]["body"], "Why not?");
+    let removed = block_on(remove_review_draft(
+        app.state(),
+        default(),
+        p1(),
+        "CR-1".into(),
+        id.clone(),
+    ))
+    .expect("removed");
+    assert_eq!(
+        removed.0,
+        json!({"review": "CR-1", "draft": id, "removed": true})
+    );
+    assert_eq!(drafts()["drafts"], json!([]));
+}
+
+/// What isn't a request, a review or comment that isn't there, a workspace or project that isn't: each refused as
+/// atm-lib's kind, and nothing written
+#[test]
+#[allow(clippy::too_many_lines)] // reason: one table, a row per case
+fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
+    let dir = TestDir::new();
+    let atm = fixture(&dir);
+    let app = with_review(&atm);
+    let before = written(&atm);
+    let state = || app.state::<AppState>();
+    let kind = |result: Result<Json, AppError>| match result {
+        Ok(answer) => panic!("not refused: {}", answer.0),
+        Err(AppError::NotFound(_)) => "not_found",
+        Err(AppError::Invalid(_)) => "invalid",
+        Err(AppError::Refused(_)) => "refused",
+        Err(AppError::Conflict(_)) => "conflict",
+        Err(AppError::TooLarge(_)) => "too_large",
+        Err(AppError::Failed(_)) => "failed",
+    };
+    let (cr1, cr9) = (|| "CR-1".to_string(), || "CR-9".to_string());
+    for (what, refused, expected) in [
+        (
+            "a review that isn't a request",
+            kind(block_on(create_review(
+                state(),
+                default(),
+                p1(),
+                request(json!([])),
+            ))),
+            "invalid",
+        ),
+        (
+            "a comment that isn't one",
+            kind(block_on(add_review_comment(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                request(json!({"body": 3})),
+            ))),
+            "invalid",
+        ),
+        (
+            "a comment on no such review",
+            kind(block_on(add_review_comment(
+                state(),
+                default(),
+                p1(),
+                cr9(),
+                request(json!({"body": "Hi"})),
+            ))),
+            "not_found",
+        ),
+        (
+            "an edit of no such comment",
+            kind(block_on(update_review_comment(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                "c99".into(),
+                request(json!({"body": "Hi"})),
+            ))),
+            "not_found",
+        ),
+        (
+            "a reply to no such comment",
+            kind(block_on(reply_to_review_comment(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                "c99".into(),
+                "Hi".into(),
+            ))),
+            "not_found",
+        ),
+        (
+            "a poke of no such review",
+            kind(block_on(poke_review(state(), default(), p1(), cr9(), None))),
+            "not_found",
+        ),
+        (
+            "a decision that isn't one",
+            kind(block_on(submit_review_decision(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                request(json!({"decision": "maybe"})),
+            ))),
+            "invalid",
+        ),
+        (
+            "tasks of no such review",
+            kind(block_on(set_review_tasks(
+                state(),
+                default(),
+                p1(),
+                cr9(),
+                Vec::new(),
+            ))),
+            "not_found",
+        ),
+        (
+            "a closing that isn't one",
+            kind(block_on(close_review(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                request(json!("closed")),
+            ))),
+            "invalid",
+        ),
+        (
+            "a draft that isn't one",
+            kind(block_on(add_review_draft(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                request(json!(7)),
+            ))),
+            "invalid",
+        ),
+        (
+            "an edit of no such draft",
+            kind(block_on(update_review_draft(
+                state(),
+                default(),
+                p1(),
+                cr1(),
+                "d99".into(),
+                "Hi".into(),
+            ))),
+            "not_found",
+        ),
+        (
+            "no such workspace",
+            kind(block_on(list_review_drafts(
+                state(),
+                workspace_id("gone"),
+                p1(),
+                cr1(),
+            ))),
+            "not_found",
+        ),
+        (
+            "no such project",
+            kind(block_on(remove_review_draft(
+                state(),
+                default(),
+                project_id("p9"),
+                cr1(),
+                "d1".into(),
+            ))),
+            "not_found",
+        ),
+    ] {
+        assert_eq!(refused, expected, "{what}");
+    }
+    assert_eq!(written(&atm), before);
+}

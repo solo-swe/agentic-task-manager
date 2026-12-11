@@ -541,3 +541,6 @@ pub async fn logo(
 ) -> Result<Option<FileData>, AppError> {
     logo_of(&state.workspaces, &workspace, &project)
 }
+
+#[cfg(test)]
+mod tests;

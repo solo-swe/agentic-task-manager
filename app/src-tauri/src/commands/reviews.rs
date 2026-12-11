@@ -308,3 +308,6 @@ pub async fn remove_review_draft(
         json!({ "review": review, "draft": draft, "removed": true }),
     ))
 }
+
+#[cfg(test)]
+mod tests;

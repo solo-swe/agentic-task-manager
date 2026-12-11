@@ -63,3 +63,6 @@ pub async fn timeline(
     let workspace = state.workspaces.workspace(&workspace)?;
     Ok(Json(json!(timeline::of_workspace(&workspace, window, now))))
 }
+
+#[cfg(test)]
+mod tests;

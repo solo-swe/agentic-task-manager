@@ -11936,13 +11936,13 @@
       "description": "Improve atm's unit tests, together with the user, in a live session: what to improve and in what order is decided as it goes.\n\n## Measure\nThe testing conventions in `AGENTS.md`: every case a unit promises, not a coverage number; a unit test tests its unit alone, with hand-written fakes behind a trait (in TypeScript, a stub of the module or the API).\n\n## Scope\nThe dashboard's Vitest tests (`dashboard/tests/unit/`) and the Rust crates' unit tests (`crates/`, `app/src-tauri/`), as the session picks.\n\n## Done\nWhat the session agreed is in, the checks pass, and the change is reviewed.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-08T22:23:09Z",
-      "updated_at": "2026-12-10T15:02:00Z",
+      "updated_at": "2026-12-11T02:56:55Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12004,7 +12004,9 @@
           "text": "lease expired (claude:04883633)"
         }
       ],
-      "commit": "f4af870ccfe6ee49cbbbc58ae47ccf37edc086c2"
+      "commit": "f4af870ccfe6ee49cbbbc58ae47ccf37edc086c2",
+      "started_at": "2026-12-11T02:56:55Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a25f46-62ca-7571-bfe6-146aaded1779",
@@ -13714,13 +13716,13 @@
       "description": "Follow-up of ATM-925 (CR-299): the coordination record (claims and leases, shared by a clone's worktrees) is still text.\n\n## Do\n- A claim's entry (`coordination/entry.rs`): its task (`TaskId`), agent (`Actor`), branch and worktree.\n- A branch name type (atm-common's `valid_branch` is its rule), for `AgentAtWork.branch`, `default_base` and `meta.workflow.base`.\n- `leases`' agent.\n- Read as the task file is: a stored value that isn't its type reads as absent, doctor names it.\n\n## Done\nNo ID, branch or path in the coordination record kept as text; the output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:42Z",
-      "updated_at": "2026-12-11T01:20:43Z",
+      "updated_at": "2026-12-11T02:55:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13741,15 +13743,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T01:20:43Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T01:20:43Z",
           "kind": "review",
           "text": "CR-305: ATM-941: the coordination record and branch names typed",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T02:55:47Z",
+          "kind": "note",
+          "text": "Approved: in CR-305 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T02:55:51Z",
+          "kind": "outcome",
+          "text": "CR-305 approved: the coordination record and branch names typed (d06e919)",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T01:20:43Z",
+          "to": "2026-12-11T02:55:47Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T02:55:51Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26261-71c7-7170-860f-6ae65aacf177",
@@ -13762,13 +13784,13 @@
       "description": "Follow-up of ATM-925 (CR-299): atm-vcs's `VersionControl` takes and gives revisions and paths as text.\n\n## Do\n- Revisions: `head`, `resolve`, `resolve_tree`, `commit`'s result, `commits_between`, `first_commit_adding`, `blob_in`: `ObjectId` (a full object ID) where git has answered, `Rev` where a name is asked for.\n- Paths: a path in the repository (from its root) for `file_stamp`, `read_file`, `ignored`, `tracked`, `submodule_of`, `paths`, `changes_under`, `commit`'s files, `listed_files`' entries.\n- atm-lib's callers: `record_commit`'s `rev`, the paths `commit_task` gives git, `Member::head` (now parsed from the text).\n- The fake (`FakeRepository`) and the mock follow.\n\n## Done\nNo revision or path in `VersionControl` kept as text; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:43Z",
-      "updated_at": "2026-12-11T01:35:38Z",
+      "updated_at": "2026-12-11T02:56:22Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13789,15 +13811,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T01:35:38Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T01:35:38Z",
           "kind": "review",
           "text": "CR-306: ATM-942: version control's revisions and paths typed",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T02:56:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-306 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T02:56:22Z",
+          "kind": "outcome",
+          "text": "CR-306 approved: object IDs and project paths typed through version control (1275887)",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T01:35:38Z",
+          "to": "2026-12-11T02:56:18Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T02:56:22Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2626c-39eb-702c-bfbc-a7ca8f97d698",
@@ -13878,13 +13920,13 @@
       "description": "No `serde_json::Value` in production code: every piece of JSON atm reads or writes is a type of its own (the user, after CR-299). Tests may keep building their fixtures with `json!`.\n\nAbout 70 production files use it today, in four groups:\n\n1. **Records that keep what atm doesn't read.** `ProjectRecord` and `json_record.rs` keep the task file's unknown fields and malformed values as `Value`, so they are written back byte for byte and doctor can name them. Keep that guarantee with a type that isn't `Value`, such as `serde_json::value::RawValue` (the stored text, untouched) for what atm doesn't read. Doctor's messages still quote what was stored.\n2. **The merge drivers and migrations** (`jsongit/merge.rs`, `inbox_merge.rs`, `migrate.rs`, `migrate/phases.rs`, `migrate/keys.rs`). They merge or upgrade files from any version, malformed ones too. They work on the typed records, with group 1's raw parts for what they don't read. A migration of an old format reads that format's own type.\n3. **Response bodies built with `json!`.** The app's commands answer `Json(Value)` (`reads.rs`, `reviews.rs`, `inbox.rs`, `workspaces.rs`, `timeline.rs`), and atm-api's routes build theirs the same way. Each answer becomes a `Serialize` struct, the same JSON as before (the REST API's and the dashboard's tests say so). For the app, each also derives `specta::Type`, so the bindings name each answer's type instead of `Json`, and the dashboard reads typed answers.\n4. **Request bodies and small reads:** review requests (`review_requests/bodies.rs`), the claim hook's payload, the lock owner, `server_record`, the CLI's settings and `meta` editing, and the agent hooks. Each is a `Deserialize` struct, with what it can't read as missing (the lenient readers).\n\nThe JSON on disk, over REST and over IPC stays the same. The CLI suite, the REST tests and the dashboard's tests check that.\n\n## Done\n`grep -rw Value` finds `serde_json::Value` only in tests; the bindings have no `Json` answers left; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a2626c-39eb-702c-bfbc-a7ca8f97d698"
       ],
       "files": [],
       "created_at": "2026-12-11T00:26:56Z",
-      "updated_at": "2026-12-11T02:53:37Z",
+      "updated_at": "2026-12-11T02:56:47Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13895,7 +13937,7 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 944,
-      "commit": "c4067796bb972935e6954153a417982427e17c63",
+      "commit": "04e44dcd45ab3d701d3869bdeee5fe58e3095cd5",
       "blocks": [
         {
           "from": "2026-12-11T02:23:15Z",
@@ -13916,10 +13958,44 @@
           "kind": "answer",
           "text": "The task records, merge drivers and migrations (json_record layout, jsongit merge, inbox_merge, migrate): Value is the generic JSON tree there on purpose (unknown fields kept in order, merges and migrations work on any field). Replace it with RawValue plus a canonicalizer of our own, or keep Value there as the one sanctioned use? → Keep Value there for now. A backlog task reconsiders it.; The app commands (app/src-tauri): typed answers need specta::Type on the atm-lib views, which reaches the task record layout across the crates. Do that cascade, or keep the app on Value for now? → Keep the app on Value for now. The same backlog task reconsiders it.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T02:53:47Z",
+          "kind": "review",
+          "text": "CR-307: No serde_json Value where atm knows the shape",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T02:56:41Z",
+          "kind": "note",
+          "text": "Approved: in CR-307 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T02:56:47Z",
+          "kind": "outcome",
+          "text": "CR-307 approved: JSON atm knows the shape of typed (c406779, 04e44dc). Value kept in the records, merge drivers, migrations and the app, reconsidered in ATM-945",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-11T02:53:37Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "code_reviews": [
+        {
+          "id": "01a26305-656c-70ee-9048-738f1fb27c65",
+          "ref": "CR-307"
+        }
+      ],
+      "review_requested_at": "2026-12-11T02:53:47Z",
+      "reviews": [
+        {
+          "from": "2026-12-11T02:53:47Z",
+          "to": "2026-12-11T02:56:41Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T02:56:47Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26305-22f6-7226-96fb-077b314cf5f0",
