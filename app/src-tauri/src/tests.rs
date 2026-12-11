@@ -5,6 +5,8 @@
 use super::*;
 use serde_json::{Value, json};
 
+mod ipc;
+
 /// I25 (T-461): the main window's capability allows exactly the app's own commands (the manifest in build.rs), one
 /// permission each, and no core or plugin API
 #[test]

@@ -72,83 +72,98 @@ pub(crate) fn workspace_or_none<'de, D: serde::Deserializer<'de>>(
 // What the app serves on its own `atm:` scheme (`assets`), embedded by build.rs
 include!(concat!(env!("OUT_DIR"), "/atm_assets.rs"));
 
+/// The app's commands, on the runtime `$runtime`: the one list, which [`commands`] gives Tauri and the TypeScript types
+/// (each also in `build.rs`'s manifest and the main window's capability), and the IPC tests the mock runtime. A macro,
+/// as specta's list can't be generic over the runtime.
+macro_rules! app_commands {
+    ($runtime:ty) => {
+        tauri_specta::Builder::<$runtime>::new().commands(tauri_specta::collect_commands![
+            version,
+            list_workspaces,
+            list_projects,
+            workspace_members,
+            search,
+            project_tasks,
+            project_stats,
+            claims,
+            worktrees,
+            document,
+            file,
+            logo,
+            project_reviews,
+            project_review,
+            subscribe_workspace::<$runtime>,
+            subscribe_project::<$runtime>,
+            subscribe_working_copy::<$runtime>,
+            unsubscribe::<$runtime>,
+            agents_status,
+            connect_agents,
+            create_review,
+            close_review,
+            set_review_tasks,
+            submit_review_decision,
+            add_review_comment,
+            update_review_comment,
+            reply_to_review_comment,
+            poke_review,
+            list_review_drafts,
+            add_review_draft,
+            update_review_draft,
+            remove_review_draft,
+            project_inbox,
+            project_documents,
+            add_inbox_item,
+            edit_inbox_item,
+            decide_inbox_item,
+            reply_inbox_item,
+            inbox_asked,
+            project_timeline,
+            timeline,
+            create_workspace::<$runtime>,
+            edit_workspace::<$runtime>,
+            delete_workspace::<$runtime>,
+            add_workspace_project::<$runtime>,
+            set_up_workspace_project::<$runtime>,
+            remove_workspace_project::<$runtime>,
+            prune_workspace::<$runtime>,
+            choose_folder::<$runtime>,
+            subscribe_links::<$runtime>,
+            check_update::<$runtime>,
+            install_update::<$runtime>,
+            restart_app::<$runtime>,
+            shell,
+            set_title::<$runtime>,
+            open_window::<$runtime>,
+            subscribe_menu::<$runtime>,
+            menu::<$runtime>,
+            menu_state::<$runtime>,
+            minimize::<$runtime>,
+            toggle_maximize::<$runtime>,
+            close_window::<$runtime>,
+            start_dragging::<$runtime>,
+            save_tabs::<$runtime>,
+            restored_tabs::<$runtime>,
+            pinned_tabs,
+            set_pinned_tabs::<$runtime>,
+            subscribe_pinned_tabs::<$runtime>,
+            reload_window::<$runtime>,
+            needs_you::<$runtime>,
+            open_url::<$runtime>,
+        ])
+    };
+}
+
 /// The app's commands, for Tauri and for the TypeScript types (each also in `build.rs`'s manifest and the main
 /// window's capability).
 #[must_use]
 pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
-    tauri_specta::Builder::<tauri::Wry>::new().commands(tauri_specta::collect_commands![
-        version,
-        list_workspaces,
-        list_projects,
-        workspace_members,
-        search,
-        project_tasks,
-        project_stats,
-        claims,
-        worktrees,
-        document,
-        file,
-        logo,
-        project_reviews,
-        project_review,
-        subscribe_workspace::<tauri::Wry>,
-        subscribe_project::<tauri::Wry>,
-        subscribe_working_copy::<tauri::Wry>,
-        unsubscribe::<tauri::Wry>,
-        agents_status,
-        connect_agents,
-        create_review,
-        close_review,
-        set_review_tasks,
-        submit_review_decision,
-        add_review_comment,
-        update_review_comment,
-        reply_to_review_comment,
-        poke_review,
-        list_review_drafts,
-        add_review_draft,
-        update_review_draft,
-        remove_review_draft,
-        project_inbox,
-        project_documents,
-        add_inbox_item,
-        edit_inbox_item,
-        decide_inbox_item,
-        reply_inbox_item,
-        inbox_asked,
-        project_timeline,
-        timeline,
-        create_workspace::<tauri::Wry>,
-        edit_workspace::<tauri::Wry>,
-        delete_workspace::<tauri::Wry>,
-        add_workspace_project::<tauri::Wry>,
-        set_up_workspace_project::<tauri::Wry>,
-        remove_workspace_project::<tauri::Wry>,
-        prune_workspace::<tauri::Wry>,
-        choose_folder::<tauri::Wry>,
-        subscribe_links::<tauri::Wry>,
-        check_update,
-        install_update,
-        restart_app,
-        shell,
-        set_title::<tauri::Wry>,
-        open_window::<tauri::Wry>,
-        subscribe_menu::<tauri::Wry>,
-        menu::<tauri::Wry>,
-        menu_state::<tauri::Wry>,
-        minimize::<tauri::Wry>,
-        toggle_maximize::<tauri::Wry>,
-        close_window::<tauri::Wry>,
-        start_dragging::<tauri::Wry>,
-        save_tabs::<tauri::Wry>,
-        restored_tabs::<tauri::Wry>,
-        pinned_tabs,
-        set_pinned_tabs::<tauri::Wry>,
-        subscribe_pinned_tabs::<tauri::Wry>,
-        reload_window::<tauri::Wry>,
-        needs_you::<tauri::Wry>,
-        open_url::<tauri::Wry>,
-    ])
+    app_commands!(tauri::Wry)
+}
+
+/// The app's commands on the mock runtime, for the tests that call them as the page does.
+#[cfg(test)]
+pub(crate) fn mock_commands() -> tauri_specta::Builder<tauri::test::MockRuntime> {
+    app_commands!(tauri::test::MockRuntime)
 }
 
 /// Start the app: one instance (opening it again focuses the window in front), the user's registry in its state, the
@@ -195,8 +210,21 @@ pub fn run() {
                 windows::dress(&window);
                 app.state::<AppState>().session().opened(window.label());
             }
-            // The windows as they were when the app last quit, with their tabs (T-518)
-            session::restore(app.handle());
+            // The windows as they were when the app last quit, with their tabs (T-518), from the app's data folder
+            if let Ok(folder) = app.path().app_data_dir() {
+                let screens: Vec<session::Screen> = app
+                    .available_monitors()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|m| session::Screen {
+                        x: m.position().x,
+                        y: m.position().y,
+                        width: m.size().width,
+                        height: m.size().height,
+                    })
+                    .collect();
+                session::restore(app.handle(), folder.join(session::FILE), &screens);
+            }
             Ok(())
         })
         .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()))

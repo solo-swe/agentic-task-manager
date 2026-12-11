@@ -318,6 +318,22 @@ fn errors_keep_their_kind_and_message() {
     }
 }
 
+/// What the window, a file or JSON fail at is a failure, with what they said
+#[test]
+fn a_window_file_or_json_error_is_a_failure_with_its_message() {
+    assert_eq!(
+        AppError::from(tauri::Error::WindowNotFound),
+        AppError::Failed(tauri::Error::WindowNotFound.to_string())
+    );
+    assert_eq!(
+        AppError::from(std::io::Error::other("disk full")),
+        AppError::Failed("disk full".into())
+    );
+    let json = serde_json::from_str::<Value>("{").expect_err("not JSON");
+    let said = json.to_string();
+    assert_eq!(AppError::from(json), AppError::Failed(said));
+}
+
 /// The page's task filters are `atm task list`'s: each named as the REST route's query parameter (`type`, not
 /// `type_`), each handed on to atm-lib as it came
 #[test]

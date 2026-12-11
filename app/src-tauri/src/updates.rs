@@ -85,7 +85,7 @@ fn installable(current: &str, offered: &str) -> Result<(), String> {
 /// The manifest can't be fetched or read.
 #[tauri::command]
 #[specta::specta]
-pub async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, AppError> {
+pub async fn check_update<R: Runtime>(app: AppHandle<R>) -> Result<Option<UpdateInfo>, AppError> {
     let Some(updater) = updater(&app)? else {
         return Ok(None);
     };
@@ -162,8 +162,8 @@ impl Progress {
 /// The download fails, its signature doesn't verify, or it can't be installed; the running app stays as it is.
 #[tauri::command]
 #[specta::specta]
-pub async fn install_update(
-    app: AppHandle,
+pub async fn install_update<R: Runtime>(
+    app: AppHandle<R>,
     progress: Channel<UpdateProgress>,
 ) -> Result<bool, AppError> {
     let failed = |e: tauri_plugin_updater::Error| AppError::Failed(e.to_string());
@@ -201,7 +201,7 @@ pub async fn install_update(
     clippy::needless_pass_by_value,
     reason = "Tauri hands a command its AppHandle by value"
 )]
-pub fn restart_app(app: AppHandle) {
+pub fn restart_app<R: Runtime>(app: AppHandle<R>) {
     app.request_restart();
 }
 

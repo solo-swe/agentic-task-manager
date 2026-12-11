@@ -3,14 +3,52 @@
 //! not in `tests/`: the commands' handler macros and the app's context are this crate's.)
 
 use super::commands::{
-    AppError, ReloadAnswer, ReviewFilters, TaskFilters, claims_of, document_of, documents_of,
-    file_of, fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of,
-    projects_of, review_of, reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
+    AppError, ReloadAnswer, ReviewFilters, TaskFilters, document_of, documents_of, file_of,
+    fresh_claims, fresh_projects, fresh_tasks, fresh_worktrees, logo_of, members_of, review_of,
+    reviews_of, search_in, stats_of, workspaces_of,
 };
 use super::*;
 use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+
+/// A reload's answer with no tag known: always its body
+fn body_of(answer: Result<ReloadAnswer, AppError>) -> Result<Value, AppError> {
+    answer.map(|a| a.body.expect("a body with no tag known").0)
+}
+
+/// The projects route's answer
+fn projects_of(workspaces: &atm_lib::Workspaces, w: &WorkspaceId) -> Result<Value, AppError> {
+    body_of(fresh_projects(workspaces, w, None))
+}
+
+/// The tasks route's answer
+fn tasks_of(
+    workspaces: &atm_lib::Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+    filters: TaskFilters,
+) -> Result<Value, AppError> {
+    body_of(fresh_tasks(workspaces, w, p, filters, None))
+}
+
+/// The claims route's answer
+fn claims_of(
+    workspaces: &atm_lib::Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<Value, AppError> {
+    body_of(fresh_claims(workspaces, w, p, None))
+}
+
+/// The worktrees route's answer
+fn worktrees_of(
+    workspaces: &atm_lib::Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<Value, AppError> {
+    body_of(fresh_worktrees(workspaces, w, p, None))
+}
 
 /// `id` as a workspace's ID, which a test gives as a valid one
 fn workspace_named(id: &str) -> WorkspaceId {

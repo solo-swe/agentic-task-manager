@@ -72,17 +72,20 @@ pub fn guarded<R: Runtime>(
     }
 }
 
+/// Whether a webview goes to `url` ([`may_load`]); one refused is said on stderr.
+fn navigates(url: &Url) -> bool {
+    let allowed = may_load(url);
+    if !allowed {
+        eprintln!("atm-app: a webview's navigation to {url} was refused");
+    }
+    allowed
+}
+
 /// The guard on every webview's navigation, as a plugin, so the windows made from the configuration have it too.
 #[must_use]
 pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("atm-navigation")
-        .on_navigation(|_webview, url| {
-            let allowed = may_load(url);
-            if !allowed {
-                eprintln!("atm-app: a webview's navigation to {url} was refused");
-            }
-            allowed
-        })
+        .on_navigation(|_webview, url| navigates(url))
         .build()
 }
 
@@ -193,6 +196,13 @@ mod tests {
                 "only the app's page calls the app's commands"
             ))
         );
+    }
+
+    /// The guard lets a webview go where it may load, and refuses anywhere else
+    #[test]
+    fn the_guard_lets_a_webview_go_only_where_it_may_load() {
+        assert!(navigates(&url("tauri://localhost/tasks-dashboard.html")));
+        assert!(!navigates(&url("https://example.com/")));
     }
 
     /// A development build's page comes from the dev server; a release build's never does

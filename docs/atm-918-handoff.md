@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 and ATM-948 done; ATM-949 in review (their sections below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948 and ATM-949 done; ATM-950 in review (their sections below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1348,6 +1348,34 @@ atm-db from 94.62% to 97.65% unit line coverage (113 lines missed of 4821), atm-
 Left, each with its task: migrate's stop of an older atm's dashboard server (`whoami`, `terminate`: processes,
 ATM-954); the lock's poll sleeps and Windows' pending delete (waiting on the clock, ATM-953); the store's
 subscription to the real watcher (ATM-953); the single lines the close sweeps up (ATM-956).
+
+## ATM-950: the app's cases
+
+The app from 89.79% to 91.54% unit line coverage (272 lines missed of 3216; floor raised to it). The count is smaller
+than before as inline test modules moved to files of their own, which the report leaves out as test code. What was done:
+
+- **Every command called as the page calls it.** The command list is one `app_commands!` macro, expanded for the
+  real runtime (`commands()`) and, in tests, the mock (`mock_commands()`): specta's list can't be generic over the
+  runtime. `tests/ipc.rs` mounts it behind the page's guard on a mock app and calls each command of build.rs's
+  manifest by name: each is reached, never "not found", and arguments are read by their names and types.
+- **The menu's decision out of setting it.** `front_menus` (the window in front's menus, with what its page reports
+  and its workspace's places) is unit-tested; `menu/bar.rs` keeps `refresh`, which sets the native bar.
+  `Platform::current` is one function per platform (`#[cfg]`), so each build has only its own.
+- **The session restored on the mock.** `session::restore` takes the session file's path and the screens; the
+  app's start looks up the data folder and the monitors. Tested: the windows coming back (the first in `main`, the
+  others in new ones), their tabs, the pins, a frame put back only on a screen, no file.
+- **Dead code and test-only API gone.** `projects_of`, `tasks_of`, `claims_of` and `worktrees_of` were used only by
+  the integration tests: they are now helpers there over the `fresh_*` reads. `front_or_new`'s branch for a new
+  `window-n` couldn't run (`front` finds any open window), and `external_url`'s host check couldn't either (the URL
+  standard reads no web URL without one). The window commands' errors go through `From<tauri::Error>`, now tested
+  with the I/O and JSON conversions. The navigation guard is a named function, unit-tested.
+- Inline test modules moved out (`menu`, `session`, `windows`), the menu's state-folder test to
+  `menu/integration_tests.rs`.
+
+Left for ATM-955 (in its description): each command's `#[tauri::command]` line, which llvm-cov counts for the real
+runtime's expansion apart from the mock's that the IPC test runs; and the code only the real app runs: setting the
+menu bar, the folder dialog, the opener, notifications, the release-only updater, and the start in `lib.rs`. A few `?`
+error paths the mock can't produce stay (a shortcut Tauri can't read, a window that can't unmaximize).
 
 ## The stores' contracts
 

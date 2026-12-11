@@ -103,17 +103,9 @@ pub fn front<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
         .or_else(|| app.webview_windows().into_values().next())
 }
 
-/// The window in front, or a new one when none is open (`main` again if it is gone).
+/// The window in front, or `main` made again when no window is open ([`front`] finds any that is).
 pub fn front_or_new<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
-    front(app).or_else(|| {
-        let state = app.state::<AppState>();
-        let label = if app.get_webview_window(MAIN).is_none() {
-            MAIN.to_owned()
-        } else {
-            state.new_window_label()
-        };
-        build_window(app, &label).ok()
-    })
+    front(app).or_else(|| build_window(app, MAIN).ok())
 }
 
 /// Bring `window` to the front.
@@ -123,10 +115,6 @@ pub fn focus<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.set_focus();
 }
 
-fn failed(e: &tauri::Error) -> AppError {
-    AppError::Failed(e.to_string())
-}
-
 /// Minimize the calling window (the page's button, on Windows and Linux).
 ///
 /// # Errors
@@ -134,7 +122,7 @@ fn failed(e: &tauri::Error) -> AppError {
 #[tauri::command]
 #[specta::specta]
 pub async fn minimize<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppError> {
-    window.minimize().map_err(|e| failed(&e))
+    Ok(window.minimize()?)
 }
 
 /// Maximize the calling window, or restore it when it is maximized (the page's button, a double click on its bars):
@@ -145,12 +133,12 @@ pub async fn minimize<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppErr
 #[tauri::command]
 #[specta::specta]
 pub async fn toggle_maximize<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppError> {
-    if window.is_maximized().map_err(|e| failed(&e))? {
-        window.unmaximize()
+    if window.is_maximized()? {
+        window.unmaximize()?;
     } else {
-        window.maximize()
+        window.maximize()?;
     }
-    .map_err(|e| failed(&e))
+    Ok(())
 }
 
 /// Close the calling window, as a click on the system's close button would (its close handling runs).
@@ -160,7 +148,7 @@ pub async fn toggle_maximize<R: Runtime>(window: WebviewWindow<R>) -> Result<(),
 #[tauri::command]
 #[specta::specta]
 pub async fn close_window<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppError> {
-    window.close().map_err(|e| failed(&e))
+    Ok(window.close()?)
 }
 
 /// Start dragging the calling window (a mouse-down on its bars outside their controls): the app's own command, as
@@ -171,7 +159,7 @@ pub async fn close_window<R: Runtime>(window: WebviewWindow<R>) -> Result<(), Ap
 #[tauri::command]
 #[specta::specta]
 pub async fn start_dragging<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppError> {
-    window.start_dragging().map_err(|e| failed(&e))
+    Ok(window.start_dragging()?)
 }
 
 /// What the calling window has of the platform's own (§1a).
@@ -217,146 +205,4 @@ pub async fn open_window<R: Runtime>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_shell_is_the_platforms() {
-        let shell = shell_of();
-        assert_eq!(shell.system_menu_bar, cfg!(target_os = "macos"));
-        assert_eq!(shell.system_window_buttons, cfg!(target_os = "macos"));
-    }
-
-    #[test]
-    fn a_title_has_no_control_characters_and_a_limit() {
-        assert_eq!(title_of("atm (2)"), "atm (2)");
-        assert_eq!(title_of("a\nb\u{7}c"), "abc");
-        assert_eq!(title_of(&"x".repeat(500)).chars().count(), MAX_TITLE);
-        assert_eq!(title_of(""), "");
-        // At the limit it is whole, counted in characters, not bytes; control characters don't count towards it
-        let at_limit = "ü".repeat(MAX_TITLE);
-        assert_eq!(title_of(&at_limit), at_limit);
-        assert_eq!(title_of(&format!("\n{at_limit}")), at_limit);
-        assert_eq!(title_of(&format!("{at_limit}x")), at_limit);
-    }
-
-    /// A mock app with the app's state (its workspaces, of an atm of memory parts with nothing in it) and the given
-    /// windows.
-    fn app_with(windows: &[&str]) -> tauri::App<tauri::test::MockRuntime> {
-        let app = tauri::test::mock_builder()
-            .manage(AppState::new(
-                atm_lib::runtime::MemoryRuntime::default().workspaces(),
-            ))
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .expect("the mock app");
-        for label in windows {
-            WebviewWindowBuilder::new(&app, *label, WebviewUrl::default())
-                .build()
-                .expect("a window");
-        }
-        app
-    }
-
-    /// The window in front is the one focused last while it is open, else `main`, else any; none without a window
-    #[test]
-    fn the_window_in_front_is_the_last_focused_still_open() {
-        let front_of = |app: &tauri::App<tauri::test::MockRuntime>| {
-            front(app.handle()).map(|w| w.label().to_owned())
-        };
-        assert_eq!(front_of(&app_with(&[])), None);
-        let app = app_with(&[MAIN, "window-1"]);
-        assert_eq!(front_of(&app).as_deref(), Some(MAIN), "nothing focused yet");
-        app.state::<AppState>().focused("window-1");
-        assert_eq!(front_of(&app).as_deref(), Some("window-1"));
-        app.state::<AppState>().focused("window-9");
-        assert_eq!(
-            front_of(&app).as_deref(),
-            Some(MAIN),
-            "the one focused is gone"
-        );
-        let others = app_with(&["window-3"]);
-        assert_eq!(front_of(&others).as_deref(), Some("window-3"), "no main");
-    }
-
-    /// With no window open, a link or a second instance gets a new `main`
-    #[test]
-    fn with_no_window_open_main_is_made_again() {
-        let app = app_with(&[]);
-        let window = front_or_new(app.handle()).expect("a window");
-        assert_eq!(window.label(), MAIN);
-        assert!(app.get_webview_window(MAIN).is_some());
-        // Now there is one: it is the one in front, no other is made
-        let again = front_or_new(app.handle()).expect("a window");
-        assert_eq!(again.label(), MAIN);
-        assert_eq!(app.webview_windows().len(), 1);
-    }
-
-    /// `open_window` checks its address before it makes anything; a page's address waits for the new window's page
-    #[test]
-    fn a_new_window_opens_at_a_checked_address_only() {
-        let app = app_with(&[MAIN]);
-        let open = |address: &str| {
-            tauri::async_runtime::block_on(open_window(
-                app.handle().clone(),
-                app.state::<AppState>(),
-                address.to_owned(),
-            ))
-        };
-        for refused in ["/api/v2/workspaces", "https://example.com", ""] {
-            assert!(
-                matches!(open(refused), Err(AppError::Invalid(_))),
-                "{refused}"
-            );
-        }
-        assert_eq!(app.webview_windows().len(), 1, "no window for a refusal");
-        assert_eq!(open("/projects/abc/list?task=T-1"), Ok(()));
-        assert!(app.get_webview_window("window-1").is_some());
-        let state = app.state::<AppState>();
-        assert_eq!(
-            state
-                .links()
-                .subscribe("window-1", tauri::ipc::Channel::new(|_| Ok(())))
-                .as_deref(),
-            Some("/projects/abc/list?task=T-1")
-        );
-        // The refusals took no label
-        assert_eq!(state.new_window_label(), "window-2");
-    }
-
-    /// The page's window buttons and title each reach its window; the shell is the platform's
-    #[test]
-    fn the_pages_window_commands_reach_its_window() {
-        use tauri::async_runtime::block_on;
-        let app = app_with(&[MAIN]);
-        let window = app.get_webview_window(MAIN).expect("main");
-        assert_eq!(block_on(minimize(window.clone())), Ok(()));
-        focus(&window);
-        assert_eq!(block_on(toggle_maximize(window.clone())), Ok(()));
-        assert_eq!(block_on(start_dragging(window.clone())), Ok(()));
-        assert_eq!(block_on(set_title(window.clone(), "a\nb".into())), Ok(()));
-        assert_eq!(shell(), shell_of());
-        assert_eq!(block_on(close_window(window)), Ok(()));
-    }
-
-    #[test]
-    fn a_window_opens_only_at_one_of_the_dashboards_pages() {
-        for (address, page) in [
-            ("/projects/abc/list?task=T-1", "/projects/abc/list?task=T-1"),
-            ("/w/work/board", "/w/work/board"),
-            ("/", "/"),
-        ] {
-            assert_eq!(page_address(address).as_deref(), Some(page), "{address}");
-        }
-        for address in [
-            "projects/abc",
-            "//example.com/projects",
-            "/api/v2/workspaces",
-            "/projects/../api",
-            "https://example.com",
-            "/projects/abc#x",
-            "",
-        ] {
-            assert_eq!(page_address(address), None, "{address}");
-        }
-    }
-}
+mod tests;

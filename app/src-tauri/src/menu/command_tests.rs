@@ -170,6 +170,35 @@ fn an_item_chosen_reaches_the_page_in_front_and_new_window_makes_one() {
     assert_eq!(received.try_iter().count(), 0, "the app's, not the page's");
 }
 
+/// The bar shows the menus of the window in front, with what its page reports checked and its workspace's places;
+/// before its page reports, nothing checked and the workspace opened last's
+#[test]
+fn the_bar_shows_the_menus_of_the_window_in_front() {
+    let (app, _main) = app();
+    let state = app.state::<AppState>();
+    let places = places_of(state.inner().workspaces(), None);
+    state.focused("main");
+    assert_eq!(
+        front_menus(app.handle()),
+        definition(Platform::current(), &MenuState::default(), &places),
+        "nothing reported yet"
+    );
+    let shown = MenuState {
+        view: Some("list".into()),
+        workspace: Some(workspace("work")),
+        ..MenuState::default()
+    };
+    state.menus().set_state("main", shown.clone());
+    assert_eq!(
+        front_menus(app.handle()),
+        definition(
+            Platform::current(),
+            &shown,
+            &places_of(state.inner().workspaces(), Some(&workspace("work")))
+        )
+    );
+}
+
 /// A page loading again drops its channel until it listens again; what its menu shows stays
 #[test]
 fn a_page_loading_again_drops_its_channel_and_keeps_its_state() {

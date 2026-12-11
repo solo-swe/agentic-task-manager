@@ -14266,11 +14266,11 @@
       "description": "Step 4 of the plan to 100% unit coverage. atm-db's migrate, paths, `interface.rs`'s default methods, the JSON store's files and claims, the merge driver's last cases; atm-fs's lock. Only the git config line of `setup.rs` and the real watcher stay adapters (on the allowlist).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T05:59:28Z",
+      "updated_at": "2026-12-11T06:10:42Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14283,7 +14283,43 @@
       "number": 949,
       "started_at": "2026-12-11T05:11:31Z",
       "started_by": "claude:04883633",
-      "commit": "296f18d619b075b16c169a4666fa8ba057b3a74d"
+      "commit": "d3e1c8611499755d6c63479acda4b3ba8b7511ba",
+      "code_reviews": [
+        {
+          "id": "01a263b8-66db-77b8-9f47-740a3218cc94",
+          "ref": "CR-312"
+        }
+      ],
+      "review_requested_at": "2026-12-11T06:09:19Z",
+      "notes": [
+        {
+          "at": "2026-12-11T06:09:19Z",
+          "kind": "review",
+          "text": "CR-312: atm-db and atm-fs unit-tested case by case, one git runner, the watcher and lock adapters",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T06:10:35Z",
+          "kind": "note",
+          "text": "Approved: in CR-312 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T06:10:42Z",
+          "kind": "outcome",
+          "text": "atm-db 97.65 and atm-fs 96.24 percent unit coverage, one git runner given to every store, the watcher and lock system parts as adapters, approved in CR-312",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T06:09:19Z",
+          "to": "2026-12-11T06:10:35Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T06:10:42Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d4d4c253a7",
@@ -14296,11 +14332,11 @@
       "description": "Step 5 of the plan to 100% unit coverage. The menu's what-to-show taken out of `refresh` into a function and tested (only `set_menu` stays an adapter), the session's restore against the mock's screens, `external.rs`, `state.rs`, the rest of reads, workspaces and reviews.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:56:20Z",
+      "updated_at": "2026-12-11T06:09:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14310,7 +14346,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 950
+      "number": 950,
+      "started_at": "2026-12-11T06:09:21Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d5ba6c0d54",
@@ -14436,14 +14474,14 @@
       "labels": [
         "tests"
       ],
-      "description": "Step 10 of the plan to 100% unit coverage. The CLI's `main.rs` becomes a thin `main` over `run(args, folder)` returning the exit code, tested by a table of commands; the app's `lib.rs` setup becomes a function tested on the mock app, only `tauri::Builder::run` left.",
+      "description": "Step 10 of the plan to 100% unit coverage. The CLI's `main.rs` becomes a thin `main` over `run(args, folder)` returning the exit code, tested by a table of commands; the app's `lib.rs` setup becomes a function tested on the mock app, only `tauri::Builder::run` left.\n\nFrom ATM-950, the app's lines no test can run, for the same decision:\n\n- Each command's `#[tauri::command]` line. The IPC unit test (`tests/ipc.rs`) calls every command of the manifest through the mock's handler (`mock_commands`, the same `app_commands!` list), but llvm-cov counts the real runtime's expansion in `commands()` apart, and only the real app runs it.\n- Native and system code: `menu/bar.rs` (setting the menu bar: the mock has no window menus, a real one is made only on the main thread), `choose_folder`'s dialog, `open_url`'s opener, the badge's notifications, `updates.rs` (the release-only updater, over the network), the workspace commands' refresh on the main thread.\n\nDecide how the gate names code only the real app runs: an allowlist kind checked by hand, or a smoke run of the built app.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T05:02:31Z",
+      "updated_at": "2026-12-11T06:20:10Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [

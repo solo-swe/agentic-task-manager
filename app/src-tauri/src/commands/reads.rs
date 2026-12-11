@@ -26,17 +26,6 @@ pub fn workspaces_of(workspaces: &Workspaces) -> Value {
     json!(workspaces.summary())
 }
 
-/// `GET /api/v2/workspaces/<w>/projects`: its projects with their summaries, worktrees and logos; opening it records
-/// it as the last opened.
-///
-/// # Errors
-/// No such workspace.
-pub fn projects_of(workspaces: &Workspaces, w: &WorkspaceId) -> Result<Value, AppError> {
-    let found = workspaces.workspace(w)?;
-    let _ = workspaces.opened(found.id());
-    Ok(json!({"projects": found.listing().projects()}))
-}
-
 /// `GET /api/v2/workspaces/<w>/members` (ATM-844): its projects as its file lists them, each with `missing`, for the
 /// Workspaces screen; it doesn't open the workspace.
 ///
@@ -46,8 +35,9 @@ pub fn members_of(workspaces: &Workspaces, w: &WorkspaceId) -> Result<Value, App
     Ok(json!({"members": workspaces.workspace(w)?.members()}))
 }
 
-/// [`projects_of`] for a reload (ATM-768): none when `known` is still the tag of what the list depends on (the
-/// listing's stamp, as the route's `ETag`), and then the list isn't worked out.
+/// `GET /api/v2/workspaces/<w>/projects`: its projects with their summaries, worktrees and logos, for a reload
+/// (ATM-768): none when `known` is still the tag of what the list depends on (the listing's stamp, as the route's
+/// `ETag`), and then the list isn't worked out. Opening it records it as the last opened.
 ///
 /// # Errors
 /// No such workspace.
@@ -64,11 +54,11 @@ pub fn fresh_projects(
     })
 }
 
-/// [`tasks_of`] for a reload: none when its task data, its archive, the filters and the other projects its tasks
-/// name are as they were (the tasks route's `ETag`). Task data too large is refused before anything else.
+/// `GET …/projects/<p>/tasks`, for a reload: none when its task data, its archive, the filters and the other projects
+/// its tasks name are as they were (the tasks route's `ETag`). Task data too large is refused before anything else.
 ///
 /// # Errors
-/// As [`tasks_of`].
+/// No such workspace or project, task data too large, a filter naming no such sprint or release.
 pub fn fresh_tasks(
     workspaces: &Workspaces,
     w: &WorkspaceId,
@@ -89,11 +79,11 @@ pub fn fresh_tasks(
     ReloadAnswer::of(known, &parts, || Ok(json!(member.tasks(&filters.into())?)))
 }
 
-/// [`claims_of`] for a reload: none when the claims store and the claims held now are as they were (an expired lease
-/// is left out without the store changing).
+/// `GET …/projects/<p>/claims`, for a reload: none when the claims store and the claims held now are as they were (an
+/// expired lease is left out without the store changing).
 ///
 /// # Errors
-/// As [`claims_of`].
+/// No such workspace or project.
 pub fn fresh_claims(
     workspaces: &Workspaces,
     w: &WorkspaceId,
@@ -106,10 +96,10 @@ pub fn fresh_claims(
     ReloadAnswer::of(known, &parts, || Ok(json!({"claims": held})))
 }
 
-/// [`worktrees_of`] for a reload: none when the working copies and the claims are as they were.
+/// `GET …/projects/<p>/worktrees`, for a reload: none when the working copies and the claims are as they were.
 ///
 /// # Errors
-/// As [`worktrees_of`].
+/// No such workspace or project.
 pub fn fresh_worktrees(
     workspaces: &Workspaces,
     w: &WorkspaceId,
@@ -129,20 +119,6 @@ pub fn fresh_worktrees(
 /// No such workspace.
 pub fn search_in(workspaces: &Workspaces, w: &WorkspaceId, q: &str) -> Result<Value, AppError> {
     Ok(json!(workspaces.workspace(w)?.search(q)))
-}
-
-/// `GET …/projects/<p>/tasks`.
-///
-/// # Errors
-/// No such workspace or project, task data too large, a filter naming no such sprint or release.
-pub fn tasks_of(
-    workspaces: &Workspaces,
-    w: &WorkspaceId,
-    p: &ProjectId,
-    filters: TaskFilters,
-) -> Result<Value, AppError> {
-    let member = workspaces.workspace(w)?.member(p)?;
-    Ok(json!(member.tasks(&filters.into())?))
 }
 
 /// `GET …/projects/<p>/stats` (ATM-722): the slice's IDs or keys (none, the whole project) and the period, in ms.
@@ -172,30 +148,6 @@ pub fn stats_of(
         to,
     };
     Ok(json!(workspaces.workspace(w)?.member(p)?.stats(&query)?))
-}
-
-/// `GET …/projects/<p>/claims`.
-///
-/// # Errors
-/// No such workspace or project.
-pub fn claims_of(
-    workspaces: &Workspaces,
-    w: &WorkspaceId,
-    p: &ProjectId,
-) -> Result<Value, AppError> {
-    Ok(json!({"claims": workspaces.workspace(w)?.member(p)?.claims()}))
-}
-
-/// `GET …/projects/<p>/worktrees`.
-///
-/// # Errors
-/// No such workspace or project.
-pub fn worktrees_of(
-    workspaces: &Workspaces,
-    w: &WorkspaceId,
-    p: &ProjectId,
-) -> Result<Value, AppError> {
-    Ok(json!({"worktrees": workspaces.workspace(w)?.member(p)?.worktrees()}))
 }
 
 /// `GET …/projects/<p>/documents?path=` (`&at=`: as a commit or tree has it, a review round's side).
@@ -365,7 +317,7 @@ pub async fn search(
 /// A project's tasks, with what atm derives for them; without them when `known` is still their tag.
 ///
 /// # Errors
-/// As [`tasks_of`].
+/// No such workspace or project, task data too large, a filter naming no such sprint or release.
 #[tauri::command]
 #[specta::specta]
 pub async fn project_tasks(
@@ -404,7 +356,7 @@ pub async fn project_stats(
 /// A project's live claims; none when `known` is still their tag.
 ///
 /// # Errors
-/// As [`claims_of`].
+/// No such workspace or project.
 #[tauri::command]
 #[specta::specta]
 pub async fn claims(
@@ -419,7 +371,7 @@ pub async fn claims(
 /// A project's working copies; none when `known` is still their tag.
 ///
 /// # Errors
-/// As [`worktrees_of`].
+/// No such workspace or project.
 #[tauri::command]
 #[specta::specta]
 pub async fn worktrees(
