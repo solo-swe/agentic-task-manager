@@ -701,53 +701,42 @@ pub struct ReviewLocation {
     pub header: ReviewHeader,
     /// The working copy's branch, none outside git or on a detached HEAD's copy that has none.
     pub branch: Option<atm_common::BranchName>,
-    /// The working copy's folder.
-    pub working_copy: PathBuf,
+    /// The working copy's folder, whose task folder its files are in; none for a review of the project's own review
+    /// store when the project has no folder (one in memory).
+    pub working_copy: Option<PathBuf>,
 }
 
-/// The reviews of every working copy of the project at `root` (its main checkout and its git worktrees, §3.10), each
-/// with its branch; a review in several (a branch merged into another) is listed once, from the first copy (the main).
+/// One of the project's working copies, to list the reviews in: its folder and the branch checked out there (the
+/// project's task store lists them: its main checkout and its git worktrees, §3.10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkingCopyFolder {
+    pub folder: PathBuf,
+    pub branch: Option<atm_common::BranchName>,
+}
+
+/// The reviews of the project's working copies `copies`, the first the project's own, each with its branch; a review in
+/// several (a branch merged into another) is listed once, from the first copy that has it.
 ///
 /// # Errors
-/// The main copy's reviews can't be read.
-pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
-    let worktrees = atm_fs::git::Git::system().ask(&["worktree", "list", "--porcelain"], root);
-    list_in(&working_copies(root, worktrees.as_deref()), filter)
-}
-
-/// The project's working copies: its folder `root` first, then each other one `git worktree list --porcelain` names
-/// (none outside git), once each.
-fn working_copies(root: &Path, worktree_list: Option<&str>) -> Vec<PathBuf> {
-    let mut copies = vec![root.to_path_buf()];
-    for line in worktree_list.unwrap_or_default().lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            let path = atm_common::pathtext::real(Path::new(path));
-            if !copies.contains(&path) {
-                copies.push(path);
-            }
-        }
-    }
-    copies
-}
-
-/// [`list_everywhere`] over the working copies `copies`, the first the project's own: refused when its reviews can't
-/// be read; another's that can't are passed over.
-fn list_in(copies: &[PathBuf], filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
+/// The first copy's reviews can't be read; another's that can't are passed over.
+pub fn list_everywhere(
+    copies: &[WorkingCopyFolder],
+    filter: &ReviewFilter,
+) -> Result<Vec<ReviewLocation>> {
     let mut found: Vec<ReviewLocation> = Vec::new();
     for (i, copy) in copies.iter().enumerate() {
-        let task_dir = copy.join(atm_common::TASK_DIR);
+        let task_dir = copy.folder.join(atm_common::TASK_DIR);
         let headers = match FileStore::open(&task_dir).and_then(|s| s.list_reviews(filter)) {
             Ok(headers) => headers,
             Err(e) if i == 0 => return Err(e),
             Err(_) => continue,
         };
-        let branch = atm_fs::git::checked_out_branch(copy);
         for header in headers {
             if !found.iter().any(|f| f.header.id == header.id) {
                 found.push(ReviewLocation {
                     header,
-                    branch: branch.clone(),
-                    working_copy: copy.clone(),
+                    branch: copy.branch.clone(),
+                    working_copy: Some(copy.folder.clone()),
                 });
             }
         }

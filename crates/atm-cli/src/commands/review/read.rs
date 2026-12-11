@@ -3,9 +3,9 @@
 use clap::Subcommand;
 
 use super::{
-    CommentFilter, CommentsFile, Context, Error, FileStore, Result, ReviewFilter, ReviewRef,
-    ReviewStore, RoundKind, WorkingFolder, comments_md, print_json, reference, reviews, rounds,
-    status_of, summary_line, vcs_of,
+    CommentFilter, CommentsFile, Context, FileStore, Result, ReviewFilter, ReviewRef, ReviewStore,
+    RoundKind, WorkingFolder, comments_md, print_json, reference, reviews, rounds, status_of,
+    summary_line, vcs_of,
 };
 use super::{ListedReview, ReviewDiff};
 
@@ -76,9 +76,6 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     .concat(),
                 task: wanted.flatten(),
             };
-            let root = project
-                .root()
-                .ok_or_else(|| Error::failed("no project here"))?;
             let store = reviews::store(project)?;
             let words: Vec<String> = search
                 .as_deref()
@@ -87,7 +84,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 .map(str::to_lowercase)
                 .collect();
             let mut found = Vec::new();
-            for f in reviews::list_naming(project, root, &filter)? {
+            for f in reviews::list_naming(project, &filter)? {
                 if no_task
                     || mine
                         && f.header.author.as_ref() != Some(&me)
@@ -96,9 +93,15 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                     continue;
                 }
                 if !words.is_empty() {
-                    let review = FileStore::open(&f.working_copy.join(atm_common::TASK_DIR))
-                        .and_then(|s| s.get_review(&ReviewRef(f.header.id.0.clone())))
-                        .or_else(|_| store.get_review(&f.header.reference))?;
+                    // From the working copy it was found in, else the project's own store
+                    let in_copy = f.working_copy.as_ref().map(|copy| {
+                        FileStore::open(&copy.join(atm_common::TASK_DIR))
+                            .and_then(|s| s.get_review(&ReviewRef(f.header.id.0.clone())))
+                    });
+                    let review = match in_copy {
+                        Some(Ok(review)) => review,
+                        _ => store.get_review(&f.header.reference)?,
+                    };
                     let mut text = format!("{} {}", review.header.title, review.summary);
                     for comment in review.comments() {
                         text.push(' ');
@@ -267,3 +270,6 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
     }
     Ok(0)
 }
+
+#[cfg(test)]
+mod tests;

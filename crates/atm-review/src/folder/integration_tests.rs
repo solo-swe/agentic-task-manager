@@ -1,11 +1,11 @@
 //! The folder store with git and the file system's watcher, for real: worktrees of one clone numbering reviews
-//! together, a review merged from a worktree listed once, and a subscription told of a change.
+//! together, listed together, a review merged from a worktree listed once, and a subscription told of a change.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{FileStore, list_everywhere};
+use super::{FileStore, WorkingCopyFolder, list_everywhere};
 use crate::model::{Actor, Patch, RoundKind, Status};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
 use atm_common::test_dir::TestDir;
@@ -36,6 +36,14 @@ fn new_review(title: &str) -> NewReview {
     }
 }
 
+/// The working copy at `folder`, on `branch` (as the task store lists git's worktrees)
+fn copy(folder: &Path, branch: &str) -> WorkingCopyFolder {
+    WorkingCopyFolder {
+        folder: folder.to_path_buf(),
+        branch: Some(atm_common::BranchName::parse(branch).unwrap()),
+    }
+}
+
 fn git(args: &[&str], cwd: &Path) {
     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
     all.extend_from_slice(args);
@@ -62,7 +70,8 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
     assert_eq!(there.create_review(new_review("two")).unwrap().number, 2);
     assert_eq!(here.create_review(new_review("three")).unwrap().number, 3);
 
-    let found = list_everywhere(&main, &ReviewFilter::default()).unwrap();
+    let copies = [copy(&main, "main"), copy(&wt, "agent-2")];
+    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
     let listed: Vec<(u32, Option<&str>)> = found
         .iter()
         .map(|f| {
@@ -92,7 +101,8 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
     git(&["commit", "-q", "-m", "review"], &main);
     git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
     // The worktree has the same review, committed
-    let found = list_everywhere(&main, &ReviewFilter::default()).unwrap();
+    let copies = [copy(&main, "main"), copy(&dir.path().join("wt"), "agent-2")];
+    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(
         found[0].branch.as_ref().map(atm_common::BranchName::as_str),
@@ -100,7 +110,7 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
     );
     // A filter is the stores'
     let none = list_everywhere(
-        &main,
+        &copies,
         &ReviewFilter {
             statuses: vec![Status::Closed],
             task: None,

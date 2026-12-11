@@ -260,3 +260,6 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
     }
     Ok(0)
 }
+
+#[cfg(test)]
+mod tests;

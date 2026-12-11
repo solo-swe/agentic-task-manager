@@ -14398,11 +14398,11 @@
       "description": "Step 6 of the plan to 100% unit coverage. `db init` and `db migrate` on a folder project in a test folder outside git, `project key set` on an old project, `output.rs`, `commands.rs`, `vcs.rs`, the settings, `task state`, review talk, completion and the rest.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T06:22:08Z",
+      "updated_at": "2026-12-11T06:52:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14414,7 +14414,44 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 951,
       "started_at": "2026-12-11T06:22:08Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "ecbcc3c756cf6cc4548537690aa3eeb171382389",
+      "code_reviews": [
+        {
+          "id": "01a263d8-b016-7453-a32f-e15fee922c29",
+          "ref": "CR-314"
+        }
+      ],
+      "review_requested_at": "2026-12-11T06:44:35Z",
+      "notes": [
+        {
+          "at": "2026-12-11T06:44:35Z",
+          "kind": "review",
+          "text": "CR-314: Unit coverage: the CLI's ordinary commands",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T06:51:58Z",
+          "kind": "note",
+          "text": "Approved: in CR-314 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T06:52:08Z",
+          "kind": "outcome",
+          "text": "Approved in CR-314: the CLI ordinary commands unit-tested case by case, floors raised to 83.39 and 98.77",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T06:44:35Z",
+          "to": "2026-12-11T06:51:58Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T06:52:08Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d66778df7f",
@@ -14427,11 +14464,11 @@
       "description": "Step 7 of the plan to 100% unit coverage. `review create`, `round`, `show`, `diff`, `live` and `list` (`review/read.rs`, `open.rs`, `review.rs`) go through `VersionControl`: unit-test them with `MemoryRuntime::with_vcs` (the mock or `FakeRepository`). Reverses that part of ATM-927's decision; the CLI suite keeps its tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T04:45:21Z",
+      "updated_at": "2026-12-11T06:44:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14449,7 +14486,9 @@
           "text": "From ATM-948: reviews::list_naming and the review page’s other-copies listing reach git directly through atm-review’s list_everywhere (git worktree list), so no unit test reaches them. The project’s version control listing its worktrees is the seam: list_everywhere then takes the copies (list_in), and list_naming, review_pages list.rs 171-173 and page.rs 170 are unit-tested on a mock.",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-11T06:44:37Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d71551b2ee",

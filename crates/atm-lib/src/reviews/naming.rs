@@ -4,7 +4,7 @@ use atm_common::{TaskHandle, TaskId};
 
 use super::{
     FileStore, Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, ReviewStore, TASK_DIR,
-    list_everywhere, review_keys,
+    WorkingCopyFolder, list_everywhere, review_keys,
 };
 
 /// How the review `header` (in `reviews`, when known) names the task it means by `key`, by its key now
@@ -65,36 +65,78 @@ pub(super) fn naming(
     }
 }
 
-/// The reviews of every working copy of the project at `root` (`list_everywhere`) that `filter` keeps, its task (a key
-/// now, as [`task_reference`] gives it) found by whatever key each review was written with (ATM-630), not as written.
+/// The reviews of every working copy of the project (`list_everywhere`) that `filter` keeps, its task (a key now, as
+/// [`task_reference`] gives it) found by whatever key each review was written with (ATM-630), not as written. A project
+/// with no folder (one in memory) has its review store's only, on no branch.
 ///
 /// # Errors
 /// The reviews can't be read.
-pub fn list_naming(
-    project: &Project,
-    root: &std::path::Path,
-    filter: &ReviewFilter,
-) -> Result<Vec<ReviewLocation>> {
+pub fn list_naming(project: &Project, filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
     let wanted = filter.task.clone();
     let every = ReviewFilter {
         task: None,
         ..filter.clone()
     };
-    Ok(list_everywhere(root, &every)?
+    let own = super::store(project)?;
+    let found = match project.root() {
+        Some(root) => {
+            let store = project.store();
+            let copies = working_copy_folders(root, store.branch(), store.working_copies());
+            list_everywhere(&copies, &every)?
+        }
+        None => own
+            .list_reviews(&every)?
+            .into_iter()
+            .map(|header| ReviewLocation {
+                header,
+                branch: None,
+                working_copy: None,
+            })
+            .collect(),
+    };
+    Ok(found
         .into_iter()
         .filter(|f| {
             wanted.as_ref().is_none_or(|key| {
                 // Read from the working copy it was found in: a review in another worktree is that copy's
-                let reviews = FileStore::open(&f.working_copy.join(TASK_DIR)).ok();
-                names_task(
-                    project,
-                    reviews.as_ref().map(|r| r as &dyn ReviewStore),
-                    &f.header,
-                    key,
-                )
+                let copy = f
+                    .working_copy
+                    .as_ref()
+                    .and_then(|copy| FileStore::open(&copy.join(TASK_DIR)).ok());
+                let reviews: Option<&dyn ReviewStore> = match &f.working_copy {
+                    Some(_) => copy.as_ref().map(|r| r as &dyn ReviewStore),
+                    None => Some(&*own),
+                };
+                names_task(project, reviews, &f.header, key)
             })
         })
         .collect())
+}
+
+/// The project's working copies to list its reviews in: its own folder `root` first, on `branch`, then each other one
+/// of `listed` (its task store's: its git worktrees), once each.
+pub(super) fn working_copy_folders(
+    root: &std::path::Path,
+    branch: Option<atm_common::BranchName>,
+    listed: Vec<crate::worktrees::WorkingCopy>,
+) -> Vec<WorkingCopyFolder> {
+    let real = |path: &std::path::Path| atm_common::pathtext::real(path);
+    let mut copies = vec![WorkingCopyFolder {
+        folder: root.to_path_buf(),
+        branch,
+    }];
+    let mut seen = vec![real(root)];
+    for copy in listed {
+        let folder = real(std::path::Path::new(&copy.path));
+        if !seen.contains(&folder) {
+            seen.push(folder.clone());
+            copies.push(WorkingCopyFolder {
+                folder,
+                branch: copy.branch,
+            });
+        }
+    }
+    copies
 }
 
 /// How a review names the task `id`: its key, never with the `~` people read (ATM-594), else its ID.

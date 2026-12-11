@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948, ATM-949 and ATM-950 done; ATM-951 in review (their sections below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948, ATM-949, ATM-950 and ATM-951 done; ATM-952 in review (their sections below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1409,6 +1409,34 @@ What was done:
 Left: the review commands' git paths (`review/read.rs`, `open.rs`, `review.rs`) for ATM-952; `review/listen.rs` and
 the claim watcher for ATM-953; the service in `maintenance.rs`, `process.rs`, `detach.rs` and `claim hold` for ATM-954;
 `main.rs`, `output::init`, `labeled`'s and completion's reading of the process's folder for ATM-955.
+
+## ATM-952: the CLI's review commands on mocked version control
+
+atm-cli from 83.39% to 87.41% unit line coverage (838 lines missed of 6658; floor raised to it), atm-lib's to 98.96%.
+This reverses ATM-927's decision for these commands: the CLI suite keeps its tests of them. What was done:
+
+- **The working copies come from the task store.** atm-review's `list_everywhere` ran `git worktree list` itself, so
+  no unit test reached `reviews::list_naming`, `review list` or the review page's other copies. It now takes the
+  copies (`WorkingCopyFolder`: a folder and the branch checked out there) and reads each one's reviews; the git call
+  and its parser are gone. `list_naming(project, filter)` lists the project's folder first, on its branch, then each
+  other copy its task store lists (`Store::working_copies`, git's worktrees), once each (`working_copy_folders`, a
+  function of those, unit-tested). A project with no folder (one in memory) lists its review store's reviews, on no
+  branch: `ReviewLocation::working_copy` is an `Option`, none for those. So `review list` no longer refuses a project
+  without a folder, and the review page's list and its branch go through `list_naming` alone.
+- **A kept file through version control.** A files round keeps the previous round's files that are still files of
+  the working copy, as its version control says (`file_stamp`); before, it looked in the process's folder.
+- **Unit-tested on a `FakeRepository`.** `test_project::review_folder_in_repository` is a project whose version
+  control is a fake repository and whose reviews are kept in memory. `review/open/tests.rs`: a range review, its
+  dry run, a round without a change refused, a round of a new range; the range's refusals; a files review as a
+  draft, as JSON, with a summary file; a kept file; a live review and its rounds; uncommitted changes against a base;
+  a task that can't go in review; a project outside git. `review/read/tests.rs`: the list and each filter (task,
+  status, search through the comments, mine, JSON), a folder project's reviews read from its folder, an unreadable
+  review listed as such, a review with no author or deciders, each round kind shown (files, range, its own commits,
+  uncommitted), a round's diff alone and against another, the comments as JSON. atm-review's tests give the copies;
+  its integration tests give the real worktrees as copies.
+
+Left: `review/listen.rs` for ATM-953; a live review's or a range's create refused by the review store, which no
+memory store refuses.
 
 ## The stores' contracts
 

@@ -483,7 +483,7 @@ fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
     let at = |folder: &std::path::Path, header: &ReviewHeader| ReviewLocation {
         header: header.clone(),
         branch: None,
-        working_copy: folder.to_path_buf(),
+        working_copy: Some(folder.to_path_buf()),
     };
     let mut wholes = super::list::Wholes::default();
     let empty = FileStore::open(&elsewhere.path().join("none")).unwrap();
@@ -491,6 +491,12 @@ fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
         wholes.of(&at(copy.path(), &header), &empty).unwrap().header,
         header
     );
+    // The project's own store's (a project with no folder)
+    let own = ReviewLocation {
+        working_copy: None,
+        ..at(copy.path(), &header)
+    };
+    assert_eq!(wholes.of(&own, &files).unwrap().header, header);
     // Not in its copy's folder: the store's
     assert_eq!(
         wholes

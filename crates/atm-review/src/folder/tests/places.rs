@@ -1,10 +1,10 @@
-//! Where the folder store keeps and finds things: the counter in git's common folder of the clone, the working copies
-//! `git worktree list` names, the reviews listed over them, its folder, a review it can't read named by why, and its
+//! Where the folder store keeps and finds things: the counter in git's common folder of the clone, the reviews listed
+//! over the working copies given (the task store lists them), its folder, a review it can't read named by why, and its
 //! watch. git's answers are given; asking git is atm-fs's (its integration tests).
 
 use std::path::{Path, PathBuf};
 
-use super::super::{FileStore, list_in, working_copies};
+use super::super::{FileStore, WorkingCopyFolder, list_everywhere};
 use super::folders::new_review;
 use crate::model::ReviewRef;
 use crate::store::{ReviewFilter, ReviewStore};
@@ -34,19 +34,17 @@ fn in_git_the_counter_is_in_the_clones_common_folder_and_outside_it_in_the_revie
     );
 }
 
-#[test]
-fn the_working_copies_are_the_project_then_each_other_worktree_once() {
-    let root = Path::new("/work/main");
-    let list = "worktree /work/main\nHEAD c1\nbranch refs/heads/main\n\nworktree /work/wt\nHEAD c2\ndetached\n\nworktree /work/wt\n";
-    assert_eq!(
-        working_copies(root, Some(list)),
-        [PathBuf::from("/work/main"), PathBuf::from("/work/wt")]
-    );
-    assert_eq!(working_copies(root, None), [PathBuf::from("/work/main")]);
+/// The working copy in `dir`, on `branch`
+fn copy(dir: &TestDir, branch: Option<&str>) -> WorkingCopyFolder {
+    WorkingCopyFolder {
+        folder: dir.path().to_path_buf(),
+        branch: branch.map(|b| atm_common::BranchName::parse(b).unwrap()),
+    }
 }
 
 #[test]
-fn another_working_copys_reviews_are_listed_and_one_that_cant_be_read_passed_over() {
+fn another_working_copys_reviews_are_listed_with_its_branch_and_one_that_cant_be_read_passed_over()
+{
     let (main, other) = (TestDir::new(), TestDir::new());
     let mut mine = store_in(&main);
     mine.create_review(new_review("mine")).unwrap();
@@ -57,26 +55,31 @@ fn another_working_copys_reviews_are_listed_and_one_that_cant_be_read_passed_ove
     std::fs::write(unreadable.path().join(".agentic-task-manager"), "a file").unwrap();
     // The main copy's reviews again (as a branch merged into another has them): listed once, from the first
     let copies = [
-        main.path().to_path_buf(),
-        other.path().to_path_buf(),
-        unreadable.path().to_path_buf(),
-        main.path().to_path_buf(),
+        copy(&main, Some("main")),
+        copy(&other, None),
+        copy(&unreadable, Some("x")),
+        copy(&main, Some("again")),
     ];
-    let found = list_in(&copies, &ReviewFilter::default()).unwrap();
-    let listed: Vec<(&str, &Path)> = found
+    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
+    let listed: Vec<(&str, Option<&Path>, Option<&str>)> = found
         .iter()
-        .map(|f| (f.header.title.as_str(), f.working_copy.as_path()))
+        .map(|f| {
+            (
+                f.header.title.as_str(),
+                f.working_copy.as_deref(),
+                f.branch.as_ref().map(atm_common::BranchName::as_str),
+            )
+        })
         .collect();
     assert_eq!(
         listed,
         [
-            ("mine", main.path()),
-            // Each copy's newest first
-            ("theirs too", other.path()),
-            ("theirs", other.path())
+            ("mine", Some(main.path()), Some("main")),
+            // Each copy's newest first; a detached HEAD's copy on no branch
+            ("theirs too", Some(other.path()), None),
+            ("theirs", Some(other.path()), None)
         ]
     );
-    assert!(found.iter().all(|f| f.branch.is_none()), "outside git");
 }
 
 #[test]
@@ -84,7 +87,7 @@ fn the_projects_own_reviews_that_cant_be_read_are_an_error() {
     let dir = TestDir::new();
     std::fs::create_dir_all(dir.path().join(".agentic-task-manager")).unwrap();
     std::fs::write(dir.path().join(".agentic-task-manager/reviews"), "a file").unwrap();
-    assert!(list_in(&[dir.path().to_path_buf()], &ReviewFilter::default()).is_err());
+    assert!(list_everywhere(&[copy(&dir, None)], &ReviewFilter::default()).is_err());
     let store = store_in(&dir);
     assert!(store.list_reviews(&ReviewFilter::default()).is_err());
 }

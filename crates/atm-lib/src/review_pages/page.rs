@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use super::{
     Actor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId, ReviewRef,
-    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, drafts_of,
-    list_everywhere, me, needs, reviews, reviews_stamp, rounds, shown_with,
+    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, drafts_of, me,
+    needs, reviews, reviews_stamp, rounds, shown_with,
 };
 
 /// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
@@ -165,9 +165,8 @@ pub fn review_page(
         )?,
     };
     view.now = now;
-    let branch = project
-        .root()
-        .and_then(|root| list_everywhere(root, &ReviewFilter::default()).ok())
+    let branch = reviews::list_naming(project, &ReviewFilter::default())
+        .ok()
         .and_then(|all| all.into_iter().find(|f| f.header.id == review.header.id))
         .and_then(|f| f.branch);
     let can = crate::lifecycle::can(project, &review.header.reference, &me, &open_drafts)?

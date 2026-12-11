@@ -111,9 +111,9 @@ fn new_round(
         // a round of that file alone, whose whole change was that file and since which every other one looked deleted.
         // A file gone since isn't kept
         if previous.is_some_and(|last| last.kind == RoundKind::Files) {
-            let root = project.root().map(Path::to_path_buf).unwrap_or_default();
             for kept in previous_files {
-                if !paths.contains(kept) && root.join(kept.as_str()).is_file() {
+                // Still a file of the working copy, as its version control says
+                if !paths.contains(kept) && vcs.file_stamp(kept).is_some() {
                     paths.push(kept.clone());
                 }
             }

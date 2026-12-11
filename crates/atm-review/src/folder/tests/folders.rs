@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::super::{FileStore, folder_name, list_everywhere};
+use super::super::{FileStore, WorkingCopyFolder, folder_name, list_everywhere};
 use crate::files::review_md;
 use crate::model::{
     Actor, Anchor, FileChange, FileStatus, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind,
@@ -602,18 +602,19 @@ fn outside_git_only_the_folders_own_reviews_are_listed_with_no_branch() {
     let dir = TestDir::new();
     let mut store = FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap();
     store.create_review(new_review("alone")).unwrap();
-    let found = list_everywhere(dir.path(), &ReviewFilter::default()).unwrap();
+    let only = |dir: &TestDir| {
+        let copy = WorkingCopyFolder {
+            folder: dir.path().to_path_buf(),
+            branch: None,
+        };
+        list_everywhere(&[copy], &ReviewFilter::default()).unwrap()
+    };
+    let found = only(&dir);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].branch, None);
-    assert_eq!(found[0].working_copy, dir.path());
+    assert_eq!(found[0].working_copy.as_deref(), Some(dir.path()));
     // No reviews folder yet: nothing, not an error
-    let empty = TestDir::new();
-    assert_eq!(
-        list_everywhere(empty.path(), &ReviewFilter::default())
-            .unwrap()
-            .len(),
-        0
-    );
+    assert_eq!(only(&TestDir::new()).len(), 0);
 }
 
 #[cfg(unix)]

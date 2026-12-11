@@ -1,0 +1,243 @@
+//! Opening a review and its rounds on a project whose version control is a fake repository (its commits `base` and
+//! `head`, its working copy changed since) and whose reviews are kept in memory: what each kind of round is made of,
+//! what each command says, as text and as JSON, and what it refuses.
+
+use atm_common::test_dir::TestDir;
+use atm_lib::FakeRepository;
+use serde_json::{Value, json};
+
+use super::super::super::test_project::{
+    AGENT, DRY, JSON, TEXT, command, printed, review_folder_in_repository,
+};
+use super::super::ReviewCommand;
+use super::super::run;
+use crate::commands::{Context, WorkingFolder};
+
+/// `src/a.rs` one line at `base`, another at `head` (`HEAD`), a third in the working copy; `docs/plan.md` as it was
+fn repository() -> FakeRepository {
+    let mut repository =
+        FakeRepository::with_files(&[("src/a.rs", "three\n"), ("docs/plan.md", "Plan\n")]);
+    repository.commit_on_head(
+        "base",
+        "base",
+        &[
+            ("src/a.rs", Some(b"one\n".as_slice())),
+            ("docs/plan.md", Some(b"Plan\n".as_slice())),
+        ],
+    );
+    repository.commit_on_head("head", "change", &[("src/a.rs", Some(b"two\n".as_slice()))]);
+    repository
+}
+
+fn tasks() -> Value {
+    json!([{"id": "T-1", "name": "One", "type": "feature", "status": "in_progress", "started_by": AGENT}])
+}
+
+fn review(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> atm_common::Result<String> {
+    run(command::<ReviewCommand>(words), ctx, f)?;
+    Ok(printed())
+}
+
+fn refusal(f: &mut WorkingFolder, words: &[&str]) -> String {
+    review(f, words, TEXT).unwrap_err().to_string()
+}
+
+#[test]
+fn a_review_of_a_range_is_opened_and_its_next_round_needs_one_named() {
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    let create = [
+        "create",
+        "--title",
+        "The change",
+        "--task",
+        "T-1",
+        "--range",
+        "base..head",
+    ];
+    assert_eq!(
+        review(&mut f, &create, DRY).unwrap(),
+        "[dry-run] would open a review “The change” of 1 file(s)\n"
+    );
+    assert_eq!(
+        review(&mut f, &create, TEXT).unwrap(),
+        "Opened CR-1 · waiting · The change · T-1\n"
+    );
+    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
+    assert!(shown.contains("round 1 · "), "{shown}");
+    assert_eq!(
+        refusal(&mut f, &["round", "CR-1"]),
+        "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH"
+    );
+    // A range without its end is to HEAD
+    let round = review(&mut f, &["round", "CR-1", "--range", "base.."], TEXT).unwrap();
+    assert!(round.starts_with("CR-1: round 2\n"), "{round}");
+}
+
+#[test]
+fn a_range_is_two_commits_named_with_two_dots() {
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    let create = |range: &str| ["create", "--title", "x", "--range", range].map(String::from);
+    let words = create("head");
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    assert_eq!(
+        refusal(&mut f, &words),
+        "--range takes BASE..HEAD, not head"
+    );
+    let words = create("nope..head");
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    assert_eq!(refusal(&mut f, &words), "nope isn't a commit here");
+    assert_eq!(
+        refusal(&mut f, &["create", "--title", "x"]),
+        "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH"
+    );
+    assert_eq!(printed(), "");
+}
+
+#[test]
+fn a_review_of_files_is_a_draft_until_said_and_its_next_round_reads_them_again() {
+    let dir = TestDir::new();
+    dir.with_file("summary.md", "What to check.\n");
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    let create = [
+        "create",
+        "--title",
+        "The plan",
+        "--file",
+        "docs/plan.md",
+        "--draft",
+        "--summary-file",
+        "summary.md",
+    ];
+    let header: Value = serde_json::from_str(&review(&mut f, &create, JSON).unwrap()).unwrap();
+    assert_eq!(header["status"], json!("draft"));
+    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
+    assert!(shown.contains("What to check."), "{shown}");
+    assert!(shown.contains("files as they are"), "{shown}");
+    let round = review(&mut f, &["round", "CR-1"], JSON).unwrap();
+    let round: Value = serde_json::from_str(&round).unwrap();
+    assert_eq!(
+        (&round["review"], &round["round"]),
+        (&json!("CR-1"), &json!(2))
+    );
+}
+
+/// A files round naming one file keeps the files the round before reviewed, but not one gone from the working copy
+#[test]
+fn a_later_files_round_keeps_the_files_reviewed_before_that_are_still_there() {
+    use atm_common::review::FileChange;
+    use atm_lib::reviews::{self, Actor, FileStatus, NewReview, NewRound, Patch, ReviewStore};
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    let file = |path: &str| FileChange {
+        path: path.into(),
+        status: FileStatus::Added,
+        binary: false,
+    };
+    reviews::store(f.project().unwrap())
+        .unwrap()
+        .create_review(NewReview {
+            title: "The plan".into(),
+            summary: String::new(),
+            tasks: Vec::new(),
+            author: Some(Actor::from(AGENT)),
+            reviewers: Vec::new(),
+            status: atm_lib::reviews::Status::Waiting,
+            first: NewRound {
+                kind: atm_lib::reviews::RoundKind::Files,
+                submodule: None,
+                files: vec![file("docs/plan.md"), file("docs/gone.md")],
+                patch: Patch(String::new()),
+                by: Actor::from(AGENT),
+            },
+        })
+        .unwrap();
+    review(&mut f, &["round", "CR-1", "--file", "src/a.rs"], TEXT).unwrap();
+    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
+    assert!(
+        shown.contains("round 2 · files as they are · 2 file(s)"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_live_review_is_of_the_working_copy_and_its_next_round_is_too() {
+    let dir = TestDir::new();
+    dir.with_file("summary.md", "Now this.\n");
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    assert_eq!(
+        review(&mut f, &["live", "--task", "T-1"], DRY).unwrap(),
+        "[dry-run] would open a live review “Live review”\n"
+    );
+    assert_eq!(
+        review(&mut f, &["live", "--task", "T-1", "--base", "base"], TEXT).unwrap(),
+        "Opened CR-1 · live · Live review · T-1\n"
+    );
+    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
+    assert!(shown.contains("uncommitted, on "), "{shown}");
+    assert_eq!(
+        review(
+            &mut f,
+            &["round", "CR-1", "--summary-file", "summary.md"],
+            DRY
+        )
+        .unwrap(),
+        "[dry-run] would add a round to CR-1, with a new summary\n"
+    );
+    let round = review(
+        &mut f,
+        &["round", "CR-1", "--summary-file", "summary.md"],
+        TEXT,
+    )
+    .unwrap();
+    assert!(round.starts_with("CR-1: round 2\n"), "{round}");
+    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
+    assert!(shown.contains("Now this."), "{shown}");
+    let header: Value =
+        serde_json::from_str(&review(&mut f, &["live", "--title", "Again"], JSON).unwrap())
+            .unwrap();
+    assert_eq!(header["status"], json!("live"));
+}
+
+#[test]
+fn uncommitted_changes_are_a_round_against_head_or_the_base_given() {
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    review(&mut f, &["create", "--title", "x", "--uncommitted"], TEXT).unwrap();
+    assert_eq!(
+        review(&mut f, &["round", "CR-1", "--uncommitted"], DRY).unwrap(),
+        "[dry-run] would add a round to CR-1\n"
+    );
+    let round = review(
+        &mut f,
+        &["round", "CR-1", "--uncommitted", "--base", "base"],
+        TEXT,
+    )
+    .unwrap();
+    assert!(round.starts_with("CR-1: round 2\n"), "{round}");
+}
+
+#[test]
+fn an_agents_review_of_a_task_that_cant_go_in_review_is_refused_and_nothing_written() {
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
+    let create = refusal(
+        &mut f,
+        &["create", "--title", "x", "--uncommitted", "--task", "T-9"],
+    );
+    assert!(create.contains("T-9"), "{create}");
+    assert_eq!(review(&mut f, &["list"], TEXT).unwrap(), "No reviews.\n");
+}
+
+#[test]
+fn reviews_are_of_changes_in_git() {
+    let dir = TestDir::new();
+    let mut outside = FakeRepository::default();
+    outside.not_a_repository = true;
+    let mut f = review_folder_in_repository(&dir, tasks(), &outside);
+    assert_eq!(
+        refusal(&mut f, &["create", "--title", "x", "--uncommitted"]),
+        "reviews are of changes in git: this project isn't in a git repository"
+    );
+}

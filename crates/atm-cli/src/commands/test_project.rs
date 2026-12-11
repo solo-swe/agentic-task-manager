@@ -207,11 +207,28 @@ pub fn folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
 /// [`folder_in`], its project keeping its reviews in memory on the test's clock (a person's drafts, where an agent's
 /// review inbox is read to, in the state folder).
 pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
+    in_dir(dir, reviews_in_memory(list))
+}
+
+/// [`review_folder_in`], its version control `repository` (a fake: its files, commits and submodules), which a
+/// review's rounds are made from.
+pub fn review_folder_in_repository<'a>(
+    dir: &'a TestDir,
+    list: Value,
+    repository: &atm_lib::FakeRepository,
+) -> WorkingFolder<'a> {
+    in_dir(
+        dir,
+        reviews_in_memory(list).with_vcs("p1", repository.handle()),
+    )
+}
+
+/// An atm whose project `p1` holds `list` and keeps its reviews in memory on the test's clock.
+fn reviews_in_memory(list: Value) -> MemoryRuntime {
     let reviews =
         atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(atm_common::FixedClock::at_iso(NOW)));
-    let runtime = runtime_of(store(list, json!([]), json!({})))
-        .with_reviews("p1", Arc::new(std::sync::Mutex::new(reviews)));
-    in_dir(dir, runtime)
+    runtime_of(store(list, json!([]), json!({})))
+        .with_reviews("p1", Arc::new(std::sync::Mutex::new(reviews)))
 }
 
 /// `dir` as a command's folder holding a project in files of its own (its task folder, outside git, with no task file

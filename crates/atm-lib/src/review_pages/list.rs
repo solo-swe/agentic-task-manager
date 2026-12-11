@@ -96,8 +96,11 @@ impl Wholes {
         found: &reviews::ReviewLocation,
         store: &dyn ReviewStore,
     ) -> Result<Review> {
-        let copy = self.0.entry(found.working_copy.clone()).or_insert_with(|| {
-            FileStore::open(&found.working_copy.join(TASK_DIR))
+        let Some(folder) = &found.working_copy else {
+            return store.get_review(&found.header.reference);
+        };
+        let copy = self.0.entry(folder.clone()).or_insert_with(|| {
+            FileStore::open(&folder.join(TASK_DIR))
                 .and_then(|s| s.reviews())
                 .map(|all| {
                     all.into_iter()
@@ -167,34 +170,15 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
     };
     // A project in a folder has its reviews in each of its working copies; one without (a project in memory) has its
     // store's only, on no branch
-    let (found, mut wholes) = match project.root() {
-        Some(root) => (
-            reviews::list_naming(project, root, &filter)?,
-            Some(Wholes::default()),
-        ),
-        None => (
-            store
-                .list_reviews(&filter)?
-                .into_iter()
-                .map(|header| reviews::ReviewLocation {
-                    header,
-                    branch: None,
-                    working_copy: PathBuf::new(),
-                })
-                .collect(),
-            None,
-        ),
-    };
+    let found = reviews::list_naming(project, &filter)?;
+    let mut wholes = Wholes::default();
     let (me, words) = (me(project), words(&query.q));
     let mut listed: Vec<ListedReview> = Vec::new();
     for found in found {
         if no_task || !fits(&found.header, found.branch.as_ref(), query) {
             continue;
         }
-        let review = match &mut wholes {
-            Some(wholes) => wholes.of(&found, &store)?,
-            None => store.get_review(&found.header.reference)?,
-        };
+        let review = wholes.of(&found, &store)?;
         if !mentions(&review, &words) {
             continue;
         }

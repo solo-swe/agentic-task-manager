@@ -3,12 +3,12 @@
   "floors": {
     "app/src-tauri": 91.54,
     "crates/atm-api": 95.83,
-    "crates/atm-cli": 83.39,
+    "crates/atm-cli": 87.41,
     "crates/atm-common": 99.68,
     "crates/atm-db": 97.65,
     "crates/atm-docs": 100,
     "crates/atm-fs": 96.24,
-    "crates/atm-lib": 98.77,
+    "crates/atm-lib": 98.96,
     "crates/atm-review": 100,
     "crates/atm-vcs": 100
   },
