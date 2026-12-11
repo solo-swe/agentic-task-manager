@@ -1,7 +1,7 @@
 // Tasks waiting on someone rather than on agent work (docs/v4/dashboard.md section 3): the words for what atm says.
 // Who a task waits on, since when, whether it needs the user and whether agent work is left are atm's to decide
 // (`derived.waiting`, `needs_you`, `agent_work`; atm-lib's `waiting`, ATM-717): nothing here works them out.
-import { formatMinutes } from './format';
+import { formatElapsed } from './format';
 import type { NeedsYouItem as NeedsYouEntry, TaskWaiting } from '$generated/types';
 import type { Note, Task } from './types';
 
@@ -9,8 +9,6 @@ import type { Note, Task } from './types';
 export function latestNote(task: Task, kind: string): Note | undefined {
   return (task.notes ?? []).filter((n) => n.kind === kind).sort((a, b) => b.at.localeCompare(a.at))[0];
 }
-
-const since = (minutes: number) => (minutes < 1 ? 'just now' : formatMinutes(minutes));
 
 /** Minutes from `iso` to `now`; null without a time */
 function minutesSince(iso: string | undefined, now: number): number | null {
@@ -20,7 +18,8 @@ function minutesSince(iso: string | undefined, now: number): number | null {
 
 /** What a card's waiting line says, and how it is styled */
 export interface WaitLine {
-  /** "Waiting for review · 2 h", "Back with its agent · 10 m", "Waiting on you · 1 h · 2 questions", "Blocked · 3 d" */
+  /** "Waiting for review · 2 h", "Back with its agent · 10 m", "Waiting on you · 1 h · 2 questions", "Blocked · 3 d":
+   * the wait in its largest unit (ATM-911) */
   text: string;
   /** A review's wait (`review-wait`) or a block's (`block-wait`) */
   kind: 'review' | 'block';
@@ -50,7 +49,7 @@ export function waitText(
           : 'Blocked';
   const parts = [label];
   const minutes = minutesSince(waiting.since, now);
-  if (minutes !== null) parts.push(since(minutes));
+  if (minutes !== null) parts.push(formatElapsed(minutes));
   const n = waiting.questions?.length ?? 0;
   if (n) parts.push(`${n} question${n === 1 ? '' : 's'}`);
   return parts.join(' · ');

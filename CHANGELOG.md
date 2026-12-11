@@ -56,6 +56,13 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 ### Changed
 
+- **Waiting times in their largest unit** (ATM-911): how long something has waited, or how long ago it was, is said in
+  one unit, rounded down: minutes under an hour (`12 m`), hours under a day (`5 h`), days after (`3 d`); under a
+  minute, _just now_. It was `26 h 13 m`. Cards' and panels' waiting lines (for review, on you, on an agent, blocked),
+  a card's claim and times (_started_, _done_, _created_), All Projects' cards and a project card's last activity.
+  One rule (`elapsedIn`) under them and the lists' _updated_ and the review list's _Waited_, which said it so already.
+  Durations of work and forecasts (Progress, Analysis, a sprint's forecast, time per task, the Agents tab) keep their
+  minutes.
 - **The web app's project chooser** (ATM-904, §4): the workspace's projects in its order, then All Projects (only with
   more than one project), then _Configure Workspaces…_; Projects Overview is no longer first.
 - **The web app reaches another workspace through Configure Workspaces…** (ATM-907, §4): the workspace selector left

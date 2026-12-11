@@ -1,5 +1,68 @@
 import { describe, expect, it } from 'vitest';
-import { formatAgoOrDate, formatMinutes, formatMinutesRange, formatWhen } from '../../src/lib/format';
+import {
+  elapsedIn,
+  formatAgo,
+  formatAgoOrDate,
+  formatElapsed,
+  formatMinutes,
+  formatMinutesRange,
+  formatWhen,
+} from '../../src/lib/format';
+
+// ATM-911: how long, in its largest whole unit, rounded down, at each boundary
+const MIN = 60;
+const H = 3600;
+const D = 86_400;
+const BOUNDARIES: [number, string][] = [
+  [0, 'just now'],
+  [59, 'just now'],
+  [MIN, '1 m'],
+  [59 * MIN, '59 m'],
+  [59 * MIN + 59, '59 m'],
+  [60 * MIN, '1 h'],
+  [61 * MIN, '1 h'],
+  [26 * H + 13 * MIN, '1 d'],
+  [23 * H + 59 * MIN, '23 h'],
+  [24 * H, '1 d'],
+  [47 * H, '1 d'],
+  [48 * H, '2 d'],
+  [30 * D, '30 d'],
+  [400 * D, '400 d'],
+];
+
+describe('elapsedIn', () => {
+  it('the largest whole unit, rounded down; nothing under a minute, nor for what is no time', () => {
+    expect(elapsedIn(59)).toBeNull();
+    expect(elapsedIn(-5 * MIN)).toBeNull();
+    expect(elapsedIn(Number.NaN)).toBeNull();
+    expect(elapsedIn(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(elapsedIn(MIN)).toEqual({ count: 1, unit: 'minute' });
+    expect(elapsedIn(H - 1)).toEqual({ count: 59, unit: 'minute' });
+    expect(elapsedIn(H)).toEqual({ count: 1, unit: 'hour' });
+    expect(elapsedIn(D - 1)).toEqual({ count: 23, unit: 'hour' });
+    expect(elapsedIn(D)).toEqual({ count: 1, unit: 'day' });
+    expect(elapsedIn(400 * D)).toEqual({ count: 400, unit: 'day' });
+  });
+});
+
+describe('formatElapsed', () => {
+  it.each(BOUNDARIES)('%i s: %s', (seconds, text) => {
+    expect(formatElapsed(seconds / 60)).toBe(text);
+  });
+});
+
+describe('formatAgo', () => {
+  const now = Date.parse('2026-05-01T12:00:00Z');
+  it.each(BOUNDARIES)('%i s ago: %s', (seconds, text) => {
+    expect(formatAgo(new Date(now - seconds * 1000).toISOString(), now)).toBe(
+      text === 'just now' ? text : `${text} ago`,
+    );
+  });
+  it('a time in the future, or none, is just now', () => {
+    expect(formatAgo('2026-05-01T13:00:00Z', now)).toBe('just now');
+    expect(formatAgo('soon', now)).toBe('just now');
+  });
+});
 
 describe('formatAgoOrDate', () => {
   const now = Date.parse('2026-05-01T12:00:00Z');
@@ -9,6 +72,7 @@ describe('formatAgoOrDate', () => {
     [60, '1 min ago'],
     [3599, '59 min ago'],
     [3600, '1 h ago'],
+    [3660, '1 h ago'],
     [86_399, '23 h ago'],
     [86_400, '1 d ago'],
     [86_400 * 30 - 1, '29 d ago'],

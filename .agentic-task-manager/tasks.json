@@ -11892,11 +11892,11 @@
       "description": "The document viewer gets a **Print / Save as PDF** action: it prints the rendered document (as CompMD rendered it) through the system's print dialog, whose Save as PDF makes the file, in the app and in the browser. atm's print styles show the document alone (no shell, panels or toolbar), with its page style (GitHub, Docs, Magazine), and keep diagrams, code and tables from breaking awkwardly across pages. atm doesn't render or change the content: that stays CompMD's.\n\n## Tests\nComponent tests for the action; an e2e test that printing applies the print styles (`page.emulateMedia({ media: 'print' })`): only the document is visible.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:48:44Z",
+      "updated_at": "2026-12-11T15:54:45Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11912,7 +11912,24 @@
         "IN-33"
       ],
       "started_at": "2026-12-11T15:48:44Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "ac3deffee67ecef4b978b9db24d621257e192ee4",
+      "code_reviews": [
+        {
+          "id": "01a265d0-6501-7478-80d1-16d76f7da3a9",
+          "ref": "CR-333"
+        }
+      ],
+      "review_requested_at": "2026-12-11T15:54:45Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T15:54:45Z",
+          "kind": "review",
+          "text": "CR-333: Print or save a document as PDF from the document viewer",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf127db7bbf8",
@@ -11976,16 +11993,16 @@
       "description": "Asked by Hakan: a task's waiting line (\"Waiting on you · 26 h 13 m\") gets hard to read as the wait grows, and the precision doesn't help. Show how long something has waited in **one unit, its largest**:\n- under an hour: minutes only (`12 m`; under a minute, `just now` as today);\n- an hour or more: hours only (`5 h`);\n- a day or more: days only (`3 d`).\n\nRounded down, as `formatAgoOrDate` and the review list's `waitedFor` already do.\n\n## Where\n- `waitText` in `dashboard/src/lib/waiting.ts` (the cards' and panels' waiting lines: waiting for review, on you, on an agent, blocked) uses `formatMinutes` (`dashboard/src/lib/format.ts`), which says `X h Y m`: give it a largest-unit formatter, sharing the rule with `formatAgoOrDate` rather than a third copy.\n- The other *elapsed* times on cards and lists that say `X h Y m` (`formatAgo`: a card's claim and times) the same way.\n- **Not** durations of work and forecasts (the Progress and Analysis views, a sprint's forecast, time per task, the agents' tab): they keep `formatMinutes`, where `1 h 40 m` of agent work is the information. List in the review summary which callers changed and which didn't.\n\n## Tests\nUnit tests in `tests/unit/format.test.ts` and `tests/unit/waiting.test.ts` at each boundary: 0, 59 s, 1 m, 59 m, 60 m, 61 m, 23 h 59 m, 24 h, 47 h, 30 d and beyond; the e2e specs that read a waiting line.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/format.ts",
         "dashboard/src/lib/waiting.ts"
       ],
       "created_at": "2026-12-06T20:21:01Z",
-      "updated_at": "2026-12-06T20:21:01Z",
+      "updated_at": "2026-12-11T15:54:48Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11994,7 +12011,9 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
-      "number": 911
+      "number": 911,
+      "started_at": "2026-12-11T15:54:48Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24d86-25c8-71d5-956d-52c49baf6eb7",

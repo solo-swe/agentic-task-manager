@@ -1,6 +1,8 @@
 // Human-readable durations and times for estimates.
 
-/** "8 m", "1 h 10 m", "2 h"; "< 1 m" for very short durations. */
+/** A duration, to the minute: "8 m", "1 h 10 m", "2 h"; "< 1 m" for very short durations. For work and forecasts
+ * (agent time, time per task, a sprint's estimate), where the minutes are the information; how long something has
+ * waited, or how long ago it was, is `formatElapsed`'s. */
 export function formatMinutes(minutes: number): string {
   const total = Math.round(minutes);
   if (total < 1) return '< 1 m';
@@ -17,10 +19,34 @@ export function formatMinutesRange(low: number, high: number): string {
   return a === b ? a : `${a} – ${b}`;
 }
 
-/** How long ago `iso` was, to the minute: "just now", "12 m ago", "1 h 10 m ago" (a card's claim and times). */
+/** The units an elapsed time is said in, each its size in seconds */
+const UNIT_SECONDS = { minute: 60, hour: 3_600, day: 86_400 } as const;
+export type ElapsedUnit = keyof typeof UNIT_SECONDS;
+
+/**
+ * An elapsed time in its largest whole unit, rounded down (ATM-911): minutes under an hour, hours under a day, days
+ * from then on; null under a minute, or for what isn't a time. The one rule behind every "how long" a card, a list or a
+ * review says, each in its own words.
+ */
+export function elapsedIn(seconds: number): { count: number; unit: ElapsedUnit } | null {
+  if (!(seconds >= UNIT_SECONDS.minute) || !Number.isFinite(seconds)) return null;
+  const unit: ElapsedUnit = seconds < UNIT_SECONDS.hour ? 'minute' : seconds < UNIT_SECONDS.day ? 'hour' : 'day';
+  return { count: Math.floor(seconds / UNIT_SECONDS[unit]), unit };
+}
+
+const SHORT: Record<ElapsedUnit, string> = { minute: 'm', hour: 'h', day: 'd' };
+
+/** How long something has waited, in its largest unit: "just now", "12 m", "5 h", "3 d" (a task's waiting line). */
+export function formatElapsed(minutes: number): string {
+  const elapsed = elapsedIn(minutes * 60);
+  return elapsed ? `${elapsed.count} ${SHORT[elapsed.unit]}` : 'just now';
+}
+
+/** How long ago `iso` was, in its largest unit: "just now", "12 m ago", "5 h ago", "3 d ago" (a card's claim and
+ * times, a project's last activity). */
 export function formatAgo(iso: string, now: number): string {
-  const minutes = (now - Date.parse(iso)) / 60_000;
-  return minutes < 1 ? 'just now' : `${formatMinutes(minutes)} ago`;
+  const text = formatElapsed((now - Date.parse(iso)) / 60_000);
+  return text === 'just now' ? text : `${text} ago`;
 }
 
 /** How long ago `iso` was, in its largest unit: "just now", "5 min ago", "3 h ago", "12 d ago"; its date after 30
@@ -28,17 +54,10 @@ export function formatAgo(iso: string, now: number): string {
 export function formatAgoOrDate(iso: string, now: number): string {
   const seconds = (now - Date.parse(iso)) / 1000;
   if (!Number.isFinite(seconds)) return iso;
-  if (seconds < 60) return 'just now';
-  const units: [string, number][] = [
-    ['min', 60],
-    ['h', 3600],
-    ['d', 86400],
-  ];
-  const limits = [3600, 86400, 86400 * 30];
-  const at = limits.findIndex((limit) => seconds < limit);
-  if (at < 0) return iso.slice(0, 10);
-  const [unit, size] = units[at];
-  return `${Math.floor(seconds / size)} ${unit} ago`;
+  const elapsed = elapsedIn(seconds);
+  if (!elapsed) return 'just now';
+  if (elapsed.unit === 'day' && elapsed.count >= 30) return iso.slice(0, 10);
+  return `${elapsed.count} ${elapsed.unit === 'minute' ? 'min' : SHORT[elapsed.unit]} ago`;
 }
 
 /** A moment in full, date and time, in the viewer's locale (a note's, a claim's, a merge's); "" without one. */

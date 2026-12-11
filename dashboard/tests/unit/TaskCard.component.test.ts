@@ -152,7 +152,7 @@ describe('TaskCard', () => {
     const reviewed = viewed(fields, { kind: 'review', waiting: { on: 'reviewer', since: '2026-04-03T11:00:00Z' } });
     const { container } = render(TaskCard, { task: reviewed });
     const line = container.querySelector('.review-wait')!;
-    expect(line).toHaveTextContent('Waiting for review · 2 h 30 m');
+    expect(line).toHaveTextContent('Waiting for review · 2 h');
     expect(line).toHaveAttribute('title', 'Check the editor toolbar');
     expect(render(TaskCard, { task: task('T-005') }).container.querySelector('.review-wait')).toBeNull();
   });
@@ -163,7 +163,7 @@ describe('TaskCard', () => {
     const fields = { ...task('T-005'), status: 'in_review', review_state: 'approved' };
     const approved = viewed(fields, { kind: 'review', waiting: { on: 'agent', since: '2026-04-03T12:00:00Z' } });
     const line = render(TaskCard, { task: approved }).container.querySelector('.review-wait')!;
-    expect(line).toHaveTextContent('Back with its agent · 1 h 30 m');
+    expect(line).toHaveTextContent('Back with its agent · 1 h');
     expect(line).not.toHaveTextContent('Waiting for review');
   });
 

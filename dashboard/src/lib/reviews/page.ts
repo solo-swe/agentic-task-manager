@@ -1,6 +1,7 @@
 // A review's page's own logic (docs/code-review-design.md §3.11, ATM-574): the files as a tree, what each file's patch
 // adds and removes, where its chains go in the round shown, and the key a file's *viewed* tick is kept under.
 import type { ChangeResult } from '../api/review-changes';
+import { elapsedIn } from '../format';
 import type { Chain, PlacedChain, ReviewEntry, ReviewPageData, ViewFile } from './types';
 
 /** How many days a decided review stays among the recent ones, before *Older* (ATM-610) */
@@ -67,16 +68,12 @@ export function mergeProjectReviews(
   return lists.flatMap(({ project, entries }) => entries.map((e) => ({ ...e, project }))).sort(latestFirst);
 }
 
-/** How long a review has waited, in words: "under an hour", "5 hours", "1 day", "3 days" (ATM-610) */
+/** How long a review has waited, in words: "under an hour", "5 hours", "1 day", "3 days" (ATM-610), in its largest
+ * unit as every wait is (ATM-911) */
 export function waitedFor(since: string, now: number): string {
-  const ms = now - Date.parse(since);
-  if (!Number.isFinite(ms) || ms < 3_600_000) return 'under an hour';
-  if (ms < DAY_MS) {
-    const hours = Math.floor(ms / 3_600_000);
-    return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-  }
-  const days = Math.floor(ms / DAY_MS);
-  return `${days} ${days === 1 ? 'day' : 'days'}`;
+  const elapsed = elapsedIn((now - Date.parse(since)) / 1000);
+  if (!elapsed || elapsed.unit === 'minute') return 'under an hour';
+  return `${elapsed.count} ${elapsed.unit}${elapsed.count === 1 ? '' : 's'}`;
 }
 
 /** A row of the file tree: a folder (its path, how deep) or a file of the view */

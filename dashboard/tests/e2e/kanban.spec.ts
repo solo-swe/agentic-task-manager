@@ -170,9 +170,9 @@ test.describe('Kanban board', () => {
     );
     await openKanban(page, tasksServer, data);
     expect(await cardIds(page, 'in_review')).toEqual(['T-025']);
-    await expect(card(page, 'T-025').locator('.review-wait')).toHaveText('Waiting for review · 2 h 30 m');
+    await expect(card(page, 'T-025').locator('.review-wait')).toHaveText('Waiting for review · 2 h');
     await card(page, 'T-025').click();
-    await expect(page.locator('#detail-review')).toContainText('Waiting for review · 2 h 30 m');
+    await expect(page.locator('#detail-review')).toContainText('Waiting for review · 2 h');
     await expect(page.locator('#detail-review .review-note')).toHaveText('Check the column order');
   });
 
