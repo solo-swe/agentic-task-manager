@@ -52,7 +52,7 @@ fn errors_and_warnings_are_named_in_order_across_the_tasks() {
         [
             "T-1: the ID is used by 2 tasks",
             "T-1: the status 'nope' is not one of the project's statuses",
-            "T-1: the label 'Bad' isn't lowercase letters, digits, - and _",
+            "T-1: 'labels' holds 'Bad', which atm can't read and leaves as it is",
             "T-2: has a resolution (done) but isn't done or skipped",
             "task #4: needs an \"id\" (a non-empty string)",
             "task #4: needs a 'type' (a non-empty string)",

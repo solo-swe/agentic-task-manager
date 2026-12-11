@@ -21,7 +21,7 @@ fn project(tasks: Value, archive: Value) -> Project {
 }
 
 fn ids(list: &[&str]) -> Vec<TaskId> {
-    list.iter().map(|id| TaskId::new(*id)).collect()
+    list.iter().map(|id| TaskId::parse(id).unwrap()).collect()
 }
 
 #[test]
@@ -62,12 +62,12 @@ fn dependencies_have_their_status_where_they_are() {
         [
             Dependency {
                 id: "T-2".into(),
-                status: Some("todo".into()),
+                status: Some(StatusId::parse("todo").unwrap()),
                 archived: false
             },
             Dependency {
                 id: "T-1".into(),
-                status: Some("done".into()),
+                status: Some(StatusId::parse("done").unwrap()),
                 archived: true
             },
             Dependency {
@@ -105,7 +105,7 @@ fn the_priority_and_who_started_it() {
     );
     let views = show_tasks(&p, &ids(&["T-1", "T-2"])).unwrap();
     assert_eq!(views[0].priority, "P0");
-    assert_eq!(views[0].started_by.as_deref(), Some("old"));
+    assert_eq!(views[0].started_by, Some(atm_common::Actor::named("old")));
     assert_eq!(views[1].priority, "P2");
     assert_eq!(views[1].started_by, None);
 }
@@ -114,12 +114,17 @@ fn the_priority_and_who_started_it() {
 fn a_status_or_a_starter_that_isnt_text_is_none() {
     let p = project(
         json!([
-            {"id": "T-1", "dependencies": ["T-2"], "started_by": {"name": "x"}},
-            {"id": "T-2", "status": 5}
+            {"id": "T-1", "dependencies": ["T-2", "T-3"], "started_by": {"name": "x"}},
+            {"id": "T-2", "status": 5},
+            {"id": "T-3", "status": "not a status"}
         ]),
         json!([]),
     );
     let view = &show_tasks(&p, &ids(&["T-1"])).unwrap()[0];
     assert_eq!(view.dependencies[0].status, None);
+    assert_eq!(
+        view.dependencies[1].status, None,
+        "one that can't be a status's ID"
+    );
     assert_eq!(view.started_by, None);
 }

@@ -12,7 +12,9 @@ use atm_lib::releases::{
 use clap::Subcommand;
 use serde_json::json;
 
-use super::{Context, WorkingFolder, date_change, date_option, print_json};
+use atm_lib::Project;
+
+use super::{Context, WorkingFolder, date_change, date_option, joined, print_json};
 
 /// What `--name` and `--target` ask of a release (an empty one removes its field).
 ///
@@ -192,9 +194,20 @@ fn version_key(id: &str) -> (Vec<u64>, String) {
 }
 
 /// The draft as Markdown: a heading per type, a line per task; what's not done yet at the end.
+/// The release `given` names, to find among the project's: one that can't be a release's ID is none of them, said with
+/// the releases there are.
+fn release_to_find(project: &Project, given: &str) -> Result<ReleaseId> {
+    ReleaseId::parse(given).or_else(|_| {
+        let vocab = project.store().vocabulary()?;
+        vocab.release_named(given).map(|r| r.id().clone())
+    })
+}
+
 fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
     // A field the task lacks shows as the Python atm printed it
-    let shown = |text: &Option<String>| text.clone().unwrap_or_else(|| "None".into());
+    fn shown<T: ToString>(text: Option<&T>) -> String {
+        text.map_or_else(|| "None".into(), ToString::to_string)
+    }
     let mut lines = vec![format!("# {}", titled(notes.release.release()))];
     let groups = &notes.draft.groups;
     if groups.is_empty() {
@@ -203,11 +216,11 @@ fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
     for group in groups {
         lines.extend([
             String::new(),
-            format!("## {}", shown(&group.label)),
+            format!("## {}", shown(group.label.as_ref())),
             String::new(),
         ]);
         for t in &group.tasks {
-            let mut line = format!("- **{}** {}", shown(&t.id), shown(&t.name));
+            let mut line = format!("- **{}** {}", shown(t.id.as_ref()), shown(t.name.as_ref()));
             if let Some(outcome) = t.outcome.as_deref().filter(|o| !o.is_empty()) {
                 let _ = write!(line, ": {outcome}");
             }
@@ -220,9 +233,9 @@ fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
         lines.extend(open.iter().map(|t| {
             format!(
                 "- {} {} ({})",
-                shown(&t.id),
-                shown(&t.name),
-                shown(&t.status)
+                shown(t.id.as_ref()),
+                shown(t.name.as_ref()),
+                shown(t.status.as_ref())
             )
         }));
     }
@@ -348,6 +361,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let fields = name.is_some() || target.is_some() || mark.is_none();
             let edit = release_edit(name, target.as_deref())?;
             let project = folder.project()?;
+            let release_id = release_to_find(project, &release_id)?;
             let (edited, changed) = if fields {
                 let (release, changed) = edit_release(project, &release_id, &edit)?;
                 (Some(release), changed)
@@ -391,11 +405,11 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                     if !marked.unmerged.is_empty() {
                         println!(
                             "  done but not merged in a PR: {}",
-                            marked.unmerged.join(", ")
+                            joined(&marked.unmerged, ", ")
                         );
                     }
                     if !marked.open.is_empty() {
-                        println!("  still open (--force): {}", marked.open.join(", "));
+                        println!("  still open (--force): {}", joined(&marked.open, ", "));
                     }
                 }
             }
@@ -406,7 +420,9 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 return Ok(());
             }
             let new = ReleaseId::parse(&new)?;
-            let renamed = rename_release(folder.project()?, &release_id, &new)?;
+            let project = folder.project()?;
+            let release_id = release_to_find(project, &release_id)?;
+            let renamed = rename_release(project, &release_id, &new)?;
             if ctx.json {
                 print_json(&json!({
                     "from": renamed.from,
@@ -438,7 +454,9 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 println!("[dry-run] would archive release {release_id}");
                 return Ok(());
             }
-            let release = archive_release(folder.project()?, &release_id)?;
+            let project = folder.project()?;
+            let release_id = release_to_find(project, &release_id)?;
+            let release = archive_release(project, &release_id)?;
             if ctx.json {
                 print_json(&ReleaseDetails::of(release));
             } else {
@@ -446,7 +464,9 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             }
         }
         ReleaseCommand::Notes { release_id } => {
-            let notes = release_notes(folder.project()?, &release_id)?;
+            let project = folder.project()?;
+            let release_id = release_to_find(project, &release_id)?;
+            let notes = release_notes(project, &release_id)?;
             if ctx.json {
                 print_json(&json!(notes));
             } else {

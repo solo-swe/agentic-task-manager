@@ -28,7 +28,8 @@ use atm_common::keys::{key_of, keys_format, resolve};
 use atm_common::rules::ForeignDependency;
 use atm_common::{
     Error, ForeignReference, Kind, ProjectAddress, ProjectId, ProjectKey, ProjectRecord,
-    ProjectUid, Result, Revision, Task, Vocabulary, WorkspaceId,
+    ProjectReference, ProjectUid, Result, Revision, StatusId, Task, TaskId, TaskKey, TaskReference,
+    Vocabulary, WorkspaceId,
 };
 use serde::Serialize;
 
@@ -321,17 +322,13 @@ fn own_place(project: &Project) -> Option<ProjectAddress> {
 /// # Errors
 /// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID); as
 /// [`ProjectRuntime::open_project`] for the one found.
-pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
-    // Text: a key or an ID as typed, which of the two only the projects found tell
-    let name = name.trim();
+pub fn registered_project(project: &Project, name: &ProjectReference) -> Result<Project> {
     let others = listed_others(project);
     let found: Vec<&OtherProject> = others
         .iter()
-        .filter(|o| {
-            o.key.as_ref().is_some_and(|k| k.is_named(name))
-                || o.id.as_ref().is_some_and(|id| id == name)
-        })
+        .filter(|o| name.names(o.key.as_ref(), o.id.as_ref()))
         .collect();
+    let name = name.as_str();
     match found.as_slice() {
         [one] => project.runtime().open_project(&one.address, false),
         [] => {
@@ -444,8 +441,13 @@ pub fn status(
         .foreign_cache()
         .project_by_id(runtime, reference.project())?;
     let snapshot = &other.snapshot;
-    let found = resolve(&snapshot.record, &snapshot.archive, reference.task()).ok()?;
-    let status = found.task.status().map(String::from);
+    let found = resolve(
+        &snapshot.record,
+        &snapshot.archive,
+        reference.task().as_str(),
+    )
+    .ok()?;
+    let status = found.task.status().cloned();
     // The one rule (ATM-667, `rules::dependency_met`), on that project's tasks: an archived task is finished, done
     // unless skipped; a skipped one is met only as a done task's duplicate
     let kind_of = |task: &Task, archived: bool| {
@@ -455,9 +457,12 @@ pub fn status(
             (true, _) => Some(Kind::Done),
         }
     };
-    let duplicate_done = |id: &str| {
-        resolve(&snapshot.record, &snapshot.archive, id)
-            .is_ok_and(|d| kind_of(d.task, d.archived) == Some(Kind::Done))
+    // A duplicate in that project's own tasks: one in a third project isn't looked into
+    let duplicate_done = |duplicate: &TaskReference| {
+        duplicate.task().is_some_and(|id| {
+            resolve(&snapshot.record, &snapshot.archive, id.as_str())
+                .is_ok_and(|d| kind_of(d.task, d.archived) == Some(Kind::Done))
+        })
     };
     let met = atm_common::rules::dependency_met(
         kind_of(found.task, found.archived),
@@ -475,16 +480,20 @@ pub fn label(runtime: &dyn ProjectRuntime, reference: &ForeignReference) -> Opti
     let cache = runtime.foreign_cache();
     let other = cache.project_by_id(runtime, reference.project())?;
     let snapshot = &other.snapshot;
-    let task = resolve(&snapshot.record, &snapshot.archive, reference.task())
-        .ok()?
-        .task;
+    let task = resolve(
+        &snapshot.record,
+        &snapshot.archive,
+        reference.task().as_str(),
+    )
+    .ok()?
+    .task;
     let key = key_of(&snapshot.record, task)?;
     let prefix = snapshot.key()?;
     if cache.with_key(runtime, prefix, None).len() > 1 {
-        let uuid = task.id().unwrap_or_default();
+        let uuid = task.id().map(TaskId::as_str).unwrap_or_default();
         return Some(uuid.chars().take(8).collect());
     }
-    Some(key)
+    Some(key.to_string())
 }
 
 /// The project IDs the working tasks of `project` depend on (`<project id>:<UUID>` in `dependencies`), each once: what
@@ -497,7 +506,7 @@ pub fn referenced(project: &Project) -> Vec<ProjectUid> {
         .unwrap_or_default()
         .into_iter()
         .flat_map(Task::dependencies)
-        .filter_map(ForeignReference::parse)
+        .filter_map(TaskReference::foreign)
         .map(|r| r.project().clone())
         .collect();
     ids.sort();
@@ -539,7 +548,7 @@ pub fn named_by(project: &Project) -> Vec<ProjectUid> {
     let mut ids: Vec<ProjectUid> = tasks
         .iter()
         .flat_map(|t| t.dependencies().chain(t.related()).chain(t.duplicate_of()))
-        .filter_map(ForeignReference::parse)
+        .filter_map(TaskReference::foreign)
         .map(|r| r.project().clone())
         .collect();
     ids.sort();
@@ -601,14 +610,14 @@ pub struct ForeignTaskFacts {
     /// Its name ("" when it has none).
     pub name: String,
     /// Its status there.
-    pub status: Option<String>,
+    pub status: Option<StatusId>,
     /// Whether it is in that project's archive.
     pub archived: bool,
     /// Its status's kind there; done when archived.
     pub kind: Option<Kind>,
     /// Its key, in a project with task keys, and whether another registered project uses the same key prefix
     /// (ADR-007 §8: the key alone would be ambiguous).
-    pub key: Option<(String, bool)>,
+    pub key: Option<(TaskKey, bool)>,
 }
 
 /// What became of looking another project's task up.
@@ -768,7 +777,7 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
         name: record.project_name().map(String::from),
         places: other.places.clone(),
     };
-    let Ok(found) = resolve(record, &snapshot.archive, reference.task()) else {
+    let Ok(found) = resolve(record, &snapshot.archive, reference.task().as_str()) else {
         return answer(ForeignTaskState::Missing(registration));
     };
     let task = found.task;
@@ -794,7 +803,7 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
         registration,
         ForeignTaskFacts {
             name: task.name().unwrap_or_default().to_string(),
-            status: task.status().map(String::from),
+            status: task.status().cloned(),
             archived: found.archived,
             kind,
             key,
@@ -804,7 +813,7 @@ fn look_up(projects: &[ForeignProject], reference: &ForeignReference) -> Foreign
 
 /// Another listed project's task by its UUID alone, never `project`'s own.
 #[must_use]
-pub fn find_uuid(project: &Project, uuid: &str) -> Option<ForeignReference> {
+pub fn find_uuid(project: &Project, uuid: &TaskId) -> Option<ForeignReference> {
     let runtime = project.runtime();
     runtime
         .foreign_cache()
@@ -812,7 +821,7 @@ pub fn find_uuid(project: &Project, uuid: &str) -> Option<ForeignReference> {
         .into_iter()
         .find_map(|other| {
             let snapshot = &other.snapshot;
-            resolve(&snapshot.record, &snapshot.archive, uuid).ok()?;
+            resolve(&snapshot.record, &snapshot.archive, uuid.as_str()).ok()?;
             ForeignReference::of(snapshot.meta_id.as_ref()?, uuid)
         })
 }
@@ -858,12 +867,16 @@ pub fn resolve_in_other_project(
             "the project with the key {prefix} has no meta.id (atm db init gives it one)"
         ))
     })?;
-    let uuid = found.task.id().unwrap_or_default();
-    ForeignReference::of(id, uuid).map(Some).ok_or_else(|| {
-        Error::failed(format!(
-            "the task {reference} of the project {id} has no UUID (atm db migrate gives it one)"
-        ))
-    })
+    found
+        .task
+        .id()
+        .and_then(|uuid| ForeignReference::of(id, uuid))
+        .map(Some)
+        .ok_or_else(|| {
+            Error::failed(format!(
+                "the task {reference} of the project {id} has no UUID (atm db migrate gives it one)"
+            ))
+        })
 }
 
 #[cfg(test)]

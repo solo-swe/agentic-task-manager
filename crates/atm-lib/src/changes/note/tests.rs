@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::super::test_support::{field, project_with};
+use super::super::test_support::{field, project_with, tid};
 use super::add_task_note;
 use crate::project::Project;
 
@@ -21,7 +21,7 @@ fn noted_project() -> Project {
 #[test]
 fn a_note_goes_on_any_task_as_the_projects_actor() {
     let mut p = noted_project();
-    let t = serde_json::to_value(add_task_note(&mut p, "T-1", "hello").unwrap()).unwrap();
+    let t = serde_json::to_value(add_task_note(&mut p, &tid("T-1"), "hello").unwrap()).unwrap();
     assert_eq!(t["notes"][0]["text"], json!("hello"));
     assert_eq!(t["notes"][0]["by"], json!("claude:a"));
     assert_eq!(t["updated_at"], json!("2026-05-01T08:00:00Z"));
@@ -32,11 +32,15 @@ fn a_note_goes_on_any_task_as_the_projects_actor() {
 fn a_note_on_an_unknown_or_archived_task_or_too_long_is_refused() {
     let mut p = noted_project();
     assert_eq!(
-        add_task_note(&mut p, "T-2", "x").unwrap_err().to_string(),
+        add_task_note(&mut p, &tid("T-2"), "x")
+            .unwrap_err()
+            .to_string(),
         "no task T-2"
     );
-    let archived = add_task_note(&mut p, "T-0", "x").unwrap_err().to_string();
+    let archived = add_task_note(&mut p, &tid("T-0"), "x")
+        .unwrap_err()
+        .to_string();
     assert!(archived.contains("archive"), "{archived}");
-    assert!(add_task_note(&mut p, "T-1", &"x".repeat(500)).is_ok());
-    assert!(add_task_note(&mut p, "T-1", &"x".repeat(501)).is_err());
+    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(500)).is_ok());
+    assert!(add_task_note(&mut p, &tid("T-1"), &"x".repeat(501)).is_err());
 }

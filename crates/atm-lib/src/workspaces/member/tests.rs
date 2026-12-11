@@ -1,6 +1,6 @@
 //! One of a workspace's projects: found by its ID with its data there, and its reads.
 
-use atm_common::{Error, Revision};
+use atm_common::{Error, ObjectId, Revision};
 use serde_json::json;
 
 use super::super::test_support::{a_project_with, project_named, workspace_named};
@@ -93,12 +93,19 @@ fn a_documents_version_and_the_head_are_its_version_controls() {
     let outside = in_memory(None);
     assert_eq!(outside.head(), None);
     assert_eq!(
-        outside.document_version("a.md"),
+        outside.document_version(&atm_common::DocumentPath::parse("a.md").unwrap()),
         Err(Error::NotFound("not found".into()))
     );
     let mut vcs = atm_vcs::MockVersionControl::new();
     vcs.expect_head().returning(|| Some("c".repeat(40)));
-    assert_eq!(in_memory(Some(vcs)).head(), Some("c".repeat(40)));
+    assert_eq!(
+        in_memory(Some(vcs)).head(),
+        Some(ObjectId::parse(&"c".repeat(40)).unwrap())
+    );
+    // A head that isn't a full object ID is none
+    let mut short = atm_vcs::MockVersionControl::new();
+    short.expect_head().returning(|| Some("c".into()));
+    assert_eq!(in_memory(Some(short)).head(), None);
 }
 
 /// A store whose working tasks are `size` bytes, or that has none

@@ -63,7 +63,7 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
     atm_lib::changes::change_task_status(
         &mut agent,
         &atm_lib::state::StatusCommand::Start,
-        "T-1",
+        &crate::fixtures::tid("T-1"),
         None,
     )
     .unwrap();

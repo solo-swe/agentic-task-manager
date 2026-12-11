@@ -80,6 +80,10 @@ fn a_key_an_alias_a_uuid_or_an_old_draft_mark_resolve_to_the_stored_id() {
 fn before_task_keys_a_reference_is_the_id_as_it_is() {
     assert_eq!(legacy().resolve_task("T-9").unwrap(), "T-9");
     assert_eq!(legacy().resolve_task("~T-1").unwrap(), "T-1");
+    // One no task's ID can be names none
+    let error = legacy().resolve_task("a b").unwrap_err();
+    assert!(matches!(error, atm_common::Error::NotFound(_)), "{error}");
+    assert_eq!(error.to_string(), "no task a b");
 }
 
 #[test]
@@ -95,15 +99,19 @@ fn a_working_task_is_told_from_an_archived_one_and_one_there_isnt() {
 
 #[test]
 fn a_dependency_here_resolves_as_a_task_does() {
-    assert_eq!(keyed().resolve_dependency(" ATM-1 ").unwrap(), ONE);
+    let shown = |r: atm_common::TaskReference| r.to_string();
+    assert_eq!(shown(keyed().resolve_dependency(" ATM-1 ").unwrap()), ONE);
     assert_eq!(
         keyed()
             .resolve_dependencies(&["ATM-7".into(), "ATM-2".into()])
-            .unwrap(),
+            .unwrap()
+            .into_iter()
+            .map(shown)
+            .collect::<Vec<_>>(),
         [ONE, TWO]
     );
     // Before task keys an unknown one is the ID, as for a task
-    assert_eq!(legacy().resolve_dependency("T-9").unwrap(), "T-9");
+    assert_eq!(shown(legacy().resolve_dependency("T-9").unwrap()), "T-9");
 }
 
 #[test]
@@ -132,12 +140,15 @@ fn a_dependency_in_another_listed_project_is_stored_as_its_reference() {
     let reference = format!("b-id:{B_TASK}");
     for given in [reference.as_str(), B_TASK, "LFB-1", "lfb-1", " LFB-1 "] {
         assert_eq!(
-            project.resolve_dependency(given).unwrap(),
+            project.resolve_dependency(given).unwrap().to_string(),
             reference,
             "{given}"
         );
     }
-    assert_eq!(project.resolve_dependency("ATM-1").unwrap(), ONE);
+    assert_eq!(
+        project.resolve_dependency("ATM-1").unwrap().to_string(),
+        ONE
+    );
     // Not a task there, or not a project there
     assert!(project.resolve_dependency("LFB-9").is_err());
     assert!(
@@ -153,19 +164,28 @@ fn a_dependency_in_another_listed_project_is_stored_as_its_reference() {
         ambiguous.contains("2 projects use the key LFB"),
         "{ambiguous}"
     );
-    assert_eq!(project.resolve_dependency(&reference).unwrap(), reference);
+    assert_eq!(
+        project.resolve_dependency(&reference).unwrap().to_string(),
+        reference
+    );
 }
 
 #[test]
 fn a_task_is_handed_on_by_its_key_or_before_task_keys_its_id() {
     let project = keyed();
-    let task = project.store().get_task(ONE).unwrap().unwrap().clone();
+    let id = |text: &str| atm_common::TaskId::parse(text).unwrap();
+    let task = project.store().get_task(&id(ONE)).unwrap().unwrap().clone();
     assert_eq!(
         (project.task_key(&task), project.task_label(&task)),
         ("ATM-1".into(), "ATM-1".into())
     );
     let project = legacy();
-    let task = project.store().get_task("T-1").unwrap().unwrap().clone();
+    let task = project
+        .store()
+        .get_task(&id("T-1"))
+        .unwrap()
+        .unwrap()
+        .clone();
     assert_eq!(project.task_label(&task), "T-1");
     assert_eq!(
         project.task_key(&atm_common::Task::new()),

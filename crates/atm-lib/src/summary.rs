@@ -6,14 +6,13 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use atm_common::actor::is_agent;
 use atm_common::keys::{key_of, keys_format, label_of, number_of, with_key};
 use atm_common::py::strip;
 use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
 use atm_common::task::{CodeReviewLink, Note};
 use atm_common::{
-    Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint, SprintState, Task,
-    Vocabulary,
+    Actor, BlockedOn, Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint,
+    SprintState, Task, TaskId, TaskKey, TaskReference, Vocabulary,
 };
 
 use crate::loop_rules::{Selection, loop_order};
@@ -22,8 +21,8 @@ use crate::project::Project;
 mod view;
 pub use view::{
     ActiveSprint, AgentAtWork, Board, BoardCard, BoardColumn, CardFacts, CardStats, FinishedTask,
-    GitLine, InboxBadge, NamedTask, NeedsYouCounts, ProjectSummary, PullRequestLine, ReviewForYou,
-    SprintNumbers, TaskForYou, UserNeedReason,
+    GitLine, InboxBadge, NamedTask, NeedsYouCounts, ProjectSummary, PullRequestLine,
+    PullRequestState, ReviewForYou, SprintNumbers, TaskForYou, UserNeedReason,
 };
 
 const SUMMARY_DAYS: usize = 14;
@@ -208,7 +207,7 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
                 prs.push(PullRequestLine {
                     number,
                     url: None,
-                    state: "open",
+                    state: PullRequestState::Open,
                 });
                 prs.len() - 1
             });
@@ -217,7 +216,7 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
             entry.url = Some(url.to_string());
         }
         if t.is_merged() {
-            entry.state = "merged";
+            entry.state = PullRequestState::Merged;
         }
     }
     GitLine {
@@ -228,7 +227,7 @@ fn git_summary(project: &Project, tasks: &[&Task]) -> GitLine {
 
 /// A task's key (ADR-007 §1), as the task views give it, in a keys-format project; none before task keys, or for no
 /// task.
-fn key(record: &ProjectRecord, task: Option<&Task>) -> Option<String> {
+fn key(record: &ProjectRecord, task: Option<&Task>) -> Option<TaskKey> {
     task.and_then(|t| key_of(record, t))
 }
 
@@ -238,7 +237,7 @@ struct KeyContext<'a> {
     record: &'a ProjectRecord,
     /// A task (a dependency) by its label: its key, another project's by its key there, else
     /// its ID.
-    label: &'a dyn Fn(&str) -> String,
+    label: &'a dyn Fn(&TaskReference) -> String,
     /// A task's code review, as its view's `derived.review` has it, for the review column's cards (ATM-832: All
     /// projects' board and List link it, as a project's cards do)
     review: &'a dyn Fn(&Task) -> Option<crate::waiting::ReviewLink>,
@@ -247,12 +246,12 @@ struct KeyContext<'a> {
 /// What a project's Kanban card shows, nothing more, and its column's `facts`.
 fn board_card(shown: &KeyContext, task: &Task, facts: CardFacts) -> BoardCard {
     BoardCard {
-        id: task.id().map(String::from),
+        id: task.id().cloned(),
         name: capped(task.name()),
-        task_type: task.task_type().map(String::from),
-        sprint: task.sprint().map(ToString::to_string),
+        task_type: task.task_type().cloned(),
+        sprint: task.sprint().cloned(),
         priority: shown.vocab.priority_of(task),
-        labels: task.labels().map(String::from).collect(),
+        labels: task.labels().cloned().collect(),
         facts,
         key: key(shown.record, Some(task)),
     }
@@ -269,7 +268,7 @@ fn board_column(cards: Vec<BoardCard>, cap: usize) -> BoardColumn {
 /// A to-do task for the board, with the dependencies it waits for.
 struct Todo<'t> {
     task: &'t Task,
-    waits: Vec<String>,
+    waits: Vec<TaskReference>,
 }
 
 /// Every to-do task, for the board's To Do column (T-349): first the ready ones the loop takes, in its order, then the
@@ -289,7 +288,7 @@ fn todo_order<'t>(
         if *k != Some(Kind::Todo) {
             continue;
         }
-        let waits: Vec<String> = unfinished_dependencies(vocab, all, t, archived, foreign)?
+        let waits: Vec<TaskReference> = unfinished_dependencies(vocab, all, t, archived, foreign)?
             .into_iter()
             .map(|(d, _)| d)
             .collect();
@@ -310,11 +309,16 @@ fn todo_order<'t>(
             // By number (ADR-007), else by ID as before task keys
             match (number_of(a.task), number_of(b.task)) {
                 (Some(x), Some(y)) => x.cmp(&y),
-                _ => natural_cmp(a.task.id().unwrap_or("None"), b.task.id().unwrap_or("None")),
+                _ => natural_cmp(shown_id(a.task), shown_id(b.task)),
             }
         })
     });
     Ok(entries)
+}
+
+/// A task's ID as the board orders by it: `None` for one without.
+fn shown_id(task: &Task) -> &str {
+    task.id().map_or("None", TaskId::as_str)
 }
 
 /// Since when a task is where it is: the time its state recorded, else when it was last changed.
@@ -347,18 +351,23 @@ fn board(
     let claimed_by = |t: &Task| {
         live.iter()
             .rev()
-            .find(|c| c.task() == t.id())
+            .find(|c| t.id().is_some_and(|id| c.task() == Some(id.as_str())))
             .and_then(Claim::agent)
             .filter(|a| !a.is_empty())
+            .map(Actor::named)
     };
-    let owned = |at: Option<&str>| at.map(String::from);
     // Oldest first, one without a time first
     let mut active = of_kind(Kind::Active);
     active.sort_by_key(|t| t.started_at());
     let mut review = of_kind(Kind::Review);
     review.sort_by_key(|t| since(t, t.review_requested_at()));
     let mut blocked = of_kind(Kind::Blocked);
-    blocked.sort_by_key(|t| (t.waiting_on() != Some("user"), since(t, t.blocked_at())));
+    blocked.sort_by_key(|t| {
+        (
+            t.waiting_on() != Some(BlockedOn::User),
+            since(t, t.blocked_at()),
+        )
+    });
     let cutoff = current - BOARD_DONE;
     let mut done: Vec<&Task> = of_kind(Kind::Done)
         .into_iter()
@@ -387,7 +396,7 @@ fn board(
         .iter()
         .map(|t| {
             let facts = CardFacts::Active {
-                by: owned(claimed_by(t).or_else(|| t.worker())),
+                by: claimed_by(t).or_else(|| t.worker().cloned()),
                 since: since(t, t.started_at()),
             };
             board_card(shown, t, facts)
@@ -408,7 +417,7 @@ fn board(
         .map(|t| {
             let facts = CardFacts::Blocked {
                 since: since(t, t.blocked_at()),
-                waiting_on: owned(t.waiting_on()),
+                waiting_on: t.waiting_on(),
                 questions: t.questions().count(),
             };
             board_card(shown, t, facts)
@@ -442,11 +451,13 @@ fn agent_minutes(vocab: &Vocabulary, tasks: &[&Task], current: Instant) -> i64 {
             continue;
         };
         for span in work.spans {
-            if span.by.is_some() && !is_agent(span.by.as_deref()) {
+            if span.by.as_ref().is_some_and(|by| !by.is_agent()) {
                 continue;
             }
             // Unattributed spans are each task's own
-            let key = span.by.unwrap_or_else(|| format!("\u{0}{i}"));
+            let key = span
+                .by
+                .map_or_else(|| format!("\u{0}{i}"), |by| by.to_string());
             match spans.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, list)) => list.push((span.from, span.to)),
                 None => spans.push((key, vec![(span.from, span.to)])),
@@ -489,7 +500,7 @@ fn project_stats(
     current: Instant,
 ) -> CardStats {
     let archived = project.store().list_archived().unwrap_or_default();
-    let ids: Vec<Option<&str>> = tasks.iter().map(|t| t.id()).collect();
+    let ids: Vec<Option<&TaskId>> = tasks.iter().map(|t| t.id()).collect();
     let mut every: Vec<&Task> = tasks.to_vec();
     every.extend(archived.into_iter().filter(|t| !ids.contains(&t.id())));
     let mut created: Vec<Instant> = every.iter().filter_map(|t| t.created_at()).collect();
@@ -520,7 +531,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let record = store.record()?;
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
-    let archived = |id: &str| crate::query::archived_task(store, id);
+    let archived = |id: &TaskId| crate::query::archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let kinds: Vec<Option<Kind>> = tasks.iter().map(|t| t.kind(vocab)).collect();
@@ -543,7 +554,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         .collect();
     live.sort_by_key(Claim::claimed_at);
     // The last task with an ID, as a dict of them by ID has it
-    let by_id = |id: Option<&str>| {
+    let by_id = |id: Option<&TaskId>| {
         tasks
             .iter()
             .rev()
@@ -553,11 +564,13 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let working: Vec<AgentAtWork> = live
         .iter()
         .map(|c| {
-            let task = by_id(c.task());
+            // A claim's task as the coordination record keeps it: one atm can't read as an ID names none
+            let id = c.task().and_then(|t| TaskId::parse(t).ok());
+            let task = by_id(id.as_ref());
             AgentAtWork {
-                task: c.task().map(String::from),
+                task: id,
                 name: capped(task.and_then(Task::name)),
-                agent: c.agent().map(String::from),
+                agent: c.agent().map(Actor::named),
                 branch: c.branch().map(String::from),
                 key: key(record, task),
             }
@@ -565,27 +578,28 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         .collect();
     // A task the summary names (a dependency) as people read it, with task keys: this project's by its key, working
     // or archived, another project's by its key there (ADR-007 §7), else its ID
-    let label = |id: &str| {
-        let own = by_id(Some(id)).cloned().or_else(|| {
-            store
-                .get_archived_task(id)
-                .ok()
-                .flatten()
-                .filter(|t| !t.is_empty())
-                .cloned()
-        });
-        match (own, ForeignReference::parse(id)) {
-            (Some(t), _) => label_of(&with_key(record, &t)),
-            // One that can't be found there: its project's ID and the UUID's first 8 characters, as the dashboard
-            // shortens it
-            (None, Some(other)) => crate::foreign::label(runtime, &other).unwrap_or_else(|| {
+    let label = |reference: &TaskReference| match reference {
+        TaskReference::Task(id) => {
+            let own = by_id(Some(id)).cloned().or_else(|| {
+                store
+                    .get_archived_task(id)
+                    .ok()
+                    .flatten()
+                    .filter(|t| !t.is_empty())
+                    .cloned()
+            });
+            own.map_or_else(|| id.to_string(), |t| label_of(&with_key(record, &t)))
+        }
+        // One that can't be found there: its project's ID and the UUID's first 8 characters, as the dashboard
+        // shortens it
+        TaskReference::Foreign(other) => {
+            crate::foreign::label(runtime, other).unwrap_or_else(|| {
                 format!(
                     "{}:{}",
                     other.project(),
-                    other.task().chars().take(8).collect::<String>()
+                    other.task().as_str().chars().take(8).collect::<String>()
                 )
-            }),
-            (None, None) => id.to_string(),
+            })
         }
     };
     let review_statuses = crate::query::ReviewStatuses::of(project);
@@ -618,7 +632,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         .iter()
         .take(NEXT_TASKS)
         .map(|t| NamedTask {
-            id: t.id().map(String::from),
+            id: t.id().cloned(),
             name: capped(t.name()),
             key: key(record, Some(t)),
         })
@@ -634,7 +648,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         }
     }
     let last_done = last_task.map(|t| FinishedTask {
-        id: t.id().map(String::from),
+        id: t.id().cloned(),
         name: capped(t.name()),
         completed_at: t.completed_at(),
         key: key(record, Some(t)),
@@ -685,7 +699,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         // atm's one rule (ATM-717, `waiting`), as each task's view has it; its dependencies looked up only for work
         // with the user, the one case they decide
         let with_user = t.is_with_user();
-        let waiting_for: Vec<String> = if *k == Some(Kind::Todo) && with_user {
+        let waiting_for: Vec<TaskReference> = if *k == Some(Kind::Todo) && with_user {
             unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?
                 .into_iter()
                 .map(|(d, _)| d)
@@ -711,7 +725,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         };
         if let Some(reason) = reason {
             needs_you_tasks.push(TaskForYou {
-                id: t.id().map(String::from),
+                id: t.id().cloned(),
                 name: capped(t.name()),
                 reason,
                 key: key(record, Some(t)),
@@ -759,7 +773,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         needs_you_reviews: waiting_reviews
             .iter()
             .map(|(h, why)| ReviewForYou {
-                id: h.id.0.clone(),
+                id: h.id.clone(),
                 reference: h.reference.clone(),
                 title: capped(Some(&h.title)),
                 why,

@@ -5,7 +5,7 @@
 //! ([`atm_common::inbox::Inbox::read`]) and a workspace's entry its address.
 
 use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, MalformedField, Task};
+use atm_common::{CoordinationRecord, MalformedField, StatusId, Task, TaskId, TypeId};
 
 use super::malformed::coordination_entry;
 
@@ -19,15 +19,24 @@ const TASK_FIELDS: [(&str, &str); 4] = [
 ];
 
 /// Whether `value`, the field `name` of a record whose fields atm couldn't read are `malformed`, is one doctor names as
-/// missing: none or empty, and not one atm couldn't read.
+/// missing: none or empty (an empty text read as none, as a typed field reads it), and not one that holds a value
+/// atm couldn't read.
 fn lacks(value: Option<&str>, name: &str, malformed: &[MalformedField]) -> bool {
-    value.is_none_or(str::is_empty) && !malformed.iter().any(|field| field.name() == name)
+    value.is_none_or(str::is_empty)
+        && !malformed
+            .iter()
+            .any(|field| field.name() == name && field.held_text() != Some(""))
 }
 
 /// A task's required fields, the task named `record`: a working task's or an archived one's.
 pub(super) fn check_task(record: &str, task: &Task, errors: &mut Vec<String>) {
     let malformed = task.malformed_fields();
-    let given = [task.id(), task.name(), task.task_type(), task.status()];
+    let given = [
+        task.id().map(TaskId::as_str),
+        task.name(),
+        task.task_type().map(TypeId::as_str),
+        task.status().map(StatusId::as_str),
+    ];
     for ((name, named), value) in TASK_FIELDS.into_iter().zip(given) {
         if lacks(value, name, &malformed) {
             errors.push(format!("{record}: needs {named} (a non-empty string)"));

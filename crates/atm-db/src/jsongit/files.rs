@@ -343,7 +343,7 @@ pub fn stored_inbox(path: &std::path::Path) -> Result<Inbox> {
 
 /// The last task with this ID in a list of tasks (a later entry wins, as a dict of them by ID has it).
 #[must_use]
-pub fn last_with_id<'a>(tasks: &'a [Task], id: &str) -> Option<&'a Task> {
+pub fn last_with_id<'a>(tasks: &'a [Task], id: &atm_common::TaskId) -> Option<&'a Task> {
     tasks.iter().rev().find(|t| t.id() == Some(id))
 }
 

@@ -5,7 +5,7 @@
 //! (`jsongit::tests`).
 
 use atm_common::inbox::InboxItem;
-use atm_common::{Claim, Error, TASK_DIR, Task};
+use atm_common::{Claim, Error, TASK_DIR, Task, TaskId};
 use serde_json::{Value, json};
 
 use super::Store;
@@ -59,8 +59,12 @@ fn in_memory() -> MemoryStore {
 fn ids(tasks: &[&Task]) -> Vec<String> {
     tasks
         .iter()
-        .filter_map(|t| t.id().map(String::from))
+        .filter_map(|t| t.id().map(ToString::to_string))
         .collect()
+}
+
+fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).unwrap()
 }
 
 fn listed(store: &dyn Store) -> Vec<String> {
@@ -135,15 +139,15 @@ on_every_store!(
 fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut dyn Store) {
     assert!(store.exists());
     assert_eq!(listed(store), ["T-1", "T-2"], "in their order");
-    assert!(store.get_task("T-2").unwrap().is_some());
+    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
     assert!(
-        store.get_task("T-0").unwrap().is_none(),
+        store.get_task(&tid("T-0")).unwrap().is_none(),
         "an archived task isn't a working one"
     );
-    assert!(store.get_task("T-9").unwrap().is_none());
+    assert!(store.get_task(&tid("T-9")).unwrap().is_none());
     assert_eq!(ids(&store.list_archived().unwrap()), ["T-0"]);
-    assert!(store.get_archived_task("T-0").unwrap().is_some());
-    assert!(store.get_archived_task("T-1").unwrap().is_none());
+    assert!(store.get_archived_task(&tid("T-0")).unwrap().is_some());
+    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_none());
     assert_eq!(store.vocabulary().unwrap().default_priority, "P1");
     assert_eq!(store.record().unwrap().project_name(), Some("Contract"));
     assert_eq!(store.record().unwrap().tasks().len(), 2);
@@ -161,7 +165,7 @@ fn a_change_is_kept_and_read_back(store: &mut dyn Store) {
         })
         .unwrap();
     assert_eq!(listed(store), ["T-1", "T-2", "T-3"]);
-    assert!(store.get_task("T-3").unwrap().is_some());
+    assert!(store.get_task(&tid("T-3")).unwrap().is_some());
     assert_eq!(store.record().unwrap().tasks().len(), 3);
     assert_eq!(claimed(store), ["T-3"]);
 }
@@ -258,9 +262,9 @@ fn a_task_moved_into_the_archive_is_read_there(store: &mut dyn Store) {
         })
         .unwrap();
     assert_eq!(listed(store), ["T-2"]);
-    assert!(store.get_task("T-1").unwrap().is_none());
+    assert!(store.get_task(&tid("T-1")).unwrap().is_none());
     assert_eq!(ids(&store.list_archived().unwrap()), ["T-0", "T-1"]);
-    assert!(store.get_archived_task("T-1").unwrap().is_some());
+    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
     let after = store.stamp();
     assert_ne!(after.archive, before.archive);
     assert_ne!(after.tasks, before.tasks);

@@ -1,7 +1,7 @@
 //! What the status changes' tests share: a project on the in-memory store at a fixed time, in a worktree of its own
 //! sharing the clone's records with the others, and a claim held there.
 
-use atm_common::{Instant, Task};
+use atm_common::{Instant, StatusId, Task, TaskId};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
@@ -96,7 +96,17 @@ pub(super) fn records(p: &Project, section: &str) -> Map<String, Value> {
 /// Task `id`'s field `key` as the project's task file has it
 pub(super) fn field(p: &Project, id: &str, key: &str) -> Value {
     p.store()
-        .get_task(id)
+        .get_task(&tid(id))
         .unwrap()
         .map_or(Value::Null, |t| json!(t)[key].clone())
+}
+
+/// A task's ID, as the commands take it
+pub(super) fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).expect("a task ID")
+}
+
+/// A status's ID
+pub(super) fn sid(id: &str) -> StatusId {
+    StatusId::parse(id).expect("a status ID")
 }

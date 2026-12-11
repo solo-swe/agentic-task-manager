@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use atm_common::document::{Document, DocumentList};
-use atm_common::{Error, FileStamp, ObjectId, ProjectEntry, Result};
+use atm_common::{DocumentPath, Error, FileStamp, ObjectId, ProjectEntry, Result};
 use atm_db::{OnChange, StoreStamp, Subscription};
 
 use super::MAX_SERVED_BYTES;
@@ -126,7 +126,7 @@ impl Member {
     ///
     /// # Errors
     /// No working copy (`NotFound`), or a path atm-docs refuses: malformed, not there, too large, not shown.
-    pub fn document_version(&self, path: &str) -> Result<FileStamp> {
+    pub fn document_version(&self, path: &DocumentPath) -> Result<FileStamp> {
         let vcs = self
             .project()
             .ok()
@@ -137,15 +137,15 @@ impl Member {
 
     /// Its working copy's current commit; none outside version control.
     #[must_use]
-    pub fn head(&self) -> Option<String> {
-        self.project().ok()?.vcs()?.head()
+    pub fn head(&self) -> Option<ObjectId> {
+        ObjectId::parse(&self.project().ok()?.vcs()?.head()?).ok()
     }
 
     /// The document at `path` in its working copy, as the viewer shows it.
     ///
     /// # Errors
     /// A path that is malformed, not there, too large or one atm doesn't show.
-    pub fn document(&self, path: &str) -> Result<Document> {
+    pub fn document(&self, path: &DocumentPath) -> Result<Document> {
         read_document(self.project()?.vcs().as_ref(), path)
     }
 
@@ -172,8 +172,8 @@ impl Member {
     ///
     /// # Errors
     /// As [`Member::document`], and a revision that doesn't have the file.
-    pub fn document_at(&self, path: &str, revision: &ObjectId) -> Result<Document> {
-        crate::documents::read_document_at(self.project()?.vcs().as_ref(), revision.as_str(), path)
+    pub fn document_at(&self, path: &DocumentPath, revision: &ObjectId) -> Result<Document> {
+        crate::documents::read_document_at(self.project()?.vcs().as_ref(), revision, path)
     }
 
     /// Its reviews the query keeps, the latest activity first, which need the user.
@@ -217,7 +217,7 @@ impl Member {
     ///
     /// # Errors
     /// As [`Member::document`], and a file that isn't an image.
-    pub fn image(&self, path: &str) -> Result<(Vec<u8>, &'static str)> {
+    pub fn image(&self, path: &DocumentPath) -> Result<(Vec<u8>, &'static str)> {
         read_image(self.project()?.vcs().as_ref(), path)
     }
 
@@ -226,8 +226,12 @@ impl Member {
     ///
     /// # Errors
     /// As [`Member::document_at`], and a file that isn't an image.
-    pub fn image_at(&self, path: &str, revision: &ObjectId) -> Result<(Vec<u8>, &'static str)> {
-        crate::documents::read_image_at(self.project()?.vcs().as_ref(), revision.as_str(), path)
+    pub fn image_at(
+        &self,
+        path: &DocumentPath,
+        revision: &ObjectId,
+    ) -> Result<(Vec<u8>, &'static str)> {
+        crate::documents::read_image_at(self.project()?.vcs().as_ref(), revision, path)
     }
 
     /// Be told when its data changes (its store's subscription), until the subscription is dropped. `on_change` runs

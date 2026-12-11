@@ -9,7 +9,8 @@
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::task::{Answer, NoteKind, NoteText, Question};
 use atm_common::{
-    Actor, Error, ForeignReference, Instant, Kind, Result, StatusId, Task, TaskId, Vocabulary,
+    Actor, BlockedOn, CommitSha, Error, ForeignReference, Instant, Kind, Result, ReviewMode,
+    ReviewState, StatusId, Task, TaskId, TaskReference, TaskResolution, Vocabulary,
 };
 
 /// A status command.
@@ -120,17 +121,15 @@ impl Command {
     }
 
     /// The review state a review's decision records.
-    fn decision(self) -> Option<&'static str> {
+    fn decision(self) -> Option<ReviewState> {
         match self {
-            Command::Approve => Some("approved"),
-            Command::RequestChanges => Some("changes_requested"),
-            Command::Reject => Some("rejected"),
+            Command::Approve => Some(ReviewState::Approved),
+            Command::RequestChanges => Some(ReviewState::ChangesRequested),
+            Command::Reject => Some(ReviewState::Rejected),
             _ => None,
         }
     }
 }
-
-const DECISIONS: [&str; 3] = ["approved", "changes_requested", "rejected"];
 
 fn fail(message: impl Into<String>) -> Error {
     Error::failed(message)
@@ -150,36 +149,13 @@ pub fn given_note(text: Option<&str>) -> Result<Option<NoteText>> {
         .transpose()
 }
 
-/// Who a blocked task waits on (`--on`): stored as its name on the task (`waiting_on`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BlockedOn {
-    /// The user decides.
-    User,
-    /// An agent decides.
-    Agent,
-}
-
-impl BlockedOn {
-    /// Its name, as `--on` and the task file have it.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::Agent => "agent",
-        }
-    }
-
-    /// `name` (`user` or `agent`).
-    ///
-    /// # Errors
-    /// Anything else, or none (exit code 2).
-    pub fn parse(name: Option<&str>) -> Result<Self> {
-        match name {
-            Some("user") => Ok(Self::User),
-            Some("agent") => Ok(Self::Agent),
-            _ => Err(usage("--on must be user or agent")),
-        }
-    }
+/// Who a blocked task waits on, as `--on` names it (`user` or `agent`).
+///
+/// # Errors
+/// Anything else, or none (exit code 2).
+pub fn blocked_on(name: Option<&str>) -> Result<BlockedOn> {
+    name.and_then(BlockedOn::parse)
+        .ok_or_else(|| usage("--on must be user or agent"))
 }
 
 /// What a blocked task waits for: its open questions, a reason, or both, never neither.
@@ -235,31 +211,13 @@ impl SkipResolution {
         Ok(resolution)
     }
 
-    /// Its name on the task; none for the default, won't do.
-    fn stored(&self) -> Option<&'static str> {
+    /// Its resolution on the task; none for the default, won't do.
+    fn stored(&self) -> Option<TaskResolution> {
         match self {
             Self::WontDo => None,
-            Self::Obsolete => Some("obsolete"),
-            Self::Duplicate { .. } => Some("duplicate"),
+            Self::Obsolete => Some(TaskResolution::Obsolete),
+            Self::Duplicate { .. } => Some(TaskResolution::Duplicate),
         }
-    }
-}
-
-/// The commit a finished task names (`--commit`): a SHA, short or full, as given; never empty.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Commit(String);
-
-impl Commit {
-    /// `sha` as a commit; none for an empty one (none given).
-    #[must_use]
-    pub fn of(sha: &str) -> Option<Self> {
-        (!sha.is_empty()).then(|| Self(sha.to_string()))
-    }
-
-    /// Its text.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
     }
 }
 
@@ -276,7 +234,7 @@ pub enum StatusCommand {
     /// How the work ended, and its commit.
     Done {
         note: Option<NoteText>,
-        commit: Option<Commit>,
+        commit: Option<CommitSha>,
     },
     /// Why the attempt failed ("verification failed" without one).
     Fail {
@@ -428,12 +386,12 @@ fn check_guards(
     archived: &atm_common::rules::ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
 ) -> Result<()> {
-    let id = task.id().unwrap_or_default().to_string();
-    let review_state = task.review_state().map(String::from);
-    let state_is = |s: &str| review_state.as_deref() == Some(s);
+    let id = task.id().map(ToString::to_string).unwrap_or_default();
+    let review_state = task.review_state();
+    let state_is = |s: ReviewState| review_state == Some(s);
     match command {
         Command::Start => {
-            if kind == Kind::Review && !atm_common::rules::awaits_agent(review_state.as_deref()) {
+            if kind == Kind::Review && !review_state.is_some_and(ReviewState::awaits_agent) {
                 return Err(fail(format!(
                     "can't start {id}: it waits for its review (atm task review approve or request-changes {id} decides it)"
                 )));
@@ -442,7 +400,10 @@ fn check_guards(
             if !blocking.is_empty() {
                 let each: Vec<String> = blocking
                     .iter()
-                    .map(|(d, s)| format!("{d} ({})", s.as_deref().unwrap_or("None")))
+                    .map(|(d, s)| match s {
+                        Some(s) => format!("{d} ({s})"),
+                        None => format!("{d} (None)"),
+                    })
                     .collect();
                 return Err(fail(format!(
                     "can't start {id}: waiting on {}",
@@ -453,7 +414,7 @@ fn check_guards(
         Command::Done => {
             // An agent finishing a `blocker` or `async` task asks for the review instead (SR-3.8)
             let mode = vocab.effective_review(task);
-            if (mode == "blocker" || mode == "async")
+            if matches!(mode, ReviewMode::Blocker | ReviewMode::Async)
                 && agent.is_some_and(Actor::is_agent)
                 && kind == Kind::Active
             {
@@ -462,7 +423,7 @@ fn check_guards(
                      BASE..HEAD --summary-file F (atm docs reviews)"
                 )));
             }
-            if kind == Kind::Review && !state_is("approved") {
+            if kind == Kind::Review && !state_is(ReviewState::Approved) {
                 return Err(fail(format!(
                     "can't finish {id}: its review isn't approved (atm task review approve {id} decides it)"
                 )));
@@ -470,17 +431,19 @@ fn check_guards(
         }
         // From review, only a review sent back asks for it again (its round); waiting, or decided otherwise, it is
         // the review's to decide
-        Command::Review if kind == Kind::Review && !state_is("changes_requested") => {
+        Command::Review if kind == Kind::Review && !state_is(ReviewState::ChangesRequested) => {
             return Err(fail(format!(
                 "can't ask for {id}'s review again: it is in review, {} (a round asks again only once changes are \
                  requested)",
                 review_state
-                    .as_deref()
-                    .unwrap_or("waiting")
+                    .unwrap_or(ReviewState::Waiting)
+                    .name()
                     .replace('_', " ")
             )));
         }
-        Command::Drop | Command::Skip if kind == Kind::Review && !state_is("rejected") => {
+        Command::Drop | Command::Skip
+            if kind == Kind::Review && !state_is(ReviewState::Rejected) =>
+        {
             let way = if command == Command::Drop {
                 "send back to to do"
             } else {
@@ -514,10 +477,10 @@ pub fn change_status(
     stamp: Instant,
     archived: &atm_common::rules::ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
-) -> Result<Option<String>> {
+) -> Result<Option<StatusId>> {
     let command = change.command();
-    let id = task.id().unwrap_or_default().to_string();
-    let current = task.status().map(String::from);
+    let id = task.id().map(ToString::to_string).unwrap_or_default();
+    let current = task.status().cloned();
     let kind = task.kind(vocab).unwrap_or(Kind::Todo);
     // The questions an unblock answers, read before going back to to do clears them
     let asked: Vec<Question> = task.questions().cloned().collect();
@@ -534,7 +497,7 @@ pub fn change_status(
         return Err(fail(format!(
             "can't {} {id}: it is {}, not {}",
             command.name(),
-            current.as_deref().unwrap_or("None"),
+            current.as_ref().map_or("None", StatusId::as_str),
             expected.join(" or ")
         )));
     }
@@ -547,7 +510,7 @@ pub fn change_status(
         vocab,
         agent,
         stamp,
-        current.as_deref(),
+        current.as_ref(),
         &asked,
     )?;
     Ok(current)
@@ -563,7 +526,7 @@ fn apply(
     vocab: &Vocabulary,
     agent: Option<&Actor>,
     stamp: Instant,
-    current: Option<&str>,
+    current: Option<&StatusId>,
     asked: &[Question],
 ) -> Result<()> {
     let command = change.command();
@@ -577,7 +540,7 @@ fn apply(
         task.end_block(stamp);
     } else if old == Kind::Review && (new != Kind::Review || command == Command::Review) {
         // The round ends when the reviewer decided, with its outcome (SR-3.9)
-        task.end_review_round(stamp, &DECISIONS);
+        task.end_review_round(stamp);
     }
     // A new round of review (from changes requested too) starts without the last one's decision
     if new != Kind::Review || command == Command::Review {
@@ -610,9 +573,12 @@ fn apply(
         return Ok(());
     }
 
-    let status = if command.decision().is_some() && status.is_none() {
-        // It stays in its review status (a project may have several): one the vocabulary knows, so an ID
-        StatusId::parse(current.unwrap_or_default())?
+    let status = if command.decision().is_some()
+        && status.is_none()
+        && let Some(current) = current
+    {
+        // It stays in its review status (a project may have several)
+        current.clone()
     } else {
         vocab.status_for(new, status)?
     };
@@ -622,7 +588,7 @@ fn apply(
     match change {
         StatusCommand::Block { on, cause } => {
             // Who started it stays visible while it waits; unblock returns it to to-do and clears the attempt
-            task.block(on.as_str(), &cause.questions, stamp);
+            task.block(*on, &cause.questions, stamp);
             if let Some(reason) = reason {
                 task.add_note(NoteKind::Note, reason, agent, stamp);
             }
@@ -635,13 +601,15 @@ fn apply(
             }
         }
         StatusCommand::Approve { .. } => {
-            task.decide_review(command.decision().unwrap_or_default(), stamp);
+            task.decide_review(ReviewState::Approved, stamp);
             let text =
                 worded(note.map_or_else(|| "Approved".to_string(), |n| format!("Approved: {n}")))?;
             task.add_note(NoteKind::Note, &text, agent, stamp);
         }
         StatusCommand::RequestChanges { .. } | StatusCommand::Reject { .. } => {
-            task.decide_review(command.decision().unwrap_or_default(), stamp);
+            if let Some(decision) = command.decision() {
+                task.decide_review(decision, stamp);
+            }
             let no_reason = worded("None".into())?;
             task.add_note(
                 NoteKind::Rejection,
@@ -655,7 +623,10 @@ fn apply(
                 stamp,
                 // None means the default, won't do
                 resolution.stored(),
-                change.duplicate_of().map(TaskId::as_str),
+                change
+                    .duplicate_of()
+                    .map(|d| TaskReference::Task(d.clone()))
+                    .as_ref(),
             );
             let text = worded(format!(
                 "Skipped: {}",
@@ -667,11 +638,11 @@ fn apply(
             task.start(stamp, agent);
         }
         StatusCommand::Done { commit, .. } => {
-            task.complete(stamp, agent, commit.as_ref().map(Commit::as_str));
+            task.complete(stamp, agent, commit.as_ref());
             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
             let batch = old == Kind::Active
                 && agent.is_some_and(Actor::is_agent)
-                && vocab.effective_review(task) == "batch";
+                && vocab.effective_review(task) == ReviewMode::Batch;
             if batch {
                 task.await_sprint_review();
             }

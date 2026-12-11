@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use atm_common::py::{py_str, truthy};
-use atm_common::{Actor, Error, Instant, Result};
+use atm_common::{Actor, Error, Instant, Result, TaskId};
 use atm_lib::Project;
 use atm_lib::actor::{agent_identity, session_identity};
 use atm_lib::claims::{expire_claims, renew_due_claims, renew_lease};
@@ -97,11 +97,12 @@ pub fn run(command: ClaimCommand, ctx: Context, folder: &mut WorkingFolder) -> R
                 Some(t) => Some(folder.resolved_one(&t)?),
                 None => None,
             };
-            heartbeat(task_id.as_deref(), auto, agent.as_deref(), ctx, folder)
+            heartbeat(task_id.as_ref(), auto, agent.as_deref(), ctx, folder)
         }
         ClaimCommand::Hold(mut args) => {
-            args.task_id = folder.resolved_one(&args.task_id)?;
-            hold(&args, ctx, folder)
+            let task_id = folder.resolved_one(&args.task_id)?;
+            args.task_id = task_id.to_string();
+            hold(&args, &task_id, ctx, folder)
         }
     }
 }
@@ -212,7 +213,7 @@ fn renew_due_claims_of(actor: &Actor, folder: &mut WorkingFolder) {
 }
 
 fn heartbeat(
-    task_id: Option<&str>,
+    task_id: Option<&TaskId>,
     auto: bool,
     agent: Option<&str>,
     ctx: Context,
@@ -224,7 +225,7 @@ fn heartbeat(
         } else {
             println!(
                 "[dry-run] would extend the lease on {}",
-                task_id.unwrap_or("None")
+                task_id.map_or_else(|| "None".to_owned(), ToString::to_string)
             );
         }
         return Ok(());
@@ -233,7 +234,7 @@ fn heartbeat(
         auto_heartbeat(agent, folder.path());
         return Ok(());
     }
-    let Some(task_id) = task_id.filter(|t| !t.is_empty()) else {
+    let Some(task_id) = task_id else {
         return Err(Error::Invalid(
             "atm claim heartbeat needs a task ID (or --auto)".into(),
         ));
@@ -272,7 +273,7 @@ fn detach(args: &[String], cwd: &Path) -> Result<u32> {
     Ok(child.id())
 }
 
-fn hold(args: &HoldArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     if !(args.max_minutes > 0.0 && args.max_minutes <= HOLD_LIMIT_MINUTES) {
         return Err(Error::Invalid(format!(
             "--max must be more than 0 and at most {HOLD_LIMIT_MINUTES:.1} minutes"
@@ -290,11 +291,7 @@ fn hold(args: &HoldArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()>
     }
     let actor = folder.actor(args.agent.as_deref());
     // Renewed now, refused before anything else when it isn't the actor's
-    let renewed = renew_lease(
-        folder.project_as(args.agent.as_deref())?,
-        &args.task_id,
-        true,
-    )?;
+    let renewed = renew_lease(folder.project_as(args.agent.as_deref())?, task_id, true)?;
     let interval = args
         .every
         .unwrap_or((renewed.minutes * 60.0 / 3.0).max(60.0));
@@ -366,6 +363,10 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
                 d.as_secs_f64()
             })
     };
+    // atm hold starts the watch with the task's stored ID: one that can't be one has no claim to hold
+    let Ok(task_id) = TaskId::parse(&args.task_id) else {
+        return;
+    };
     let folder = WorkingFolder::new(cwd);
     let mut project: Option<Project> = None;
     loop {
@@ -386,7 +387,7 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
         let Some(open) = project.as_mut() else {
             continue; // not opened this time: tried again at the next interval
         };
-        if !watch_goes_on(&renew_lease(open, &args.task_id, false)) {
+        if !watch_goes_on(&renew_lease(open, &task_id, false)) {
             return; // released, finished or taken over: the claim lapses as usual
         }
     }

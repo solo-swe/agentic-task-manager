@@ -77,7 +77,9 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
     assert_eq!(inside("lib/b.txt")["status"], "added");
     // Each side reads as the submodule's commits have it
     let read = |revision: &Value| {
-        atm_lib::documents::read_document_at(Some(&vcs), revision.as_str().unwrap(), "lib/a.txt")
+        let revision = atm_common::ObjectId::parse(revision.as_str().unwrap()).unwrap();
+        let file = atm_common::DocumentPath::parse("lib/a.txt").unwrap();
+        atm_lib::documents::read_document_at(Some(&vcs), &revision, &file)
             .unwrap()
             .text
             .unwrap_or_default()

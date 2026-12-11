@@ -5,14 +5,13 @@
 use std::collections::{HashMap, HashSet};
 
 use atm_common::components::{check_components, suggest_components};
-use atm_common::ids::{new_task_uuid, task_key};
+use atm_common::ids::task_key;
 use atm_common::keys::{key_of, keys_format, next_task_number, resolve};
 use atm_common::py::repr_str;
-use atm_common::task::{ListField, TextField};
-use atm_common::vocabulary::REVIEW_MODES;
 use atm_common::{
-    Actor, ComponentId, Error, Instant, Kind, ProjectKey, ProjectRecord, ReleaseId, Result, Sprint,
-    SprintId, SprintState, Task, Vocabulary,
+    Actor, Collaborator, ComponentId, Error, FieldChange, Instant, Kind, Label, PriorityId,
+    ProjectKey, ProjectPath, ProjectRecord, ReleaseId, Result, ReviewMode, Sprint, SprintId,
+    SprintState, Task, TaskId, TaskReference, TypeId, Vocabulary,
 };
 use atm_db::working::ChangeData;
 
@@ -20,7 +19,7 @@ use crate::project::Project;
 
 mod new_task;
 
-pub use new_task::{ComponentChoice, NewTask, TaskReference};
+pub use new_task::{BatchReference, ComponentChoice, NewTask, collaborator, review_mode};
 
 /// A project's ID pattern when it has no numbered task yet: `T-001`.
 const DEFAULT_ID: (&str, usize) = ("T-", 3);
@@ -31,16 +30,16 @@ fn split_id(id: &str) -> Option<(&str, &str)> {
     (digits > 0).then(|| id.split_at(id.len() - digits))
 }
 
-pub(crate) fn task_ids(record: &ProjectRecord) -> impl Iterator<Item = &str> {
+pub(crate) fn task_ids(record: &ProjectRecord) -> impl Iterator<Item = &TaskId> {
     record.tasks().iter().filter_map(Task::id)
 }
 
 /// The project's ID pattern: the prefix and digit count of its last numbered task ID (`T-001`: `("T-", 3)`).
 fn id_format(record: &ProjectRecord) -> (String, usize) {
-    let ids: Vec<&str> = task_ids(record).collect();
+    let ids: Vec<&TaskId> = task_ids(record).collect();
     ids.iter()
         .rev()
-        .find_map(|id| split_id(id))
+        .find_map(|id| split_id(id.as_str()))
         .map_or((DEFAULT_ID.0.to_string(), DEFAULT_ID.1), |(p, d)| {
             (p.to_string(), d.len())
         })
@@ -50,7 +49,7 @@ fn id_format(record: &ProjectRecord) -> (String, usize) {
 /// The number is a whole number `meta.next_id` can hold: an ID's digits past that are no number of the pattern.
 fn next_number(record: &ProjectRecord, prefix: &str) -> i64 {
     let floor = task_ids(record)
-        .filter_map(split_id)
+        .filter_map(|id| split_id(id.as_str()))
         .filter(|(p, _)| *p == prefix)
         .filter_map(|(_, d)| d.parse::<i64>().ok())
         .max()
@@ -66,53 +65,60 @@ pub(crate) fn next_free_number(record: &ProjectRecord) -> i64 {
 }
 
 /// `count` new IDs in the project's pattern; advances `meta.next_id`.
-fn allocate_ids(record: &mut ProjectRecord, count: usize) -> Vec<String> {
+///
+/// # Errors
+/// A pattern whose IDs would be too long for an ID.
+fn allocate_ids(record: &mut ProjectRecord, count: usize) -> Result<Vec<TaskId>> {
     let (prefix, width) = id_format(record);
     let first = next_number(record, &prefix);
     let count = i64::try_from(count).unwrap_or(i64::MAX);
     let ids = (0..count)
-        .map(|n| format!("{prefix}{:0width$}", first.saturating_add(n)))
-        .collect();
+        .map(|n| TaskId::parse(&format!("{prefix}{:0width$}", first.saturating_add(n))))
+        .collect::<Result<Vec<_>>>()?;
     record.set_next_id(first.saturating_add(count));
-    ids
+    Ok(ids)
 }
 
-/// The label rule: lowercase letters, digits, `-` and `_`, at most 32 characters.
-use atm_common::valid_label;
+/// What `atm label rename` says of a label no task has (one that can't be a label included).
+#[must_use]
+pub fn no_task_with_label(label: &str) -> Error {
+    Error::Invalid(format!("no task has the label {}", repr_str(label)))
+}
 
-fn label_refused(shown: &str) -> Error {
+/// What is said of a sprint `name` the project has no sprint of, with the open sprints there are.
+fn no_sprint(vocab: &Vocabulary, name: &str) -> Error {
+    let open: Vec<&str> = vocab
+        .sprints
+        .iter()
+        .filter(|s| s.state() != SprintState::Closed)
+        .map(|s| s.id().as_str())
+        .collect();
+    let known = if open.is_empty() {
+        "none yet: atm sprint add".to_string()
+    } else {
+        open.join(", ")
+    };
     Error::Invalid(format!(
-        "label {shown}: use lowercase letters, digits, - and _ (at most 32 characters)"
+        "no sprint {}; the open sprints: {known}",
+        repr_str(name)
     ))
 }
 
-/// The labels a task is given, by `atm task add` or `atm task edit`: each one the label rule allows.
-fn check_labels(labels: &[String]) -> Result<()> {
-    match labels.iter().find(|label| !valid_label(label)) {
-        Some(label) => Err(label_refused(&repr_str(label))),
-        None => Ok(()),
-    }
+/// The sprint an option names in `project`: a text no sprint can be called is no sprint of the project's, said with
+/// the open sprints there are.
+///
+/// # Errors
+/// A text no sprint can be called; task data that can't be read.
+pub fn sprint_named(project: &Project, text: &str) -> Result<SprintId> {
+    SprintId::parse(text).or_else(|_| Err(no_sprint(project.store().vocabulary()?, text)))
 }
 
-/// The ID of the sprint called `name`, which a task can be put in: it must exist and not be closed (SR-2.5).
-pub(crate) fn open_sprint(vocab: &Vocabulary, name: &str) -> Result<SprintId> {
+/// The stored ID of the sprint `name` (in any case), which a task can be put in: it must exist and not be closed
+/// (SR-2.5).
+pub(crate) fn open_sprint(vocab: &Vocabulary, name: &SprintId) -> Result<SprintId> {
     let closed = |s: &Sprint| s.state() == SprintState::Closed;
     let Some(sprint) = vocab.find_sprint(name) else {
-        let open: Vec<&str> = vocab
-            .sprints
-            .iter()
-            .filter(|s| !closed(s))
-            .map(|s| s.id().as_str())
-            .collect();
-        let known = if open.is_empty() {
-            "none yet: atm sprint add".to_string()
-        } else {
-            open.join(", ")
-        };
-        return Err(Error::Invalid(format!(
-            "no sprint {}; the open sprints: {known}",
-            repr_str(name)
-        )));
+        return Err(no_sprint(vocab, name.as_str()));
     };
     if closed(sprint) {
         return Err(Error::Invalid(format!(
@@ -123,39 +129,24 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &str) -> Result<SprintId> {
     Ok(sprint.id().clone())
 }
 
-/// `with`: who the work is done together with; `user` for now (SR-6.5).
-fn check_with(value: &str) -> Result<()> {
-    if value == "user" {
-        return Ok(());
-    }
-    Err(Error::Invalid(format!(
-        "with {}: use user (work done together with the user)",
-        repr_str(value)
-    )))
-}
-
-/// `review`: one of the review modes.
-fn check_review(value: &str) -> Result<()> {
-    if REVIEW_MODES.contains(&value) {
-        return Ok(());
-    }
-    Err(Error::Invalid(format!(
-        "review {}: use one of {}",
-        repr_str(value),
-        REVIEW_MODES.join(", ")
-    )))
-}
-
 /// `value`, one of the project's `known` IDs of `what` (`type`, `priority`).
-fn check_known<'a>(what: &str, value: &str, known: impl Iterator<Item = &'a str>) -> Result<()> {
-    let known: Vec<&str> = known.collect();
+fn check_known<'a, Id: PartialEq + AsRef<str> + 'a>(
+    what: &str,
+    value: &Id,
+    known: impl Iterator<Item = &'a Id>,
+) -> Result<()> {
+    let known: Vec<&Id> = known.collect();
     if known.contains(&value) {
         return Ok(());
     }
     Err(Error::Invalid(format!(
         "unknown {what} {}; use one of {}",
-        repr_str(value),
-        known.join(", ")
+        repr_str(value.as_ref()),
+        known
+            .iter()
+            .map(AsRef::as_ref)
+            .collect::<Vec<&str>>()
+            .join(", ")
     )))
 }
 
@@ -168,119 +159,106 @@ fn new_task(
     stamp: Instant,
 ) -> Result<Task> {
     // Tasks go into sprints (or the backlog): phases became sprints (SR-5.5, SR-8.3); a "phase" given is ignored
-    let required = |value: &Option<String>, what: &str| {
-        value
-            .clone()
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| Error::Invalid(format!("a new task needs a {what}")))
-    };
-    let name = required(&given.name, "name")?;
-    let task_type = required(&given.task_type, "type")?;
-    check_known(
-        "type",
-        &task_type,
-        vocab.types.iter().map(|t| t.id.as_str()),
-    )?;
+    let missing = |what: &str| Error::Invalid(format!("a new task needs a {what}"));
+    let name = given
+        .name
+        .clone()
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| missing("name"))?;
+    let task_type = given.task_type.clone().ok_or_else(|| missing("type"))?;
+    check_known("type", &task_type, vocab.types.iter().map(|t| &t.id))?;
     if let Some(priority) = &given.priority {
-        check_known(
-            "priority",
-            priority,
-            vocab.priorities.iter().map(|p| p.id.as_str()),
-        )?;
+        check_known("priority", priority, vocab.priorities.iter().map(|p| &p.id))?;
     }
     let mut task = Task::draft(&name);
-    task.set(TextField::Type, &task_type);
+    task.set_type(&task_type);
     if let Some(priority) = &given.priority {
-        task.set(TextField::Priority, priority);
+        task.set_priority(priority);
     }
-    check_labels(&given.labels)?;
     if !given.labels.is_empty() {
-        task.set_list(ListField::Labels, given.labels.clone());
+        task.set_labels(given.labels.clone());
     }
-    task.set(
-        TextField::Description,
-        given.description.as_deref().unwrap_or_default(),
-    );
-    task.set_list(ListField::Requirements, given.requirements.clone());
-    task.set_list(ListField::UseCases, given.use_cases.clone());
+    task.set_description(given.description.as_deref().unwrap_or_default());
+    task.set_requirements(given.requirements.clone());
+    task.set_use_cases(given.use_cases.clone());
     task.set_status(&vocab.status_for(Kind::Todo, None)?);
     // Its dependencies name tasks of the file or placeholders of the batch: resolved once the new IDs are known
     // (add_tasks); here they take their place in the task's order
-    task.set_list(ListField::Dependencies, Vec::new());
-    task.set_list(ListField::Files, given.files.clone());
+    task.set_dependencies(Vec::new());
+    task.set_files(given.files.clone());
     task.mark_created(stamp, actor);
     if let Some(sprint) = &given.sprint {
-        task.set_sprint(Some(&open_sprint(vocab, sprint.as_str())?), stamp);
+        task.set_sprint(Some(&open_sprint(vocab, sprint)?), stamp);
     }
     if let Some(release) = &given.release {
-        vocab.known_release(release.as_str())?;
+        vocab.known_release(release)?;
         task.set_release(release);
     }
     // Auto (--components auto): the components its files are in (SR-2.7)
-    let components: Vec<String> = match &given.components {
-        ComponentChoice::Auto => suggest_components(vocab, task.list(ListField::Files)),
+    let components: Vec<ComponentId> = match &given.components {
+        ComponentChoice::Auto => suggest_components(vocab, task.files()),
         ComponentChoice::Listed(ids) => {
             check_components(vocab, ids)?;
-            ids.iter().map(ToString::to_string).collect()
+            ids.clone()
         }
     };
     if !components.is_empty() {
-        task.set_list(ListField::Components, components);
+        task.set_components(components);
     }
-    if let Some(review) = given.review.as_deref().filter(|r| !r.is_empty()) {
-        check_review(review)?;
-        task.set(TextField::ReviewMode, review);
+    if let Some(review) = given.review {
+        task.set_review_mode(review);
     }
-    if let Some(with) = given.with.as_deref().filter(|w| !w.is_empty()) {
-        check_with(with)?;
-        task.set(TextField::With, with);
+    if let Some(with) = given.with {
+        task.set_with(with);
     }
     if !given.related.is_empty() {
         // Resolved and checked once the new IDs are known (add_tasks); here it takes its place in the task's order
-        task.set_list(ListField::Related, Vec::new());
+        task.set_related(Vec::new());
     }
     Ok(task)
 }
 
 /// A dependency cycle among `tasks` (as a list of IDs), if there is one. Depth-first with an explicit stack, not
 /// recursion: a chain of thousands of tasks (or a hostile file) can't overflow it (docs/security-review.md F12).
-pub(crate) fn find_cycle(tasks: &[&Task]) -> Option<Vec<String>> {
-    let mut order: Vec<String> = Vec::new();
-    let mut deps: HashMap<String, Vec<String>> = HashMap::new();
+/// Another project's task is never part of one: its dependencies are its project's.
+pub(crate) fn find_cycle<'t>(tasks: &[&'t Task]) -> Option<Vec<&'t TaskId>> {
+    let mut order: Vec<&TaskId> = Vec::new();
+    let mut deps: HashMap<&TaskId, Vec<&TaskId>> = HashMap::new();
     for t in tasks {
         let Some(id) = t.id() else {
             continue;
         };
-        let list: Vec<String> = t.dependencies().map(String::from).collect();
-        if deps.insert(id.to_string(), list).is_none() {
-            order.push(id.to_string());
+        let list: Vec<&TaskId> = t.dependencies().filter_map(TaskReference::task).collect();
+        if deps.insert(id, list).is_none() {
+            order.push(id);
         }
     }
-    let mut done: HashSet<&str> = HashSet::new();
+    let mut done: HashSet<&TaskId> = HashSet::new();
     for start in &order {
-        if done.contains(start.as_str()) {
+        if done.contains(start) {
             continue;
         }
         // `path` is the current chain, `on_path` its positions, `stack` where each one's dependencies are at
-        let mut path: Vec<&str> = vec![start];
-        let mut on_path: HashMap<&str, usize> = HashMap::from([(start.as_str(), 0)]);
-        let mut stack: Vec<(&str, usize)> = vec![(start, 0)];
+        let mut path: Vec<&TaskId> = vec![start];
+        let mut on_path: HashMap<&TaskId, usize> = HashMap::from([(*start, 0)]);
+        let mut stack: Vec<(&TaskId, usize)> = vec![(start, 0)];
         while let Some((node, next)) = stack.last_mut() {
-            let Some(dep) = deps[*node].get(*next).map(String::as_str) else {
-                let node = path.pop().unwrap_or_default();
-                on_path.remove(node);
-                done.insert(node);
+            let Some(dep) = deps[*node].get(*next).copied() else {
+                if let Some(node) = path.pop() {
+                    on_path.remove(node);
+                    done.insert(node);
+                }
                 stack.pop();
                 continue;
             };
             *next += 1;
             if let Some(&at) = on_path.get(dep) {
-                let mut cycle: Vec<String> = path[at..].iter().map(|s| (*s).to_string()).collect();
-                cycle.push(dep.to_string());
+                let mut cycle: Vec<&TaskId> = path[at..].to_vec();
+                cycle.push(dep);
                 return Some(cycle);
             }
             if let Some((dep, _)) = deps.get_key_value(dep)
-                && !done.contains(dep.as_str())
+                && !done.contains(dep)
             {
                 on_path.insert(dep, path.len());
                 path.push(dep);
@@ -291,21 +269,30 @@ pub(crate) fn find_cycle(tasks: &[&Task]) -> Option<Vec<String>> {
     None
 }
 
+/// A cycle's IDs, as messages show it (`T-1 -> T-2 -> T-1`).
+fn shown_cycle(cycle: &[&TaskId]) -> String {
+    cycle
+        .iter()
+        .map(|id| id.as_str())
+        .collect::<Vec<_>>()
+        .join(" -> ")
+}
+
 /// The archived tasks' IDs, read from the change's own archive the first time something asks.
 #[derive(Default)]
-struct ArchiveIndex(Option<HashSet<String>>);
+struct ArchiveIndex(Option<HashSet<TaskId>>);
 
 impl ArchiveIndex {
-    fn has(&mut self, work: &mut ChangeData, id: &str) -> Result<bool> {
+    fn has(&mut self, work: &mut ChangeData, id: &TaskId) -> Result<bool> {
         if self.0.is_none() {
-            let ids = task_ids(work.archive()?).map(String::from).collect();
+            let ids = task_ids(work.archive()?).cloned().collect();
             self.0 = Some(ids);
         }
         Ok(self.0.as_ref().is_some_and(|ids| ids.contains(id)))
     }
 }
 
-fn join(references: &[TaskReference]) -> String {
+fn join(references: &[BatchReference]) -> String {
     references
         .iter()
         .map(ToString::to_string)
@@ -314,7 +301,7 @@ fn join(references: &[TaskReference]) -> String {
 }
 
 /// Which entry of the batch `reference` names by its placeholder, if one does.
-fn placeholder_of(entries: &[NewTask], reference: &TaskReference) -> Option<usize> {
+fn placeholder_of(entries: &[NewTask], reference: &BatchReference) -> Option<usize> {
     entries
         .iter()
         .position(|e| e.placeholder.as_ref() == Some(reference))
@@ -338,8 +325,8 @@ fn add_tasks(
             && placeholder_of(entries, p) != Some(n)
         {
             let shown = match p {
-                TaskReference::Text(text) => repr_str(text),
-                TaskReference::Other(shown) => shown.clone(),
+                BatchReference::Text(text) => repr_str(text),
+                BatchReference::Other(shown) => shown.clone(),
             };
             return Err(Error::Invalid(format!(
                 "placeholder ID {shown} is used twice"
@@ -349,16 +336,17 @@ fn add_tasks(
     if keys_format(&work.record) {
         return add_keyed_tasks(work, tasks, entries);
     }
-    let ids = allocate_ids(&mut work.record, tasks.len());
-    // A placeholder named: the ID its entry gets; else the task named, as given (none for a value that isn't text)
-    let rename = |reference: &TaskReference| -> Option<String> {
+    let ids = allocate_ids(&mut work.record, tasks.len())?;
+    // A placeholder named: the ID its entry gets; else the task named, as given (none for a value that isn't text,
+    // or a text no task's ID can be)
+    let rename = |reference: &BatchReference| -> Option<TaskId> {
         match placeholder_of(entries, reference) {
             Some(i) => Some(ids[i].clone()),
-            None => reference.as_text().map(String::from),
+            None => TaskId::parse(reference.as_text()?).ok(),
         }
     };
-    let existing: HashSet<String> = task_ids(&work.record).map(String::from).collect();
-    let known = |id: &str| existing.contains(id) || ids.iter().any(|n| n == id);
+    let existing: HashSet<TaskId> = task_ids(&work.record).cloned().collect();
+    let known = |id: &TaskId| existing.contains(id) || ids.contains(id);
     let mut archived = ArchiveIndex::default();
     for ((task, real), entry) in tasks.iter_mut().zip(&ids).zip(entries) {
         task.set_id(real);
@@ -367,8 +355,10 @@ fn add_tasks(
         for d in &entry.dependencies {
             // An archived task is done: depending on it is fine, as atm doctor says (T-356)
             match rename(d) {
-                Some(id) if known(&id) || archived.has(work, &id)? => found.push(id),
-                Some(id) => missing.push(TaskReference::Text(id)),
+                Some(id) if known(&id) || archived.has(work, &id)? => {
+                    found.push(TaskReference::Task(id));
+                }
+                Some(id) => missing.push(BatchReference::Text(id.to_string())),
                 None => missing.push(d.clone()),
             }
         }
@@ -379,16 +369,18 @@ fn add_tasks(
                 join(&missing)
             )));
         }
-        task.set_list(ListField::Dependencies, found);
+        task.set_dependencies(found);
         if !entry.related.is_empty() {
             let mut kept = Vec::new();
             for other in &entry.related {
                 let id = rename(other);
-                if id.as_deref() == Some(real.as_str()) {
+                if id.as_ref() == Some(real) {
                     return Err(Error::Invalid(format!("{real} can't be related to itself")));
                 }
                 match id {
-                    Some(id) if known(&id) || archived.has(work, &id)? => kept.push(id),
+                    Some(id) if known(&id) || archived.has(work, &id)? => {
+                        kept.push(TaskReference::Task(id));
+                    }
                     _ => {
                         return Err(Error::Invalid(format!(
                             "{real} can't be related to {other}, which doesn't exist"
@@ -396,14 +388,14 @@ fn add_tasks(
                     }
                 }
             }
-            task.set_list(ListField::Related, kept);
+            task.set_related(kept);
         }
     }
     let all: Vec<&Task> = work.record.tasks().iter().chain(tasks.iter()).collect();
     if let Some(cycle) = find_cycle(&all) {
         return Err(Error::Invalid(format!(
             "these dependencies would make a cycle: {}",
-            cycle.join(" -> ")
+            shown_cycle(&cycle)
         )));
     }
     work.tasks().extend(tasks.iter().cloned());
@@ -424,7 +416,7 @@ fn add_keyed_tasks(
     first
         .checked_add(tasks.len() as u64)
         .ok_or_else(|| Error::Invalid("no task numbers are left for these tasks".into()))?;
-    let uuids: Vec<String> = tasks.iter().map(|_| new_task_uuid()).collect();
+    let uuids: Vec<TaskId> = tasks.iter().map(|_| TaskId::new_uuid()).collect();
     let prefix = work
         .record
         .key()
@@ -433,12 +425,12 @@ fn add_keyed_tasks(
         .to_string();
     let label = |n: usize| task_key(&prefix, first + n as u64);
     // A placeholder's UUID, or the UUID of the task a reference names; None when it names none
-    let target = |reference: &TaskReference| -> Option<String> {
+    let target = |reference: &BatchReference| -> Option<TaskId> {
         if let Some(i) = placeholder_of(entries, reference) {
             return Some(uuids[i].clone());
         }
         let found = resolve(&work.record, &archive, reference.as_text()?).ok()?;
-        found.task.id().map(String::from)
+        found.task.id().cloned()
     };
     for ((n, task), entry) in tasks.iter_mut().enumerate().zip(entries) {
         task.set_id(&uuids[n]);
@@ -447,7 +439,7 @@ fn add_keyed_tasks(
         let mut missing = Vec::new();
         for d in &entry.dependencies {
             match target(d) {
-                Some(uuid) => deps.push(uuid),
+                Some(uuid) => deps.push(TaskReference::Task(uuid)),
                 None => missing.push(d.clone()),
             }
         }
@@ -459,7 +451,7 @@ fn add_keyed_tasks(
                 join(&missing)
             )));
         }
-        task.set_list(ListField::Dependencies, deps);
+        task.set_dependencies(deps);
         if !entry.related.is_empty() {
             let mut kept = Vec::new();
             for other in &entry.related {
@@ -475,18 +467,18 @@ fn add_keyed_tasks(
                         label(n)
                     )));
                 }
-                kept.push(uuid);
+                kept.push(TaskReference::Task(uuid));
             }
-            task.set_list(ListField::Related, kept);
+            task.set_related(kept);
         }
     }
     let all: Vec<&Task> = work.record.tasks().iter().chain(tasks.iter()).collect();
     if let Some(cycle) = find_cycle(&all) {
-        let shown = |id: &str| {
+        let shown = |id: &TaskId| {
             all.iter()
                 .find(|t| t.id() == Some(id))
                 .and_then(|t| key_of(&work.record, t))
-                .unwrap_or_else(|| id.to_string())
+                .map_or_else(|| id.to_string(), |key| key.to_string())
         };
         return Err(Error::Invalid(format!(
             "these dependencies would make a cycle: {}",
@@ -515,8 +507,8 @@ pub struct NewTasks {
 /// tasks may name it by), with the next IDs, all or none, as the project's actor.
 ///
 /// # Errors
-/// The first entry that can't be added (no name or type, an unknown type, priority, sprint, release or component, a bad
-/// label, review mode or `with`, a dependency that doesn't exist, a cycle): nothing is written then.
+/// The first entry that can't be added (no name or type, an unknown type, priority, sprint, release or component, a
+/// dependency that doesn't exist, a cycle): nothing is written then.
 pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTasks> {
     let actor = project.actor().cloned();
     let stamp = project.now();
@@ -527,9 +519,9 @@ pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTa
     })
 }
 
-/// What `atm task edit` changes: what isn't given (`None`, or an empty list) changes nothing; an empty `release`,
-/// `review` or `with_` removes it; `backlog` takes the task out of its sprint; `components_auto` adds the components its
-/// files are in.
+/// What `atm task edit` changes: what isn't given (`None`, or an empty list) changes nothing; `backlog` takes the task
+/// out of its sprint; `components_auto` adds the components its files are in. An entry to remove that the task can't
+/// hold (a label that isn't one) is simply not there to remove.
 #[derive(Debug, Clone, Default)]
 #[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags, as the Python atm has them
 pub struct TaskEdit {
@@ -537,47 +529,45 @@ pub struct TaskEdit {
     pub name: Option<String>,
     /// A new description.
     pub description: Option<String>,
-    /// The sprint to move it to.
-    pub sprint: Option<String>,
-    /// Out of its sprint, into the backlog.
-    pub backlog: bool,
+    /// The sprint to move it to (its ID in any case), or out of its sprint, into the backlog.
+    pub sprint: FieldChange<SprintId>,
     /// A new type.
-    pub type_: Option<String>,
+    pub type_: Option<TypeId>,
     /// A new priority.
-    pub priority: Option<String>,
-    /// A new release (empty: none).
-    pub release: Option<String>,
-    /// A new review mode (empty: none).
-    pub review: Option<String>,
-    /// Who it is done together with (empty: no one).
-    pub with_: Option<String>,
+    pub priority: Option<PriorityId>,
+    /// A new release, or none.
+    pub release: FieldChange<ReleaseId>,
+    /// A new review mode, or none.
+    pub review: FieldChange<ReviewMode>,
+    /// Who it is done together with, or no one.
+    pub with_: FieldChange<Collaborator>,
     /// Add the components its files are in.
     pub components_auto: bool,
     /// Files to add.
-    pub add_files: Vec<String>,
+    pub add_files: Vec<ProjectPath>,
     /// Files to remove.
-    pub remove_files: Vec<String>,
+    pub remove_files: Vec<ProjectPath>,
     /// Dependencies to add.
-    pub add_dependencies: Vec<String>,
+    pub add_dependencies: Vec<TaskReference>,
     /// Dependencies to remove.
-    pub remove_dependencies: Vec<String>,
+    pub remove_dependencies: Vec<TaskReference>,
     /// Labels to add.
-    pub add_labels: Vec<String>,
+    pub add_labels: Vec<Label>,
     /// Labels to remove.
-    pub remove_labels: Vec<String>,
+    pub remove_labels: Vec<Label>,
     /// Components to add.
-    pub add_components: Vec<String>,
+    pub add_components: Vec<ComponentId>,
     /// Components to remove.
-    pub remove_components: Vec<String>,
+    pub remove_components: Vec<ComponentId>,
     /// Related tasks to add.
-    pub add_related: Vec<String>,
+    pub add_related: Vec<TaskReference>,
     /// Related tasks to remove.
-    pub remove_related: Vec<String>,
-    /// Requirements to add.
+    pub remove_related: Vec<TaskReference>,
+    /// Requirements to add, as written (an ID or a Markdown link).
     pub add_requirements: Vec<String>,
     /// Requirements to remove.
     pub remove_requirements: Vec<String>,
-    /// Use cases to add.
+    /// Use cases to add, as written.
     pub add_use_cases: Vec<String>,
     /// Use cases to remove.
     pub remove_use_cases: Vec<String>,
@@ -589,8 +579,8 @@ pub struct TaskEdit {
 pub struct TaskEditReport {
     /// The task after the edit.
     pub task: Task,
-    /// The names of the fields that changed; nothing is written when none did.
-    pub changed: Vec<String>,
+    /// The names of the fields that changed, as the task file names them; nothing is written when none did.
+    pub changed: Vec<&'static str>,
     /// The project's vocabularies.
     pub vocab: Vocabulary,
 }
@@ -604,189 +594,141 @@ fn edit_task(
     edit: &TaskEdit,
     archived: &mut ArchiveIndex,
     stamp: Instant,
-) -> Result<Vec<String>> {
+) -> Result<Vec<&'static str>> {
     let vocab = Vocabulary::of_record(&work.record)?;
-    let mut changed: Vec<String> = Vec::new();
-    let task_id = task.id().unwrap_or_default().to_string();
-    let set_field = |task: &mut Task, changed: &mut Vec<String>, field: TextField, value: &str| {
-        if task.set(field, value) {
-            changed.push(field.name().into());
+    let mut changed: Vec<&'static str> = Vec::new();
+    let mut note = |field: &'static str, did: bool| {
+        if did {
+            changed.push(field);
         }
     };
-    let edit_list = |task: &mut Task,
-                     changed: &mut Vec<String>,
-                     field: ListField,
-                     add: &[String],
-                     remove: &[String]| {
-        if task.edit_list(field, add, remove) {
-            changed.push(field.name().into());
-        }
-    };
+    let task_id = task.id().cloned();
+    let shown_id = task_id
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default();
 
     if let Some(name) = &edit.name {
-        set_field(task, &mut changed, TextField::Name, name);
+        note("name", task.set_name(name));
     }
     if let Some(description) = &edit.description {
-        set_field(task, &mut changed, TextField::Description, description);
+        note("description", task.set_description(description));
     }
-    if edit.sprint.is_some() || edit.backlog {
-        let sprint = match (&edit.sprint, edit.backlog) {
-            (_, true) | (None, _) => None,
-            (Some(name), false) => Some(open_sprint(&vocab, name)?),
-        };
-        if task.set_sprint(sprint.as_ref(), stamp) {
-            changed.push("sprint".into());
+    match &edit.sprint {
+        FieldChange::Keep => {}
+        FieldChange::Remove => note("sprint", task.set_sprint(None, stamp)),
+        FieldChange::Set(name) => {
+            let sprint = open_sprint(&vocab, name)?;
+            note("sprint", task.set_sprint(Some(&sprint), stamp));
         }
     }
     if let Some(type_) = &edit.type_ {
-        check_known("type", type_, vocab.types.iter().map(|t| t.id.as_str()))?;
-        set_field(task, &mut changed, TextField::Type, type_);
+        check_known("type", type_, vocab.types.iter().map(|t| &t.id))?;
+        note("type", task.set_type(type_));
     }
     if let Some(priority) = &edit.priority {
-        check_known(
-            "priority",
-            priority,
-            vocab.priorities.iter().map(|p| p.id.as_str()),
-        )?;
-        set_field(task, &mut changed, TextField::Priority, priority);
+        check_known("priority", priority, vocab.priorities.iter().map(|p| &p.id))?;
+        note("priority", task.set_priority(priority));
     }
-    edit_list(
-        task,
-        &mut changed,
-        ListField::Files,
-        &edit.add_files,
-        &edit.remove_files,
+    note(
+        "files",
+        task.edit_files(&edit.add_files, &edit.remove_files),
     );
-    check_labels(&edit.add_labels)?;
-    edit_list(
-        task,
-        &mut changed,
-        ListField::Labels,
-        &edit.add_labels,
-        &edit.remove_labels,
+    note(
+        "labels",
+        task.edit_labels(&edit.add_labels, &edit.remove_labels),
     );
     // An entry is an ID or a Markdown link to where it is defined (T-391): any text but an empty one
-    for (field, what, add, remove) in [
-        (
-            ListField::Requirements,
-            "requirement",
-            &edit.add_requirements,
-            &edit.remove_requirements,
-        ),
-        (
-            ListField::UseCases,
-            "use case",
-            &edit.add_use_cases,
-            &edit.remove_use_cases,
-        ),
+    for (what, add) in [
+        ("requirement", &edit.add_requirements),
+        ("use case", &edit.add_use_cases),
     ] {
         if add.iter().any(|v| atm_common::py::strip(v).is_empty()) {
             return Err(Error::Invalid(format!("an empty {what} can't be added")));
         }
-        edit_list(task, &mut changed, field, add, remove);
     }
-    match edit.release.as_deref() {
-        Some("") => {
-            if task.unset_release() {
-                changed.push("release".into());
-            }
-        }
-        Some(release) => {
+    note(
+        "requirements",
+        task.edit_requirements(&edit.add_requirements, &edit.remove_requirements),
+    );
+    note(
+        "use_cases",
+        task.edit_use_cases(&edit.add_use_cases, &edit.remove_use_cases),
+    );
+    match &edit.release {
+        FieldChange::Remove => note("release", task.unset_release()),
+        FieldChange::Set(release) => {
             vocab.known_release(release)?;
-            if task.set_release(&ReleaseId::parse(release)?) {
-                changed.push("release".into());
-            }
+            note("release", task.set_release(release));
         }
-        None => {}
+        FieldChange::Keep => {}
     }
-    for (field, value) in [
-        (TextField::ReviewMode, &edit.review),
-        (TextField::With, &edit.with_),
-    ] {
-        match value.as_deref() {
-            Some("") => {
-                if task.unset(field) {
-                    changed.push(field.name().into());
-                }
-            }
-            Some(value) => {
-                match field {
-                    TextField::ReviewMode => check_review(value)?,
-                    _ => check_with(value)?,
-                }
-                set_field(task, &mut changed, field, value);
-            }
-            None => {}
-        }
+    match edit.review {
+        FieldChange::Remove => note("review", task.unset_review_mode()),
+        FieldChange::Set(mode) => note("review", task.set_review_mode(mode)),
+        FieldChange::Keep => {}
+    }
+    match edit.with_ {
+        FieldChange::Remove => note("with", task.unset_with()),
+        FieldChange::Set(with) => note("with", task.set_with(with)),
+        FieldChange::Keep => {}
     }
     if edit.components_auto {
-        let suggested = suggest_components(&vocab, task.list(ListField::Files));
-        edit_list(task, &mut changed, ListField::Components, &suggested, &[]);
+        let suggested = suggest_components(&vocab, task.files());
+        note("components", task.edit_components(&suggested, &[]));
     }
-    let components = edit
-        .add_components
-        .iter()
-        .map(|c| ComponentId::parse(c))
-        .collect::<Result<Vec<_>>>()?;
-    check_components(&vocab, &components)?;
-    edit_list(
-        task,
-        &mut changed,
-        ListField::Components,
-        &edit.add_components,
-        &edit.remove_components,
+    check_components(&vocab, &edit.add_components)?;
+    note(
+        "components",
+        task.edit_components(&edit.add_components, &edit.remove_components),
     );
-    let known: HashSet<String> = task_ids(&work.record).map(String::from).collect();
+    let known: HashSet<TaskId> = task_ids(&work.record).cloned().collect();
+    // Another project's task was found there when it was named by its key (ADR-007 §7)
+    let mut exists = |reference: &TaskReference| -> Result<bool> {
+        match reference {
+            TaskReference::Foreign(_) => Ok(true),
+            TaskReference::Task(id) => Ok(known.contains(id) || archived.has(work, id)?),
+        }
+    };
     for other in &edit.add_related {
-        if *other == task_id {
+        if task_id.as_ref().is_some_and(|id| other == id) {
             return Err(Error::Invalid(format!(
-                "{task_id} can't be related to itself"
+                "{shown_id} can't be related to itself"
             )));
         }
-        // Another project's task was found there when it was named by its key (ADR-007 §7)
-        if !known.contains(other)
-            && !atm_common::rules::is_foreign_reference(other)
-            && !archived.has(work, other)?
-        {
+        if !exists(other)? {
             return Err(Error::Invalid(format!(
-                "{task_id} can't be related to {other}, which doesn't exist"
+                "{shown_id} can't be related to {other}, which doesn't exist"
             )));
         }
     }
-    edit_list(
-        task,
-        &mut changed,
-        ListField::Related,
-        &edit.add_related,
-        &edit.remove_related,
+    note(
+        "related",
+        task.edit_related(&edit.add_related, &edit.remove_related),
     );
-    for field in [ListField::Components, ListField::Related] {
-        task.drop_empty_list(field);
-    }
+    task.drop_empty_components();
+    task.drop_empty_related();
     let mut missing = Vec::new();
     for dep in &edit.add_dependencies {
-        if !known.contains(dep)
-            && !atm_common::rules::is_foreign_reference(dep)
-            && !archived.has(work, dep)?
-        {
-            missing.push(dep.clone());
+        if !exists(dep)? {
+            missing.push(dep.to_string());
         }
     }
     if !missing.is_empty() {
         return Err(Error::Invalid(format!(
-            "{task_id} can't depend on {}, which doesn't exist",
+            "{shown_id} can't depend on {}, which doesn't exist",
             missing.join(", ")
         )));
     }
-    if edit.add_dependencies.contains(&task_id) {
-        return Err(Error::Invalid(format!("{task_id} can't depend on itself")));
+    if task_id
+        .as_ref()
+        .is_some_and(|id| edit.add_dependencies.iter().any(|d| d == id))
+    {
+        return Err(Error::Invalid(format!("{shown_id} can't depend on itself")));
     }
-    edit_list(
-        task,
-        &mut changed,
-        ListField::Dependencies,
-        &edit.add_dependencies,
-        &edit.remove_dependencies,
+    note(
+        "dependencies",
+        task.edit_dependencies(&edit.add_dependencies, &edit.remove_dependencies),
     );
     Ok(changed)
 }
@@ -798,7 +740,7 @@ fn edit_task(
 /// cycle: nothing is written then.
 pub fn edit_existing_task(
     project: &mut Project,
-    task_id: &str,
+    task_id: &TaskId,
     edit: &TaskEdit,
 ) -> Result<TaskEditReport> {
     let actor = project.actor().cloned();
@@ -814,7 +756,7 @@ pub fn edit_existing_task(
         if let Some(cycle) = find_cycle(&all.iter().collect::<Vec<_>>()) {
             return Err(Error::Invalid(format!(
                 "these dependencies would make a cycle: {}",
-                cycle.join(" -> ")
+                shown_cycle(&cycle)
             )));
         }
         if !changed.is_empty() {
@@ -840,10 +782,10 @@ pub struct RelabeledTasks {
 }
 
 /// The tasks in `list` with the label `from` get `to` in its place (one, if they had both); how many.
-fn relabel_in(list: &mut [Task], from: &str, to: &str) -> usize {
+fn relabel_in(list: &mut [Task], from: &Label, to: &Label) -> usize {
     let mut n = 0;
     for task in list {
-        if task.rename_in(ListField::Labels, from, to) {
+        if task.rename_label(from, to) {
             n += 1;
         }
     }
@@ -854,27 +796,18 @@ fn relabel_in(list: &mut [Task], from: &str, to: &str) -> usize {
 /// and in `meta.labels` (a text or an entry's `id`). A task's `updated_at` stays, as for the other renames.
 ///
 /// # Errors
-/// A new label that breaks the rule, the same label, a label no task has.
-pub fn relabel(project: &mut Project, from: &str, to: &str) -> Result<RelabeledTasks> {
-    if !valid_label(to) {
-        return Err(Error::Invalid(format!(
-            "label {}: use lowercase letters, digits, - and _ (at most 32 characters)",
-            repr_str(to)
-        )));
-    }
+/// The same label, a label no task has.
+pub fn relabel(project: &mut Project, from: &Label, to: &Label) -> Result<RelabeledTasks> {
     if from == to {
         return Err(Error::Invalid(format!(
             "the label is already {}",
-            repr_str(from)
+            repr_str(from.as_str())
         )));
     }
     project.change(|work: &mut ChangeData| {
         let (tasks, archived) = crate::lookup::in_both(work, |list| relabel_in(list, from, to))?;
         if tasks + archived == 0 {
-            return Err(Error::Invalid(format!(
-                "no task has the label {}",
-                repr_str(from)
-            )));
+            return Err(no_task_with_label(from.as_str()));
         }
         work.record.rename_label(from, to);
         Ok(RelabeledTasks { tasks, archived })

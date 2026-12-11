@@ -3,17 +3,21 @@
 use std::collections::HashMap;
 
 use atm_common::rules::ForeignDependency;
-use atm_common::{Error, ForeignReference, Result, Task, TaskId, Vocabulary};
+use atm_common::{
+    Actor, Error, ForeignReference, PriorityId, Result, StatusId, Task, TaskId, TaskReference,
+    Vocabulary,
+};
 
 use crate::project::Project;
 
 /// One of a task's dependencies, with its status where it is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dependency {
-    /// The dependency's ID.
+    /// The dependency as `atm task details` names it: its ID, or with task keys its key (another project's task by
+    /// its key there, or the reference written when it can't be found).
     pub id: String,
-    /// Its status; None when there is no such task (or it has no status, or one that isn't text).
-    pub status: Option<String>,
+    /// Its status; None when there is no such task (or it has no status, or one that isn't an ID).
+    pub status: Option<StatusId>,
     /// Whether it was found in the archive.
     pub archived: bool,
 }
@@ -26,26 +30,28 @@ pub struct TaskDetails {
     /// Whether it came from the archive.
     pub archived: bool,
     /// Its effective priority.
-    pub priority: String,
-    /// Who started it (`started_by`, or `agent` in older files); none when neither is a text.
-    pub started_by: Option<String>,
+    pub priority: PriorityId,
+    /// Who started it (`started_by`, or `agent` in older files); none when neither is a name.
+    pub started_by: Option<Actor>,
     /// Its dependencies' statuses.
     pub dependencies: Vec<Dependency>,
-    /// The tasks related to it, either way (`related` is stored on one side, SR-2.8): its own first.
+    /// The tasks related to it, either way (`related` is stored on one side, SR-2.8): its own first, each named as
+    /// [`Dependency::id`] names a dependency.
     pub related: Vec<String>,
-    /// The tasks that duplicate it.
+    /// The tasks that duplicate it, named the same way.
     pub duplicated_by: Vec<String>,
 }
 
-use atm_common::task_id as id_of;
+/// The tasks that name another, by what they name: each with its place among the tasks and its ID.
+type Links<'a> = HashMap<&'a TaskReference, Vec<(usize, &'a TaskId)>>;
 
 /// The links that point at a task, among `tasks` (SR-2.8, ATM-719): the tasks that depend on it, relate to it and
 /// duplicate it. Worked out once for every task, as the tasks route serves each one's (`derived.required_by`,
 /// `related_by`, `duplicated_by`), in the tasks' own order.
 pub struct Backlinks<'a> {
-    required: HashMap<&'a str, Vec<(usize, &'a str)>>,
-    related: HashMap<&'a str, Vec<(usize, &'a str)>>,
-    duplicated: HashMap<&'a str, Vec<(usize, &'a str)>>,
+    required: Links<'a>,
+    related: Links<'a>,
+    duplicated: Links<'a>,
 }
 
 impl<'a> Backlinks<'a> {
@@ -58,7 +64,7 @@ impl<'a> Backlinks<'a> {
             duplicated: HashMap::new(),
         };
         for (at, t) in tasks.iter().enumerate() {
-            let Some(id) = id_of(t) else { continue };
+            let Some(id) = t.id() else { continue };
             for dependency in t.dependencies() {
                 links.required.entry(dependency).or_default().push((at, id));
             }
@@ -72,42 +78,40 @@ impl<'a> Backlinks<'a> {
         links
     }
 
-    fn named(map: &HashMap<&'a str, Vec<(usize, &'a str)>>, id: &str) -> Vec<String> {
-        map.get(id)
+    /// The tasks in `map` that name `id`, but not `id` itself.
+    fn named(map: &Links<'a>, id: &TaskId) -> Vec<TaskId> {
+        map.get(&TaskReference::Task(id.clone()))
             .into_iter()
             .flatten()
             .filter(|(_, from)| *from != id)
-            .map(|(_, from)| (*from).to_string())
+            .map(|(_, from)| (*from).clone())
             .collect()
     }
 
     /// The tasks whose dependencies name `task`.
     #[must_use]
-    pub fn required_by(&self, task: &Task) -> Vec<String> {
-        id_of(task).map_or_else(Vec::new, |id| Self::named(&self.required, id))
+    pub fn required_by(&self, task: &Task) -> Vec<TaskId> {
+        task.id()
+            .map_or_else(Vec::new, |id| Self::named(&self.required, id))
     }
 
     /// The tasks that relate to `task`, but not those it relates to itself (its own `related`, shown first).
     #[must_use]
-    pub fn related_by(&self, task: &Task) -> Vec<String> {
-        let Some(id) = id_of(task) else {
+    pub fn related_by(&self, task: &Task) -> Vec<TaskId> {
+        let Some(id) = task.id() else {
             return Vec::new();
         };
-        let own: Vec<&str> = task.related().collect();
-        self.related
-            .get(id)
+        Self::named(&self.related, id)
             .into_iter()
-            .flatten()
-            .copied()
-            .filter(|(_, from)| *from != id && !own.contains(from))
-            .map(|(_, from)| from.to_string())
+            .filter(|from| !task.related().any(|own| own == from))
             .collect()
     }
 
     /// The tasks that duplicate `task`.
     #[must_use]
-    pub fn duplicated_by(&self, task: &Task) -> Vec<String> {
-        id_of(task).map_or_else(Vec::new, |id| Self::named(&self.duplicated, id))
+    pub fn duplicated_by(&self, task: &Task) -> Vec<TaskId> {
+        task.id()
+            .map_or_else(Vec::new, |id| Self::named(&self.duplicated, id))
     }
 }
 
@@ -121,55 +125,51 @@ pub fn view_task(
     task: &Task,
     is_archived: bool,
     tasks: &[&Task],
-    archived: &dyn Fn(&str) -> Result<Option<Task>>,
+    archived: &dyn Fn(&TaskId) -> Result<Option<Task>>,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
     vocab: &Vocabulary,
 ) -> Result<TaskDetails> {
     let mut dependencies = Vec::new();
     for d in task.dependencies() {
-        // The last task with the ID, as a dict of the tasks by ID has it
-        let dependency = if let Some(live) = tasks.iter().rev().find(|t| id_of(t) == Some(d)) {
-            Dependency {
-                id: d.into(),
-                status: live.status().map(String::from),
-                archived: false,
+        let (status, archived) = match d {
+            // The last task with the ID, as a dict of the tasks by ID has it
+            TaskReference::Task(id) => {
+                if let Some(live) = tasks.iter().rev().find(|t| t.id() == Some(id)) {
+                    (live.status().cloned(), false)
+                } else if let Some(old) = archived(id)?.filter(|t| !t.is_empty()) {
+                    (old.status().cloned(), true)
+                } else {
+                    (None, false)
+                }
             }
-        } else if let Some(old) = archived(d)?.filter(|t| !t.is_empty()) {
-            Dependency {
-                id: d.into(),
-                status: old.status().map(String::from),
-                archived: true,
-            }
-        } else if let Some(ForeignDependency { status, .. }) =
-            ForeignReference::parse(d).and_then(|other| foreign(&other))
-        {
             // Another project's task, its status there (ADR-007 §7)
-            Dependency {
-                id: d.into(),
-                status,
-                archived: false,
-            }
-        } else {
-            Dependency {
-                id: d.into(),
-                status: None,
-                archived: false,
-            }
+            TaskReference::Foreign(other) => (foreign(other).and_then(|f| f.status), false),
         };
-        dependencies.push(dependency);
+        dependencies.push(Dependency {
+            id: d.to_string(),
+            status,
+            archived,
+        });
     }
-    let own: Vec<String> = task.related().map(String::from).collect();
     // The links pointing at it: the one rule the tasks route serves too (ATM-719)
     let links = Backlinks::of(tasks);
-    let others = links.related_by(task);
-    let duplicated_by = links.duplicated_by(task);
+    let related = task
+        .related()
+        .map(ToString::to_string)
+        .chain(links.related_by(task).iter().map(ToString::to_string))
+        .collect();
+    let duplicated_by = links
+        .duplicated_by(task)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     Ok(TaskDetails {
         task: task.clone(),
         archived: is_archived,
         priority: vocab.priority_of(task),
-        started_by: task.worker().map(String::from),
+        started_by: task.worker().cloned(),
         dependencies,
-        related: own.into_iter().chain(others).collect(),
+        related,
         duplicated_by,
     })
 }
@@ -182,15 +182,15 @@ pub fn show_tasks(project: &Project, ids: &[TaskId]) -> Result<Vec<TaskDetails>>
     let store = project.store();
     let tasks = store.list_tasks()?;
     let vocab = store.vocabulary()?;
-    let archived = |id: &str| store.get_archived_task(id).map(Option::<&Task>::cloned);
+    let archived = |id: &TaskId| store.get_archived_task(id).map(Option::<&Task>::cloned);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut views = Vec::new();
     for id in ids {
         // The store's own task, not a copy: a task is never related to itself
-        let (task, is_archived) = match store.get_task(id.as_str())? {
+        let (task, is_archived) = match store.get_task(id)? {
             Some(task) => (task, false),
-            None => match store.get_archived_task(id.as_str())? {
+            None => match store.get_archived_task(id)? {
                 Some(task) => (task, true),
                 None => return Err(Error::NotFound(format!("no task {id}"))),
             },

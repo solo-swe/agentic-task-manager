@@ -3,15 +3,15 @@
 
 use std::path::Path;
 
-use atm_common::{Error, Result};
+use atm_common::{Error, Result, SprintId, TaskId};
 use atm_lib::Project;
-use atm_lib::archive::{ArchiveRequest, ArchivedId, KeptTask, archive_finished, unarchive_tasks};
+use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
 use atm_lib::settings::{ProjectSetup, set_up_project};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
-use super::{Context, WorkingFolder, print_json};
+use super::{Context, WorkingFolder, joined, print_json};
 
 /// The task files' maintenance commands.
 #[derive(Debug, Subcommand)]
@@ -67,8 +67,8 @@ pub(crate) fn maintenance(project: &Project) -> Result<StoreMaintenance> {
 }
 
 /// "T-1, T-2 and 3 more": the first `limit` IDs.
-fn describe_ids(ids: &[&str], limit: usize) -> String {
-    let mut text = ids[..ids.len().min(limit)].join(", ");
+fn describe_ids<T: std::fmt::Display>(ids: &[T], limit: usize) -> String {
+    let mut text = joined(&ids[..ids.len().min(limit)], ", ");
     if ids.len() > limit {
         text = format!("{text} and {} more", ids.len() - limit);
     }
@@ -76,17 +76,20 @@ fn describe_ids(ids: &[&str], limit: usize) -> String {
 }
 
 /// The archive's IDs as said: a task stored without one is `None`, as it always was.
-fn said(ids: &[ArchivedId]) -> Vec<&str> {
-    ids.iter()
-        .map(|id| id.as_deref().unwrap_or("None"))
-        .collect()
+fn said(ids: &[Option<TaskId>]) -> Vec<String> {
+    ids.iter().map(|id| said_one(id.as_ref())).collect()
+}
+
+/// One of the archive's IDs as said.
+fn said_one(id: Option<&TaskId>) -> String {
+    id.map_or_else(|| "None".to_owned(), ToString::to_string)
 }
 
 /// "T-010 (in open PR #1); T-011, T-012 (finished in the last 14 days)": grouped by reason, in first-seen order.
 fn describe_kept(kept: &[KeptTask]) -> String {
-    let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
     for k in kept {
-        let id = k.id.as_deref().unwrap_or("None");
+        let id = said_one(k.id.as_ref());
         match groups.iter_mut().find(|(r, _)| *r == k.reason) {
             Some((_, ids)) => ids.push(id),
             None => groups.push((&k.reason, vec![id])),
@@ -102,10 +105,19 @@ fn describe_kept(kept: &[KeptTask]) -> String {
 fn archive(
     ctx: Context,
     folder: &mut WorkingFolder,
-    sprints: Vec<String>,
+    sprints: &[String],
     before: Option<String>,
     keep_days: Option<f64>,
 ) -> Result<()> {
+    // A sprint to find: one that can't be a sprint's name is none
+    let sprints = sprints
+        .iter()
+        .map(|name| {
+            SprintId::parse(name).map_err(|_| {
+                Error::Invalid(format!("no sprint {}", atm_common::py::repr_str(name)))
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let request = ArchiveRequest {
         sprints,
         before,
@@ -143,7 +155,7 @@ fn archive(
         println!(
             "Archived {} inbox item(s): {}.",
             inbox_moved.len(),
-            inbox_moved.join(", ")
+            joined(&inbox_moved, ", ")
         );
     }
     if !dropped.is_empty() && !ctx.dry_run {
@@ -189,6 +201,10 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
         .iter()
         .cloned()
         .partition(|id| atm_common::inbox::ItemReference::parse(id).is_some());
+    let items: Vec<atm_common::inbox::ItemReference> = items
+        .iter()
+        .filter_map(|id| atm_common::inbox::ItemReference::parse(id))
+        .collect();
     let back = if items.is_empty() {
         Vec::new()
     } else {
@@ -216,7 +232,7 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
         let one = again.len() == 1;
         println!(
             "{} {} finished: the next `atm db archive` moves {} back, unless reopened (`atm task state <id> todo --reason …`).",
-            describe_ids(&again.iter().map(String::as_str).collect::<Vec<_>>(), 12),
+            describe_ids(again, 12),
             if one { "is" } else { "are" },
             if one { "it" } else { "them" }
         );
@@ -361,7 +377,7 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
             sprint,
             before,
             keep_days,
-        } => archive(ctx, folder, sprint, before, keep_days).map(|()| 0),
+        } => archive(ctx, folder, &sprint, before, keep_days).map(|()| 0),
         DbCommand::Unarchive { ids } => unarchive(ctx, folder, &ids).map(|()| 0),
         DbCommand::Init { meta_file } => init(ctx, folder, cwd, meta_file.as_deref()).map(|()| 0),
     }

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use atm_common::ObjectId;
+use atm_common::{DocumentPath, ObjectId};
 use atm_lib::Workspaces;
 use atm_lib::query::Filters;
 use atm_lib::workspaces::{
@@ -219,9 +219,10 @@ pub fn document_of(
     at: Option<&str>,
 ) -> Result<Value, AppError> {
     let member = member(workspaces, w, p)?;
+    let path = DocumentPath::parse(path)?;
     let document = match at.filter(|a| !a.is_empty()) {
-        Some(revision) => member.document_at(path, &ObjectId::parse(revision)?)?,
-        None => member.document(path)?,
+        Some(revision) => member.document_at(&path, &ObjectId::parse(revision)?)?,
+        None => member.document(&path)?,
     };
     Ok(document.to_value())
 }
@@ -279,9 +280,10 @@ pub fn file_of(
     at: Option<&str>,
 ) -> Result<FileData, AppError> {
     let member = member(workspaces, w, p)?;
+    let path = DocumentPath::parse(path)?;
     let (data, content_type) = match at.filter(|a| !a.is_empty()) {
-        Some(revision) => member.image_at(path, &ObjectId::parse(revision)?)?,
-        None => member.image(path)?,
+        Some(revision) => member.image_at(&path, &ObjectId::parse(revision)?)?,
+        None => member.image(&path)?,
     };
     Ok(FileData {
         content_type: content_type.into(),

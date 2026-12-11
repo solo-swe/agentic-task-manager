@@ -6,7 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::ComponentId;
+use crate::ReviewMode;
+use crate::ids::{ComponentId, ProjectPath};
 use crate::json_record::{Layout, json_record, lenient, lenient_elements, set_field};
 
 /// A component as the project's vocabulary checked it. One without paths has none, and says so where it is served,
@@ -24,13 +25,13 @@ pub struct Component {
     /// The globs of its files, relative to the project.
     #[serde(default, deserialize_with = "lenient_elements")]
     paths: Vec<String>,
-    /// How its tasks are reviewed: one of [`crate::vocabulary::REVIEW_MODES`], as the vocabulary checked it.
+    /// How its tasks are reviewed.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    review: Option<String>,
+    review: Option<ReviewMode>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -68,9 +69,8 @@ impl Component {
         set_field(&mut self.label, &mut self.layout, "label", label)
     }
 
-    /// Its tasks are reviewed as `review` says now (one of [`crate::vocabulary::REVIEW_MODES`], which the components'
-    /// rules check; none: as the project's). Whether that changed it.
-    pub fn set_review(&mut self, review: Option<String>) -> bool {
+    /// Its tasks are reviewed as `review` says now (none: as the project's). Whether that changed it.
+    pub fn set_review(&mut self, review: Option<ReviewMode>) -> bool {
         set_field(&mut self.review, &mut self.layout, "review", review)
     }
 
@@ -107,15 +107,15 @@ impl Component {
 
     /// How its tasks are reviewed, when it says (a task's own mode comes first, the project's last).
     #[must_use]
-    pub fn review(&self) -> Option<&str> {
-        self.review.as_deref()
+    pub fn review(&self) -> Option<ReviewMode> {
+        self.review
     }
 
-    /// Whether `path` (a task's file, relative to the project) is in it: one of its globs matches.
+    /// Whether `path` (a task's file) is in it: one of its globs matches.
     #[must_use]
-    pub fn holds(&self, path: &str) -> bool {
+    pub fn holds(&self, path: &ProjectPath) -> bool {
         self.paths()
-            .any(|glob| crate::components::glob_matches(path, glob))
+            .any(|glob| crate::components::glob_matches(path.as_str(), glob))
     }
 }
 

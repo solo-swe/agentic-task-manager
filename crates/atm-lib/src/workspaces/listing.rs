@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use atm_common::{
     FileStamp, FolderStamp, Instant, ProjectEntry, ProjectId, ProjectKey, ProjectUid, Revision,
+    TaskId,
 };
 use serde::{Serialize, Serializer};
 
@@ -51,9 +52,10 @@ impl ProjectListEntry {
     }
 }
 
-/// The IDs of the tasks a search found, by project, in the workspace's order; served as an object.
+/// The IDs of the tasks a search found, by project, in the workspace's order; served as an object. A project listed
+/// without an ID can't be named there, so isn't searched.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SearchResults(pub Vec<(String, Vec<String>)>);
+pub struct SearchResults(pub Vec<(ProjectId, Vec<TaskId>)>);
 
 impl SearchResults {
     /// Whether it found nothing.
@@ -278,6 +280,9 @@ impl Workspace {
             let Some(stamp) = self.data_stamp(&entry) else {
                 continue;
             };
+            let Some(id) = entry.id().cloned() else {
+                continue;
+            };
             if too_large(&stamp.store) {
                 continue;
             }
@@ -288,8 +293,7 @@ impl Workspace {
                 .unwrap_or_default();
             if !ids.is_empty() {
                 // A project listed twice under one ID: the last one's, in the first one's place, as an object kept it
-                let id = entry.id().map(ToString::to_string).unwrap_or_default();
-                let found: Vec<String> = ids.into_iter().take(SEARCH_RESULTS_CAP).collect();
+                let found: Vec<TaskId> = ids.into_iter().take(SEARCH_RESULTS_CAP).collect();
                 match results.0.iter_mut().find(|(p, _)| *p == id) {
                     Some((_, kept)) => *kept = found,
                     None => results.0.push((id, found)),

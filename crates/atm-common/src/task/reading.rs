@@ -1,10 +1,16 @@
 //! What atm reads of a task, field by field: each as its own type, absent when the task doesn't have it or holds
 //! something else there (`atm doctor` says so). The rules read a task through these.
 
-use super::{CodeReviewLink, HistoryEntry, Note, Question, Task};
-use crate::ids::ReleaseId;
+use super::{
+    BlockedOn, CodeReviewLink, Collaborator, HistoryEntry, Note, Question, ReviewMode, ReviewState,
+    SprintReviewState, Task, TaskResolution,
+};
+use crate::ids::{
+    CommitSha, ComponentId, ItemId, Label, PriorityId, ProjectPath, ReleaseId, TaskAlias, TaskKey,
+    TaskReference, TypeId,
+};
 use crate::vocabulary::{Kind, Vocabulary};
-use crate::{Instant, PullRequestRef};
+use crate::{Actor, Instant, PullRequestRef};
 
 /// A list field's entries, none when the task has none.
 fn entries<T>(list: Option<&Vec<T>>) -> std::slice::Iter<'_, T> {
@@ -14,6 +20,11 @@ fn entries<T>(list: Option<&Vec<T>>) -> std::slice::Iter<'_, T> {
 /// A list field's texts.
 fn texts(list: Option<&Vec<String>>) -> impl Iterator<Item = &str> {
     entries(list).map(String::as_str)
+}
+
+/// Who did something, as written on the task: none for an empty name (no one).
+fn someone(actor: Option<&Actor>) -> Option<&Actor> {
+    actor.filter(|actor| *actor != "")
 }
 
 impl Task {
@@ -26,14 +37,14 @@ impl Task {
     /// The key a served task carries beside its ID ([`crate::keys::with_key`] gives it one): the task file stores
     /// none, a task's key being its project's prefix and its number.
     #[must_use]
-    pub fn key(&self) -> Option<&str> {
-        self.key.as_deref()
+    pub fn key(&self) -> Option<&TaskKey> {
+        self.key.as_ref()
     }
 
     /// What its status means in `vocab` (to do, active, in review, blocked, done, skipped): what every rule acts on.
     #[must_use]
     pub fn kind(&self, vocab: &Vocabulary) -> Option<Kind> {
-        vocab.kind_of_name(self.status()?)
+        vocab.kind_of_status(self.status()?)
     }
 
     /// Whether it is finished in `vocab`: done or skipped.
@@ -50,14 +61,14 @@ impl Task {
 
     /// Its type, one of the project's own (`meta.types`).
     #[must_use]
-    pub fn task_type(&self) -> Option<&str> {
-        self.type_id.as_deref()
+    pub fn task_type(&self) -> Option<&TypeId> {
+        self.type_id.as_ref()
     }
 
     /// Its own priority, as written on it (the project's default applies without one: [`Vocabulary::priority_of`]).
     #[must_use]
-    pub fn priority(&self) -> Option<&str> {
-        self.priority.as_deref()
+    pub fn priority(&self) -> Option<&PriorityId> {
+        self.priority.as_ref()
     }
 
     /// How urgent it is in `vocab`, the most urgent first (0): its own priority's place in the project's, the
@@ -82,77 +93,92 @@ impl Task {
 
     /// Its own review mode, as written on it.
     #[must_use]
-    pub fn review_mode(&self) -> Option<&str> {
-        self.review_mode.as_deref()
+    pub fn review_mode(&self) -> Option<ReviewMode> {
+        self.review_mode
     }
 
-    /// Where its review stands (`approved`, `changes_requested`, `rejected`), once decided.
+    /// Where its review stands: asked for (`waiting`), then decided.
     #[must_use]
-    pub fn review_state(&self) -> Option<&str> {
-        self.review_state.as_deref()
+    pub fn review_state(&self) -> Option<ReviewState> {
+        self.review_state
+    }
+
+    /// Where it stands with its sprint's end-of-sprint review (a `batch` task done).
+    #[must_use]
+    pub fn sprint_review(&self) -> Option<SprintReviewState> {
+        self.sprint_review
     }
 
     /// Whether it waits for its sprint's end-of-sprint review (a `batch` task done, not reviewed yet).
     #[must_use]
     pub fn awaits_sprint_review(&self) -> bool {
-        self.sprint_review.as_deref() == Some("pending")
+        self.sprint_review == Some(SprintReviewState::Pending)
+    }
+
+    /// Who its work is done together with (`with`).
+    #[must_use]
+    pub fn with(&self) -> Option<Collaborator> {
+        self.with
     }
 
     /// Whether its work is done together with the user (`with: user`).
     #[must_use]
     pub fn is_with_user(&self) -> bool {
-        self.with.as_deref() == Some("user")
+        self.with == Some(Collaborator::User)
     }
 
-    /// Who or what a blocked task waits on (`user`, `agent`).
+    /// Who a blocked task waits on.
     #[must_use]
-    pub fn waiting_on(&self) -> Option<&str> {
-        self.waiting_on.as_deref()
+    pub fn waiting_on(&self) -> Option<BlockedOn> {
+        self.waiting_on
     }
 
     /// The task it duplicates, when it was skipped as a duplicate.
     #[must_use]
-    pub fn duplicate_of(&self) -> Option<&str> {
-        self.duplicate_of.as_deref().filter(|d| !d.is_empty())
+    pub fn duplicate_of(&self) -> Option<&TaskReference> {
+        self.duplicate_of.as_ref()
     }
 
     /// How it ended, when that isn't its kind's default (`duplicate`, `obsolete`, …): atm stores no other.
     #[must_use]
-    pub fn resolution(&self) -> Option<&str> {
-        self.resolution.as_deref().filter(|r| !r.is_empty())
+    pub fn resolution(&self) -> Option<TaskResolution> {
+        self.resolution
     }
 
     /// The commit recorded for its work.
     #[must_use]
-    pub fn commit(&self) -> Option<&str> {
-        self.commit.as_deref().filter(|c| !c.is_empty())
+    pub fn commit(&self) -> Option<&CommitSha> {
+        self.commit.as_ref()
     }
 
     /// Who started this round of its work, as written on it (gone once it goes back to to do).
     #[must_use]
-    pub fn started_by(&self) -> Option<&str> {
-        self.started_by.as_deref()
+    pub fn started_by(&self) -> Option<&Actor> {
+        self.started_by.as_ref()
     }
 
     /// Who created it.
     #[must_use]
-    pub fn created_by(&self) -> Option<&str> {
-        self.created_by.as_deref()
+    pub fn created_by(&self) -> Option<&Actor> {
+        self.created_by.as_ref()
+    }
+
+    /// Who last changed it.
+    #[must_use]
+    pub fn updated_by(&self) -> Option<&Actor> {
+        self.updated_by.as_ref()
     }
 
     /// Who completed it.
     #[must_use]
-    pub fn completed_by(&self) -> Option<&str> {
-        self.completed_by.as_deref()
+    pub fn completed_by(&self) -> Option<&Actor> {
+        self.completed_by.as_ref()
     }
 
     /// Who works or worked on it: who started it, or the `agent` of a file written before v4.
     #[must_use]
-    pub fn worker(&self) -> Option<&str> {
-        self.started_by
-            .as_deref()
-            .filter(|by| !by.is_empty())
-            .or(self.agent.as_deref())
+    pub fn worker(&self) -> Option<&Actor> {
+        someone(self.started_by.as_ref()).or(self.agent.as_ref())
     }
 
     /// The code reviews of it, oldest first.
@@ -166,39 +192,39 @@ impl Task {
         self.phase.as_ref().map(ToString::to_string)
     }
 
-    /// The tasks it waits for, by ID.
-    pub fn dependencies(&self) -> impl Iterator<Item = &str> {
-        texts(self.dependencies.as_ref())
+    /// The tasks it waits for.
+    pub fn dependencies(&self) -> std::slice::Iter<'_, TaskReference> {
+        entries(self.dependencies.as_ref())
     }
 
     /// Its labels.
-    pub fn labels(&self) -> impl Iterator<Item = &str> {
-        texts(self.labels.as_ref())
+    pub fn labels(&self) -> std::slice::Iter<'_, Label> {
+        entries(self.labels.as_ref())
     }
 
-    /// The components it belongs to, by ID.
-    pub fn components(&self) -> impl Iterator<Item = &str> {
-        texts(self.components.as_ref())
+    /// The components it belongs to.
+    pub fn components(&self) -> std::slice::Iter<'_, ComponentId> {
+        entries(self.components.as_ref())
     }
 
     /// The files its work touches.
-    pub fn files(&self) -> impl Iterator<Item = &str> {
-        texts(self.files.as_ref())
+    pub fn files(&self) -> std::slice::Iter<'_, ProjectPath> {
+        entries(self.files.as_ref())
     }
 
     /// The keys and IDs it had before (a number that moved at a merge, an ID from before task keys).
-    pub fn aliases(&self) -> impl Iterator<Item = &str> {
-        texts(self.aliases.as_ref())
+    pub fn aliases(&self) -> std::slice::Iter<'_, TaskAlias> {
+        entries(self.aliases.as_ref())
     }
 
-    /// The tasks it is related to, by ID.
-    pub fn related(&self) -> impl Iterator<Item = &str> {
-        texts(self.related.as_ref())
+    /// The tasks it is related to.
+    pub fn related(&self) -> std::slice::Iter<'_, TaskReference> {
+        entries(self.related.as_ref())
     }
 
     /// The inbox items it was made from (`IN-<n>`).
-    pub fn sources(&self) -> impl Iterator<Item = &str> {
-        texts(self.sources.as_ref())
+    pub fn sources(&self) -> std::slice::Iter<'_, ItemId> {
+        entries(self.sources.as_ref())
     }
 
     /// The questions a blocked task asks.

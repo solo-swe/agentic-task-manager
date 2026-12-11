@@ -2,7 +2,7 @@
 //! how an item names its project. Another registered project's inbox is opened from its folder: here, only refused
 //! (the test's state folder has no registry); the CLI suite has the rest.
 
-use atm_common::Result;
+use atm_common::{ProjectReference, Result};
 use serde_json::{Value, json};
 
 use atm_common::test_dir::TestDir;
@@ -245,8 +245,14 @@ fn an_item_names_its_project_by_its_key_or_key_colon_id() {
     ];
     let key = |k: &str| atm_common::ProjectKey::parse(k).unwrap();
     for (item, project, here, named) in cases {
-        let (id, there) = item_and_project(item, project, here.map(key).as_ref()).unwrap();
-        assert_eq!((id, there.as_deref()), named, "{item} {project:?}");
+        let (id, reference, there) =
+            item_and_project(item, project, here.map(key).as_ref()).unwrap();
+        assert_eq!(reference.number, 3, "{item}");
+        assert_eq!(
+            (id, there.as_ref().map(ProjectReference::as_str)),
+            named,
+            "{item} {project:?}"
+        );
     }
     assert_eq!(
         item_and_project("LFB-IN-3", Some("WEB"), Some(&key("ATM")))

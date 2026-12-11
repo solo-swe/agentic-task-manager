@@ -1,3 +1,4 @@
+use atm_common::StatusId;
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
@@ -26,13 +27,16 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
         &[json!({"id": "T-0", "status": "old"})],
     );
     let mut seen = Vec::new();
-    let new = atm_common::StatusId::parse("new").unwrap();
+    let (old, new) = (
+        StatusId::parse("old").unwrap(),
+        StatusId::parse("new").unwrap(),
+    );
     let counts = p
         .change(|work| {
             in_both(work, |list| {
                 seen.push(list.len());
                 list.iter_mut()
-                    .filter_map(|t| t.rename_status("old", &new).then_some(()))
+                    .filter_map(|t| t.rename_status(&old, &new).then_some(()))
                     .count()
             })
         })
@@ -41,13 +45,21 @@ fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
     assert_eq!(seen, [2, 1], "the working tasks first");
     let store = p.store();
     assert_eq!(
-        store.get_task("T-1").unwrap().unwrap().status(),
-        Some("new")
+        store.get_task(&id("T-1")).unwrap().unwrap().status(),
+        Some(&new)
     );
     assert_eq!(
-        store.get_archived_task("T-0").unwrap().unwrap().status(),
-        Some("new")
+        store
+            .get_archived_task(&id("T-0"))
+            .unwrap()
+            .unwrap()
+            .status(),
+        Some(&new)
     );
+}
+
+fn id(text: &str) -> TaskId {
+    TaskId::parse(text).unwrap()
 }
 
 #[test]
@@ -56,7 +68,7 @@ fn a_task_is_found_by_its_place_and_a_missing_one_says_whether_it_is_archived() 
         &[json!({"id": "T-1"}), json!({"id": "T-2"})],
         &[json!({"id": "T-0"})],
     );
-    let found = |p: &mut Project, id: &str| p.change(|work| task_at(work, id));
+    let found = |p: &mut Project, text: &str| p.change(|work| task_at(work, &id(text)));
     assert_eq!(found(&mut p, "T-2").unwrap(), 1);
     assert_eq!(found(&mut p, "T-1").unwrap(), 0);
     for (id, message) in [

@@ -4,21 +4,31 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use atm_common::Kind;
-use atm_common::actor::is_agent;
+use atm_common::{Actor, Kind};
 use serde::Serialize;
 
 use super::Item;
 use super::time::time_use;
 
 /// A person, with how many tasks they created, started and completed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PersonCounts {
     /// Who, as the tasks record them.
-    pub name: String,
+    pub name: Actor,
     pub created: usize,
     pub started: usize,
     pub completed: usize,
+}
+
+impl PersonCounts {
+    fn of(name: &Actor) -> Self {
+        Self {
+            name: name.clone(),
+            created: 0,
+            started: 0,
+            completed: 0,
+        }
+    }
 }
 
 /// The agents, together.
@@ -42,24 +52,33 @@ pub struct Actors {
 }
 
 pub(super) fn actors(items: &[&Item], now: i64) -> Actors {
+    fn person<'p>(
+        people: &'p mut BTreeMap<String, PersonCounts>,
+        by: &Actor,
+    ) -> &'p mut PersonCounts {
+        people
+            .entry(by.to_string())
+            .or_insert_with(|| PersonCounts::of(by))
+    }
+    // By name, so they list in its order on a tie
     let mut people: BTreeMap<String, PersonCounts> = BTreeMap::new();
-    let mut sessions: HashSet<String> = HashSet::new();
+    let mut sessions: HashSet<&Actor> = HashSet::new();
     let (mut by_agents, mut completed) = (0usize, 0usize);
     let mut agent_work: Vec<&Item> = Vec::new();
     for item in items {
-        let starter = item.started_by().map(String::from);
-        let created_by = item.task.created_by().map(String::from);
-        let completed_by = item.task.completed_by().map(String::from);
-        if let Some(by) = created_by.as_ref().filter(|b| !is_agent(Some(b))) {
-            people.entry(by.clone()).or_default().created += 1;
+        let starter = item.started_by();
+        let created_by = item.task.created_by();
+        let completed_by = item.task.completed_by();
+        if let Some(by) = created_by.filter(|b| !b.is_agent()) {
+            person(&mut people, by).created += 1;
         }
-        let agent_started = match &starter {
-            Some(by) if !is_agent(Some(by)) => {
-                people.entry(by.clone()).or_default().started += 1;
+        let agent_started = match starter {
+            Some(by) if !by.is_agent() => {
+                person(&mut people, by).started += 1;
                 false
             }
             Some(by) => {
-                sessions.insert(by.clone());
+                sessions.insert(by);
                 true
             }
             None => super::ms(item.task.started_at()).is_some(),
@@ -69,26 +88,24 @@ pub(super) fn actors(items: &[&Item], now: i64) -> Actors {
             agent_work.push(item);
         }
         // Before v4 nobody recorded who completed a task: a finished task an agent started counts as the agent's
-        match &completed_by {
-            Some(by) if !is_agent(Some(by)) => people.entry(by.clone()).or_default().completed += 1,
+        match completed_by {
+            Some(by) if !by.is_agent() => person(&mut people, by).completed += 1,
             Some(by) => {
                 completed += 1;
-                sessions.insert(by.clone());
+                sessions.insert(by);
             }
             None if agent_started && item.kind == Some(Kind::Done) => completed += 1,
             None => {}
         }
-        if let Some(by) = created_by.filter(|b| is_agent(Some(b))) {
+        if let Some(by) = created_by.filter(|b| b.is_agent()) {
             sessions.insert(by);
         }
     }
-    let mut listed: Vec<PersonCounts> = people
-        .into_iter()
-        .map(|(name, p)| PersonCounts { name, ..p })
-        .collect();
+    // In name order already: a stable sort keeps it on a tie
+    let mut listed: Vec<PersonCounts> = people.into_values().collect();
     listed.sort_by(|a, b| {
         let total = |p: &PersonCounts| p.created + p.started + p.completed;
-        total(b).cmp(&total(a)).then_with(|| a.name.cmp(&b.name))
+        total(b).cmp(&total(a))
     });
     Actors {
         people: listed,

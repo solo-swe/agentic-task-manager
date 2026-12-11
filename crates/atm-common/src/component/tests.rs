@@ -5,10 +5,15 @@
 use serde_json::{Value, json};
 
 use super::Component;
-use crate::ids::ComponentId;
+use crate::ReviewMode;
+use crate::ids::{ComponentId, ProjectPath};
 
 fn id(text: &str) -> ComponentId {
     ComponentId::parse(text).unwrap()
+}
+
+fn path(text: &str) -> ProjectPath {
+    ProjectPath::parse(text).unwrap()
 }
 
 fn component(stored: Value) -> Component {
@@ -24,7 +29,7 @@ fn entry(component: &Component) -> String {
 fn a_component_without_paths_has_none_and_its_entry_lists_none() {
     let plain = component(json!({"id": "cli"}));
     assert_eq!(plain.paths().count(), 0);
-    assert!(!plain.holds("crates/atm-cli/src/main.rs"));
+    assert!(!plain.holds(&path("crates/atm-cli/src/main.rs")));
     assert_eq!(entry(&plain), r#"{"id":"cli"}"#);
     assert!(!plain.stores_paths());
 }
@@ -48,14 +53,13 @@ fn a_component_stores_its_paths_when_its_file_lists_them_or_it_was_given_some() 
 fn a_component_holds_the_files_one_of_its_globs_matches() {
     let ui = component(json!({"id": "ui", "paths": ["dashboard/**", "*.svelte"]}));
     assert_eq!(ui.paths().collect::<Vec<_>>(), ["dashboard/**", "*.svelte"]);
-    for (path, held) in [
+    for (file, held) in [
         ("dashboard/src/app.ts", true),
         ("lib/Card.svelte", true),
         ("crates/atm-cli/src/main.rs", false),
         ("dashboard", false),
-        ("", false),
     ] {
-        assert_eq!(ui.holds(path), held, "{path}");
+        assert_eq!(ui.holds(&path(file)), held, "{file}");
     }
 }
 
@@ -64,7 +68,7 @@ fn its_fields_are_read_and_absent_when_it_has_none() {
     let full = component(json!({"id": "ui", "label": "Dashboard", "review": "async", "paths": []}));
     assert_eq!(
         (full.id().as_str(), full.label(), full.review()),
-        ("ui", Some("Dashboard"), Some("async"))
+        ("ui", Some("Dashboard"), Some(ReviewMode::Async))
     );
     let bare = component(json!({"id": "ui"}));
     assert_eq!((bare.label(), bare.review()), (None, None));
@@ -127,26 +131,38 @@ fn an_entry_without_a_component_id_is_no_component() {
     }
 }
 
+/// The field `name`, set by `set` to `first` then `second` (written as `written`) and removed, says each time whether
+/// that changed the component.
+fn check_setter<T: Clone>(
+    name: &str,
+    set: fn(&mut Component, Option<T>) -> bool,
+    (first, second): (T, T),
+    written: &str,
+) {
+    let mut ui = component(json!({"id": "ui"}));
+    assert!(!set(&mut ui, None), "{name}: it had none");
+    assert!(set(&mut ui, Some(first.clone())));
+    assert!(!set(&mut ui, Some(first)), "{name}: the same again");
+    assert!(set(&mut ui, Some(second)));
+    assert_eq!(json!(ui)[name], written);
+    assert!(set(&mut ui, None));
+    assert_eq!(json!(ui), json!({"id": "ui"}));
+}
+
 #[test]
 fn a_field_set_or_removed_says_whether_that_changed_the_component() {
-    type Setter = fn(&mut Component, Option<String>) -> bool;
-    let setters: [(&str, Setter); 2] = [
-        ("label", Component::set_label),
-        ("review", Component::set_review),
-    ];
-    for (name, set) in setters {
-        let mut ui = component(json!({"id": "ui"}));
-        assert!(!set(&mut ui, None), "{name}: it had none");
-        assert!(set(&mut ui, Some("async".into())));
-        assert!(
-            !set(&mut ui, Some("async".into())),
-            "{name}: the same again"
-        );
-        assert!(set(&mut ui, Some("batch".into())));
-        assert_eq!(json!(ui)[name], "batch");
-        assert!(set(&mut ui, None));
-        assert_eq!(json!(ui), json!({"id": "ui"}));
-    }
+    check_setter(
+        "label",
+        Component::set_label,
+        ("UI".into(), "Web".into()),
+        "Web",
+    );
+    check_setter(
+        "review",
+        Component::set_review,
+        (ReviewMode::Async, ReviewMode::Batch),
+        "batch",
+    );
 }
 
 #[test]
@@ -159,7 +175,7 @@ fn a_glob_is_added_once_after_the_ones_it_has() {
         bare.paths().collect::<Vec<_>>(),
         ["dashboard/**", "*.svelte"]
     );
-    assert!(bare.holds("lib/Card.svelte"));
+    assert!(bare.holds(&path("lib/Card.svelte")));
 }
 
 #[test]

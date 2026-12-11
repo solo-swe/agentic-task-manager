@@ -26,7 +26,7 @@ const NOW: &str = "2026-11-20T12:00:00Z";
 
 /// The status's kind as a project with the default statuses has it
 fn kind(task: &Task) -> Option<Kind> {
-    match task.status() {
+    match task.status().map(atm_common::StatusId::as_str) {
         Some("done") => Some(Kind::Done),
         Some("skipped") => Some(Kind::Skipped),
         Some("in_progress") => Some(Kind::Active),
@@ -36,7 +36,7 @@ fn kind(task: &Task) -> Option<Kind> {
 }
 
 fn key(task: &Task) -> String {
-    task.id().unwrap_or_default().to_string()
+    task.id().map(ToString::to_string).unwrap_or_default()
 }
 
 /// The timeline as served

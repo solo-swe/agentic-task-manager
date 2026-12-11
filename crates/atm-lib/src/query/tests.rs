@@ -8,6 +8,10 @@ fn task(value: Value) -> Task {
     serde_json::from_value::<Task>(value).expect("a task is an object")
 }
 
+fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).expect("a task ID")
+}
+
 fn project_with(meta: Value, tasks: Value, archive: Value) -> Project {
     let list = |v: Value| match v {
         Value::Array(items) => items.into_iter().map(task).collect(),
@@ -144,7 +148,7 @@ fn a_finished_tasks_resolution_is_its_own_or_the_default() {
         (json!({"status": "in_review"}), None),
     ] {
         assert_eq!(
-            task_resolution(&vocab, &task(t.clone())).as_deref(),
+            task_resolution(&vocab, &task(t.clone())).map(atm_common::TaskResolution::name),
             resolution,
             "{t}"
         );
@@ -165,7 +169,15 @@ fn the_views_carry_each_tasks_backlinks_resolution_and_a_closed_sprint() {
         json!([]),
     );
     let views = task_views(&p, &Filters::default()).unwrap();
-    let derived = |id: &str| json!(views.iter().find(|v| v.id() == Some(id)).unwrap().derived);
+    let derived = |id: &str| {
+        json!(
+            views
+                .iter()
+                .find(|v| v.id().is_some_and(|own| own.as_str() == id))
+                .unwrap()
+                .derived
+        )
+    };
     let one = derived("T-1");
     assert_eq!(one["required_by"], json!(["T-2", "T-4"]));
     // Its own related (T-3) isn't listed again; one written as a text is no list, and names nothing
@@ -312,7 +324,14 @@ fn views_carry_the_effective_release_and_say_when_they_are_the_archives() {
         json!([{"id": "T-0", "status": "done", "pr": {"number": 1}, "merged_at": M}]),
     );
     let views = task_views(&p, &Filters::default()).unwrap();
-    assert_eq!(views[0].derived.effective_release.as_deref(), Some("1.0"));
+    assert_eq!(
+        views[0]
+            .derived
+            .effective_release
+            .as_ref()
+            .map(atm_common::ReleaseId::as_str),
+        Some("1.0")
+    );
     let archived = task_views(&p, &filters(|f| f.archived = true)).unwrap();
     assert_eq!(archived.len(), 1);
     let facts = &archived[0].derived;
@@ -331,7 +350,7 @@ fn deps_of_a_task_in_both_files_are_its_working_copys() {
             {"id": "T-8", "status": "done", "dependencies": ["T-1"]}
         ]),
     );
-    let deps = json!(task_dependencies(&p, "T-1").unwrap());
+    let deps = json!(task_dependencies(&p, &tid("T-1")).unwrap());
     assert_eq!(deps["waits_for"], json!([]));
     assert_eq!(
         deps["waited_on_by"],
@@ -598,7 +617,7 @@ fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
         ]),
     );
     assert_eq!(
-        json!(task_dependencies(&p, "T-2").unwrap()),
+        json!(task_dependencies(&p, &tid("T-2")).unwrap()),
         json!({
             "id": "T-2",
             "waits_for": [
@@ -611,9 +630,9 @@ fn deps_say_what_a_task_waits_for_and_what_waits_for_it_archived_ones_too() {
             ]
         })
     );
-    assert_eq!(task_dependencies(&p, "T-1").unwrap().waits_for, []);
+    assert_eq!(task_dependencies(&p, &tid("T-1")).unwrap().waits_for, []);
     assert_eq!(
-        task_dependencies(&p, "T-7").unwrap_err(),
+        task_dependencies(&p, &tid("T-7")).unwrap_err(),
         Error::NotFound("no task T-7".into())
     );
 }

@@ -2,7 +2,10 @@
 //! task with its key, and what atm derives for it, so no front end works it out. What doesn't apply is left out, not
 //! null; the fields are served in the order they are declared.
 
-use atm_common::{Kind, Task};
+use atm_common::{
+    BlockedOn, Kind, PriorityId, ReleaseId, ReviewMode, SprintId, Task, TaskId, TaskReference,
+    TaskResolution,
+};
 use serde::Serialize;
 
 use crate::foreign::ForeignTasks;
@@ -19,7 +22,7 @@ pub struct TaskView {
 
 impl TaskView {
     #[must_use]
-    pub fn id(&self) -> Option<&str> {
+    pub fn id(&self) -> Option<&TaskId> {
         self.task.id()
     }
 }
@@ -36,7 +39,7 @@ pub struct DerivedFacts {
     pub work: Option<Work>,
     /// Its sprint, as the sprints served with the tasks count them (ATM-720).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sprint: Option<String>,
+    pub sprint: Option<SprintId>,
     /// How many sprints it was carried through before this one.
     #[serde(skip_serializing_if = "is_zero")]
     pub carried: usize,
@@ -44,28 +47,28 @@ pub struct DerivedFacts {
     #[serde(skip_serializing_if = "is_false")]
     pub in_closed_sprint: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolution: Option<String>,
+    pub resolution: Option<TaskResolution>,
     /// The tasks that depend on it, relate to it and duplicate it (ATM-719).
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub required_by: Vec<String>,
+    pub required_by: Vec<TaskId>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub related_by: Vec<String>,
+    pub related_by: Vec<TaskId>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub duplicated_by: Vec<String>,
+    pub duplicated_by: Vec<TaskId>,
     /// To do, every dependency done, and nothing wrong with it.
     pub ready: bool,
     /// A to-do task's unfinished dependencies.
-    pub waiting_for: Vec<String>,
+    pub waiting_for: Vec<TaskReference>,
     /// What a tolerant read found wrong with it (T-377), as atm-db reports it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problems: Option<Vec<String>>,
-    /// Who a blocked task waits on, as written.
+    /// Who a blocked task waits on.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub waiting_on: Option<String>,
-    pub priority: String,
-    pub effective_review: String,
+    pub waiting_on: Option<BlockedOn>,
+    pub priority: PriorityId,
+    pub effective_review: ReviewMode,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub effective_release: Option<String>,
+    pub effective_release: Option<ReleaseId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<&'static str>,
     /// From the archive.

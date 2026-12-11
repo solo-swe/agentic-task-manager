@@ -1,127 +1,102 @@
 //! What a person or an agent writes on a task: a new task drafted from what they gave, and the fields `atm task edit`
-//! changes, each named by [`TextField`] or [`ListField`], never by its stored name, and its sprint and release. Whether
-//! a value is allowed (a type of the project's, a label's shape, a task that exists) is the editing rules' to check
-//! (atm-lib's `edit`); these write it.
+//! changes, each by its own method taking the field's own type, and its sprint and release. Whether a value is allowed
+//! (a type of the project's, a task that exists) is the editing rules' to check (atm-lib's `edit`); these write it.
+//!
+//! The list fields each have their own methods rather than one set over a list named at run time (CR-299): their
+//! entries are of different types (a label, a path in the project, a component, a task, a dependency, a text), so one
+//! set would take text and parse it again. The work they share is the private helpers below, over any entry type.
 
 use super::writing::named;
-use super::{HistoryEntry, Task};
-use crate::ids::{ReleaseId, SprintId, StatusId};
+use super::{Collaborator, HistoryEntry, ReviewMode, Task};
+use crate::ids::{
+    ComponentId, Label, PriorityId, ProjectPath, ReleaseId, SprintId, StatusId, TaskId, TaskKey,
+    TaskReference, TypeId,
+};
 use crate::json_record::Layout;
 use crate::{Actor, Instant};
-
-/// A field of a task that holds one text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TextField {
-    /// Its name.
-    Name,
-    /// Its description.
-    Description,
-    /// Its type.
-    Type,
-    /// Its own priority.
-    Priority,
-    /// Its own review mode.
-    ReviewMode,
-    /// Who its work is done together with.
-    With,
-}
-
-impl TextField {
-    /// The field's name in the task file, which the commands report a change by.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Name => "name",
-            Self::Description => "description",
-            Self::Type => "type",
-            Self::Priority => "priority",
-            Self::ReviewMode => "review",
-            Self::With => "with",
-        }
-    }
-}
-
-/// A field of a task that holds a list of texts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListField {
-    /// The files its work touches.
-    Files,
-    /// Its labels.
-    Labels,
-    /// The requirements it meets.
-    Requirements,
-    /// The use cases it serves.
-    UseCases,
-    /// The components it belongs to.
-    Components,
-    /// The tasks it is related to.
-    Related,
-    /// The tasks it waits for.
-    Dependencies,
-}
-
-impl ListField {
-    /// The field's name in the task file, which the commands report a change by.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Files => "files",
-            Self::Labels => "labels",
-            Self::Requirements => "requirements",
-            Self::UseCases => "use_cases",
-            Self::Components => "components",
-            Self::Related => "related",
-            Self::Dependencies => "dependencies",
-        }
-    }
-}
 
 /// The name a field written as `release` is reported by.
 const RELEASE: &str = "release";
 
+/// `slot` (the field `name`) becomes `value` unless it holds it. Whether that changed it.
+fn put_changed<T: PartialEq>(
+    slot: &mut Option<T>,
+    layout: &mut Layout,
+    name: &str,
+    value: T,
+) -> bool {
+    if slot.as_ref() == Some(&value) {
+        return false;
+    }
+    Task::put(slot, layout, name, value);
+    true
+}
+
+/// `slot` (the field `name`), when it holds `from`, becomes `to`. Whether it did.
+fn rename_value<T: PartialEq + Clone>(
+    slot: &mut Option<T>,
+    layout: &mut Layout,
+    name: &str,
+    (from, to): (&T, &T),
+) -> bool {
+    if slot.as_ref() != Some(from) {
+        return false;
+    }
+    Task::put(slot, layout, name, to.clone());
+    true
+}
+
+/// A list field's change for `atm task edit`: the entries in `remove` go, then those in `add` it didn't hold come
+/// last, in their order. A field that isn't a list is read as an empty one. Whether that changed it; a list left as it
+/// was isn't written.
+fn edit_entries<T: PartialEq + Clone>(
+    slot: &mut Option<Vec<T>>,
+    layout: &mut Layout,
+    name: &str,
+    (add, remove): (&[T], &[T]),
+) -> bool {
+    let current = slot.as_deref().unwrap_or_default();
+    let mut updated: Vec<T> = current
+        .iter()
+        .filter(|entry| !remove.contains(entry))
+        .cloned()
+        .collect();
+    updated.extend(add.iter().filter(|a| !current.contains(a)).cloned());
+    if updated == current {
+        return false;
+    }
+    Task::put(slot, layout, name, updated);
+    true
+}
+
+/// The list field's entry `from` becomes `to`, where it is; a task that held both keeps the first of the two. Whether
+/// it held `from`.
+fn rename_entry<T: PartialEq + Clone>(
+    slot: &mut Option<Vec<T>>,
+    layout: &mut Layout,
+    name: &str,
+    (from, to): (&T, &T),
+) -> bool {
+    let Some(entries) = slot.as_mut().filter(|e| e.contains(from)) else {
+        return false;
+    };
+    for entry in entries.iter_mut().filter(|e| *e == from) {
+        *entry = to.clone();
+    }
+    let mut kept = false;
+    entries.retain(|entry| entry != to || !std::mem::replace(&mut kept, true));
+    layout.place(name);
+    true
+}
+
+/// The list field goes when it holds nothing (an empty list isn't stored for the fields a task may do without).
+fn drop_empty<T>(slot: &mut Option<Vec<T>>, layout: &mut Layout, name: &str) {
+    if slot.as_ref().is_some_and(Vec::is_empty) {
+        Task::take(slot, layout, name);
+    }
+}
+
 impl Task {
-    /// The text field, and the task's layout beside it.
-    fn text_field(&mut self, field: TextField) -> (&mut Option<String>, &mut Layout) {
-        let slot = match field {
-            TextField::Name => &mut self.name,
-            TextField::Description => &mut self.description,
-            TextField::Type => &mut self.type_id,
-            TextField::Priority => &mut self.priority,
-            TextField::ReviewMode => &mut self.review_mode,
-            TextField::With => &mut self.with,
-        };
-        (slot, &mut self.layout)
-    }
-
-    /// The list field, and the task's layout beside it.
-    fn list_field(&mut self, field: ListField) -> (&mut Option<Vec<String>>, &mut Layout) {
-        let slot = match field {
-            ListField::Files => &mut self.files,
-            ListField::Labels => &mut self.labels,
-            ListField::Requirements => &mut self.requirements,
-            ListField::UseCases => &mut self.use_cases,
-            ListField::Components => &mut self.components,
-            ListField::Related => &mut self.related,
-            ListField::Dependencies => &mut self.dependencies,
-        };
-        (slot, &mut self.layout)
-    }
-
-    /// The list field's entries: none when the task has none, or holds something else there.
-    #[must_use]
-    pub fn list(&self, field: ListField) -> &[String] {
-        let list = match field {
-            ListField::Files => &self.files,
-            ListField::Labels => &self.labels,
-            ListField::Requirements => &self.requirements,
-            ListField::UseCases => &self.use_cases,
-            ListField::Components => &self.components,
-            ListField::Related => &self.related,
-            ListField::Dependencies => &self.dependencies,
-        };
-        list.as_deref().unwrap_or_default()
-    }
-
     /// A new task called `name`, its ID still to come ([`Task::set_id`] puts it first, where the task file has it).
     #[must_use]
     pub fn draft(name: &str) -> Self {
@@ -132,8 +107,8 @@ impl Task {
     }
 
     /// Its ID becomes `id`.
-    pub fn set_id(&mut self, id: &str) {
-        Self::put(&mut self.id, &mut self.layout, "id", id.to_string());
+    pub fn set_id(&mut self, id: &TaskId) {
+        Self::put(&mut self.id, &mut self.layout, "id", id.clone());
     }
 
     /// Its number in its project becomes `number`.
@@ -143,7 +118,7 @@ impl Task {
 
     /// Its key is `key` where it is served, right after its ID: worked out, never stored ([`crate::keys::with_key`]).
     /// A key it carried is replaced; a task without an ID carries none.
-    pub(crate) fn set_key(&mut self, key: String) {
+    pub(crate) fn set_key(&mut self, key: TaskKey) {
         Self::take(&mut self.key, &mut self.layout, "key");
         if self.layout.had("id") {
             self.key = Some(key);
@@ -162,45 +137,71 @@ impl Task {
         }
     }
 
-    /// The text field becomes `value`. Whether that changed it.
-    pub fn set(&mut self, field: TextField, value: &str) -> bool {
-        let (slot, layout) = self.text_field(field);
-        if slot.as_deref() == Some(value) {
-            return false;
-        }
-        Self::put(slot, layout, field.name(), value.to_string());
-        true
+    /// Its name becomes `name`. Whether that changed it.
+    pub fn set_name(&mut self, name: &str) -> bool {
+        put_changed(&mut self.name, &mut self.layout, "name", name.to_string())
     }
 
-    /// The text field goes. Whether the task had it.
-    pub fn unset(&mut self, field: TextField) -> bool {
-        let (slot, layout) = self.text_field(field);
-        Self::take(slot, layout, field.name())
+    /// Its description becomes `description`. Whether that changed it.
+    pub fn set_description(&mut self, description: &str) -> bool {
+        let layout = &mut self.layout;
+        put_changed(
+            &mut self.description,
+            layout,
+            "description",
+            description.to_string(),
+        )
     }
 
-    /// What the text field holds when it is `from` becomes `to` (something the project renamed: a type, a priority).
-    /// Whether it did.
-    pub fn rename(&mut self, field: TextField, from: &str, to: &str) -> bool {
-        let (slot, layout) = self.text_field(field);
-        if slot.as_deref() != Some(from) {
-            return false;
-        }
-        Self::put(slot, layout, field.name(), to.to_string());
-        true
+    /// Its type becomes `type_id`. Whether that changed it.
+    pub fn set_type(&mut self, type_id: &TypeId) -> bool {
+        put_changed(&mut self.type_id, &mut self.layout, "type", type_id.clone())
+    }
+
+    /// Its type, when it is `from`, becomes `to` (a type the project renamed). Whether it did.
+    pub fn rename_type(&mut self, from: &TypeId, to: &TypeId) -> bool {
+        rename_value(&mut self.type_id, &mut self.layout, "type", (from, to))
+    }
+
+    /// Its own priority becomes `priority`. Whether that changed it.
+    pub fn set_priority(&mut self, priority: &PriorityId) -> bool {
+        let layout = &mut self.layout;
+        put_changed(&mut self.priority, layout, "priority", priority.clone())
+    }
+
+    /// Its own priority, when it is `from`, becomes `to` (a priority the project renamed). Whether it did.
+    pub fn rename_priority(&mut self, from: &PriorityId, to: &PriorityId) -> bool {
+        rename_value(&mut self.priority, &mut self.layout, "priority", (from, to))
+    }
+
+    /// Its own review mode becomes `mode`. Whether that changed it.
+    pub fn set_review_mode(&mut self, mode: ReviewMode) -> bool {
+        put_changed(&mut self.review_mode, &mut self.layout, "review", mode)
+    }
+
+    /// Its own review mode goes (its component's or the project's applies). Whether it had one.
+    pub fn unset_review_mode(&mut self) -> bool {
+        Self::take(&mut self.review_mode, &mut self.layout, "review")
+    }
+
+    /// Its work is done together with `with`. Whether that changed it.
+    pub fn set_with(&mut self, with: Collaborator) -> bool {
+        put_changed(&mut self.with, &mut self.layout, "with", with)
+    }
+
+    /// Its work is done together with no one. Whether it was with someone.
+    pub fn unset_with(&mut self) -> bool {
+        Self::take(&mut self.with, &mut self.layout, "with")
     }
 
     /// Its own release becomes `release`. Whether that changed it.
     pub fn set_release(&mut self, release: &ReleaseId) -> bool {
-        if self.release.as_ref() == Some(release) {
-            return false;
-        }
-        Self::put(
+        put_changed(
             &mut self.release,
             &mut self.layout,
             RELEASE,
             release.clone(),
-        );
-        true
+        )
     }
 
     /// Its own release goes (its sprint's applies). Whether it had one.
@@ -210,102 +211,175 @@ impl Task {
 
     /// Its own release, when it is `from`, becomes `to` (a release the project renamed). Whether it did.
     pub fn rename_release(&mut self, from: &ReleaseId, to: &ReleaseId) -> bool {
-        if self.release.as_ref() != Some(from) {
-            return false;
-        }
-        Self::put(&mut self.release, &mut self.layout, RELEASE, to.clone());
-        true
+        rename_value(&mut self.release, &mut self.layout, RELEASE, (from, to))
     }
 
-    /// Its status, when it is `from` (as the file has it), becomes `to` (a status the project renamed). Whether it did.
-    pub fn rename_status(&mut self, from: &str, to: &StatusId) -> bool {
-        if self.status() != Some(from) {
-            return false;
-        }
-        self.set_status(to);
-        true
+    /// Its status, when it is `from`, becomes `to` (a status the project renamed). Whether it did.
+    pub fn rename_status(&mut self, from: &StatusId, to: &StatusId) -> bool {
+        rename_value(&mut self.status, &mut self.layout, "status", (from, to))
     }
 
-    /// The list field becomes `entries`.
-    pub fn set_list(&mut self, field: ListField, entries: Vec<String>) {
-        let (slot, layout) = self.list_field(field);
-        Self::put(slot, layout, field.name(), entries);
+    /// Its files become `files`.
+    pub fn set_files(&mut self, files: Vec<ProjectPath>) {
+        Self::put(&mut self.files, &mut self.layout, "files", files);
     }
 
-    /// `atm task edit`'s change to the list field: the entries in `remove` go, then those in `add` it didn't hold come
+    /// Its labels become `labels`.
+    pub fn set_labels(&mut self, labels: Vec<Label>) {
+        Self::put(&mut self.labels, &mut self.layout, "labels", labels);
+    }
+
+    /// Its requirements become `requirements`.
+    pub fn set_requirements(&mut self, requirements: Vec<String>) {
+        let layout = &mut self.layout;
+        Self::put(&mut self.requirements, layout, "requirements", requirements);
+    }
+
+    /// Its use cases become `use_cases`.
+    pub fn set_use_cases(&mut self, use_cases: Vec<String>) {
+        Self::put(
+            &mut self.use_cases,
+            &mut self.layout,
+            "use_cases",
+            use_cases,
+        );
+    }
+
+    /// Its components become `components`.
+    pub fn set_components(&mut self, components: Vec<ComponentId>) {
+        let layout = &mut self.layout;
+        Self::put(&mut self.components, layout, "components", components);
+    }
+
+    /// The tasks it is related to become `related`.
+    pub fn set_related(&mut self, related: Vec<TaskReference>) {
+        Self::put(&mut self.related, &mut self.layout, "related", related);
+    }
+
+    /// The tasks it waits for become `dependencies`.
+    pub fn set_dependencies(&mut self, dependencies: Vec<TaskReference>) {
+        let layout = &mut self.layout;
+        Self::put(&mut self.dependencies, layout, "dependencies", dependencies);
+    }
+
+    /// `atm task edit`'s change to its files (see [`Task::edit_labels`]).
+    pub fn edit_files(&mut self, add: &[ProjectPath], remove: &[ProjectPath]) -> bool {
+        edit_entries(&mut self.files, &mut self.layout, "files", (add, remove))
+    }
+
+    /// `atm task edit`'s change to its labels: the entries in `remove` go, then those in `add` it didn't hold come
     /// last, in their order. A field that isn't a list is read as an empty one. Whether that changed it; a list left
     /// as it was isn't written.
-    pub fn edit_list(&mut self, field: ListField, add: &[String], remove: &[String]) -> bool {
-        let current = self.list(field);
-        let mut updated: Vec<String> = current
-            .iter()
-            .filter(|entry| !remove.contains(entry))
-            .cloned()
-            .collect();
-        updated.extend(add.iter().filter(|a| !current.contains(a)).cloned());
-        if updated == current {
-            return false;
-        }
-        self.set_list(field, updated);
-        true
+    pub fn edit_labels(&mut self, add: &[Label], remove: &[Label]) -> bool {
+        edit_entries(&mut self.labels, &mut self.layout, "labels", (add, remove))
     }
 
-    /// `entry` is added at the end of the list field, unless it holds it: a field that isn't a list becomes one with
-    /// `entry` alone. Whether it was added.
-    pub fn add_to(&mut self, field: ListField, entry: &str) -> bool {
-        if self.list(field).iter().any(|e| e == entry) {
-            return false;
-        }
-        let mut entries = self.list(field).to_vec();
-        entries.push(entry.to_string());
-        self.set_list(field, entries);
-        true
+    /// `atm task edit`'s change to its requirements (see [`Task::edit_labels`]).
+    pub fn edit_requirements(&mut self, add: &[String], remove: &[String]) -> bool {
+        let layout = &mut self.layout;
+        edit_entries(
+            &mut self.requirements,
+            layout,
+            "requirements",
+            (add, remove),
+        )
     }
 
-    /// Every `entry` leaves the list field; the field goes when that empties it. Whether it held one.
-    pub fn remove_from(&mut self, field: ListField, entry: &str) -> bool {
-        let (slot, layout) = self.list_field(field);
-        let Some(entries) = slot.as_mut() else {
+    /// `atm task edit`'s change to its use cases (see [`Task::edit_labels`]).
+    pub fn edit_use_cases(&mut self, add: &[String], remove: &[String]) -> bool {
+        edit_entries(
+            &mut self.use_cases,
+            &mut self.layout,
+            "use_cases",
+            (add, remove),
+        )
+    }
+
+    /// `atm task edit`'s change to its components (see [`Task::edit_labels`]).
+    pub fn edit_components(&mut self, add: &[ComponentId], remove: &[ComponentId]) -> bool {
+        let layout = &mut self.layout;
+        edit_entries(&mut self.components, layout, "components", (add, remove))
+    }
+
+    /// `atm task edit`'s change to the tasks it is related to (see [`Task::edit_labels`]).
+    pub fn edit_related(&mut self, add: &[TaskReference], remove: &[TaskReference]) -> bool {
+        edit_entries(
+            &mut self.related,
+            &mut self.layout,
+            "related",
+            (add, remove),
+        )
+    }
+
+    /// `atm task edit`'s change to the tasks it waits for (see [`Task::edit_labels`]).
+    pub fn edit_dependencies(&mut self, add: &[TaskReference], remove: &[TaskReference]) -> bool {
+        let layout = &mut self.layout;
+        edit_entries(
+            &mut self.dependencies,
+            layout,
+            "dependencies",
+            (add, remove),
+        )
+    }
+
+    /// `component` is added at the end of its components, unless it has it: a field that isn't a list becomes one with
+    /// `component` alone. Whether it was added.
+    pub fn add_component(&mut self, component: &ComponentId) -> bool {
+        let added = std::slice::from_ref(component);
+        edit_entries(
+            &mut self.components,
+            &mut self.layout,
+            "components",
+            (added, &[]),
+        )
+    }
+
+    /// The label `label` goes, wherever it is; the field goes when that empties it. Whether it had it.
+    pub fn remove_label(&mut self, label: &Label) -> bool {
+        let Some(labels) = self.labels.as_mut() else {
             return false;
         };
-        let before = entries.len();
-        entries.retain(|e| e != entry);
-        let removed = entries.len() < before;
+        let before = labels.len();
+        labels.retain(|l| l != label);
+        let removed = labels.len() < before;
         if removed {
-            layout.place(field.name());
+            self.layout.place("labels");
         }
-        self.drop_empty_list(field);
+        drop_empty(&mut self.labels, &mut self.layout, "labels");
         removed
     }
 
-    /// The list field's entry `from` becomes `to`, where it is (a label or a component the project renamed); a task
-    /// that held both keeps the first of the two. Whether it held `from`.
-    pub fn rename_in(&mut self, field: ListField, from: &str, to: &str) -> bool {
-        let (slot, layout) = self.list_field(field);
-        let Some(entries) = slot
-            .as_mut()
-            .filter(|e| e.iter().any(|entry| entry == from))
-        else {
-            return false;
-        };
-        for entry in entries.iter_mut().filter(|e| *e == from) {
-            *entry = to.to_string();
-        }
-        let mut kept = false;
-        entries.retain(|entry| entry != to || !std::mem::replace(&mut kept, true));
-        layout.place(field.name());
-        true
+    /// Its label `from` becomes `to`, where it is (a label the project renamed); a task that had both keeps the first
+    /// of the two. Whether it had `from`.
+    pub fn rename_label(&mut self, from: &Label, to: &Label) -> bool {
+        rename_entry(&mut self.labels, &mut self.layout, "labels", (from, to))
     }
 
-    /// The sprint called `from` (in any case) is called `to` now: on the task, and in its history. Whether it named it.
-    pub fn rename_sprint(&mut self, from: &str, to: &SprintId) -> bool {
+    /// Its component `from` becomes `to`, where it is (a component the project renamed); a task in both keeps the first
+    /// of the two. Whether it was in `from`.
+    pub fn rename_component(&mut self, from: &ComponentId, to: &ComponentId) -> bool {
+        rename_entry(
+            &mut self.components,
+            &mut self.layout,
+            "components",
+            (from, to),
+        )
+    }
+
+    /// The sprint `from` (its name in any case) is called `to` now: on the task, and in its history. Whether it named
+    /// it.
+    pub fn rename_sprint(&mut self, from: &SprintId, to: &SprintId) -> bool {
         let mut changed = false;
-        if self.sprint.as_ref().is_some_and(|s| s.is_named(from)) {
+        if self
+            .sprint
+            .as_ref()
+            .is_some_and(|s| s.is_named(from.as_str()))
+        {
             Self::put(&mut self.sprint, &mut self.layout, "sprint", to.clone());
             changed = true;
         }
         for entry in self.sprint_history.iter_mut().flatten() {
-            if entry.sprint().is_some_and(|s| s.is_named(from)) {
+            if entry.sprint().is_some_and(|s| s.is_named(from.as_str())) {
                 entry.rename_sprint(to.clone());
                 changed = true;
             }
@@ -339,12 +413,14 @@ impl Task {
         true
     }
 
-    /// The list field goes when it holds nothing (an empty list isn't stored for the fields a task may do without).
-    pub fn drop_empty_list(&mut self, field: ListField) {
-        let (slot, layout) = self.list_field(field);
-        if slot.as_ref().is_some_and(Vec::is_empty) {
-            Self::take(slot, layout, field.name());
-        }
+    /// Its components go when it is in none (an empty list isn't stored for them).
+    pub fn drop_empty_components(&mut self) {
+        drop_empty(&mut self.components, &mut self.layout, "components");
+    }
+
+    /// The tasks it is related to go when it is related to none (an empty list isn't stored for them).
+    pub fn drop_empty_related(&mut self) {
+        drop_empty(&mut self.related, &mut self.layout, "related");
     }
 }
 

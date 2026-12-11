@@ -1,7 +1,7 @@
 //! `atm task note`: a note on a task, whatever its status.
 
 use atm_common::task::{NoteKind, NoteText};
-use atm_common::{Result, Task, task_id as id_of};
+use atm_common::{Result, Task, TaskId};
 use atm_db::working::ChangeData;
 
 use super::{archived_tasks, snapshot};
@@ -11,7 +11,7 @@ use crate::project::Project;
 ///
 /// # Errors
 /// An unknown task (it says when the task is archived), a note too long, a store error.
-pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result<Task> {
+pub fn add_task_note(project: &mut Project, task_id: &TaskId, text: &str) -> Result<Task> {
     let actor = project.actor().cloned();
     let stamp = project.now();
     project.change(|work: &mut ChangeData| {
@@ -19,7 +19,7 @@ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result
         let Some(at) = at else {
             let archived = archived_tasks(work)?
                 .iter()
-                .any(|t| id_of(t) == Some(task_id));
+                .any(|t| t.id() == Some(task_id));
             return Err(crate::lookup::no_task(task_id, archived));
         };
         let text = NoteText::try_from(text)?;

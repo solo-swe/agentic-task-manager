@@ -5,15 +5,24 @@ use serde_json::json;
 use super::{
     Document, DocumentKind, DocumentList, DocumentSubmodule, DocumentSummary, ListedSubmodule,
 };
-use crate::Instant;
+use crate::{DocumentPath, Instant, ObjectId, ProjectPath};
 
 fn at(text: &str) -> Instant {
     Instant::parse(text).unwrap()
 }
 
+/// The full ID made of `digit` repeated.
+fn object(digit: char) -> ObjectId {
+    ObjectId::parse(&digit.to_string().repeat(40)).unwrap()
+}
+
+fn sha(digit: char) -> String {
+    digit.to_string().repeat(40)
+}
+
 fn working_copy_file() -> Document {
     Document {
-        path: "docs/a.md".into(),
+        path: DocumentPath::parse("docs/a.md").unwrap(),
         kind: DocumentKind::Markdown,
         language: None,
         text: Some("# A\n".into()),
@@ -23,7 +32,7 @@ fn working_copy_file() -> Document {
         bytes: 4,
         modified_at: Some(at("2026-12-09T10:00:00Z")),
         tracked: Some(true),
-        commit: Some("abc".into()),
+        commit: Some(object('a')),
         revision: None,
         submodule: None,
     }
@@ -53,7 +62,7 @@ fn a_working_copys_file_is_served_without_a_revision() {
         json!({
             "path": "docs/a.md", "kind": "markdown", "language": null, "text": "# A\n", "document": "# A\n",
             "line_offset": 0, "lines": 1, "bytes": 4, "modified_at": "2026-12-09T10:00:00Z", "tracked": true,
-            "commit": "abc", "submodule": null
+            "commit": sha('a'), "submodule": null
         })
     );
 }
@@ -65,10 +74,10 @@ fn a_file_read_from_a_commit_says_which_and_has_no_time_of_its_own() {
         language: Some("rust"),
         line_offset: 1,
         modified_at: None,
-        revision: Some("def".into()),
+        revision: Some(object('d')),
         submodule: Some(DocumentSubmodule {
-            path: "vendor/x".into(),
-            commit: Some("123".into()),
+            path: ProjectPath::parse("vendor/x").unwrap(),
+            commit: Some(object('1')),
             repository: None,
         }),
         ..working_copy_file()
@@ -80,11 +89,11 @@ fn a_file_read_from_a_commit_says_which_and_has_no_time_of_its_own() {
             &served["modified_at"],
             &served["language"]
         ),
-        (&json!("def"), &json!(null), &json!("rust"))
+        (&json!(sha('d')), &json!(null), &json!("rust"))
     );
     assert_eq!(
         served["submodule"],
-        json!({"path": "vendor/x", "commit": "123", "repository": null})
+        json!({"path": "vendor/x", "commit": sha('1'), "repository": null})
     );
     let names: Vec<&String> = served.as_object().unwrap().keys().collect();
     assert_eq!(
@@ -99,14 +108,14 @@ fn a_list_is_served_with_its_documents_and_how_many_more_there_are() {
         git: true,
         more: 2,
         documents: vec![DocumentSummary {
-            path: "docs/a.md".into(),
+            path: DocumentPath::parse("docs/a.md").unwrap(),
             title: "A".into(),
             bytes: 4,
             modified_at: at("2026-12-09T10:00:00Z"),
             tracked: false,
         }],
         submodules: vec![ListedSubmodule {
-            path: "vendor/x".into(),
+            path: ProjectPath::parse("vendor/x").unwrap(),
             checked_out: true,
         }],
     };

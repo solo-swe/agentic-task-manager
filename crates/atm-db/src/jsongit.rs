@@ -227,11 +227,11 @@ impl Store for JsonGitStore {
         Ok(self.loaded()?.tasks().collect())
     }
 
-    fn get_task(&self, id: &str) -> Result<Option<&Task>> {
+    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(self.loaded()?.tasks().find(|t| t.id() == Some(id)))
     }
 
-    fn get_archived_task(&self, id: &str) -> Result<Option<&Task>> {
+    fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(last_with_id(self.archive()?, id))
     }
 

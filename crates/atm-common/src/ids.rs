@@ -3,27 +3,219 @@
 
 use std::fmt;
 
-/// A task's ID (`T-001`). Any text a caller asks for: [`valid_task_id`] says whether a task file may hold it.
+/// A task's ID as the task file stores it: its UUID, or in a file from before task keys its legacy ID (`T-001`). Both
+/// are short IDs ([`valid_task_id`]), which is what a task file may hold.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TaskId(String);
 
 impl TaskId {
-    /// The ID as given.
-    #[must_use]
-    pub fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
+    /// `id` as a task's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: not a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if valid_task_id(id) {
+            Ok(Self(id.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: an ID is letters, digits, '.', '_' and '-', at most 64, not starting with '-'",
+                crate::py::repr_str(id)
+            )))
+        }
     }
 
-    /// The ID's text.
+    /// A new task's UUID ([`new_task_uuid`]).
     #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+    pub fn new_uuid() -> Self {
+        Self(new_task_uuid())
+    }
+
+    /// Whether it is a UUID, as a task in the keys format is stored by.
+    #[must_use]
+    pub fn is_uuid(&self) -> bool {
+        valid_task_uuid(&self.0)
     }
 }
 
-impl fmt::Display for TaskId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+/// A type's ID (`meta.types`, the default types): what a task's `type` names, a short ID ([`valid_short_id`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TypeId(String);
+
+impl TypeId {
+    /// `id` as a type's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: not a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if valid_short_id(id) {
+            Ok(Self(id.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: a type ID is letters, digits, '.', '-' and '_' (at most 64)",
+                crate::py::repr_str(id)
+            )))
+        }
+    }
+}
+
+/// A priority's ID (`meta.priorities`, the default priorities): what a task's `priority` names, a short ID
+/// ([`valid_short_id`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PriorityId(String);
+
+impl PriorityId {
+    /// `id` as a priority's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: not a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if valid_short_id(id) {
+            Ok(Self(id.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: a priority ID is letters, digits, '.', '-' and '_' (at most 64)",
+                crate::py::repr_str(id)
+            )))
+        }
+    }
+}
+
+/// A label a task carries (`labels`, `meta.labels`): lowercase letters, digits, `-` and `_`, 1 to 32 characters
+/// ([`crate::valid_label`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Label(String);
+
+impl Label {
+    /// `label` as a label.
+    ///
+    /// # Errors
+    /// `Invalid`, saying what a label may be.
+    pub fn parse(label: &str) -> crate::Result<Self> {
+        if crate::valid_label(label) {
+            Ok(Self(label.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "label {}: use lowercase letters, digits, - and _ (at most 32 characters)",
+                crate::py::repr_str(label)
+            )))
+        }
+    }
+}
+
+/// What a task was known by before (`aliases`): a key that moved at a merge (`ATM-12`), an ID from before task keys
+/// (`T-012`), a key with an earlier prefix. A short ID ([`valid_short_id`]), matched in any case.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TaskAlias(String);
+
+impl TaskAlias {
+    /// `alias` as a task's alias.
+    ///
+    /// # Errors
+    /// `Invalid`: not a short ID.
+    pub fn parse(alias: &str) -> crate::Result<Self> {
+        if valid_short_id(alias) {
+            Ok(Self(alias.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: an alias is a task's key or ID",
+                crate::py::repr_str(alias)
+            )))
+        }
+    }
+
+    /// Whether `reference` names it: in any case, as a key is typed.
+    #[must_use]
+    pub fn is_named(&self, reference: &str) -> bool {
+        self.0.eq_ignore_ascii_case(reference)
+    }
+}
+
+/// A file a task's work touches (`files`), as written: a path in the project, from its root, never leaving it (not
+/// absolute, no `..` part), so doctor can look it up under the root and components' paths can match it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProjectPath(String);
+
+impl ProjectPath {
+    /// `path` as a path in the project.
+    ///
+    /// # Errors
+    /// `Invalid`: empty, absolute, or with a `..` part.
+    pub fn parse(path: &str) -> crate::Result<Self> {
+        let parts = || path.split(['/', '\\']);
+        let absolute = path.starts_with(['/', '\\'])
+            || path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic();
+        if path.trim().is_empty() || absolute || parts().any(|part| part == "..") {
+            Err(crate::Error::Invalid(format!(
+                "file {}: a task's file is a path in the project, from its root (not absolute, no '..')",
+                crate::py::repr_str(path)
+            )))
+        } else {
+            Ok(Self(path.to_string()))
+        }
+    }
+}
+
+/// An inbox item's ID as a task names the items it was made from (`from`): `IN-<n>` ([`crate::inbox::item_id`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ItemId(String);
+
+impl ItemId {
+    /// `id` as an inbox item's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: not `IN-` and a number from 1.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if crate::inbox::item_number(id).is_some() {
+            Ok(Self(id.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: an inbox item's ID is IN-<number>",
+                crate::py::repr_str(id)
+            )))
+        }
+    }
+}
+
+/// A reply's ID in its item's thread, as an answer names the question it answers (`answers`): `r<n>`
+/// ([`crate::inbox::reply_id`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ReplyId(String);
+
+impl ReplyId {
+    /// `id` as a reply's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: not `r` and a number from 1.
+    pub fn parse(id: &str) -> crate::Result<Self> {
+        if crate::inbox::reply_number(id).is_some() {
+            Ok(Self(id.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "{}: a reply's ID is r<number>",
+                crate::py::repr_str(id)
+            )))
+        }
+    }
+}
+
+/// A commit a task's work is in (`commit`, `--commit`): its SHA, short or full, as given; hexadecimal digits.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CommitSha(String);
+
+impl CommitSha {
+    /// `sha` as a commit's SHA.
+    ///
+    /// # Errors
+    /// `Invalid`: empty, longer than 64, or not hexadecimal digits.
+    pub fn parse(sha: &str) -> crate::Result<Self> {
+        if !sha.is_empty() && sha.len() <= 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            Ok(Self(sha.to_string()))
+        } else {
+            Err(crate::Error::Invalid(format!(
+                "commit {}: a commit is its SHA, hexadecimal digits",
+                crate::py::repr_str(sha)
+            )))
+        }
     }
 }
 
@@ -176,6 +368,57 @@ impl ProjectKey {
     }
 }
 
+/// What a person's reference to a registered project names (`KEY:IN-3`, `--project`, ATM-773): its key, or its own
+/// ID. A text that can be a key is read as one, and may still be a project's ID: which of the two, only the projects
+/// found tell ([`ProjectReference::names`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ProjectReference {
+    Key(ProjectKey),
+    Uid(ProjectUid),
+}
+
+impl ProjectReference {
+    /// The project `reference` names, trimmed: a key when it can be one, else a project's ID.
+    ///
+    /// # Errors
+    /// `Invalid`: an empty text.
+    pub fn parse(reference: &str) -> crate::Result<Self> {
+        let reference = reference.trim();
+        match ProjectKey::parse(reference) {
+            Ok(key) => Ok(Self::Key(key)),
+            Err(_) => ProjectUid::parse(reference).map(Self::Uid),
+        }
+    }
+
+    /// Whether it names the project with the key `key` and the ID `uid`: a key in any case, or the ID exactly (a key
+    /// given may be a project's ID too).
+    #[must_use]
+    pub fn names(&self, key: Option<&ProjectKey>, uid: Option<&ProjectUid>) -> bool {
+        match self {
+            Self::Key(given) => {
+                key.is_some_and(|k| k.is_named(given.as_str()))
+                    || uid.is_some_and(|u| u.as_str() == given.as_str())
+            }
+            Self::Uid(given) => uid == Some(given),
+        }
+    }
+
+    /// Its text, as given.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Key(key) => key.as_str(),
+            Self::Uid(uid) => uid.as_str(),
+        }
+    }
+}
+
+impl fmt::Display for ProjectReference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 macro_rules! text_id {
     ($id:ident) => {
         impl $id {
@@ -232,12 +475,160 @@ macro_rules! text_id {
     };
 }
 
+/// Written and read as its text: [`fmt::Display`] and [`std::str::FromStr`]-like `parse`, through serde too.
+macro_rules! text_form {
+    ($id:ident) => {
+        impl serde::Serialize for $id {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.collect_str(self)
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $id {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+                Self::parse(&text).map_err(serde::de::Error::custom)
+            }
+        }
+    };
+}
+
+text_id!(TaskId);
+text_id!(TypeId);
+text_id!(PriorityId);
+text_id!(Label);
+text_id!(TaskAlias);
+text_id!(ProjectPath);
+text_id!(ItemId);
+text_id!(ReplyId);
+text_id!(CommitSha);
 text_id!(ReleaseId);
 text_id!(ComponentId);
 text_id!(StatusId);
 text_id!(SprintId);
 text_id!(ProjectUid);
 text_id!(ProjectKey);
+
+/// A task's key, as people read it (ADR-007 §1): its project's key and its number there, `ATM-527` (no padding).
+/// Worked out, never stored: a served task carries it beside its ID.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TaskKey {
+    project: ProjectKey,
+    number: u64,
+}
+
+impl TaskKey {
+    /// The key of task `number` of the project whose key is `project`.
+    #[must_use]
+    pub fn new(project: &ProjectKey, number: u64) -> Self {
+        Self {
+            project: project.clone(),
+            number,
+        }
+    }
+
+    /// `key` as a task's key: a project's key, `-`, and the number as atm writes it (no padding, from 1).
+    ///
+    /// # Errors
+    /// `Invalid` for anything else.
+    pub fn parse(key: &str) -> crate::Result<Self> {
+        let parsed = key.rsplit_once('-').and_then(|(project, digits)| {
+            let number: u64 = digits.parse().ok()?;
+            let project = ProjectKey::parse(project).ok()?;
+            (number.to_string() == digits).then_some(Self { project, number })
+        });
+        parsed.ok_or_else(|| {
+            crate::Error::Invalid(format!(
+                "{} isn't a task's key: a project's key and a number (ATM-527)",
+                crate::py::repr_str(key)
+            ))
+        })
+    }
+
+    /// The project's key.
+    #[must_use]
+    pub fn project(&self) -> &ProjectKey {
+        &self.project
+    }
+
+    /// The task's number in it.
+    #[must_use]
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+}
+
+impl fmt::Display for TaskKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(&format!("{}-{}", self.project, self.number))
+    }
+}
+
+text_form!(TaskKey);
+
+/// A task another task names where it may be another project's (ADR-007 §7): what it waits for (`dependencies`), what
+/// it duplicates (`duplicate_of`). One of its project's by ID, or another project's ([`ForeignReference`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TaskReference {
+    /// A task of the same project.
+    Task(TaskId),
+    /// Another project's task.
+    Foreign(ForeignReference),
+}
+
+impl TaskReference {
+    /// `reference` as a task: another project's when it is `<project id>:<UUID>`, else a task's ID.
+    ///
+    /// # Errors
+    /// `Invalid` when it is neither.
+    pub fn parse(reference: &str) -> crate::Result<Self> {
+        match ForeignReference::parse(reference) {
+            Some(other) => Ok(Self::Foreign(other)),
+            None => TaskId::parse(reference).map(Self::Task),
+        }
+    }
+
+    /// The task of this project it names, if it names one.
+    #[must_use]
+    pub fn task(&self) -> Option<&TaskId> {
+        match self {
+            Self::Task(id) => Some(id),
+            Self::Foreign(_) => None,
+        }
+    }
+
+    /// The other project's task it names, if it names one.
+    #[must_use]
+    pub fn foreign(&self) -> Option<&ForeignReference> {
+        match self {
+            Self::Task(_) => None,
+            Self::Foreign(other) => Some(other),
+        }
+    }
+}
+
+impl fmt::Display for TaskReference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Task(id) => fmt::Display::fmt(id, f),
+            Self::Foreign(other) => f.pad(&other.to_string()),
+        }
+    }
+}
+
+impl PartialEq<TaskId> for TaskReference {
+    fn eq(&self, other: &TaskId) -> bool {
+        self.task() == Some(other)
+    }
+}
+
+impl From<TaskId> for TaskReference {
+    fn from(id: TaskId) -> Self {
+        Self::Task(id)
+    }
+}
+
+text_form!(TaskReference);
 
 /// Whether a task file may hold this task ID.
 #[must_use]
@@ -282,8 +673,8 @@ pub fn valid_task_uuid(value: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ForeignReference {
     project: ProjectUid,
-    // A task's UUID, checked where it comes in: the task's ID stays text in the task model (ATM-932)
-    task: String,
+    /// A UUID ([`TaskId::is_uuid`]).
+    task: TaskId,
 }
 
 impl ForeignReference {
@@ -292,15 +683,18 @@ impl ForeignReference {
     #[must_use]
     pub fn parse(reference: &str) -> Option<Self> {
         let (project, task) = reference.split_once(':')?;
-        Self::of(&ProjectUid::parse(project).ok()?, task)
+        Self::of(
+            &ProjectUid::parse(project).ok()?,
+            &TaskId::parse(task).ok()?,
+        )
     }
 
     /// The task `task` (its UUID) of the project whose `meta.id` is `project`. None when `task` isn't a UUID.
     #[must_use]
-    pub fn of(project: &ProjectUid, task: &str) -> Option<Self> {
-        valid_task_uuid(task).then(|| Self {
+    pub fn of(project: &ProjectUid, task: &TaskId) -> Option<Self> {
+        task.is_uuid().then(|| Self {
             project: project.clone(),
-            task: task.to_string(),
+            task: task.clone(),
         })
     }
 
@@ -312,7 +706,7 @@ impl ForeignReference {
 
     /// The task's UUID in that project.
     #[must_use]
-    pub fn task(&self) -> &str {
+    pub fn task(&self) -> &TaskId {
         &self.task
     }
 }
@@ -375,23 +769,100 @@ impl ObjectId {
             )))
         }
     }
+}
 
-    /// The ID's digits.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+text_id!(ObjectId);
+
+/// The longest path the document viewer takes, in characters.
+pub const DOCUMENT_PATH_MAX: usize = 512;
+
+/// A file of the project the document viewer may show (docs/documents-design.md §4b), in the working copy and at a
+/// revision alike: relative to the project's root, `/`-separated, normalized (no `..`, `.` or empty segment), no NUL
+/// or backslash, at most 512 characters. Hidden files are shown (ATM-598: a review's `.github/workflows/ci.yml` or
+/// `.gitignore`, then the viewer's too, CR-3); never git's own folder and atm's (`.git`, `.agentic-task-manager`),
+/// environment files (`.env`, `.env.local`, … but not `.env.example`, `.env.sample` or `.env.template`) or key files.
+/// What git ignores is refused by the reads themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DocumentPath(String);
+
+impl DocumentPath {
+    /// `path`, when the viewer may show the file there.
+    ///
+    /// # Errors
+    /// `Invalid` for a path that isn't one; `Refused` for one of git's or atm's, an environment file or a key file.
+    pub fn parse(path: &str) -> crate::Result<Self> {
+        if path.is_empty() || path.chars().count() > DOCUMENT_PATH_MAX {
+            return Err(crate::Error::Invalid(
+                "a file path, relative to the project, of at most 512 characters".into(),
+            ));
+        }
+        if path.contains('\0') || path.contains('\\') || path.starts_with('/') {
+            return Err(crate::Error::Invalid(format!(
+                "{path}: a relative path with / between its parts"
+            )));
+        }
+        let segments: Vec<&str> = path.split('/').collect();
+        if segments.iter().any(|s| matches!(*s, "" | "." | "..")) {
+            return Err(crate::Error::Invalid(format!(
+                "{path}: a path inside the project, without . or .. parts"
+            )));
+        }
+        let refused = |what: &str| {
+            Err(crate::Error::Refused(format!(
+                "{path}: {what} aren't shown"
+            )))
+        };
+        let name = segments.last().copied().unwrap_or_default();
+        if crate::secrets::key_file(name) {
+            return refused("key files");
+        }
+        // In any case (ATM-671, audit H2: macOS's and Windows' file systems find `.GIT/config` as `.git/config`), and as
+        // Windows also reads a name with dots or spaces after it (`.git.`, `.git `)
+        let own_folder = |s: &str| {
+            let name = s.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+            name == ".git" || name == ".agentic-task-manager"
+        };
+        if segments.iter().any(|s| own_folder(s)) {
+            return refused("git's and atm's own folders");
+        }
+        if crate::secrets::env_file(name) {
+            return refused("environment files");
+        }
+        Ok(Self(path.to_string()))
     }
 }
 
-impl fmt::Display for ObjectId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
+text_id!(DocumentPath);
+
+#[cfg(test)]
+mod document_path_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_reference_is_a_key_when_it_can_be_one_else_a_projects_id() {
+        let key = |k: &str| ProjectKey::parse(k).unwrap();
+        let uid = |u: &str| ProjectUid::parse(u).unwrap();
+        assert_eq!(
+            ProjectReference::parse(" atm ").unwrap(),
+            ProjectReference::Key(key("atm"))
+        );
+        assert_eq!(
+            ProjectReference::parse("0193-a").unwrap(),
+            ProjectReference::Uid(uid("0193-a"))
+        );
+        assert!(ProjectReference::parse("  ").is_err());
+        let by_key = ProjectReference::parse("atm").unwrap();
+        assert!(by_key.names(Some(&key("ATM")), None), "a key in any case");
+        assert!(by_key.names(None, Some(&uid("atm"))), "or an ID like a key");
+        assert!(!by_key.names(Some(&key("LFB")), Some(&uid("ATM"))));
+        let by_id = ProjectReference::parse("0193-a").unwrap();
+        assert!(by_id.names(None, Some(&uid("0193-a"))));
+        assert!(!by_id.names(None, Some(&uid("0193-A"))), "an ID exactly");
+        assert_eq!(by_id.to_string(), "0193-a");
+    }
 
     #[test]
     fn an_object_id_is_40_or_64_hexadecimal_digits_in_either_case() {
@@ -544,9 +1015,58 @@ mod tests {
     }
 
     #[test]
-    fn a_task_id_shows_as_its_text() {
-        assert_eq!(TaskId::new("T-1").to_string(), "T-1");
-        assert_eq!(TaskId::new("T-1").as_str(), "T-1");
+    fn a_task_id_shows_as_its_text_and_is_a_short_id() {
+        assert_eq!(TaskId::parse("T-1").unwrap().to_string(), "T-1");
+        assert_eq!(TaskId::parse("T-1").unwrap().as_str(), "T-1");
+        assert!(TaskId::new_uuid().is_uuid());
+        assert!(!TaskId::parse("T-1").unwrap().is_uuid());
+        for bad in ["", "T 1", "-T", "a:b"] {
+            assert_eq!(
+                TaskId::parse(bad).unwrap_err().to_string(),
+                format!(
+                    "{}: an ID is letters, digits, '.', '_' and '-', at most 64, not starting with '-'",
+                    crate::py::repr_str(bad)
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_task_key_is_a_project_key_and_a_number_as_atm_writes_it() {
+        let key = TaskKey::parse("ATM-527").unwrap();
+        assert_eq!((key.project().as_str(), key.number()), ("ATM", 527));
+        assert_eq!(key.to_string(), "ATM-527");
+        assert_eq!(
+            TaskKey::new(&ProjectKey::parse("ATM").unwrap(), 1).to_string(),
+            "ATM-1"
+        );
+        for bad in ["ATM-05", "ATM-", "T-1", "ATM-x", "ATM", ""] {
+            assert!(TaskKey::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_texts_a_task_names_by_their_rules() {
+        assert!(Label::parse("ui-2").is_ok());
+        assert_eq!(
+            Label::parse("UI").unwrap_err().to_string(),
+            "label 'UI': use lowercase letters, digits, - and _ (at most 32 characters)"
+        );
+        for ok in ["src/a.rs", "a", "docs/x y.md", "./a"] {
+            assert!(ProjectPath::parse(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", " ", "/etc/passwd", "../x", "a/../../b", "C:/x", "\\x"] {
+            assert!(ProjectPath::parse(bad).is_err(), "{bad}");
+        }
+        assert!(ItemId::parse("IN-3").is_ok());
+        assert!(ItemId::parse("IN-0").is_err());
+        assert!(CommitSha::parse("abc1234").is_ok());
+        for bad in ["", "HEAD", &"a".repeat(65)] {
+            assert!(CommitSha::parse(bad).is_err(), "{bad}");
+        }
+        assert!(TaskAlias::parse("T-001").unwrap().is_named("t-001"));
+        assert!(TypeId::parse("feature").is_ok() && TypeId::parse("a b").is_err());
+        assert!(PriorityId::parse("P1").is_ok() && PriorityId::parse("").is_err());
     }
 
     /// `<project id>:<UUID>`: a project before the first `:`, a task UUID after it; anything else is no other
@@ -555,11 +1075,24 @@ mod tests {
     fn another_projects_task_is_its_project_id_and_the_tasks_uuid() {
         const UUID: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
         let lfb = ProjectUid::parse("lfb-id").unwrap();
+        let uuid = TaskId::parse(UUID).unwrap();
         let reference = ForeignReference::parse(&format!("lfb-id:{UUID}")).unwrap();
-        assert_eq!((reference.project(), reference.task()), (&lfb, UUID));
+        assert_eq!((reference.project(), reference.task()), (&lfb, &uuid));
         assert_eq!(reference.to_string(), format!("lfb-id:{UUID}"));
-        assert_eq!(ForeignReference::of(&lfb, UUID), Some(reference));
-        assert_eq!(ForeignReference::of(&lfb, "ATM-1"), None);
+        assert_eq!(ForeignReference::of(&lfb, &uuid), Some(reference.clone()));
+        assert_eq!(
+            ForeignReference::of(&lfb, &TaskId::parse("ATM-1").unwrap()),
+            None
+        );
+        assert_eq!(
+            TaskReference::parse(&format!("lfb-id:{UUID}")).unwrap(),
+            TaskReference::Foreign(reference)
+        );
+        assert_eq!(
+            TaskReference::parse("T-1").unwrap(),
+            TaskReference::Task(TaskId::parse("T-1").unwrap())
+        );
+        assert!(TaskReference::parse("lfb-id:ATM-1").is_err());
         for not_one in [
             String::new(),
             UUID.to_string(),

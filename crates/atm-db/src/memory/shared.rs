@@ -76,11 +76,11 @@ impl Store for MemoryStoreOpening {
         self.snapshot.list_tasks()
     }
 
-    fn get_task(&self, id: &str) -> Result<Option<&Task>> {
+    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
         self.snapshot.get_task(id)
     }
 
-    fn get_archived_task(&self, id: &str) -> Result<Option<&Task>> {
+    fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
         self.snapshot.get_archived_task(id)
     }
 

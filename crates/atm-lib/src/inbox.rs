@@ -28,7 +28,9 @@ use atm_common::inbox::{
     ReplyKind, ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
 };
 use atm_common::vocabulary::Kind;
-use atm_common::{Error, ProjectKey, ProjectUid, Result};
+use atm_common::{
+    Actor, Error, ItemId, ProjectKey, ProjectReference, ProjectUid, ReplyId, Result, TaskId,
+};
 use atm_db::working::ChangeData;
 use serde::{Deserialize, Serialize};
 
@@ -72,7 +74,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
     let refs_of = |task: &Task| {
         [
             project.task_key(task),
-            task.id().unwrap_or_default().to_string(),
+            task.id().map(ToString::to_string).unwrap_or_default(),
         ]
     };
     let mut lookup = crate::foreign::Lookup::of(project);
@@ -95,7 +97,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                     key: (*key).to_string(),
                     found: true,
                     name: task.name().unwrap_or_default().to_string(),
-                    status: task.status().map(String::from),
+                    status: task.status().map(ToString::to_string),
                     kind: kind.map(|k| k.as_str().to_string()),
                     archived,
                     // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet
@@ -116,7 +118,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                 found: true,
                 project: registration.name.clone(),
                 name: Some(facts.name.clone()),
-                status: facts.status.clone(),
+                status: facts.status.as_ref().map(ToString::to_string),
                 kind: facts.kind.map(|k| k.as_str().to_string()),
                 archived: facts.archived,
             }
@@ -172,10 +174,11 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPa
 /// --mine`, an agent finding the notes it left in another project's inbox), or, with no `from`, the project's own items
 /// `who` added. The counts stay the whole inbox's.
 #[must_use]
-pub fn added_by(mut listed: InboxPage, who: &str, from: Option<&str>) -> InboxPage {
+pub fn added_by(mut listed: InboxPage, who: &Actor, from: Option<&ProjectReference>) -> InboxPage {
+    let (who, from) = (who.to_string(), from.map(ProjectReference::as_str));
     listed
         .items
-        .retain(|i| i.item.created_by() == Some(who) && i.item.from_project() == from);
+        .retain(|i| i.item.created_by() == Some(who.as_str()) && i.item.from_project() == from);
     listed
 }
 
@@ -185,7 +188,7 @@ pub fn added_by(mut listed: InboxPage, who: &str, from: Option<&str>) -> InboxPa
 /// # Errors
 /// `Invalid` for no item ID or another project's; `NotFound` for no such item; an inbox or task data that can't be
 /// read.
-pub fn show(project: &Project, id: &str) -> Result<ShownItem> {
+pub fn show(project: &Project, id: &ItemReference) -> Result<ShownItem> {
     let (number, name) = parsed(project, id)?;
     let key = key_of(project)?;
     for archived in [false, true] {
@@ -213,23 +216,32 @@ fn named(project: &Project, item: InboxItem) -> Result<ChangedItem> {
     })
 }
 
-/// The item `id` names in `project` (`ATM-IN-3` or `IN-3`, any case) and its name; another project's key is refused,
-/// naming that project
-fn parsed(project: &Project, id: &str) -> Result<(u64, String)> {
-    let ItemReference { key, number } = ItemReference::parse(id).ok_or_else(|| {
-        Error::Invalid(format!("{id:?} is no inbox item (KEY-IN-<n>, or IN-<n>)"))
-    })?;
+/// The inbox item `reference` names (`ATM-IN-3` or `IN-3`, any case): how a front end reads one given to it.
+///
+/// # Errors
+/// `Invalid`, `"<reference>" is no inbox item (KEY-IN-<n>, or IN-<n>)`, for anything else.
+pub fn item_reference(reference: &str) -> Result<ItemReference> {
+    ItemReference::parse(reference).ok_or_else(|| {
+        Error::Invalid(format!(
+            "{reference:?} is no inbox item (KEY-IN-<n>, or IN-<n>)"
+        ))
+    })
+}
+
+/// The item `id` names in `project` and its name; another project's key is refused, naming that project
+fn parsed(project: &Project, id: &ItemReference) -> Result<(u64, String)> {
+    let ItemReference { key, number } = id;
     let own = key_of(project)?;
     if let Some(key) = key
         && !own.as_ref().is_some_and(|o| o.is_named(key.as_str()))
     {
         return Err(Error::Invalid(format!(
             "{} is an item of {key}'s inbox, not {}'s",
-            id.trim(),
+            item_key(Some(key), *number),
             own.as_ref().map_or("this project", ProjectKey::as_str)
         )));
     }
-    Ok((number, item_key(own.as_ref(), number)))
+    Ok((*number, item_key(own.as_ref(), *number)))
 }
 
 fn no_item(name: &str) -> Error {
@@ -280,13 +292,13 @@ fn item_in<'w>(
 ///
 /// # Errors
 /// `Invalid` for a project with neither; task data that can't be read.
-pub fn project_name(project: &Project) -> Result<String> {
+pub fn project_name(project: &Project) -> Result<ProjectReference> {
     let record = project.store().record()?;
     record
         .key()
-        .map(ProjectKey::as_str)
-        .or_else(|| record.project_id().map(ProjectUid::as_str))
-        .map(String::from)
+        .cloned()
+        .map(ProjectReference::Key)
+        .or_else(|| record.project_id().cloned().map(ProjectReference::Uid))
         .ok_or_else(|| Error::Invalid("this project has no key or ID to name it by".into()))
 }
 
@@ -297,16 +309,15 @@ pub fn project_name(project: &Project) -> Result<String> {
 /// may too: a finding for this project's user to triage, recorded as `from_project`.
 ///
 /// # Errors
-/// `Refused` for an agent adding to its own project's inbox; `Invalid` text or origin; the store's.
-pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<ChangedItem> {
-    let from = from.map(str::trim);
+/// `Refused` for an agent adding to its own project's inbox; `Invalid` text; the store's.
+pub fn add(
+    project: &mut Project,
+    text: &str,
+    from: Option<&ProjectReference>,
+) -> Result<ChangedItem> {
+    let from = from.map(ProjectReference::as_str);
     let by = match from {
         None => person(project, "adds to its project's inbox")?,
-        Some("") => {
-            return Err(Error::Invalid(
-                "the project an item comes from has no name".into(),
-            ));
-        }
         Some(_) => actor(project),
     };
     let text = checked_text(text)?;
@@ -331,7 +342,7 @@ pub fn add(project: &mut Project, text: &str, from: Option<&str>) -> Result<Chan
 ///
 /// # Errors
 /// `Refused` for an agent or an item no longer open; `Invalid` text or ID; `NotFound`; the store's.
-pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<ChangedItem> {
+pub fn edit(project: &mut Project, id: &ItemReference, text: &str) -> Result<ChangedItem> {
     let (number, name) = parsed(project, id)?;
     let by = person(project, "edits an inbox item")?;
     let text = checked_text(text)?;
@@ -348,7 +359,7 @@ pub fn edit(project: &mut Project, id: &str, text: &str) -> Result<ChangedItem> 
 ///
 /// # Errors
 /// `Refused` for an item no longer open; `Invalid` reason or ID; `NotFound`; the store's.
-pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<ChangedItem> {
+pub fn discard(project: &mut Project, id: &ItemReference, reason: &str) -> Result<ChangedItem> {
     let (number, name) = parsed(project, id)?;
     let reason = checked_reason(reason)?;
     let by = actor(project);
@@ -365,7 +376,7 @@ pub fn discard(project: &mut Project, id: &str, reason: &str) -> Result<ChangedI
 ///
 /// # Errors
 /// `Refused` for an agent or an item that isn't discarded; `Invalid` ID; `NotFound`; the store's.
-pub fn restore(project: &mut Project, id: &str) -> Result<ChangedItem> {
+pub fn restore(project: &mut Project, id: &ItemReference) -> Result<ChangedItem> {
     let (number, name) = parsed(project, id)?;
     let by = person(project, "restores an inbox item")?;
     let now = project.now();
@@ -391,17 +402,16 @@ pub fn restore(project: &mut Project, id: &str) -> Result<ChangedItem> {
 /// `Refused` for who or when §3 doesn't allow, a full thread; `NotFound` for no such item or question; the store's.
 pub fn reply(
     project: &mut Project,
-    id: &str,
+    id: &ItemReference,
     kind: ReplyKind,
-    answers: Option<&str>,
+    answers: Option<&ReplyId>,
     body: &str,
-    from: Option<&str>,
+    from: Option<&ProjectReference>,
 ) -> Result<InboxReply> {
     let (number, name) = parsed(project, id)?;
     let body = checked_body(body)?;
-    let answers = answers.map(str::trim);
     match (kind, answers) {
-        (ReplyKind::Answer, None | Some("")) => {
+        (ReplyKind::Answer, None) => {
             return Err(Error::Invalid(
                 "an answer names the question it answers (--answer r<n>)".into(),
             ));
@@ -414,12 +424,7 @@ pub fn reply(
         }
         _ => {}
     }
-    let from = from.map(str::trim);
-    if from == Some("") {
-        return Err(Error::Invalid(
-            "the project a reply comes from has no name".into(),
-        ));
-    }
+    let from = from.map(ProjectReference::as_str);
     if from.is_some() && kind != ReplyKind::Answer {
         return Err(Error::Refused(format!(
             "from another project a reply only answers a question (a {} is this project's)",
@@ -483,7 +488,7 @@ struct Answerer<'a> {
 
 /// Whether `who` may answer question `question` of `item` (docs/inbox-replies-design.md §3): the question exists;
 /// here, the requester or a person answers; from the project the item came from, anyone there.
-fn may_answer(item: &InboxItem, question: &str, who: &Answerer) -> Result<()> {
+fn may_answer(item: &InboxItem, question: &ReplyId, who: &Answerer) -> Result<()> {
     let id = who.name;
     if !item.asks(question) {
         return Err(Error::NotFound(format!("{id} has no question {question}")));
@@ -514,8 +519,8 @@ fn may_answer(item: &InboxItem, question: &str, who: &Answerer) -> Result<()> {
 /// `Refused` for an item no longer open or a full thread; the store's.
 pub fn inject(
     project: &mut Project,
-    id: &str,
-    tasks: &[String],
+    id: &ItemReference,
+    tasks: &[TaskId],
     note: Option<&str>,
 ) -> Result<ChangedItem> {
     let note = note.map(checked_body).transpose()?;
@@ -525,11 +530,14 @@ pub fn inject(
             "an injection names the tasks {name} became (--task, at least one)"
         )));
     }
-    let mut ids: Vec<String> = Vec::new();
-    for reference in tasks {
-        let task = project.working_task(reference)?;
-        if !ids.contains(&task) {
-            ids.push(task);
+    let mut ids: Vec<TaskId> = Vec::new();
+    for task in tasks {
+        if project.store().get_task(task)?.is_none() {
+            let archived = project.store().get_archived_task(task)?.is_some();
+            return Err(crate::lookup::no_task(task, archived));
+        }
+        if !ids.contains(task) {
+            ids.push(task.clone());
         }
     }
     let keys: Vec<String> = ids
@@ -540,12 +548,12 @@ pub fn inject(
                 .get_task(id)
                 .ok()
                 .flatten()
-                .map_or_else(|| id.clone(), |t| project.task_key(t))
+                .map_or_else(|| id.to_string(), |t| project.task_key(t))
         })
         .collect();
     let by = actor(project);
     // A task's `from` keeps the item's ID in its project (`IN-3`), as the file does
-    let item_name = item_id(number);
+    let item_name = ItemId::parse(&item_id(number))?;
     let now = project.now();
     let item = project.change(|work| {
         // The item first: a refusal (not open) changes no task
@@ -568,8 +576,8 @@ pub fn inject(
         item.inject(&keys, &by, now);
         let item = item.clone();
         for task in work.tasks().iter_mut() {
-            if task.id().is_some_and(|t| ids.iter().any(|i| i == t)) {
-                add_from(task, &item_name);
+            if task.id().is_some_and(|t| ids.contains(t)) {
+                task.record_source(&item_name);
             }
         }
         Ok(item)
@@ -577,16 +585,12 @@ pub fn inject(
     named(project, item)
 }
 
-fn add_from(task: &mut Task, item: &str) {
-    task.record_source(item);
-}
-
 /// Move the decided items (discarded or injected) decided more than `keep_days` ago (`meta.archive.keep_days`
 /// without it, as `atm db archive` keeps finished tasks) into the inbox's archive; open items stay. The IDs moved.
 ///
 /// # Errors
 /// The store's.
-pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<String>> {
+pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<ItemId>> {
     let before = recent_since(project.store().record()?, keep_days, project.now());
     project.change(|work| {
         let moving = work
@@ -595,7 +599,10 @@ pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<Stri
         if moving.is_empty() {
             return Ok(Vec::new());
         }
-        let moved: Vec<String> = moving.iter().map(|i| i.id().to_string()).collect();
+        let moved: Vec<ItemId> = moving
+            .iter()
+            .map(|i| ItemId::parse(&item_id(i.number())))
+            .collect::<Result<_>>()?;
         work.moving_into_inbox_archive();
         let archive = work.inbox_archive()?;
         archive.mark_version();
@@ -608,7 +615,7 @@ pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<Stri
 ///
 /// # Errors
 /// `Invalid` for no item ID; `NotFound` for one the archive doesn't hold; the store's.
-pub fn unarchive(project: &mut Project, ids: &[String]) -> Result<Vec<String>> {
+pub fn unarchive(project: &mut Project, ids: &[ItemReference]) -> Result<Vec<ItemId>> {
     let asked: Vec<(u64, String)> = ids
         .iter()
         .map(|id| parsed(project, id))
@@ -625,7 +632,10 @@ pub fn unarchive(project: &mut Project, ids: &[String]) -> Result<Vec<String>> {
         // The numbers given so far, the archive's included, before the items move
         let past_archive = archive.next_number();
         let back = archive.take(|i| numbers.contains(&i.number()));
-        let names = back.iter().map(|i| i.id().to_string()).collect();
+        let names = back
+            .iter()
+            .map(|i| ItemId::parse(&item_id(i.number())))
+            .collect::<Result<_>>()?;
         let inbox = work.inbox()?;
         inbox.take_in(back);
         let next = inbox.next_number().max(past_archive);
@@ -670,7 +680,11 @@ pub struct ItemDecision {
 ///
 /// # Errors
 /// `Invalid` for a discard without a reason or a restore with one; what [`discard`] and [`restore`] refuse.
-pub fn decide(project: &mut Project, id: &str, decision: &ItemDecision) -> Result<ChangedItem> {
+pub fn decide(
+    project: &mut Project,
+    id: &ItemReference,
+    decision: &ItemDecision,
+) -> Result<ChangedItem> {
     match (decision.decision, decision.reason.as_deref()) {
         (ItemDecisionKind::Discarded, Some(reason)) => discard(project, id, reason),
         (ItemDecisionKind::Discarded, None) => {
@@ -699,14 +713,27 @@ pub struct ItemReply {
 ///
 /// # Errors
 /// `Invalid` for a kind that isn't one; what [`reply`] refuses.
-pub fn reply_to(project: &mut Project, id: &str, new: &ItemReply) -> Result<InboxReply> {
+pub fn reply_to(project: &mut Project, id: &ItemReference, new: &ItemReply) -> Result<InboxReply> {
     let kind = ReplyKind::parse(&new.kind).ok_or_else(|| {
         Error::Invalid(format!(
             "a reply is a note, a question or an answer, not '{}'",
             new.kind
         ))
     })?;
-    reply(project, id, kind, new.answers.as_deref(), &new.body, None)
+    let answers = answered_question(new.answers.as_deref())?;
+    reply(project, id, kind, answers.as_ref(), &new.body, None)
+}
+
+/// The question an answer names, as given (`--answer`, a reply's `answers`): trimmed, none when empty.
+///
+/// # Errors
+/// `Invalid` for a text that can't be a reply's ID.
+pub fn answered_question(given: Option<&str>) -> Result<Option<ReplyId>> {
+    given
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(ReplyId::parse)
+        .transpose()
 }
 
 /// The listing a `state` names (`created`, the open ones, when none; `discarded`, `injected`, `all`).
@@ -744,7 +771,7 @@ pub fn questions_waiting(project: &Project) -> Result<usize> {
 ///
 /// # Errors
 /// When this project has no name to be known by elsewhere.
-pub fn asked_elsewhere(project: &Project) -> Result<Vec<(String, usize)>> {
+pub fn asked_elsewhere(project: &Project) -> Result<Vec<(ProjectReference, usize)>> {
     let name = project_name(project)?;
     Ok(crate::foreign::other_projects(project)
         .iter()
@@ -757,15 +784,16 @@ pub fn asked_elsewhere(project: &Project) -> Result<Vec<(String, usize)>> {
                 .iter()
                 .filter(|i| asked_of_requester(i, &name))
                 .count();
-            (waiting > 0).then(|| (project_name(other).unwrap_or_default(), waiting))
+            // One with no key or ID to name it by isn't counted: it can't be named to answer there
+            (waiting > 0).then(|| Some((project_name(other).ok()?, waiting)))?
         })
         .collect())
 }
 
 /// Whether `item` is one the project named `name` left there, with a question waiting on it
-fn asked_of_requester(item: &InboxItem, name: &str) -> bool {
+fn asked_of_requester(item: &InboxItem, name: &ProjectReference) -> bool {
     item.from_project()
-        .is_some_and(|f| f.eq_ignore_ascii_case(name))
+        .is_some_and(|f| f.eq_ignore_ascii_case(name.as_str()))
         && item.waits_on_requester()
 }
 
@@ -774,8 +802,8 @@ fn asked_of_requester(item: &InboxItem, name: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AskedItem {
     /// The ID of the project whose inbox it is in.
-    pub project: String,
-    /// What that project is called.
+    pub project: ProjectUid,
+    /// What that project is called: its key, else its ID.
     pub project_name: String,
     /// The item, with its thread and its name there (ATM-831); what its tasks are isn't read.
     pub item: ShownItem,
@@ -785,8 +813,8 @@ pub struct AskedItem {
 /// left, with a question waiting on it, oldest question first as the inbox lists them.
 #[must_use]
 pub fn asked_in(
-    name: &str,
-    there: (&str, &str),
+    name: &ProjectReference,
+    there: (&ProjectUid, &ProjectReference),
     there_key: Option<&ProjectKey>,
     inbox: &Inbox,
 ) -> Vec<AskedItem> {
@@ -795,7 +823,7 @@ pub fn asked_in(
         .iter()
         .filter(|i| asked_of_requester(i, name))
         .map(|i| AskedItem {
-            project: there.0.to_string(),
+            project: there.0.clone(),
             project_name: there.1.to_string(),
             item: ShownItem {
                 item: i.clone(),
@@ -820,11 +848,11 @@ pub fn asked_of(project: &Project) -> Result<Vec<AskedItem>> {
             let Ok(record) = other.store().record() else {
                 return Vec::new();
             };
-            let id = record
-                .project_id()
-                .map(ProjectUid::to_string)
-                .unwrap_or_default();
-            let shown = project_name(other).unwrap_or_else(|_| id.clone());
+            // One without an ID isn't listed: an answer there names the project by it
+            let Some(id) = record.project_id().cloned() else {
+                return Vec::new();
+            };
+            let shown = project_name(other).unwrap_or_else(|_| ProjectReference::Uid(id.clone()));
             let key = key_of(other).ok().flatten();
             match other.store().inbox(false) {
                 Ok(inbox) => asked_in(&name, (&id, &shown), key.as_ref(), &inbox),

@@ -129,9 +129,14 @@ fn own_statuses_need_the_kinds_todo_active_and_done() {
         None,
         "a status that isn't text"
     );
-    assert_eq!(vocab.kind_of_name("doing"), Some(Kind::Active));
-    assert_eq!(vocab.kind_of_name("blocked"), Some(Kind::Blocked));
-    assert_eq!(vocab.kind_of_name("nope"), None);
+    let status = |s: &str| StatusId::parse(s).unwrap();
+    assert_eq!(vocab.kind_of_status(&status("doing")), Some(Kind::Active));
+    assert_eq!(
+        vocab.kind_of_status(&status("blocked")),
+        Some(Kind::Blocked)
+    );
+    assert_eq!(vocab.kind_of_status(&status("nope")), None);
+    assert_eq!(vocab.kind_of(Some(&json!("not an ID"))), None);
 }
 
 #[test]
@@ -394,8 +399,8 @@ fn settings_must_be_one_of_their_choices() {
     let chosen =
         Vocabulary::of_info(&info(json!({"review": "async", "sprint_names": "time"}))).unwrap();
     assert_eq!(
-        (chosen.review.as_str(), chosen.sprint_names.as_str()),
-        ("async", "time")
+        (chosen.review, chosen.sprint_names),
+        (crate::ReviewMode::Async, crate::SprintNaming::Time)
     );
 }
 

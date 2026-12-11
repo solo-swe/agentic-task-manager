@@ -7,7 +7,7 @@ use atm_vcs::{Diff, MockVersionControl, Vcs};
 
 use super::super::test_support::{
     AGENT, HAKAN, as_actor, in_progress, new_review, notes, project, project_on, review, task,
-    tasks,
+    tasks, tid,
 };
 use super::{
     apply_live_approval, checkpoint_now, live_approval_for, subscribe_working_copy, working_now,
@@ -94,26 +94,29 @@ fn an_approved_live_review_covers_its_task_while_the_change_is_what_was_approved
     let (mut p, diff) = live();
     submit(&mut p, &cr1(), Verdict::Approve, None, None).unwrap();
     assert_eq!(
-        live_approval_for(&p, "T-1").unwrap().unwrap().reference,
+        live_approval_for(&p, &tid("T-1"))
+            .unwrap()
+            .unwrap()
+            .reference,
         cr1()
     );
     // Changed since: not what was approved
     *diff.lock().unwrap() = "three".into();
-    assert_eq!(live_approval_for(&p, "T-1").unwrap(), None);
+    assert_eq!(live_approval_for(&p, &tid("T-1")).unwrap(), None);
 }
 
 #[test]
 fn a_review_not_approved_or_without_version_control_covers_nothing() {
     let (p, _) = live();
     assert_eq!(
-        live_approval_for(&p, "T-1").unwrap(),
+        live_approval_for(&p, &tid("T-1")).unwrap(),
         None,
         "live, not approved yet"
     );
     let bare = project(&tasks(&[in_progress("T-1")]), HAKAN);
-    assert_eq!(live_approval_for(&bare, "T-1").unwrap(), None);
+    assert_eq!(live_approval_for(&bare, &tid("T-1")).unwrap(), None);
     // A task no review names: nothing covers it
-    assert_eq!(live_approval_for(&p, "T-9").unwrap(), None);
+    assert_eq!(live_approval_for(&p, &tid("T-9")).unwrap(), None);
 }
 
 #[test]
@@ -122,7 +125,7 @@ fn a_task_in_progress_covered_by_a_live_approval_is_put_in_review_and_approved()
     submit(&mut p, &cr1(), Verdict::Approve, None, None).unwrap();
     let mut agent = as_actor(p, AGENT);
     assert_eq!(
-        apply_live_approval(&mut agent, "T-1")
+        apply_live_approval(&mut agent, &tid("T-1"))
             .unwrap()
             .unwrap()
             .reference,
@@ -136,7 +139,7 @@ fn a_task_in_progress_covered_by_a_live_approval_is_put_in_review_and_approved()
     assert!(notes(&agent, "T-1").contains(&"approved in the live review CR-1".to_string()));
     // In review already: said, and left as it is
     assert_eq!(
-        apply_live_approval(&mut agent, "T-1")
+        apply_live_approval(&mut agent, &tid("T-1"))
             .unwrap()
             .unwrap()
             .reference,
@@ -144,7 +147,7 @@ fn a_task_in_progress_covered_by_a_live_approval_is_put_in_review_and_approved()
     );
     // Its change moved on: nothing covers it
     *diff.lock().unwrap() = "three".into();
-    assert_eq!(apply_live_approval(&mut agent, "T-1").unwrap(), None);
+    assert_eq!(apply_live_approval(&mut agent, &tid("T-1")).unwrap(), None);
 }
 
 #[test]

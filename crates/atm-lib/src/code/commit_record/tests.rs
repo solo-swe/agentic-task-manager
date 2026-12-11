@@ -5,7 +5,7 @@ use atm_common::Error;
 use atm_vcs::fake::{FakeRepository, id};
 use serde_json::json;
 
-use super::super::test_support::{project, stored};
+use super::super::test_support::{project, stored, tid};
 use super::{RecordedCommit, mentions, record_commit};
 use crate::project::Project;
 
@@ -41,7 +41,7 @@ fn plain() -> Project {
 /// The hint recording a commit with `message` gives
 fn hint_for(p: &mut Project, task: &str, message: &str) -> Option<String> {
     let vcs = with_commit("abc1234", message, true);
-    record_commit(p, Some(&vcs.handle()), task, "abc1234")
+    record_commit(p, Some(&vcs.handle()), &tid(task), "abc1234")
         .unwrap()
         .hint
 }
@@ -63,7 +63,7 @@ fn a_commit_on_the_branch_is_recorded_with_its_summary() {
     let mut p = plain();
     let (sha, short) = sha();
     let named = with_commit("abc1234", "fix(T-1): the fix\n\nbody", true);
-    let recorded = record_commit(&mut p, Some(&named.handle()), "T-1", "abc1234").unwrap();
+    let recorded = record_commit(&mut p, Some(&named.handle()), &tid("T-1"), "abc1234").unwrap();
     // Served in this order, every field there, the hint null without one
     assert_eq!(
         json!(recorded).to_string(),
@@ -77,7 +77,7 @@ fn a_commit_on_the_branch_is_recorded_with_its_summary() {
     assert_eq!(stored(&p, "T-1")["commit"], json!(sha));
     // By its ID's start, too
     let mut p = plain();
-    assert!(record_commit(&mut p, Some(&named.handle()), "T-1", &short).is_ok());
+    assert!(record_commit(&mut p, Some(&named.handle()), &tid("T-1"), &short).is_ok());
 }
 
 #[test]
@@ -92,8 +92,8 @@ fn a_commit_whose_message_names_another_task_is_recorded_with_a_hint() {
 #[test]
 fn a_recorded_commit_says_its_hint_under_it_and_no_trailing_space_without_a_summary() {
     let recorded = RecordedCommit {
-        task: "T-1".into(),
-        commit: "0123456789abcdef0123456789abcdef01234567".into(),
+        task: tid("T-1"),
+        commit: atm_common::CommitSha::parse("0123456789abcdef0123456789abcdef01234567").unwrap(),
         summary: String::new(),
         recorded: true,
         hint: Some(HINT.into()),
@@ -134,7 +134,7 @@ fn a_commit_is_recorded_only_when_it_is_one_on_the_current_branch() {
     let mut p = plain();
     let off_branch = with_commit("abc1234", "fix(T-1)", false);
     let refused = |vcs: &FakeRepository, rev: &str, p: &mut Project| {
-        record_commit(p, Some(&vcs.handle()), "T-1", rev).unwrap_err()
+        record_commit(p, Some(&vcs.handle()), &tid("T-1"), rev).unwrap_err()
     };
     let option = refused(&off_branch, "--all", &mut p);
     assert!(matches!(option, Error::Invalid(_)));
@@ -154,7 +154,7 @@ fn a_commit_is_recorded_only_when_it_is_one_on_the_current_branch() {
         )
     );
     assert_eq!(
-        record_commit(&mut p, None, "T-1", "abc1234")
+        record_commit(&mut p, None, &tid("T-1"), "abc1234")
             .unwrap_err()
             .to_string(),
         "atm vcs commit needs a git repository"

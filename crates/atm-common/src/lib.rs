@@ -66,8 +66,9 @@ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use field_change::FieldChange;
 pub use ids::{
-    ComponentId, ForeignReference, ObjectId, ProjectKey, ProjectUid, ReleaseId, SprintId, StatusId,
-    TaskId,
+    CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId, PriorityId,
+    ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId, SprintId, StatusId,
+    TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
 };
 pub use instant::{Instant, InvalidInstant};
 pub use json_record::MalformedField;
@@ -82,7 +83,10 @@ pub use release::{PullRequestRef, Release, ReleaseState};
 pub use server_record::{ServerIdentity, ServerRecord};
 pub use sprint::{Sprint, SprintReport, SprintState};
 pub use stamp::{FileStamp, FolderStamp, Revision};
-pub use task::Task;
+pub use task::{
+    BlockedOn, Collaborator, Outcome, ReviewMode, ReviewState, SprintNaming, SprintReviewState,
+    Task, TaskResolution,
+};
 pub use vocabulary::{Kind, MalformedSetting, SettingsPlace, Vocabulary};
 pub use workspace_ids::{Order, ProjectId, WorkspaceId};
 pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
@@ -96,12 +100,6 @@ pub const TASK_DIR: &str = ".agentic-task-manager";
 pub const TASKS_FILE: &str = "tasks.json";
 /// The archive of finished tasks, in the task folder.
 pub const ARCHIVE_FILE: &str = "tasks-archive.json";
-
-/// A task's ID, when it has one as text (ATM-681: the one copy).
-#[must_use]
-pub fn task_id(task: &Task) -> Option<&str> {
-    task.id()
-}
 
 /// Whether `label` is a label atm accepts: lowercase letters, digits, `-` and `_`, 1 to 32 characters.
 #[must_use]
@@ -125,11 +123,16 @@ mod tests {
     }
 
     #[test]
-    fn a_tasks_id_is_its_text_id_only() {
+    fn a_tasks_id_is_a_task_id_only() {
         let task = |v: serde_json::Value| serde_json::from_value::<Task>(v).unwrap();
-        assert_eq!(task_id(&task(json!({"id": "T-1"}))), Some("T-1"));
-        assert_eq!(task_id(&task(json!({"id": 7}))), None);
-        assert_eq!(task_id(&task(json!({}))), None);
+        assert_eq!(
+            task(json!({"id": "T-1"})).id(),
+            Some(&TaskId::parse("T-1").unwrap())
+        );
+        for not_one in [json!(7), json!("T 1"), json!("")] {
+            assert_eq!(task(json!({ "id": not_one })).id(), None);
+        }
+        assert_eq!(task(json!({})).id(), None);
     }
 
     #[test]

@@ -89,7 +89,7 @@ pub async fn edit_inbox_item(
     let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
     let edit: inbox::ItemEdit = request_from(object(edit)?)?;
     Ok(Json(
-        json!({ "item": inbox::edit(&mut project, &id, &edit.text)? }),
+        json!({ "item": inbox::edit(&mut project, &inbox::item_reference(&id)?, &edit.text)? }),
     ))
 }
 
@@ -109,7 +109,7 @@ pub async fn decide_inbox_item(
     let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
     let decision: inbox::ItemDecision = request_from(object(decision)?)?;
     Ok(Json(
-        json!({ "item": inbox::decide(&mut project, &id, &decision)? }),
+        json!({ "item": inbox::decide(&mut project, &inbox::item_reference(&id)?, &decision)? }),
     ))
 }
 
@@ -129,6 +129,6 @@ pub async fn reply_inbox_item(
     let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
     let reply: inbox::ItemReply = request_from(object(reply)?)?;
     Ok(Json(
-        json!({ "reply": inbox::reply_to(&mut project, &id, &reply)? }),
+        json!({ "reply": inbox::reply_to(&mut project, &inbox::item_reference(&id)?, &reply)? }),
     ))
 }

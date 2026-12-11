@@ -4,25 +4,26 @@
 
 use atm_common::project_info::Workflow;
 use atm_common::vocabulary::{Status, Term, Vocabulary};
-use atm_common::{Component, ProjectInfo};
+use atm_common::{Component, ComponentId, Label, PriorityId, ProjectInfo, ReviewMode, TypeId};
 use serde::Serialize;
 
 /// A label a task may carry: `meta.labels`' entry, its text its ID when it has none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LabelTerm {
-    pub id: String,
+    pub id: Label,
     pub label: String,
 }
 
 /// A component as the dashboard shows it: its label its ID when it has none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ComponentTerm {
-    pub id: String,
+    pub id: ComponentId,
     pub label: String,
+    /// Its paths' globs, as `meta.components` writes them.
     pub paths: Vec<String>,
     /// Its own review mode, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub review: Option<String>,
+    pub review: Option<ReviewMode>,
 }
 
 /// A named phase of a project from before sprints (`meta.phases`): what an unmigrated project calls it.
@@ -37,10 +38,10 @@ pub struct NamedPhase {
 pub struct VocabularyView {
     /// In order.
     pub statuses: Vec<Status>,
-    pub types: Vec<Term>,
+    pub types: Vec<Term<TypeId>>,
     /// Most urgent first.
-    pub priorities: Vec<Term>,
-    pub default_priority: String,
+    pub priorities: Vec<Term<PriorityId>>,
+    pub default_priority: PriorityId,
     /// In `meta`'s order; an entry without an ID is left out.
     pub labels: Vec<LabelTerm>,
     /// In order; one without an ID is left out.
@@ -48,7 +49,7 @@ pub struct VocabularyView {
     /// The project's workflow with its defaults filled in; none without one (or with one atm refuses).
     pub workflow: Option<Workflow>,
     /// The project's review mode.
-    pub review: String,
+    pub review: ReviewMode,
     pub phases: Vec<NamedPhase>,
 }
 
@@ -63,7 +64,7 @@ pub fn served(vocab: &Vocabulary, info: &ProjectInfo) -> VocabularyView {
         labels: labels(info),
         components: components(&vocab.components),
         workflow: info.workflow().ok().flatten(),
-        review: vocab.review.clone(),
+        review: vocab.review,
         phases: phases(info),
     }
 }
@@ -81,14 +82,16 @@ fn phases(info: &ProjectInfo) -> Vec<NamedPhase> {
         .collect()
 }
 
-/// `meta.labels`: an entry is the label's ID, or `{id, label?}`; one without an ID is left out.
+/// `meta.labels`: an entry is the label's ID, or `{id, label?}`; one without an ID (or with one that isn't a label)
+/// is left out.
 fn labels(info: &ProjectInfo) -> Vec<LabelTerm> {
     info.labels()
         .filter_map(|entry| {
-            let id = entry.id().filter(|id| !id.is_empty())?;
-            let label = entry.label().filter(|l| !l.is_empty()).unwrap_or(id);
+            let given = entry.id()?;
+            let id = Label::parse(given).ok()?;
+            let label = entry.label().filter(|l| !l.is_empty()).unwrap_or(given);
             Some(LabelTerm {
-                id: id.to_string(),
+                id,
                 label: label.to_string(),
             })
         })
@@ -99,14 +102,14 @@ fn labels(info: &ProjectInfo) -> Vec<LabelTerm> {
 fn components(list: &[Component]) -> Vec<ComponentTerm> {
     list.iter()
         .map(|c| ComponentTerm {
-            id: c.id().to_string(),
+            id: c.id().clone(),
             label: c
                 .label()
                 .filter(|l| !l.is_empty())
                 .unwrap_or(c.id().as_str())
                 .to_string(),
             paths: c.paths().map(String::from).collect(),
-            review: c.review().map(String::from),
+            review: c.review(),
         })
         .collect()
 }

@@ -26,7 +26,8 @@ fn with_items() -> MemoryRuntime {
     let mut user = fixture.member("p1").project_as_user().unwrap();
     inbox::add(&mut user, "Open one", None).unwrap();
     let old = inbox::add(&mut user, "Old one", None).unwrap();
-    inbox::discard(&mut user, old.item.id(), "Done already").unwrap();
+    let old = inbox::item_reference(old.item.id()).unwrap();
+    inbox::discard(&mut user, &old, "Done already").unwrap();
     fixture
 }
 
@@ -261,8 +262,9 @@ fn a_reply_is_written_and_answered_201_with_the_reply() {
     );
     assert_eq!(answered.status, StatusCode::CREATED);
     assert_eq!(answered.unstamped()["reply"]["answers"], asked["id"]);
-    let shown =
-        json!(inbox::show(&fixture.member("p1").project().unwrap(), &id).unwrap()).to_string();
+    let reference = inbox::item_reference(&id).unwrap();
+    let shown = json!(inbox::show(&fixture.member("p1").project().unwrap(), &reference).unwrap())
+        .to_string();
     assert!(
         shown.contains("Which one?") && shown.contains("The first."),
         "{shown}"

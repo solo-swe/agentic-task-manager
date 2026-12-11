@@ -7,7 +7,10 @@
 use std::collections::HashSet;
 
 use atm_common::ids::task_key;
-use atm_common::{Error, Instant, Kind, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{
+    Actor, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, Task, TaskId,
+    TaskReference, Vocabulary,
+};
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -16,7 +19,8 @@ use crate::Project;
 /// One task taken out of the task file or the archive: `{id, key, name, archived}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskRemoval {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
+    /// How it is shown: its key, or its ID in a file from before task keys.
     pub key: String,
     /// Empty for a task without one.
     pub name: String,
@@ -27,7 +31,7 @@ pub struct TaskRemoval {
 impl TaskRemoval {
     fn of(task: &Task, key: &str, archived: bool) -> Self {
         Self {
-            id: task.id().map(String::from),
+            id: task.id().cloned(),
             key: key.to_string(),
             name: task.name().unwrap_or_default().to_string(),
             archived,
@@ -56,16 +60,16 @@ fn history_of(task: &Task) -> Vec<&'static str> {
     .collect()
 }
 
-/// Whether `task` waits for `id`: its dependencies name it.
-fn waits_for(task: &Task, id: &str) -> bool {
-    task.dependencies().any(|d| d == id)
+/// Whether `task` waits for `reference`: its dependencies name it.
+fn waits_for(task: &Task, reference: &TaskReference) -> bool {
+    task.dependencies().any(|d| d == reference)
 }
 
 /// A task's key, from the record's `meta.key` and its number; its ID without them.
 fn key_of(record: &ProjectRecord, task: &Task) -> String {
     match (record.key(), task.number()) {
         (Some(prefix), Some(n)) => task_key(prefix.as_str(), n),
-        _ => task.id().unwrap_or_default().to_string(),
+        _ => task.id().map(ToString::to_string).unwrap_or_default(),
     }
 }
 
@@ -75,18 +79,14 @@ fn key_of(record: &ProjectRecord, task: &Task) -> String {
 /// # Errors
 /// No such task; refused (`Error::Refused`): a task in progress or claimed, one another task waits for (named), or,
 /// without `force`, one with history worth keeping (said which); task data that can't be read or written.
-pub fn delete_tasks(project: &mut Project, ids: &[String], force: bool) -> Result<DeletionReport> {
+pub fn delete_tasks(project: &mut Project, ids: &[TaskId], force: bool) -> Result<DeletionReport> {
     let mut seen = HashSet::new();
-    let ids: Vec<String> = ids
-        .iter()
-        .filter(|id| seen.insert(id.as_str()))
-        .cloned()
-        .collect();
+    let ids: Vec<TaskId> = ids.iter().filter(|id| seen.insert(*id)).cloned().collect();
     if ids.is_empty() {
         return Err(Error::Invalid("say which tasks to delete".into()));
     }
     let foreign = foreign_dependents(project, &ids)?;
-    let by = project.review_actor().to_string();
+    let by = project.review_actor();
     let now = project.now();
     project.change(|work: &mut ChangeData| {
         let archive = work.archive()?.clone();
@@ -114,7 +114,7 @@ struct ProjectTasks<'a> {
 
 impl ProjectTasks<'_> {
     /// Task `id`, and whether it is archived.
-    fn get(&self, id: &str) -> Option<(Task, bool)> {
+    fn get(&self, id: &TaskId) -> Option<(Task, bool)> {
         let is = |t: &&Task| t.id() == Some(id);
         self.live
             .iter()
@@ -126,12 +126,8 @@ impl ProjectTasks<'_> {
 
 /// Each registered project's task waiting for one of `ids` (`<project id>:<UUID>`): `(id, its key)`. Read before the
 /// change, as it reads other projects.
-fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, String)>> {
-    let own_id = project
-        .store()
-        .record()?
-        .project_id()
-        .map(ToString::to_string);
+fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, String)>> {
+    let own_id = project.store().record()?.project_id().cloned();
     let Some(own_id) = own_id else {
         return Ok(Vec::new());
     };
@@ -148,7 +144,11 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
             .chain(other.store().list_archived().unwrap_or_default());
         for task in tasks {
             for id in ids {
-                if waits_for(task, &format!("{own_id}:{id}")) {
+                // Only a UUID is another project's task's reference
+                let Some(reference) = ForeignReference::of(&own_id, id) else {
+                    continue;
+                };
+                if waits_for(task, &TaskReference::Foreign(reference)) {
                     found.push((id.clone(), key_of(record, task)));
                 }
             }
@@ -162,15 +162,15 @@ fn foreign_dependents(project: &Project, ids: &[String]) -> Result<Vec<(String, 
 fn refused_or_gone(
     work: &ChangeData,
     found: &ProjectTasks,
-    ids: &[String],
-    foreign: &[(String, String)],
+    ids: &[TaskId],
+    foreign: &[(TaskId, String)],
     force: bool,
     now: Instant,
 ) -> Result<Vec<(Task, String, bool)>> {
     let unknown: Vec<&str> = ids
         .iter()
         .filter(|id| found.get(id).is_none())
-        .map(String::as_str)
+        .map(TaskId::as_str)
         .collect();
     if !unknown.is_empty() {
         return Err(Error::NotFound(format!("no task {}", unknown.join(", "))));
@@ -183,18 +183,18 @@ fn refused_or_gone(
         if !in_archive && task.kind(&vocabulary) == Some(Kind::Active) {
             refusals.push(format!("{key} is in progress"));
         }
-        if let Some(claim) = work.coordination.claim(id)
+        if let Some(claim) = work.coordination.claim(id.as_str())
             && let Some(agent) = claim.holder(now)
         {
             refusals.push(format!("{key} is claimed by {agent}"));
         }
+        let reference = TaskReference::Task(id.clone());
         let dependents: Vec<String> = found
             .live
             .iter()
             .chain(found.archived)
             .filter(|t| {
-                let other = t.id().unwrap_or_default();
-                !ids.iter().any(|i| i == other) && waits_for(t, id)
+                !t.id().is_some_and(|other| ids.contains(other)) && waits_for(t, &reference)
             })
             .map(|t| key_of(&work.record, t))
             .chain(
@@ -231,10 +231,10 @@ fn refused_or_gone(
 fn bury(
     work: &mut ChangeData,
     gone: &[(Task, String, bool)],
-    by: &str,
+    by: &Actor,
     now: Instant,
 ) -> Result<()> {
-    let gone_ids: Vec<Option<&str>> = gone.iter().map(|(t, _, _)| t.id()).collect();
+    let gone_ids: Vec<Option<&TaskId>> = gone.iter().map(|(t, _, _)| t.id()).collect();
     let without = |t: &Task| !gone_ids.contains(&t.id());
     work.tasks().retain(without);
     if gone.iter().any(|(_, _, archived)| *archived) {

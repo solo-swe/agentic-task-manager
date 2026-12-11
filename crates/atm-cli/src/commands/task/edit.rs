@@ -1,10 +1,13 @@
 //! `atm task edit <id>` (the Python atm's `task_edit`): a task's definition, never its status; what changed, in words.
 
-use atm_common::{Error, Result};
-use atm_lib::edit::{TaskEdit, edit_existing_task};
+use atm_common::{
+    ComponentId, Error, FieldChange, Label, PriorityId, ProjectPath, Result, TaskId, TaskReference,
+    TypeId,
+};
+use atm_lib::edit::{TaskEdit, collaborator, edit_existing_task, review_mode, sprint_named};
 use clap::Args;
 
-use super::add::suggestion_line;
+use super::add::{known_id, suggestion_line};
 use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task edit`'s arguments and options.
@@ -71,6 +74,16 @@ pub struct EditArgs {
 #[cfg(test)]
 mod tests;
 
+/// The entries to add, each parsed: one that can't be one is refused.
+fn adding<T>(given: &[String], parse: fn(&str) -> Result<T>) -> Result<Vec<T>> {
+    given.iter().map(|g| parse(g)).collect()
+}
+
+/// The entries to take away that the task can hold: one that can't be one isn't there to take.
+fn removing<T>(given: &[String], parse: fn(&str) -> Result<T>) -> Vec<T> {
+    given.iter().filter_map(|g| parse(g).ok()).collect()
+}
+
 /// Run `atm task edit` in `folder`.
 ///
 /// # Errors
@@ -96,46 +109,63 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
         None => args.description,
     };
     let added_files = !args.add_file.is_empty();
-    let mut change = TaskEdit {
+    let project = folder.project_as(args.agent.as_deref())?;
+    let stored = project.working_task(&args.task_id)?;
+    let vocab = project.store().vocabulary()?;
+    let types = || -> Vec<String> { vocab.types.iter().map(|t| t.id.to_string()).collect() };
+    let priorities =
+        || -> Vec<String> { vocab.priorities.iter().map(|p| p.id.to_string()).collect() };
+    // Tasks named by key, alias or UUID are stored by UUID (ADR-007 §5); a reference to take away that names no task
+    // (a dangling one) is taken away as written
+    // Another project's task too, by its key (ADR-007 §7)
+    let loose = |refs: &[String]| -> Vec<TaskReference> {
+        refs.iter()
+            .filter_map(|r| {
+                project
+                    .resolve_task(r)
+                    .map(TaskReference::Task)
+                    .or_else(|_| TaskReference::parse(r))
+                    .ok()
+            })
+            .collect()
+    };
+    let change = TaskEdit {
         name: args.name,
         description,
-        sprint: args.sprint,
-        backlog: args.backlog,
-        type_: args.type_,
-        priority: args.priority,
-        release: args.release,
-        review: args.review,
-        with_: args.with_user,
+        sprint: match (args.sprint, args.backlog) {
+            (Some(name), _) => FieldChange::Set(sprint_named(project, &name)?),
+            (None, true) => FieldChange::Remove,
+            (None, false) => FieldChange::Keep,
+        },
+        type_: args
+            .type_
+            .map(|t| known_id("type", &t, TypeId::parse, &types()))
+            .transpose()?,
+        priority: args
+            .priority
+            .map(|p| known_id("priority", &p, PriorityId::parse, &priorities()))
+            .transpose()?,
+        release: FieldChange::of_option(args.release.as_deref(), |r| {
+            vocab.release_named(r).map(|release| release.id().clone())
+        })?,
+        review: FieldChange::of_option(args.review.as_deref(), review_mode)?,
+        with_: FieldChange::of_option(args.with_user.as_deref(), collaborator)?,
         components_auto: args.components_auto.is_some(),
-        add_files: args.add_file,
-        remove_files: args.remove_file,
-        add_dependencies: args.add_dep,
-        remove_dependencies: args.remove_dep,
-        add_labels: args.add_label,
-        remove_labels: args.remove_label,
-        add_components: args.add_component,
-        remove_components: args.remove_component,
-        add_related: args.add_related,
-        remove_related: args.remove_related,
+        add_files: adding(&args.add_file, ProjectPath::parse)?,
+        remove_files: removing(&args.remove_file, ProjectPath::parse),
+        add_dependencies: project.resolve_dependencies(&args.add_dep)?,
+        remove_dependencies: loose(&args.remove_dep),
+        add_labels: adding(&args.add_label, Label::parse)?,
+        remove_labels: removing(&args.remove_label, Label::parse),
+        add_components: adding(&args.add_component, ComponentId::parse)?,
+        remove_components: removing(&args.remove_component, ComponentId::parse),
+        add_related: project.resolve_dependencies(&args.add_related)?,
+        remove_related: loose(&args.remove_related),
         add_requirements: args.add_requirement,
         remove_requirements: args.remove_requirement,
         add_use_cases: args.add_use_case,
         remove_use_cases: args.remove_use_case,
     };
-    let project = folder.project_as(args.agent.as_deref())?;
-    let stored = project.working_task(&args.task_id)?;
-    // Tasks named by key, alias or UUID are stored by UUID (ADR-007 §5); a reference to take away that names no task
-    // (a dangling one) is taken away as written
-    // Another project's task too, by its key (ADR-007 §7)
-    change.add_dependencies = project.resolve_dependencies(&change.add_dependencies)?;
-    change.add_related = project.resolve_dependencies(&change.add_related)?;
-    let loose = |refs: &[String]| -> Vec<String> {
-        refs.iter()
-            .map(|r| project.resolve_task(r).unwrap_or_else(|_| r.clone()))
-            .collect()
-    };
-    change.remove_dependencies = loose(&change.remove_dependencies);
-    change.remove_related = loose(&change.remove_related);
     // After the description file is read and the task and its new references are found (audit C17)
     if ctx.dry(&format!("edit task {}", args.task_id)) {
         return Ok(());
@@ -145,7 +175,7 @@ pub fn edit(args: EditArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<
         print_json(&edited.task);
         return Ok(());
     }
-    let id = edited.task.id().unwrap_or("None");
+    let id = edited.task.id().map_or("None", TaskId::as_str);
     if edited.changed.is_empty() {
         println!("{id}: nothing changed");
     } else {

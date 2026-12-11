@@ -172,7 +172,7 @@ fn edit(project: &mut Project, item: &str, body: Value, now: Instant) -> Respons
         false,
         object(body)
             .and_then(request_from::<ItemEdit>)
-            .and_then(|e| inbox::edit(project, item, &e.text)),
+            .and_then(|e| inbox::edit(project, &inbox::item_reference(item)?, &e.text)),
         now,
     )
 }
@@ -182,7 +182,7 @@ fn decide(project: &mut Project, item: &str, body: Value, now: Instant) -> Respo
         true,
         object(body)
             .and_then(request_from::<ItemDecision>)
-            .and_then(|d| inbox::decide(project, item, &d)),
+            .and_then(|d| inbox::decide(project, &inbox::item_reference(item)?, &d)),
         now,
     )
 }
@@ -193,7 +193,7 @@ fn reply(project: &mut Project, item: &str, body: Value, now: Instant) -> Respon
         true,
         object(body)
             .and_then(request_from::<ItemReply>)
-            .and_then(|r| inbox::reply_to(project, item, &r)),
+            .and_then(|r| inbox::reply_to(project, &inbox::item_reference(item)?, &r)),
         now,
     )
 }

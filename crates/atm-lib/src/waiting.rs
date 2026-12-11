@@ -3,7 +3,7 @@
 //! works it out from the task's fields.
 
 use atm_common::task::{CodeReviewLink, Question};
-use atm_common::{Instant, Kind, Task, Vocabulary};
+use atm_common::{BlockedOn, Instant, Kind, ReviewState, Task, TaskReference, Vocabulary};
 use serde::Serialize;
 
 /// Who a task waits on.
@@ -60,7 +60,7 @@ pub struct Context<'a> {
     /// To do, and every dependency done.
     pub ready: bool,
     /// A to-do task's unfinished dependencies.
-    pub waiting_for: &'a [String],
+    pub waiting_for: &'a [TaskReference],
     /// In the active sprint, or there is none (with-you work is due now only then).
     pub in_scope: bool,
 }
@@ -85,7 +85,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
     };
     let (waiting, needs_you, agent_work) = match kind {
         Some(Kind::Review) => match state {
-            back if atm_common::rules::awaits_agent(back) => (
+            Some(back) if back.awaits_agent() => (
                 waiting(
                     WaitParty::Agent,
                     since(task.reviewed_at(), task.updated_at()),
@@ -93,7 +93,7 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
                 None,
                 true,
             ),
-            Some("rejected") => (
+            Some(ReviewState::Rejected) => (
                 waiting(
                     WaitParty::User,
                     since(task.reviewed_at(), task.updated_at()),
@@ -112,9 +112,9 @@ pub fn of(vocab: &Vocabulary, task: &Task, context: Context<'_>) -> Answer {
         },
         Some(Kind::Blocked) => {
             let on = match task.waiting_on() {
-                Some("user") => WaitParty::User,
-                Some("agent") => WaitParty::Agent,
-                _ => WaitParty::Unknown,
+                Some(BlockedOn::User) => WaitParty::User,
+                Some(BlockedOn::Agent) => WaitParty::Agent,
+                None => WaitParty::Unknown,
             };
             let blocked = WaitState {
                 on,

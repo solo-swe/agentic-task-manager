@@ -8,6 +8,10 @@ use super::{SprintDetails, SprintViews, sprint_views};
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
 
+fn tid(id: &str) -> atm_common::TaskId {
+    atm_common::TaskId::parse(id).unwrap()
+}
+
 /// The views' now, in these tests: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
 
@@ -217,7 +221,7 @@ fn an_unmigrated_projects_phases_are_the_sprints_the_migration_would_make() {
     // Each task's sprint, as the views count them; the backlog's isn't listed
     let store = MemoryStore::new(tasks(working), Vec::new(), meta.as_object().unwrap()).unwrap();
     let by_task = super::task_sprints(&in_memory(store)).unwrap();
-    let sprint = |id: &str| by_task.get(id).map(|p| p.sprint.as_str());
+    let sprint = |id: &str| by_task.get(&tid(id)).map(|p| p.sprint.as_str());
     assert_eq!(sprint("T-1"), Some("Phase 0"));
     assert_eq!(sprint("T-2"), Some("Core"));
     assert_eq!(sprint("T-3"), None);
@@ -242,15 +246,15 @@ fn a_tasks_sprint_is_its_sprints_name_as_the_project_writes_it_with_how_often_it
     let by_task = super::task_sprints(&in_memory(store)).unwrap();
     // Carried through A and B (A twice counts once)
     assert_eq!(
-        by_task.get("T-1"),
+        by_task.get(&tid("T-1")),
         Some(&super::TaskSprint {
-            sprint: "Now".into(),
+            sprint: atm_common::SprintId::parse("Now").unwrap(),
             carried: 2,
             closed: false
         })
     );
     // A sprint the project doesn't define: in none
-    assert_eq!(by_task.get("T-2"), None);
+    assert_eq!(by_task.get(&tid("T-2")), None);
 }
 
 #[test]

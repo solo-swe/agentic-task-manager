@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 939,
+    "next_number": 943,
     "review": "async"
   },
   "tasks": [
@@ -13441,7 +13441,7 @@
       "description": "Dependabot alert GHSA-wrw7-89jp-8q8g (medium; RUSTSEC-2024-0429): \"Unsoundness in `Iterator` and `DoubleEndedIterator` impls for `glib::VariantStrIter`\".\n- Affected: glib >= 0.15.0, < 0.20.0. Fixed in 0.20.0.\n- Here: `Cargo.lock` has glib 0.18.5, through gtk 0.18. That is Tauri 2's GTK 3 webview on Linux (wry, tao, webkit2gtk, muda), used by the app only.\n- `deny.toml` already ignores RUSTSEC-2024-0429, with its reason (ATM-782, `docs/security-architecture.md` §5): nothing in the tree calls `VariantStrIter`, and it goes once Tauri moves off gtk 0.18. The Dependabot alert stays open all the same.\n\n## Do\n- Check whether a Tauri, wry or tao release now uses gtk 0.19 or later (glib 0.20 or later).\n  - **If one does:** update to it (`cargo update`, or bump `app/src-tauri`'s dependencies). Check that glib 0.18 is gone from `cargo tree -i glib`, drop the ignore from `deny.toml`, and update `docs/security-architecture.md` §5. Run `cargo deny check`, the build, and the app's tests (Linux needs WebKitGTK's development packages).\n  - **If none does:** check again that nothing reachable calls `VariantStrIter` (grep the vendored sources of the crates that depend on glib). Then block the task on the user with the proposal to dismiss the Dependabot alert as \"tolerable risk\", giving the reason that `deny.toml` gives. Dismissing an alert is the user's decision, on GitHub.\n\n## Done\n- glib 0.20 or later in the lockfile, the ignore gone and the docs updated.\n- Or the alert dismissed by the user, with the reason, and the `deny.toml` comment naming what to watch for.\n- The checks pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "Cargo.lock",
@@ -13449,7 +13449,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-10T22:45:18Z",
-      "updated_at": "2026-12-10T22:46:38Z",
+      "updated_at": "2026-12-10T22:47:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13461,7 +13461,129 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 938,
       "started_at": "2026-12-10T22:46:38Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "aa28b719b86fd807c9bc8426d7a28cb97cd39c1e",
+      "waiting_on": "user",
+      "questions": [
+        "No stable Tauri fixes GHSA-wrw7-89jp-8q8g (glib 0.18): Tauri 2.12.7, the newest 2.x, is still on gtk 0.18, and only the Tauri 3 alphas use wry 0.58 on gtk 0.19. No crate in the tree calls the unsound VariantStrIter. Will you dismiss the Dependabot alert on GitHub as \"vulnerable code not used\" (the deny.toml ignore and docs/security-architecture.md §5 give the reason), or keep it open until a stable Tauri moves?"
+      ],
+      "blocked_at": "2026-12-10T22:47:17Z"
+    },
+    {
+      "id": "01a26261-6fbd-754d-a867-c17f65487975",
+      "name": "Typed strings: the inbox model",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-925 (CR-299): the audit typed `Task` and atm-lib's API; the inbox's own model is still text.\n\n## Do\n- `InboxItem` and its replies: `created_by` and a reply's `by` (an `Actor`), `from_project` (a `ProjectReference`), as `Task`'s fields were typed (`atm-common`'s `inbox/item.rs`, `inbox/view.rs`).\n- `NewReply.by` and `from_project`; `AskedItem.project_name` (a `ProjectReference`, `Serialize` as its text).\n- Parsed where they are read (a stored value that isn't its type reads as absent, doctor names it) and at the front ends' edges.\n\n## Done\nNo ID or reference in the inbox model kept as text; the REST and `--json` output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a25f46-6fe3-734d-96bd-a20beb414c24"
+      ],
+      "files": [],
+      "created_at": "2026-12-10T23:54:42Z",
+      "updated_at": "2026-12-10T23:54:42Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T23:54:42Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 939
+    },
+    {
+      "id": "01a26261-7088-76a3-8be4-65d9940f0e17",
+      "name": "Typed strings: code review IDs, statuses and drafts",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-925 (CR-299): a code review's ID and reference are still text across atm-common, atm-review and atm-lib.\n\n## Do\n- A task's code review links (`code_reviews`: `CodeReviewLink`'s `id` and `ref`), typed in atm-common, so atm-review's `ReviewId` and the task's link are one type or convert at one place.\n- `CodeReviewStatuses`: keyed by the review's ID, with a status that is an enum (atm-review's statuses and `unreadable`), served as it is now.\n- The review store's task keys (`task_reference`, `set_tasks`, `TaskNames`), a draft's ID (`review_drafts::remove_draft(.., id: &str)`).\n\n## Done\nNo review ID, reference or status kept as text in atm-lib's API; the REST and `--json` output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a25f46-6fe3-734d-96bd-a20beb414c24"
+      ],
+      "files": [],
+      "created_at": "2026-12-10T23:54:42Z",
+      "updated_at": "2026-12-10T23:54:42Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T23:54:42Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 940
+    },
+    {
+      "id": "01a26261-7132-709d-b0c5-c5ac781270d8",
+      "name": "Typed strings: the coordination record and branch names",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-925 (CR-299): the coordination record (claims and leases, shared by a clone's worktrees) is still text.\n\n## Do\n- A claim's entry (`coordination/entry.rs`): its task (`TaskId`), agent (`Actor`), branch and worktree.\n- A branch name type (atm-common's `valid_branch` is its rule), for `AgentAtWork.branch`, `default_base` and `meta.workflow.base`.\n- `leases`' agent.\n- Read as the task file is: a stored value that isn't its type reads as absent, doctor names it.\n\n## Done\nNo ID, branch or path in the coordination record kept as text; the output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a25f46-6fe3-734d-96bd-a20beb414c24"
+      ],
+      "files": [],
+      "created_at": "2026-12-10T23:54:42Z",
+      "updated_at": "2026-12-10T23:54:42Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T23:54:42Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 941
+    },
+    {
+      "id": "01a26261-71c7-7170-860f-6ae65aacf177",
+      "name": "Typed strings: version control's revisions and paths",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Follow-up of ATM-925 (CR-299): atm-vcs's `VersionControl` takes and gives revisions and paths as text.\n\n## Do\n- Revisions: `head`, `resolve`, `resolve_tree`, `commit`'s result, `commits_between`, `first_commit_adding`, `blob_in`: `ObjectId` (a full object ID) where git has answered, `Rev` where a name is asked for.\n- Paths: a path in the repository (from its root) for `file_stamp`, `read_file`, `ignored`, `tracked`, `submodule_of`, `paths`, `changes_under`, `commit`'s files, `listed_files`' entries.\n- atm-lib's callers: `record_commit`'s `rev`, the paths `commit_task` gives git, `Member::head` (now parsed from the text).\n- The fake (`FakeRepository`) and the mock follow.\n\n## Done\nNo revision or path in `VersionControl` kept as text; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a25f46-6fe3-734d-96bd-a20beb414c24"
+      ],
+      "files": [],
+      "created_at": "2026-12-10T23:54:43Z",
+      "updated_at": "2026-12-10T23:54:43Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-10T23:54:43Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 942
     }
   ]
 }

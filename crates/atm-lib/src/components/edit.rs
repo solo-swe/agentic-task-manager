@@ -1,10 +1,10 @@
 //! `atm component edit`: a component's name, review mode and globs, and what it takes over.
 
-use atm_common::{Component, FieldChange, Result, Vocabulary};
+use atm_common::{Component, ComponentId, FieldChange, Label, Result, ReviewMode, Vocabulary};
 use atm_db::working::ChangeData;
 
 use super::moving::{ComponentMove, move_and_assign};
-use super::{check_options, component_place, invalid};
+use super::{check_globs, component_place, invalid};
 use crate::project::Project;
 
 /// What a person changes on a component, beside its ID and its globs: each field kept, set or removed (`atm component
@@ -13,8 +13,8 @@ use crate::project::Project;
 pub struct ComponentEdit {
     /// What people call it.
     pub label: FieldChange<String>,
-    /// How its tasks are reviewed: one of the review modes, checked by the edit.
-    pub review: FieldChange<String>,
+    /// How its tasks are reviewed.
+    pub review: FieldChange<ReviewMode>,
 }
 
 impl ComponentEdit {
@@ -53,17 +53,16 @@ pub struct EditedComponent {
 /// globs added included. One change.
 ///
 /// # Errors
-/// An unknown component, a malformed glob or review mode, `--assign` on a component without globs, a label no task
-/// has.
+/// An unknown component, a malformed glob, `--assign` on a component without globs, a label no task has.
 pub fn edit_component(
     project: &mut Project,
-    id: &str,
+    id: &ComponentId,
     edit: &ComponentEdit,
     add_paths: &[String],
-    from_label: Option<&str>,
+    from_label: Option<&Label>,
     assign: bool,
 ) -> Result<EditedComponent> {
-    check_options(add_paths, edit.review.set_value().map(String::as_str))?;
+    check_globs(add_paths)?;
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let at = component_place(&vocab, id)?;

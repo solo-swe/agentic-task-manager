@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
-use atm_common::ForeignReference;
 use atm_common::rules::ForeignDependency;
+use atm_common::{ForeignReference, StatusId, TaskId};
 use serde_json::{Value, json};
 
 use super::super::test_support::{typed_task, vocabulary};
@@ -16,18 +16,19 @@ const FOUND: &str = "found:0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 /// The errors and warnings for task `id` with `fields`, in a project with `meta`, whose tasks are `known`; of other
 /// projects' tasks, only [`FOUND`] is found
 fn checked(meta: &Value, id: &str, fields: &Value, known: &[&str]) -> (Vec<String>, Vec<String>) {
-    let known: HashSet<String> = known.iter().map(|k| (*k).to_owned()).collect();
+    let known: Vec<TaskId> = known.iter().map(|k| TaskId::parse(k).unwrap()).collect();
+    let known: HashSet<&TaskId> = known.iter().collect();
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
     let foreign = |other: &ForeignReference| {
         (other.to_string() == FOUND).then(|| ForeignDependency {
             met: false,
-            status: Some("in_progress".into()),
+            status: Some(StatusId::parse("in_progress").unwrap()),
         })
     };
     let task = typed_task(id, fields);
     check_task(
         &vocabulary(meta),
-        (id, &task),
+        (&TaskId::parse(id).unwrap(), &task),
         &known,
         &foreign,
         None,
@@ -53,18 +54,6 @@ fn a_well_formed_task_has_nothing_to_say() {
         ),
         (Vec::new(), Vec::new())
     );
-}
-
-#[test]
-fn an_id_is_checked_for_its_characters() {
-    for bad in ["-x", "a b", &"x".repeat(65)] {
-        assert_eq!(
-            checked(&json!({}), bad, &json!({}), &[]).0,
-            [format!(
-                "'{bad}': an ID is letters, digits, '.', '_' and '-', at most 64, not starting with '-'"
-            )]
-        );
-    }
 }
 
 /// A missing or empty one is the required fields' check's to name; an empty priority is none, the project's default
@@ -139,9 +128,10 @@ fn values_of_the_wrong_type_are_left_to_the_typed_report() {
             );
         }
     }
+    // A label that isn't one, as any entry atm can't read, is the typed report's
     assert_eq!(
-        errors(&json!({"labels": ["ok", 5, "Bad"]})),
-        ["T-1: the label 'Bad' isn't lowercase letters, digits, - and _"]
+        errors(&json!({"labels": ["ok", 5, "Bad", "a b"]})),
+        Vec::<String>::new()
     );
 }
 
@@ -170,17 +160,6 @@ fn a_sprint_a_release_or_a_sprint_history_must_be_the_projects() {
             "{history}"
         );
     }
-}
-
-#[test]
-fn a_label_is_lowercase_letters_digits_dashes_and_underscores() {
-    assert_eq!(
-        errors(&json!({"labels": ["ok-1_x", "Bad", "a b"]})),
-        [
-            "T-1: the label 'Bad' isn't lowercase letters, digits, - and _",
-            "T-1: the label 'a b' isn't lowercase letters, digits, - and _",
-        ]
-    );
 }
 
 #[test]

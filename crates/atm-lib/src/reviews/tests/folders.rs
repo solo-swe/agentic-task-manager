@@ -52,7 +52,7 @@ fn a_decision_is_checked_on_every_task_before_anything_is_written() {
     std::fs::write(&file, tasks.to_string()).unwrap();
     let before = std::fs::read_to_string(&file).unwrap();
     let p = reopen(dir.path(), "Hakan");
-    let ids = ["T-1".to_string(), "T-2".to_string()];
+    let ids = crate::reviews::test_support::tids(&["T-1", "T-2"]);
     // A change its review's state doesn't allow (sent back without a rejection): refused, naming the task in review
     // it can't reach
     let refused = super::super::check_decision(&p, &ids, &plain(Command::Drop)).unwrap_err();
@@ -72,6 +72,8 @@ fn a_decision_is_checked_on_every_task_before_anything_is_written() {
     // Checking writes nothing
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     // An unknown task is named
-    let missing = super::super::check_decision(&p, &["T-9".to_string()], &approve).unwrap_err();
+    let missing =
+        super::super::check_decision(&p, &crate::reviews::test_support::tids(&["T-9"]), &approve)
+            .unwrap_err();
     assert_eq!(missing.to_string(), "no task T-9");
 }

@@ -9,7 +9,7 @@ use serde::ser::{Error as _, SerializeSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
-use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT, ProjectKey};
+use crate::ids::{KEYS_FORMAT, LEGACY_FORMAT, ProjectKey, TaskId};
 use crate::json_record::{Layout, MalformedField};
 use crate::{ProjectInfo, Task};
 
@@ -20,7 +20,7 @@ mod terms;
 
 pub use settings::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
 pub use setup::GIVEN_SETTINGS;
-pub use terms::VocabList;
+pub use terms::{TermId, VocabList};
 
 /// A project's settings and tasks, written back as the file had them ([`crate::json_record`]): the fields in their
 /// order, what this atm doesn't know kept. Read without the records' generic check of what was read (a task file
@@ -186,7 +186,7 @@ impl ProjectRecord {
 
     /// The working task with this ID.
     #[must_use]
-    pub fn task(&self, id: &str) -> Option<&Task> {
+    pub fn task(&self, id: &TaskId) -> Option<&Task> {
         self.tasks().iter().find(|t| t.id() == Some(id))
     }
 

@@ -1,7 +1,7 @@
 //! What `atm task state <id> todo` means for a task: the command that takes it back to to do from where it is.
 
 use atm_common::coordination::WaitingEntry;
-use atm_common::{Error, Kind, PathText, Result};
+use atm_common::{Error, Kind, PathText, Result, TaskId};
 
 use crate::project::Project;
 use crate::query::{Filters, task_views};
@@ -15,12 +15,12 @@ use crate::tasks::show_tasks;
 ///
 /// # Errors
 /// `Invalid` when the task is to do already; `NotFound` when there is no such task.
-pub fn todo_command(project: &Project, task_id: &str, failing: bool) -> Result<Command> {
+pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Result<Command> {
     let views = task_views(project, &Filters::default())?;
     let mut kind = if let Some(view) = views.iter().find(|v| v.id() == Some(task_id)) {
         view.derived.kind
     } else {
-        show_tasks(project, &[atm_common::TaskId::new(task_id)])?; // NotFound when it doesn't exist
+        show_tasks(project, std::slice::from_ref(task_id))?; // NotFound when it doesn't exist
         Some(Kind::Done) // otherwise it is archived: finished
     };
     if kind == Some(Kind::Todo) {
@@ -28,14 +28,14 @@ pub fn todo_command(project: &Project, task_id: &str, failing: bool) -> Result<C
         // project's status IDs aren't the default ones
         let store = project.store().read_coordination().live(project.now());
         let record = store
-            .waiting(task_id)
+            .waiting(task_id.as_str())
             .filter(|r| *r != WaitingEntry::default());
         let here = project.store().working_copy().map(PathText::shown);
-        if store.claim(task_id).is_some() {
+        if store.claim(task_id.as_str()).is_some() {
             kind = Some(Kind::Active); // the claim's holder check says whose it is
         } else if let Some(record) = record.filter(|r| r.worktree() != here.as_deref()) {
             let vocab = project.store().vocabulary()?;
-            kind = record.status().and_then(|s| vocab.kind_of_name(s));
+            kind = record.status().and_then(|s| vocab.kind_of_status(s));
         }
     }
     match kind {

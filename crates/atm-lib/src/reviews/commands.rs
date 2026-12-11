@@ -1,5 +1,7 @@
 //! The review commands: open, round, summary, submit, close, the tasks named.
 
+use atm_common::TaskId;
+
 use crate::lifecycle::Event;
 
 use super::{
@@ -50,7 +52,7 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     }
     link(project, &header, &ids, true)?;
     if header.status == Status::Waiting {
-        let (back, rest): (Vec<String>, Vec<String>) =
+        let (back, rest): (Vec<TaskId>, Vec<TaskId>) =
             ids.into_iter().partition(|id| taken_back.contains(id));
         ask_review(project, &rest, &header, &header.title)?;
         let lapsed = format!(
@@ -102,7 +104,7 @@ pub fn add_round(
     for id in &outcome.take_back {
         change_task_status(project, &StatusCommand::Start, id, None)?;
     }
-    let (back, rest): (Vec<String>, Vec<String>) = outcome
+    let (back, rest): (Vec<TaskId>, Vec<TaskId>) = outcome
         .named
         .into_iter()
         .partition(|id| outcome.take_back.contains(id));
@@ -113,13 +115,19 @@ pub fn add_round(
 }
 
 /// The names a review's commits are told apart by (ATM-786): its tasks (as it lists them, and by their IDs) and every
-/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them.
+/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them: text, as
+/// `atm-review` reads commit messages.
 ///
 /// # Errors
 /// Task data that can't be read.
 fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds::TaskNames> {
     let mut own = tasks.to_vec();
-    own.extend(tasks.iter().filter_map(|t| project.resolve_task(t).ok()));
+    own.extend(
+        tasks
+            .iter()
+            .filter_map(|t| project.resolve_task(t).ok())
+            .map(|id| id.to_string()),
+    );
     own.sort();
     own.dedup();
     let store = project.store();
@@ -129,8 +137,9 @@ fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds:
         .into_iter()
         .chain(store.list_archived()?)
         .flat_map(|task| {
-            let id = task.id().map(String::from);
-            [atm_common::keys::key_of(record, task), id]
+            let id = task.id().map(ToString::to_string);
+            let key = atm_common::keys::key_of(record, task).map(|key| key.to_string());
+            [key, id]
         })
         .flatten()
         .filter(|name| !own.contains(name))
@@ -197,7 +206,7 @@ pub fn submit(
 /// The first task the state machine refuses, naming it.
 pub(crate) fn check_decision(
     project: &Project,
-    ids: &[String],
+    ids: &[TaskId],
     change: &StatusCommand,
 ) -> Result<()> {
     let vocab: &Vocabulary = project.store().vocabulary()?;

@@ -2,19 +2,19 @@
 //! the change that defines or edits it.
 
 use atm_common::py::repr_str;
-use atm_common::task::ListField;
-use atm_common::{Component, Result, Task};
+use atm_common::{Component, Label, Result, Task, TaskId};
 use atm_db::working::ChangeData;
 
 use super::invalid;
 
-/// What a label's move and an assignment did: the tasks that had the label, and those given it by their files.
+/// What a label's move and an assignment did: the tasks that had the label, and those given it by their files. A task
+/// without an ID is counted by neither list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ComponentMove {
     /// The tasks that had the label, now the component.
-    pub from_label: Vec<String>,
+    pub from_label: Vec<TaskId>,
     /// The tasks given the component by their files.
-    pub by_files: Vec<String>,
+    pub by_files: Vec<TaskId>,
 }
 
 /// One task of either file: the label (if given) becomes the component, and with `assign` a task whose files the
@@ -22,7 +22,7 @@ pub struct ComponentMove {
 fn move_one(
     task: &mut Task,
     component: &Component,
-    label: Option<&str>,
+    label: Option<&Label>,
     assign: bool,
 ) -> (bool, bool) {
     let moved = label.filter(|l| task.labels().any(|x| x == *l));
@@ -32,14 +32,14 @@ fn move_one(
         return (false, false);
     }
     if let Some(label) = moved {
-        task.remove_from(ListField::Labels, label);
+        task.remove_label(label);
     }
-    task.add_to(ListField::Components, component.id().as_str());
+    task.add_component(component.id());
     (moved.is_some(), true)
 }
 
 /// Whether a task of `tasks` has `label`.
-fn has_label(tasks: &[Task], label: &str) -> bool {
+fn has_label(tasks: &[Task], label: &Label) -> bool {
     tasks.iter().any(|t| t.labels().any(|l| l == label))
 }
 
@@ -49,10 +49,9 @@ fn has_label(tasks: &[Task], label: &str) -> bool {
 pub(super) fn move_and_assign(
     work: &mut ChangeData,
     component: &Component,
-    label: Option<&str>,
+    label: Option<&Label>,
     assign: bool,
 ) -> Result<ComponentMove> {
-    let label = label.filter(|l| !l.is_empty());
     if let Some(label) = label {
         let defined = work.record.defines_label(label);
         let used =
@@ -60,7 +59,7 @@ pub(super) fn move_and_assign(
         if !defined && !used {
             return Err(invalid(format!(
                 "no task has the label {}",
-                repr_str(label)
+                repr_str(label.as_str())
             )));
         }
     }
@@ -69,11 +68,12 @@ pub(super) fn move_and_assign(
         let mut n = 0;
         for task in tasks {
             if let (moved, true) = move_one(task, component, label, assign) {
-                let id = task.id().unwrap_or_default().to_string();
-                if moved {
-                    result.from_label.push(id);
-                } else {
-                    result.by_files.push(id);
+                if let Some(id) = task.id().cloned() {
+                    if moved {
+                        result.from_label.push(id);
+                    } else {
+                        result.by_files.push(id);
+                    }
                 }
                 n += 1;
             }

@@ -146,10 +146,7 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         .store()
         .list_tasks()?
         .iter()
-        .filter(|t| {
-            t.started_by().is_some_and(|by| *me == by)
-                || t.completed_by().is_some_and(|by| *me == by)
-        })
+        .filter(|t| t.started_by() == Some(&*me) || t.completed_by() == Some(&*me))
         .map(|t| project.task_key(t))
         .collect();
     // The last watch stopped when it last wrote its cursor

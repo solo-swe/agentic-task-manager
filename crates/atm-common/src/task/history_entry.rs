@@ -4,9 +4,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Instant;
+use super::{BlockedOn, Outcome};
 use crate::ids::SprintId;
 use crate::json_record::{Layout, json_record, lenient};
+use crate::{Actor, Instant};
 
 /// An entry of one of a task's histories; which fields it has depends on the history. Its fields are written in the
 /// order declared here, which is the order the task file has always had them in.
@@ -36,19 +37,19 @@ pub struct HistoryEntry {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    on: Option<String>,
+    on: Option<BlockedOn>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    outcome: Option<String>,
+    outcome: Option<Outcome>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    by: Option<String>,
+    by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -72,14 +73,14 @@ impl HistoryEntry {
     pub(super) fn interval(
         from: Instant,
         to: Instant,
-        on: Option<&str>,
-        outcome: Option<&str>,
+        on: Option<BlockedOn>,
+        outcome: Option<Outcome>,
     ) -> Self {
         Self {
             from: Some(from),
             to: Some(to),
-            on: on.map(String::from),
-            outcome: outcome.map(String::from),
+            on,
+            outcome,
             ..Self::default()
         }
     }
@@ -94,7 +95,7 @@ impl HistoryEntry {
     }
 
     /// Who worked an attempt is `by`.
-    pub(super) fn worked_by(&mut self, by: String) {
+    pub(super) fn worked_by(&mut self, by: Actor) {
         self.by = Some(by);
     }
 
@@ -132,20 +133,20 @@ impl HistoryEntry {
 
     /// Who worked an attempt.
     #[must_use]
-    pub fn by(&self) -> Option<&str> {
-        self.by.as_deref()
+    pub fn by(&self) -> Option<&Actor> {
+        self.by.as_ref()
     }
 
-    /// Who or what a block waited on (`user`, a task).
+    /// Who a block waited on.
     #[must_use]
-    pub fn on(&self) -> Option<&str> {
-        self.on.as_deref()
+    pub fn on(&self) -> Option<BlockedOn> {
+        self.on
     }
 
     /// How an attempt ended (`lapsed`), or what a review round decided.
     #[must_use]
-    pub fn outcome(&self) -> Option<&str> {
-        self.outcome.as_deref()
+    pub fn outcome(&self) -> Option<Outcome> {
+        self.outcome
     }
 
     /// The sprint a sprint-history entry names.

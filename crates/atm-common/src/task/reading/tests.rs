@@ -5,7 +5,10 @@ use serde_json::{Value, json};
 
 use crate::task::{HistoryEntry, Question};
 use crate::vocabulary::{Kind, Vocabulary};
-use crate::{Instant, ReleaseId, SprintId, Task};
+use crate::{
+    Actor, BlockedOn, CommitSha, Instant, PriorityId, ReleaseId, ReviewMode, ReviewState, SprintId,
+    Task, TaskKey, TaskReference, TaskResolution, TypeId,
+};
 
 fn task(stored: Value) -> Task {
     serde_json::from_value(stored).expect("a task")
@@ -21,20 +24,28 @@ fn text_fields_are_read_and_absent_when_missing_or_not_text() {
         "type": "feature", "priority": "P1", "description": "D", "release": "1.0", "review": "async",
         "review_state": "approved", "waiting_on": "user", "duplicate_of": "T-9", "commit": "abc"
     }));
-    assert_eq!(whole.task_type(), Some("feature"));
-    assert_eq!(whole.priority(), Some("P1"));
+    assert_eq!(whole.task_type().map(TypeId::as_str), Some("feature"));
+    assert_eq!(whole.priority().map(PriorityId::as_str), Some("P1"));
     assert_eq!(whole.description(), Some("D"));
     assert_eq!(whole.release().map(ReleaseId::as_str), Some("1.0"));
-    assert_eq!(whole.review_mode(), Some("async"));
-    assert_eq!(whole.review_state(), Some("approved"));
-    assert_eq!(whole.waiting_on(), Some("user"));
-    assert_eq!(whole.duplicate_of(), Some("T-9"));
-    assert_eq!(whole.commit(), Some("abc"));
+    assert_eq!(whole.review_mode(), Some(ReviewMode::Async));
+    assert_eq!(whole.review_state(), Some(ReviewState::Approved));
+    assert_eq!(whole.waiting_on(), Some(BlockedOn::User));
+    assert_eq!(
+        whole.duplicate_of(),
+        Some(&TaskReference::parse("T-9").unwrap())
+    );
+    assert_eq!(whole.commit().map(CommitSha::as_str), Some("abc"));
     let odd = task(json!({
         "type": 1, "priority": null, "description": [], "release": "not an ID!", "review": true, "review_state": 2,
         "waiting_on": [], "duplicate_of": "", "commit": ""
     }));
-    for none in [odd, Task::new()] {
+    // A text that isn't the field's kind of value
+    let malformed = task(json!({
+        "type": "a b", "priority": "", "review": "sometimes", "review_state": "later",
+        "waiting_on": "nobody", "duplicate_of": "no $ task", "commit": "not hex"
+    }));
+    for none in [odd, malformed, Task::new()] {
         assert_eq!(none.task_type(), None);
         assert_eq!(none.priority(), None);
         assert_eq!(none.description(), None);
@@ -55,7 +66,7 @@ fn who_and_when_are_read_as_written() {
         "completed_at": minute(4), "skipped_at": minute(5), "merged_at": minute(6), "reviewed_at": minute(7),
         "blocked_at": minute(8), "review_requested_at": minute(9), "key": "ATM-7"
     }));
-    assert_eq!(t.created_by(), Some("hakan"));
+    assert_eq!(t.created_by(), Some(&Actor::named("hakan")));
     assert_eq!(
         [
             t.created_at(),
@@ -70,7 +81,7 @@ fn who_and_when_are_read_as_written() {
         ],
         [1, 2, 3, 4, 5, 6, 7, 8, 9].map(|m| Instant::parse(&minute(m)))
     );
-    assert_eq!(t.key(), Some("ATM-7"));
+    assert_eq!(t.key(), Some(&TaskKey::parse("ATM-7").unwrap()));
     let none = task(
         json!({"created_by": 1, "blocked_at": null, "review_requested_at": [], "started_at": "s", "key": 7}),
     );
@@ -90,9 +101,9 @@ fn who_and_when_are_read_as_written() {
 fn a_resolution_is_its_own_and_none_when_empty() {
     assert_eq!(
         task(json!({"resolution": "duplicate"})).resolution(),
-        Some("duplicate")
+        Some(TaskResolution::Duplicate)
     );
-    for odd in [json!(""), json!(null), json!(3)] {
+    for odd in [json!(""), json!(null), json!(3), json!("abandoned")] {
         assert_eq!(task(json!({"resolution": odd})).resolution(), None, "{odd}");
     }
     assert_eq!(Task::new().resolution(), None);
@@ -122,11 +133,11 @@ fn the_stretches_of_its_work_and_waits_are_read_as_stored() {
     }));
     assert_eq!(
         t.attempts().map(HistoryEntry::by).collect::<Vec<_>>(),
-        [Some("x")]
+        [Some(&Actor::named("x"))]
     );
     assert_eq!(
         t.blocks().map(HistoryEntry::on).collect::<Vec<_>>(),
-        [Some("user")]
+        [Some(BlockedOn::User)]
     );
     assert_eq!(
         t.review_rounds()
@@ -184,20 +195,21 @@ fn the_number_is_a_whole_number() {
 
 #[test]
 fn who_started_it_is_started_by_or_the_agent_of_an_older_file() {
+    let (a, b, c) = (Actor::named("a"), Actor::named("b"), Actor::named("c"));
     assert_eq!(
         task(json!({"started_by": "a", "agent": "b"})).worker(),
-        Some("a")
+        Some(&a)
     );
     assert_eq!(
         task(json!({"started_by": "", "agent": "b"})).worker(),
-        Some("b")
+        Some(&b)
     );
-    assert_eq!(task(json!({"agent": "b"})).worker(), Some("b"));
+    assert_eq!(task(json!({"agent": "b"})).worker(), Some(&b));
     assert_eq!(task(json!({"started_by": 7})).worker(), None);
     assert_eq!(Task::new().worker(), None);
     // As written on it, the older name aside
     let t = task(json!({"started_by": "a", "completed_by": "c", "agent": "b"}));
-    assert_eq!((t.started_by(), t.completed_by()), (Some("a"), Some("c")));
+    assert_eq!((t.started_by(), t.completed_by()), (Some(&a), Some(&c)));
     assert_eq!(task(json!({"agent": "b"})).started_by(), None);
 }
 
@@ -211,17 +223,21 @@ fn code_reviews_and_an_old_phase_are_read_as_stored() {
 }
 
 #[test]
-fn list_fields_give_their_text_entries_and_nothing_for_anything_else() {
+fn list_fields_give_the_entries_of_their_type_and_nothing_for_anything_else() {
     let t = task(json!({
-        "dependencies": ["T-1", 2, "T-3"], "labels": ["ux"], "components": ["cli"], "files": ["a.rs"],
-        "aliases": ["T-9"], "related": ["T-4"], "questions": ["Which?"]
+        "dependencies": ["T-1", 2, "T-3", "no $ task"], "labels": ["ux", "UI"], "components": ["cli", "a b"],
+        "files": ["a.rs", "/etc/passwd", "../out"], "aliases": ["T-9", ""], "related": ["T-4", ""],
+        "questions": ["Which?"]
     }));
-    assert_eq!(t.dependencies().collect::<Vec<_>>(), ["T-1", "T-3"]);
+    let texts = |entries: std::slice::Iter<'_, TaskReference>| -> Vec<String> {
+        entries.map(ToString::to_string).collect()
+    };
+    assert_eq!(texts(t.dependencies()), ["T-1", "T-3"]);
     assert_eq!(t.labels().collect::<Vec<_>>(), ["ux"]);
     assert_eq!(t.components().collect::<Vec<_>>(), ["cli"]);
     assert_eq!(t.files().collect::<Vec<_>>(), ["a.rs"]);
     assert_eq!(t.aliases().collect::<Vec<_>>(), ["T-9"]);
-    assert_eq!(t.related().collect::<Vec<_>>(), ["T-4"]);
+    assert_eq!(texts(t.related()), ["T-4"]);
     assert_eq!(
         t.questions().map(Question::as_str).collect::<Vec<_>>(),
         ["Which?"]

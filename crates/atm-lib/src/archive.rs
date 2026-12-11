@@ -16,7 +16,9 @@ use std::collections::HashSet;
 
 use atm_common::archive::archivable_by;
 use atm_common::keys::{keys_format, next_task_number};
-use atm_common::{Error, Instant, ProjectInfo, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{
+    Error, Instant, ProjectInfo, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary,
+};
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -24,17 +26,14 @@ use crate::edit::next_free_number;
 use crate::project::Project;
 use kept::kept_finished;
 
-/// A task's ID as the archive reports it: none for a task stored without one, which the schema refuses but a file
-/// edited by hand can hold (two such tasks are the same task here, as they always were).
-pub type ArchivedId = Option<String>;
-
-/// What `atm db archive` did, or would do.
+/// What `atm db archive` did, or would do. A task's ID is none for a task stored without one, which the schema refuses
+/// but a file edited by hand can hold (two such tasks are the same task here, as they always were).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchiveReport {
     /// The IDs of the tasks moved (or that would move).
-    pub moved: Vec<ArchivedId>,
+    pub moved: Vec<Option<TaskId>>,
     /// The tasks found in both files, whose archive copy was dropped.
-    pub duplicates_dropped: Vec<ArchivedId>,
+    pub duplicates_dropped: Vec<Option<TaskId>>,
     /// The finished tasks that stay, and why, in file order.
     pub kept: Vec<KeptTask>,
     /// The files' sizes afterwards, in bytes: (`tasks.json`, the archive).
@@ -45,7 +44,7 @@ pub struct ArchiveReport {
 /// it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct KeptTask {
-    pub id: ArchivedId,
+    pub id: Option<TaskId>,
     /// In words: `in open PR #7`, `finished in the last 14 days`, …
     pub reason: String,
 }
@@ -53,8 +52,8 @@ pub struct KeptTask {
 /// What `atm db archive` is asked for.
 #[derive(Debug, Clone, Default)]
 pub struct ArchiveRequest {
-    /// Only the finished tasks of these sprints (`--sprint`).
-    pub sprints: Vec<String>,
+    /// Only the finished tasks of these sprints (`--sprint`), each named in any case.
+    pub sprints: Vec<SprintId>,
     /// Only those finished before this date or time (`--before`).
     pub before: Option<String>,
     /// Keep those finished in the last this many days (`--keep-days`), instead of `meta.archive.keep_days`.
@@ -67,15 +66,15 @@ fn tasks_of(record: &ProjectRecord) -> impl Iterator<Item = &Task> {
     record.tasks().iter()
 }
 
-fn id_of(task: &Task) -> ArchivedId {
-    task.id().map(String::from)
+fn id_of(task: &Task) -> Option<TaskId> {
+    task.id().cloned()
 }
 
 /// Tasks in both files keep their `tasks.json` copy (see the module's documentation). The dropped IDs.
-fn drop_duplicates(record: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<ArchivedId> {
-    let ids: Vec<ArchivedId> = record.tasks().iter().map(id_of).collect();
+fn drop_duplicates(record: &ProjectRecord, archive: &mut ProjectRecord) -> Vec<Option<TaskId>> {
+    let ids: Vec<Option<TaskId>> = record.tasks().iter().map(id_of).collect();
     let archived = archive.tasks_mut();
-    let dropped: Vec<ArchivedId> = archived
+    let dropped: Vec<Option<TaskId>> = archived
         .iter()
         .map(id_of)
         .filter(|id| ids.contains(id))
@@ -99,14 +98,21 @@ fn parse_before(before: Option<&str>) -> Result<Option<Instant>> {
         .ok_or_else(|| Error::Invalid(format!("--before {before}: use a date like 2026-05-01")))
 }
 
-/// What an archive at `now` would do: (moving, dropped, kept). Drops the archive's duplicates.
+/// What an archive would do: the tasks it moves, the archive's duplicates it drops, the finished tasks it keeps.
+struct ArchivePlan {
+    moving: Vec<Task>,
+    dropped: Vec<Option<TaskId>>,
+    kept: Vec<KeptTask>,
+}
+
+/// What an archive at `now` would do. Drops the archive's duplicates.
 fn plan_archive(
     record: &ProjectRecord,
     archive: &mut ProjectRecord,
     request: &ArchiveRequest,
     before: Option<Instant>,
     now: Instant,
-) -> Result<(Vec<Task>, Vec<ArchivedId>, Vec<KeptTask>)> {
+) -> Result<ArchivePlan> {
     let vocab = Vocabulary::of_record(record)?;
     let dropped = drop_duplicates(record, archive);
     let mut moving: Vec<Task> = archivable_by(record, &vocab, before, request.keep_days, now)
@@ -120,10 +126,10 @@ fn plan_archive(
             let Some(sprint) = vocab.find_sprint(name) else {
                 return Err(Error::Invalid(format!(
                     "no sprint {}",
-                    atm_common::py::repr_str(name)
+                    atm_common::py::repr_str(name.as_str())
                 )));
             };
-            chosen.insert(sprint.id().to_string());
+            chosen.insert(sprint.id().clone());
         }
         moving.retain(|t| vocab.sprint_id_of(t).is_some_and(|id| chosen.contains(id)));
         names = Some(chosen);
@@ -137,7 +143,11 @@ fn plan_archive(
         names.as_ref(),
         now,
     );
-    Ok((moving, dropped, kept))
+    Ok(ArchivePlan {
+        moving,
+        dropped,
+        kept,
+    })
 }
 
 /// The tasks moved and the archive's duplicates dropped, at `now`: the archive gets them, and `tasks.json` the next
@@ -148,7 +158,7 @@ fn write_archive(
     moving: Vec<Task>,
     now: Instant,
 ) -> Result<()> {
-    let ids: Vec<ArchivedId> = moving.iter().map(id_of).collect();
+    let ids: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
     work.moving_into_archive();
     if keys_format(&work.record) {
         let next = next_task_number(&work.record, archive.tasks())?;
@@ -180,8 +190,11 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
         let store = project.store();
         let archived: Vec<Task> = store.list_archived()?.into_iter().cloned().collect();
         let mut archive = ProjectRecord::of(ProjectInfo::default(), archived);
-        let (moving, dropped, kept) =
-            plan_archive(store.record()?, &mut archive, request, before, now)?;
+        let ArchivePlan {
+            moving,
+            dropped,
+            kept,
+        } = plan_archive(store.record()?, &mut archive, request, before, now)?;
         return Ok(ArchiveReport {
             moved: moving.iter().map(id_of).collect(),
             duplicates_dropped: dropped,
@@ -192,8 +205,12 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
     let (moved, duplicates_dropped, kept) = project.change(|work: &mut ChangeData| {
         let record = work.record.clone();
         let mut archive = work.archive()?.clone();
-        let (moving, dropped, kept) = plan_archive(&record, &mut archive, request, before, now)?;
-        let ids: Vec<ArchivedId> = moving.iter().map(id_of).collect();
+        let ArchivePlan {
+            moving,
+            dropped,
+            kept,
+        } = plan_archive(&record, &mut archive, request, before, now)?;
+        let ids: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
         if !moving.is_empty() || !dropped.is_empty() {
             write_archive(work, archive, moving, now)?;
         }

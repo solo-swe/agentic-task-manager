@@ -18,7 +18,9 @@ use atm_common::archive::open_in_closed_sprints;
 use atm_common::ids::ProjectKey;
 use atm_common::py::repr_str;
 use atm_common::rules::ForeignDependency;
-use atm_common::{ForeignReference, MalformedField, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{
+    ForeignReference, MalformedField, ProjectRecord, Result, StatusId, Task, TaskId, Vocabulary,
+};
 
 use crate::edit::find_cycle;
 use crate::project::Project;
@@ -58,28 +60,24 @@ pub fn check_data(
     malformed::check_settings(record.info(), &vocab, &unusable, &mut errors);
     malformed::check_task_list(record, &mut errors);
     let tasks = record.tasks();
-    let mut ids: Vec<&str> = tasks.iter().filter_map(Task::id).collect();
-    ids.sort_unstable();
+    let mut ids: Vec<&TaskId> = tasks.iter().filter_map(Task::id).collect();
+    ids.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
     for (at, id) in ids.iter().enumerate() {
         let count = ids.iter().filter(|other| *other == id).count();
         if count > 1 && (at == 0 || ids[at - 1] != *id) {
             errors.push(format!("{id}: the ID is used by {count} tasks"));
         }
     }
-    let archived_ids: HashSet<String> = archived
-        .iter()
-        .filter_map(Task::id)
-        .map(String::from)
-        .collect();
-    let live_ids: HashSet<String> = ids.iter().map(|id| (*id).to_string()).collect();
-    let mut both: Vec<&String> = live_ids.intersection(&archived_ids).collect();
-    both.sort();
+    let archived_ids: HashSet<&TaskId> = archived.iter().filter_map(Task::id).collect();
+    let live_ids: HashSet<&TaskId> = ids.iter().copied().collect();
+    let mut both: Vec<&&TaskId> = live_ids.intersection(&archived_ids).collect();
+    both.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     for id in both {
         errors.push(format!(
             "{id}: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)"
         ));
     }
-    let known: HashSet<String> = live_ids.union(&archived_ids).cloned().collect();
+    let known: HashSet<&TaskId> = live_ids.union(&archived_ids).copied().collect();
     // A task's place in the list, what isn't a task counted
     let strays: Vec<usize> = record
         .malformed_task_entries()
@@ -88,8 +86,8 @@ pub fn check_data(
         .collect();
     let places = (1..).filter(|place| !strays.contains(place));
     for (task, place) in tasks.iter().zip(places) {
-        let id = task.id().filter(|id| !id.is_empty());
-        let record = id.map_or_else(|| format!("task #{place}"), String::from);
+        let id = task.id();
+        let record = id.map_or_else(|| format!("task #{place}"), ToString::to_string);
         required::check_task(&record, task, &mut errors);
         if let Some(id) = id {
             task::check_task(
@@ -107,7 +105,7 @@ pub fn check_data(
     }
     // The archived tasks, whole: no other check reads them
     for (at, task) in archived.iter().enumerate() {
-        let record = match task.id().filter(|id| !id.is_empty()) {
+        let record = match task.id() {
             Some(id) => format!("{id} in the archive"),
             None => format!("task #{} in the archive", at + 1),
         };
@@ -115,21 +113,22 @@ pub fn check_data(
         malformed::check_task(&record, task, &mut errors);
     }
     for t in open_in_closed_sprints(&vocab, record) {
-        let Some(id) = t.id.as_deref() else {
+        let Some(id) = t.id.as_ref() else {
             continue;
         };
         warnings.push(format!(
             "{id}: {} in the closed sprint {}, where the loop won't take it: atm sprint move {id} --to backlog (or \
              --to active)",
-            t.status.as_deref().unwrap_or("None"),
-            repr_str(&t.sprint)
+            t.status.as_ref().map_or("None", StatusId::as_str),
+            repr_str(t.sprint.as_str())
         ));
     }
     releases::check_sprint_releases(&vocab, &mut errors);
     releases::check_merged_releases(&vocab, tasks, &mut warnings);
     let refs: Vec<&Task> = tasks.iter().collect();
     if let Some(cycle) = find_cycle(&refs) {
-        errors.push(format!("dependency cycle: {}", cycle.join(" -> ")));
+        let shown: Vec<&str> = cycle.iter().map(|id| id.as_str()).collect();
+        errors.push(format!("dependency cycle: {}", shown.join(" -> ")));
     }
     (errors, warnings)
 }

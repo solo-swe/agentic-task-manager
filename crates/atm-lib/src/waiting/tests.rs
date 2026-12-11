@@ -24,7 +24,7 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
         waiting_for: &[],
         in_scope: true,
     };
-    let deps = ["T-2".to_string()];
+    let deps = [TaskReference::parse("T-2").unwrap()];
     let not_ready = Context {
         ready: false,
         waiting_for: &deps,
@@ -58,6 +58,15 @@ fn who_a_task_waits_on_for_every_kind_review_state_blocker_and_readiness() {
         (
             "review state waiting",
             reviewed("waiting"),
+            ready,
+            Some(WaitParty::Reviewer),
+            Some(AT),
+            Some(UserNeed::Review),
+            false,
+        ),
+        (
+            "a review state atm can't read: as none",
+            reviewed("later"),
             ready,
             Some(WaitParty::Reviewer),
             Some(AT),

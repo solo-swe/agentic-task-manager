@@ -6,7 +6,9 @@ use atm_common::archive::{archive_hint, open_in_closed_sprints};
 use atm_common::coordination::WaitingEntry;
 use atm_common::py::dumps;
 use atm_common::rules::unfinished_dependencies;
-use atm_common::{Claim, Kind, Result, Task, Vocabulary};
+use atm_common::{
+    Actor, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
+};
 
 use crate::loop_rules::{Selection, next_task};
 use crate::project::Project;
@@ -28,14 +30,12 @@ pub struct StatusReport {
     pub has_sprints: bool,
 }
 
-use atm_common::task_id as id_of;
-
 fn name_of(task: &Task) -> String {
     task.name().unwrap_or_default().to_string()
 }
 
-fn id(task: &Task) -> Option<String> {
-    task.id().map(String::from)
+fn id(task: &Task) -> Option<TaskId> {
+    task.id().cloned()
 }
 
 /// Counts of each value a task has for `key`, in the order they come.
@@ -53,15 +53,15 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
     let active = vocab.active_sprint()?;
     let in_active: Vec<&&Task> = tasks
         .iter()
-        .filter(|t| vocab.sprint_id_of(t) == Some(active.id().as_str()))
+        .filter(|t| vocab.sprint_id_of(t) == Some(active.id()))
         .collect();
     let given = |value: Option<&str>| value.filter(|v| !v.is_empty()).map(String::from);
     let kind = |t: &Task| t.kind(vocab);
     Some(SprintStatus {
-        id: Some(active.id().to_string()),
+        id: Some(active.id().clone()),
         goal: given(active.goal()),
         due: active.due().map(ToString::to_string),
-        release: active.release().map(ToString::to_string),
+        release: active.release().cloned(),
         start: active.started_at(),
         done: in_active
             .iter()
@@ -91,7 +91,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let all = store.list_tasks()?;
     let claims = store.read_coordination();
     let (file_bytes, archive_bytes) = store.sizes();
-    let archived = |id: &str| crate::query::archived_task(store, id);
+    let archived = |id: &TaskId| crate::query::archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &atm_common::ForeignReference| crate::foreign::status(runtime, other);
     let in_scope = Scope::new(vocab, scope)?;
@@ -105,7 +105,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let or_none = |text: Option<&str>| vec![text.unwrap_or("None").to_string()];
 
     // The vocabulary's statuses first, in its order, then the others as they come
-    let found = counts(&tasks, |t| or_none(t.status()));
+    let found = counts(&tasks, |t| or_none(t.status().map(StatusId::as_str)));
     let mut by_status = Tally::default();
     for s in &vocab.statuses {
         if let Some(n) = found.get(s.id.as_str()) {
@@ -122,16 +122,17 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .iter()
         .filter(|t| kind(t) == Some(Kind::Active))
         .map(|t| {
-            let claim = id_of(t).and_then(|id| claims.claim(id));
+            let claim = t.id().and_then(|id| claims.claim(id.as_str()));
             let by = claim
                 .as_ref()
                 .and_then(Claim::agent)
                 .filter(|a| !a.is_empty())
-                .or_else(|| t.worker());
+                .map(Actor::named)
+                .or_else(|| t.worker().cloned());
             WorkInProgress {
                 id: id(t),
                 name: name_of(t),
-                by: by.map(String::from),
+                by,
             }
         })
         .collect();
@@ -153,7 +154,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             id: id(t),
             name: name_of(t),
             elsewhere: None,
-            waiting_on: t.waiting_on().map(String::from),
+            waiting_on: t.waiting_on(),
             questions: t.questions().cloned().collect(),
         })
         .collect();
@@ -169,7 +170,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .collect();
 
     // Blocked or in review in another worktree (T-204): this worktree's copy doesn't say so until the branches merge
-    let listed: Vec<Option<String>> = blocked
+    let listed: Vec<Option<TaskId>> = blocked
         .iter()
         .map(|b| b.id.clone())
         .chain(in_review.iter().map(|r| r.id.clone()))
@@ -180,19 +181,19 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         if r == WaitingEntry::default() {
             continue;
         }
-        let task = r.task().map(String::from);
+        let task = r.task().cloned();
         if r.worktree() == here.as_deref() || listed.contains(&task) {
             continue;
         }
-        let name = r
-            .task()
-            .and_then(|id| tasks.iter().rev().find(|t| id_of(t) == Some(id)))
+        let name = task
+            .as_ref()
+            .and_then(|id| tasks.iter().rev().find(|t| t.id() == Some(id)))
             .map(|t| name_of(t))
             .unwrap_or_default();
         let elsewhere = Some(OtherCopy {
             branch: r.branch().map(String::from),
         });
-        if r.status().and_then(|s| vocab.kind_of_name(s)) == Some(Kind::Review) {
+        if r.status().and_then(|s| vocab.kind_of_status(s)) == Some(Kind::Review) {
             in_review.push(TaskInReview {
                 id: task,
                 name,
@@ -204,7 +205,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
                 id: task,
                 name,
                 elsewhere,
-                waiting_on: r.waiting_on().map(String::from),
+                waiting_on: r.waiting_on(),
                 questions: r.questions().cloned().collect(),
             });
         }
@@ -227,23 +228,34 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         now,
     )?;
     // The largest first, by their size as one line of JSON, then by ID (both from the largest down)
-    let mut largest: Vec<(usize, String, Option<String>)> = tasks
+    let mut largest: Vec<(usize, String, Option<TaskId>)> = tasks
         .iter()
         .map(|t| {
             let size = dumps(&serde_json::json!(t)).chars().count();
-            (size, t.id().unwrap_or("None").to_string(), id(t))
+            (
+                size,
+                t.id().map_or("None", TaskId::as_str).to_string(),
+                id(t),
+            )
         })
         .collect();
     largest.sort_by(|a, b| (b.0, &b.1).cmp(&(a.0, &a.1)));
 
-    let sprint_of = |t: &Task| vec![vocab.sprint_id_of(t).unwrap_or("backlog").to_string()];
+    let sprint_of = |t: &Task| {
+        vec![
+            vocab
+                .sprint_id_of(t)
+                .map_or("backlog", SprintId::as_str)
+                .to_string(),
+        ]
+    };
     let report = ProjectStatus {
         sprint: active_sprint(vocab, &all),
         tasks: tasks.len(),
         by_status,
         by_sprint: counts(&tasks, sprint_of),
-        by_type: counts(&tasks, |t| or_none(t.task_type())),
-        by_label: counts(&tasks, |t| t.labels().map(String::from).collect()),
+        by_type: counts(&tasks, |t| or_none(t.task_type().map(TypeId::as_str))),
+        by_label: counts(&tasks, |t| t.labels().map(ToString::to_string).collect()),
         in_progress,
         in_review,
         blocked,

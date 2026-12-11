@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use atm_common::task::HistoryEntry;
-use atm_common::{Instant, Kind, Task, Vocabulary};
+use atm_common::{Actor, Instant, Kind, Task, Vocabulary};
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
@@ -16,7 +16,7 @@ pub struct Span {
     pub from: Instant,
     pub to: Instant,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub by: Option<String>,
+    pub by: Option<Actor>,
 }
 
 /// A task's work: its spans in time order, and whether it is going on now. Served as the task views give it:
@@ -54,11 +54,11 @@ impl Serialize for Work {
 /// each one's `by` (none when empty).
 fn intervals<'t>(
     recorded: impl Iterator<Item = &'t HistoryEntry>,
-) -> Vec<(Instant, Instant, Option<String>)> {
+) -> Vec<(Instant, Instant, Option<Actor>)> {
     recorded
         .filter_map(|i| {
             let (from, to) = (i.from()?, i.to()?);
-            let by = i.by().filter(|by| !by.is_empty()).map(String::from);
+            let by = i.by().filter(|by| *by != "").cloned();
             (to >= from).then_some((from, to, by))
         })
         .collect()
@@ -113,9 +113,9 @@ fn less(from: Instant, to: Instant, waits: &[(Instant, Instant)]) -> Vec<(Instan
 /// finished task without a known end has a zero-length span at its start.
 #[must_use]
 pub fn work_of(vocab: &Vocabulary, task: &Task, now: Instant) -> Option<Work> {
-    let mut stretches: Vec<(Instant, Instant, Option<String>)> = intervals(task.attempts());
+    let mut stretches: Vec<(Instant, Instant, Option<Actor>)> = intervals(task.attempts());
     if let Some((from, to)) = current(vocab, task, now) {
-        stretches.push((from, to, task.worker().map(String::from)));
+        stretches.push((from, to, task.worker().cloned()));
     }
     if stretches.is_empty() {
         return None;

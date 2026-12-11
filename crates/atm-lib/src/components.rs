@@ -13,8 +13,7 @@ pub use moving::ComponentMove;
 pub use rename::{RenamedComponent, rename_component};
 
 use atm_common::py::repr_str;
-use atm_common::vocabulary::REVIEW_MODES;
-use atm_common::{Component, ComponentId, Error, Result, Vocabulary};
+use atm_common::{Component, ComponentId, Error, Label, Result, ReviewMode, Vocabulary};
 use atm_db::working::ChangeData;
 use serde::Serialize;
 
@@ -26,7 +25,7 @@ fn invalid(message: impl Into<String>) -> Error {
 }
 
 /// The place of component `id` among the project's; refused, naming the components there, when there is none.
-fn component_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
+fn component_place(vocab: &Vocabulary, id: &ComponentId) -> Result<usize> {
     vocab
         .components
         .iter()
@@ -40,7 +39,7 @@ fn component_place(vocab: &Vocabulary, id: &str) -> Result<usize> {
             };
             invalid(format!(
                 "no component {}; the components: {listed}",
-                repr_str(id)
+                repr_str(id.as_str())
             ))
         })
 }
@@ -101,17 +100,10 @@ pub fn list_components(project: &Project) -> Result<Vec<ListedComponent>> {
         .collect())
 }
 
-/// Globs are never empty, and a review mode (empty: none) is one atm knows.
-fn check_options(globs: &[String], review: Option<&str>) -> Result<()> {
+/// Globs are never empty.
+fn check_globs(globs: &[String]) -> Result<()> {
     if globs.iter().any(String::is_empty) {
         return Err(invalid("--path needs a glob, e.g. 'dashboard/**'"));
-    }
-    if let Some(review) = review.filter(|r| !r.is_empty() && !REVIEW_MODES.contains(r)) {
-        return Err(invalid(format!(
-            "--review {}: use one of {}",
-            repr_str(review),
-            REVIEW_MODES.join(", ")
-        )));
     }
     Ok(())
 }
@@ -120,18 +112,17 @@ fn check_options(globs: &[String], review: Option<&str>) -> Result<()> {
 /// drops it from `meta.labels`; `assign` gives it to every task whose files its globs match. One change.
 ///
 /// # Errors
-/// A malformed ID, glob or review mode, `--assign` without a glob, a component already there, a label no task has.
+/// A malformed glob, `--assign` without a glob, a component already there, a label no task has.
 pub fn add_component(
     project: &mut Project,
-    id: &str,
+    new_id: &ComponentId,
     label: Option<&str>,
     paths: &[String],
-    review: Option<&str>,
-    from_label: Option<&str>,
+    review: Option<ReviewMode>,
+    from_label: Option<&Label>,
     assign: bool,
 ) -> Result<(Component, ComponentMove)> {
-    let new_id = ComponentId::parse(id)?;
-    check_options(paths, review)?;
+    check_globs(paths)?;
     if assign && paths.is_empty() {
         return Err(invalid(
             "--assign gives the component to the tasks its globs match: it needs --path",
@@ -139,10 +130,10 @@ pub fn add_component(
     }
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
-        if vocab.find_component(id).is_some() {
+        if vocab.find_component(new_id).is_some() {
             return Err(invalid(format!(
                 "there is already a component {} (atm component edit changes it)",
-                repr_str(id)
+                repr_str(new_id.as_str())
             )));
         }
         // The name shown: the label given, else the label's own text (meta.labels), else none
@@ -151,13 +142,12 @@ pub fn add_component(
             .map(String::from)
             .or_else(|| {
                 from_label
-                    .filter(|l| !l.is_empty())
                     .and_then(|l| work.record.label_text(l))
                     .map(String::from)
             });
         let mut component = Component::new(new_id.clone(), shown.as_deref(), paths);
-        if let Some(review) = review.filter(|r| !r.is_empty()) {
-            component.set_review(Some(review.to_string()));
+        if review.is_some() {
+            component.set_review(review);
         }
         let mut components = vocab.components.clone();
         components.push(component.clone());

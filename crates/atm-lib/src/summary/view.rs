@@ -1,8 +1,11 @@
 //! The summary as it is served (docs/multi-project-api.md §3.2): each struct's fields in the order the dashboard has
 //! always had them, a task's `key` last and only in a keys-format project.
 
-use atm_common::review::ReviewRef;
-use atm_common::{Date, Instant, ProjectKey, ReleaseId, SprintId, SprintState};
+use atm_common::review::{ReviewId, ReviewRef};
+use atm_common::{
+    Actor, BlockedOn, Date, Instant, Label, PriorityId, ProjectKey, ReleaseId, SprintId,
+    SprintState, TaskId, TaskKey, TaskReference, TypeId,
+};
 use serde::Serialize;
 
 use crate::sprints::{SprintDeadline, SprintProgress};
@@ -30,35 +33,36 @@ pub struct ActiveSprint {
     pub goal: Option<String>,
 }
 
-/// A live claim: the task an agent works on, and where.
+/// A live claim: the task an agent works on, and where. A claim whose task isn't one atm can read names none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AgentAtWork {
-    pub task: Option<String>,
+    pub task: Option<TaskId>,
     /// The task's name, capped; empty for a task not in the list.
     pub name: String,
-    pub agent: Option<String>,
+    pub agent: Option<Actor>,
+    /// The git branch the claim was made on, as git names it.
     pub branch: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
+    pub key: Option<TaskKey>,
 }
 
 /// A task named by the summary: what the loop takes next.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NamedTask {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
+    pub key: Option<TaskKey>,
 }
 
 /// The task finished last.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FinishedTask {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     pub name: String,
     pub completed_at: Option<Instant>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
+    pub key: Option<TaskKey>,
 }
 
 /// Why a task needs the user.
@@ -73,11 +77,11 @@ pub enum UserNeedReason {
 /// A task that needs the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskForYou {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     pub name: String,
     pub reason: UserNeedReason,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
+    pub key: Option<TaskKey>,
 }
 
 /// How many things need the user, by why.
@@ -101,7 +105,7 @@ impl NeedsYouCounts {
 /// A code review waiting on the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewForYou {
-    pub id: String,
+    pub id: ReviewId,
     pub reference: ReviewRef,
     pub title: String,
     pub why: &'static str,
@@ -113,8 +117,16 @@ pub struct PullRequestLine {
     pub number: i64,
     /// Its web address; none when no task recorded one that is a web address.
     pub url: Option<String>,
-    /// `open`, or `merged` once a task of it is merged.
-    pub state: &'static str,
+    pub state: PullRequestState,
+}
+
+/// Where a pull request recorded on the tasks stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullRequestState {
+    Open,
+    /// A task of it is merged.
+    Merged,
 }
 
 /// The project card's git line.
@@ -134,13 +146,13 @@ pub enum CardFacts {
         with_user: bool,
         /// The unfinished dependencies it waits for.
         #[serde(skip_serializing_if = "Vec::is_empty")]
-        waiting_for: Vec<String>,
+        waiting_for: Vec<TaskReference>,
         /// Them as people read them, with task keys.
         #[serde(skip_serializing_if = "Option::is_none")]
         waiting_for_labels: Option<Vec<String>>,
     },
     Active {
-        by: Option<String>,
+        by: Option<Actor>,
         since: Option<Instant>,
     },
     Review {
@@ -150,7 +162,7 @@ pub enum CardFacts {
     },
     Blocked {
         since: Option<Instant>,
-        waiting_on: Option<String>,
+        waiting_on: Option<BlockedOn>,
         questions: usize,
     },
     Done {
@@ -161,17 +173,17 @@ pub enum CardFacts {
 /// What a project's Kanban card shows, nothing more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BoardCard {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     pub name: String,
     #[serde(rename = "type")]
-    pub task_type: Option<String>,
-    pub sprint: Option<String>,
-    pub priority: String,
-    pub labels: Vec<String>,
+    pub task_type: Option<TypeId>,
+    pub sprint: Option<SprintId>,
+    pub priority: PriorityId,
+    pub labels: Vec<Label>,
     #[serde(flatten)]
     pub facts: CardFacts,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
+    pub key: Option<TaskKey>,
 }
 
 /// A column: its first cards, and how many there are in all (for "+ N more").

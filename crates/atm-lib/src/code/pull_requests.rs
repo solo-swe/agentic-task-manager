@@ -4,7 +4,8 @@
 use atm_common::py::repr_str;
 use atm_common::repository::web_address;
 use atm_common::{
-    Error, Instant, Kind, ProjectRecord, PullRequestRef, ReleaseState, Result, Task, Vocabulary,
+    Error, Instant, Kind, ProjectRecord, PullRequestRef, ReleaseId, ReleaseState, Result, Task,
+    TaskId, Vocabulary,
 };
 use atm_db::working::ChangeData;
 use serde::{Serialize, Serializer};
@@ -20,10 +21,10 @@ use crate::project::Project;
 /// `data:`, docs/security-review.md F9), an unknown task (then none is recorded).
 pub fn record_pr(
     project: &mut Project,
-    ids: &[String],
+    ids: &[TaskId],
     number: i64,
     url: &str,
-) -> Result<Vec<String>> {
+) -> Result<Vec<TaskId>> {
     if number <= 0 {
         return Err(Error::Invalid(
             "--number must be a positive whole number".into(),
@@ -47,7 +48,7 @@ pub fn record_pr(
             let task = &mut work.tasks()[at];
             task.record_pull_request(number, url);
             task.touch(actor.as_ref(), stamp);
-            recorded.push(task.id().unwrap_or_default().to_string());
+            recorded.extend(task.id().cloned());
         }
         Ok(recorded)
     })
@@ -57,25 +58,21 @@ fn pr_number(task: &Task) -> Option<i64> {
     task.pull_request_number()
 }
 
-fn id_of(task: &Task) -> String {
-    task.id().unwrap_or_default().to_string()
-}
-
-/// A planned release a merge didn't complete, and its tasks not merged yet.
+/// A planned release a merge didn't complete, and its tasks not merged yet (those with an ID).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingRelease {
-    pub release: String,
-    pub waiting: Vec<String>,
+    pub release: ReleaseId,
+    pub waiting: Vec<TaskId>,
 }
 
 /// What recording a PR's merge did: the tasks it merged, those already merged, the releases it completed and those
-/// it left planned.
+/// it left planned. A task without an ID is in no list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MergeRecord {
     pub pr: i64,
-    pub tasks: Vec<String>,
-    pub already: Vec<String>,
-    pub released: Vec<String>,
+    pub tasks: Vec<TaskId>,
+    pub already: Vec<TaskId>,
+    pub released: Vec<ReleaseId>,
     /// Served as a map of each release to its waiting tasks, in the releases' order.
     #[serde(serialize_with = "pending_map")]
     pub pending: Vec<PendingRelease>,
@@ -96,10 +93,10 @@ fn release_with_merge(
     merged: &[usize],
     pr: i64,
     at: Instant,
-) -> Result<(Vec<String>, Vec<PendingRelease>)> {
+) -> Result<(Vec<ReleaseId>, Vec<PendingRelease>)> {
     let vocab = Vocabulary::of_record(record)?;
     let tasks: Vec<Task> = record.tasks().to_vec();
-    let touched: Vec<&str> = merged
+    let touched: Vec<&ReleaseId> = merged
         .iter()
         .filter_map(|i| vocab.effective_release(&tasks[*i]))
         .collect();
@@ -109,21 +106,18 @@ fn release_with_merge(
     let (mut released, mut pending) = (Vec::new(), Vec::new());
     let mut all = vocab.releases.clone();
     for release in &mut all {
-        if !touched.contains(&release.id().as_str()) || release.state() != ReleaseState::Planned {
+        if !touched.contains(&release.id()) || release.state() != ReleaseState::Planned {
             continue;
         }
-        let id = release.id().to_string();
+        let id = release.id().clone();
         let mine: Vec<&Task> = tasks
             .iter()
-            .filter(|t| vocab.effective_release(t) == Some(id.as_str()))
+            .filter(|t| vocab.effective_release(t) == Some(&id))
             .filter(|t| t.kind(&vocab) != Some(Kind::Skipped))
             .collect();
-        let waiting: Vec<String> = mine
-            .iter()
-            .filter(|t| !t.is_merged())
-            .map(|t| id_of(t))
-            .collect();
-        if !waiting.is_empty() {
+        let unmerged: Vec<&&Task> = mine.iter().filter(|t| !t.is_merged()).collect();
+        let waiting: Vec<TaskId> = unmerged.iter().filter_map(|t| t.id().cloned()).collect();
+        if !unmerged.is_empty() {
             pending.push(PendingRelease {
                 release: id,
                 waiting,
@@ -172,13 +166,13 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Resu
         let (mut changed, mut already) = (Vec::new(), Vec::new());
         for i in &in_pr {
             let task = &mut work.tasks()[*i];
-            let id = id_of(task);
+            let id = task.id().cloned();
             if task.is_merged() {
-                already.push(id);
+                already.extend(id);
             } else {
                 task.record_merge(when);
                 task.touch(actor.as_ref(), stamp);
-                changed.push(id);
+                changed.extend(id);
             }
         }
         let (released, pending) = release_with_merge(&mut work.record, &in_pr, pr, when)?;

@@ -3,7 +3,7 @@
 //! and the IDs a task may name. Listing, defining and changing them is atm-lib's.
 
 use crate::error::{Error, Result};
-use crate::ids::ComponentId;
+use crate::ids::{ComponentId, ProjectPath};
 use crate::py::repr_str;
 use crate::vocabulary::Vocabulary;
 
@@ -130,12 +130,16 @@ pub(crate) fn glob_matches(path: &str, glob: &str) -> bool {
 
 /// The components the files are in, in the project's order.
 #[must_use]
-pub fn suggest_components(vocab: &Vocabulary, files: &[impl AsRef<str>]) -> Vec<String> {
+pub fn suggest_components<'a>(
+    vocab: &Vocabulary,
+    files: impl IntoIterator<Item = &'a ProjectPath>,
+) -> Vec<ComponentId> {
+    let files: Vec<&ProjectPath> = files.into_iter().collect();
     vocab
         .components
         .iter()
-        .filter(|c| files.iter().any(|f| c.holds(f.as_ref())))
-        .map(|c| c.id().to_string())
+        .filter(|c| files.iter().any(|f| c.holds(f)))
+        .map(|c| c.id().clone())
         .collect()
 }
 
@@ -194,7 +198,10 @@ mod tests {
             {"id": "cli", "paths": ["atm-cli/**"]},
             {"id": "ui", "paths": ["dashboard/**"]}
         ]}));
-        let files = ["dashboard/a.ts", "README.md", "atm-cli/x.py"];
+        let files: Vec<ProjectPath> = ["dashboard/a.ts", "README.md", "atm-cli/x.py"]
+            .iter()
+            .map(|f| ProjectPath::parse(f).unwrap())
+            .collect();
         assert_eq!(suggest_components(&v, &files), ["cli", "ui"]);
     }
 

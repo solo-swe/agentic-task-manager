@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use atm_common::TaskId;
 use serde_json::{Value, json};
 
 use super::super::test_support::{typed_task, vocabulary};
@@ -9,11 +10,14 @@ use super::check_resolution;
 
 /// The errors for task `id` with `fields`, the project's tasks being T-0 to T-4
 fn errors(id: &str, fields: &Value) -> Vec<String> {
-    let known: HashSet<String> = (0..5).map(|n| format!("T-{n}")).collect();
+    let ids: Vec<TaskId> = (0..5)
+        .map(|n| TaskId::parse(&format!("T-{n}")).unwrap())
+        .collect();
+    let known: HashSet<&TaskId> = ids.iter().collect();
     let mut errors = Vec::new();
     check_resolution(
         &vocabulary(&json!({})),
-        id,
+        &TaskId::parse(id).unwrap(),
         &typed_task(id, fields),
         &known,
         &mut errors,
@@ -39,12 +43,9 @@ fn a_resolution_is_one_of_four_on_a_done_or_skipped_task() {
             "{status} {resolution}"
         );
     }
-    assert_eq!(
-        errors("T-1", &json!({"status": "done", "resolution": "fixed"})),
-        ["T-1: the resolution 'fixed' is not one of done, wont_do, duplicate, obsolete"]
-    );
-    // One atm can't read, or an empty one, is none (the typed report names the first)
-    for none in [json!(1), json!("")] {
+    // One atm can't read (no resolution it knows, or not a text), or an empty one, is none: the typed report names
+    // the first two
+    for none in [json!("fixed"), json!(1), json!("")] {
         assert_eq!(
             errors("T-1", &json!({"status": "todo", "resolution": none})),
             Vec::<String>::new(),

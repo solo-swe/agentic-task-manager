@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use atm_common::document::DocumentSubmodule;
 pub use atm_common::document::ListedSubmodule;
-use atm_common::{Error, FileStamp, Result};
+use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 
 use crate::git::GitAnswer;
 use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
@@ -269,7 +269,7 @@ impl GitVcs {
         let sub = self.beside(&self.root.join(&folder));
         if let Some(nested) = sub.submodule_of(&inside) {
             return Some(DocumentSubmodule {
-                path: format!("{folder}/{}", nested.path),
+                path: ProjectPath::parse(&format!("{folder}/{}", nested.path)).ok()?,
                 ..nested
             });
         }
@@ -277,8 +277,8 @@ impl GitVcs {
             .remote_url()
             .and_then(|r| atm_common::repository::repository_url(&r));
         Some(DocumentSubmodule {
-            path: folder,
-            commit: sub.head(),
+            path: ProjectPath::parse(&folder).ok()?,
+            commit: sub.head().and_then(|h| ObjectId::parse(&h).ok()),
             repository,
         })
     }
@@ -309,10 +309,12 @@ impl GitVcs {
             if meta.starts_with("160000 ") {
                 let checked_out =
                     std::fs::symlink_metadata(self.root.join(path).join(".git")).is_ok();
-                listing.submodules.push(ListedSubmodule {
-                    path: path.to_string(),
-                    checked_out,
-                });
+                // A folder git records is a path in the repository; one that couldn't be has no files to list
+                if let Ok(path) = ProjectPath::parse(path) {
+                    listing
+                        .submodules
+                        .push(ListedSubmodule { path, checked_out });
+                }
             } else if listing.files.last().is_none_or(|f| f.path != path) {
                 listing.files.push(ListedFile {
                     path: path.to_string(),

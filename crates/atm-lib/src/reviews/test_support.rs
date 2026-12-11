@@ -109,7 +109,17 @@ pub(crate) fn as_actor(project: Project, actor: &str) -> Project {
 
 /// Task `id` as stored now
 pub(crate) fn task(project: &Project, id: &str) -> Value {
-    serde_json::to_value(project.store().get_task(id).unwrap().unwrap()).unwrap()
+    serde_json::to_value(project.store().get_task(&tid(id)).unwrap().unwrap()).unwrap()
+}
+
+/// `id` as a task's ID
+pub(crate) fn tid(id: &str) -> atm_common::TaskId {
+    atm_common::TaskId::parse(id).unwrap()
+}
+
+/// `ids` as tasks' IDs
+pub(crate) fn tids(ids: &[&str]) -> Vec<atm_common::TaskId> {
+    ids.iter().map(|id| tid(id)).collect()
 }
 
 /// Task `id`'s notes' texts, in order

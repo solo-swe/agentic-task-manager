@@ -54,7 +54,8 @@ fn its_project_is_the_same_each_time_it_is_asked_for() {
         json!([]),
         json!({}),
     );
-    atm_lib::edit::relabel(f.project().unwrap(), "ui", "front").unwrap();
+    let label = |name: &str| atm_common::Label::parse(name).unwrap();
+    atm_lib::edit::relabel(f.project().unwrap(), &label("ui"), &label("front")).unwrap();
     let again = serde_json::to_value(f.project().unwrap().store().record().unwrap()).unwrap();
     assert_eq!(again["tasks"][0]["labels"], json!(["front"]));
 }

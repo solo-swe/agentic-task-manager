@@ -1,7 +1,7 @@
 //! What the code module's tests share (ATM-918): a project on the in-memory store at a fixed time. Their repository is
 //! atm-vcs's `FakeRepository`.
 
-use atm_common::Task;
+use atm_common::{Task, TaskId};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
@@ -42,5 +42,10 @@ pub(super) fn project(
 
 /// Task `id` as the project's task file has it now.
 pub(super) fn stored(project: &Project, id: &str) -> Value {
-    serde_json::to_value(project.store().get_task(id).unwrap().unwrap()).unwrap()
+    serde_json::to_value(project.store().get_task(&tid(id)).unwrap().unwrap()).unwrap()
+}
+
+/// A task's ID, as the commands take it
+pub(super) fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).expect("a task ID")
 }

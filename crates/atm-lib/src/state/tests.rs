@@ -12,6 +12,10 @@ fn vocab() -> Vocabulary {
     Vocabulary::default()
 }
 
+fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).unwrap()
+}
+
 /// What a test gives a command, as a front end's options are: each text as given, built into the command's
 /// [`StatusCommand`] by [`change_of`] as `atm task state` builds it.
 #[derive(Debug, Clone, Default)]
@@ -36,7 +40,12 @@ fn change_of(command: Command, given: &Given) -> Result<StatusCommand> {
         Command::Review => StatusCommand::Review { note },
         Command::Done => StatusCommand::Done {
             note,
-            commit: given.commit.as_deref().and_then(Commit::of),
+            commit: given
+                .commit
+                .as_deref()
+                .filter(|c| !c.is_empty())
+                .map(CommitSha::parse)
+                .transpose()?,
         },
         Command::Fail => StatusCommand::Fail { reason },
         Command::Release => StatusCommand::Release { handoff: note },
@@ -51,7 +60,7 @@ fn change_of(command: Command, given: &Given) -> Result<StatusCommand> {
                 .map(|q| Question::try_from(q.as_str()))
                 .collect::<Result<Vec<_>>>()?;
             StatusCommand::Block {
-                on: BlockedOn::parse(given.waiting_on.as_deref())?,
+                on: blocked_on(given.waiting_on.as_deref())?,
                 cause: BlockCause::new(questions, reason)?,
             }
         }
@@ -67,7 +76,7 @@ fn change_of(command: Command, given: &Given) -> Result<StatusCommand> {
         Command::Skip => StatusCommand::Skip {
             resolution: SkipResolution::parse(
                 given.resolution.as_deref(),
-                given.duplicate_of.clone().map(TaskId::new),
+                given.duplicate_of.as_deref().map(tid),
             )?,
             reason,
         },
@@ -80,8 +89,8 @@ fn run(
     command: Command,
     given: &Given,
     actor: Option<&Actor>,
-) -> Result<Option<String>> {
-    let none = |_: &str| Ok(None);
+) -> Result<Option<StatusId>> {
+    let none = |_: &TaskId| Ok(None);
     change_status(
         t,
         &change_of(command, given)?,
@@ -254,7 +263,7 @@ fn the_destinations_agree_with_the_table() {
 
 #[test]
 fn start_needs_done_dependencies_and_records_who() {
-    let none = |_: &str| Ok(None);
+    let none = |_: &TaskId| Ok(None);
     let dep = task(json!({"id": "T-0", "status": "todo"}));
     let mut t = task(json!({"id": "T-1", "status": "todo", "dependencies": ["T-0"]}));
     let error = change_status(
@@ -279,7 +288,7 @@ fn start_needs_done_dependencies_and_records_who() {
             Some(&Actor::named("bob"))
         )
         .unwrap(),
-        Some("todo".into())
+        Some(StatusId::parse("todo").unwrap())
     );
     assert_eq!(
         json!(t),
@@ -519,8 +528,8 @@ fn run_in(
     t: &mut Task,
     command: Command,
     given: &Given,
-) -> Result<Option<String>> {
-    let none = |_: &str| Ok(None);
+) -> Result<Option<StatusId>> {
+    let none = |_: &TaskId| Ok(None);
     let change = change_of(command, given)?;
     let status = given.status.as_deref();
     change_status(t, &change, status, vocab, &[], None, STAMP, &none, &|_| {
@@ -760,15 +769,16 @@ fn a_refusal_names_every_status_the_command_applies_to() {
 
 #[test]
 fn a_task_without_a_known_status_counts_as_to_do() {
-    // Its status before is what it had: none when it had none, or not as text
+    // Its status before is what it had: none when it had none, or not as a status's ID
     for (status, before) in [
         (json!(null), None),
         (json!(7), None),
+        (json!("not a status"), None),
         (json!("nonsense"), Some("nonsense")),
     ] {
         let mut t = task(json!({"id": "T-1", "status": status}));
         let previous = run(&mut t, Command::Start, &Given::default(), None).unwrap();
-        assert_eq!(previous.as_deref(), before);
+        assert_eq!(previous.as_ref().map(StatusId::as_str), before);
         assert_eq!(json!(t)["status"], json!("in_progress"));
     }
 }
@@ -779,13 +789,13 @@ fn a_dependency_is_done_when_it_is_finished_or_archived() {
     const OTHER_WORKING: &str = "b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a02";
     const OTHER_GONE: &str = "c-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a03";
     let archived =
-        |id: &str| Ok((id == "T-A").then(|| task(json!({"id": "T-A", "status": "done"}))));
+        |id: &TaskId| Ok((*id == "T-A").then(|| task(json!({"id": "T-A", "status": "done"}))));
     // Another project's task, as its project says (ADR-007 §7)
     let foreign = |other: &atm_common::ForeignReference| {
         let found = |met, status: &str| {
             Some(atm_common::rules::ForeignDependency {
                 met,
-                status: Some(status.into()),
+                status: Some(StatusId::parse(status).unwrap()),
             })
         };
         match other.to_string().as_str() {
@@ -945,12 +955,13 @@ fn a_commands_arguments_are_refused_as_it_is_made() {
     assert!(given_note(Some(&long)).is_err());
     for name in [None, Some(""), Some("x"), Some("User")] {
         assert_eq!(
-            BlockedOn::parse(name).unwrap_err().to_string(),
+            blocked_on(name).unwrap_err().to_string(),
             "--on must be user or agent",
             "{name:?}"
         );
     }
-    assert_eq!(BlockedOn::parse(Some("agent")).unwrap().as_str(), "agent");
+    assert_eq!(blocked_on(Some("agent")).unwrap(), BlockedOn::Agent);
+    assert_eq!(blocked_on(Some("user")).unwrap(), BlockedOn::User);
     let why = NoteText::try_from("why").unwrap();
     for (questions, reason, ok) in [
         (vec![], None, false),
@@ -984,7 +995,7 @@ fn a_commands_arguments_are_refused_as_it_is_made() {
             Some("duplicate"),
             Some("T-0"),
             Ok(SkipResolution::Duplicate {
-                of: Some(TaskId::new("T-0")),
+                of: Some(tid("T-0")),
             }),
         ),
         (
@@ -1003,7 +1014,7 @@ fn a_commands_arguments_are_refused_as_it_is_made() {
             Err("--duplicate-of goes with --resolution duplicate"),
         ),
     ] {
-        let parsed = SkipResolution::parse(resolution, of.map(TaskId::new));
+        let parsed = SkipResolution::parse(resolution, of.map(tid));
         assert_eq!(
             parsed.map_err(|e| e.to_string()),
             expected.map_err(String::from),
@@ -1027,8 +1038,6 @@ fn a_commands_arguments_are_refused_as_it_is_made() {
     );
     let error = StatusCommand::decision(Command::Start, None, None).unwrap_err();
     assert_eq!(error.to_string(), "start isn't a review's decision");
-    assert_eq!(Commit::of(""), None);
-    assert_eq!(Commit::of("abc").unwrap().as_str(), "abc");
 }
 
 /// What a command carries, as the records a clone's worktrees share keep it: its reason, its answers, the task a
@@ -1047,7 +1056,7 @@ fn a_command_says_its_reason_answers_and_duplicate() {
     };
     let duplicate = StatusCommand::Skip {
         resolution: SkipResolution::Duplicate {
-            of: Some(TaskId::new("T-0")),
+            of: Some(tid("T-0")),
         },
         reason: Some(why.clone()),
     };
@@ -1055,7 +1064,7 @@ fn a_command_says_its_reason_answers_and_duplicate() {
     assert_eq!(unblock.reason(), None, "a handoff isn't a reason");
     assert_eq!(unblock.answers(), [answer]);
     assert_eq!(block.answers(), []);
-    assert_eq!(duplicate.duplicate_of(), Some(&TaskId::new("T-0")));
+    assert_eq!(duplicate.duplicate_of(), Some(&tid("T-0")));
     assert_eq!(duplicate.reason(), Some(&why));
     assert_eq!(StatusCommand::Start.duplicate_of(), None);
     for command in Command::ALL {

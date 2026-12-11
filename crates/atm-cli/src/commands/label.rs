@@ -1,8 +1,8 @@
 //! `atm label`: the tasks' labels (T-499). A label lives on each task that has it; `rename` changes it on all of them.
 
-use atm_common::Result;
+use atm_common::{Label, Result};
 use atm_lib::Project;
-use atm_lib::edit::relabel;
+use atm_lib::edit::{no_task_with_label, relabel};
 use clap::Subcommand;
 use serde_json::json;
 
@@ -38,7 +38,10 @@ pub fn run(command: LabelCommand, ctx: Context, folder: &mut WorkingFolder) -> R
 
 /// `atm label rename` in `project`.
 fn rename(project: &mut Project, ctx: Context, label: &str, new: &str) -> Result<()> {
-    let renamed = relabel(project, label, new)?;
+    let to = Label::parse(new)?;
+    // A label to find: one that can't be a label is on no task
+    let from = Label::parse(label).map_err(|_| no_task_with_label(label))?;
+    let renamed = relabel(project, &from, &to)?;
     if ctx.json {
         print_json(&json!({
             "from": label,

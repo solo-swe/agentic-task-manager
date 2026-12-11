@@ -9,8 +9,8 @@ use atm_common::keys::task_order;
 use atm_common::py::repr_str;
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::{
-    CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint,
-    SprintState, Task, Vocabulary,
+    CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, ReviewState,
+    Sprint, SprintId, SprintState, Task, TaskId, TypeId, Vocabulary,
 };
 
 pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
@@ -22,19 +22,17 @@ pub struct Selection {
     /// Named sprints.
     pub sprints: Vec<String>,
     /// These tasks, in this order.
-    pub tasks: Vec<String>,
+    pub tasks: Vec<TaskId>,
     /// Every task: the active sprint, then the planned ones in order, then the backlog.
     pub all: bool,
     /// The tasks in no sprint.
     pub backlog: bool,
     /// Only tasks of this type.
-    pub task_type: Option<String>,
+    pub task_type: Option<TypeId>,
 }
 
-use atm_common::task_id as id_of;
-
 fn sprint_id<'v>(vocab: &'v Vocabulary, task: &Task) -> Option<&'v str> {
-    vocab.sprint_id_of(task)
+    vocab.sprint_id_of(task).map(SprintId::as_str)
 }
 
 /// The tasks a selection covers, in any status, with each one's rank in the selection's own order and the words for
@@ -62,8 +60,8 @@ fn select<'t>(
         let missing: Vec<&str> = sel
             .tasks
             .iter()
-            .map(String::as_str)
-            .filter(|i| !tasks.iter().any(|t| id_of(t) == Some(i)))
+            .filter(|i| !tasks.iter().any(|t| t.id() == Some(*i)))
+            .map(TaskId::as_str)
             .collect();
         if !missing.is_empty() {
             return Err(Error::Invalid(format!(
@@ -72,9 +70,9 @@ fn select<'t>(
             )));
         }
         scope = "the listed tasks".into();
-        let order: Vec<String> = sel.tasks.clone();
+        let order: Vec<TaskId> = sel.tasks.clone();
         // The last place an ID is listed, as a dict of the IDs by place has it
-        Box::new(move |t| id_of(t).and_then(|id| order.iter().rposition(|o| o == id)))
+        Box::new(move |t| t.id().and_then(|id| order.iter().rposition(|o| o == id)))
     } else if sel.all {
         // The active sprint, then the planned ones in order, then the backlog (closed sprints' leftovers before it)
         let n = sprints.len();
@@ -103,7 +101,10 @@ fn select<'t>(
     } else if !sel.sprints.is_empty() {
         let mut named = Vec::new();
         for name in &sel.sprints {
-            let sprint = vocab.find_sprint(name).ok_or_else(|| {
+            let found = SprintId::parse(name)
+                .ok()
+                .and_then(|name| vocab.find_sprint(&name));
+            let sprint = found.ok_or_else(|| {
                 let ids: Vec<String> = sprints.iter().map(names_of).collect();
                 let known = if ids.is_empty() {
                     "none".to_string()
@@ -168,7 +169,7 @@ fn select<'t>(
         let type_ok = sel
             .task_type
             .as_ref()
-            .is_none_or(|ty| t.task_type() == Some(ty.as_str()));
+            .is_none_or(|ty| t.task_type() == Some(ty));
         if let (Some(r), true) = (keep_and_rank(t), type_ok) {
             kept.push(*t);
             rank.push(r);
@@ -188,7 +189,7 @@ fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&str>, now: Ins
     let Some(agent) = agent.filter(|a| !a.is_empty()) else {
         return true;
     };
-    if task.started_by() == Some(agent) {
+    if task.started_by().is_some_and(|by| *by == agent) {
         return true;
     }
     let Some(reviewed) = task.reviewed_at() else {
@@ -263,7 +264,7 @@ pub fn loop_order<'t>(
     let mut candidates: Vec<(&Task, bool, usize)> = Vec::new();
     for (t, r) in selected.tasks.iter().zip(&selected.rank) {
         let rework = kind(t) == Some(Kind::Review)
-            && atm_common::rules::awaits_agent(t.review_state())
+            && t.review_state().is_some_and(ReviewState::awaits_agent)
             && offered_to(record, t, agent, now);
         if rework {
             candidates.push((t, true, *r));
@@ -288,7 +289,7 @@ pub fn loop_order<'t>(
     taken.extend(store.claimed().chain(store.completed()).map(String::from));
     let mut ready = Vec::new();
     for c in &candidates {
-        if id_of(c.0).is_some_and(|id| taken.contains(id))
+        if c.0.id().is_some_and(|id| taken.contains(id.as_str()))
             || !unfinished_dependencies(vocab, tasks, c.0, archived, foreign)?.is_empty()
         {
             continue;
@@ -343,7 +344,7 @@ pub fn next_task<'t>(
     }
     let ids = |list: &[&Task]| {
         list.iter()
-            .filter_map(|t| id_of(t))
+            .filter_map(|t| t.id().map(TaskId::as_str))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -410,7 +411,7 @@ pub fn next_task<'t>(
         order
             .candidates
             .iter()
-            .filter(|t| id_of(t).is_some_and(held))
+            .filter(|t| t.id().is_some_and(|id| held(id.as_str())))
             .copied()
             .collect::<Vec<_>>()
     };

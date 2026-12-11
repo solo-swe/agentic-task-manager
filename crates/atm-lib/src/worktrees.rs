@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use atm_common::Task;
+use atm_common::{Task, TaskId};
 pub use atm_db::working::WorkingCopy;
 use serde::{Serialize, Serializer};
 
@@ -28,7 +28,7 @@ pub struct CopyBoard {
     /// Its tasks whose copy there differs from the main one's (or that only it has), each worked out there.
     pub tasks: Vec<CopyTask>,
     /// The IDs of the tasks the board shows from this copy, sorted.
-    pub shown: Vec<String>,
+    pub shown: Vec<TaskId>,
 }
 
 /// A task as a working copy has it, with what atm derives for it there: none when that copy can't be read as a
@@ -61,7 +61,7 @@ pub fn working_copies(project: &Project) -> Vec<WorkingCopy> {
 
 /// The tasks of the working copy at `folder` as views, each worked out on that copy's own data: what `atm loop next`
 /// would say there. By task ID; none when the copy can't be read.
-fn copy_views(project: &Project, folder: &str) -> HashMap<String, TaskView> {
+fn copy_views(project: &Project, folder: &str) -> HashMap<TaskId, TaskView> {
     let Ok(store) = project.store().copy_store(folder) else {
         return HashMap::new();
     };
@@ -71,7 +71,7 @@ fn copy_views(project: &Project, folder: &str) -> HashMap<String, TaskView> {
     };
     views
         .into_iter()
-        .filter_map(|v| Some((v.id()?.to_string(), v)))
+        .filter_map(|v| Some((v.id()?.clone(), v)))
         .collect()
 }
 
@@ -90,12 +90,12 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
     let rank = |task: &Task| atm_db::jsongit::merge::kind_rank(vocab.and_then(|v| task.kind(v)));
     let mut listed = copies(project);
     // The best copy of each task so far: its rank and the working copy it is from (none: main)
-    let mut best: HashMap<String, (u8, Option<usize>)> = HashMap::new();
+    let mut best: HashMap<TaskId, (u8, Option<usize>)> = HashMap::new();
     for (at, tree) in listed.iter().enumerate() {
         let Some(board) = &tree.board else {
             for t in store.copy_tasks(&tree.copy.path) {
                 if let Some(id) = t.id() {
-                    best.insert(id.to_string(), (rank(&t), None));
+                    best.insert(id.clone(), (rank(&t), None));
                 }
             }
             continue;
@@ -108,7 +108,7 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
             match best.get(id) {
                 Some((there, _)) if here <= *there => {}
                 _ => {
-                    best.insert(id.to_string(), (here, Some(at)));
+                    best.insert(id.clone(), (here, Some(at)));
                 }
             }
         }
@@ -137,13 +137,13 @@ fn copies(project: &Project) -> Vec<WorktreeCopy> {
         .map(|(id, r)| (r.worktree().map(String::from), id))
         .collect();
     let mut listed = Vec::new();
-    let mut main: HashMap<String, Task> = HashMap::new();
+    let mut main: HashMap<TaskId, Task> = HashMap::new();
     for copy in store.working_copies() {
         let tasks = store.copy_tasks(&copy.path);
         if copy.main {
             for t in tasks {
                 if let Some(id) = t.id() {
-                    main.insert(id.to_string(), t.clone());
+                    main.insert(id.clone(), t.clone());
                 }
             }
             listed.push(WorktreeCopy { copy, board: None });
@@ -152,11 +152,11 @@ fn copies(project: &Project) -> Vec<WorktreeCopy> {
         let differing: Vec<Task> = tasks
             .into_iter()
             .filter(|t| {
-                let id = t.id().unwrap_or_default();
-                main.get(id) != Some(t)
-                    && !stale
-                        .iter()
-                        .any(|(w, s)| s == id && w.as_deref() == Some(copy.path.as_str()))
+                let id = t.id();
+                id.and_then(|id| main.get(id)) != Some(t)
+                    && !stale.iter().any(|(w, s)| {
+                        id.is_some_and(|id| id == s) && w.as_deref() == Some(copy.path.as_str())
+                    })
             })
             .collect();
         let mut views = if differing.is_empty() {
@@ -166,7 +166,7 @@ fn copies(project: &Project) -> Vec<WorktreeCopy> {
         };
         let tasks = differing
             .into_iter()
-            .map(|t| match views.remove(t.id().unwrap_or_default()) {
+            .map(|t| match t.id().and_then(|id| views.remove(id)) {
                 Some(view) => CopyTask {
                     task: view.task,
                     derived: Some(view.derived),

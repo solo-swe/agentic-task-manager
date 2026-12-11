@@ -6,8 +6,9 @@
 use serde_json::Number;
 
 use super::ProjectRecord;
+use crate::Actor;
 use crate::Instant;
-use crate::ids::{ProjectKey, ProjectUid};
+use crate::ids::{Label, ProjectKey, ProjectUid, TaskId};
 use crate::project_info::{Creation, Tombstone, Workflow, put};
 
 /// How long a claim lasts without a renewal, in minutes (`meta.lease_minutes` sets a project's own): two hours
@@ -190,22 +191,23 @@ impl ProjectRecord {
 
     /// Whether the project lists `label` among its labels (`meta.labels`).
     #[must_use]
-    pub fn defines_label(&self, label: &str) -> bool {
-        self.info().labels().any(|e| e.id() == Some(label))
+    pub fn defines_label(&self, label: &Label) -> bool {
+        self.info().labels().any(|e| e.id() == Some(label.as_str()))
     }
 
     /// The text `meta.labels` gives `label` (e.g. "Dashboard" for dashboard).
     #[must_use]
-    pub fn label_text(&self, label: &str) -> Option<&str> {
+    pub fn label_text(&self, label: &Label) -> Option<&str> {
         self.info()
             .labels()
-            .find(|e| e.id() == Some(label))?
+            .find(|e| e.id() == Some(label.as_str()))?
             .label()
     }
 
     /// `label` leaves the project's labels; a list left empty goes with it. A project that lists no labels gets no
     /// list for this.
-    pub fn drop_label(&mut self, label: &str) {
+    pub fn drop_label(&mut self, label: &Label) {
+        let label = label.as_str();
         let Some(info) = self.info.as_mut() else {
             return;
         };
@@ -223,7 +225,8 @@ impl ProjectRecord {
 
     /// The label `from` is `to` in the project's labels, a text or an entry's `id`. A project that lists no labels
     /// gets no list for this.
-    pub fn rename_label(&mut self, from: &str, to: &str) {
+    pub fn rename_label(&mut self, from: &Label, to: &Label) {
+        let (from, to) = (from.as_str(), to.as_str());
         let Some(info) = self.info.as_mut() else {
             return;
         };
@@ -242,8 +245,8 @@ impl ProjectRecord {
 
     /// A task deleted for good leaves its tombstone (`meta.deleted`): its stored ID and its key, when (`at`) and by
     /// whom, so a reference to it can say what became of it.
-    pub fn bury(&mut self, id: Option<&str>, key: &str, at: Instant, by: &str) {
-        let tombstone = Tombstone::new(id, key, at, by);
+    pub fn bury(&mut self, id: Option<&TaskId>, key: &str, at: Instant, by: &Actor) {
+        let tombstone = Tombstone::new(id.map(TaskId::as_str), key, at, &by.to_string());
         let info = self.info_mut();
         let mut deleted = info.deleted.take().unwrap_or_default();
         deleted.push(tombstone);

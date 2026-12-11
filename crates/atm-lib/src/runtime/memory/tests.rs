@@ -33,7 +33,7 @@ fn task_ids(runtime: &MemoryRuntime, workspace: &str, id: &str) -> Vec<String> {
         .expect("its record")
         .tasks()
         .iter()
-        .filter_map(|t| t.id().map(str::to_owned))
+        .filter_map(|t| t.id().map(ToString::to_string))
         .collect()
 }
 

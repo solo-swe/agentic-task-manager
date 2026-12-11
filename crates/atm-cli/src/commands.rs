@@ -22,6 +22,7 @@ pub(crate) mod test_project;
 pub mod vcs;
 pub mod workspace;
 
+use atm_common::TaskId;
 use atm_common::py::to_json;
 
 /// What every command gets: how to print its result, and whether to only say what it would do.
@@ -177,14 +178,18 @@ impl<'a> WorkingFolder<'a> {
 
     /// The stored IDs of the tasks these references name in its project (ADR-007 §5, `Project::resolve_task`): in a
     /// keys-format project a key (`ATM-527`), an earlier prefix (`T-527`), an alias or a UUID; before task keys, the IDs
-    /// as given. A project that can't be opened gives them back as given, for the command to report.
+    /// as given. A project that can't be opened gives them back as given, for the command to report (or says why it
+    /// can't be opened, for one that can't be a task's ID).
     ///
     /// # Errors
     /// A reference that names no task, or several, in a keys-format project.
-    pub fn resolved(&mut self, references: &[String]) -> atm_common::Result<Vec<String>> {
+    pub fn resolved(&mut self, references: &[String]) -> atm_common::Result<Vec<TaskId>> {
         match self.project() {
             Ok(project) => project.resolve_tasks(references),
-            Err(_) => Ok(references.to_vec()),
+            Err(e) => references
+                .iter()
+                .map(|r| TaskId::parse(r).map_err(|_| e.clone()))
+                .collect(),
         }
     }
 
@@ -192,7 +197,7 @@ impl<'a> WorkingFolder<'a> {
     ///
     /// # Errors
     /// As [`Self::resolved`].
-    pub fn resolved_one(&mut self, reference: &str) -> atm_common::Result<String> {
+    pub fn resolved_one(&mut self, reference: &str) -> atm_common::Result<TaskId> {
         Ok(self.resolved(&[reference.to_string()])?.remove(0))
     }
 
@@ -251,6 +256,15 @@ pub fn date_change(
     given: Option<&str>,
 ) -> atm_common::Result<atm_common::FieldChange<atm_common::Date>> {
     atm_common::FieldChange::of_option(given, |text| date_option(flag, text))
+}
+
+/// `items` as a line shows them, each as its text, `separator` between.
+pub fn joined<T: std::fmt::Display>(items: &[T], separator: &str) -> String {
+    items
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(separator)
 }
 
 /// Print a JSON result, as atm prints JSON: exactly (not through the crate's `println!`, which drops control

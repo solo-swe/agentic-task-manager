@@ -6,7 +6,7 @@
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 
-use crate::ids::{ProjectKey, task_key, valid_task_uuid};
+use crate::ids::{ProjectKey, TaskId, TaskKey, valid_task_uuid};
 use crate::py::repr_str;
 use crate::rules::natural_cmp;
 use crate::{Error, ProjectRecord, Result, Task};
@@ -25,11 +25,11 @@ pub fn number_of(task: &Task) -> Option<u64> {
 
 /// A task's key (`ATM-527`) in a keys-format record; None in a legacy one, or for a task without a number.
 #[must_use]
-pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<String> {
+pub fn key_of(record: &ProjectRecord, task: &Task) -> Option<TaskKey> {
     if !keys_format(record) {
         return None;
     }
-    Some(task_key(record.key()?.as_str(), number_of(task)?))
+    Some(TaskKey::new(record.key()?, number_of(task)?))
 }
 
 /// A copy of a task to show (ADR-007 §1): in a keys-format record, its `key` right after its `id` (worked out, never
@@ -48,10 +48,11 @@ pub fn with_key(record: &ProjectRecord, task: &Task) -> Task {
 /// it has no key (a task as [`with_key`] gives it, or as stored before task keys), `None` with neither.
 #[must_use]
 pub fn label_of(task: &Task) -> String {
-    task.key()
-        .or_else(|| task.id())
-        .unwrap_or("None")
-        .to_string()
+    match (task.key(), task.id()) {
+        (Some(key), _) => key.to_string(),
+        (None, Some(id)) => id.to_string(),
+        (None, None) => "None".to_string(),
+    }
 }
 
 /// A reference as people or agents typed it, without the `~` atm once printed before a provisional key (ADR-007,
@@ -71,7 +72,10 @@ pub fn without_draft_mark(reference: &str) -> &str {
 pub fn task_order(a: &Task, b: &Task) -> Ordering {
     match (number_of(a), number_of(b)) {
         (Some(x), Some(y)) => x.cmp(&y),
-        _ => natural_cmp(a.id().unwrap_or_default(), b.id().unwrap_or_default()),
+        _ => natural_cmp(
+            a.id().map(TaskId::as_str).unwrap_or_default(),
+            b.id().map(TaskId::as_str).unwrap_or_default(),
+        ),
     }
 }
 
@@ -173,7 +177,7 @@ fn one<'a>(
             repr_str(reference),
             many.len(),
             many.iter()
-                .filter_map(|(t, _)| t.id())
+                .filter_map(|(t, _)| t.id().map(TaskId::as_str))
                 .collect::<Vec<_>>()
                 .join(", ")
         ))),
@@ -189,7 +193,7 @@ pub fn alias_holders<'a, A: Borrow<Task>>(
     reference: &str,
 ) -> Vec<&'a Task> {
     let reference = without_draft_mark(reference);
-    let has = |t: &&Task| t.aliases().any(|x| x.eq_ignore_ascii_case(reference));
+    let has = |t: &&Task| t.aliases().any(|x| x.is_named(reference));
     tasks_of(record)
         .filter(has)
         .chain(archive.iter().map(Borrow::borrow).filter(has))
@@ -215,7 +219,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
 ) -> Result<TaskMatch<'a>> {
     // `~ATM-5`, as atm printed a provisional key before ADR-009, is `ATM-5`
     let reference = without_draft_mark(reference);
-    let id_is = |t: &Task| t.id() == Some(reference);
+    let id_is = |t: &Task| t.id().is_some_and(|id| id.as_str() == reference);
     if !keys_format(record) {
         return one(&matching(record, archive, &id_is), reference, MatchKind::Id)?
             .ok_or_else(|| Error::NotFound(format!("no task {}", repr_str(reference))));
@@ -252,7 +256,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
             return Ok(found);
         }
     }
-    let alias_is = |t: &Task| t.aliases().any(|x| x.eq_ignore_ascii_case(reference));
+    let alias_is = |t: &Task| t.aliases().any(|x| x.is_named(reference));
     if let Some(found) = one(
         &matching(record, archive, &alias_is),
         reference,

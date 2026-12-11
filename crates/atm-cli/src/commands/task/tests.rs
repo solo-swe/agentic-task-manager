@@ -145,11 +145,19 @@ fn delete_says_what_it_deleted_from_where_and_a_dry_run_or_a_refusal_deletes_not
     );
 }
 
+fn priority(id: &str) -> atm_common::PriorityId {
+    atm_common::PriorityId::parse(id).unwrap()
+}
+
+fn done() -> atm_common::StatusId {
+    atm_common::StatusId::parse("done").unwrap()
+}
+
 fn view(task: Value) -> TaskDetails {
     TaskDetails {
         task: serde_json::from_value::<atm_common::Task>(task).expect("a task is an object"),
         archived: false,
-        priority: "P2".into(),
+        priority: priority("P2"),
         started_by: None,
         dependencies: Vec::new(),
         related: Vec::new(),
@@ -169,14 +177,19 @@ fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one(
     }))
     .unwrap();
     assert_eq!(
-        serde_json::to_string(&task_row(&keyed, Some(atm_common::Kind::Done), "P1")).unwrap(),
+        serde_json::to_string(&task_row(
+            &keyed,
+            Some(atm_common::Kind::Done),
+            &priority("P1")
+        ))
+        .unwrap(),
         r#"{"id":"u1","label":"ATM-1","status":"done","kind":"done","sprint":"S1","priority":"P1","labels":["api"],"name":"One","pr":{"number":3},"merged_at":"2026-05-01T08:00:00Z","key":"ATM-1"}"#
     );
     // Before task keys, an unknown status and no name: no label or key, and nulls and empties where it has nothing
     let bare =
         serde_json::from_value::<atm_common::Task>(json!({"id": "T-1", "status": "odd"})).unwrap();
     assert_eq!(
-        task_row(&bare, None, "P2"),
+        task_row(&bare, None, &priority("P2")),
         json!({"id": "T-1", "status": "odd", "kind": null, "sprint": null, "priority": "P2", "labels": [], "name": ""})
     );
 }
@@ -189,7 +202,7 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
         "completed_at": "2026-05-01T08:30:00Z", "completed_by": "alice", "commit": "abc1234", "files": ["src/a.ts"],
         "notes": [{"at": "2026-05-01T08:30:00Z", "by": "alice", "kind": "outcome", "text": "Shipped"}]
     }));
-    v.priority = "P1".into();
+    v.priority = priority("P1");
     v.started_by = Some("alice".into());
     assert_eq!(
         render(&v),
@@ -209,12 +222,12 @@ fn dependencies_resolution_and_relations_one_per_line() {
     v.dependencies = vec![
         Dependency {
             id: "T-1".into(),
-            status: Some("done".into()),
+            status: Some(done()),
             archived: false,
         },
         Dependency {
             id: "T-0".into(),
-            status: Some("done".into()),
+            status: Some(done()),
             archived: true,
         },
         Dependency {

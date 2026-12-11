@@ -2,11 +2,9 @@
 //! names the target; the command that gets there is the one for the kind the task is in (back to to do differs by it).
 
 use atm_common::task::{Answer, Question};
-use atm_common::{Claim, Error, Result, Task, TaskId};
+use atm_common::{Claim, CommitSha, Error, Result, StatusId, Task, TaskId};
 use atm_lib::changes::{StatusChange, change_task_status, todo_command};
-use atm_lib::state::{
-    BlockCause, BlockedOn, Command, Commit, SkipResolution, StatusCommand, given_note,
-};
+use atm_lib::state::{BlockCause, Command, SkipResolution, StatusCommand, blocked_on, given_note};
 use clap::Args;
 use serde::Serialize;
 
@@ -98,7 +96,12 @@ fn status_command(
         Command::Review => StatusCommand::Review { note: note()? },
         Command::Done => StatusCommand::Done {
             note: note()?,
-            commit: args.commit.as_deref().and_then(Commit::of),
+            commit: args
+                .commit
+                .as_deref()
+                .filter(|c| !c.is_empty())
+                .map(CommitSha::parse)
+                .transpose()?,
         },
         Command::Fail => StatusCommand::Fail { reason: reason()? },
         Command::Release => StatusCommand::Release { handoff: note()? },
@@ -107,7 +110,7 @@ fn status_command(
         }
         Command::Drop => StatusCommand::Drop { handoff: None },
         Command::Block => {
-            let on = BlockedOn::parse(args.on.as_deref().filter(|o| !o.is_empty()))?;
+            let on = blocked_on(args.on.as_deref().filter(|o| !o.is_empty()))?;
             let questions = args
                 .question
                 .iter()
@@ -159,7 +162,7 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
     let project = folder.project_as(args.agent.as_deref())?;
     // A key, an earlier prefix, an alias or a UUID in a keys-format project (ADR-007 §5)
     let stored = project.resolve_task(&args.task_id)?;
-    let task_id = stored.as_str();
+    let task_id = &stored;
     if state == "todo" {
         // Back to to do is a different command for each kind the task is in (a failure says why: --reason)
         command = todo_command(project, task_id, args.reason.is_some())?;
@@ -192,7 +195,7 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
         )));
     }
     let duplicate_of = match args.duplicate_of.as_deref().filter(|d| !d.is_empty()) {
-        Some(duplicate) => Some(TaskId::new(project.resolve_task(duplicate)?)),
+        Some(duplicate) => Some(project.resolve_task(duplicate)?),
         None => None,
     };
     let change = status_command(command, args, duplicate_of)?;
@@ -234,7 +237,7 @@ struct StatusChangeOutput<'a> {
     task: &'a Task,
     claim: Option<&'a Claim>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    unblocked: Option<&'a [String]>,
+    unblocked: Option<&'a [TaskId]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     suggest: Option<ArchiveSuggestion<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -265,9 +268,9 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, folder: &mu
     }
     folder.say(&format!(
         "{}: {} -> {}",
-        result.task.id().unwrap_or("None"),
-        result.previous.as_deref().unwrap_or("None"),
-        result.task.status().unwrap_or("None")
+        result.task.id().map_or("None", TaskId::as_str),
+        result.previous.as_ref().map_or("None", StatusId::as_str),
+        result.task.status().map_or("None", StatusId::as_str)
     ));
     if let Some(stranded) = &result.stranded {
         folder.say(&format!("  {stranded}"));
@@ -279,7 +282,10 @@ pub fn report(command: Command, result: &StatusChange, ctx: Context, folder: &mu
         folder.say(&render_task(view, &palette));
     }
     if !result.unblocked.is_empty() {
-        folder.say(&format!("Now ready: {}", result.unblocked.join(", ")));
+        folder.say(&format!(
+            "Now ready: {}",
+            crate::commands::joined(&result.unblocked, ", ")
+        ));
     }
     if let Some(hint) = &result.hint {
         println!("{}", hint.text);

@@ -59,7 +59,10 @@ fn ids(project: &Project) -> Vec<String> {
 }
 
 fn ask(project: &mut Project, ids: &[&str], force: bool) -> Result<DeletionReport> {
-    let ids: Vec<String> = ids.iter().map(|s| (*s).to_string()).collect();
+    let ids: Vec<atm_common::TaskId> = ids
+        .iter()
+        .map(|s| atm_common::TaskId::parse(s).unwrap())
+        .collect();
     delete_tasks(project, &ids, force)
 }
 
@@ -178,37 +181,48 @@ fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
         let meta = json!({"id": "there", "key": "LFB", "next_number": 9, "format": 2});
         MemoryStore::new(list(tasks), list(archived), &object(meta)).unwrap()
     };
-    let fixture = crate::runtime::MemoryRuntime::of(here(json!([
-        t(1, "todo", json!({})),
-        t(2, "todo", json!({})),
-        t(3, "todo", json!({})),
-    ])))
-    .listing(
-        "work",
-        "p2",
-        there(
-            json!([
-                t(7, "todo", json!({"dependencies": ["here:u1"]})),
-                t(8, "todo", json!({"related": ["here:u3"]}))
-            ]),
-            json!([t(6, "done", json!({"dependencies": ["here:u2"]}))]),
-        ),
-    );
+    // Another project's task names one of these by its UUID (ADR-007 §7)
+    let uuid = |n: u64| format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f800{n}");
+    let keyed = |n: u64| {
+        let mut task = t(n, "todo", json!({}));
+        task["id"] = json!(uuid(n));
+        task
+    };
+    let fixture = crate::runtime::MemoryRuntime::of(here(json!([keyed(1), keyed(2), keyed(3)])))
+        .listing(
+            "work",
+            "p2",
+            there(
+                json!([
+                    t(
+                        7,
+                        "todo",
+                        json!({"dependencies": [format!("here:{}", uuid(1))]})
+                    ),
+                    t(8, "todo", json!({"related": [format!("here:{}", uuid(3))]}))
+                ]),
+                json!([t(
+                    6,
+                    "done",
+                    json!({"dependencies": [format!("here:{}", uuid(2))]})
+                )]),
+            ),
+        );
     let mut p = fixture
         .member("p1")
         .project()
         .unwrap()
         .with_actor(Some("Hakan Serce".into()));
-    let error = ask(&mut p, &["u1", "u2"], false).unwrap_err();
+    let error = ask(&mut p, &[&uuid(1), &uuid(2)], false).unwrap_err();
     assert!(
         matches!(&error, Error::Refused(m)
             if m.contains("ATM-1 is waited for by LFB-7") && m.contains("ATM-2 is waited for by LFB-6")),
         "{error:?}"
     );
-    assert_eq!(ids(&p), ["u1", "u2", "u3"], "nothing deleted");
+    assert_eq!(ids(&p), [uuid(1), uuid(2), uuid(3)], "nothing deleted");
     // Only related there: deleted
-    ask(&mut p, &["u3"], false).unwrap();
-    assert_eq!(ids(&p), ["u1", "u2"]);
+    ask(&mut p, &[&uuid(3)], false).unwrap();
+    assert_eq!(ids(&p), [uuid(1), uuid(2)]);
 }
 
 #[test]

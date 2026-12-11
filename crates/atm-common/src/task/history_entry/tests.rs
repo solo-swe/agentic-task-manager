@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::HistoryEntry;
-use crate::Instant;
+use crate::{Actor, BlockedOn, Instant, Outcome};
 
 fn entry(value: &Value) -> HistoryEntry {
     serde_json::from_value(value.clone()).unwrap()
@@ -21,13 +21,13 @@ fn each_field_reads_as_written() {
         "outcome": "lapsed", "sprint": "S1", "at": "2026-01-03T00:00:00Z", "reason": "tests failed"
     }));
     assert_eq!(
-        [e.by(), e.on(), e.outcome(), e.reason()],
-        [
-            Some("claude:1"),
-            Some("user"),
-            Some("lapsed"),
+        (e.by(), e.on(), e.outcome(), e.reason()),
+        (
+            Some(&Actor::named("claude:1")),
+            Some(BlockedOn::User),
+            Some(Outcome::Lapsed),
             Some("tests failed")
-        ]
+        )
     );
     assert_eq!(e.sprint().map(crate::SprintId::as_str), Some("S1"));
     assert_eq!(
@@ -54,11 +54,13 @@ fn a_missing_field_or_one_of_another_type_reads_as_absent_and_is_written_back() 
         json!({}),
         json!({"from": 1, "to": null, "by": ["x"], "on": {}, "outcome": 3, "sprint": true, "at": 2.5, "reason": false}),
         json!({"sprint": "not $ a sprint"}),
+        // A text that isn't one of the field's words reads as absent too
+        json!({"on": "nobody", "outcome": "later"}),
     ] {
         let e = entry(&stored);
         assert_eq!(
-            [e.by(), e.on(), e.outcome(), e.reason()],
-            [None; 4],
+            (e.by(), e.on(), e.outcome(), e.reason()),
+            (None, None, None, None),
             "{stored}"
         );
         assert_eq!(e.sprint(), None, "{stored}");
@@ -69,7 +71,7 @@ fn a_missing_field_or_one_of_another_type_reads_as_absent_and_is_written_back() 
 
 #[test]
 fn an_empty_text_is_kept_for_the_reader_to_judge() {
-    assert_eq!(entry(&json!({"by": ""})).by(), Some(""));
+    assert_eq!(entry(&json!({"by": ""})).by(), Some(&Actor::named("")));
 }
 
 #[test]
@@ -83,13 +85,13 @@ fn only_an_entry_with_nothing_at_all_is_empty() {
 #[test]
 fn new_entries_are_written_in_the_task_files_order() {
     let (from, to) = (at("2026-01-01T00:00:00Z"), at("2026-01-02T00:00:00Z"));
-    let mut attempt = HistoryEntry::interval(from, to, None, Some("lapsed"));
+    let mut attempt = HistoryEntry::interval(from, to, None, Some(Outcome::Lapsed));
     attempt.worked_by("claude:1".into());
     assert_eq!(
         serde_json::to_string(&attempt).unwrap(),
         r#"{"from":"2026-01-01T00:00:00Z","to":"2026-01-02T00:00:00Z","outcome":"lapsed","by":"claude:1"}"#
     );
-    let block = HistoryEntry::interval(from, to, Some("user"), None);
+    let block = HistoryEntry::interval(from, to, Some(BlockedOn::User), None);
     assert_eq!(
         serde_json::to_string(&block).unwrap(),
         r#"{"from":"2026-01-01T00:00:00Z","to":"2026-01-02T00:00:00Z","on":"user"}"#

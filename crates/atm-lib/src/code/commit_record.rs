@@ -4,7 +4,7 @@
 use super::commit::{needs_git, record_on_task, short_id};
 use crate::project::Project;
 use atm_common::py::repr_str;
-use atm_common::{Error, Result};
+use atm_common::{CommitSha, Error, Result, TaskId};
 use atm_vcs::Vcs;
 
 /// Whether `id` appears in `text` as a whole word (not inside a longer ID: no letter, digit, `_` or `-` on either
@@ -19,19 +19,19 @@ fn mentions(text: &str, id: &str) -> bool {
 /// The names a commit's message may call the task by: its ID, and with task keys (ADR-007 §9) its key, the key with
 /// each earlier prefix, and its aliases. The first after the ID is the one shown.
 fn names_of(record: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<String> {
-    let id = task.id().unwrap_or_default().to_string();
+    let id = task.id().map(ToString::to_string).unwrap_or_default();
     let mut names: Vec<String> = vec![id];
     if let (Some(key), Some(n)) = (
         atm_common::keys::key_of(record, task),
         atm_common::keys::number_of(task),
     ) {
-        names.push(key);
+        names.push(key.to_string());
         names.extend(
             record
                 .key_history()
                 .map(|p| atm_common::ids::task_key(p, n)),
         );
-        names.extend(task.aliases().map(String::from));
+        names.extend(task.aliases().map(ToString::to_string));
     }
     names
 }
@@ -41,9 +41,9 @@ fn names_of(record: &atm_common::ProjectRecord, task: &atm_common::Task) -> Vec<
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct RecordedCommit {
     /// The task's stored ID
-    pub task: String,
+    pub task: TaskId,
     /// Its full object ID
-    pub commit: String,
+    pub commit: CommitSha,
     /// The commit message's first line
     pub summary: String,
     /// Always true: what a reader of `--json` checks that the commit was recorded by
@@ -59,7 +59,7 @@ impl RecordedCommit {
         let line = format!(
             "{}: recorded {} {}",
             self.task,
-            short_id(&self.commit),
+            short_id(self.commit.as_str()),
             self.summary
         );
         std::iter::once(line.trim_end().to_string())
@@ -76,7 +76,7 @@ impl RecordedCommit {
 pub fn record_commit(
     project: &mut Project,
     vcs: Option<&Vcs>,
-    task_id: &str,
+    task_id: &TaskId,
     rev: &str,
 ) -> Result<RecordedCommit> {
     let vcs = needs_git(vcs)?;
@@ -97,6 +97,7 @@ pub fn record_commit(
         )));
     }
     let text = vcs.message(&commit)?;
+    let sha = CommitSha::parse(&sha)?;
     let task = record_on_task(project, task_id, &sha)?;
     let names = names_of(project.store().record()?, &task);
     let shown = names.get(1).unwrap_or(&names[0]).clone();
@@ -104,7 +105,7 @@ pub fn record_commit(
         .then(|| format!("its message doesn't mention {shown}: is it the task's commit?"));
     let summary = text.lines().next().unwrap_or_default().to_string();
     Ok(RecordedCommit {
-        task: names[0].clone(),
+        task: task.id().unwrap_or(task_id).clone(),
         commit: sha,
         summary,
         recorded: true,

@@ -9,6 +9,7 @@ use super::{
     Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status,
     awaited_reviews, store,
 };
+use crate::reviews::test_support::tid;
 use crate::runtime::MemoryRuntime;
 
 mod folders;
@@ -72,7 +73,7 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
     let atm = MemoryRuntime::of(tasks()).listing("default", "p2", tasks());
     let project = atm.open("p1");
     assert_eq!(
-        awaited_reviews(&project, "T-1").unwrap(),
+        awaited_reviews(&project, &tid("T-1")).unwrap(),
         Vec::<String>::new()
     );
     let header = store(&project)
@@ -103,7 +104,7 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
 fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it() {
     let project = MemoryRuntime::of(tasks()).open("p1");
     assert_eq!(
-        awaited_reviews(&project, "T-1").unwrap(),
+        awaited_reviews(&project, &tid("T-1")).unwrap(),
         Vec::<String>::new()
     );
     let mut reviews = store(&project).unwrap();
@@ -121,7 +122,7 @@ fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it(
         .create_review(review_of(&["T-9"], Status::Waiting))
         .unwrap();
     assert_eq!(
-        awaited_reviews(&project, "T-1").unwrap(),
+        awaited_reviews(&project, &tid("T-1")).unwrap(),
         ["CR-3", "CR-2", "CR-1"]
     );
 }

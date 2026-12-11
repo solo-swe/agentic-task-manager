@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use atm_common::{Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, Vocabulary};
+use atm_common::{
+    Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, TaskId, Vocabulary,
+};
 use atm_db::working::ChangeData;
 
 use crate::leases::{check_holder, expire, lease_until, own_lease_expired};
@@ -48,7 +50,9 @@ fn renew(
 /// # Errors
 /// Exit code 4 when the task has no live claim (its lease expired: the agent's own says how to go on) or another agent
 /// holds it; a store error.
-pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result<ClaimRenewal> {
+pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<ClaimRenewal> {
+    // The coordination record keys its claims by the task's stored ID, as text
+    let task_id = id.as_str();
     let agent = project.actor().map(ToString::to_string);
     let agent = agent.as_deref();
     let now = project.now();
@@ -62,7 +66,7 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
             {
                 return Err(no_live_claim(task_id, false));
             }
-            check_holder(&work.coordination, task_id, agent, "renew the claim on")?;
+            check_holder(&work.coordination, id, agent, "renew the claim on")?;
             let claim = renew(&mut work.coordination, task_id, &work.record, now)
                 .ok_or_else(|| no_live_claim(task_id, false))?;
             return Ok(Some(ClaimRenewal {
@@ -74,13 +78,13 @@ pub fn renew_lease(project: &mut Project, task_id: &str, expire: bool) -> Result
         let vocab = Vocabulary::of_record(&work.record)?;
         let expired = crate::leases::expire(work, &vocab, now);
         if work.coordination.claim(task_id).is_none() {
-            let own = own_lease_expired(&expired, &work.record, &vocab, task_id, agent, None);
+            let own = own_lease_expired(&expired, &work.record, &vocab, id, agent, None);
             let gone = expired.iter().any(|c| c.task() == Some(task_id));
             // The expiry is written first, so `atm task details` agrees with the error
             work.defer(own.unwrap_or_else(|| no_live_claim(task_id, gone)));
             return Ok(None);
         }
-        check_holder(&work.coordination, task_id, agent, "heartbeat")?;
+        check_holder(&work.coordination, id, agent, "heartbeat")?;
         let claim = renew(&mut work.coordination, task_id, &work.record, now)
             .ok_or_else(|| no_live_claim(task_id, false))?;
         Ok(Some(ClaimRenewal {

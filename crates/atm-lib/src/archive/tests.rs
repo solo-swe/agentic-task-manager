@@ -5,8 +5,12 @@ use atm_common::Error;
 use serde_json::json;
 
 use super::test_support::{
-    OLD, RECENT, archived_ids, ids, meta, project, project_with, working_ids,
+    OLD, RECENT, archived_ids, ids, meta, project, project_with, task_id, working_ids,
 };
+
+fn sprint(name: &str) -> atm_common::SprintId {
+    atm_common::SprintId::parse(name).unwrap()
+}
 use super::{ArchiveRequest, archive_finished, parse_before};
 
 fn dry() -> ArchiveRequest {
@@ -76,7 +80,7 @@ fn a_task_in_both_files_keeps_its_working_copy() {
     );
     assert_eq!(archived_ids(&p), ids(&["T-0"]));
     assert_eq!(
-        p.store().get_task("T-1").unwrap().unwrap().name(),
+        p.store().get_task(&task_id("T-1")).unwrap().unwrap().name(),
         Some("working")
     );
     assert_eq!(meta(&p)["archived"], json!(1));
@@ -95,7 +99,7 @@ fn sprint_narrows_the_archive_to_the_sprints_chosen_by_name_in_any_case() {
         &json!({"sprints": [{"id": "A", "state": "closed"}, {"id": "B"}, {"id": "C"}]}),
     );
     let request = ArchiveRequest {
-        sprints: vec!["a".into(), "C".into()],
+        sprints: vec![sprint("a"), sprint("C")],
         ..ArchiveRequest::default()
     };
     let result = archive_finished(&mut p, &request).unwrap();
@@ -108,7 +112,7 @@ fn sprint_narrows_the_archive_to_the_sprints_chosen_by_name_in_any_case() {
         ])
     );
     let unknown = ArchiveRequest {
-        sprints: vec!["Z".into()],
+        sprints: vec![sprint("Z")],
         ..ArchiveRequest::default()
     };
     let error = archive_finished(&mut p, &unknown).unwrap_err();

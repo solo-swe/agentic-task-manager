@@ -2,7 +2,7 @@
 //! branches merge), those waiting (blocked or in review), and the decisions still to be applied where a task waits.
 
 use atm_common::coordination::{Decision, Resolution};
-use atm_common::{Claim, CoordinationRecord, Instant, ProjectRecord, Task, task_id as id_of};
+use atm_common::{Claim, CoordinationRecord, Instant, ProjectRecord, Task, TaskId};
 use atm_db::working::WorkLocation;
 
 use super::worktrees::WaitingCopy;
@@ -24,11 +24,12 @@ pub(super) fn record_start(
     store: &mut CoordinationRecord,
     here: &WorkLocation,
     record: &ProjectRecord,
-    task_id: &str,
+    task_id: &TaskId,
     agent: Option<&str>,
     now: Instant,
 ) -> Claim {
     let claim = claim_record(here, record, task_id, agent, now);
+    let task_id = task_id.as_str();
     store.set_claim(task_id, &claim);
     store.remove_completion(task_id); // starting a task again on purpose
     store.remove_waiting(task_id);
@@ -50,10 +51,13 @@ pub(super) fn record_change(
     now: Instant,
 ) {
     let command = change.command();
-    let task_id = id_of(task).unwrap_or_default();
+    let id = task.id();
+    let task_id = id.map_or("", TaskId::as_str);
     match command {
         Command::Start => {
-            record_start(store, here, record, task_id, agent, now);
+            if let Some(id) = id {
+                record_start(store, here, record, id, agent, now);
+            }
         }
         Command::Reopen => {
             store.remove_claim(task_id);
@@ -63,8 +67,10 @@ pub(super) fn record_change(
             store.remove_claim(task_id);
         }
     }
-    if command == Command::Done {
-        store.set_completion(task_id, &completion_record(here, task_id, agent, now));
+    if command == Command::Done
+        && let Some(id) = id
+    {
+        store.set_completion(task_id, &completion_record(here, id, agent, now));
     }
     if WAITING_COMMANDS.contains(&command) {
         store.set_waiting(task_id, &waiting_entry(here, task, now));

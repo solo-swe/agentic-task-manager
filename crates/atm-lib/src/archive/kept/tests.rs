@@ -94,7 +94,7 @@ fn the_days_kept_are_the_projects_or_those_asked_for() {
     assert_eq!(
         report.kept,
         [KeptTask {
-            id: Some("T-1".into()),
+            id: Some(super::super::test_support::task_id("T-1")),
             reason: "finished in the last 30 days".into()
         }]
     );

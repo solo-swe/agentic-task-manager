@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use atm_common::{Instant, Kind, Result, Task, Vocabulary};
+use atm_common::{Actor, Instant, Kind, Result, SprintId, Task, TaskId, TaskKey, Vocabulary};
 use serde::Serialize;
 
 use crate::project::Project;
@@ -20,7 +20,7 @@ mod people;
 mod progress;
 mod time;
 
-pub use forecast::{Forecast, Pace, Spread, SprintRow};
+pub use forecast::{Forecast, Pace, RowProgress, Spread, SprintRow};
 pub use intervals::Interval;
 pub use people::{Actors, AgentCounts, PersonCounts};
 pub use progress::{Progress, Share, StatusCount};
@@ -43,10 +43,10 @@ pub struct StatsQuery {
 #[derive(Debug, Clone)]
 pub(crate) struct Item {
     pub task: Task,
-    pub id: String,
-    pub key: Option<String>,
+    pub id: TaskId,
+    pub key: Option<TaskKey>,
     pub kind: Option<Kind>,
-    pub sprint: Option<String>,
+    pub sprint: Option<SprintId>,
     /// Agent work is left on it (atm's `agent_work`); a task atm says nothing of counts as work left.
     pub agent_work: bool,
     /// Who it waits on now (`waiting.on`).
@@ -56,7 +56,7 @@ pub(crate) struct Item {
     /// From the archive.
     pub archived: bool,
     /// Its work's stretches, in ms, with who did each; while an agent is at it, the last runs to now.
-    pub spans: Vec<(i64, i64, Option<String>)>,
+    pub spans: Vec<(i64, i64, Option<Actor>)>,
 }
 
 /// A time in ms since 1970, as the page counts time (and the period it asks for).
@@ -73,10 +73,10 @@ impl Item {
     fn of(view: &TaskView, vocab: &Vocabulary, now: Instant) -> Option<Self> {
         let task = view.task.clone();
         let derived = &view.derived;
-        let id = task.id()?.to_string();
+        let id = task.id()?.clone();
         let work = crate::work::work_of(vocab, &task, now);
         Some(Self {
-            key: task.key().map(String::from),
+            key: task.key().cloned(),
             kind: task.kind(vocab),
             sprint: derived.sprint.clone(),
             agent_work: derived.agent_work,
@@ -109,12 +109,16 @@ impl Item {
     }
 
     /// Who started it: `started_by`, or `agent` in files from before v4.
-    pub fn started_by(&self) -> Option<&str> {
+    pub fn started_by(&self) -> Option<&Actor> {
         self.task.worker()
     }
 
     fn named(&self, slice: &BTreeSet<String>) -> bool {
-        slice.contains(&self.id) || self.key.as_ref().is_some_and(|k| slice.contains(k))
+        slice.contains(self.id.as_str())
+            || self
+                .key
+                .as_ref()
+                .is_some_and(|k| slice.contains(&k.to_string()))
     }
 }
 
@@ -172,7 +176,7 @@ pub struct ProgressOverview {
 /// Where the loop works next, by the whole project's forecast: a sprint, or none for the backlog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoopPlace {
-    pub sprint: Option<String>,
+    pub sprint: Option<SprintId>,
 }
 
 /// The forecast the stats serve: the slice's, with the row the loop works on next (none when nothing is left).

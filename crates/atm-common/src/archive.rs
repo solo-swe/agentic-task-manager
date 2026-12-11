@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::Number;
 
 use crate::vocabulary::Vocabulary;
-use crate::{Instant, ProjectRecord, Task};
+use crate::{Instant, ProjectRecord, SprintId, StatusId, Task, TaskId};
 
 /// `meta.archive`, with the defaults for what it doesn't set (DM-2).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -148,11 +148,11 @@ pub struct ArchiveHint {
 /// An unfinished task whose sprint is closed (T-330).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StrandedTask {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     /// Its name; empty without one.
     pub name: String,
-    pub status: Option<String>,
-    pub sprint: String,
+    pub status: Option<StatusId>,
+    pub sprint: SprintId,
 }
 
 /// The suggestion to archive (CLI-5.1), or None: when the task data (`size` bytes) is over `threshold_kb`, or has
@@ -196,10 +196,10 @@ pub fn open_in_closed_sprints(vocab: &Vocabulary, record: &ProjectRecord) -> Vec
             let sprint = vocab.sprint_of(t)?;
             (sprint.state() == crate::SprintState::Closed && !finished(vocab, t)).then(|| {
                 StrandedTask {
-                    id: t.id().map(String::from),
+                    id: t.id().cloned(),
                     name: t.name().unwrap_or_default().to_string(),
-                    status: t.status().map(String::from),
-                    sprint: sprint.id().to_string(),
+                    status: t.status().cloned(),
+                    sprint: sprint.id().clone(),
                 }
             })
         })

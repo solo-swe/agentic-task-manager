@@ -10,6 +10,10 @@ use super::{JsonGitStore, claims, paths};
 use crate::Store;
 use atm_common::test_dir::TestDir;
 
+fn tid(id: &str) -> atm_common::TaskId {
+    atm_common::TaskId::parse(id).unwrap()
+}
+
 fn task(stored: serde_json::Value) -> atm_common::Task {
     serde_json::from_value(stored).expect("a task")
 }
@@ -33,9 +37,9 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
     )
     .unwrap();
     assert_eq!(store.list_tasks().unwrap().len(), 1);
-    assert!(store.get_task("T-2").unwrap().is_some());
-    assert!(store.get_task("T-1").unwrap().is_none());
-    assert!(store.get_archived_task("T-1").unwrap().is_some());
+    assert!(store.get_task(&tid("T-2")).unwrap().is_some());
+    assert!(store.get_task(&tid("T-1")).unwrap().is_none());
+    assert!(store.get_archived_task(&tid("T-1")).unwrap().is_some());
     assert_eq!(store.vocabulary().unwrap().default_priority, "P2");
     assert_eq!(store.paths().tasks, folder.join("tasks.json"));
 }
@@ -170,7 +174,10 @@ fn an_inbox_that_isnt_one_is_refused_and_a_change_that_asks_for_it_writes_nothin
         })
         .unwrap_err();
     assert!(error.to_string().contains("inbox.json"), "{error}");
-    assert!(store.get_task("T-9").unwrap().is_none(), "nothing written");
+    assert!(
+        store.get_task(&tid("T-9")).unwrap().is_none(),
+        "nothing written"
+    );
     std::fs::write(store.paths().inbox(), "not json").unwrap();
     assert!(
         store
@@ -186,5 +193,5 @@ fn an_error_reading_is_the_same_on_every_ask() {
     let dir = TestDir::new();
     let store = JsonGitStore::new(paths::find_paths(dir.path()).unwrap());
     let first = store.list_tasks().unwrap_err();
-    assert_eq!(store.get_task("T-1").unwrap_err(), first);
+    assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
 }

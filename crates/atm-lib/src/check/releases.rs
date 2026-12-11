@@ -9,7 +9,7 @@ use atm_common::{Kind, ReleaseState, Task, Vocabulary};
 pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>) {
     for sprint in &vocab.sprints {
         if let Some(release) = sprint.release()
-            && vocab.find_release(release.as_str()).is_none()
+            && vocab.find_release(release).is_none()
         {
             errors.push(format!(
                 "the sprint {}: the release {} is not one of meta.releases",
@@ -28,7 +28,7 @@ pub(super) fn check_merged_releases(
     warnings: &mut Vec<String>,
 ) {
     for release in &vocab.releases {
-        let id = release.id().as_str();
+        let id = release.id();
         if release.state() != ReleaseState::Planned {
             continue;
         }
@@ -47,7 +47,7 @@ pub(super) fn check_merged_releases(
             .map(|number| number.to_string());
         warnings.push(format!(
             "the release {}: all its tasks are merged, but it is still planned: atm vcs pushed --pr {} releases it",
-            repr_str(id),
+            repr_str(id.as_str()),
             pr.as_deref().unwrap_or("<n>")
         ));
     }

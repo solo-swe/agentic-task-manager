@@ -8,6 +8,10 @@ use super::*;
 use crate::waiting::WaitParty;
 use crate::work::Span;
 
+fn id(text: &str) -> atm_common::TaskId {
+    atm_common::TaskId::parse(text).unwrap()
+}
+
 /// Facts with only what always applies
 fn least() -> DerivedFacts {
     DerivedFacts {
@@ -24,8 +28,8 @@ fn least() -> DerivedFacts {
         waiting_for: Vec::new(),
         problems: None,
         waiting_on: None,
-        priority: "p2".into(),
-        effective_review: "human".into(),
+        priority: atm_common::PriorityId::parse("p2").unwrap(),
+        effective_review: atm_common::ReviewMode::Blocker,
         effective_release: None,
         stage: None,
         archived: false,
@@ -45,10 +49,10 @@ fn what_doesnt_apply_is_left_out_and_what_always_does_is_there() {
         task,
         derived: least(),
     };
-    assert_eq!(view.id(), Some("T-1"));
+    assert_eq!(view.id(), Some(&id("T-1")));
     assert_eq!(
         serde_json::to_string(&view).unwrap(),
-        r#"{"task":{"id":"T-1","key":"ATM-1"},"derived":{"ready":false,"waiting_for":[],"priority":"p2","effective_review":"human","archived":false,"agent_work":true}}"#
+        r#"{"task":{"id":"T-1","key":"ATM-1"},"derived":{"ready":false,"waiting_for":[],"priority":"p2","effective_review":"blocker","archived":false,"agent_work":true}}"#
     );
 }
 
@@ -59,7 +63,7 @@ fn every_fact_is_served_in_its_order() {
     let mut foreign = ForeignTasks::default();
     let p = atm_common::ProjectUid::parse("p").unwrap();
     foreign.insert(
-        atm_common::ForeignReference::of(&p, "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01").unwrap(),
+        atm_common::ForeignReference::of(&p, &id("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01")).unwrap(),
         ForeignTask {
             project: p,
             state: ForeignTaskState::Unregistered,
@@ -75,20 +79,20 @@ fn every_fact_is_served_in_its_order() {
             }],
             live: false,
         }),
-        sprint: Some("S1".into()),
+        sprint: Some(atm_common::SprintId::parse("S1").unwrap()),
         carried: 2,
         in_closed_sprint: true,
-        resolution: Some("done".into()),
-        required_by: vec!["T-2".into()],
-        related_by: vec!["T-3".into()],
-        duplicated_by: vec!["T-4".into()],
+        resolution: Some(atm_common::TaskResolution::Done),
+        required_by: vec![id("T-2")],
+        related_by: vec![id("T-3")],
+        duplicated_by: vec![id("T-4")],
         ready: false,
-        waiting_for: vec!["T-5".into()],
+        waiting_for: vec![atm_common::TaskReference::Task(id("T-5"))],
         problems: Some(vec!["bad".into()]),
-        waiting_on: Some("user".into()),
-        priority: "p1".into(),
-        effective_review: "agent".into(),
-        effective_release: Some("1.0".into()),
+        waiting_on: Some(atm_common::BlockedOn::User),
+        priority: atm_common::PriorityId::parse("p1").unwrap(),
+        effective_review: atm_common::ReviewMode::Async,
+        effective_release: Some(atm_common::ReleaseId::parse("1.0").unwrap()),
         stage: Some("review"),
         archived: true,
         foreign,

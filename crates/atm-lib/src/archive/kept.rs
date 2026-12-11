@@ -6,9 +6,9 @@ use atm_common::archive::{
     archive_settings, awaits_sprint_review, finished_at, in_open_pr, recent_since,
 };
 use atm_common::py::py_number;
-use atm_common::{Instant, ProjectRecord, Task, Vocabulary};
+use atm_common::{Instant, ProjectRecord, SprintId, Task, TaskId, Vocabulary};
 
-use super::{ArchivedId, KeptTask, id_of, tasks_of};
+use super::{KeptTask, id_of, tasks_of};
 
 /// A number of days as Python prints it: `--keep-days 3` is a float (`3.0`), `meta.archive.keep_days` as written.
 pub(super) fn days_text(record: &ProjectRecord, keep: Option<f64>) -> String {
@@ -40,12 +40,12 @@ pub(super) fn kept_finished(
     moving: &[Task],
     before: Option<Instant>,
     keep: Option<f64>,
-    sprints: Option<&HashSet<String>>,
+    sprints: Option<&HashSet<SprintId>>,
     now: Instant,
 ) -> Vec<KeptTask> {
     let days = days_text(record, keep);
     let recent = recent_since(record, keep, now);
-    let moved: Vec<ArchivedId> = moving.iter().map(id_of).collect();
+    let moved: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
     let mut kept = Vec::new();
     for t in tasks_of(record) {
         let id = id_of(t);

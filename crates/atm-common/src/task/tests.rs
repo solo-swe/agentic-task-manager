@@ -3,8 +3,12 @@
 
 use serde_json::{Value, json};
 
-use super::{ListField, Task, TextField};
-use crate::{Instant, SprintId};
+use super::Task;
+use crate::{CommitSha, Instant, Label, SprintId, StatusId};
+
+fn label(text: &str) -> Label {
+    Label::parse(text).unwrap()
+}
 
 fn task(value: Value) -> Task {
     serde_json::from_value(value).unwrap()
@@ -89,8 +93,8 @@ fn a_field_of_the_wrong_type_reads_as_absent_and_is_written_back() {
     assert_eq!((read.pull_request(), read.phase()), (None, None));
     assert!(read.has_phase(), "a phase of any type is one to migrate");
     assert_eq!(serde_json::to_string(&read).unwrap(), stored);
-    read.set_status(&crate::StatusId::parse("todo").unwrap());
-    read.set(TextField::Name, "N");
+    read.set_status(&StatusId::parse("todo").unwrap());
+    read.set_name("N");
     assert!(stored_starts(
         &read,
         r#"{"id":7,"name":"N","status":"todo","sprint":"no $ sprint""#
@@ -111,17 +115,16 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
     let at = Instant::parse("2026-05-01T08:00:00Z").unwrap();
     t.touch(None, at);
     t.start(at, Some(&crate::Actor::named("claude:1")));
-    t.set_list(ListField::Labels, vec!["ux".into()]);
+    t.set_labels(vec![label("ux")]);
     assert_eq!(
         stored(&t),
         r#"{"status":"todo","id":"T-1","updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","labels":["ux"]}"#
     );
-    assert!(!t.unset(TextField::Name), "it had none");
-    t.set_list(ListField::Labels, Vec::new());
-    t.drop_empty_list(ListField::Labels);
-    t.record_commit("abc");
-    t.set_status(&crate::StatusId::parse("in_progress").unwrap());
-    t.set_list(ListField::Labels, vec!["api".into()]);
+    assert!(!t.unset_with(), "it had none");
+    assert!(t.remove_label(&label("ux")), "emptied: the field goes");
+    t.record_commit(&CommitSha::parse("abc").unwrap());
+    t.set_status(&StatusId::parse("in_progress").unwrap());
+    t.set_labels(vec![label("api")]);
     assert_eq!(
         stored(&t),
         r#"{"status":"in_progress","id":"T-1","updated_at":"2026-05-01T08:00:00Z","started_at":"2026-05-01T08:00:00Z","started_by":"claude:1","commit":"abc","labels":["api"]}"#
@@ -131,13 +134,15 @@ fn a_change_adds_its_fields_after_the_others_in_the_order_it_set_them() {
 #[test]
 fn a_fields_text_is_read_and_anything_else_is_absent() {
     let whole = task(json!({"id": "T-1", "name": "N", "status": "todo", "sprint": "S"}));
-    assert_eq!(whole.id(), Some("T-1"));
+    assert_eq!(whole.id().unwrap(), "T-1");
     assert_eq!(whole.name(), Some("N"));
-    assert_eq!(whole.status(), Some("todo"));
+    assert_eq!(whole.status().unwrap(), "todo");
     assert_eq!(whole.sprint(), Some(&SprintId::parse("S").unwrap()));
     let odd = task(json!({"id": 7, "name": null, "status": ["todo"], "sprint": {}}));
+    // A text that isn't the field's kind of value is absent too
+    let malformed = task(json!({"id": "no $ id", "status": "", "sprint": "no $ sprint"}));
     let empty = Task::new();
-    for task in [odd, empty] {
+    for task in [odd, malformed, empty] {
         assert_eq!(task.id(), None);
         assert_eq!(task.name(), None);
         assert_eq!(task.status(), None);

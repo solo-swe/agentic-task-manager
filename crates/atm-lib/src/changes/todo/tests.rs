@@ -3,9 +3,14 @@
 
 use serde_json::json;
 
-use super::super::test_support::{NOW, held, project, project_in, project_with};
-use super::todo_command;
+use super::super::test_support::{NOW, held, project, project_in, project_with, tid};
+use crate::project::Project;
 use crate::state::Command;
+
+/// What `atm task state <id> todo` runs on task `id`, failing it with `failing`
+fn todo_command(p: &Project, id: &str, failing: bool) -> atm_common::Result<Command> {
+    super::todo_command(p, &tid(id), failing)
+}
 
 #[test]
 fn back_to_todo_is_decided_by_the_kind_the_task_is_in() {

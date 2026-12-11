@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 
-use atm_common::{Instant, Kind, ProjectRecord, Result, Sprint, SprintState, Task, Vocabulary};
+use atm_common::{
+    Instant, Kind, ProjectRecord, Result, Sprint, SprintId, SprintState, Task, TaskId, Vocabulary,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -151,7 +153,7 @@ fn sprint_view(vocab: &Vocabulary, sprint: &Sprint, tasks: &[&Task], now: Instan
     let id = sprint.id().as_str();
     let own: Vec<&&Task> = tasks
         .iter()
-        .filter(|t| vocab.sprint_id_of(t) == Some(id))
+        .filter(|t| vocab.sprint_id_of(t) == Some(sprint.id()))
         .collect();
     let kinds: Vec<Option<Kind>> = own.iter().map(|t| t.kind(vocab)).collect();
     let count = |f: &dyn Fn(&Task) -> bool| own.iter().filter(|t| f(t)).count();
@@ -243,7 +245,7 @@ pub fn sprint_views(project: &Project) -> Result<SprintViews> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskSprint {
     /// Its sprint's name as the project writes it (matched in any case); for an unmigrated project, its phase's sprint.
-    pub sprint: String,
+    pub sprint: SprintId,
     /// How many sprints it was carried through before this one.
     pub carried: usize,
     /// Its sprint is closed (ATM-719: an unfinished task left there, which the loop never takes).
@@ -255,7 +257,7 @@ pub struct TaskSprint {
 ///
 /// # Errors
 /// A task file that can't be read.
-pub fn task_sprints(project: &Project) -> Result<HashMap<String, TaskSprint>> {
+pub fn task_sprints(project: &Project) -> Result<HashMap<TaskId, TaskSprint>> {
     with_planned(project, |vocab, working, archived, _| {
         working
             .iter()
@@ -264,10 +266,10 @@ pub fn task_sprints(project: &Project) -> Result<HashMap<String, TaskSprint>> {
                 let id = t.id()?;
                 let found = vocab.sprint_of(t)?;
                 let closed = found.state() == SprintState::Closed;
-                let sprint = found.id().to_string();
-                let carried = carried_through(t, &sprint);
+                let sprint = found.id().clone();
+                let carried = carried_through(t, sprint.as_str());
                 Some((
-                    id.to_string(),
+                    id.clone(),
                     TaskSprint {
                         sprint,
                         carried,

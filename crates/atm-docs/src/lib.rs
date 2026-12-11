@@ -9,13 +9,12 @@
 
 use atm_common::document::{Document, DocumentKind};
 use atm_common::py::splitlines;
-use atm_common::{Error, FileStamp, Result};
+use atm_common::{DocumentPath, Error, FileStamp, ObjectId, Result};
 use atm_vcs::Vcs;
 
 mod listing;
 pub use listing::{LIST_MAX, document_title, documents_stamp, list_documents};
 
-const DOC_MAX_PATH: usize = 512;
 /// A document, code or text.
 const DOC_MAX_BYTES: u64 = 1_000_000;
 const DOC_MAX_IMAGE_BYTES: u64 = 5_000_000;
@@ -111,65 +110,6 @@ const DOC_LANGUAGES: &[(&str, &str)] = &[
     ("Makefile", "makefile"),
 ];
 
-/// Whether a file name is one that holds keys, refused whatever git says (§4b): atm-common's rule, which the
-/// `--*-file` options keep too (ATM-662).
-fn key_file(name: &str) -> bool {
-    atm_common::secrets::key_file(name)
-}
-
-/// The path a request names, checked (§4b), in the working copy and at a revision alike: relative to the project's
-/// root, `/`-separated, normalized (no `..`, `.` or empty segment), no NUL or backslash, at most 512 characters.
-/// Hidden files are shown (ATM-598: a review's `.github/workflows/ci.yml` or `.gitignore`, then the viewer's too,
-/// CR-3); refused: git's own folder and atm's (`.git`, `.agentic-task-manager`), environment files (`.env`,
-/// `.env.local`, … but not `.env.example`, `.env.sample` or `.env.template`) and key files. What git ignores is
-/// refused by the reads themselves.
-///
-/// # Errors
-/// `Invalid` for a path that isn't one; `Refused` for one of git's or atm's, an environment file or a key file.
-pub fn document_path(path: &str) -> Result<&str> {
-    let path = path_shape(path)?;
-    let refused = |what: &str| Err(Error::Refused(format!("{path}: {what} aren't shown")));
-    let segments: Vec<&str> = path.split('/').collect();
-    // In any case (ATM-671, audit H2: macOS's and Windows' file systems find `.GIT/config` as `.git/config`), and as
-    // Windows also reads a name with dots or spaces after it (`.git.`, `.git `)
-    let own_folder = |s: &str| {
-        let name = s.trim_end_matches(['.', ' ']).to_ascii_lowercase();
-        name == ".git" || name == ".agentic-task-manager"
-    };
-    if segments.iter().any(|s| own_folder(s)) {
-        return refused("git's and atm's own folders");
-    }
-    let name = segments.last().copied().unwrap_or_default();
-    if atm_common::secrets::env_file(name) {
-        return refused("environment files");
-    }
-    Ok(path)
-}
-
-/// A path's shape and its key-file check, common to both: relative, normalized, at most 512 characters, not a key file.
-fn path_shape(path: &str) -> Result<&str> {
-    if path.is_empty() || path.chars().count() > DOC_MAX_PATH {
-        return Err(Error::Invalid(
-            "a file path, relative to the project, of at most 512 characters".into(),
-        ));
-    }
-    if path.contains('\0') || path.contains('\\') || path.starts_with('/') {
-        return Err(Error::Invalid(format!(
-            "{path}: a relative path with / between its parts"
-        )));
-    }
-    let segments: Vec<&str> = path.split('/').collect();
-    if segments.iter().any(|s| matches!(*s, "" | "." | "..")) {
-        return Err(Error::Invalid(format!(
-            "{path}: a path inside the project, without . or .. parts"
-        )));
-    }
-    if segments.last().is_some_and(|name| key_file(name)) {
-        return Err(Error::Refused(format!("{path}: key files aren't shown")));
-    }
-    Ok(path)
-}
-
 /// What a file is by its name: `markdown`, `image` (with its content type), `code` (with its fence language), or
 /// `text`; `binary` is found only by reading it.
 fn document_kind(path: &str) -> (DocumentKind, Option<&'static str>) {
@@ -207,8 +147,8 @@ struct ViewableFile<'p> {
 
 /// The checks every read of a file passes: its path, a regular file reached through no symlink, not ignored by
 /// version control, not too large.
-fn checked<'p>(vcs: Option<&Vcs>, path: &'p str) -> Result<ViewableFile<'p>> {
-    let path = document_path(path)?;
+fn checked<'p>(vcs: Option<&Vcs>, path: &'p DocumentPath) -> Result<ViewableFile<'p>> {
+    let path = path.as_str();
     let Some(vcs) = vcs else {
         return Err(Error::NotFound(
             "this project has no working copy to read files from".into(),
@@ -247,7 +187,7 @@ fn checked<'p>(vcs: Option<&Vcs>, path: &'p str) -> Result<ViewableFile<'p>> {
 ///
 /// # Errors
 /// As [`read_document`].
-pub fn document_stamp(vcs: Option<&Vcs>, path: &str) -> Result<FileStamp> {
+pub fn document_stamp(vcs: Option<&Vcs>, path: &DocumentPath) -> Result<FileStamp> {
     checked(vcs, path).map(|c| c.stamp)
 }
 
@@ -306,14 +246,14 @@ fn link_target(name: &str) -> String {
 ///
 /// # Errors
 /// `Invalid`, `NotFound`, `Refused` or `TooLarge`, by the checks above.
-pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Document> {
-    let found = checked(vcs, path)?;
+pub fn read_document(vcs: Option<&Vcs>, document: &DocumentPath) -> Result<Document> {
+    let found = checked(vcs, document)?;
     let vcs = vcs.ok_or_else(|| Error::NotFound("no working copy".into()))?;
     let path = found.path;
     let data = vcs.read_file(path)?;
     let rendered = render(path, found.kind, found.detail, &data);
     Ok(Document {
-        path: path.to_string(),
+        path: document.clone(),
         kind: rendered.kind,
         language: rendered.language,
         text: rendered.text,
@@ -323,7 +263,7 @@ pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Document> {
         bytes: data.len(),
         modified_at: Some(found.stamp.modified_at()),
         tracked: vcs.tracked(path),
-        commit: vcs.head(),
+        commit: vcs.head().and_then(|h| ObjectId::parse(&h).ok()),
         revision: None,
         // A file in a submodule lives in the submodule's repository: its folder, commit and web address (T-408)
         submodule: vcs.submodule_of(path),
@@ -338,11 +278,15 @@ pub fn read_document(vcs: Option<&Vcs>, path: &str) -> Result<Document> {
 /// # Errors
 /// `Invalid` for a path or revision that isn't one; `NotFound` when the commit or the file isn't there; `Refused` and
 /// `TooLarge` as [`read_document`].
-pub fn read_document_at(vcs: Option<&Vcs>, revision: &str, path: &str) -> Result<Document> {
-    let found = file_at(vcs, revision, path)?;
+pub fn read_document_at(
+    vcs: Option<&Vcs>,
+    revision: &ObjectId,
+    document: &DocumentPath,
+) -> Result<Document> {
+    let found = file_at(vcs, revision, document)?;
     let rendered = render(found.path, found.kind, found.detail, &found.data);
     Ok(Document {
-        path: found.path.to_string(),
+        path: document.clone(),
         kind: rendered.kind,
         language: rendered.language,
         text: rendered.text,
@@ -366,8 +310,8 @@ pub fn read_document_at(vcs: Option<&Vcs>, revision: &str, path: &str) -> Result
 /// `Refused` for any other file, as well as [`read_document_at`]'s errors.
 pub fn read_image_at(
     vcs: Option<&Vcs>,
-    revision: &str,
-    path: &str,
+    revision: &ObjectId,
+    path: &DocumentPath,
 ) -> Result<(Vec<u8>, &'static str)> {
     let found = file_at(vcs, revision, path)?;
     let (DocumentKind::Image, Some(content_type)) = (found.kind, found.detail) else {
@@ -391,21 +335,25 @@ struct FileAt<'a> {
     kind: DocumentKind,
     detail: Option<&'static str>,
     data: Vec<u8>,
-    commit: Option<String>,
-    object: String,
+    commit: Option<ObjectId>,
+    object: ObjectId,
 }
 
 /// The file `path` at `revision`, after every check the reads at a revision make (see [`read_document_at`]).
-fn file_at<'a>(vcs: Option<&Vcs>, revision: &str, path: &'a str) -> Result<FileAt<'a>> {
+fn file_at<'a>(
+    vcs: Option<&Vcs>,
+    revision: &ObjectId,
+    path: &'a DocumentPath,
+) -> Result<FileAt<'a>> {
     // A file a review names, at its revision: hidden ones too (ATM-598)
-    let path = document_path(path)?;
+    let path = path.as_str();
     let Some(vcs) = vcs else {
         return Err(Error::NotFound(
             "this project has no repository to read files from".into(),
         ));
     };
     // A revision is a commit's name, never an option for git (atm-vcs's Rev, ATM-659)
-    let rev = atm_vcs::Rev::new(revision)
+    let rev = atm_vcs::Rev::new(revision.as_str())
         .map_err(|_| Error::Invalid(format!("{revision}: not a revision")))?;
     // A commit, or a tree (a review's round rebuilt from its diff, which no commit has): the project's, or, for a file
     // in a submodule, the submodule's own (a review's round of commits made in it, ATM-583), read by its path there
@@ -447,8 +395,8 @@ fn file_at<'a>(vcs: Option<&Vcs>, revision: &str, path: &'a str) -> Result<FileA
         kind,
         detail,
         data,
-        commit,
-        object: object.to_string(),
+        commit: commit.and_then(|c| ObjectId::parse(&c).ok()),
+        object: ObjectId::parse(object.as_str())?,
     })
 }
 
@@ -523,7 +471,7 @@ fn render(
 ///
 /// # Errors
 /// `Refused` for any other file, as well as [`read_document`]'s errors.
-pub fn read_image(vcs: Option<&Vcs>, path: &str) -> Result<(Vec<u8>, &'static str)> {
+pub fn read_image(vcs: Option<&Vcs>, path: &DocumentPath) -> Result<(Vec<u8>, &'static str)> {
     let found = checked(vcs, path)?;
     let (DocumentKind::Image, Some(content_type)) = (found.kind, found.detail) else {
         return Err(Error::Refused(format!(

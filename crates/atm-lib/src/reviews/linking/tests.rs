@@ -1,7 +1,7 @@
 //! A review's tasks: what opening a review waiting on its reviewers does to each kind of task, linking and unlinking,
 //! which tasks a review asks into review, and whose change a review is.
 
-use atm_common::Kind;
+use atm_common::{Kind, ReviewState};
 use serde_json::json;
 
 use super::super::test_support::{
@@ -13,8 +13,8 @@ use crate::project::Project;
 use crate::reviews::{Status, create};
 use crate::runtime::MemoryRuntime;
 
-fn ids(list: &[&str]) -> Vec<String> {
-    list.iter().map(|i| (*i).to_owned()).collect()
+fn ids(list: &[&str]) -> Vec<atm_common::TaskId> {
+    super::super::test_support::tids(list)
 }
 
 fn opening_of(p: &Project, id: &str) -> atm_common::Result<Opening> {
@@ -142,10 +142,13 @@ fn links_are_added_once_and_removed_and_the_last_one_leaves_no_list() {
 #[test]
 fn a_task_in_progress_or_sent_back_goes_in_review_when_asked() {
     assert!(asked_into_review(Kind::Active, None));
-    assert!(asked_into_review(Kind::Review, Some("changes_requested")));
+    assert!(asked_into_review(
+        Kind::Review,
+        Some(ReviewState::ChangesRequested)
+    ));
     for (kind, state) in [
-        (Kind::Review, Some("waiting")),
-        (Kind::Review, Some("approved")),
+        (Kind::Review, Some(ReviewState::Waiting)),
+        (Kind::Review, Some(ReviewState::Approved)),
         (Kind::Review, None),
         (Kind::Todo, None),
         (Kind::Blocked, None),

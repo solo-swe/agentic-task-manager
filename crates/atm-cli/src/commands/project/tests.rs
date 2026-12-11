@@ -222,8 +222,9 @@ fn the_inbox_lines_say_what_is_open_what_waits_on_you_and_what_others_ask() {
         inbox_lines(0, 1, &[]),
         ["Inbox: 0 open, 1 question waiting on you (/atm-triage-inbox)"]
     );
+    let project = |name: &str| atm_common::ProjectReference::parse(name).unwrap();
     assert_eq!(
-        inbox_lines(1, 3, &[("WEB".into(), 1), ("API".into(), 2)]),
+        inbox_lines(1, 3, &[(project("WEB"), 1), (project("API"), 2)]),
         [
             "Inbox: 1 open, 3 questions waiting on you (/atm-triage-inbox)",
             "WEB's inbox has 1 question about what you left there (atm inbox list --project WEB --mine)",

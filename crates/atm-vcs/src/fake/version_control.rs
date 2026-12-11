@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use atm_common::document::DocumentSubmodule;
-use atm_common::{Error, FileStamp, Result};
+use atm_common::{Error, FileStamp, ObjectId, ProjectPath, Result};
 
 use super::patch::{self, Files};
 use super::{CommitLogEntry, FakeRepository, RepositoryCommit, id, tree_id};
@@ -124,13 +124,13 @@ impl VersionControl for FakeGit {
         Some((sub.as_ref()?.handle(), inside))
     }
     fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule> {
-        self.repo()
-            .submodule_part(relative)
-            .map(|(folder, _)| DocumentSubmodule {
-                path: folder.to_owned(),
-                commit: Some(id(folder)),
-                repository: None,
-            })
+        let repo = self.repo();
+        let (folder, _) = repo.submodule_part(relative)?;
+        Some(DocumentSubmodule {
+            path: ProjectPath::parse(folder).ok()?,
+            commit: ObjectId::parse(&id(folder)).ok(),
+            repository: None,
+        })
     }
     fn file_stamp(&self, relative: &str) -> Option<FileStamp> {
         let repo = self.repo();
@@ -199,9 +199,11 @@ impl VersionControl for FakeGit {
             submodules: repo
                 .submodules
                 .iter()
-                .map(|(path, sub)| ListedSubmodule {
-                    path: path.clone(),
-                    checked_out: sub.is_some(),
+                .filter_map(|(path, sub)| {
+                    Some(ListedSubmodule {
+                        path: ProjectPath::parse(path).ok()?,
+                        checked_out: sub.is_some(),
+                    })
                 })
                 .collect(),
         })

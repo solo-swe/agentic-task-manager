@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use atm_common::inbox::Inbox;
 use atm_common::test_dir::TestDir;
-use atm_common::{TASK_DIR, WorkspaceId};
+use atm_common::{ProjectReference, StatusId, TASK_DIR, TaskId, TaskKey, WorkspaceId};
 use atm_db::MemoryStore;
 use serde_json::{Value, json};
 
@@ -71,7 +71,17 @@ fn uid(id: &str) -> ProjectUid {
 
 /// B's ATM-1, as A names it
 fn reference() -> ForeignReference {
-    ForeignReference::of(&uid("b-id"), API).unwrap()
+    ForeignReference::of(&uid("b-id"), &tid(API)).unwrap()
+}
+
+/// The task ID `id`
+fn tid(id: &str) -> TaskId {
+    TaskId::parse(id).unwrap()
+}
+
+/// A registered project named `name` (its key or its ID)
+fn project_named(name: &str) -> ProjectReference {
+    ProjectReference::parse(name).unwrap()
 }
 
 fn address(name: &str) -> ProjectAddress {
@@ -149,10 +159,10 @@ fn another_projects_task_is_served_as_found_missing_or_unregistered_in_its_order
     );
     let facts = ForeignTaskFacts {
         name: "the API".into(),
-        status: Some("done".into()),
+        status: Some(StatusId::parse("done").unwrap()),
         archived: true,
         kind: Some(Kind::Done),
-        key: Some(("ATM-1".into(), false)),
+        key: Some((TaskKey::parse("ATM-1").unwrap(), false)),
     };
     assert_eq!(
         shown(ForeignTaskState::Found(registration.clone(), facts.clone())),
@@ -181,8 +191,8 @@ fn the_tasks_a_task_names_keep_the_order_and_first_answer_of_each_reference() {
         state: ForeignTaskState::Unregistered,
     };
     let (b1, a1) = (
-        ForeignReference::of(&uid("b"), API).unwrap(),
-        ForeignReference::of(&uid("a"), API).unwrap(),
+        ForeignReference::of(&uid("b"), &tid(API)).unwrap(),
+        ForeignReference::of(&uid("a"), &tid(API)).unwrap(),
     );
     let mut named = ForeignTasks::default();
     assert!(named.is_empty());
@@ -191,7 +201,7 @@ fn the_tasks_a_task_names_keep_the_order_and_first_answer_of_each_reference() {
     named.insert(b1.clone(), unregistered("other"));
     assert_eq!(named.get(&b1).map(|t| t.project.as_str()), Some("b"));
     assert_eq!(
-        named.get(&ForeignReference::of(&uid("c"), API).unwrap()),
+        named.get(&ForeignReference::of(&uid("c"), &tid(API)).unwrap()),
         None
     );
     assert_eq!(
@@ -213,7 +223,7 @@ fn a_change_in_the_other_project_is_seen_by_the_rules_and_the_display_without_a_
         status(&runtime, &reference),
         Some(ForeignDependency {
             met: false,
-            status: Some("in_progress".into())
+            status: Some(StatusId::parse("in_progress").unwrap())
         })
     );
     let before = derived(&a);
@@ -227,7 +237,7 @@ fn a_change_in_the_other_project_is_seen_by_the_rules_and_the_display_without_a_
         status(&runtime, &reference),
         Some(ForeignDependency {
             met: true,
-            status: Some("done".into())
+            status: Some(StatusId::parse("done").unwrap())
         })
     );
     let after = derived(&a);
@@ -258,7 +268,11 @@ fn another_projects_archived_or_skipped_task_meets_a_dependency_as_it_would_ther
             "duplicate_of": API})));
     });
     assert_eq!(
-        status(&runtime, &ForeignReference::of(&uid("b-id"), dup).unwrap()).map(|d| d.met),
+        status(
+            &runtime,
+            &ForeignReference::of(&uid("b-id"), &tid(dup)).unwrap()
+        )
+        .map(|d| d.met),
         Some(true)
     );
     // Archived skipped: not met
@@ -352,7 +366,8 @@ fn a_key_two_projects_share_is_shown_by_the_uuid() {
             .found()
             .map(|(_, facts)| facts.key.clone())
     };
-    assert_eq!(view(&runtime), Some(Some(("ATM-1".into(), false))));
+    let atm_1 = TaskKey::parse("ATM-1").unwrap();
+    assert_eq!(view(&runtime), Some(Some((atm_1.clone(), false))));
     let twin = store(
         &json!({"id": "c-id", "format": 2, "key": "atm", "next_number": 1}),
         Vec::new(),
@@ -362,7 +377,7 @@ fn a_key_two_projects_share_is_shown_by_the_uuid() {
         label(&runtime, &reference()),
         Some(API.chars().take(8).collect())
     );
-    assert_eq!(view(&runtime), Some(Some(("ATM-1".into(), true))));
+    assert_eq!(view(&runtime), Some(Some((atm_1, true))));
 }
 
 /// ATM-861: `atm task deps` names another project's task by its key, with its status there; `missing` only when its
@@ -372,8 +387,13 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
     let runtime = scene().runtime();
     let a = open(&runtime, "default.p1");
     let shown = reference().to_string();
-    let waits_for =
-        |a: &Project| json!(crate::query::task_dependencies(a, POST).unwrap().waits_for[0]);
+    let waits_for = |a: &Project| {
+        json!(
+            crate::query::task_dependencies(a, &tid(POST))
+                .unwrap()
+                .waits_for[0]
+        )
+    };
     // Registered, in progress there: its key, status and name, and the reference written
     assert_eq!(
         waits_for(&a),
@@ -391,7 +411,7 @@ fn task_deps_shows_another_projects_task_by_its_key_and_status() {
         json!({"id": "ATM-1", "status": "done, archived", "name": "the API", "reference": shown})
     );
     // The project hasn't the task
-    let other = ForeignReference::of(&uid("b-id"), NONE).unwrap();
+    let other = ForeignReference::of(&uid("b-id"), &tid(NONE)).unwrap();
     let mut lookup = Lookup::of(&a);
     assert_eq!(
         json!(crate::query::foreign_dependency(
@@ -425,7 +445,8 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
         .listing("default", "atm", b())
         .runtime();
     let a = open(&runtime, "default.p1");
-    let states = |a: &Project| json!(crate::inbox::show(a, "IN-1").unwrap())["task_states"].clone();
+    let in_1 = atm_common::inbox::ItemReference::parse("IN-1").unwrap();
+    let states = |a: &Project| json!(crate::inbox::show(a, &in_1).unwrap())["task_states"].clone();
     assert_eq!(
         states(&a),
         json!([
@@ -444,9 +465,9 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
 fn another_projects_task_is_found_by_its_uuid_or_key_never_in_the_one_asking() {
     let runtime = scene().runtime();
     let a = open(&runtime, "default.p1");
-    assert_eq!(find_uuid(&a, API), Some(reference()));
-    assert_eq!(find_uuid(&a, NONE), None);
-    assert_eq!(find_uuid(&a, POST), None, "A's own task");
+    assert_eq!(find_uuid(&a, &tid(API)), Some(reference()));
+    assert_eq!(find_uuid(&a, &tid(NONE)), None);
+    assert_eq!(find_uuid(&a, &tid(POST)), None, "A's own task");
     assert_eq!(
         resolve_in_other_project(&a, "ATM-1").unwrap(),
         Some(reference())
@@ -472,7 +493,7 @@ fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
     let before = named_version(&a);
     assert_eq!(before.0.len(), 1);
     assert!(before.0[0].is_some());
-    let c = ForeignReference::of(&uid("c-id"), NONE)
+    let c = ForeignReference::of(&uid("c-id"), &tid(NONE))
         .unwrap()
         .to_string();
     a.change(|work| {
@@ -578,13 +599,13 @@ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
     let a = opened(&fixture, "default", "p1");
     for name in ["ATM", "atm", " atm ", "b-id"] {
         assert_eq!(
-            id_of(registered_project(&a, name).unwrap()),
+            id_of(registered_project(&a, &project_named(name)).unwrap()),
             "b-id",
             "{name}"
         );
     }
     // The one asking isn't another project
-    let own = registered_project(&a, "LFB").err().unwrap();
+    let own = registered_project(&a, &project_named("LFB")).err().unwrap();
     assert!(
         matches!(&own, Error::NotFound(m) if m.contains("registered: ATM")),
         "{own}"
@@ -592,7 +613,7 @@ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
     // None of that name: the others named, by key, else ID
     let fixture = fixture.listing("work", "p3", keyed("c-id", ""));
     let a = opened(&fixture, "default", "p1");
-    let missing = registered_project(&a, "XYZ").err().unwrap();
+    let missing = registered_project(&a, &project_named("XYZ")).err().unwrap();
     assert!(
         matches!(&missing, Error::NotFound(m) if m.contains("registered: ATM, c-id")),
         "{missing}"
@@ -600,15 +621,18 @@ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
     // A second project of the same key: refused, by their IDs; each found by its ID
     let fixture = fixture.listing("work", "p4", keyed("d-id", "atm"));
     let a = opened(&fixture, "default", "p1");
-    let both = registered_project(&a, "ATM").err().unwrap();
+    let both = registered_project(&a, &project_named("ATM")).err().unwrap();
     assert!(
         matches!(&both, Error::Invalid(m) if m.contains("b-id, d-id")),
         "{both}"
     );
-    assert_eq!(id_of(registered_project(&a, "d-id").unwrap()), "d-id");
+    assert_eq!(
+        id_of(registered_project(&a, &project_named("d-id")).unwrap()),
+        "d-id"
+    );
     // Nothing else registered: says how to register one
     let alone = MemoryRuntime::of(keyed("a-id", "LFB"));
-    let none = registered_project(&opened(&alone, "default", "p1"), "ATM")
+    let none = registered_project(&opened(&alone, "default", "p1"), &project_named("ATM"))
         .err()
         .unwrap();
     assert!(

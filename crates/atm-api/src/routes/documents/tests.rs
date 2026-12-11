@@ -74,7 +74,8 @@ fn a_document_is_atm_libs_json_tagged_with_its_version_and_the_commit() {
     let answer = document(&project, QUERY, &plain());
     assert_eq!(answer.status, StatusCode::OK);
     // The path as the query has it, decoded
-    assert_eq!(answer.json(), json_of(&project.document(PATH).unwrap()));
+    let path = DocumentPath::parse(PATH).unwrap();
+    assert_eq!(answer.json(), json_of(&project.document(&path).unwrap()));
     assert_eq!(answer.json()["path"], PATH);
     assert_eq!(answer.json()["commit"], json!(repo.head));
     assert_eq!(answer.header("content-type"), "application/json");
@@ -82,7 +83,7 @@ fn a_document_is_atm_libs_json_tagged_with_its_version_and_the_commit() {
         answer.tag(),
         etag(&json!([
             "document",
-            project.document_version(PATH).unwrap(),
+            project.document_version(&path).unwrap(),
             repo.head
         ]))
     );
@@ -333,7 +334,11 @@ fn a_document_at_a_full_object_id_is_kept_and_a_304_once_seen() {
         let at = ObjectId::parse(revision).unwrap();
         assert_eq!(
             first.json(),
-            json_of(&project.document_at("docs/a.md", &at).unwrap())
+            json_of(
+                &project
+                    .document_at(&DocumentPath::parse("docs/a.md").unwrap(), &at)
+                    .unwrap()
+            )
         );
         assert_eq!(first.json()["revision"], revision);
         assert_eq!(first.json()["commit"], commit);

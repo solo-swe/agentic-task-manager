@@ -9,7 +9,7 @@ use atm_lib::code::{
 use clap::Subcommand;
 use serde_json::json;
 
-use super::{Context, WorkingFolder, print_json};
+use super::{Context, WorkingFolder, joined, print_json};
 
 /// The version-control commands.
 #[derive(Debug, Subcommand)]
@@ -190,7 +190,10 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             if ctx.json {
                 print_json(&json!({"tasks": recorded, "pr": {"number": number, "url": url}}));
             } else {
-                folder.say(&format!("{}: in PR #{number} ({url})", recorded.join(", ")));
+                folder.say(&format!(
+                    "{}: in PR #{number} ({url})",
+                    joined(&recorded, ", ")
+                ));
             }
         }
         VcsCommand::Pushed {
@@ -238,7 +241,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             if result.tasks.is_empty() {
                 println!("PR #{pr}: already recorded as merged");
             } else {
-                println!("PR #{pr} merged: {}", result.tasks.join(", "));
+                println!("PR #{pr} merged: {}", joined(&result.tasks, ", "));
             }
             for release in &result.released {
                 println!("Released {release}: all its tasks are merged.");
@@ -252,7 +255,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 println!(
                     "{} stays planned: {} {verb} not merged yet.",
                     pending.release,
-                    pending.waiting.join(", ")
+                    joined(&pending.waiting, ", ")
                 );
             }
         }

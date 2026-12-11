@@ -5,6 +5,7 @@ use super::{
     ReviewStore, Reviews, RoundKind, Status, TASK_DIR, change_task_status, key_of_id, kind_of,
     naming, rounds, store, vcs,
 };
+use atm_common::TaskId;
 use atm_common::task::NoteText;
 
 /// Whether an approved live review covers a task's change now (§3.5): the review named the task, and the working
@@ -12,9 +13,8 @@ use atm_common::task::NoteText;
 ///
 /// # Errors
 /// The reviews can't be read, or git fails.
-pub fn live_approval_for(project: &Project, task: &str) -> Result<Option<ReviewHeader>> {
-    let id = project.resolve_task(task)?;
-    let key = key_of_id(project, &id);
+pub fn live_approval_for(project: &Project, id: &TaskId) -> Result<Option<ReviewHeader>> {
+    let key = key_of_id(project, id);
     let Some(vcs) = project.vcs() else {
         return Ok(None);
     };
@@ -123,18 +123,17 @@ pub fn subscribe_working_copy(
 ///
 /// # Errors
 /// The reviews can't be read, git fails, or the task can't change status.
-pub fn apply_live_approval(project: &mut Project, task: &str) -> Result<Option<ReviewHeader>> {
-    let Some(header) = live_approval_for(project, task)? else {
+pub fn apply_live_approval(project: &mut Project, id: &TaskId) -> Result<Option<ReviewHeader>> {
+    let Some(header) = live_approval_for(project, id)? else {
         return Ok(None);
     };
-    let id = project.resolve_task(task)?;
-    if kind_of(project, &id)?.is_some_and(|(kind, _)| kind == Kind::Active) {
+    if kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Active) {
         let note = NoteText::try_from(format!("approved in the live review {}", header.reference))?;
         let moves = crate::lifecycle::live_approval(&note);
         // Both moves tried first (ATM-712): never in review without the approval
-        crate::lifecycle::check_live_approval(project, &id, &moves)?;
+        crate::lifecycle::check_live_approval(project, id, &moves)?;
         for change in &moves {
-            change_task_status(project, change, &id, None)?;
+            change_task_status(project, change, id, None)?;
         }
     }
     Ok(Some(header))

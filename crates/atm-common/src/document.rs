@@ -5,7 +5,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::Instant;
+use crate::{DocumentPath, Instant, ObjectId, ProjectPath};
 
 /// What a file is, for the viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -40,8 +40,7 @@ impl DocumentKind {
 /// A file of the project for the viewer, from the working copy or as a commit or a tree has it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Document {
-    /// Its path, relative to the project.
-    pub path: String,
+    pub path: DocumentPath,
     pub kind: DocumentKind,
     /// The fence language of code.
     pub language: Option<&'static str>,
@@ -60,10 +59,10 @@ pub struct Document {
     /// Whether git tracks it; none when git doesn't say.
     pub tracked: Option<bool>,
     /// The commit it is read at: the working copy's `HEAD`, or the commit asked for (none for a tree).
-    pub commit: Option<String>,
+    pub commit: Option<ObjectId>,
     /// The commit or tree it was read from, when one was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub revision: Option<String>,
+    pub revision: Option<ObjectId>,
     /// For a file in a submodule, the innermost one it is in (T-408).
     pub submodule: Option<DocumentSubmodule>,
 }
@@ -72,9 +71,9 @@ pub struct Document {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DocumentSubmodule {
     /// Its folder from the project's root, the folders of the submodules it is nested in first.
-    pub path: String,
+    pub path: ProjectPath,
     /// Its checkout's `HEAD`; none when git can't say.
-    pub commit: Option<String>,
+    pub commit: Option<ObjectId>,
     /// The web address of its `origin`; none without one, or one that isn't a web host's.
     pub repository: Option<String>,
 }
@@ -84,7 +83,7 @@ pub struct DocumentSubmodule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ListedSubmodule {
     /// Its folder: from the repository's root as git lists it, from the project's root in a [`DocumentList`].
-    pub path: String,
+    pub path: ProjectPath,
     pub checked_out: bool,
 }
 
@@ -102,7 +101,7 @@ impl Document {
 /// One document in the Documents page's list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DocumentSummary {
-    pub path: String,
+    pub path: DocumentPath,
     /// Its first level-one heading, else its file's name.
     pub title: String,
     pub bytes: u64,

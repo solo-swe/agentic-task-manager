@@ -1,11 +1,11 @@
 //! `atm loop next`: the task the loop takes next, shown, or started and claimed in the same change.
 
-use atm_common::{Claim, ForeignReference, Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{Claim, Error, ForeignReference, Result, Task, TaskId, Vocabulary};
 use atm_db::working::ChangeData;
 
 use super::records::record_start;
 use super::worktrees::apply_resolutions;
-use super::{archived_tasks, last_archived, snapshot};
+use super::{archived_tasks, last_archived};
 use crate::leases::expire;
 use crate::loop_rules::{Selection, next_task};
 use crate::project::Project;
@@ -47,10 +47,10 @@ pub fn next_task_for(
     project.change(|work: &mut ChangeData| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;
-        let in_archive = |id: &str| Ok(last_archived(&archive, id));
+        let in_archive = |id: &TaskId| Ok(last_archived(&archive, id));
         let expired = expire(work, &vocab, now);
         apply_resolutions(work, &vocab, &in_archive, &foreign, now);
-        let (tasks, _) = snapshot(&work.record, "");
+        let tasks = work.record.tasks().to_vec();
         let refs: Vec<&Task> = tasks.iter().collect();
         let here = work.here().clone();
         let (found, reason) = next_task(
@@ -69,7 +69,10 @@ pub fn next_task_for(
         let mut task = found.cloned();
         let mut new = None;
         if claim && let Some(t) = task.as_mut() {
-            let task_id = id_of(t).unwrap_or_default().to_string();
+            let task_id = t
+                .id()
+                .cloned()
+                .ok_or_else(|| Error::failed("the next task has no ID to claim it by"))?;
             change_status(
                 t,
                 &StatusCommand::Start,

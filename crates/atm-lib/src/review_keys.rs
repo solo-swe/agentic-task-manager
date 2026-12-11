@@ -6,13 +6,13 @@
 //! which task held that number then. Nothing is rewritten, and a key that isn't ambiguous costs no git read.
 
 use atm_common::keys::{self, MatchKind};
-use atm_common::{Result, TASK_DIR, Task};
+use atm_common::{Result, TASK_DIR, Task, TaskId};
 use atm_review::{ReviewHeader, ReviewStore, RoundKind};
 use atm_vcs::Vcs;
 
 use crate::project::Project;
 
-/// The task (its ID) the review `header` means by `key`, read from `reviews` (the store of the working copy it was
+/// The task (its ID) the review `header` means by `key` (text, as the review store names its tasks), read from `reviews` (the store of the working copy it was
 /// found in; none to resolve the key as every command does).
 ///
 /// # Errors
@@ -22,7 +22,7 @@ pub fn task_of(
     reviews: Option<&dyn ReviewStore>,
     header: &ReviewHeader,
     key: &str,
-) -> Result<String> {
+) -> Result<TaskId> {
     let id = project.resolve_task(key)?;
     let Some(reviews) = reviews else {
         return Ok(id);
@@ -37,11 +37,11 @@ pub fn task_of(
     ) {
         return Ok(id);
     }
-    let moved: Vec<String> = keys::alias_holders(record, &archive, key)
+    let moved: Vec<TaskId> = keys::alias_holders(record, &archive, key)
         .iter()
         .filter_map(|t| t.id())
-        .filter(|other| *other != id)
-        .map(str::to_string)
+        .filter(|other| **other != id)
+        .cloned()
         .collect();
     if moved.is_empty() {
         return Ok(id);
@@ -61,7 +61,7 @@ fn holder_then(
     reviews: &dyn ReviewStore,
     header: &ReviewHeader,
     key: &str,
-) -> Option<String> {
+) -> Option<TaskId> {
     let vcs = match reviews.working_copy() {
         Some(working_copy) => Vcs::git(&working_copy),
         None => project.vcs()?,
@@ -93,7 +93,7 @@ fn holder_then(
         let record: atm_common::ProjectRecord =
             serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
         let found = keys::resolve::<Task>(&record, &[], key).ok()?;
-        found.task.id().map(str::to_string)
+        found.task.id().cloned()
     })
 }
 

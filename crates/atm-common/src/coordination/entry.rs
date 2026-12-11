@@ -6,9 +6,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Instant;
 use crate::json_record::{Layout, json_record, lenient, lenient_elements};
-use crate::task::{Answer, NoteText, Question};
+use crate::task::{Answer, BlockedOn, NoteText, Question, ReviewState};
+use crate::{Instant, StatusId, TaskId};
 
 /// An agent's claim on a task, from one working copy, until its lease runs out.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -200,11 +200,11 @@ impl Completion {
 /// What a waiting task's entry says of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wait<'a> {
-    pub task: Option<&'a str>,
-    pub status: Option<&'a str>,
-    pub waiting_on: Option<&'a str>,
+    pub task: Option<&'a TaskId>,
+    pub status: Option<&'a StatusId>,
+    pub waiting_on: Option<BlockedOn>,
     pub questions: &'a [Question],
-    pub review_state: Option<&'a str>,
+    pub review_state: Option<ReviewState>,
 }
 
 /// A task blocked or sent for review in one working copy (T-204), as the others see it.
@@ -212,17 +212,17 @@ pub struct Wait<'a> {
 #[serde(remote = "Self")]
 pub struct WaitingEntry {
     #[serde(default, deserialize_with = "lenient")]
-    task: Option<String>,
+    task: Option<TaskId>,
     #[serde(default, deserialize_with = "lenient")]
-    status: Option<String>,
-    /// Who it waits on (`user`, `reviewer`, an agent).
+    status: Option<StatusId>,
+    /// Who it waits on, as the task does.
     #[serde(default, deserialize_with = "lenient")]
-    waiting_on: Option<String>,
+    waiting_on: Option<BlockedOn>,
     /// The questions it asks, those that are texts a question may be.
     #[serde(default, deserialize_with = "lenient_elements")]
     questions: Vec<Question>,
     #[serde(default, deserialize_with = "lenient")]
-    review_state: Option<String>,
+    review_state: Option<ReviewState>,
     #[serde(default, deserialize_with = "lenient")]
     worktree: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
@@ -245,11 +245,11 @@ impl WaitingEntry {
     #[must_use]
     pub fn new(wait: &Wait, (worktree, branch): (Option<&str>, Option<&str>), at: Instant) -> Self {
         Self {
-            task: wait.task.map(String::from),
-            status: wait.status.map(String::from),
-            waiting_on: wait.waiting_on.map(String::from),
+            task: wait.task.cloned(),
+            status: wait.status.cloned(),
+            waiting_on: wait.waiting_on,
             questions: wait.questions.to_vec(),
-            review_state: wait.review_state.map(String::from),
+            review_state: wait.review_state,
             worktree: worktree.map(String::from),
             branch: branch.map(String::from),
             at: Some(at),
@@ -258,19 +258,20 @@ impl WaitingEntry {
     }
 
     #[must_use]
-    pub fn task(&self) -> Option<&str> {
-        self.task.as_deref()
+    pub fn task(&self) -> Option<&TaskId> {
+        self.task.as_ref()
     }
 
+    /// Its status there; none when that is no status's ID.
     #[must_use]
-    pub fn status(&self) -> Option<&str> {
-        self.status.as_deref()
+    pub fn status(&self) -> Option<&StatusId> {
+        self.status.as_ref()
     }
 
-    /// Who it waits on (`user`, `reviewer`, an agent).
+    /// Who it waits on.
     #[must_use]
-    pub fn waiting_on(&self) -> Option<&str> {
-        self.waiting_on.as_deref()
+    pub fn waiting_on(&self) -> Option<BlockedOn> {
+        self.waiting_on
     }
 
     /// The questions it asks, those that are texts a question may be.
@@ -279,8 +280,8 @@ impl WaitingEntry {
     }
 
     #[must_use]
-    pub fn review_state(&self) -> Option<&str> {
-        self.review_state.as_deref()
+    pub fn review_state(&self) -> Option<ReviewState> {
+        self.review_state
     }
 
     /// The working copy's folder it waits in.

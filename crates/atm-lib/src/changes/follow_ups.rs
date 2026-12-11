@@ -4,33 +4,33 @@
 use atm_common::archive::{ArchiveHint, archive_hint};
 use atm_common::py::repr_str;
 use atm_common::rules::{ArchivedTask, ForeignDependency, unfinished_dependencies};
-use atm_common::{ForeignReference, Instant, Kind, Result, Task, Vocabulary, task_id as id_of};
+use atm_common::{ForeignReference, Instant, Kind, Result, Task, TaskId, Vocabulary};
 use atm_db::working::ChangeData;
 
 /// The to-do tasks waiting on `task_id` whose dependencies are now all done.
 pub(super) fn newly_ready(
     vocab: &Vocabulary,
     tasks: &[&Task],
-    task_id: &str,
+    task_id: &TaskId,
     archived: &ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
-) -> Result<Vec<String>> {
+) -> Result<Vec<TaskId>> {
     let mut ready = Vec::new();
     for t in tasks {
         let waits = t.dependencies().any(|d| d == task_id);
         if waits
             && t.kind(vocab) == Some(Kind::Todo)
             && unfinished_dependencies(vocab, tasks, t, archived, foreign)?.is_empty()
-            && let Some(id) = id_of(t)
+            && let Some(id) = t.id()
         {
-            ready.push(id.to_string());
+            ready.push(id.clone());
         }
     }
     Ok(ready)
 }
 
 /// What to do about `task`, reopened in a closed sprint: open where the loop's default selection never looks (T-330).
-pub(super) fn stranded(vocab: &Vocabulary, task: &Task, task_id: &str) -> Option<String> {
+pub(super) fn stranded(vocab: &Vocabulary, task: &Task, task_id: &TaskId) -> Option<String> {
     let sprint = vocab
         .sprint_of(task)
         .filter(|s| s.state() == atm_common::SprintState::Closed)?;

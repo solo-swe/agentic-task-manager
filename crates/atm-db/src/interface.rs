@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task, Vocabulary};
+use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task, TaskId, Vocabulary};
 use serde_json::Value;
 
 use crate::stamp::StoreStamp;
@@ -30,13 +30,13 @@ pub trait Store {
     ///
     /// # Errors
     /// When the task data can't be read.
-    fn get_task(&self, id: &str) -> Result<Option<&Task>>;
+    fn get_task(&self, id: &TaskId) -> Result<Option<&Task>>;
 
     /// The archived task with this ID, if there is one.
     ///
     /// # Errors
     /// When the archive exists but can't be read.
-    fn get_archived_task(&self, id: &str) -> Result<Option<&Task>>;
+    fn get_archived_task(&self, id: &TaskId) -> Result<Option<&Task>>;
 
     /// The archived tasks, in the archive's order.
     ///

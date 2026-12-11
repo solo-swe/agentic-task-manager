@@ -85,14 +85,14 @@ fn the_stats_are_served_in_their_order() {
         ]
     );
     let mut row = SprintRow {
-        sprint: Some("S1".into()),
+        sprint: Some(atm_common::SprintId::parse("S1").unwrap()),
         total: 3,
         done: 3,
         skipped: 0,
         remaining: 0,
         blocked: 0,
         in_review: 0,
-        state: "done",
+        state: RowProgress::Done,
         completed_at: Some(5),
         estimate: None,
     };

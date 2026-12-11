@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use atm_common::{ProjectKey, Result};
+use atm_common::{BlockedOn, ProjectKey, ProjectReference, Result, TaskId};
 use atm_lib::query::Filters;
 use atm_lib::stats::{StatsQuery, project_stats};
 use atm_lib::status::{OtherCopy, ProjectStatus, StatusReport, status_report};
@@ -253,7 +253,7 @@ pub enum VocabCommand {
 }
 
 fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
-    use atm_lib::settings::{VocabList, rename_term};
+    use atm_lib::settings::{TermId, VocabList, rename_term};
     let VocabCommand::Rename {
         list,
         id,
@@ -278,13 +278,28 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
         );
         return Ok(());
     }
-    let renamed = rename_term(
-        folder.project()?,
-        which,
-        &id,
-        new.as_deref(),
-        label.as_deref(),
-    )?;
+    let new = new.as_deref().map(atm_common::py::strip);
+    if new == Some("") {
+        return Err(atm_common::Error::Invalid("the new ID is empty".into()));
+    }
+    let project = folder.project()?;
+    let new = new.map(|n| TermId::parse(which, n)).transpose()?;
+    // An entry to find: one that can't be an ID of the list is none of it, said with those there are
+    let from = TermId::parse(which, &id).or_else(|_| {
+        let vocab = project.store().vocabulary()?;
+        let ids: Vec<String> = match which {
+            VocabList::Status => vocab.statuses.iter().map(|s| s.id.to_string()).collect(),
+            VocabList::Type => vocab.types.iter().map(|t| t.id.to_string()).collect(),
+            VocabList::Priority => vocab.priorities.iter().map(|p| p.id.to_string()).collect(),
+        };
+        Err(atm_common::Error::Invalid(format!(
+            "no {} {id}; the {}: {}",
+            which.task_field(),
+            which.meta_key(),
+            ids.join(", ")
+        )))
+    })?;
+    let renamed = rename_term(project, &from, new.as_ref(), label.as_deref())?;
     if ctx.json {
         print_json(&serde_json::json!({
             "list": list,
@@ -319,7 +334,11 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
 
 /// The status's inbox lines, for the person (ATM-760, ATM-810): the open items and the questions waiting on you here,
 /// then each other project whose inbox asks about what this one left there; none when there is nothing
-fn inbox_lines(open: usize, questions: usize, asked_elsewhere: &[(String, usize)]) -> Vec<String> {
+fn inbox_lines(
+    open: usize,
+    questions: usize,
+    asked_elsewhere: &[(ProjectReference, usize)],
+) -> Vec<String> {
     let mut lines = Vec::new();
     if open > 0 || questions > 0 {
         let waiting = match questions {
@@ -385,7 +404,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                     inbox_asked_elsewhere: asked_elsewhere
                         .iter()
                         .map(|(project, questions)| QuestionsElsewhere {
-                            project,
+                            project: project.as_str(),
                             questions: *questions,
                         })
                         .collect(),
@@ -473,7 +492,7 @@ fn forecast_line(forecast: &atm_lib::stats::Forecast) -> Option<String> {
         forecast.rows.iter().find_map(|r| Some((r, r.estimate?)))?;
     let name = next
         .sprint
-        .as_deref()
+        .as_ref()
         .map_or_else(|| "the backlog".to_string(), |s| format!("the sprint {s}"));
     Some(format!(
         "Forecast: {name} done in about {} of agent work ({} to {}), at {} a task (the last {}).",
@@ -552,8 +571,12 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     let label = |text: Option<&str>| with.labels.text(or_none(text));
     let mut lines = Vec::new();
     if let Some(sprint) = &r.sprint {
-        let mut details = vec![or_none(sprint.id.as_deref()).to_string(), "active".into()];
-        for (key, value) in [("release", &sprint.release), ("due", &sprint.due)] {
+        let mut details = vec![
+            or_none(sprint.id.as_ref().map(atm_common::SprintId::as_str)).to_string(),
+            "active".into(),
+        ];
+        let release = sprint.release.as_ref().map(ToString::to_string);
+        for (key, value) in [("release", &release), ("due", &sprint.due)] {
             if let Some(value) = value {
                 details.push(format!("{key} {value}"));
             }
@@ -570,7 +593,7 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
             let ids: Vec<String> = sprint
                 .review_pending
                 .iter()
-                .map(|id| label(id.as_deref()))
+                .map(|id| label(id.as_ref().map(TaskId::as_str)))
                 .collect();
             lines.push(format!(
                 "  waiting for the sprint review: {} (/atm-close-sprint)",
@@ -585,7 +608,13 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
         let n = stranded.len();
         let each: Vec<String> = stranded
             .iter()
-            .map(|t| format!("{} ({})", label(t.id.as_deref()), t.sprint))
+            .map(|t| {
+                format!(
+                    "{} ({})",
+                    label(t.id.as_ref().map(TaskId::as_str)),
+                    t.sprint
+                )
+            })
             .collect();
         lines.push(format!(
             "{} {n} open task{} in closed sprints, which the loop won't take: {} (atm sprint move <id> --to backlog or --to active)",
@@ -598,9 +627,13 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     lines.extend(crate::output::section(
         "Next",
         vec![match &r.next {
-            Some(next) => format!("  {}  {}", label(next.id.as_deref()), next.name)
-                .trim_end()
-                .to_string(),
+            Some(next) => format!(
+                "  {}  {}",
+                label(next.id.as_ref().map(TaskId::as_str)),
+                next.name
+            )
+            .trim_end()
+            .to_string(),
             None => format!("  none: {}", or_none(r.next_reason.as_deref())),
         }],
         None,
@@ -634,9 +667,10 @@ fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> V
                 .iter()
                 .map(|i| {
                     (
-                        i.id.as_deref(),
+                        i.id.as_ref().map(TaskId::as_str),
                         i.name.as_str(),
-                        or_none(i.by.as_deref()).to_string(),
+                        i.by.as_ref()
+                            .map_or_else(|| "None".to_owned(), ToString::to_string),
                     )
                 })
                 .collect(),
@@ -649,7 +683,11 @@ fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> V
                     let since = i.since.map(|at| at.to_string());
                     let since =
                         worded("since", since.as_deref()) + &elsewhere(i.elsewhere.as_ref());
-                    (i.id.as_deref(), i.name.as_str(), since.trim().to_string())
+                    (
+                        i.id.as_ref().map(TaskId::as_str),
+                        i.name.as_str(),
+                        since.trim().to_string(),
+                    )
                 })
                 .collect(),
         ),
@@ -658,9 +696,13 @@ fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> V
             r.blocked
                 .iter()
                 .map(|i| {
-                    let on =
-                        worded("on", i.waiting_on.as_deref()) + &elsewhere(i.elsewhere.as_ref());
-                    (i.id.as_deref(), i.name.as_str(), on.trim().to_string())
+                    let on = worded("on", i.waiting_on.map(BlockedOn::name))
+                        + &elsewhere(i.elsewhere.as_ref());
+                    (
+                        i.id.as_ref().map(TaskId::as_str),
+                        i.name.as_str(),
+                        on.trim().to_string(),
+                    )
                 })
                 .collect(),
         ),
@@ -670,9 +712,9 @@ fn task_sections(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> V
                 .iter()
                 .map(|i| {
                     (
-                        i.id.as_deref(),
+                        i.id.as_ref().map(TaskId::as_str),
                         i.name.as_str(),
-                        format!("on {}", i.on.join(", ")),
+                        format!("on {}", super::joined(&i.on, ", ")),
                     )
                 })
                 .collect(),
@@ -719,7 +761,7 @@ fn totals(r: &ProjectStatus, label: &dyn Fn(Option<&str>) -> String) -> Vec<Stri
             let kb = i.bytes / 1024;
             format!(
                 "{} {} KB",
-                label(i.id.as_deref()),
+                label(i.id.as_ref().map(TaskId::as_str)),
                 if kb == 0 { 1 } else { kb }
             )
         })

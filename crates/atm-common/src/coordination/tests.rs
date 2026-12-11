@@ -203,13 +203,17 @@ fn completions_are_set_checked_and_removed_by_task() {
 #[test]
 fn waiting_entries_are_set_read_and_removed_by_task_in_order() {
     let mut s = store(&json!({"waiting": {"T-2": "odd"}}));
+    let (task, status) = (
+        crate::TaskId::parse("T-1").unwrap(),
+        crate::StatusId::parse("in_review").unwrap(),
+    );
     let entry = WaitingEntry::new(
         &Wait {
-            task: Some("T-1"),
-            status: Some("in_review"),
+            task: Some(&task),
+            status: Some(&status),
             waiting_on: None,
             questions: &[],
-            review_state: Some("pending"),
+            review_state: Some(crate::ReviewState::Waiting),
         },
         (Some("/w"), None),
         now(AT),

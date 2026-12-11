@@ -4,9 +4,15 @@
 use std::path::Path;
 
 use atm_common::components::suggest_components;
-use atm_common::{ComponentId, Error, ReleaseId, Result, SprintId, Task, Vocabulary};
+use atm_common::py::repr_str;
+use atm_common::{
+    ComponentId, Error, Label, PriorityId, ProjectPath, ReleaseId, Result, SprintId, Task, TaskId,
+    TypeId, Vocabulary,
+};
 use atm_lib::changes::add_task_note;
-use atm_lib::edit::{ComponentChoice, NewTask, TaskReference, add_new_tasks};
+use atm_lib::edit::{
+    BatchReference, ComponentChoice, NewTask, add_new_tasks, collaborator, review_mode,
+};
 use clap::Args;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -75,16 +81,15 @@ pub struct AddArgs {
 /// `atm task add` / `task edit --add-file` (SR-2.7): the components the task's files suggest that it doesn't have yet,
 /// as a line with the command that sets them; none when there are none (or the project has no components).
 pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
-    let files: Vec<&str> = task.files().collect();
-    let has = |c: &str| task.components().any(|own| own == c);
-    let missing: Vec<String> = suggest_components(vocab, &files)
+    let has = |c: &ComponentId| task.components().any(|own| own == c);
+    let missing: Vec<ComponentId> = suggest_components(vocab, task.files())
         .into_iter()
         .filter(|c| !has(c))
         .collect();
     if missing.is_empty() {
         return None;
     }
-    let id = task.id().unwrap_or("None");
+    let id = task.id().map_or("None", TaskId::as_str);
     let adds: Vec<String> = missing
         .iter()
         .map(|c| format!("--add-component {c}"))
@@ -92,7 +97,7 @@ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
     Some(format!(
         "  {id}: its files suggest the component{} {} (atm task edit {id} {})",
         if missing.len() > 1 { "s" } else { "" },
-        missing.join(", "),
+        crate::commands::joined(&missing, ", "),
         adds.join(" ")
     ))
 }
@@ -128,13 +133,34 @@ fn read_entries(path: &str, cwd: &Path) -> Result<Vec<NewTask>> {
         .collect()
 }
 
-/// The one task the options describe.
+/// The type or priority `given` names among the project's `known` ones: one that can't be an ID is none of them, said
+/// with those there are, as an unknown one is.
+pub(super) fn known_id<T>(
+    what: &str,
+    given: &str,
+    parse: fn(&str) -> Result<T>,
+    known: &[String],
+) -> Result<T> {
+    parse(given).map_err(|_| {
+        Error::Invalid(format!(
+            "unknown {what} {}; use one of {}",
+            repr_str(given),
+            known.join(", ")
+        ))
+    })
+}
+
+/// The one task the options describe, with the project's vocabularies to name a type or priority that isn't one.
 ///
 /// # Errors
-/// A sprint, release or component that isn't an ID of one (exit code 2).
-fn entry(args: AddArgs, description: Option<String>) -> Result<NewTask> {
-    let named = |items: Vec<String>| items.into_iter().map(TaskReference::Text).collect();
+/// A sprint, release or component that isn't an ID of one, a type or priority that isn't one, a label, a file, a
+/// review mode or a collaborator that can't be one (exit code 2).
+fn entry(args: AddArgs, description: Option<String>, vocab: &Vocabulary) -> Result<NewTask> {
+    let named = |items: Vec<String>| items.into_iter().map(BatchReference::Text).collect();
     let given = |o: Option<String>| o.filter(|v| !v.is_empty());
+    let types = || -> Vec<String> { vocab.types.iter().map(|t| t.id.to_string()).collect() };
+    let priorities =
+        || -> Vec<String> { vocab.priorities.iter().map(|p| p.id.to_string()).collect() };
     let components = if args.components_auto.is_some() {
         ComponentChoice::Auto
     } else {
@@ -148,13 +174,26 @@ fn entry(args: AddArgs, description: Option<String>) -> Result<NewTask> {
     Ok(NewTask {
         placeholder: None,
         name: args.name,
-        task_type: args.type_,
-        priority: args.priority,
+        task_type: given(args.type_)
+            .map(|t| known_id("type", &t, TypeId::parse, &types()))
+            .transpose()?,
+        priority: args
+            .priority
+            .map(|p| known_id("priority", &p, PriorityId::parse, &priorities()))
+            .transpose()?,
         description,
-        labels: args.label,
+        labels: args
+            .label
+            .iter()
+            .map(|l| Label::parse(l))
+            .collect::<Result<_>>()?,
         requirements: args.requirement,
         use_cases: Vec::new(),
-        files: args.file,
+        files: args
+            .file
+            .iter()
+            .map(|f| ProjectPath::parse(f))
+            .collect::<Result<_>>()?,
         dependencies: named(args.dep),
         related: named(args.related),
         sprint: given(args.sprint)
@@ -164,8 +203,10 @@ fn entry(args: AddArgs, description: Option<String>) -> Result<NewTask> {
             .map(|r| ReleaseId::parse(&r))
             .transpose()?,
         components,
-        review: args.review,
-        with: args.with_user,
+        review: given(args.review).map(|r| review_mode(&r)).transpose()?,
+        with: given(args.with_user)
+            .map(|w| collaborator(&w))
+            .transpose()?,
     })
 }
 
@@ -203,7 +244,8 @@ pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()
             )?),
             None => args.description.clone(),
         };
-        vec![entry(args, description)?]
+        let vocab = folder.project_as(agent.as_deref())?.store().vocabulary()?;
+        vec![entry(args, description, vocab)?]
     };
     let added = add_new_tasks(folder.project_as(agent.as_deref())?, &entries)?;
     if ctx.json {
@@ -213,7 +255,7 @@ pub fn add(args: AddArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()
     for task in &added.tasks {
         folder.say(&format!(
             "Added {} {}",
-            task.id().unwrap_or("None"),
+            task.id().map_or("None", TaskId::as_str),
             task.name().unwrap_or("None")
         ));
         if let Some(line) = suggestion_line(&added.vocab, task) {
@@ -255,7 +297,7 @@ pub fn note(args: &NoteArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
     } else {
         folder.say(&format!(
             "{}: note added ({} in all)",
-            task.id().unwrap_or("None"),
+            task.id().map_or("None", TaskId::as_str),
             task.notes().count()
         ));
     }

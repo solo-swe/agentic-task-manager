@@ -3,7 +3,7 @@
 
 use atm_common::py::{py_str, splitlines, strip, truthy};
 use atm_common::task::NoteKind;
-use atm_common::{Result, SprintId, TaskId};
+use atm_common::{Result, SprintId, StatusId, TaskId, TypeId};
 use atm_lib::query::{Filters, task_dependencies, task_views};
 use atm_lib::tasks::{TaskDetails, show_tasks};
 use clap::{Args, Subcommand};
@@ -185,7 +185,7 @@ fn delete(
     Ok(())
 }
 
-fn deps(task_id: &str, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
+fn deps(task_id: &atm_common::TaskId, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let deps = task_dependencies(folder.project()?, task_id)?;
     if ctx.json {
         print_json(&json!(deps));
@@ -281,7 +281,11 @@ pub fn count_line(rows: &[Value]) -> String {
 /// merged_at?, key?}`. With task keys (ADR-007 §1) its label and key are its key, plain (ADR-009); before them, the ID
 /// is all there is.
 #[must_use]
-pub fn task_row(task: &atm_common::Task, kind: Option<atm_common::Kind>, priority: &str) -> Value {
+pub fn task_row(
+    task: &atm_common::Task,
+    kind: Option<atm_common::Kind>,
+    priority: &atm_common::PriorityId,
+) -> Value {
     let mut row = serde_json::Map::new();
     row.insert("id".into(), json!(task.id()));
     if let Some(key) = task.key() {
@@ -342,10 +346,9 @@ struct ShownTask<'a> {
     archived: bool,
 }
 
-fn details(task_ids: &[String], ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
-    let ids: Vec<TaskId> = task_ids.iter().map(TaskId::new).collect();
+fn details(ids: &[TaskId], ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let project = folder.project()?;
-    let views = show_tasks(project, &ids)?;
+    let views = show_tasks(project, ids)?;
     if ctx.json {
         let tasks: Vec<ShownTask> = views
             .iter()
@@ -388,9 +391,9 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
     let task = &view.task;
     let mut lines = heading(view, palette);
     let mut fields: Vec<(&str, Vec<String>)> = Vec::new();
-    let labels: Vec<&str> = task.labels().collect();
+    let labels: Vec<&atm_common::Label> = task.labels().collect();
     if !labels.is_empty() {
-        fields.push(("labels", vec![labels.join(", ")]));
+        fields.push(("labels", vec![super::joined(&labels, ", ")]));
     }
     if !view.dependencies.is_empty() {
         let deps: Vec<String> = view
@@ -424,7 +427,7 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
     for (title, items) in [
         ("requirements", listed(task.requirements().collect())),
         ("use cases", listed(task.use_cases().collect())),
-        ("files", listed(task.files().collect())),
+        ("files", task.files().map(ToString::to_string).collect()),
     ] {
         if !items.is_empty() {
             fields.push((title, items));
@@ -454,7 +457,7 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
     use crate::output::{HEADING, paint};
     let task = &view.task;
     // A field the task doesn't have reads `None`, as the Python atm printed it
-    let status = task.status().unwrap_or("None").to_string();
+    let status = task.status().map_or("None", StatusId::as_str).to_string();
     let mut header = vec![
         paint(palette.status(&status), &status),
         task.sprint()
@@ -465,8 +468,9 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
     if view.archived {
         header.push("archived".into());
     }
-    header.push(task.task_type().unwrap_or("None").to_string());
-    header.push(paint(palette.priority(&view.priority), &view.priority));
+    header.push(task.task_type().map_or("None", TypeId::as_str).to_string());
+    let priority = view.priority.as_str();
+    header.push(paint(palette.priority(priority), priority));
     vec![
         paint(
             HEADING,
@@ -484,7 +488,7 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
 /// When it was created, started, sent for review and completed, and by whom: a field each.
 fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     let task = &view.task;
-    let started_by = view.started_by.as_deref();
+    let started_by = view.started_by.as_ref();
     [
         ("created", task.created_at(), task.created_by()),
         ("started", task.started_at(), started_by),
@@ -495,6 +499,7 @@ fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     .filter_map(|(what, at, by)| {
         let at = at?;
         let by = by
+            .map(ToString::to_string)
             .filter(|by| !by.is_empty())
             .map_or_else(String::new, |by| format!(" by {by}"));
         Some((what, vec![format!("{at}{by}")]))

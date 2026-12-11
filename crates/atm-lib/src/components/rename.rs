@@ -25,11 +25,7 @@ fn rename_component_in(list: &mut [Task], from: &ComponentId, to: &ComponentId) 
     let mut n = 0;
     for task in list {
         // A task that listed both keeps one
-        if task.rename_in(
-            atm_common::task::ListField::Components,
-            from.as_str(),
-            to.as_str(),
-        ) {
+        if task.rename_component(from, to) {
             n += 1;
         }
     }
@@ -43,7 +39,7 @@ fn rename_component_in(list: &mut [Task], from: &ComponentId, to: &ComponentId) 
 /// An unknown component, a new ID that is another component's.
 pub fn rename_component(
     project: &mut Project,
-    id: &str,
+    id: &ComponentId,
     new: &ComponentId,
 ) -> Result<RenamedComponent> {
     project.change(|work: &mut ChangeData| {
@@ -52,10 +48,10 @@ pub fn rename_component(
         if new == id {
             return Err(invalid(format!(
                 "the component is already {}",
-                repr_str(id)
+                repr_str(id.as_str())
             )));
         }
-        if vocab.find_component(new.as_str()).is_some() {
+        if vocab.find_component(new).is_some() {
             return Err(invalid(format!(
                 "there is already a component {}",
                 repr_str(new.as_str())

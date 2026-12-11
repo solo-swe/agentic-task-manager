@@ -4,7 +4,7 @@
 use atm_common::coordination::{Resolution, WaitingEntry};
 use atm_common::rules::{ArchivedTask, ForeignDependency};
 use atm_common::{
-    Actor, CoordinationRecord, ForeignReference, Instant, Kind, Task, Vocabulary, task_id as id_of,
+    Actor, CoordinationRecord, ForeignReference, Instant, Kind, Task, TaskId, Vocabulary,
 };
 use atm_db::working::ChangeData;
 
@@ -67,6 +67,10 @@ pub(super) fn apply_resolutions(
             continue;
         }
         work.coordination.take_resolution(&task_id);
+        // A resolution of an ID no task can have decides nothing
+        let Ok(task_id) = TaskId::parse(&task_id) else {
+            continue;
+        };
         let (tasks, Some(at)) = snapshot(&work.record, &task_id) else {
             continue;
         };
@@ -114,7 +118,7 @@ pub(super) fn adopt_waiting(
     command: Command,
 ) -> Option<WaitingCopy> {
     let kinds = remote_kinds(command)?;
-    let record = store.waiting(id_of(task)?)?;
+    let record = store.waiting(task.id()?.as_str())?;
     if record == WaitingEntry::default() || record.worktree() == here {
         return None;
     }
@@ -124,7 +128,7 @@ pub(super) fn adopt_waiting(
     }
     if !record
         .status()
-        .and_then(|s| vocab.kind_of_name(s))
+        .and_then(|s| vocab.kind_of_status(s))
         .is_some_and(|k| kinds.contains(&k))
     {
         return None;

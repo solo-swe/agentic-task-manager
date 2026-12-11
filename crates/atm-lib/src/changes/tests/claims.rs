@@ -5,9 +5,10 @@ use atm_common::task::{Answer, Question};
 use serde_json::json;
 
 use super::super::change_task_status;
-use super::super::test_support::{NOW, field, held, project, project_in, records};
+use super::super::test_support::{NOW, field, held, project, project_in, records, sid, tid};
 use crate::state::test_support::plain;
-use crate::state::{BlockCause, BlockedOn, Command, StatusCommand};
+use crate::state::{BlockCause, Command, StatusCommand};
+use atm_common::BlockedOn;
 
 /// A block on the user, asking one question.
 fn block() -> StatusCommand {
@@ -25,7 +26,7 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
         "main",
         &json!({}),
     );
-    let started = change_task_status(&mut p, &plain(Command::Start), "T-1", None).unwrap();
+    let started = change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap();
     let claim = started.claim.expect("a claim");
     // As it is written to the store
     assert_eq!(
@@ -60,7 +61,7 @@ fn a_task_another_agent_holds_is_refused_to_every_command_that_changes_it() {
     ] {
         let command = change.command();
         let mut bob = project_in(&tasks, "bob", "main", &claims);
-        let error = change_task_status(&mut bob, &change, "T-1", None).unwrap_err();
+        let error = change_task_status(&mut bob, &change, &tid("T-1"), None).unwrap_err();
         assert_eq!(error.code(), 4, "{command:?}");
         assert!(
             error.to_string().contains("it is claimed by alice until "),
@@ -77,7 +78,8 @@ fn a_task_claimed_in_another_worktree_is_refused_there_though_it_is_to_do_here()
     let tasks = json!([{"id": "T-1", "status": "todo"}]);
     let claims = json!({"T-1": held("T-1", "alice", "main", 600)});
     let mut bob = project_in(&tasks, "bob", "agent-2", &claims);
-    let error = change_task_status(&mut bob, &plain(Command::Start), "T-1", None).unwrap_err();
+    let error =
+        change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap_err();
     assert_eq!(error.code(), 4);
     assert!(
         error
@@ -94,9 +96,9 @@ fn the_holder_starting_its_own_task_again_is_refused_and_keeps_its_claim() {
         "main",
         &json!({}),
     );
-    change_task_status(&mut p, &plain(Command::Start), "T-1", None).unwrap();
+    change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap();
     let before = records(&p, "claims")["T-1"].clone();
-    let error = change_task_status(&mut p, &plain(Command::Start), "T-1", None).unwrap_err();
+    let error = change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap_err();
     // Its own: the state machine's refusal (exit code 1), not another agent's claim (4)
     assert_eq!(
         (error.to_string(), error.code()),
@@ -120,12 +122,12 @@ fn a_released_task_is_free_again_and_another_agent_may_claim_it() {
     let release = StatusCommand::Release {
         handoff: Some("half done".try_into().unwrap()),
     };
-    let released = change_task_status(&mut alice, &release, "T-1", None).unwrap();
+    let released = change_task_status(&mut alice, &release, &tid("T-1"), None).unwrap();
     assert_eq!(released.claim, None);
     assert!(records(&alice, "claims").is_empty());
-    assert_eq!(released.task.status(), Some("todo"));
+    assert_eq!(released.task.status(), Some(&sid("todo")));
     let mut bob = alice.with_actor(Some("bob".into()));
-    let started = change_task_status(&mut bob, &plain(Command::Start), "T-1", None).unwrap();
+    let started = change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
     assert_eq!(started.claim.unwrap().agent(), Some("bob"));
 }
 
@@ -134,7 +136,7 @@ fn an_expired_lease_is_taken_over_by_the_next_agent() {
     let tasks = json!([{"id": "T-1", "status": "in_progress"}]);
     let claims = json!({"T-1": held("T-1", "alice", "main", -10)});
     let mut bob = project_in(&tasks, "bob", "main", &claims);
-    let started = change_task_status(&mut bob, &plain(Command::Start), "T-1", None).unwrap();
+    let started = change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
     assert_eq!(started.expired.len(), 1);
     assert_eq!(started.expired[0].agent(), Some("alice"));
     assert_eq!(started.claim.unwrap().agent(), Some("bob"));
@@ -152,7 +154,7 @@ fn its_holder_coming_back_after_the_lease_ran_out_is_told_how_to_go_on() {
     ] {
         let command = change.command();
         let mut alice = project_in(&tasks, "alice", "main", &claims);
-        let error = change_task_status(&mut alice, &change, "T-1", None).unwrap_err();
+        let error = change_task_status(&mut alice, &change, &tid("T-1"), None).unwrap_err();
         assert_eq!(error.code(), 4, "{command:?}");
         let message = error.to_string();
         assert!(
@@ -168,12 +170,12 @@ fn its_holder_coming_back_after_the_lease_ran_out_is_told_how_to_go_on() {
 #[test]
 fn a_block_is_recorded_for_every_worktree_and_unblocking_ends_it() {
     let mut p = project(&json!([{"id": "T-1", "status": "todo"}]), "alice");
-    change_task_status(&mut p, &block(), "T-1", None).unwrap();
+    change_task_status(&mut p, &block(), &tid("T-1"), None).unwrap();
     assert_eq!(records(&p, "waiting")["T-1"]["waiting_on"], json!("user"));
     let answer = StatusCommand::Unblock {
         answers: vec![Answer::try_from("A").unwrap()],
         handoff: None,
     };
-    change_task_status(&mut p, &answer, "T-1", None).unwrap();
+    change_task_status(&mut p, &answer, &tid("T-1"), None).unwrap();
     assert!(!records(&p, "waiting").contains_key("T-1"));
 }

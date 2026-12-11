@@ -1,12 +1,13 @@
 //! `atm project status --json`'s report, its fields in the order it has always printed them.
 
-use atm_common::Instant;
 use atm_common::archive::{ArchiveHint, StrandedTask};
+use atm_common::{Actor, BlockedOn, Instant, ReleaseId, SprintId, TaskId, TaskReference};
 use serde::{Serialize, Serializer};
 
 use crate::summary::NamedTask;
 
-/// How many tasks have each value of a field, in the order the values come; served as an object.
+/// How many tasks have each value of a field, in the order the values come; served as an object. A value is the
+/// field's text as stored, or `None` for a task without one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tally(pub Vec<(String, usize)>);
 
@@ -36,39 +37,41 @@ impl Serialize for Tally {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SprintStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
+    pub id: Option<SprintId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal: Option<String>,
+    /// Its due date, as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub release: Option<String>,
+    pub release: Option<ReleaseId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<Instant>,
     pub done: usize,
     /// Its tasks but the skipped.
     pub tasks: usize,
     /// The batch tasks waiting for the end-of-sprint review: they wait on the user (SR-4.4).
-    pub review_pending: Vec<Option<String>>,
+    pub review_pending: Vec<Option<TaskId>>,
 }
 
 /// A task in progress, and who works on it: its claim's agent, else who started it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WorkInProgress {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     pub name: String,
-    pub by: Option<String>,
+    pub by: Option<Actor>,
 }
 
 /// A task to do that waits for unfinished dependencies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DependentTask {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     pub name: String,
-    pub on: Vec<String>,
+    pub on: Vec<TaskReference>,
 }
 
-/// Another worktree of the clone where a task waits (T-204), by its branch (none: detached).
+/// Another worktree of the clone where a task waits (T-204), by its branch (none: detached), as the coordination
+/// record has it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OtherCopy {
     pub branch: Option<String>,
@@ -77,19 +80,19 @@ pub struct OtherCopy {
 /// A blocked task: here, or in another worktree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BlockedTask {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     /// Its name; empty for one in another worktree this copy doesn't have.
     pub name: String,
     #[serde(flatten)]
     pub elsewhere: Option<OtherCopy>,
-    pub waiting_on: Option<String>,
+    pub waiting_on: Option<BlockedOn>,
     pub questions: Vec<atm_common::task::Question>,
 }
 
 /// A task in review: here, or in another worktree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskInReview {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     /// Its name; empty for one in another worktree this copy doesn't have.
     pub name: String,
     #[serde(flatten)]
@@ -100,7 +103,7 @@ pub struct TaskInReview {
 /// A task's size, as one line of JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskSize {
-    pub id: Option<String>,
+    pub id: Option<TaskId>,
     pub bytes: usize,
 }
 

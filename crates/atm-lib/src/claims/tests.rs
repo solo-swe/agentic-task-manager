@@ -13,6 +13,11 @@ fn from_now(seconds: i64) -> Instant {
     Instant::from_unix_seconds(NOW.unix_seconds() + seconds)
 }
 
+/// The tests' task's ID
+fn t1() -> atm_common::TaskId {
+    atm_common::TaskId::parse("T-1").unwrap()
+}
+
 /// A time as the tests write it
 fn at(text: &str) -> Instant {
     Instant::parse(text).expect("a time")
@@ -50,7 +55,7 @@ fn claim(agent: &str, claimed: i64, until: i64) -> Value {
 #[test]
 fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
     let mut p = project(json!({"T-1": claim("alice", -60, 600)}), "alice");
-    let renewed = renew_lease(&mut p, "T-1", true).unwrap();
+    let renewed = renew_lease(&mut p, &t1(), true).unwrap();
     assert_eq!(renewed.claim.renewed_at(), Some(at("2026-05-01T08:00:00Z")));
     assert_eq!(
         renewed.claim.lease_expires_at(),
@@ -63,10 +68,10 @@ fn a_heartbeat_renews_the_holders_claim_from_now_and_refuses_anyone_elses() {
     );
     assert!((renewed.minutes - 120.0).abs() < f64::EPSILON);
     let mut bob = project(json!({"T-1": claim("alice", -60, 600)}), "bob");
-    assert_eq!(renew_lease(&mut bob, "T-1", false).unwrap_err().code(), 4);
+    assert_eq!(renew_lease(&mut bob, &t1(), false).unwrap_err().code(), 4);
     let mut none = project(json!({}), "alice");
     assert_eq!(
-        renew_lease(&mut none, "T-1", false)
+        renew_lease(&mut none, &t1(), false)
             .unwrap_err()
             .to_string(),
         "T-1 has no live claim"
@@ -78,14 +83,14 @@ fn the_watchers_renewal_needs_a_claim_still_held_at_now() {
     // Running out this very second: no longer held
     let mut ending = project(json!({"T-1": claim("alice", -60, 0)}), "alice");
     assert_eq!(
-        renew_lease(&mut ending, "T-1", false)
+        renew_lease(&mut ending, &t1(), false)
             .unwrap_err()
             .to_string(),
         "T-1 has no live claim"
     );
     let mut held = project(json!({"T-1": claim("alice", -60, 1)}), "alice");
     assert_eq!(
-        renew_lease(&mut held, "T-1", false).unwrap().expired,
+        renew_lease(&mut held, &t1(), false).unwrap().expired,
         Vec::<atm_common::Claim>::new()
     );
 }
@@ -93,7 +98,7 @@ fn the_watchers_renewal_needs_a_claim_still_held_at_now() {
 #[test]
 fn a_heartbeat_on_a_lease_that_ran_out_says_so() {
     let mut p = project(json!({"T-1": claim("alice", -7000, -10)}), "alice");
-    let error = renew_lease(&mut p, "T-1", true).unwrap_err();
+    let error = renew_lease(&mut p, &t1(), true).unwrap_err();
     assert_eq!(error.code(), 4);
     assert!(error.to_string().contains("your lease expired"), "{error}");
 }
@@ -126,5 +131,8 @@ fn an_expired_claim_is_dropped_and_its_task_goes_back_to_todo() {
     assert_eq!(live.claims.len(), 0);
     assert_eq!(live.expired.len(), 1);
     let record = p.store().record().unwrap();
-    assert_eq!(record.tasks()[0].status(), Some("todo"));
+    assert_eq!(
+        record.tasks()[0].status().map(atm_common::StatusId::as_str),
+        Some("todo")
+    );
 }

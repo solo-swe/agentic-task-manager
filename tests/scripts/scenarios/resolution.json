@@ -222,7 +222,7 @@
     "args": ["doctor"],
     "expect": {
       "exit": 1,
-      "stdout": "error: T-1: has a resolution (obsolete) but isn't done or skipped\nerror: T-2: the resolution 'finished' is not one of done, wont_do, duplicate, obsolete\nerror: T-3: duplicate_of needs the resolution duplicate\nerror: T-3: duplicate_of 'T-9' isn't another task\nerror: T-4: related to T-4, which isn't another task\nerror: T-4: related to T-8, which isn't another task\n"
+      "stdout": "error: T-1: has a resolution (obsolete) but isn't done or skipped\nerror: T-2: 'resolution' holds 'finished', which atm can't read and leaves as it is\nerror: T-3: duplicate_of needs the resolution duplicate\nerror: T-3: duplicate_of 'T-9' isn't another task\nerror: T-4: related to T-4, which isn't another task\nerror: T-4: related to T-8, which isn't another task\n"
     }
   },
   {

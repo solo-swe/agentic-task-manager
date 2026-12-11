@@ -4,7 +4,7 @@
 use atm_common::{CoordinationRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
-use super::super::test_support::{field, project_with, records};
+use super::super::test_support::{field, project_with, records, sid, tid};
 use super::super::{change_task_status, next_task_for};
 use super::{adopt_waiting, decided};
 use crate::loop_rules::Selection;
@@ -110,9 +110,9 @@ fn a_task_blocked_in_another_worktree_is_answered_here_and_the_answer_kept_for_i
         answers: vec!["This one".try_into().unwrap()],
         handoff: None,
     };
-    let changed = change_task_status(&mut p, &answer, "T-1", None).unwrap();
-    assert_eq!(changed.previous.as_deref(), Some("blocked"));
-    assert_eq!(changed.task.status(), Some("todo"));
+    let changed = change_task_status(&mut p, &answer, &tid("T-1"), None).unwrap();
+    assert_eq!(changed.previous, Some(sid("blocked")));
+    assert_eq!(changed.task.status(), Some(&sid("todo")));
     assert!(records(&p, "waiting").is_empty());
     let resolved = &records(&p, "resolved")["T-1"];
     assert_eq!(
@@ -189,7 +189,7 @@ fn the_worktree_a_task_waits_in_applies_the_decision_made_elsewhere_on_its_next_
     let next = next_task_for(&mut p, &Selection::default(), false, false, None).unwrap();
     assert_eq!(
         next.task.unwrap().id(),
-        Some("T-1"),
+        Some(&tid("T-1")),
         "to do again, the loop's next"
     );
     assert_eq!(field(&p, "T-1", "status"), json!("todo"));

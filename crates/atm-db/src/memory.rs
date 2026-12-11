@@ -214,7 +214,7 @@ impl Store for MemoryStore {
         Ok(self.tasks().collect())
     }
 
-    fn get_task(&self, id: &str) -> Result<Option<&Task>> {
+    fn get_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(self.tasks().find(|t| t.id() == Some(id)))
     }
 
@@ -243,7 +243,7 @@ impl Store for MemoryStore {
         Ok(())
     }
 
-    fn get_archived_task(&self, id: &str) -> Result<Option<&Task>> {
+    fn get_archived_task(&self, id: &atm_common::TaskId) -> Result<Option<&Task>> {
         Ok(crate::jsongit::files::last_with_id(&self.archive, id))
     }
 
@@ -581,7 +581,8 @@ mod tests {
         assert_eq!(main.copy_tasks("/wt/a"), [task(json!({"id": "T-2"}))]);
         assert_eq!(main.copy_tasks("/elsewhere"), Vec::<Task>::new());
         let a = main.copy_store("/wt/a").unwrap();
-        assert!(a.get_task("T-2").unwrap().is_some());
+        let t2 = atm_common::TaskId::parse("T-2").unwrap();
+        assert!(a.get_task(&t2).unwrap().is_some());
         assert_eq!(
             main.copy_store("/elsewhere").err().unwrap().to_string(),
             "no working copy in /elsewhere"

@@ -1,10 +1,9 @@
 //! What the archive's tests share: a project on the in-memory store with tasks in both files, at a fixed time.
 
-use atm_common::Task;
+use atm_common::{Task, TaskId};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value};
 
-use super::ArchivedId;
 use crate::project::Project;
 use crate::runtime::MemoryRuntime;
 
@@ -43,26 +42,36 @@ pub(super) fn project(tasks: &Value, archived: &Value) -> Project {
 }
 
 /// These IDs, as the archive reports them
-pub(super) fn ids(names: &[&str]) -> Vec<ArchivedId> {
-    names.iter().map(|n| Some((*n).to_string())).collect()
+pub(super) fn ids(names: &[&str]) -> Vec<Option<TaskId>> {
+    names.iter().map(|n| Some(task_id(n))).collect()
+}
+
+/// These IDs, as a command takes them
+pub(super) fn task_ids(names: &[&str]) -> Vec<TaskId> {
+    names.iter().map(|n| task_id(n)).collect()
+}
+
+/// A task's ID, for the tests
+pub(super) fn task_id(id: &str) -> TaskId {
+    TaskId::parse(id).expect("a task ID")
 }
 
 /// The IDs of the tasks in the project's file, or its archive
-pub(super) fn working_ids(p: &Project) -> Vec<ArchivedId> {
+pub(super) fn working_ids(p: &Project) -> Vec<Option<TaskId>> {
     p.store()
         .list_tasks()
         .unwrap()
         .iter()
-        .map(|t| t.id().map(String::from))
+        .map(|t| t.id().cloned())
         .collect()
 }
 
-pub(super) fn archived_ids(p: &Project) -> Vec<ArchivedId> {
+pub(super) fn archived_ids(p: &Project) -> Vec<Option<TaskId>> {
     p.store()
         .list_archived()
         .unwrap()
         .iter()
-        .map(|t| t.id().map(String::from))
+        .map(|t| t.id().cloned())
         .collect()
 }
 

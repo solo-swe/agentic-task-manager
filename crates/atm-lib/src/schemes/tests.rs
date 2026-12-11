@@ -97,18 +97,19 @@ fn a_memory_project_is_one_project_however_often_it_is_opened() {
             Ok(())
         })
         .unwrap();
+    let t1 = atm_common::TaskId::parse("T-1").unwrap();
     for tolerant in [false, true] {
         let again = scheme
             .open(&address("memory:app"), runtime(), tolerant)
             .unwrap();
-        assert!(again.store().get_task("T-1").unwrap().is_some());
+        assert!(again.store().get_task(&t1).unwrap().is_some());
         assert_eq!(again.address(), Some(address("memory:app")));
     }
     assert!(
         project
             .open(runtime(), address("memory:app"))
             .store()
-            .get_task("T-1")
+            .get_task(&t1)
             .unwrap()
             .is_some()
     );

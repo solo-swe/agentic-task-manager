@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use atm_common::{Kind, Vocabulary};
+use atm_common::{Kind, Sprint, SprintId, StatusId, TypeId, Vocabulary};
 use serde::Serialize;
 use serde_json::json;
 
@@ -83,9 +83,9 @@ pub(super) fn progress(items: &[&Item], vocab: &Vocabulary) -> Progress {
     let mut by_status: BTreeMap<String, usize> = BTreeMap::new();
     let mut by_type: BTreeMap<String, Vec<&Item>> = BTreeMap::new();
     for item in items {
-        let status = item.task.status().unwrap_or_default();
+        let status = item.task.status().map_or("", StatusId::as_str);
         *by_status.entry(status.to_string()).or_default() += 1;
-        let kind = item.task.task_type().unwrap_or_default();
+        let kind = item.task.task_type().map_or("", TypeId::as_str);
         by_type.entry(kind.to_string()).or_default().push(item);
     }
     let rank = |status: &str| {
@@ -96,22 +96,22 @@ pub(super) fn progress(items: &[&Item], vocab: &Vocabulary) -> Progress {
     };
     let mut statuses: Vec<(String, usize)> = by_status.into_iter().collect();
     statuses.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then_with(|| a.0.cmp(&b.0)));
-    let sprint_ids: Vec<String> = vocab.sprints.iter().map(|s| s.id().to_string()).collect();
+    let sprint_ids: Vec<&SprintId> = vocab.sprints.iter().map(Sprint::id).collect();
     let mut by_sprint: Vec<Share> = sprint_ids
         .iter()
         .filter_map(|id| {
             let own: Vec<&Item> = items
                 .iter()
                 .copied()
-                .filter(|i| i.sprint.as_deref() == Some(id.as_str()))
+                .filter(|i| i.sprint.as_ref() == Some(*id))
                 .collect();
-            (!own.is_empty()).then(|| share(Some(id), id, &own))
+            (!own.is_empty()).then(|| share(Some(id.as_str()), id.as_str(), &own))
         })
         .collect();
     let backlog: Vec<&Item> = items
         .iter()
         .copied()
-        .filter(|i| i.sprint.as_ref().is_none_or(|s| !sprint_ids.contains(s)))
+        .filter(|i| i.sprint.as_ref().is_none_or(|s| !sprint_ids.contains(&s)))
         .collect();
     if !backlog.is_empty() {
         by_sprint.push(share(None, "Backlog", &backlog));

@@ -50,7 +50,7 @@ fn task_ids(copy: &WorktreeCopy) -> Vec<&str> {
     board(copy)
         .tasks
         .iter()
-        .map(|t| t.task.id().unwrap())
+        .map(|t| t.task.id().unwrap().as_str())
         .collect()
 }
 
@@ -88,7 +88,7 @@ fn a_copy_lists_only_the_tasks_that_differ_from_the_main_ones_as_views_from_ther
         "T-1 is the same in both"
     );
     let listed_task = &board(&listed[1]).tasks[0];
-    assert_eq!(listed_task.task.status(), Some("in_progress"));
+    assert_eq!(listed_task.task.status().unwrap(), "in_progress");
     let derived = listed_task.derived.as_ref().expect("worked out there");
     assert_eq!(derived.kind, Some(atm_common::Kind::Active));
     // As served: the main copy as it is, the others with their tasks and those shown from them

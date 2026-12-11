@@ -5,20 +5,22 @@ use super::{
     StatusCommand, Task, Value, Vocabulary, change_task_status, review_keys, store,
 };
 use atm_common::task::{CodeReviewLink, NoteText};
+use atm_common::{ReviewState, TaskId};
 
 pub(super) fn id_of(task: &Value) -> Option<&str> {
     task.get("id").and_then(Value::as_str)
 }
 
 /// A task's kind and review state now, none when it is gone.
-pub(crate) fn kind_of(project: &Project, id: &str) -> Result<Option<(Kind, Option<String>)>> {
+pub(crate) fn kind_of(
+    project: &Project,
+    id: &TaskId,
+) -> Result<Option<(Kind, Option<ReviewState>)>> {
     let vocab: &Vocabulary = project.store().vocabulary()?;
-    Ok(project.store().get_task(id)?.map(|task: &Task| {
-        (
-            task.kind(vocab).unwrap_or(Kind::Todo),
-            task.review_state().map(String::from),
-        )
-    }))
+    Ok(project
+        .store()
+        .get_task(id)?
+        .map(|task: &Task| (task.kind(vocab).unwrap_or(Kind::Todo), task.review_state())))
 }
 
 /// Add (or, with `add` false, remove) the link to `header`'s review on the tasks `ids`.
@@ -37,10 +39,10 @@ pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {
 }
 
 /// The agent that worked the first of these tasks (who started it), if an agent did.
-pub(super) fn agent_of_tasks(project: &Project, ids: &[String]) -> Option<Actor> {
+pub(super) fn agent_of_tasks(project: &Project, ids: &[TaskId]) -> Option<Actor> {
     ids.iter().find_map(|id| {
         let task = project.store().get_task(id).ok().flatten()?;
-        let agent = Actor::from(task.started_by()?);
+        let agent = task.started_by()?.clone();
         agent.is_agent().then_some(agent)
     })
 }
@@ -48,7 +50,7 @@ pub(super) fn agent_of_tasks(project: &Project, ids: &[String]) -> Option<Actor>
 pub(super) fn link(
     project: &mut Project,
     header: &ReviewHeader,
-    ids: &[String],
+    ids: &[TaskId],
     add: bool,
 ) -> Result<()> {
     if ids.is_empty() {
@@ -57,7 +59,7 @@ pub(super) fn link(
     let entry = CodeReviewLink::new(&header.id.0, &header.reference.0);
     project.change(|work| {
         for task in work.tasks().iter_mut() {
-            if !task.id().is_some_and(|id| ids.iter().any(|i| i == id)) {
+            if !task.id().is_some_and(|id| ids.contains(id)) {
                 continue;
             }
             task.link_code_review(&entry, add);
@@ -66,8 +68,8 @@ pub(super) fn link(
     })
 }
 
-/// The task IDs of `keys` (keys, old IDs or UUIDs).
-pub(super) fn resolve(project: &Project, keys: &[String]) -> Result<Vec<String>> {
+/// The task IDs of `keys` (keys, old IDs or UUIDs, as a review names its tasks).
+pub(super) fn resolve(project: &Project, keys: &[String]) -> Result<Vec<TaskId>> {
     keys.iter().map(|k| project.resolve_task(k)).collect()
 }
 
@@ -77,7 +79,7 @@ pub(crate) fn named(
     project: &Project,
     reviews: &dyn ReviewStore,
     header: &ReviewHeader,
-) -> Result<Vec<String>> {
+) -> Result<Vec<TaskId>> {
     header
         .tasks
         .iter()
@@ -87,21 +89,20 @@ pub(crate) fn named(
 
 /// Whether a task in `kind` with `review_state` goes in review when a review asks for it: in progress, or in review
 /// sent back (its review asked again, ATM-713: never a review waiting beside a task still marked sent back).
-pub(crate) fn asked_into_review(kind: Kind, review_state: Option<&str>) -> bool {
-    kind == Kind::Active || (kind == Kind::Review && review_state == Some("changes_requested"))
+pub(crate) fn asked_into_review(kind: Kind, review_state: Option<ReviewState>) -> bool {
+    kind == Kind::Active
+        || (kind == Kind::Review && review_state == Some(ReviewState::ChangesRequested))
 }
 
 /// Put the tasks among `ids` that [`asked_into_review`] in review, with the review's link in their note (§3.8).
 pub(super) fn ask_review(
     project: &mut Project,
-    ids: &[String],
+    ids: &[TaskId],
     header: &ReviewHeader,
     what: &str,
 ) -> Result<()> {
     for id in ids {
-        if kind_of(project, id)?
-            .is_some_and(|(kind, state)| asked_into_review(kind, state.as_deref()))
-        {
+        if kind_of(project, id)?.is_some_and(|(kind, state)| asked_into_review(kind, state)) {
             let note = NoteText::try_from(format!("{}: {what}", header.reference))?;
             let review = StatusCommand::Review { note: Some(note) };
             change_task_status(project, &review, id, None)?;
@@ -144,7 +145,7 @@ pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<St
 /// # Errors
 /// A task another agent holds, one blocked, done or skipped, one in to do that the author didn't start, or one
 /// another review already waits on: each says what to do instead.
-pub(crate) fn openings(project: &Project, ids: &[String]) -> Result<Vec<Opening>> {
+pub(crate) fn openings(project: &Project, ids: &[TaskId]) -> Result<Vec<Opening>> {
     let me = project.actor().map(ToString::to_string);
     let now = project.now();
     let claims = crate::query::list_claims(project);
@@ -167,7 +168,7 @@ pub(crate) fn openings(project: &Project, ids: &[String]) -> Result<Vec<Opening>
         // Its lapse cleared `started_by`: the lapse's note says whose it was (ATM-712)
         let started_by_me = me
             .as_deref()
-            .is_some_and(|me| crate::lifecycle::lapsed_for(task, me));
+            .is_some_and(|me| crate::lifecycle::lapsed_for(task, &atm_common::Actor::named(me)));
         let kind = task.kind(vocab).unwrap_or(Kind::Todo);
         planned.push(match kind {
             Kind::Active if own_lapsed => Opening::TakeBack,

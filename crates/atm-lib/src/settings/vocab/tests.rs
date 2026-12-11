@@ -4,7 +4,27 @@
 use serde_json::json;
 
 use super::super::test_support::{meta, project_with};
-use super::{RenamedTerm, VocabList, rename_term};
+use super::{RenamedTerm, TermId, VocabList, rename_term};
+use crate::project::Project;
+
+fn term(list: VocabList, id: &str) -> TermId {
+    TermId::parse(list, id).unwrap()
+}
+
+/// `from` of `list` renamed `new` (none: kept) and labeled `label`, as [`rename_term`] does it.
+fn rename(
+    p: &mut Project,
+    list: VocabList,
+    (from, new): (&str, Option<&str>),
+    label: Option<&str>,
+) -> atm_common::Result<RenamedTerm> {
+    let new = new.map(|n| term(list, n));
+    rename_term(p, &term(list, from), new.as_ref(), label)
+}
+
+fn tid(id: &str) -> atm_common::TaskId {
+    atm_common::TaskId::parse(id).unwrap()
+}
 
 #[test]
 fn a_type_renamed_is_followed_by_the_tasks_of_both_files_and_the_defaults_are_written() {
@@ -13,12 +33,18 @@ fn a_type_renamed_is_followed_by_the_tasks_of_both_files_and_the_defaults_are_wr
         &json!([{"id": "T-0", "type": "bugfix"}]),
         &json!({}),
     );
-    let renamed = rename_term(&mut p, VocabList::Type, "bugfix", Some("bug"), Some("Bug")).unwrap();
+    let renamed = rename(
+        &mut p,
+        VocabList::Type,
+        ("bugfix", Some("bug")),
+        Some("Bug"),
+    )
+    .unwrap();
     assert_eq!(
         renamed,
         RenamedTerm {
-            from: "bugfix".into(),
-            to: "bug".into(),
+            from: term(VocabList::Type, "bugfix"),
+            to: term(VocabList::Type, "bug"),
             label: "Bug".into(),
             tasks: 1,
             archived: 1,
@@ -26,17 +52,14 @@ fn a_type_renamed_is_followed_by_the_tasks_of_both_files_and_the_defaults_are_wr
     );
     let types = meta(&p)["types"].as_array().unwrap().clone();
     assert!(types.contains(&json!({"id": "bug", "label": "Bug"})));
+    let stored = |task: Option<&atm_common::Task>| task.unwrap().task_type().cloned();
     assert_eq!(
-        p.store().get_task("T-1").unwrap().unwrap().task_type(),
-        Some("bug")
+        stored(p.store().get_task(&tid("T-1")).unwrap()).unwrap(),
+        "bug"
     );
     assert_eq!(
-        p.store()
-            .get_archived_task("T-0")
-            .unwrap()
-            .unwrap()
-            .task_type(),
-        Some("bug")
+        stored(p.store().get_archived_task(&tid("T-0")).unwrap()).unwrap(),
+        "bug"
     );
 }
 
@@ -47,11 +70,10 @@ fn a_status_keeps_its_kind_and_a_label_alone_changes_only_the_label() {
         &json!([]),
         &json!({}),
     );
-    let labeled = rename_term(
+    let labeled = rename(
         &mut p,
         VocabList::Status,
-        "in_progress",
-        None,
+        ("in_progress", None),
         Some("Doing"),
     )
     .unwrap();
@@ -76,10 +98,10 @@ fn the_default_priority_follows_its_entry() {
         &json!([]),
         &json!({}),
     );
-    rename_term(&mut p, VocabList::Priority, "P2", Some("normal"), None).unwrap();
+    rename(&mut p, VocabList::Priority, ("P2", Some("normal")), None).unwrap();
     assert_eq!(meta(&p)["default_priority"], "normal");
     let mut q = project_with(&json!([]), &json!([]), &json!({}));
-    rename_term(&mut q, VocabList::Priority, "P0", Some("urgent"), None).unwrap();
+    rename(&mut q, VocabList::Priority, ("P0", Some("urgent")), None).unwrap();
     assert_eq!(
         meta(&q).get("default_priority"),
         None,
@@ -94,7 +116,7 @@ fn the_projects_own_list_is_renamed_in_place() {
         {"id": "chore", "label": "Chore", "hint": "upkeep"}
     ]});
     let mut p = project_with(&json!([]), &json!([]), &own);
-    rename_term(&mut p, VocabList::Type, "chore", Some("task"), None).unwrap();
+    rename(&mut p, VocabList::Type, ("chore", Some("task")), None).unwrap();
     assert_eq!(
         meta(&p)["types"],
         json!([
@@ -105,29 +127,36 @@ fn the_projects_own_list_is_renamed_in_place() {
 }
 
 #[test]
-fn an_unknown_entry_a_taken_id_an_empty_one_or_nothing_to_change_is_refused() {
+fn an_unknown_entry_a_taken_id_another_vocabularys_or_nothing_to_change_is_refused() {
     let mut p = project_with(&json!([]), &json!([]), &json!({}));
-    let refused =
-        |p: &mut crate::project::Project, from: &str, new: Option<&str>, label: Option<&str>| {
-            rename_term(p, VocabList::Type, from, new, label)
-                .unwrap_err()
-                .to_string()
-        };
+    let refused = |p: &mut Project, from: &str, new: Option<&str>| {
+        rename(p, VocabList::Type, (from, new), None)
+            .unwrap_err()
+            .to_string()
+    };
     assert!(
-        refused(&mut p, "nope", Some("x"), None)
-            .starts_with("no type nope; the types: feature, bugfix")
+        refused(&mut p, "nope", Some("x")).starts_with("no type nope; the types: feature, bugfix")
     );
     assert_eq!(
-        refused(&mut p, "feature", Some("bugfix"), None),
+        refused(&mut p, "feature", Some("bugfix")),
         "there is already a type bugfix"
     );
     assert_eq!(
-        refused(&mut p, "feature", Some("  "), None),
-        "the new ID is empty"
-    );
-    assert_eq!(
-        refused(&mut p, "feature", Some("feature"), None),
+        refused(&mut p, "feature", Some("feature")),
         "nothing to change: give a new ID or --label for feature"
+    );
+    let priority = term(VocabList::Priority, "P1");
+    assert_eq!(
+        rename_term(
+            &mut p,
+            &term(VocabList::Type, "feature"),
+            Some(&priority),
+            None
+        )
+        .unwrap_err()
+        .to_string(),
+        "P1 is no type for feature",
+        "a new ID of another vocabulary"
     );
     assert_eq!(meta(&p).get("types"), None, "nothing written");
 }

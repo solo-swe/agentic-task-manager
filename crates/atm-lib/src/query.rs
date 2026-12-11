@@ -6,7 +6,10 @@ use std::collections::HashSet;
 use atm_common::py::repr_str;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::task::Note;
-use atm_common::{Claim, Error, ForeignReference, Instant, Kind, Result, Task, Vocabulary};
+use atm_common::{
+    Claim, Error, ForeignReference, Instant, Kind, Label, ReleaseId, Result, SprintId, StatusId,
+    Task, TaskId, TaskReference, TaskResolution, TypeId, Vocabulary,
+};
 use serde::Serialize;
 
 use crate::foreign::{ForeignTask, ForeignTasks};
@@ -54,13 +57,11 @@ pub struct Filters {
 /// In PR: a recorded PR, not merged yet (DM-4.3): atm-common's one rule.
 pub use atm_common::archive::in_open_pr;
 
-use atm_common::task_id as id_of;
-
 /// The IDs of the to-do tasks whose dependencies are all done (a dependency only in the archive is done).
 ///
 /// # Errors
 /// When the archive has to be read and can't be.
-pub fn ready_ids(project: &Project) -> Result<HashSet<String>> {
+pub fn ready_ids(project: &Project) -> Result<HashSet<TaskId>> {
     ready_ids_of(project)
 }
 
@@ -68,40 +69,41 @@ pub fn ready_ids(project: &Project) -> Result<HashSet<String>> {
 ///
 /// # Errors
 /// When the archive has to be read and can't be.
-pub(crate) fn archived_task(store: &dyn atm_db::Store, id: &str) -> Result<Option<Task>> {
+pub(crate) fn archived_task(store: &dyn atm_db::Store, id: &TaskId) -> Result<Option<Task>> {
     Ok(store
         .get_archived_task(id)?
         .filter(|t| !t.is_empty())
         .cloned())
 }
 
-fn ready_ids_of(project: &Project) -> Result<HashSet<String>> {
+fn ready_ids_of(project: &Project) -> Result<HashSet<TaskId>> {
     let store = project.store();
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
-    let archived = |id: &str| archived_task(store, id);
+    let archived = |id: &TaskId| archived_task(store, id);
     let runtime = project.runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(runtime, other);
     let mut ready = HashSet::new();
     for t in &tasks {
         if t.kind(vocab) == Some(Kind::Todo)
             && unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?.is_empty()
-            && let Some(id) = id_of(t)
+            && let Some(id) = t.id()
         {
-            ready.insert(id.to_string());
+            ready.insert(id.clone());
         }
     }
     Ok(ready)
 }
 
 /// The sprints `--sprint` names, as the project spells them.
-fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<String>> {
+fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<SprintId>> {
     given
         .iter()
         .map(|name| {
-            vocab
-                .find_sprint(name)
-                .map(|s| s.id().to_string())
+            SprintId::parse(name)
+                .ok()
+                .and_then(|name| vocab.find_sprint(&name))
+                .map(|s| s.id().clone())
                 .ok_or_else(|| {
                     let ids: Vec<&str> = vocab.sprints.iter().map(|s| s.id().as_str()).collect();
                     let known = if ids.is_empty() {
@@ -121,9 +123,9 @@ fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<String>> {
 /// The tasks `--sprint` (repeatable), `--backlog`, `--release` and `--component` keep (SR-3.2): `task list`'s and
 /// `project status`'s scope. A task's release is its effective one (its own, else its sprint's).
 pub(crate) struct Scope {
-    names: Vec<String>,
+    names: Vec<SprintId>,
     backlog: bool,
-    release: Option<String>,
+    release: Option<ReleaseId>,
     component: Option<String>,
 }
 
@@ -132,10 +134,10 @@ impl Scope {
     pub(crate) fn new(vocab: &Vocabulary, filters: &Filters) -> Result<Self> {
         let names = sprint_names(vocab, &filters.sprint)?;
         // An option given as an empty text keeps everything, as in Python
-        let release = filters.release.clone().filter(|r| !r.is_empty());
-        if let Some(release) = &release {
-            vocab.known_release(release)?;
-        }
+        let release = match filters.release.as_deref().filter(|r| !r.is_empty()) {
+            None => None,
+            Some(given) => Some(vocab.release_named(given)?.id().clone()),
+        };
         let component = filters.component.clone().filter(|c| !c.is_empty());
         Ok(Self {
             names,
@@ -147,14 +149,14 @@ impl Scope {
 
     pub(crate) fn keeps(&self, vocab: &Vocabulary, t: &Task) -> bool {
         let sprint = vocab.sprint_id_of(t);
-        if !self.names.is_empty() && !sprint.is_some_and(|s| self.names.iter().any(|n| n == s)) {
+        if !self.names.is_empty() && !sprint.is_some_and(|s| self.names.contains(s)) {
             return false;
         }
-        if self.backlog && sprint.is_some_and(|s| !s.is_empty()) {
+        if self.backlog && sprint.is_some() {
             return false;
         }
         if let Some(release) = &self.release
-            && vocab.effective_release(t) != Some(release.as_str())
+            && vocab.effective_release(t) != Some(release)
         {
             return false;
         }
@@ -191,19 +193,20 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
             continue;
         }
         let kind = t.kind(vocab);
-        let id = id_of(t);
-        let in_ready = id.is_some_and(|id| ready.contains(id));
+        let in_ready = t.id().is_some_and(|id| ready.contains(id));
         let keep = (filters.status.is_empty()
             || t.status()
-                .is_some_and(|s| filters.status.iter().any(|f| f == s)))
+                .is_some_and(|s| filters.status.iter().any(|f| s == f)))
             && type_
                 .as_ref()
-                .is_none_or(|ty| t.task_type() == Some(ty.as_str()))
-            && priority.as_ref().is_none_or(|p| vocab.priority_of(t) == *p)
+                .is_none_or(|ty| t.task_type().is_some_and(|own| own == ty))
+            && priority
+                .as_ref()
+                .is_none_or(|p| vocab.priority_of(t) == p.as_str())
             && filters.label.iter().all(|l| t.labels().any(|own| own == l))
             && agent
                 .as_ref()
-                .is_none_or(|a| t.worker() == Some(a.as_str()))
+                .is_none_or(|a| t.worker().is_some_and(|w| *w == a.as_str()))
             && (!filters.ready || in_ready)
             && (!filters.blocked
                 || kind == Some(Kind::Blocked)
@@ -220,11 +223,11 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
 /// How a finished task ended (SR-2.8, ATM-719): its own resolution, else the default (`done` for a done task,
 /// `wont_do` for a skipped one, as atm stores one only when it isn't the default); None while it isn't finished.
 #[must_use]
-pub fn task_resolution(vocab: &Vocabulary, task: &Task) -> Option<String> {
+pub fn task_resolution(vocab: &Vocabulary, task: &Task) -> Option<TaskResolution> {
     let own = task.resolution();
     match task.kind(vocab)? {
-        Kind::Done => Some(own.unwrap_or("done").to_string()),
-        Kind::Skipped => Some(own.unwrap_or("wont_do").to_string()),
+        Kind::Done => Some(own.unwrap_or(TaskResolution::Done)),
+        Kind::Skipped => Some(own.unwrap_or(TaskResolution::WontDo)),
         _ => None,
     }
 }
@@ -249,16 +252,15 @@ pub fn task_stage(vocab: &Vocabulary, task: &Task) -> Option<&'static str> {
 /// reference, as [`crate::foreign::Lookup::view`] shows them.
 fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> ForeignTasks {
     let mut out = ForeignTasks::default();
-    for reference in task
+    for other in task
         .dependencies()
         .chain(task.related())
         .chain(task.duplicate_of())
+        .filter_map(TaskReference::foreign)
     {
-        if let Some(other) = ForeignReference::parse(reference)
-            && out.get(&other).is_none()
-        {
-            let view = lookup.view(&other);
-            out.insert(other, view);
+        if out.get(other).is_none() {
+            let view = lookup.view(other);
+            out.insert(other.clone(), view);
         }
     }
     out
@@ -323,7 +325,7 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     let vocab = store.vocabulary()?;
     let tasks = store.list_tasks()?;
     let ready = ready_ids(project)?;
-    let archived = |id: &str| archived_task(store, id);
+    let archived = |id: &TaskId| archived_task(store, id);
     // A task a tolerant read found wrong (T-377) says so; what its broken fields would decide isn't decided
     let troubled = if filters.archived {
         std::collections::HashMap::new()
@@ -340,8 +342,8 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
     let mut views = Vec::new();
     for t in list_matching(project, filters)? {
         let kind = t.kind(vocab);
-        let problems = id_of(t).and_then(|id| troubled.get(id));
-        let waiting_for: Vec<String> = if kind == Some(Kind::Todo) {
+        let problems = t.id().and_then(|id| troubled.get(id.as_str()));
+        let waiting_for: Vec<TaskReference> = if kind == Some(Kind::Todo) {
             unfinished_dependencies(vocab, &tasks, t, &archived, &foreign)?
                 .into_iter()
                 .map(|(d, _)| d)
@@ -349,8 +351,8 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
         } else {
             Vec::new()
         };
-        let place = id_of(t).and_then(|id| sprints.get(id));
-        let is_ready = id_of(t).is_some_and(|id| ready.contains(id)) && problems.is_none();
+        let place = t.id().and_then(|id| sprints.get(id));
+        let is_ready = t.id().is_some_and(|id| ready.contains(id)) && problems.is_none();
         // Where each of its code reviews stands (ATM-621), so its badge says so from the first load
         let review_statuses = statuses.of_task(t);
         // Who it waits on, whether it needs the user, whether agent work is left, and the review it waits on
@@ -377,13 +379,10 @@ pub fn task_views(project: &Project, filters: &Filters) -> Result<Vec<TaskView>>
             duplicated_by: links.duplicated_by(t),
             ready: is_ready,
             problems: problems.cloned(),
-            waiting_on: t
-                .waiting_on()
-                .filter(|_| kind == Some(Kind::Blocked))
-                .map(String::from),
+            waiting_on: t.waiting_on().filter(|_| kind == Some(Kind::Blocked)),
             priority: vocab.priority_of(t),
             effective_review: vocab.effective_review(t),
-            effective_release: vocab.effective_release(t).map(String::from),
+            effective_release: vocab.effective_release(t).cloned(),
             stage: task_stage(vocab, t),
             archived: filters.archived,
             // The other projects' tasks it names, so a front end shows them with only this project open
@@ -414,12 +413,17 @@ pub fn read_problems(project: &Project) -> Result<Vec<String>> {
 
 /// What a task is found by: its ID, name, description, type, labels and notes (T-258), in lowercase.
 fn search_text(task: &Task) -> String {
-    let strings: Vec<&str> = [task.id(), task.name(), task.description(), task.task_type()]
-        .into_iter()
-        .flatten()
-        .chain(task.labels())
-        .chain(task.notes().filter_map(Note::text))
-        .collect();
+    let strings: Vec<&str> = [
+        task.id().map(TaskId::as_str),
+        task.name(),
+        task.description(),
+        task.task_type().map(TypeId::as_str),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(task.labels().map(Label::as_str))
+    .chain(task.notes().filter_map(Note::text))
+    .collect();
     strings.join(" ").to_lowercase()
 }
 
@@ -428,7 +432,7 @@ fn search_text(task: &Task) -> String {
 ///
 /// # Errors
 /// Task data that can't be read.
-pub fn search_tasks(project: &Project, query: &str, also: &str) -> Result<Vec<String>> {
+pub fn search_tasks(project: &Project, query: &str, also: &str) -> Result<Vec<TaskId>> {
     let query = query.to_lowercase();
     let terms: Vec<&str> = query.split_whitespace().collect();
     if terms.is_empty() {
@@ -440,12 +444,12 @@ pub fn search_tasks(project: &Project, query: &str, also: &str) -> Result<Vec<St
         .list_tasks()?
         .into_iter()
         .filter_map(|t| {
-            let id = id_of(t)?;
+            let id = t.id()?;
             let text = format!("{extra} {}", search_text(t));
             terms
                 .iter()
                 .all(|term| text.contains(term))
-                .then(|| id.to_string())
+                .then(|| id.clone())
         })
         .collect())
 }
@@ -478,7 +482,7 @@ pub fn list_claims(project: &Project) -> Vec<Claim> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskDependencies {
     /// The task, as it was asked for.
-    pub id: String,
+    pub id: TaskId,
     /// Its dependencies, in its order.
     pub waits_for: Vec<LinkedTask>,
     /// The tasks that depend on it: the working ones, then the archived ones.
@@ -501,9 +505,9 @@ pub struct LinkedTask {
 }
 
 impl LinkedTask {
-    fn of(id: Option<&str>, status: Option<String>, task: Option<&Task>) -> Self {
+    fn of(id: Option<&TaskId>, status: Option<String>, task: Option<&Task>) -> Self {
         Self {
-            id: id.map(String::from),
+            id: id.map(ToString::to_string),
             status,
             name: task.and_then(Task::name).unwrap_or_default().to_string(),
             reference: None,
@@ -517,7 +521,7 @@ impl LinkedTask {
 ///
 /// # Errors
 /// `NotFound` when the task is neither a working nor an archived one; task data that can't be read.
-pub fn task_dependencies(project: &Project, task_id: &str) -> Result<TaskDependencies> {
+pub fn task_dependencies(project: &Project, task_id: &TaskId) -> Result<TaskDependencies> {
     let store = project.store();
     let task = match store.get_task(task_id)?.filter(|t| !t.is_empty()) {
         Some(task) => task,
@@ -527,18 +531,26 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<TaskDepende
     };
     let tasks = store.list_tasks()?;
     // The last task with an ID, as a dict of them by ID has it
-    let live = |id: &str| tasks.iter().rev().find(|t| id_of(t) == Some(id)).copied();
-    let archived_status = |t: &Task| Some(format!("{}, archived", t.status().unwrap_or("None")));
-    let status = |t: &Task| t.status().map(String::from);
+    let live = |id: &TaskId| tasks.iter().rev().find(|t| t.id() == Some(id)).copied();
+    let archived_status = |t: &Task| {
+        Some(format!(
+            "{}, archived",
+            t.status().map_or("None", StatusId::as_str)
+        ))
+    };
+    let status = |t: &Task| t.status().map(ToString::to_string);
     let mut waits_for = Vec::new();
     // Another project's task (`<project id>:<UUID>`, ADR-007 §7), as the task's view shows it: by its key, with its
     // status there; `missing` only when its project isn't registered or hasn't it (ATM-861)
     let mut lookup = crate::foreign::Lookup::of(project);
     for d in task.dependencies() {
-        if let Some(other) = ForeignReference::parse(d) {
-            waits_for.push(foreign_dependency(&other, &lookup.view(&other)));
-            continue;
-        }
+        let d = match d {
+            TaskReference::Foreign(other) => {
+                waits_for.push(foreign_dependency(other, &lookup.view(other)));
+                continue;
+            }
+            TaskReference::Task(d) => d,
+        };
         let entry = match live(d).filter(|t| !t.is_empty()) {
             Some(t) => LinkedTask::of(Some(d), status(t), Some(t)),
             None => match store.get_archived_task(d)?.filter(|t| !t.is_empty()) {
@@ -555,12 +567,12 @@ pub fn task_dependencies(project: &Project, task_id: &str) -> Result<TaskDepende
         .map(|t| LinkedTask::of(t.id(), status(t), Some(t)))
         .collect();
     for t in store.list_archived()? {
-        if id_of(t).is_none_or(|id| live(id).is_none()) && depends_on_it(t) {
+        if t.id().is_none_or(|id| live(id).is_none()) && depends_on_it(t) {
             waited_on_by.push(LinkedTask::of(t.id(), archived_status(t), Some(t)));
         }
     }
     Ok(TaskDependencies {
-        id: task_id.to_string(),
+        id: task_id.clone(),
         waits_for,
         waited_on_by,
     })
@@ -582,15 +594,15 @@ pub(crate) fn foreign_dependency(reference: &ForeignReference, view: &ForeignTas
     let id = facts
         .key
         .as_ref()
-        .map_or(reference.as_str(), |(key, _)| key.as_str());
-    let status = facts.status.as_deref().unwrap_or("None");
+        .map_or_else(|| reference.clone(), |(key, _)| key.to_string());
+    let status = facts.status.as_ref().map_or("None", StatusId::as_str);
     let status = if facts.archived {
         format!("{status}, archived")
     } else {
         status.to_string()
     };
     LinkedTask {
-        id: Some(id.to_string()),
+        id: Some(id),
         status: Some(status),
         name: facts.name.clone(),
         reference: Some(reference.clone()),

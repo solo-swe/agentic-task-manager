@@ -162,7 +162,11 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
         ("r4", false),
         ("r9", false),
     ] {
-        assert_eq!(open.asks(id), asked, "{id}");
+        assert_eq!(
+            open.asks(&crate::ReplyId::parse(id).unwrap()),
+            asked,
+            "{id}"
+        );
     }
     // Decided, the question stays open but nothing waits; none asked, nothing waits
     for decided in ["injected", "discarded"] {
@@ -214,7 +218,7 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
         by: "claude:2",
         at: at(LATER),
         body: "yes",
-        answers: Some("r7"),
+        answers: Some(&crate::ReplyId::parse("r7").unwrap()),
         from_project: Some("LFB"),
     });
     assert_eq!(

@@ -1,5 +1,7 @@
 //! Files: the working copy's and a commit's, ignore rules and tracking, the working state, submodules.
 
+use atm_common::{ObjectId, ProjectPath};
+
 use super::*;
 
 #[test]
@@ -234,7 +236,10 @@ fn a_file_in_a_submodule_is_answered_by_the_submodules_own_repository() {
     assert!(!vcs.ignored("lib/sub/a.txt"));
     let of = vcs.submodule_of("lib/sub/a.txt").unwrap();
     assert_eq!(of.path, "lib/sub");
-    assert_eq!(of.commit.as_deref(), Some(sub_head.as_str()));
+    assert_eq!(
+        of.commit.as_ref().map(ObjectId::as_str),
+        Some(sub_head.as_str())
+    );
     assert_eq!(vcs.submodule_of("top.txt"), None);
     // A folder with a `.git` that this repository doesn't record as a submodule is no submodule
     let nested = init(&dir.0.join("repo/nested"));
@@ -291,7 +296,7 @@ fn the_listed_files_are_the_tracked_and_the_untracked_not_ignored_and_the_submod
     assert_eq!(
         listing.submodules,
         [crate::ListedSubmodule {
-            path: "lib".into(),
+            path: ProjectPath::parse("lib").unwrap(),
             checked_out: true
         }]
     );

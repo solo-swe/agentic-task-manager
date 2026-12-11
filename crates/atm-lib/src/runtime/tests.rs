@@ -21,6 +21,10 @@ const AT: Instant = Instant::from_unix_seconds(1_796_860_800);
 /// The runtime's clock's time
 const CLOCK: Instant = Instant::from_unix_seconds(1_000);
 
+fn tid(id: &str) -> atm_common::TaskId {
+    atm_common::TaskId::parse(id).unwrap()
+}
+
 #[test]
 fn the_tests_times_are_the_ones_written() {
     assert_eq!(AT.to_string(), "2026-12-10T00:00:00Z");
@@ -104,7 +108,7 @@ fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
         );
         assert_eq!(project.now(), CLOCK);
         assert_eq!(project.var("ATM_AGENT").as_deref(), Some("claude:x"));
-        assert!(project.store().get_task("T-1").unwrap().is_some());
+        assert!(project.store().get_task(&tid("T-1")).unwrap().is_some());
     }
     assert_eq!(runtime.clock().now(), CLOCK);
     assert_eq!(
@@ -139,7 +143,7 @@ fn a_projects_runtime_is_the_one_that_opened_it() {
         Some("claude:x")
     );
     let again = runtime.open_project(&memory(APP), false).unwrap();
-    assert!(again.store().get_task("T-1").unwrap().is_some());
+    assert!(again.store().get_task(&tid("T-1")).unwrap().is_some());
 }
 
 #[test]
@@ -209,7 +213,7 @@ fn a_project_two_workspaces_list_is_one_project() {
             .project()
             .unwrap()
             .store()
-            .get_task("T-2")
+            .get_task(&tid("T-2"))
             .unwrap()
             .is_some()
     );

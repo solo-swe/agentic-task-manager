@@ -1,10 +1,10 @@
 //! `atm doctor`'s checks of the reviews and the tasks they name, and what a task's move to review asks of them.
 
-use atm_common::Vocabulary;
+use atm_common::{ReviewState, TaskId, Vocabulary};
 
 use super::{
-    Kind, Project, ReviewFilter, ReviewHeader, ReviewStore, Status, Value, id_of, kind_of,
-    names_task, store, task_reference,
+    Kind, Project, ReviewFilter, ReviewHeader, ReviewStore, Status, Value, id_of, key_of_id,
+    kind_of, names_task, store, task_reference,
 };
 
 /// The states of a review a task waits on (ATM-770): waiting, live, or sent back (a draft puts no task in review)
@@ -15,9 +15,9 @@ const AWAITED: [Status; 3] = [Status::Waiting, Status::Live, Status::ChangesRequ
 ///
 /// # Errors
 /// The reviews can't be read.
-pub fn awaited_reviews(project: &Project, id: &str) -> atm_common::Result<Vec<String>> {
+pub fn awaited_reviews(project: &Project, id: &TaskId) -> atm_common::Result<Vec<String>> {
     let reviews = store(project)?;
-    let key = task_reference(project, id);
+    let key = key_of_id(project, id);
     Ok(reviews
         .list_reviews(&ReviewFilter::default())?
         .into_iter()
@@ -34,7 +34,7 @@ fn stranded(
     document: &Value,
     reviews: &dyn ReviewStore,
     headers: &[ReviewHeader],
-    warned: &std::collections::HashSet<String>,
+    warned: &std::collections::HashSet<TaskId>,
 ) -> Vec<String> {
     let Ok(vocab) = Vocabulary::of_stored(document) else {
         return Vec::new();
@@ -50,7 +50,7 @@ fn stranded(
         let Some(id) = id_of(task) else { continue };
         if vocab.kind_of(task.get("status")) != Some(Kind::Review)
             || !undecided(task)
-            || warned.contains(id)
+            || TaskId::parse(id).is_ok_and(|id| warned.contains(&id))
         {
             continue;
         }
@@ -122,8 +122,8 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
             .filter(|k| followed.insert((*k).clone()))
             .collect();
         let (state, command) = match header.status {
-            Status::Approved => ("approved", "approve"),
-            Status::ChangesRequested => ("changes_requested", "request-changes"),
+            Status::Approved => (ReviewState::Approved, "approve"),
+            Status::ChangesRequested => (ReviewState::ChangesRequested, "request-changes"),
             _ => continue,
         };
         for key in latest {
@@ -135,8 +135,8 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
                 continue;
             };
             if let Ok(Some((Kind::Review, now))) = kind_of(project, &id)
-                && now.as_deref() != Some(state)
-                && now.as_deref() != Some("approved")
+                && now != Some(state)
+                && now != Some(ReviewState::Approved)
             {
                 let reason = if command == "approve" {
                     String::new()

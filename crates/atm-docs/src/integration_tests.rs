@@ -1,10 +1,15 @@
 //! atm-docs' integration tests: reading a file at a revision (a commit, a tree, a submodule's) and from the working
 //! copy, with each check on the way, through git on throwaway repositories.
 
-use crate::served::{read_document, read_document_at};
+use crate::served::{document_stamp, read_document, read_document_at, read_image, read_image_at};
 use crate::*;
 use atm_vcs::Vcs;
 use serde_json::{Value, json};
+
+/// The full ID of the commit `name` names now, as a page names a revision.
+fn at(vcs: &Vcs, name: &str) -> String {
+    vcs.resolve(&atm_vcs::Rev::new(name).unwrap()).unwrap()
+}
 
 /// A throwaway repository: `a.md` committed twice (`one`, then `two`), the first commit tagged `first`.
 struct Repo(std::path::PathBuf);
@@ -78,7 +83,7 @@ fn a_file_in_a_submodule_at_one_of_its_revisions_is_read_from_its_own_repository
     assert_eq!(at_tree["text"], json!("# Three, in lib\n"));
     // The project's own revisions still read the project's files; the submodule's name none of them
     assert_eq!(
-        read_document_at(Some(&vcs), "first", "a.md").unwrap()["text"],
+        read_document_at(Some(&vcs), &at(&vcs, "first"), "a.md").unwrap()["text"],
         json!("# One\n")
     );
     assert!(matches!(
@@ -101,7 +106,7 @@ fn first() -> atm_vcs::Rev {
 fn a_file_at_a_revision_is_read_as_that_commit_has_it() {
     let repo = Repo::new();
     let vcs = repo.vcs();
-    let then = read_document_at(Some(&vcs), "first", "a.md").unwrap();
+    let then = read_document_at(Some(&vcs), &at(&vcs, "first"), "a.md").unwrap();
     assert_eq!(then["document"], "# One\n");
     assert_eq!(then["kind"], "markdown");
     assert_eq!(then["revision"], json!(vcs.resolve(&first())));
@@ -111,7 +116,7 @@ fn a_file_at_a_revision_is_read_as_that_commit_has_it() {
     );
     // Code is fenced as it is from the working copy
     repo.commit("src.rs", "fn main() {}\n");
-    let code = read_document_at(Some(&vcs), "HEAD", "src.rs").unwrap();
+    let code = read_document_at(Some(&vcs), &at(&vcs, "HEAD"), "src.rs").unwrap();
     assert_eq!(
         (code["language"].as_str(), code["line_offset"].as_u64()),
         (Some("rust"), Some(1))
@@ -127,11 +132,13 @@ fn an_image_at_a_revision_is_its_bytes_as_that_commit_has_them_only_when_it_is_o
     repo.git(&["tag", "old"]);
     repo.commit("pic.gif", "GIF89a-new");
     assert_eq!(
-        read_image_at(Some(&vcs), "old", "pic.gif").unwrap(),
+        read_image_at(Some(&vcs), &at(&vcs, "old"), "pic.gif").unwrap(),
         (b"GIF89a-old".to_vec(), "image/gif")
     );
     assert_eq!(
-        read_image_at(Some(&vcs), "HEAD", "pic.gif").unwrap().0,
+        read_image_at(Some(&vcs), &at(&vcs, "HEAD"), "pic.gif")
+            .unwrap()
+            .0,
         b"GIF89a-new".to_vec()
     );
     // In a tree too (a round rebuilt from its diff)
@@ -150,19 +157,19 @@ fn an_image_at_a_revision_is_its_bytes_as_that_commit_has_them_only_when_it_is_o
     ] {
         assert!(
             matches!(
-                read_image_at(Some(&vcs), "HEAD", path),
+                read_image_at(Some(&vcs), &at(&vcs, "HEAD"), path),
                 Err(Error::Refused(_))
             ),
             "{what}"
         );
     }
     assert!(matches!(
-        read_image_at(Some(&vcs), "first", "pic.gif"),
+        read_image_at(Some(&vcs), &at(&vcs, "first"), "pic.gif"),
         Err(Error::NotFound(_))
     ));
     // The path's and the revision's checks, as every read at a revision
     assert!(matches!(
-        read_image_at(Some(&vcs), "HEAD", "../pic.gif"),
+        read_image_at(Some(&vcs), &at(&vcs, "HEAD"), "../pic.gif"),
         Err(Error::Invalid(_))
     ));
     assert!(matches!(
@@ -182,7 +189,7 @@ fn a_file_in_a_tree_is_read_as_the_tree_has_it() {
     assert_eq!(then["revision"], json!(tree));
     assert_eq!(then["commit"], Value::Null);
     // A commit's own answer names the commit
-    let at_commit = read_document_at(Some(&vcs), "first", "a.md").unwrap();
+    let at_commit = read_document_at(Some(&vcs), &at(&vcs, "first"), "a.md").unwrap();
     assert_eq!(at_commit["commit"], json!(vcs.resolve(&first())));
     // The tree's checks are a commit's: a file it doesn't have, a path atm doesn't show
     assert!(matches!(
@@ -202,7 +209,7 @@ fn a_hidden_file_is_read_at_a_revision_and_from_the_working_copy() {
     let vcs = repo.vcs();
     std::fs::create_dir_all(repo.0.join(".github/workflows")).unwrap();
     repo.commit(".github/workflows/ci.yml", "on: push\n");
-    let side = read_document_at(Some(&vcs), "HEAD", ".github/workflows/ci.yml").unwrap();
+    let side = read_document_at(Some(&vcs), &at(&vcs, "HEAD"), ".github/workflows/ci.yml").unwrap();
     assert_eq!(side["text"], "on: push\n");
     let now = read_document(Some(&vcs), ".github/workflows/ci.yml").unwrap();
     assert_eq!(now["text"], "on: push\n");
@@ -217,7 +224,7 @@ fn a_hidden_file_is_read_at_a_revision_and_from_the_working_copy() {
     // An environment file committed by mistake stays refused at a revision too
     repo.commit(".env", "TOKEN=x\n");
     assert!(matches!(
-        read_document_at(Some(&vcs), "HEAD", ".env"),
+        read_document_at(Some(&vcs), &at(&vcs, "HEAD"), ".env"),
         Err(Error::Refused(_))
     ));
 }
@@ -228,15 +235,15 @@ fn a_file_at_a_revision_passes_the_same_checks() {
     let vcs = repo.vcs();
     // The path's checks first, whatever the commit
     assert!(matches!(
-        read_document_at(Some(&vcs), "HEAD", ".env"),
+        read_document_at(Some(&vcs), &at(&vcs, "HEAD"), ".env"),
         Err(Error::Refused(_))
     ));
     assert!(matches!(
-        read_document_at(Some(&vcs), "HEAD", "../a.md"),
+        read_document_at(Some(&vcs), &at(&vcs, "HEAD"), "../a.md"),
         Err(Error::Invalid(_))
     ));
-    // A revision is never an option for git
-    for bad in ["-p", "--output=x", ""] {
+    // A revision is a full object ID, never a name or an option for git
+    for bad in ["-p", "--output=x", "", "HEAD"] {
         assert!(
             matches!(
                 read_document_at(Some(&vcs), bad, "a.md"),
@@ -246,18 +253,18 @@ fn a_file_at_a_revision_passes_the_same_checks() {
         );
     }
     assert!(matches!(
-        read_document_at(Some(&vcs), "no-such-ref", "a.md"),
+        read_document_at(Some(&vcs), &"0".repeat(40), "a.md"),
         Err(Error::NotFound(_))
     ));
     // Not in that commit; a folder isn't a file
     assert!(matches!(
-        read_document_at(Some(&vcs), "first", "b.md"),
+        read_document_at(Some(&vcs), &at(&vcs, "first"), "b.md"),
         Err(Error::NotFound(_))
     ));
     std::fs::create_dir_all(repo.0.join("docs")).unwrap();
     repo.commit("docs/x.md", "x\n");
     assert!(matches!(
-        read_document_at(Some(&vcs), "HEAD", "docs"),
+        read_document_at(Some(&vcs), &at(&vcs, "HEAD"), "docs"),
         Err(Error::NotFound(_))
     ));
     // A file the ignore rules name: as the working copy answers (git ignores no file it tracks), whether the commit
@@ -267,7 +274,7 @@ fn a_file_at_a_revision_passes_the_same_checks() {
     repo.git(&["add", "-f", "secret.txt", ".gitignore"]);
     repo.git(&["commit", "-q", "-m", "secret"]);
     assert_eq!(
-        read_document_at(Some(&vcs), "HEAD", "secret.txt").is_ok(),
+        read_document_at(Some(&vcs), &at(&vcs, "HEAD"), "secret.txt").is_ok(),
         read_document(Some(&vcs), "secret.txt").is_ok()
     );
     // Ignored and untracked now, committed in an older commit (before the rule): refused, as from the working copy
@@ -277,7 +284,7 @@ fn a_file_at_a_revision_passes_the_same_checks() {
     repo.git(&["rm", "-q", "--cached", "local.md"]);
     repo.git(&["commit", "-q", "-m", "untrack"]);
     assert!(matches!(
-        read_document_at(Some(&vcs), "HEAD~1", "local.md"),
+        read_document_at(Some(&vcs), &at(&vcs, "HEAD~1"), "local.md"),
         Err(Error::Refused(_))
     ));
     assert!(matches!(
@@ -383,14 +390,14 @@ fn a_document_up_to_1_mb_and_an_image_up_to_5_mb_are_read_and_larger_ones_refuse
     repo.git(&["add", "-A"]);
     repo.git(&["commit", "-q", "-m", "large"]);
     assert!(matches!(
-        read_document_at(Some(&vcs), "HEAD", "past.txt"),
+        read_document_at(Some(&vcs), &at(&vcs, "HEAD"), "past.txt"),
         Err(Error::TooLarge(_))
     ));
     assert!(matches!(
-        read_document_at(Some(&vcs), "HEAD", "past.png"),
+        read_document_at(Some(&vcs), &at(&vcs, "HEAD"), "past.png"),
         Err(Error::TooLarge(_))
     ));
-    assert!(read_document_at(Some(&vcs), "HEAD", "big.png").is_ok());
+    assert!(read_document_at(Some(&vcs), &at(&vcs, "HEAD"), "big.png").is_ok());
 }
 
 #[test]
@@ -451,7 +458,7 @@ fn a_revision_with_a_nul_is_invalid_and_a_binary_file_in_a_commit_says_so() {
     std::fs::write(repo.0.join("data.txt"), b"a\0b").unwrap();
     repo.git(&["add", "-A"]);
     repo.git(&["commit", "-q", "-m", "binary"]);
-    let binary = read_document_at(Some(&vcs), "HEAD", "data.txt").unwrap();
+    let binary = read_document_at(Some(&vcs), &at(&vcs, "HEAD"), "data.txt").unwrap();
     assert_eq!(binary["kind"], "binary");
     assert_eq!(binary["text"], Value::Null);
     assert_eq!(binary["bytes"], 3);
@@ -485,7 +492,7 @@ fn a_symlink_in_a_commit_is_not_a_file() {
     repo.git(&["add", "link.md"]);
     repo.git(&["commit", "-q", "-m", "link"]);
     assert!(matches!(
-        read_document_at(Some(&repo.vcs()), "HEAD", "link.md"),
+        read_document_at(Some(&repo.vcs()), &at(&repo.vcs(), "HEAD"), "link.md"),
         Err(Error::NotFound(_))
     ));
 }

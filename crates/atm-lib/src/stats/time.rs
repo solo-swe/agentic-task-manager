@@ -4,9 +4,8 @@
 
 use std::collections::HashMap;
 
-use atm_common::actor::is_agent;
 use atm_common::project_info::{Workflow, WorkflowType};
-use atm_common::{Kind, ProjectRecord, Vocabulary};
+use atm_common::{Actor, BlockedOn, Kind, ProjectRecord, TaskId, TaskKey, Vocabulary};
 use serde::Serialize;
 
 use super::Item;
@@ -94,8 +93,8 @@ pub struct ProjectNumbers {
 /// A done task's work time, in a histogram's bin or among the slowest.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TimedTask {
-    pub id: String,
-    pub key: Option<String>,
+    pub id: TaskId,
+    pub key: Option<TaskKey>,
     pub name: Option<String>,
     pub minutes: f64,
     /// Done together with the user.
@@ -140,7 +139,7 @@ fn waiting_intervals(item: &Item, now: i64) -> Vec<Interval> {
         add(super::ms(r.from()), super::ms(r.to()));
     }
     for b in item.task.blocks() {
-        if b.on() == Some("user") {
+        if b.on() == Some(BlockedOn::User) {
             add(super::ms(b.from()), super::ms(b.to()));
         }
     }
@@ -152,7 +151,7 @@ fn waiting_intervals(item: &Item, now: i64) -> Vec<Interval> {
         Some(Kind::Done) if !recorded => {
             add(super::ms(requested), super::ms(item.task.completed_at()));
         }
-        Some(Kind::Blocked) if item.task.waiting_on() == Some("user") => {
+        Some(Kind::Blocked) if item.task.waiting_on() == Some(BlockedOn::User) => {
             add(super::ms(item.task.blocked_at()), Some(now));
         }
         _ => {}
@@ -161,7 +160,7 @@ fn waiting_intervals(item: &Item, now: i64) -> Vec<Interval> {
 }
 
 /// The work of `items` as (who did it, the stretch): the stretch's own `by`, else who started the task, else nobody.
-fn work_of(items: &[&Item]) -> Vec<(String, Interval)> {
+fn work_of(items: &[&Item]) -> Vec<(Option<Actor>, Interval)> {
     items
         .iter()
         .flat_map(|item| {
@@ -169,10 +168,7 @@ fn work_of(items: &[&Item]) -> Vec<(String, Interval)> {
                 .iter()
                 .filter(|s| s.1 > s.0)
                 .map(move |(start, end, by)| {
-                    let who = by
-                        .clone()
-                        .or_else(|| item.started_by().map(String::from))
-                        .unwrap_or_default();
+                    let who = by.clone().or_else(|| item.started_by().cloned());
                     (
                         who,
                         Interval {
@@ -187,14 +183,14 @@ fn work_of(items: &[&Item]) -> Vec<(String, Interval)> {
 
 /// Each agent's stretches merged (an agent on two tasks counts once; a stretch with nobody is its own), and the most at
 /// once.
-fn agents_at_work(work: &[(String, Interval)]) -> (Vec<Interval>, usize) {
+fn agents_at_work(work: &[(Option<Actor>, Interval)]) -> (Vec<Interval>, usize) {
     let mut per_agent: HashMap<String, Vec<Interval>> = HashMap::new();
     for (n, (who, iv)) in work.iter().enumerate() {
-        let key = if who.is_empty() {
-            format!("\u{0}{n}")
-        } else {
-            who.clone()
-        };
+        let key = who
+            .as_ref()
+            .map(ToString::to_string)
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| format!("\u{0}{n}"));
         per_agent.entry(key).or_default().push(*iv);
     }
     let spans: Vec<Interval> = per_agent.values().flat_map(|l| merge(l)).collect();
@@ -233,7 +229,7 @@ pub(super) fn time_use(items: &[&Item], period: Option<Interval>, now: i64) -> O
     let waiting = subtract(&merge(&clip(&merge(&all_waiting), from, to)), &working);
     let busy = merge(&[working.clone(), waiting.clone()].concat());
     let idle = gaps(&busy, from, to, MIN_IDLE_MS);
-    let clipped: Vec<(String, Interval)> = work
+    let clipped: Vec<(Option<Actor>, Interval)> = work
         .iter()
         .flat_map(|(who, iv)| {
             clip(&[*iv], from, to)
@@ -262,7 +258,7 @@ fn agent_tasks<'a>(items: &[&'a Item]) -> Vec<&'a Item> {
     items
         .iter()
         .copied()
-        .filter(|i| i.started_by().is_none_or(|by| is_agent(Some(by))))
+        .filter(|i| i.started_by().is_none_or(Actor::is_agent))
         .collect()
 }
 

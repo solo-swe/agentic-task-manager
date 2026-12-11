@@ -92,7 +92,10 @@ fn a_current_key_wins_over_an_alias_that_moved_off_it() {
     let (mut record, archive) = project();
     record.tasks_mut().remove(1);
     let f = resolve(&record, &archive, "ATM-538").unwrap();
-    assert_eq!((f.task.id().unwrap(), f.via), (C, MatchKind::Alias));
+    assert_eq!(
+        (f.task.id().unwrap().as_str(), f.via),
+        (C, MatchKind::Alias)
+    );
 }
 
 /// ATM-630: who moved off a number, whoever holds it now; working and archived, any case, a `~` ignored
@@ -151,7 +154,10 @@ fn a_legacy_file_matches_ids_exactly() {
     let record = record_from(json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]}));
     let archive = vec![task(json!({"id": "T-0"}))];
     let f = resolve(&record, &archive, "T-10").unwrap();
-    assert_eq!((f.task.id().unwrap(), f.via), ("T-10", MatchKind::Id));
+    assert_eq!(
+        (f.task.id().unwrap().as_str(), f.via),
+        ("T-10", MatchKind::Id)
+    );
     assert!(resolve(&record, &archive, "T-0").unwrap().archived);
     assert!(
         resolve(&record, &archive, "t-10").is_err(),
@@ -167,7 +173,10 @@ fn a_legacy_file_matches_ids_exactly() {
 fn keys_numbers_and_order() {
     let (record, archive) = project();
     let tasks: Vec<&Task> = tasks_of(&record).collect();
-    assert_eq!(key_of(&record, tasks[0]).as_deref(), Some("ATM-527"));
+    assert_eq!(
+        key_of(&record, tasks[0]).map(|key| key.to_string()),
+        Some("ATM-527".to_string())
+    );
     assert_eq!(
         key_of(&record_from(json!({"tasks": []})), tasks[0]),
         None,

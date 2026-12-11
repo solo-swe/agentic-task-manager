@@ -82,7 +82,7 @@ fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
         &mut store,
         &here(),
         &serde_json::from_value::<ProjectRecord>(json!({"tasks": [{"id": "T-1"}]})).unwrap(),
-        "T-1",
+        &atm_common::TaskId::parse("T-1").unwrap(),
         Some("claude:a"),
         NOW,
     );

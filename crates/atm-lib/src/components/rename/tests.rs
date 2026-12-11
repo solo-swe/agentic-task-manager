@@ -31,7 +31,7 @@ fn id(text: &str) -> ComponentId {
 fn the_tasks_of_both_files_follow_and_the_rest_of_the_component_stays() {
     let mut p = two_components();
     assert_eq!(
-        rename_component(&mut p, "ui", &id("dashboard")).unwrap(),
+        rename_component(&mut p, &id("ui"), &id("dashboard")).unwrap(),
         RenamedComponent {
             from: id("ui"),
             to: id("dashboard"),
@@ -61,7 +61,7 @@ fn a_task_listing_both_ids_keeps_one() {
         &json!([]),
         &json!({"components": [{"id": "ui", "paths": []}]}),
     );
-    rename_component(&mut p, "ui", &id("dashboard")).unwrap();
+    rename_component(&mut p, &id("ui"), &id("dashboard")).unwrap();
     assert_eq!(
         document(&p)["tasks"][0]["components"],
         json!(["dashboard", "web"])
@@ -72,7 +72,9 @@ fn a_task_listing_both_ids_keeps_one() {
 fn an_unknown_component_the_same_id_or_another_components_is_refused() {
     let mut p = two_components();
     let refused = |p: &mut Project, from: &str, new: &str| {
-        rename_component(p, from, &id(new)).unwrap_err().to_string()
+        rename_component(p, &id(from), &id(new))
+            .unwrap_err()
+            .to_string()
     };
     assert_eq!(
         refused(&mut p, "nope", "x"),

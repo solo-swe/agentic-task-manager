@@ -32,7 +32,7 @@ fn ids(store: &dyn Store) -> Vec<String> {
         .list_tasks()
         .unwrap()
         .iter()
-        .filter_map(|t| t.id().map(String::from))
+        .filter_map(|t| t.id().map(ToString::to_string))
         .collect()
 }
 

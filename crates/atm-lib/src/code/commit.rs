@@ -3,7 +3,9 @@
 
 use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
 use atm_common::py::strip;
-use atm_common::{Actor, Claim, Error, Result, TASK_DIR, TASKS_FILE, Task};
+use atm_common::{
+    Actor, Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
+};
 use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
 
@@ -45,7 +47,11 @@ fn commit_message(text: &str, trailers: Option<&TrailerRule>) -> String {
 }
 
 /// The task's commit is `sha` (known only once the commit exists: a change for the next commit). Returns the task.
-pub(super) fn record_on_task(project: &mut Project, task_id: &str, sha: &str) -> Result<Task> {
+pub(super) fn record_on_task(
+    project: &mut Project,
+    task_id: &TaskId,
+    sha: &CommitSha,
+) -> Result<Task> {
     let actor = project.actor().cloned();
     let stamp = project.now();
     project.change(|work: &mut ChangeData| {
@@ -79,7 +85,7 @@ pub fn repository_paths(
 pub fn folder_changes(
     project: &Project,
     vcs: Option<&Vcs>,
-    task_id: &str,
+    task_id: &TaskId,
     folders: &[String],
     cwd: &std::path::Path,
 ) -> Result<Vec<String>> {
@@ -88,13 +94,21 @@ pub fn folder_changes(
         let owner_task = claim.task().unwrap_or_default();
         // An entry with nothing in it (one that isn't an object) is nobody's claim
         if claim == Claim::default()
-            || owner_task == task_id
+            || owner_task == task_id.as_str()
             || claim.agent().map(Actor::from).as_ref() == project.actor()
         {
             continue;
         }
-        let other = project.store().get_task(owner_task)?;
-        let listed: Vec<&str> = other.into_iter().flat_map(Task::files).collect();
+        // A claim on a task no ID can name lists no files
+        let Ok(owner_id) = TaskId::parse(owner_task) else {
+            continue;
+        };
+        let other = project.store().get_task(&owner_id)?;
+        let listed: Vec<&str> = other
+            .into_iter()
+            .flat_map(Task::files)
+            .map(ProjectPath::as_str)
+            .collect();
         for path in &changed {
             let owner = listed.iter().find(|f| {
                 let f = f.trim_end_matches('/');
@@ -115,9 +129,9 @@ pub fn folder_changes(
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct TaskCommit {
     /// The task's stored ID
-    pub task: String,
+    pub task: TaskId,
     /// Its full object ID
-    pub commit: String,
+    pub commit: CommitSha,
     pub message: String,
     /// What went in, relative to the repository: the files named, the task file, and the inbox when git has it
     pub files: Vec<String>,
@@ -130,7 +144,7 @@ impl TaskCommit {
         format!(
             "{}: committed {} {}",
             self.task,
-            short_id(&self.commit),
+            short_id(self.commit.as_str()),
             self.message.lines().next().unwrap_or_default()
         )
     }
@@ -149,7 +163,7 @@ pub(super) fn short_id(commit: &str) -> &str {
 pub fn commit_task(
     project: &mut Project,
     vcs: Option<&Vcs>,
-    task_id: &str,
+    task_id: &TaskId,
     files: &[String],
     message: Option<&str>,
 ) -> Result<TaskCommit> {
@@ -177,16 +191,24 @@ pub fn commit_task(
     let mut text = message.map_or(template, String::from);
     // `{id}` is how people know the task: its key with task keys (ADR-007 §9), `{uuid}` its stored ID
     let key = atm_common::keys::key_of(store.record()?, &task);
-    let stored_id = task.id().unwrap_or_default();
+    let stored_id = task.id().map(ToString::to_string).unwrap_or_default();
     for (placeholder, value) in [
-        ("{id}", key.clone().unwrap_or_else(|| stored_id.to_string())),
+        (
+            "{id}",
+            key.map_or_else(|| stored_id.clone(), |key| key.to_string()),
+        ),
         ("{name}", task.name().unwrap_or_default().to_string()),
         ("{phase}", task.phase().unwrap_or_default()),
-        ("{type}", task.task_type().unwrap_or_default().to_string()),
+        (
+            "{type}",
+            task.task_type()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+        ),
     ] {
         text = text.replace(placeholder, &value);
     }
-    text = text.replace("{uuid}", stored_id);
+    text = text.replace("{uuid}", &stored_id);
     let text = commit_message(&text, workflow.as_ref().and_then(Workflow::trailers));
     if strip(&text).is_empty() {
         return Err(Error::Invalid("the commit message is empty".into()));
@@ -209,10 +231,10 @@ pub fn commit_task(
             picked.push(file);
         }
     }
-    let sha = vcs.commit(&picked, &text)?;
+    let sha = CommitSha::parse(&vcs.commit(&picked, &text)?)?;
     let task = record_on_task(project, task_id, &sha)?;
     Ok(TaskCommit {
-        task: task.id().unwrap_or(task_id).to_string(),
+        task: task.id().unwrap_or(task_id).clone(),
         commit: sha,
         message: text,
         files: picked,
@@ -222,8 +244,8 @@ pub fn commit_task(
 /// The commit the project's working copy at `root` is on, by its full object ID, through the project's version
 /// control; none outside a repository. A front end names a revision so (ATM-671) without knowing which VCS it is.
 #[must_use]
-pub fn head_commit(root: &std::path::Path) -> Option<String> {
-    Vcs::git(root).head()
+pub fn head_commit(root: &std::path::Path) -> Option<CommitSha> {
+    CommitSha::parse(&Vcs::git(root).head()?).ok()
 }
 
 #[cfg(test)]

@@ -36,7 +36,7 @@ fn work(t: &Value, now: i64) -> TableWork {
             (
                 minutes_from_base(s.from),
                 minutes_from_base(s.to),
-                s.by.clone(),
+                s.by.as_ref().map(ToString::to_string),
             )
         })
         .collect();

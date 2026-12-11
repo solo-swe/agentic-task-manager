@@ -1,6 +1,6 @@
 //! `atm loop`: the work loop, the next task to work on (the Python atm's `cli/commands/loop.py`).
 
-use atm_common::{Error, Result, SprintId};
+use atm_common::{Error, Result, SprintId, TaskId, TypeId};
 use atm_lib::changes::next_task_for;
 use atm_lib::loop_rules::Selection;
 use clap::{Args, Subcommand};
@@ -85,24 +85,25 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         );
         return Ok(0);
     }
+    let references: Vec<String> = args
+        .tasks
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|i| !i.is_empty())
+        .map(String::from)
+        .collect();
     let mut sel = Selection {
         sprints: args.sprint,
-        tasks: args
-            .tasks
-            .as_deref()
-            .unwrap_or_default()
-            .split(',')
-            .map(str::trim)
-            .filter(|i| !i.is_empty())
-            .map(String::from)
-            .collect(),
+        tasks: Vec::new(),
         all: args.all,
         backlog: args.backlog,
-        task_type: args.type_,
+        task_type: args.type_.as_deref().map(TypeId::parse).transpose()?,
     };
     let project = folder.project_as(args.agent.as_deref())?;
     // Keys, earlier prefixes, aliases or UUIDs (ADR-007 §5)
-    sel.tasks = project.resolve_tasks(&sel.tasks)?;
+    sel.tasks = project.resolve_tasks(&references)?;
     let result = next_task_for(
         project,
         &sel,
@@ -134,9 +135,9 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         let where_ = task.sprint().map_or("backlog", SprintId::as_str);
         folder.say(&format!(
             "{verb}: {} {} ({where_}, {})",
-            task.id().unwrap_or("None"),
+            task.id().map_or("None", TaskId::as_str),
             task.name().unwrap_or_default(),
-            task.task_type().unwrap_or("None")
+            task.task_type().map_or("None", TypeId::as_str)
         ));
     } else {
         println!(

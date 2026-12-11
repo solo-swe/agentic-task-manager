@@ -1,14 +1,19 @@
 //! A component taking over a label and given to the tasks its globs match, on both files, through the definition
 //! that asks for it.
 
+use atm_common::TaskId;
 use serde_json::json;
 
 use super::super::add_component;
-use super::super::test_support::{archived, document, project};
+use super::super::test_support::{archived, cid, document, label, project, task_id};
 use super::ComponentMove;
 
 fn globs(list: &[&str]) -> Vec<String> {
     list.iter().map(|g| (*g).to_owned()).collect()
+}
+
+fn ids(list: &[&str]) -> Vec<TaskId> {
+    list.iter().map(|id| task_id(id)).collect()
 }
 
 #[test]
@@ -22,11 +27,12 @@ fn a_label_becomes_the_component_on_every_task_of_both_files_and_leaves_the_labe
         &json!([{"id": "T-0", "labels": ["ui"], "components": ["cli"]}]),
         &json!({"labels": [{"id": "ui", "label": "Dashboard"}, "x"]}),
     );
-    let (_, moved) = add_component(&mut p, "ui", None, &[], None, Some("ui"), false).unwrap();
+    let ui = label("ui");
+    let (_, moved) = add_component(&mut p, &cid("ui"), None, &[], None, Some(&ui), false).unwrap();
     assert_eq!(
         moved,
         ComponentMove {
-            from_label: vec!["T-1".into(), "T-2".into(), "T-0".into()],
+            from_label: ids(&["T-1", "T-2", "T-0"]),
             by_files: vec![],
         }
     );
@@ -53,7 +59,16 @@ fn the_last_label_leaving_removes_the_list_and_an_undefined_label_a_task_has_mov
         &json!([]),
         &json!({"labels": ["ui"]}),
     );
-    add_component(&mut p, "ui", None, &[], None, Some("ui"), false).unwrap();
+    add_component(
+        &mut p,
+        &cid("ui"),
+        None,
+        &[],
+        None,
+        Some(&label("ui")),
+        false,
+    )
+    .unwrap();
     assert_eq!(document(&p)["meta"].get("labels"), None);
     // Not in meta.labels, but a task (an archived one) has it
     let mut p = project(
@@ -61,8 +76,17 @@ fn the_last_label_leaving_removes_the_list_and_an_undefined_label_a_task_has_mov
         &json!([{"id": "T-0", "labels": ["cli"]}]),
         &json!({}),
     );
-    let (_, moved) = add_component(&mut p, "cli", None, &[], None, Some("cli"), false).unwrap();
-    assert_eq!(moved.from_label, ["T-0"]);
+    let (_, moved) = add_component(
+        &mut p,
+        &cid("cli"),
+        None,
+        &[],
+        None,
+        Some(&label("cli")),
+        false,
+    )
+    .unwrap();
+    assert_eq!(moved.from_label, ids(&["T-0"]));
 }
 
 #[test]
@@ -72,7 +96,16 @@ fn a_label_defined_but_on_no_task_is_taken_and_moves_nothing() {
         &json!([]),
         &json!({"labels": [{"id": "ui"}]}),
     );
-    let (_, moved) = add_component(&mut p, "ui", None, &[], None, Some("ui"), false).unwrap();
+    let (_, moved) = add_component(
+        &mut p,
+        &cid("ui"),
+        None,
+        &[],
+        None,
+        Some(&label("ui")),
+        false,
+    )
+    .unwrap();
     assert_eq!(moved, ComponentMove::default());
     assert_eq!(document(&p)["meta"].get("labels"), None);
 }
@@ -91,7 +124,7 @@ fn assign_gives_the_component_to_the_tasks_whose_files_its_globs_match() {
     );
     let (_, moved) = add_component(
         &mut p,
-        "ui",
+        &cid("ui"),
         None,
         &globs(&["dashboard/**"]),
         None,
@@ -99,11 +132,34 @@ fn assign_gives_the_component_to_the_tasks_whose_files_its_globs_match() {
         true,
     )
     .unwrap();
-    assert_eq!(moved.by_files, ["T-1", "T-0"], "T-4 has it already");
+    assert_eq!(moved.by_files, ids(&["T-1", "T-0"]), "T-4 has it already");
     let doc = document(&p);
     assert_eq!(doc["tasks"][0]["components"], json!(["ui"]));
     assert_eq!(doc["tasks"][1].get("components"), None);
     assert_eq!(archived(&p, "T-0")["components"], json!(["ui"]));
+}
+
+#[test]
+fn a_task_without_an_id_is_given_the_component_and_listed_by_neither() {
+    let mut p = project(
+        &json!([{"files": ["dashboard/a.ts"]}, {"labels": ["ui"]}]),
+        &json!([]),
+        &json!({}),
+    );
+    let (_, moved) = add_component(
+        &mut p,
+        &cid("ui"),
+        None,
+        &globs(&["dashboard/**"]),
+        None,
+        Some(&label("ui")),
+        true,
+    )
+    .unwrap();
+    assert_eq!(moved, ComponentMove::default());
+    let doc = document(&p);
+    assert_eq!(doc["tasks"][0]["components"], json!(["ui"]));
+    assert_eq!(doc["tasks"][1], json!({"components": ["ui"]}));
 }
 
 #[test]
@@ -115,7 +171,7 @@ fn without_assign_the_globs_give_it_to_no_task() {
     );
     let (_, moved) = add_component(
         &mut p,
-        "ui",
+        &cid("ui"),
         None,
         &globs(&["dashboard/**"]),
         None,
@@ -136,18 +192,18 @@ fn a_task_with_the_label_and_matching_files_counts_as_moved_from_the_label() {
     );
     let (_, moved) = add_component(
         &mut p,
-        "ui",
+        &cid("ui"),
         None,
         &globs(&["dashboard/**"]),
         None,
-        Some("ui"),
+        Some(&label("ui")),
         true,
     )
     .unwrap();
     assert_eq!(
         moved,
         ComponentMove {
-            from_label: vec!["T-1".into()],
+            from_label: ids(&["T-1"]),
             by_files: vec![],
         }
     );

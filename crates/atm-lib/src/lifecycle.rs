@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use atm_common::task::{NoteKind, NoteText};
-use atm_common::{Error, Kind, Result};
+use atm_common::{Error, Kind, Result, TaskId};
 use atm_review::rules::{ReviewEvent, review_next};
 
 use crate::project::Project;
@@ -36,19 +36,19 @@ pub enum Event<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Outcome {
     pub review: Option<Status>,
-    pub tasks: Vec<(String, Command)>,
+    pub tasks: Vec<(TaskId, Command)>,
     /// Every task the review names, by ID, as it meant each (ATM-630): what a round puts back in review.
-    pub named: Vec<String>,
+    pub named: Vec<TaskId>,
     /// The author's own tasks whose claim lapsed (ATM-632, the design's hole 1): started again before a round puts
     /// them back in review, so the round is never kept beside a task left in to do.
-    pub take_back: Vec<String>,
+    pub take_back: Vec<TaskId>,
 }
 
 /// Whether each task's `moves`, in order, are allowed by the task table, tried on a copy (ATM-670, ATM-712): the
 /// first refusal, worded by `refused` with the task's key; nothing is written.
 fn check_moves(
     project: &Project,
-    moves: &[(String, Vec<StatusCommand>)],
+    moves: &[(TaskId, Vec<StatusCommand>)],
     refused: &dyn Fn(&str, &Error) -> Error,
 ) -> Result<()> {
     if moves.is_empty() {
@@ -84,7 +84,7 @@ fn check_moves(
 /// Whether `task`, in to do, is `agent`'s own work its lapse sent back (§3.3): its latest note is the lapse's ("lease
 /// expired (agent)"), which [`lapse`] writes; a lapse clears `started_by` with the rest of the attempt, so that alone
 /// can't tell (ATM-712). A task `agent` started and still names is its own too.
-pub(crate) fn lapsed_for(task: &atm_common::Task, agent: &str) -> bool {
+pub(crate) fn lapsed_for(task: &atm_common::Task, agent: &Actor) -> bool {
     let lapse = format!("lease expired ({agent})");
     task.notes()
         .last()
@@ -95,7 +95,7 @@ pub(crate) fn lapsed_for(task: &atm_common::Task, agent: &str) -> bool {
 /// The moves that put a task in review from where it is: in progress, into review; the author's own task whose claim
 /// lapsed (`take_back`), started again first (from to do; one still in progress, its claim run out but not dropped
 /// yet, goes straight in).
-fn into_review(project: &Project, id: &str, take_back: bool) -> Result<Vec<StatusCommand>> {
+fn into_review(project: &Project, id: &TaskId, take_back: bool) -> Result<Vec<StatusCommand>> {
     let active = reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Active);
     Ok(if take_back && !active {
         vec![StatusCommand::Start, REVIEW]
@@ -115,7 +115,7 @@ const REVIEW: StatusCommand = StatusCommand::Review { note: None };
 /// # Errors
 /// A task the openings refuse (claimed by another agent, never started by the author, blocked, finished, in another
 /// open review), or one the task table won't put in review.
-pub fn check_open(project: &Project, status: Status, ids: &[String]) -> Result<Vec<String>> {
+pub fn check_open(project: &Project, status: Status, ids: &[TaskId]) -> Result<Vec<TaskId>> {
     if status != Status::Waiting || !project.by_agent() {
         return Ok(Vec::new());
     }
@@ -149,13 +149,13 @@ pub fn check_open(project: &Project, status: Status, ids: &[String]) -> Result<V
 pub fn check_set_tasks(
     project: &Project,
     review: &Review,
-    added: &[String],
+    added: &[TaskId],
     by: &Actor,
-) -> Result<Vec<String>> {
+) -> Result<Vec<TaskId>> {
     review_next(review, &ReviewEvent::SetTasks, by)?;
     let store = reviews::store(project)?;
     let named = reviews::named(project, &*store, &review.header).unwrap_or_default();
-    let fresh: Vec<String> = added
+    let fresh: Vec<TaskId> = added
         .iter()
         .filter(|id| !named.contains(id))
         .cloned()
@@ -254,9 +254,9 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
             let Some(task) = project.store().get_task(id)? else {
                 continue;
             };
-            let own = by.is_agent() && lapsed_for(task, &by.to_string());
+            let own = by.is_agent() && lapsed_for(task, by);
             match reviews::kind_of(project, id)? {
-                Some((kind, state)) if reviews::asked_into_review(kind, state.as_deref()) => {
+                Some((kind, state)) if reviews::asked_into_review(kind, state) => {
                     moves.push((id.clone(), vec![REVIEW]));
                 }
                 Some((Kind::Todo, _)) if own => {
@@ -312,8 +312,8 @@ pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {
 ///
 /// # Errors
 /// The task table refuses one of the two moves.
-pub fn check_live_approval(project: &Project, id: &str, moves: &[StatusCommand]) -> Result<()> {
-    check_moves(project, &[(id.to_string(), moves.to_vec())], &|key, e| {
+pub fn check_live_approval(project: &Project, id: &TaskId, moves: &[StatusCommand]) -> Result<()> {
+    check_moves(project, &[(id.clone(), moves.to_vec())], &|key, e| {
         Error::failed(format!("the live review's approval can't reach {key}: {e}"))
     })
 }
@@ -332,7 +332,7 @@ pub fn lapse(
         .updated_at()
         .or_else(|| claim.lease_expires_at())
         .unwrap_or(now);
-    task.end_attempt(last, Some("lapsed"));
+    task.end_attempt(last, Some(atm_common::Outcome::Lapsed));
     task.back_to_todo(vocab, None, now, true);
     let text = format!("lease expired ({})", claim.agent().unwrap_or("None"));
     // A note built by atm, short by construction: an agent's name past a note's length goes without one

@@ -1,28 +1,59 @@
 //! A new task as `atm task add` is given it: from its options, or an entry of a file of new tasks (`--json-file`), read
 //! with serde. Each field is what the task will have, typed; what the project knows (its types, priorities, sprints,
-//! releases, components, review modes) is checked as the task is added ([`super::add_new_tasks`]). An entry's field of
-//! the wrong type is refused, saying which and why (`files 5: expected a text`); a field atm doesn't know (an old
-//! `phase`) is ignored.
+//! releases, components) is checked as the task is added ([`super::add_new_tasks`]). An entry's field of the wrong
+//! type, or a value that can't be one (a review mode that isn't one, a label or a file a task can't have), is refused,
+//! saying which and why (`files 5: expected a text`); a field atm doesn't know (an old `phase`) is ignored.
 
 use std::fmt;
 
-use atm_common::py::{py_repr, truthy};
-use atm_common::{ComponentId, ReleaseId, SprintId};
+use atm_common::py::{py_repr, repr_str, truthy};
+use atm_common::{
+    Collaborator, ComponentId, Error, Label, PriorityId, ProjectPath, ReleaseId, ReviewMode,
+    SprintId, TypeId,
+};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-/// How a new task names another (a dependency, a related task). As text: a task of the project (its key, ID, alias or
-/// UUID; an archived one too), another project's (`<project id>:<UUID>`), or a placeholder of the batch. As another
-/// JSON value (`1`, `true`): only a placeholder of the batch, which a file of new tasks may name its entries by.
+/// A review mode as given (`--review`, `atm task edit --review`, a new task's `review`).
+///
+/// # Errors
+/// One that isn't a review mode (exit code 2).
+pub fn review_mode(given: &str) -> atm_common::Result<ReviewMode> {
+    ReviewMode::parse(given).ok_or_else(|| {
+        Error::Invalid(format!(
+            "review {}: use one of {}",
+            repr_str(given),
+            ReviewMode::names()
+        ))
+    })
+}
+
+/// Who the work is done together with, as given (`--with`, a new task's `with`): `user` for now (SR-6.5).
+///
+/// # Errors
+/// Anyone else (exit code 2).
+pub fn collaborator(given: &str) -> atm_common::Result<Collaborator> {
+    Collaborator::parse(given).ok_or_else(|| {
+        Error::Invalid(format!(
+            "with {}: use user (work done together with the user)",
+            repr_str(given)
+        ))
+    })
+}
+
+/// How a new task of a batch names another (a dependency, a related task). As text: a task of the project (its key,
+/// ID, alias or UUID; an archived one too), another project's (`<project id>:<UUID>`), or a placeholder of the batch,
+/// resolved once the batch's IDs are known. As another JSON value (`1`, `true`): only a placeholder of the batch,
+/// which a file of new tasks may name its entries by.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TaskReference {
+pub enum BatchReference {
     Text(String),
     /// A placeholder that isn't text, as atm shows it (Python's `repr`: `1`, `True`, `None`).
     Other(String),
 }
 
-impl TaskReference {
+impl BatchReference {
     /// Its text, when it is text.
     #[must_use]
     pub fn as_text(&self) -> Option<&str> {
@@ -33,7 +64,7 @@ impl TaskReference {
     }
 }
 
-impl fmt::Display for TaskReference {
+impl fmt::Display for BatchReference {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Text(text) | Self::Other(text) => f.write_str(text),
@@ -41,7 +72,7 @@ impl fmt::Display for TaskReference {
     }
 }
 
-impl From<&Value> for TaskReference {
+impl From<&Value> for BatchReference {
     fn from(value: &Value) -> Self {
         match value {
             Value::String(text) => Self::Text(text.clone()),
@@ -50,7 +81,7 @@ impl From<&Value> for TaskReference {
     }
 }
 
-impl<'de> Deserialize<'de> for TaskReference {
+impl<'de> Deserialize<'de> for BatchReference {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Ok(Self::from(&Value::deserialize(deserializer)?))
     }
@@ -76,29 +107,31 @@ pub struct NewTask {
     /// What the batch calls it (`id` in a file of new tasks): the others' dependencies and related tasks may name it
     /// so. It gets an ID of the project's.
     #[serde(rename = "id")]
-    pub placeholder: Option<TaskReference>,
+    pub placeholder: Option<BatchReference>,
     /// Required, not empty.
     #[serde(deserialize_with = "name")]
     pub name: Option<String>,
     /// Required, one of the project's types.
     #[serde(rename = "type", deserialize_with = "task_type")]
-    pub task_type: Option<String>,
+    pub task_type: Option<TypeId>,
     #[serde(deserialize_with = "priority")]
-    pub priority: Option<String>,
+    pub priority: Option<PriorityId>,
     #[serde(deserialize_with = "description")]
     pub description: Option<String>,
     #[serde(deserialize_with = "labels")]
-    pub labels: Vec<String>,
+    pub labels: Vec<Label>,
+    /// The requirements it meets, as written (references to a document, or words).
     #[serde(deserialize_with = "requirements")]
     pub requirements: Vec<String>,
+    /// The use cases it serves, as written.
     #[serde(deserialize_with = "use_cases")]
     pub use_cases: Vec<String>,
     #[serde(deserialize_with = "files")]
-    pub files: Vec<String>,
+    pub files: Vec<ProjectPath>,
     #[serde(deserialize_with = "dependencies")]
-    pub dependencies: Vec<TaskReference>,
+    pub dependencies: Vec<BatchReference>,
     #[serde(deserialize_with = "related")]
-    pub related: Vec<TaskReference>,
+    pub related: Vec<BatchReference>,
     #[serde(deserialize_with = "sprint")]
     pub sprint: Option<SprintId>,
     #[serde(deserialize_with = "release")]
@@ -107,10 +140,10 @@ pub struct NewTask {
     pub components: ComponentChoice,
     /// How it is reviewed, one of the review modes.
     #[serde(deserialize_with = "review")]
-    pub review: Option<String>,
+    pub review: Option<ReviewMode>,
     /// Who it is done together with: `user`.
     #[serde(deserialize_with = "with")]
-    pub with: Option<String>,
+    pub with: Option<Collaborator>,
 }
 
 /// A field's text: none for null, else a text (`<field> <value>: expected a text`).
@@ -162,14 +195,14 @@ fn texts<'de, D: Deserializer<'de>>(deserializer: D, field: &str) -> Result<Vec<
 fn references<'de, D: Deserializer<'de>>(
     deserializer: D,
     field: &str,
-) -> Result<Vec<TaskReference>, D::Error> {
+) -> Result<Vec<BatchReference>, D::Error> {
     Ok(elements(deserializer, field)?
         .iter()
-        .map(TaskReference::from)
+        .map(BatchReference::from)
         .collect())
 }
 
-/// A field's ID, as `parse` reads it: none for null or an empty text.
+/// A field's value, as `parse` reads it: none for null or an empty text.
 fn id<'de, D: Deserializer<'de>, T>(
     deserializer: D,
     field: &str,
@@ -181,34 +214,45 @@ fn id<'de, D: Deserializer<'de>, T>(
     }
 }
 
+/// A field's list of values, each as `parse` reads it.
+fn each<'de, D: Deserializer<'de>, T>(
+    deserializer: D,
+    field: &str,
+    parse: fn(&str) -> atm_common::Result<T>,
+) -> Result<Vec<T>, D::Error> {
+    texts(deserializer, field)?
+        .iter()
+        .map(|text| parse(text).map_err(D::Error::custom))
+        .collect()
+}
+
 macro_rules! field {
     ($name:ident, $field:literal, $read:ident -> $t:ty) => {
         fn $name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<$t, D::Error> {
             $read(deserializer, $field)
         }
     };
+    ($name:ident, $field:literal, $read:ident($parse:path) -> $t:ty) => {
+        fn $name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<$t, D::Error> {
+            $read(deserializer, $field, $parse)
+        }
+    };
 }
 
 field!(name, "name", text -> Option<String>);
-field!(task_type, "type", text -> Option<String>);
-field!(priority, "priority", text -> Option<String>);
+field!(task_type, "type", id(TypeId::parse) -> Option<TypeId>);
+field!(priority, "priority", id(PriorityId::parse) -> Option<PriorityId>);
 field!(description, "description", text -> Option<String>);
-field!(review, "review", text -> Option<String>);
-field!(with, "with", text -> Option<String>);
-field!(labels, "labels", texts -> Vec<String>);
+field!(review, "review", id(review_mode) -> Option<ReviewMode>);
+field!(with, "with", id(collaborator) -> Option<Collaborator>);
+field!(labels, "labels", each(Label::parse) -> Vec<Label>);
 field!(requirements, "requirements", texts -> Vec<String>);
 field!(use_cases, "use_cases", texts -> Vec<String>);
-field!(files, "files", texts -> Vec<String>);
-field!(dependencies, "dependencies", references -> Vec<TaskReference>);
-field!(related, "related", references -> Vec<TaskReference>);
-
-fn sprint<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SprintId>, D::Error> {
-    id(deserializer, "sprint", SprintId::parse)
-}
-
-fn release<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ReleaseId>, D::Error> {
-    id(deserializer, "release", ReleaseId::parse)
-}
+field!(files, "files", each(ProjectPath::parse) -> Vec<ProjectPath>);
+field!(dependencies, "dependencies", references -> Vec<BatchReference>);
+field!(related, "related", references -> Vec<BatchReference>);
+field!(sprint, "sprint", id(SprintId::parse) -> Option<SprintId>);
+field!(release, "release", id(ReleaseId::parse) -> Option<ReleaseId>);
 
 /// `"auto"`, or a list of component IDs.
 fn components<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ComponentChoice, D::Error> {

@@ -76,6 +76,7 @@ fn what_the_task_list_holds_that_is_no_task_is_no_task_and_keeps_its_place() {
         r.tasks()
             .iter()
             .filter_map(Task::id)
+            .map(crate::TaskId::as_str)
             .collect::<Vec<_>>()
             .join(" ")
     };
@@ -146,10 +147,11 @@ fn tasks_added_to_a_record_without_any_are_stored_last() {
 fn the_tasks_are_read_and_changed_in_place() {
     let mut read = record(json!({"tasks": [{"id": "T-1"}, {"id": "T-2", "name": "N"}]}));
     assert_eq!(read.tasks().len(), 2);
-    assert_eq!(read.task("T-2").and_then(Task::name), Some("N"));
-    assert_eq!(read.task("T-3"), None);
-    read.tasks_mut()[0].set(crate::task::TextField::Name, "M");
-    assert_eq!(read.task("T-1").and_then(Task::name), Some("M"));
+    let id = |id: &str| crate::TaskId::parse(id).unwrap();
+    assert_eq!(read.task(&id("T-2")).and_then(Task::name), Some("N"));
+    assert_eq!(read.task(&id("T-3")), None);
+    read.tasks_mut()[0].set_name("M");
+    assert_eq!(read.task(&id("T-1")).and_then(Task::name), Some("M"));
 }
 
 #[test]

@@ -15,7 +15,7 @@ pub use note::add_task_note;
 pub use todo::todo_command;
 
 use atm_common::{
-    Claim, Error, ForeignReference, ProjectRecord, Result, Task, Vocabulary, task_id as id_of,
+    Claim, Error, ForeignReference, ProjectRecord, Result, StatusId, Task, TaskId, Vocabulary,
 };
 use atm_db::working::ChangeData;
 
@@ -28,7 +28,7 @@ use crate::tasks::{TaskDetails, view_task};
 
 /// For a command an agent runs on its own claimed task (done, release, fail, review, block): the `atm task state` to
 /// run it again with, which a claim that just expired explains instead of refusing. None for the others.
-fn on_own_claim(command: Command, task_id: &str) -> Option<String> {
+fn on_own_claim(command: Command, task_id: &TaskId) -> Option<String> {
     let state = match command {
         Command::Done => "done",
         Command::Review => "in_review",
@@ -40,11 +40,11 @@ fn on_own_claim(command: Command, task_id: &str) -> Option<String> {
 }
 
 /// The archived task with this ID, the last of them (as the archive keeps the newest copy last); none for an empty one.
-fn last_archived(archive: &[Task], id: &str) -> Option<Task> {
+fn last_archived(archive: &[Task], id: &TaskId) -> Option<Task> {
     archive
         .iter()
         .rev()
-        .find(|t| id_of(t) == Some(id) && !t.is_empty())
+        .find(|t| t.id() == Some(id) && !t.is_empty())
         .cloned()
 }
 
@@ -55,12 +55,12 @@ fn last_archived(archive: &[Task], id: &str) -> Option<Task> {
 pub struct StatusChange {
     /// The task after the change.
     pub task: Task,
-    /// Its status before; none when it had none (or not as text).
-    pub previous: Option<String>,
+    /// Its status before; none when it had none (or not as an ID).
+    pub previous: Option<StatusId>,
     /// Its claim now, if it has one.
     pub claim: Option<Claim>,
     /// The tasks now ready (after done).
-    pub unblocked: Vec<String>,
+    pub unblocked: Vec<TaskId>,
     /// The archive hint (after done, at most once a day per clone).
     pub hint: Option<atm_common::archive::ArchiveHint>,
     /// What to do about a task reopened in a closed sprint (T-330).
@@ -72,7 +72,7 @@ pub struct StatusChange {
 }
 
 /// The tasks as a list to read, and the index of the one with this ID (the first, as `find_task` takes it).
-fn snapshot(record: &ProjectRecord, task_id: &str) -> (Vec<Task>, Option<usize>) {
+fn snapshot(record: &ProjectRecord, task_id: &TaskId) -> (Vec<Task>, Option<usize>) {
     let tasks = record.tasks().to_vec();
     let at = tasks.iter().position(|t| t.id() == Some(task_id));
     (tasks, at)
@@ -92,7 +92,7 @@ fn archived_tasks(work: &mut ChangeData) -> Result<Vec<Task>> {
 pub fn change_task_status(
     project: &mut Project,
     change: &StatusCommand,
-    task_id: &str,
+    task_id: &TaskId,
     status: Option<&str>,
 ) -> Result<StatusChange> {
     let command = change.command();
@@ -104,7 +104,7 @@ pub fn change_task_status(
         && project.by_agent()
         && crate::reviews::awaited_reviews(project, task_id)?.is_empty()
     {
-        let key = crate::reviews::task_reference(project, task_id);
+        let key = crate::reviews::key_of_id(project, task_id);
         return Err(Error::Refused(format!(
             "{key} is reviewed through a code review: `atm review create --task {key} --range BASE..HEAD \
              --summary-file F` opens one and puts it in review; for a review sent back, `atm review round CR-N` \
@@ -123,7 +123,7 @@ pub fn change_task_status(
 pub(crate) fn move_task_status(
     project: &mut Project,
     change: &StatusCommand,
-    task_id: &str,
+    task_id: &TaskId,
     status: Option<&str>,
 ) -> Result<StatusChange> {
     let command = change.command();
@@ -138,8 +138,8 @@ pub(crate) fn move_task_status(
         let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;
         // The archived task with an ID, for the dependency rules (ATM-667); whether there is one, for the messages
-        let archived_of = |id: &str| Ok(last_archived(&archive, id));
-        let in_archive = |id: &str| -> Result<bool> { Ok(archived_of(id)?.is_some()) };
+        let archived_of = |id: &TaskId| Ok(last_archived(&archive, id));
+        let in_archive = |id: &TaskId| -> Result<bool> { Ok(archived_of(id)?.is_some()) };
         let expired = expire(work, &vocab, now);
         worktrees::apply_resolutions(work, &vocab, &archived_of, &foreign, now);
         let here = work.here().clone();
@@ -156,8 +156,8 @@ pub(crate) fn move_task_status(
             return Ok(None);
         }
         check_holder(&work.coordination, task_id, agent, command.name())?;
-        if let Some(dup) = change.duplicate_of().map(atm_common::TaskId::as_str)
-            && !tasks.iter().any(|t| id_of(t) == Some(dup))
+        if let Some(dup) = change.duplicate_of()
+            && !tasks.iter().any(|t| t.id() == Some(dup))
             && !in_archive(dup)?
         {
             return Err(Error::Invalid(format!(
@@ -207,11 +207,11 @@ pub(crate) fn move_task_status(
         let stranded = (command == Command::Reopen)
             .then(|| stranded(&vocab, &task, task_id))
             .flatten();
-        let lookup = |id: &str| -> Result<Option<Task>> {
-            Ok(archive.iter().rev().find(|t| id_of(t) == Some(id)).cloned())
+        let lookup = |id: &TaskId| -> Result<Option<Task>> {
+            Ok(archive.iter().rev().find(|t| t.id() == Some(id)).cloned())
         };
         let view = view_task(&all[at], false, &all_refs, &lookup, &foreign, &vocab)?;
-        let claim = work.coordination.claim(task_id);
+        let claim = work.coordination.claim(task_id.as_str());
         // The task as it is shown: its key with it (ATM-557), never stored
         let task = atm_common::keys::with_key(&work.record, &task);
         Ok(Some(StatusChange {

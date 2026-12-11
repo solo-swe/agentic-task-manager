@@ -2,7 +2,7 @@
 //! checks the path and reads the file from the working copy.
 
 use atm_common::py::to_json;
-use atm_common::{FileStamp, ObjectId};
+use atm_common::{DocumentPath, FileStamp, ObjectId};
 use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -36,14 +36,21 @@ pub(super) fn get_document(project: &Member, query: &Query, request: &HeaderMap)
         if path.is_empty() {
             return list_documents(project, query.parameter("q"), request);
         }
-        return get_working_document(project, path, request);
+        return match DocumentPath::parse(path) {
+            Ok(path) => get_working_document(project, &path, request),
+            Err(e) => error_response(&e),
+        };
+    };
+    let path = match DocumentPath::parse(path) {
+        Ok(path) => path,
+        Err(e) => return error_response(&e),
     };
     // atm's version in the tag (ATM-672, audit H9): another atm may answer the same revision otherwise
-    let tag = etag(&json!(["document-at", VERSION, at.as_str(), path]));
+    let tag = etag(&json!(["document-at", VERSION, at, path]));
     if unchanged(request, &tag) {
         return not_modified(&tag, &[KEPT]);
     }
-    match project.document_at(path, &at) {
+    match project.document_at(&path, &at) {
         Ok(document) => send(
             StatusCode::OK,
             to_json(&document).into_bytes(),
@@ -56,7 +63,7 @@ pub(super) fn get_document(project: &Member, query: &Query, request: &HeaderMap)
 }
 
 /// The document at `path` in the working copy, tagged by its version and the commit.
-fn get_working_document(project: &Member, path: &str, request: &HeaderMap) -> Response {
+fn get_working_document(project: &Member, path: &DocumentPath, request: &HeaderMap) -> Response {
     let version = match project.document_version(path) {
         Ok(version) => version,
         Err(e) => return error_response(&e),
@@ -106,24 +113,27 @@ const IMAGE_KEPT: [(&str, &str); 3] = [IMAGE_HEADERS[0], IMAGE_HEADERS[1], KEPT]
 /// file's size and mtime. With `&at=<revision>`, the image as that commit or tree has it (a review's image file's
 /// sides, ATM-689), kept by the browser as `documents?at=` is.
 pub(super) fn get_file(project: &Member, query: &Query, request: &HeaderMap) -> Response {
-    let path = query.parameter("path");
     let at = match revision(query) {
         Ok(at) => at,
         Err(e) => return error_response(&e),
     };
+    let path = match DocumentPath::parse(query.parameter("path")) {
+        Ok(path) => path,
+        Err(e) => return error_response(&e),
+    };
     if let Some(at) = at {
-        let tag = etag(&json!(["image-at", VERSION, at.as_str(), path]));
+        let tag = etag(&json!(["image-at", VERSION, at, path]));
         if unchanged(request, &tag) {
             return not_modified(&tag, &IMAGE_KEPT);
         }
-        return match project.image_at(path, &at) {
+        return match project.image_at(&path, &at) {
             Ok((data, content_type)) => {
                 send(StatusCode::OK, data, content_type, Some(&tag), &IMAGE_KEPT)
             }
             Err(e) => error_response(&e),
         };
     }
-    let FileStamp { size, modified } = match project.document_version(path) {
+    let FileStamp { size, modified } = match project.document_version(&path) {
         Ok(version) => version,
         Err(e) => return error_response(&e),
     };
@@ -131,7 +141,7 @@ pub(super) fn get_file(project: &Member, query: &Query, request: &HeaderMap) -> 
     if unchanged(request, &tag) {
         return not_modified(&tag, &IMAGE_HEADERS);
     }
-    match project.image(path) {
+    match project.image(&path) {
         Ok((data, content_type)) => send(
             StatusCode::OK,
             data,

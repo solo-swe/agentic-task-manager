@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use crate::fixtures::{dir, git, live, project, reopen, review_page, task};
+use crate::fixtures::{dir, git, live, project, reopen, review_page, task, tid};
 use atm_lib::reviews::{NewReview, ReviewRef, ReviewStore, Status, Verdict};
 
 /// ATM-607: a live review's page is told of the working copy's changes it shows, not of `.git/`, atm's task folder
@@ -248,7 +248,7 @@ fn approving_a_live_review_approves_the_working_copy_as_it_is() {
     );
     let mut agent = reopen(&dir.0, "claude:1");
     assert!(
-        atm_lib::reviews::apply_live_approval(&mut agent, "T-1")
+        atm_lib::reviews::apply_live_approval(&mut agent, &tid("T-1"))
             .unwrap()
             .is_some()
     );
@@ -302,13 +302,13 @@ fn an_approved_live_review_covers_a_task_until_its_change_moves() {
     std::fs::write(dir.0.join("a.txt"), "one\ntwo\nthree\n").unwrap();
     let mut agent = reopen(&dir.0, "claude:1");
     assert_eq!(
-        atm_lib::reviews::apply_live_approval(&mut agent, "T-1").unwrap(),
+        atm_lib::reviews::apply_live_approval(&mut agent, &tid("T-1")).unwrap(),
         None
     );
     // As approved: covered, the task approved naming the review
     std::fs::write(dir.0.join("a.txt"), "one\ntwo\n").unwrap();
     assert_eq!(
-        atm_lib::reviews::apply_live_approval(&mut agent, "T-1")
+        atm_lib::reviews::apply_live_approval(&mut agent, &tid("T-1"))
             .unwrap()
             .unwrap()
             .reference
@@ -328,7 +328,7 @@ fn an_approved_live_review_covers_a_task_until_its_change_moves() {
             note: None,
             commit: None,
         },
-        "T-1",
+        &tid("T-1"),
         None,
     )
     .unwrap();

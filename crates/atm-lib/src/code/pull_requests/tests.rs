@@ -1,9 +1,13 @@
 //! A task's pull request, its merge, and the releases a merge completes (ATM-918), on the in-memory store.
 
-use atm_common::Instant;
+use atm_common::{Instant, ReleaseId, TaskId};
 use serde_json::{Value, json};
 
-use super::super::test_support::{NOW, project, stored};
+use super::super::test_support::{NOW, project, stored, tid};
+
+fn release(id: &str) -> ReleaseId {
+    ReleaseId::parse(id).unwrap()
+}
 use super::{MergeRecord, PendingRelease, record_merge, record_pr};
 use crate::project::Project;
 
@@ -27,7 +31,7 @@ fn a_pr_is_recorded_on_each_task_it_contains_and_a_merge_before_it_is_forgotten(
             {"id": "T-2", "status": "done"}
         ]),
     );
-    let recorded = record_pr(&mut p, &["T-1".into(), "T-2".into()], 7, URL).unwrap();
+    let recorded = record_pr(&mut p, &[tid("T-1"), tid("T-2")], 7, URL).unwrap();
     assert_eq!(recorded, ["T-1", "T-2"]);
     let t1 = stored(&p, "T-1");
     assert_eq!(t1["pr"], json!({"number": 7, "url": URL}));
@@ -39,7 +43,7 @@ fn a_pr_is_recorded_on_each_task_it_contains_and_a_merge_before_it_is_forgotten(
 fn a_pr_needs_a_positive_number_a_web_address_and_known_tasks() {
     let mut p = with(json!({}), json!([{"id": "T-1", "status": "done"}]));
     let refused = |p: &mut Project, ids: &[&str], number, url| {
-        let ids: Vec<String> = ids.iter().map(|i| (*i).to_owned()).collect();
+        let ids: Vec<TaskId> = ids.iter().map(|i| tid(i)).collect();
         record_pr(p, &ids, number, url).unwrap_err().to_string()
     };
     for number in [0, -3] {
@@ -75,8 +79,8 @@ fn a_merge_is_recorded_once_on_each_task_of_its_pr() {
         merged,
         MergeRecord {
             pr: 7,
-            tasks: vec!["T-1".into()],
-            already: vec!["T-2".into()],
+            tasks: vec![tid("T-1")],
+            already: vec![tid("T-2")],
             released: vec![],
             pending: vec![],
         }
@@ -146,12 +150,12 @@ fn a_merge_releases_the_planned_releases_it_completes_when_their_last_task_was_m
         merged.pending,
         [
             PendingRelease {
-                release: "2.0".into(),
-                waiting: vec!["T-5".into()]
+                release: release("2.0"),
+                waiting: vec![tid("T-5")]
             },
             PendingRelease {
-                release: "10.0".into(),
-                waiting: vec!["T-8".into(), "T-9".into()]
+                release: release("10.0"),
+                waiting: vec![tid("T-8"), tid("T-9")]
             },
         ]
     );

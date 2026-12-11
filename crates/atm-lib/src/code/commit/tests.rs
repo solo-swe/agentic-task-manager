@@ -7,7 +7,7 @@ use atm_vcs::Vcs;
 use atm_vcs::fake::{CommitLogEntry, FakeRepository};
 use serde_json::{Value, json};
 
-use super::super::test_support::{NOW, project, stored};
+use super::super::test_support::{NOW, project, stored, tid};
 use super::{TaskCommit, commit_message, commit_task, folder_changes};
 use crate::project::Project;
 
@@ -79,7 +79,7 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
     let made = commit_task(
         &mut p,
         Some(&vcs.handle()),
-        "T-1",
+        &tid("T-1"),
         &["src/a.rs".into()],
         None,
     )
@@ -105,11 +105,18 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
     let task = stored(&p, "T-1");
     assert_eq!(task["commit"], json!(made.commit));
     assert_eq!(task["updated_at"], json!(NOW));
-    assert_eq!(vcs.commit_log()[0].sha, made.commit);
+    assert_eq!(vcs.commit_log()[0].sha, made.commit.as_str());
     // Without an inbox there, only the task file goes with the files
     let mut p = plain();
     let bare = repository();
-    commit_task(&mut p, Some(&bare.handle()), "T-1", &["a".into()], None).unwrap();
+    commit_task(
+        &mut p,
+        Some(&bare.handle()),
+        &tid("T-1"),
+        &["a".into()],
+        None,
+    )
+    .unwrap();
     assert_eq!(
         committed(&bare)[0].0,
         ["a".to_string(), format!("{TASK_DIR}/tasks.json")]
@@ -119,8 +126,8 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
 #[test]
 fn a_commit_says_its_task_short_id_and_its_messages_first_line() {
     let made = |commit: &str, message: &str| TaskCommit {
-        task: "T-1".into(),
-        commit: commit.into(),
+        task: tid("T-1"),
+        commit: atm_common::CommitSha::parse(commit).unwrap(),
         message: message.into(),
         files: Vec::new(),
     };
@@ -140,7 +147,7 @@ fn the_task_file_named_among_the_files_goes_in_once() {
     commit_task(
         &mut p,
         Some(&vcs.handle()),
-        "T-1",
+        &tid("T-1"),
         std::slice::from_ref(&task_file),
         None,
     )
@@ -153,13 +160,20 @@ fn the_workflows_template_and_trailer_rule_make_the_message() {
     let meta = json!({"workflow": {"type": "direct", "commit_template": "{type}({id}): {name}\n\nCo-Authored-By: x", "trailers": "forbid"}});
     let mut p = with(meta, json!({}), "claude:me");
     let vcs = repository();
-    commit_task(&mut p, Some(&vcs.handle()), "T-1", &["a".into()], None).unwrap();
+    commit_task(
+        &mut p,
+        Some(&vcs.handle()),
+        &tid("T-1"),
+        &["a".into()],
+        None,
+    )
+    .unwrap();
     assert_eq!(committed(&vcs)[0].1, "bugfix(T-1): Fix it");
     // A message given replaces the template, its fields filled the same way
     commit_task(
         &mut p,
         Some(&vcs.handle()),
-        "T-1",
+        &tid("T-1"),
         &["a".into()],
         Some("{name} ({uuid})"),
     )
@@ -180,7 +194,7 @@ fn with_task_keys_the_id_in_a_message_is_the_tasks_key() {
     commit_task(
         &mut p,
         Some(&vcs.handle()),
-        "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+        &tid("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"),
         &["a".into()],
         Some("{id} {uuid}"),
     )
@@ -197,7 +211,7 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
     let mut outside = repository();
     outside.not_a_repository = true;
     let refused = |p: &mut Project, vcs: Option<&Vcs>, id: &str, files: &[String], message| {
-        commit_task(p, vcs, id, files, message)
+        commit_task(p, vcs, &tid(id), files, message)
             .unwrap_err()
             .to_string()
     };
@@ -254,7 +268,7 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
         folder_changes(
             p,
             Some(&vcs.handle()),
-            task,
+            &tid(task),
             &["src".into()],
             std::path::Path::new("."),
         )
@@ -272,7 +286,7 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
     assert_eq!(changes(&p, &elsewhere, "T-1").unwrap(), ["src/shared.rs"]);
     // Without git, nothing is looked at
     assert_eq!(
-        folder_changes(&p, None, "T-1", &[], std::path::Path::new("."))
+        folder_changes(&p, None, &tid("T-1"), &[], std::path::Path::new("."))
             .unwrap_err()
             .to_string(),
         "atm vcs commit needs a git repository"

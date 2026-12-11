@@ -5,7 +5,7 @@
 use serde_json::json;
 
 use super::change_task_status;
-use super::test_support::{field, project, project_with, records};
+use super::test_support::{field, project, project_with, records, sid, tid};
 use crate::state::test_support::plain;
 use crate::state::{Command, SkipResolution, StatusCommand};
 
@@ -23,18 +23,21 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
         ]),
         "claude:a",
     );
-    let started = change_task_status(&mut p, &plain(Command::Start), "T-1", None).unwrap();
-    assert_eq!(started.previous.as_deref(), Some("todo"));
+    let started = change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap();
+    assert_eq!(started.previous, Some(sid("todo")));
     assert_eq!(started.claim.unwrap().agent(), Some("claude:a"));
-    assert_eq!(started.task.started_by(), Some("claude:a"));
-    assert_eq!(started.view.unwrap().task.id(), Some("T-1"));
+    assert_eq!(
+        started.task.started_by(),
+        Some(&atm_common::Actor::named("claude:a"))
+    );
+    assert_eq!(started.view.unwrap().task.id(), Some(&tid("T-1")));
     assert!(records(&p, "claims").contains_key("T-1"));
 
     let ok = StatusCommand::Done {
         note: Some("ok".try_into().unwrap()),
         commit: None,
     };
-    let done = change_task_status(&mut p, &ok, "T-1", None).unwrap();
+    let done = change_task_status(&mut p, &ok, &tid("T-1"), None).unwrap();
     assert_eq!(done.claim, None);
     // Only the to-do tasks with nothing else to wait for
     assert_eq!(done.unblocked, ["T-2"]);
@@ -53,7 +56,7 @@ fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
         json!([{"id": "T-1", "status": "in_progress"}, {"id": "T-2", "status": "in_progress"}]);
     let mut agent = project(&tasks, "claude:a");
     let review = plain(Command::Review);
-    let refused = change_task_status(&mut agent, &review, "T-1", None).unwrap_err();
+    let refused = change_task_status(&mut agent, &review, &tid("T-1"), None).unwrap_err();
     assert!(
         matches!(refused, atm_common::Error::Refused(_)),
         "{refused}"
@@ -74,11 +77,11 @@ fn an_agent_moves_a_task_to_review_only_with_a_code_review_it_waits_on() {
         .unwrap()
         .create_review(new_review(&["T-1"], Status::Waiting, Some("claude:a")))
         .unwrap();
-    change_task_status(&mut agent, &review, "T-1", None).unwrap();
+    change_task_status(&mut agent, &review, &tid("T-1"), None).unwrap();
     assert_eq!(field(&agent, "T-1", "status"), json!("in_review"));
     // A person may ask without one
     let mut person = project(&tasks, "hakan");
-    change_task_status(&mut person, &review, "T-2", None).unwrap();
+    change_task_status(&mut person, &review, &tid("T-2"), None).unwrap();
     assert_eq!(field(&person, "T-2", "status"), json!("in_review"));
 }
 
@@ -88,8 +91,8 @@ fn a_change_other_than_done_makes_nothing_ready() {
         &json!([{"id": "T-1", "status": "in_progress"}, {"id": "T-2", "status": "todo", "dependencies": ["T-1"]}]),
         "hakan",
     );
-    let released = change_task_status(&mut p, &plain(Command::Release), "T-1", None).unwrap();
-    assert_eq!(released.unblocked, Vec::<String>::new());
+    let released = change_task_status(&mut p, &plain(Command::Release), &tid("T-1"), None).unwrap();
+    assert_eq!(released.unblocked, Vec::<atm_common::TaskId>::new());
     assert_eq!(released.hint, None);
 }
 
@@ -104,12 +107,12 @@ fn an_unknown_task_is_refused_and_an_archived_one_named_so() {
         "main",
     );
     assert_eq!(
-        change_task_status(&mut p, &plain(Command::Start), "T-9", None)
+        change_task_status(&mut p, &plain(Command::Start), &tid("T-9"), None)
             .unwrap_err()
             .to_string(),
         "no task T-9"
     );
-    let archived = change_task_status(&mut p, &plain(Command::Reopen), "T-0", None)
+    let archived = change_task_status(&mut p, &plain(Command::Reopen), &tid("T-0"), None)
         .unwrap_err()
         .to_string();
     assert!(
@@ -129,21 +132,19 @@ fn a_duplicate_of_a_task_that_doesnt_exist_is_refused() {
         "main",
     );
     let duplicate_of = |of: &str| StatusCommand::Skip {
-        resolution: SkipResolution::Duplicate {
-            of: Some(atm_common::TaskId::new(of)),
-        },
+        resolution: SkipResolution::Duplicate { of: Some(tid(of)) },
         reason: Some("the same".try_into().unwrap()),
     };
     assert_eq!(
-        change_task_status(&mut p, &duplicate_of("T-9"), "T-1", None)
+        change_task_status(&mut p, &duplicate_of("T-9"), &tid("T-1"), None)
             .unwrap_err()
             .to_string(),
         "T-1 can't be a duplicate of T-9, which doesn't exist"
     );
     assert_eq!(field(&p, "T-1", "status"), json!("todo"));
     // Of another task here, or an archived one
-    change_task_status(&mut p, &duplicate_of("T-2"), "T-1", None).unwrap();
-    change_task_status(&mut p, &duplicate_of("T-0"), "T-2", None).unwrap();
+    change_task_status(&mut p, &duplicate_of("T-2"), &tid("T-1"), None).unwrap();
+    change_task_status(&mut p, &duplicate_of("T-0"), &tid("T-2"), None).unwrap();
     assert_eq!(field(&p, "T-2", "duplicate_of"), json!("T-0"));
 }
 
@@ -162,7 +163,7 @@ fn a_task_reopened_in_a_closed_sprint_says_how_to_take_it_out() {
         "hakan",
         "main",
     );
-    let reopened = change_task_status(&mut p, &plain(Command::Reopen), "T-1", None).unwrap();
+    let reopened = change_task_status(&mut p, &plain(Command::Reopen), &tid("T-1"), None).unwrap();
     assert_eq!(
         reopened.stranded.as_deref(),
         Some(
@@ -174,7 +175,7 @@ fn a_task_reopened_in_a_closed_sprint_says_how_to_take_it_out() {
         !records(&p, "completed").contains_key("T-1"),
         "not done anywhere any more"
     );
-    let in_active = change_task_status(&mut p, &plain(Command::Reopen), "T-2", None).unwrap();
+    let in_active = change_task_status(&mut p, &plain(Command::Reopen), &tid("T-2"), None).unwrap();
     assert_eq!(in_active.stranded, None);
 }
 
@@ -190,11 +191,11 @@ fn the_archive_hint_comes_after_done_at_most_once_a_day() {
     ]);
     let mut p = project_with(&tasks, &json!([]), &meta, &json!({}), "hakan", "main");
     let done = plain(Command::Done);
-    let first = change_task_status(&mut p, &done, "T-1", None).unwrap();
+    let first = change_task_status(&mut p, &done, &tid("T-1"), None).unwrap();
     let hint = first.hint.expect("a hint");
     assert!(hint.text.contains("atm db archive"), "{hint:?}");
     assert_eq!(records(&p, "hints")["archive"], json!("2026-05-01"));
-    let again = change_task_status(&mut p, &done, "T-2", None).unwrap();
+    let again = change_task_status(&mut p, &done, &tid("T-2"), None).unwrap();
     assert_eq!(again.hint, None, "once a day");
     // Given yesterday: given again today
     let mut tasks_yesterday = project_with(
@@ -206,7 +207,7 @@ fn the_archive_hint_comes_after_done_at_most_once_a_day() {
         "main",
     );
     assert!(
-        change_task_status(&mut tasks_yesterday, &done, "T-3", None)
+        change_task_status(&mut tasks_yesterday, &done, &tid("T-3"), None)
             .unwrap()
             .hint
             .is_some()

@@ -150,7 +150,7 @@ fn what_the_viewer_refuses_is_not_listed_nor_a_symlink() {
     assert!(!listed.contains(&"link.md".to_string()), "{listed:?}");
     // Each one listed is one the viewer reads
     for path in &listed {
-        assert!(crate::document_path(path).is_ok(), "{path}");
+        assert!(atm_common::DocumentPath::parse(path).is_ok(), "{path}");
     }
 }
 

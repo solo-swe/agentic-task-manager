@@ -10,20 +10,26 @@ mod editing;
 mod history_entry;
 mod notes;
 mod reading;
+mod values;
 mod writing;
 
 pub use code_review_link::CodeReviewLink;
-pub use editing::{ListField, TextField};
 pub use history_entry::HistoryEntry;
 pub use notes::{Answer, MAX_NOTE, Note, NoteKind, NoteText, Question};
+pub use values::{
+    BlockedOn, Collaborator, Outcome, ReviewMode, ReviewState, SprintNaming, SprintReviewState,
+    TaskResolution,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 
-use crate::Instant;
-use crate::PullRequestRef;
-use crate::ids::{ReleaseId, SprintId};
+use crate::ids::{
+    CommitSha, ComponentId, ItemId, Label, PriorityId, ProjectPath, ReleaseId, SprintId, StatusId,
+    TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
+};
 use crate::json_record::{Layout, json_record, lenient, lenient_list, lenient_object};
+use crate::{Actor, Instant, PullRequestRef};
 
 /// A task as the project holds it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -35,14 +41,14 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    id: Option<String>,
+    id: Option<TaskId>,
     /// The key a served task carries right after its ID: never stored.
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    key: Option<String>,
+    key: Option<TaskKey>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -54,7 +60,7 @@ pub struct Task {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    aliases: Option<Vec<String>>,
+    aliases: Option<Vec<TaskAlias>>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -67,13 +73,13 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    type_id: Option<String>,
+    type_id: Option<TypeId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    status: Option<String>,
+    status: Option<StatusId>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -92,19 +98,19 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    priority: Option<String>,
+    priority: Option<PriorityId>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    labels: Option<Vec<String>>,
+    labels: Option<Vec<Label>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    dependencies: Option<Vec<String>>,
+    dependencies: Option<Vec<TaskReference>>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
@@ -122,7 +128,7 @@ pub struct Task {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    files: Option<Vec<String>>,
+    files: Option<Vec<ProjectPath>>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -159,37 +165,37 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    agent: Option<String>,
+    agent: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    created_by: Option<String>,
+    created_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    updated_by: Option<String>,
+    updated_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    started_by: Option<String>,
+    started_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    completed_by: Option<String>,
+    completed_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    commit: Option<String>,
+    commit: Option<CommitSha>,
     #[serde(
         default,
         deserialize_with = "lenient_object",
@@ -213,7 +219,7 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    waiting_on: Option<String>,
+    waiting_on: Option<BlockedOn>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
@@ -287,20 +293,20 @@ pub struct Task {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    components: Option<Vec<String>>,
+    components: Option<Vec<ComponentId>>,
     #[serde(
         rename = "review",
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    review_mode: Option<String>,
+    review_mode: Option<ReviewMode>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    review_state: Option<String>,
+    review_state: Option<ReviewState>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -312,31 +318,31 @@ pub struct Task {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    sprint_review: Option<String>,
+    sprint_review: Option<SprintReviewState>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    with: Option<String>,
+    with: Option<Collaborator>,
     #[serde(
         default,
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    related: Option<Vec<String>>,
+    related: Option<Vec<TaskReference>>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    resolution: Option<String>,
+    resolution: Option<TaskResolution>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    duplicate_of: Option<String>,
+    duplicate_of: Option<TaskReference>,
     /// The inbox items it was made from (`IN-<n>`).
     #[serde(
         rename = "from",
@@ -344,7 +350,7 @@ pub struct Task {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    sources: Option<Vec<String>>,
+    sources: Option<Vec<ItemId>>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -359,10 +365,10 @@ impl Task {
         Self::default()
     }
 
-    /// Its ID, when it has one as text (ATM-681: the one copy).
+    /// Its ID, when it has one (ATM-681: the one copy); none when the field holds something that isn't one.
     #[must_use]
-    pub fn id(&self) -> Option<&str> {
-        self.id.as_deref()
+    pub fn id(&self) -> Option<&TaskId> {
+        self.id.as_ref()
     }
 
     /// Its name.
@@ -373,8 +379,8 @@ impl Task {
 
     /// Its status, one of the project's own (`meta.statuses`); the rules act on its kind.
     #[must_use]
-    pub fn status(&self) -> Option<&str> {
-        self.status.as_deref()
+    pub fn status(&self) -> Option<&StatusId> {
+        self.status.as_ref()
     }
 
     /// The sprint it is in, as written on the task; none in the backlog, or when it names no sprint's ID.

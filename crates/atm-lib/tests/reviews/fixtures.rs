@@ -83,8 +83,13 @@ pub fn round() -> NewRound {
     }
 }
 
+/// `id` as a task's ID.
+pub fn tid(id: &str) -> atm_common::TaskId {
+    atm_common::TaskId::parse(id).unwrap()
+}
+
 pub fn task(project: &Project, id: &str) -> Value {
-    json!(project.store().get_task(id).unwrap().unwrap())
+    json!(project.store().get_task(&tid(id)).unwrap().unwrap())
 }
 
 /// The page of one view of `review`, as it is served
@@ -132,12 +137,13 @@ pub fn lapse(project: &mut Project, id: &str) {
 
 /// Task `id`'s number moved to `to` at a merge (ADR-009): its old key kept as an alias, as the merge driver leaves it.
 pub fn renumber(project: &mut Project, id: &str, to: u64) {
-    let key = project.task_key(project.store().get_task(id).unwrap().unwrap());
+    let id = tid(id);
+    let key = project.task_key(project.store().get_task(&id).unwrap().unwrap());
     project
         .store_mut()
         .change(&mut |work| {
             for task in work.tasks() {
-                if task.id() == Some(id) {
+                if task.id() == Some(&id) {
                     // Written as the merge driver writes the file, not through a command
                     let mut stored = json!(task);
                     stored["number"] = to.into();
@@ -155,7 +161,8 @@ pub fn drop_task(project: &mut Project, id: &str) {
     project
         .store_mut()
         .change(&mut |work| {
-            work.tasks().retain(|t| t.id() != Some(id));
+            let id = tid(id);
+            work.tasks().retain(|t| t.id() != Some(&id));
             Ok(())
         })
         .unwrap();

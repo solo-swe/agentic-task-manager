@@ -1,5 +1,7 @@
 //! How a review names its tasks: by the key each had, found now by whatever key it has (ATM-630).
 
+use atm_common::TaskId;
+
 use super::{
     FileStore, Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, ReviewStore, TASK_DIR,
     list_everywhere, review_keys,
@@ -96,8 +98,9 @@ pub fn list_naming(
         .collect())
 }
 
-/// How a review names the task `id`: its key, never with the `~` people read (ATM-594), else its ID.
-pub(super) fn key_of_id(project: &Project, id: &str) -> String {
+/// How a review names the task `id`: its key, never with the `~` people read (ATM-594), else its ID. Text, as the
+/// review store keeps it (`atm-review` names a review's tasks so).
+pub(crate) fn key_of_id(project: &Project, id: &TaskId) -> String {
     project
         .store()
         .get_task(id)

@@ -4,11 +4,11 @@
 //! by path; a query matches titles and paths before that cut, so every document can be found.
 
 use atm_common::document::{DocumentKind, DocumentList, DocumentSummary, ListedSubmodule};
-use atm_common::{Error, FileStamp, Result};
+use atm_common::{DocumentPath, Error, FileStamp, ProjectPath, Result};
 use atm_vcs::Vcs;
 use serde_json::json;
 
-use crate::{document_kind, document_path};
+use crate::document_kind;
 
 /// The most documents a listing gives (Hakan, CR-137); past that, how many more.
 pub const LIST_MAX: usize = 500;
@@ -24,7 +24,7 @@ const SUBMODULE_DEPTH: usize = 8;
 /// A document found: its path from the project's root, the repository it is in and its path there, whether that
 /// repository tracks it, and its `(size, nanosecond mtime)`.
 struct DocumentRecord {
-    path: String,
+    path: DocumentPath,
     vcs: Vcs,
     inside: String,
     tracked: bool,
@@ -49,9 +49,12 @@ fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
     for file in listing.files {
         let path = format!("{prefix}{}", file.path);
         // Markdown only (§2), and nothing the viewer refuses: git's and atm's folders, environment and key files
-        if document_kind(&path).0 != DocumentKind::Markdown || document_path(&path).is_err() {
+        if document_kind(&path).0 != DocumentKind::Markdown {
             continue;
         }
+        let Ok(path) = DocumentPath::parse(&path) else {
+            continue;
+        };
         // A regular file reached through no symbolic link, as the viewer reads it
         let Some(stamp) = vcs.file_stamp(&file.path) else {
             continue;
@@ -66,13 +69,16 @@ fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
     }
     for sub in listing.submodules {
         let path = format!("{prefix}{}", sub.path);
+        let Ok(shown) = ProjectPath::parse(&path) else {
+            continue;
+        };
         into.submodules.push(ListedSubmodule {
-            path: path.clone(),
+            path: shown,
             checked_out: sub.checked_out,
         });
         if sub.checked_out
             && depth < SUBMODULE_DEPTH
-            && let Some(inner) = vcs.submodule_at(&sub.path)
+            && let Some(inner) = vcs.submodule_at(sub.path.as_str())
         {
             walk(&inner, &format!("{path}/"), depth + 1, into);
         }
@@ -204,7 +210,7 @@ pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<DocumentList> {
             .vcs
             .read_file_start(&f.inside, TITLE_BYTES)
             .unwrap_or_default();
-        document_title(&start, &f.path)
+        document_title(&start, f.path.as_str())
     };
     // Without a query only the documents listed are read for their titles; with one, every document is
     let mut shown: Vec<(DocumentRecord, String)> = Vec::new();
@@ -219,7 +225,7 @@ pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<DocumentList> {
             continue;
         }
         let t = title(&document);
-        if matches(&words, &t, &document.path) {
+        if matches(&words, &t, document.path.as_str()) {
             total += 1;
             if shown.len() < LIST_MAX {
                 shown.push((document, t));

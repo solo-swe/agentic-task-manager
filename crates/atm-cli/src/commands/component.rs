@@ -1,10 +1,13 @@
 //! `atm component`: the project's components (the Python atm's `cli/commands/component.py`): list, add, edit, rename.
 
-use atm_common::{ComponentId, FieldChange, Result};
+use atm_common::py::repr_str;
+use atm_common::{ComponentId, Error, FieldChange, Label, Result, ReviewMode};
+use atm_lib::Project;
 use atm_lib::components::{
     ComponentDetails, ComponentEdit, ComponentMove, add_component, edit_component, list_components,
     rename_component,
 };
+use atm_lib::edit::no_task_with_label;
 use clap::Subcommand;
 use serde_json::json;
 
@@ -82,6 +85,43 @@ fn moved_text(label: Option<&str>, moved: &ComponentMove, assign: bool) -> Strin
     parts.join(", ")
 }
 
+/// The component `id` names, to find among the project's: one that can't be a component's ID is none of them, said
+/// with the components there are.
+fn component_to_find(project: &Project, id: &str) -> Result<ComponentId> {
+    ComponentId::parse(id).or_else(|_| {
+        let vocab = project.store().vocabulary()?;
+        let ids: Vec<&str> = vocab.components.iter().map(|c| c.id().as_str()).collect();
+        let listed = if ids.is_empty() {
+            "none yet".to_string()
+        } else {
+            ids.join(", ")
+        };
+        Err(Error::Invalid(format!(
+            "no component {}; the components: {listed}",
+            repr_str(id)
+        )))
+    })
+}
+
+/// `--review`'s mode.
+fn review_option(review: &str) -> Result<ReviewMode> {
+    ReviewMode::parse(review).ok_or_else(|| {
+        Error::Invalid(format!(
+            "--review {}: use one of {}",
+            repr_str(review),
+            ReviewMode::names()
+        ))
+    })
+}
+
+/// `--from-label`'s label: one that can't be a label is on no task.
+fn label_to_move(label: Option<&str>) -> Result<Option<Label>> {
+    label
+        .filter(|l| !l.is_empty())
+        .map(|l| Label::parse(l).map_err(|_| no_task_with_label(l)))
+        .transpose()
+}
+
 /// `--flag value` for each option given (`None` left out), in order, then `--assign`.
 fn dry_line(what: &str, id: &str, options: &[(&str, Vec<&str>)], assign: bool) -> String {
     let mut parts = vec![id.to_string()];
@@ -124,7 +164,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                     } else {
                         paths.join(", ")
                     });
-                    if let Some(review) = c.review().filter(|r| !r.is_empty()) {
+                    if let Some(review) = c.review() {
                         details.push(format!("review {review}"));
                     }
                     let n = listed.tasks;
@@ -158,13 +198,17 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                 println!("{}", dry_line("add", &component_id, &options, assign));
                 return Ok(());
             }
+            let project = folder.project()?;
+            let new_id = ComponentId::parse(&component_id)?;
+            let review = some(review.as_ref()).map(review_option).transpose()?;
+            let moving = label_to_move(from_label.as_deref())?;
             let (component, moved) = add_component(
-                folder.project()?,
-                &component_id,
+                project,
+                &new_id,
                 label.as_deref(),
                 &path,
-                review.as_deref(),
-                from_label.as_deref(),
+                review,
+                moving.as_ref(),
                 assign,
             )?;
             if ctx.json {
@@ -203,18 +247,14 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                 println!("{}", dry_line("edit", &component_id, &options, assign));
                 return Ok(());
             }
+            let project = folder.project()?;
             let edit = ComponentEdit {
                 label: FieldChange::of_text(label),
-                review: FieldChange::of_text(review),
+                review: FieldChange::of_option(review.as_deref(), review_option)?,
             };
-            let edited = edit_component(
-                folder.project()?,
-                &component_id,
-                &edit,
-                &add_path,
-                from_label.as_deref(),
-                assign,
-            )?;
+            let id = component_to_find(project, &component_id)?;
+            let moving = label_to_move(from_label.as_deref())?;
+            let edited = edit_component(project, &id, &edit, &add_path, moving.as_ref(), assign)?;
             if ctx.json {
                 print_json(&json!({
                     "component": ComponentDetails::of(edited.component),
@@ -245,7 +285,9 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                 return Ok(());
             }
             let new = ComponentId::parse(&new)?;
-            let renamed = rename_component(folder.project()?, &component_id, &new)?;
+            let project = folder.project()?;
+            let id = component_to_find(project, &component_id)?;
+            let renamed = rename_component(project, &id, &new)?;
             if ctx.json {
                 print_json(&json!({
                     "from": renamed.from,

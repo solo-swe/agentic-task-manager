@@ -6,8 +6,16 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
-use crate::Instant;
 use crate::task::{Answer, NoteText, Question};
+use crate::{BlockedOn, Instant, StatusId, TaskId};
+
+fn task_id(id: &str) -> TaskId {
+    TaskId::parse(id).unwrap()
+}
+
+fn status_id(id: &str) -> StatusId {
+    StatusId::parse(id).unwrap()
+}
 
 /// The texts of typed texts, to compare with.
 fn texts<'a, T: std::fmt::Display + 'a>(items: impl Iterator<Item = &'a T>) -> Vec<String> {
@@ -162,10 +170,11 @@ fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
         serde_json::to_string(&serde_json::from_str::<Claim>(&text).unwrap()).unwrap(),
         text
     );
+    let (task, status) = (task_id("T-2"), status_id("blocked"));
     let wait = Wait {
-        task: Some("T-2"),
-        status: Some("blocked"),
-        waiting_on: Some("user"),
+        task: Some(&task),
+        status: Some(&status),
+        waiting_on: Some(BlockedOn::User),
         questions: &[Question::try_from("why?").unwrap()],
         review_state: None,
     };
@@ -248,11 +257,12 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
         Question::try_from("Which board?").unwrap(),
         Question::try_from("When?").unwrap(),
     ];
+    let (task, status) = (task_id("T-1"), status_id("blocked"));
     let entry = WaitingEntry::new(
         &Wait {
-            task: Some("T-1"),
-            status: Some("blocked"),
-            waiting_on: Some("user"),
+            task: Some(&task),
+            status: Some(&status),
+            waiting_on: Some(BlockedOn::User),
             questions: &questions,
             review_state: None,
         },
@@ -270,7 +280,7 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
             entry.waiting_on(),
             entry.review_state()
         ),
-        (Some("T-1"), Some("blocked"), Some("user"), None)
+        (Some(&task), Some(&status), Some(BlockedOn::User), None)
     );
     assert_eq!(texts(entry.questions()), ["Which board?", "When?"]);
     assert_eq!(

@@ -1,4 +1,7 @@
-use atm_common::{ReleaseId, SprintId};
+use atm_common::{
+    Collaborator, ComponentId, FieldChange, Label, PriorityId, ProjectPath, ReleaseId, ReviewMode,
+    SprintId, TaskId, TaskReference, TypeId,
+};
 use atm_db::MemoryStore;
 use serde_json::{Map, Value, json};
 
@@ -101,8 +104,8 @@ fn a_cycle_is_found_whatever_its_length_and_only_when_there_is_one() {
     for (tasks, expected) in cases {
         let refs: Vec<&Task> = tasks.iter().collect();
         assert_eq!(
-            find_cycle(&refs),
-            expected.map(|c| c.into_iter().map(String::from).collect())
+            find_cycle(&refs).map(|c| c.iter().map(|id| id.as_str()).collect::<Vec<_>>()),
+            expected
         );
     }
     // a chain of thousands: no recursion to overflow
@@ -115,22 +118,6 @@ fn a_cycle_is_found_whatever_its_length_and_only_when_there_is_one() {
     chain.push(t(&format!("T-{n}"), json!(["T-0"])));
     let refs: Vec<&Task> = chain.iter().collect();
     assert_eq!(find_cycle(&refs).map(|c| c.len()), Some(n + 2));
-}
-
-#[test]
-fn a_label_is_lowercase_letters_digits_dashes_and_underscores_up_to_32() {
-    for (label, ok) in [
-        ("ui", true),
-        ("a-b_c9", true),
-        (&"x".repeat(32)[..], true),
-        (&"x".repeat(33)[..], false),
-        ("", false),
-        ("Ui", false),
-        ("a b", false),
-        ("é", false),
-    ] {
-        assert_eq!(valid_label(label), ok, "{label:?}");
-    }
 }
 
 #[test]
@@ -294,34 +281,93 @@ fn an_entry_reads_what_it_gives_and_nothing_else() {
     assert_eq!(
         given,
         NewTask {
-            placeholder: Some(TaskReference::Other("1".into())),
+            placeholder: Some(BatchReference::Other("1".into())),
             name: Some("a".into()),
-            task_type: Some("feature".into()),
-            priority: Some("P1".into()),
+            task_type: Some(TypeId::parse("feature").unwrap()),
+            priority: Some(PriorityId::parse("P1").unwrap()),
             description: Some("d".into()),
-            labels: vec!["ui".into()],
+            labels: vec![label("ui")],
             requirements: vec!["R".into()],
             use_cases: vec!["UC".into()],
-            files: vec!["f".into()],
+            files: vec![ProjectPath::parse("f").unwrap()],
             dependencies: vec![
-                TaskReference::Text("T-1".into()),
-                TaskReference::Other("2".into())
+                BatchReference::Text("T-1".into()),
+                BatchReference::Other("2".into())
             ],
-            related: vec![TaskReference::Other("None".into())],
+            related: vec![BatchReference::Other("None".into())],
             sprint: Some(SprintId::parse("S1").unwrap()),
             release: Some(ReleaseId::parse("R1").unwrap()),
             components: ComponentChoice::Listed(vec![ComponentId::parse("ui").unwrap()]),
-            review: Some("batch".into()),
-            with: Some("user".into()),
+            review: Some(ReviewMode::Batch),
+            with: Some(Collaborator::User),
         }
     );
     assert_eq!(
         entry(json!({"components": "auto"})).components,
         ComponentChoice::Auto
     );
-    assert_eq!(TaskReference::Text("x".into()).as_text(), Some("x"));
-    assert_eq!(TaskReference::Other("1".into()).as_text(), None);
-    assert_eq!(TaskReference::Other("True".into()).to_string(), "True");
+    assert_eq!(BatchReference::Text("x".into()).as_text(), Some("x"));
+    assert_eq!(BatchReference::Other("1".into()).as_text(), None);
+    assert_eq!(BatchReference::Other("True".into()).to_string(), "True");
+}
+
+/// A value an entry gives that its field can't hold is refused as it is read: a review mode or a collaborator atm
+/// doesn't know, a label, a file or a type or priority that can't be one
+#[test]
+fn an_entrys_value_that_cant_be_its_fields_is_refused_as_it_is_read() {
+    for (field, given, message) in [
+        (
+            "review",
+            json!("sometimes"),
+            "review 'sometimes': use one of blocker, async, batch, none",
+        ),
+        (
+            "with",
+            json!("bob"),
+            "with 'bob': use user (work done together with the user)",
+        ),
+        (
+            "labels",
+            json!(["Bad"]),
+            "label 'Bad': use lowercase letters, digits, - and _ (at most 32 characters)",
+        ),
+    ] {
+        assert_eq!(
+            unreadable(json!({"name": "a", "type": "feature", field: given})),
+            message,
+            "{field}"
+        );
+    }
+    for (field, given) in [
+        ("labels", json!(["UI"])),
+        ("files", json!(["/etc/passwd"])),
+        ("files", json!(["../out"])),
+        ("type", json!("a b")),
+        ("priority", json!("a b")),
+    ] {
+        let message = unreadable(json!({"name": "a", "type": "feature", field: given}));
+        assert!(!message.is_empty(), "{field}");
+    }
+    // An empty review mode or collaborator is none given
+    let none = entry(json!({"review": "", "with": ""}));
+    assert_eq!((none.review, none.with), (None, None));
+}
+
+fn label(text: &str) -> Label {
+    Label::parse(text).unwrap()
+}
+
+fn tid(text: &str) -> TaskId {
+    TaskId::parse(text).unwrap()
+}
+
+/// A task named as the front ends resolve it: this project's task by its ID, another's as `<project id>:<UUID>`
+fn named(text: &str) -> TaskReference {
+    TaskReference::parse(text).unwrap()
+}
+
+fn path(text: &str) -> ProjectPath {
+    ProjectPath::parse(text).unwrap()
 }
 
 /// Placeholders of any JSON value name the batch's entries; one used twice is refused, as atm shows it
@@ -381,10 +427,10 @@ fn a_new_tasks_fields_keep_the_task_files_order() {
     );
     assert_eq!(
         (
-            added.tasks[0].list(ListField::Dependencies),
-            added.tasks[0].list(ListField::Related)
+            added.tasks[0].dependencies().collect::<Vec<_>>(),
+            added.tasks[0].related().collect::<Vec<_>>()
         ),
-        (&["T-001".to_string()][..], &["T-001".to_string()][..])
+        (vec![&named("T-001")], vec![&named("T-001")])
     );
 }
 
@@ -456,7 +502,7 @@ fn an_edit_of_an_unknown_task_says_when_it_is_archived() {
     assert_eq!(
         refused(&mut p, |p| edit_existing_task(
             p,
-            "T-9",
+            &tid("T-9"),
             &TaskEdit::default()
         )),
         "no task T-9"
@@ -464,7 +510,7 @@ fn an_edit_of_an_unknown_task_says_when_it_is_archived() {
     assert_eq!(
         refused(&mut p, |p| edit_existing_task(
             p,
-            "T-0",
+            &tid("T-0"),
             &TaskEdit::default()
         )),
         "no task T-0 (it is archived: atm db unarchive brings it back)"
@@ -477,41 +523,53 @@ fn an_edit_moves_a_task_between_open_sprints_and_the_backlog() {
         json!([{"id": "T-1", "status": "todo"}]),
         json!({"sprints": [{"id": "A"}, {"id": "Old", "state": "closed"}]}),
     );
-    let edited =
-        edit_existing_task(&mut p, "T-1", &edit_of(|e| e.sprint = Some("a".into()))).unwrap();
+    let t1 = tid("T-1");
+    let to = |name: &str| FieldChange::Set(SprintId::parse(name).unwrap());
+    // Named in any case, stored as the sprint is
+    let edited = edit_existing_task(&mut p, &t1, &edit_of(|e| e.sprint = to("a"))).unwrap();
     assert_eq!(
         (edited.changed.clone(), json!(edited.task)["sprint"].clone()),
-        (vec!["sprint".to_string()], json!("A"))
+        (vec!["sprint"], json!("A"))
     );
     assert_eq!(
         refused(&mut p, |p| edit_existing_task(
             p,
-            "T-1",
-            &edit_of(|e| e.sprint = Some("Old".into()))
+            &t1,
+            &edit_of(|e| e.sprint = to("Old"))
         )),
         "the sprint 'Old' is closed; a task can only go into a planned or active sprint"
     );
+    // A sprint not there: not found, the open ones named
     assert_eq!(
         refused(&mut p, |p| edit_existing_task(
             p,
-            "T-1",
-            &edit_of(|e| e.sprint = Some("Z".into()))
+            &t1,
+            &edit_of(|e| e.sprint = to("Z"))
         )),
         "no sprint 'Z'; the open sprints: A"
     );
-    // backlog wins over a sprint named with it
-    let edited = edit_existing_task(
-        &mut p,
-        "T-1",
-        &edit_of(|e| {
-            e.sprint = Some("A".into());
-            e.backlog = true;
-        }),
-    )
-    .unwrap();
+    let edited =
+        edit_existing_task(&mut p, &t1, &edit_of(|e| e.sprint = FieldChange::Remove)).unwrap();
     assert!(json!(edited.task).get("sprint").is_none());
-    let again = edit_existing_task(&mut p, "T-1", &edit_of(|e| e.backlog = true)).unwrap();
+    let again =
+        edit_existing_task(&mut p, &t1, &edit_of(|e| e.sprint = FieldChange::Remove)).unwrap();
     assert!(again.changed.is_empty(), "already in the backlog");
+}
+
+#[test]
+fn a_sprint_named_as_no_sprint_can_be_is_no_sprint_with_the_open_ones_named() {
+    let p = project(
+        json!([]),
+        json!({"sprints": [{"id": "A"}, {"id": "Old", "state": "closed"}]}),
+    );
+    assert_eq!(
+        sprint_named(&p, "A").unwrap(),
+        SprintId::parse("A").unwrap()
+    );
+    assert_eq!(
+        sprint_named(&p, "a;b").unwrap_err().to_string(),
+        "no sprint 'a;b'; the open sprints: A"
+    );
 }
 
 #[test]
@@ -519,35 +577,48 @@ fn an_edit_checks_each_value_against_the_vocabularies() {
     let mut p = project(json!([{"id": "T-1", "status": "todo"}]), json!({}));
     for (edit, start) in [
         (
-            edit_of(|e| e.type_ = Some("nope".into())),
+            edit_of(|e| e.type_ = Some(TypeId::parse("nope").unwrap())),
             "unknown type 'nope'; use one of",
         ),
         (
-            edit_of(|e| e.priority = Some("P9".into())),
+            edit_of(|e| e.priority = Some(PriorityId::parse("P9").unwrap())),
             "unknown priority 'P9'; use one of",
         ),
         (
-            edit_of(|e| e.review = Some("x".into())),
-            "review 'x': use one of",
+            edit_of(|e| e.release = FieldChange::Set(ReleaseId::parse("R").unwrap())),
+            "no release 'R'",
         ),
-        (
-            edit_of(|e| e.with_ = Some("bob".into())),
-            "with 'bob': use user",
-        ),
-        (edit_of(|e| e.release = Some("R".into())), "no release 'R'"),
-        (edit_of(|e| e.add_labels = vec!["No".into()]), "label 'No'"),
         (
             edit_of(|e| e.add_use_cases = vec![String::new()]),
             "an empty use case can't be added",
         ),
         (
-            edit_of(|e| e.add_related = vec!["T-9".into()]),
+            edit_of(|e| e.add_related = vec![named("T-9")]),
             "T-1 can't be related to T-9, which doesn't exist",
         ),
+        (
+            edit_of(|e| e.add_dependencies = vec![named("T-8"), named("T-9")]),
+            "T-1 can't depend on T-8, T-9, which doesn't exist",
+        ),
     ] {
-        let message = refused(&mut p, |p| edit_existing_task(p, "T-1", &edit));
+        let message = refused(&mut p, |p| edit_existing_task(p, &tid("T-1"), &edit));
         assert!(message.starts_with(start), "{message} / {start}");
     }
+}
+
+/// The review mode and who it is done with are parsed where they are given: what isn't one is refused there
+#[test]
+fn a_review_mode_or_collaborator_given_is_parsed_or_refused() {
+    assert_eq!(review_mode("batch").unwrap(), ReviewMode::Batch);
+    assert_eq!(
+        review_mode("x").unwrap_err().to_string(),
+        "review 'x': use one of blocker, async, batch, none"
+    );
+    assert_eq!(collaborator("user").unwrap(), Collaborator::User);
+    assert_eq!(
+        collaborator("bob").unwrap_err().to_string(),
+        "with 'bob': use user (work done together with the user)"
+    );
 }
 
 #[test]
@@ -555,21 +626,21 @@ fn an_edit_sets_and_removes_the_review_and_who_it_is_done_with() {
     let mut p = project(json!([{"id": "T-1", "status": "todo"}]), json!({}));
     let set = edit_existing_task(
         &mut p,
-        "T-1",
+        &tid("T-1"),
         &edit_of(|e| {
-            e.review = Some("blocker".into());
-            e.with_ = Some("user".into());
+            e.review = FieldChange::Set(ReviewMode::Blocker);
+            e.with_ = FieldChange::Set(Collaborator::User);
         }),
     )
     .unwrap();
     assert_eq!(set.changed, ["review", "with"]);
     let removed = edit_existing_task(
         &mut p,
-        "T-1",
+        &tid("T-1"),
         &edit_of(|e| {
-            e.review = Some(String::new());
-            e.with_ = Some(String::new());
-            e.release = Some(String::new());
+            e.review = FieldChange::Remove;
+            e.with_ = FieldChange::Remove;
+            e.release = FieldChange::Remove;
         }),
     )
     .unwrap();
@@ -591,10 +662,10 @@ fn an_edit_of_lists_adds_whats_new_removes_whats_named_and_drops_empty_lists() {
     );
     let same = edit_existing_task(
         &mut p,
-        "T-1",
+        &tid("T-1"),
         &edit_of(|e| {
-            e.add_files = vec!["a".into()];
-            e.remove_files = vec!["zzz".into()];
+            e.add_files = vec![path("a")];
+            e.remove_files = vec![path("zzz")];
         }),
     )
     .unwrap();
@@ -606,12 +677,12 @@ fn an_edit_of_lists_adds_whats_new_removes_whats_named_and_drops_empty_lists() {
     );
     let edited = edit_existing_task(
         &mut p,
-        "T-1",
+        &tid("T-1"),
         &edit_of(|e| {
-            e.add_files = vec!["dashboard/x.ts".into()];
+            e.add_files = vec![path("dashboard/x.ts")];
             e.components_auto = true;
-            e.remove_related = vec!["T-2".into()];
-            e.add_dependencies = vec!["T-0".into()];
+            e.remove_related = vec![named("T-2")];
+            e.add_dependencies = vec![named("T-0")];
             e.add_requirements = vec!["[R-1](docs/r.md)".into()];
         }),
     )
@@ -644,14 +715,15 @@ fn an_edit_may_name_another_projects_task() {
     let mut p = project(json!([{"id": "T-1", "status": "todo"}]), json!({}));
     let edited = edit_existing_task(
         &mut p,
-        "T-1",
+        &tid("T-1"),
         &edit_of(|e| {
-            e.add_dependencies = vec![foreign.into()];
-            e.add_related = vec![foreign.into()];
+            e.add_dependencies = vec![named(foreign)];
+            e.add_related = vec![named(foreign)];
         }),
     )
     .unwrap();
     assert_eq!(json!(edited.task)["dependencies"], json!([foreign]));
+    assert_eq!(json!(edited.task)["related"], json!([foreign]));
 }
 
 #[test]
@@ -667,7 +739,7 @@ fn a_label_is_renamed_on_every_task_and_in_the_vocabulary() {
         json!({"labels": ["old", {"id": "old", "label": "Old"}, "x"]}),
     );
     assert_eq!(
-        relabel(&mut p, "old", "new").unwrap(),
+        relabel(&mut p, &label("old"), &label("new")).unwrap(),
         RelabeledTasks {
             tasks: 2,
             archived: 1
@@ -688,18 +760,14 @@ fn a_label_is_renamed_on_every_task_and_in_the_vocabulary() {
 }
 
 #[test]
-fn a_label_is_renamed_only_to_a_valid_other_label_that_a_task_has() {
+fn a_label_is_renamed_only_to_another_label_that_a_task_has() {
     let mut p = project(json!([{"id": "T-1", "labels": ["a"]}]), json!({}));
     assert_eq!(
-        refused(&mut p, |p| relabel(p, "a", "B")),
-        "label 'B': use lowercase letters, digits, - and _ (at most 32 characters)"
-    );
-    assert_eq!(
-        refused(&mut p, |p| relabel(p, "a", "a")),
+        refused(&mut p, |p| relabel(p, &label("a"), &label("a"))),
         "the label is already 'a'"
     );
     let before = document(&p);
-    let error = relabel(&mut p, "zzz", "b").unwrap_err();
+    let error = relabel(&mut p, &label("zzz"), &label("b")).unwrap_err();
     assert_eq!(
         (error.to_string(), error.code()),
         ("no task has the label 'zzz'".to_string(), 2)
@@ -708,7 +776,11 @@ fn a_label_is_renamed_only_to_a_valid_other_label_that_a_task_has() {
 }
 
 fn ids(added: &NewTasks) -> Vec<&str> {
-    added.tasks.iter().map(|t| t.id().unwrap()).collect()
+    added
+        .tasks
+        .iter()
+        .map(|t| t.id().unwrap().as_str())
+        .collect()
 }
 
 #[test]
@@ -840,24 +912,12 @@ fn a_bad_entry_refuses_the_whole_file() {
             "unknown priority 'P9'",
         ),
         (
-            json!({"name": "a", "type": "feature", "labels": ["Bad"]}),
-            "label 'Bad'",
-        ),
-        (
             json!({"name": "a", "type": "feature", "dependencies": ["T-9"]}),
             "depends on T-9, which doesn't exist",
         ),
         (
             json!({"name": "a", "type": "feature", "sprint": "S"}),
             "no sprint 'S'",
-        ),
-        (
-            json!({"name": "a", "type": "feature", "review": "x"}),
-            "review 'x'",
-        ),
-        (
-            json!({"name": "a", "type": "feature", "with": "x"}),
-            "with 'x'",
         ),
     ];
     for (entry, message) in cases {
@@ -927,28 +987,29 @@ fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
         ]),
         json!({"releases": [{"id": "R"}]}),
     );
+    let t1 = tid("T-1");
     let edit = TaskEdit {
         name: Some("A".into()),
-        add_labels: vec!["y".into()],
-        remove_labels: vec!["x".into()],
-        release: Some(String::new()),
+        add_labels: vec![label("y")],
+        remove_labels: vec![label("x")],
+        release: FieldChange::Remove,
         ..TaskEdit::default()
     };
-    let edited = edit_existing_task(&mut p, "T-1", &edit).unwrap();
+    let edited = edit_existing_task(&mut p, &t1, &edit).unwrap();
     assert_eq!(edited.changed, ["name", "labels", "release"]);
     assert_eq!(json!(edited.task)["labels"], json!(["y"]));
     assert!(json!(edited.task).get("release").is_none());
     assert_eq!(json!(edited.task)["updated_by"], json!("claude:a"));
 
-    let nothing = edit_existing_task(&mut p, "T-1", &TaskEdit::default()).unwrap();
+    let nothing = edit_existing_task(&mut p, &t1, &TaskEdit::default()).unwrap();
     assert_eq!(nothing.changed.len(), 0);
 
     let cycle = TaskEdit {
         name: Some("changed".into()),
-        add_dependencies: vec!["T-2".into()],
+        add_dependencies: vec![named("T-2")],
         ..TaskEdit::default()
     };
-    let err = edit_existing_task(&mut p, "T-1", &cycle).unwrap_err();
+    let err = edit_existing_task(&mut p, &t1, &cycle).unwrap_err();
     assert_eq!(
         err.to_string(),
         "these dependencies would make a cycle: T-1 -> T-2 -> T-1"
@@ -960,14 +1021,14 @@ fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
     for (edit, message) in [
         (
             TaskEdit {
-                add_dependencies: vec!["T-1".into()],
+                add_dependencies: vec![named("T-1")],
                 ..TaskEdit::default()
             },
             "T-1 can't depend on itself",
         ),
         (
             TaskEdit {
-                add_dependencies: vec!["T-9".into()],
+                add_dependencies: vec![named("T-9")],
                 ..TaskEdit::default()
             },
             "T-1 can't depend on T-9, which doesn't exist",
@@ -981,14 +1042,14 @@ fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
         ),
         (
             TaskEdit {
-                add_related: vec!["T-1".into()],
+                add_related: vec![named("T-1")],
                 ..TaskEdit::default()
             },
             "T-1 can't be related to itself",
         ),
     ] {
         assert_eq!(
-            edit_existing_task(&mut p, "T-1", &edit)
+            edit_existing_task(&mut p, &t1, &edit)
                 .unwrap_err()
                 .to_string(),
             message

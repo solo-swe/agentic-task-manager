@@ -6,6 +6,11 @@ fn task(value: Value) -> Task {
     serde_json::from_value(value).expect("a task")
 }
 
+/// These task IDs, as a selection lists them
+fn ids(ids: &[&str]) -> Vec<TaskId> {
+    ids.iter().map(|id| TaskId::parse(id).unwrap()).collect()
+}
+
 /// The worktree the loop runs in, in these tests.
 const HERE: Option<&str> = Some("/work/here");
 
@@ -106,7 +111,7 @@ impl Fixture {
             Value::Object(map) => serde_json::from_value(Value::Object(map)).unwrap_or_default(),
             other => panic!("not a store: {other}"),
         };
-        let archived = |_: &str| Ok(None);
+        let archived = |_: &TaskId| Ok(None);
         let (t, reason) = next_task(
             &vocab,
             &self.record,
@@ -121,7 +126,7 @@ impl Fixture {
             NOW,
         )
         .unwrap();
-        (t.and_then(|t| t.id().map(String::from)), reason)
+        (t.and_then(|t| t.id().map(ToString::to_string)), reason)
     }
 }
 
@@ -422,7 +427,7 @@ fn the_type_narrows_the_selection() {
         ]),
     );
     let features = Selection {
-        task_type: Some("feature".into()),
+        task_type: Some(TypeId::parse("feature").unwrap()),
         ..Selection::default()
     };
     assert_eq!(f.order(&features), ["T-2"]);
@@ -439,7 +444,7 @@ fn a_task_listed_twice_takes_its_last_place() {
         ]),
     );
     let sel = Selection {
-        tasks: vec!["T-1".into(), "T-2".into(), "T-1".into(), "T-3".into()],
+        tasks: ids(&["T-1", "T-2", "T-1", "T-3"]),
         ..Selection::default()
     };
     assert_eq!(f.order(&sel), ["T-2", "T-1"]);
@@ -643,14 +648,14 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
         json!([{"id": "T-1", "status": "todo"}, {"id": "T-2", "status": "todo"}]),
     );
     let sel = Selection {
-        tasks: vec!["T-2".into(), "T-1".into()],
+        tasks: ids(&["T-2", "T-1"]),
         ..Selection::default()
     };
     assert_eq!(f.next(&sel, empty_store(), false).0.as_deref(), Some("T-2"));
     let vocab = Vocabulary::of_record(&f.record).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
     let bad = Selection {
-        tasks: vec!["T-9".into()],
+        tasks: ids(&["T-9"]),
         ..Selection::default()
     };
     let store = CoordinationRecord::default();

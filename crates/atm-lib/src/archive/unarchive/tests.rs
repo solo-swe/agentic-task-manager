@@ -3,7 +3,9 @@
 
 use serde_json::json;
 
-use super::super::test_support::{OLD, RECENT, archived_ids, ids, meta, project, working_ids};
+use super::super::test_support::{
+    OLD, RECENT, archived_ids, ids, meta, project, task_id, task_ids, working_ids,
+};
 use super::unarchive_tasks;
 
 #[test]
@@ -17,7 +19,7 @@ fn tasks_come_back_in_the_order_asked_and_the_old_finished_ones_are_named() {
             {"id": "T-5", "status": "done", "completed_at": OLD}
         ]),
     );
-    let back = unarchive_tasks(&mut p, &["T-4".into(), "T-1".into(), "T-2".into()]).unwrap();
+    let back = unarchive_tasks(&mut p, &task_ids(&["T-4", "T-1", "T-2"])).unwrap();
     assert_eq!(back.restored, ["T-4", "T-1", "T-2"]);
     // T-1 is finished and old: the next archive takes it back. T-4 is recent, T-2 open
     assert_eq!(back.moves_back, ["T-1"]);
@@ -29,7 +31,7 @@ fn tasks_come_back_in_the_order_asked_and_the_old_finished_ones_are_named() {
 #[test]
 fn a_task_named_twice_comes_back_once() {
     let mut p = project(&json!([]), &json!([{"id": "T-1", "status": "todo"}]));
-    let back = unarchive_tasks(&mut p, &["T-1".into(), "T-1".into()]).unwrap();
+    let back = unarchive_tasks(&mut p, &task_ids(&["T-1", "T-1"])).unwrap();
     assert_eq!(back.restored, ["T-1"]);
     assert_eq!(working_ids(&p), ids(&["T-1"]));
     assert_eq!(meta(&p)["archived"], json!(0));
@@ -41,9 +43,9 @@ fn the_last_archived_copy_of_a_task_comes_back_and_the_others_go() {
         &json!([]),
         &json!([{"id": "T-1", "status": "done", "name": "first"}, {"id": "T-1", "status": "todo", "name": "last"}]),
     );
-    unarchive_tasks(&mut p, &["T-1".into()]).unwrap();
+    unarchive_tasks(&mut p, &task_ids(&["T-1"])).unwrap();
     assert_eq!(
-        p.store().get_task("T-1").unwrap().unwrap().name(),
+        p.store().get_task(&task_id("T-1")).unwrap().unwrap().name(),
         Some("last")
     );
     assert_eq!(archived_ids(&p), ids(&[]));
@@ -56,18 +58,14 @@ fn a_task_already_back_and_one_never_there_are_told_apart_and_nothing_changes() 
         &json!([{"id": "T-3", "status": "todo"}]),
         &json!([{"id": "T-1", "status": "done"}]),
     );
-    let error = unarchive_tasks(
-        &mut p,
-        &["T-1".into(), "T-3".into(), "T-9".into(), "T-8".into()],
-    )
-    .unwrap_err();
+    let error = unarchive_tasks(&mut p, &task_ids(&["T-1", "T-3", "T-9", "T-8"])).unwrap_err();
     assert_eq!(
         error.to_string(),
         "not in the archive: T-3 (already in tasks.json); T-9, T-8 (no such task)"
     );
     assert_eq!(working_ids(&p), ids(&["T-3"]));
     assert_eq!(archived_ids(&p), ids(&["T-1"]));
-    let only_unknown = unarchive_tasks(&mut p, &["T-9".into()]).unwrap_err();
+    let only_unknown = unarchive_tasks(&mut p, &task_ids(&["T-9"])).unwrap_err();
     assert_eq!(
         only_unknown.to_string(),
         "not in the archive: T-9 (no such task)"
@@ -81,7 +79,7 @@ fn a_task_in_both_files_is_already_back() {
         &json!([{"id": "T-1", "status": "done"}]),
     );
     assert_eq!(
-        unarchive_tasks(&mut p, &["T-1".into()])
+        unarchive_tasks(&mut p, &task_ids(&["T-1"]))
             .unwrap_err()
             .to_string(),
         "not in the archive: T-1 (already in tasks.json)"

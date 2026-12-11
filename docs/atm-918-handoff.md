@@ -689,11 +689,9 @@ behind getters, no `Value` handled outside serde but at its edges (`from_value`,
   values, placeholders of any JSON type as before.
 - `atm db doctor` and the merge driver read the raw JSON on purpose (`check/task.rs`, `merge.rs`): they name or merge
   what is stored, a wrongly typed field included (`Vocabulary::kind_of` kept for them).
-- Left as text on purpose: the task's `id` (a legacy ID or a UUID, compared and printed as text everywhere: a type
-  would check nothing), `key`, the list fields (`ListField`, edited by one set of methods; labels, components and
-  references checked against the project where they come in), `status`, `type`, `priority`, `review`, `with`,
-  `review_state`, `sprint_review`, `resolution` (the project's vocabulary's IDs, checked by its rules), `phase` (a
-  number of the legacy phases).
+- Left as text on purpose, then (superseded by ATM-925's CR-299, below, which types every one of them): the task's
+  `id`, `key`, the list fields (`ListField`), `status`, `type`, `priority`, `review`, `with`, `review_state`,
+  `sprint_review`, `resolution`. `phase` (a number of the legacy phases) stays as it is.
 - Behavior (for the changelog): task files atm wrote are read and written back byte for byte, REST output unchanged.
   A field of the wrong type (or a time that isn't one, a sprint or release that isn't an ID) reads as absent and is
   written back as stored until changed: a pull request without an integer `number` is no pull request (`{"url": …}`
@@ -977,7 +975,48 @@ was looked at; what names something got its type, the existing ones reused, and 
 - Left: `RenamedTerm`'s IDs (a type or priority ID has no type of its own); atm-lib's inbox commands (`show`, `edit`,
   `discard`, `restore`, `reply`, `inject`, `decide`, `reply_to`, `unarchive`) take the reference as text and parse it
   with `ItemReference` inside (the CLI, the REST routes and the app pass the text through): moving that parse to the
-  three front ends is a change of their error mapping, not done here.
+  three front ends is a change of their error mapping, not done here. (All three done by CR-299, below.)
+- CR-299 (every field of `Task` typed; only what a person writes stays text): `id` a `TaskId`; `dependencies` and
+  `related` `TaskReference`s (this project's `TaskId` or another's `ForeignReference`), `duplicate_of` one; `key` a
+  `TaskKey`; `status` `StatusId`, `type` `TypeId`, `priority` `PriorityId`; `labels` `Label`s, `files` `ProjectPath`s,
+  `components` `ComponentId`s, `commit` a `CommitSha`, `from` `ItemId`s; `review` `ReviewMode`, `with` `Collaborator`,
+  `review_state` `ReviewState`, `sprint_review` `SprintReviewState`, `resolution` `TaskResolution`, `waiting_on`
+  `BlockedOn`, a history entry's outcome `Outcome` (`task/values.rs`). `ListField`/`TextField` went: each field has
+  its own setters and `edit_*` (their elements' types differ). A stored value that isn't its type reads as absent, is
+  kept in the file, and doctor names it (`'labels' holds 'Bad Label', which atm can't read and leaves as it is`), in
+  place of doctor's own messages for an ID's characters, a label and a resolution. The readers return the types, the
+  writers take them; atm-db's `get_task` takes a `&TaskId`; the front ends parse at their edge: a lookup that can't
+  parse is not found, a new value that can't is refused. Also typed: `SprintDestination { Backlog, New, Active, Next,
+  Sprint }` (`--carry-to`, `--move-to`, `sprint move --to`, each option's words as before, refused as before),
+  `ProjectReference { Key, Uid }` (the project before `KEY:IN-3`'s colon, `--project`, `registered_project`),
+  `TermId` (a vocabulary entry's ID: `rename_term`, `RenamedTerm`), `ReplyId` (`--answer`), the inbox commands'
+  `ItemReference`, the vocabulary lookups (`find_sprint(&SprintId)`, `find_release`/`known_release(&ReleaseId)`,
+  `find_component(&ComponentId)`, `effective_release -> Option<&ReleaseId>`), the record's label calls (`&Label`) and
+  `bury`. Files atm wrote are read and written back byte for byte; the REST JSON and `--json` are unchanged.
+- CR-299, also: `TaskEdit.sprint` a `FieldChange<SprintId>` (`--sprint` sets it, `--backlog` removes it), parsed at
+  the edge by `edit::sprint_named` (a name no sprint can have is "no sprint …" with the open ones named, as before);
+  `open_sprint` takes the `SprintId`, never its text again. `SprintDestination::parse` takes the words its option
+  takes (`CARRY_TO_WORDS`, `MOVE_TO_WORDS`, `MOVE_WORDS`): a word an option doesn't take is a sprint's name there, as
+  before, and a library caller giving one is refused (`--carry-to doesn't take next`). The document viewer's paths
+  and revisions: `DocumentPath` (atm-common, its checks moved there from atm-docs with their tests: relative,
+  normalized, at most 512 characters, none of git's or atm's folders, environment or key files), taken by every
+  atm-docs read and `Member`'s `document*`/`image*`; the revision an `ObjectId` all the way to atm-vcs's `Rev`
+  (atm-docs took it as text and named commits by name in its tests: they resolve the name first); `ObjectId` written
+  and read as its text (`text_id!`). `Document.path` a `DocumentPath`, its `commit` and `revision` `ObjectId`s,
+  `DocumentSummary.path` a `DocumentPath`, a submodule's folder a `ProjectPath` and its commit an `ObjectId`;
+  `Member::head` an `ObjectId`. The REST routes and the app parse the path at their edge (before the `ETag`, so a
+  path that isn't one is refused, never a 304).
+- Left, each a task of its own (the same kind of change, each as big as `Task`'s was): the inbox model's `by`,
+  `created_by` and `from_project`, `AskedItem.project_name` (ATM-939); a code review's ID, reference and status
+  (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940); the coordination
+  record's task, agent, branch and worktree, and branch names (ATM-941); version control's revisions and paths
+  (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942). `MemoryRuntime`'s test builders' IDs go
+  with CR-299's next round (the app's commands and the REST routes taking `WorkspaceId` and `ProjectId`).
+- Kept as text, each a person's writing or a display: a task's `name`, `description`, `requirements` and `use_cases`;
+  a pull request's URL; `phase()`; display labels (`task_key`, `task_label`, `LinkedTask`, `TaskDetails`' labels,
+  `foreign::label`, `TaskRemoval.key`); option text the library itself reads (query `Filters`, `Selection.sprints`,
+  `status_for`'s name, `search_tasks`' query, `StatsQuery.tasks`, `ArchiveRequest.before`); group names (`Tally`,
+  `Share`, `StatusCount`); `shared_key_warning`'s stored key (whatever text it is); messages, notes, bodies, reasons.
 
 ## ATM-933: time typed
 

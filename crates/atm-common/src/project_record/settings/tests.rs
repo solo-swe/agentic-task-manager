@@ -264,33 +264,37 @@ fn a_label_is_defined_as_a_text_or_an_entry_and_has_the_text_its_entry_gives() {
         ("docs", true, None),
         ("other", false, None),
     ] {
-        assert_eq!(project.defines_label(label), defined, "{label}");
-        assert_eq!(project.label_text(label), text, "{label}");
+        assert_eq!(project.defines_label(&lbl(label)), defined, "{label}");
+        assert_eq!(project.label_text(&lbl(label)), text, "{label}");
     }
     for none in [json!({}), json!({"labels": "ux"})] {
         let project = with_meta(none);
-        assert!(!project.defines_label("ux"));
-        assert_eq!(project.label_text("ux"), None);
+        assert!(!project.defines_label(&lbl("ux")));
+        assert_eq!(project.label_text(&lbl("ux")), None);
     }
+}
+
+fn lbl(label: &str) -> crate::Label {
+    crate::Label::parse(label).unwrap()
 }
 
 #[test]
 fn a_label_dropped_leaves_the_others_and_the_last_one_takes_the_list_with_it() {
     let mut project = labeled();
-    project.drop_label("other");
+    project.drop_label(&lbl("other"));
     assert_eq!(
         meta_of(&project),
         json!({"labels": ["ux", {"id": "api", "label": "The API"}, {"id": "docs"}, 4]}),
         "nothing dropped: the list as the file has it"
     );
-    project.drop_label("api");
+    project.drop_label(&lbl("api"));
     assert_eq!(
         meta_of(&project),
         json!({"labels": ["ux", {"id": "docs"}]}),
         "an entry that is no label goes once the list changes"
     );
     let mut one = with_meta(json!({"labels": ["ux"], "key": "K"}));
-    one.drop_label("ux");
+    one.drop_label(&lbl("ux"));
     assert_eq!(meta_of(&one), json!({"key": "K"}));
 }
 
@@ -299,9 +303,9 @@ fn a_label_renamed_keeps_its_place_and_what_else_its_entry_says() {
     let mut project = with_meta(
         json!({"labels": ["ux", {"id": "api", "label": "The API", "x": 1}, {"id": "docs"}]}),
     );
-    project.rename_label("ux", "design");
-    project.rename_label("api", "rest");
-    project.rename_label("other", "none");
+    project.rename_label(&lbl("ux"), &lbl("design"));
+    project.rename_label(&lbl("api"), &lbl("rest"));
+    project.rename_label(&lbl("other"), &lbl("none"));
     assert_eq!(
         meta_of(&project),
         json!({"labels": ["design", {"id": "rest", "label": "The API", "x": 1}, {"id": "docs"}]})
@@ -316,8 +320,8 @@ fn a_project_that_lists_no_labels_gets_no_list_for_a_drop_or_a_rename() {
         json!({"meta": {"labels": "ux"}}),
     ] {
         let mut project = record(stored.clone());
-        project.drop_label("ux");
-        project.rename_label("ux", "design");
+        project.drop_label(&lbl("ux"));
+        project.rename_label(&lbl("ux"), &lbl("design"));
         assert_eq!(serde_json::to_value(&project).unwrap(), stored);
     }
 }
@@ -325,7 +329,9 @@ fn a_project_that_lists_no_labels_gets_no_list_for_a_drop_or_a_rename() {
 #[test]
 fn a_deleted_task_leaves_its_tombstone_after_the_earlier_ones() {
     let mut project = with_meta(json!({"deleted": [{"id": "u0"}]}));
-    project.bury(Some("u1"), "ATM-1", at("2026-12-09T10:00:00Z"), "Ada");
+    let u1 = crate::TaskId::parse("u1").unwrap();
+    let ada = crate::Actor::named("Ada");
+    project.bury(Some(&u1), "ATM-1", at("2026-12-09T10:00:00Z"), &ada);
     assert_eq!(
         meta_of(&project),
         json!({"deleted": [
@@ -334,13 +340,13 @@ fn a_deleted_task_leaves_its_tombstone_after_the_earlier_ones() {
         ]})
     );
     let mut first = record(json!({"tasks": []}));
-    first.bury(None, "T-1", at("2026-12-09T10:00:00Z"), "Ada");
+    first.bury(None, "T-1", at("2026-12-09T10:00:00Z"), &ada);
     assert_eq!(
         meta_of(&first),
         json!({"deleted": [{"id": null, "key": "T-1", "at": "2026-12-09T10:00:00Z", "by": "Ada"}]})
     );
     let mut odd = with_meta(json!({"deleted": "all"}));
-    odd.bury(Some("u1"), "ATM-1", Instant::EPOCH, "Ada");
+    odd.bury(Some(&u1), "ATM-1", Instant::EPOCH, &ada);
     assert_eq!(
         meta_of(&odd),
         json!({"deleted": [{"id": "u1", "key": "ATM-1", "at": "1970-01-01T00:00:00Z", "by": "Ada"}]}),

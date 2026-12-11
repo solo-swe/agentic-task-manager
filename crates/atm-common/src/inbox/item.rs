@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{InboxState, ReplyKind, ThreadReply, item_id, item_number, reply_id, reply_number};
 use crate::json_record::{Layout, json_record, lenient, lenient_each, lenient_list};
-use crate::{Instant, MalformedField};
+use crate::{Instant, MalformedField, ReplyId};
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub struct NewReply<'a> {
     pub at: Instant,
     pub body: &'a str,
     /// The question an answer answers (`r3`).
-    pub answers: Option<&'a str>,
+    pub answers: Option<&'a ReplyId>,
     /// The project it comes from, when that isn't the item's own.
     pub from_project: Option<&'a str>,
 }
@@ -375,10 +375,10 @@ impl InboxItem {
 
     /// Whether its thread has the question `id` (`r3`).
     #[must_use]
-    pub fn asks(&self, id: &str) -> bool {
+    pub fn asks(&self, id: &ReplyId) -> bool {
         self.replies()
             .iter()
-            .any(|r| r.id.as_deref() == Some(id) && r.is(ReplyKind::Question))
+            .any(|r| r.id.as_deref() == Some(id.as_str()) && r.is(ReplyKind::Question))
     }
 
     /// The IDs of its questions no answer names yet, oldest first (derived: nothing is stored for it).
@@ -456,7 +456,7 @@ impl InboxItem {
             by: reply.by.to_string(),
             at: reply.at,
             body: reply.body.to_string(),
-            answers: reply.answers.map(String::from),
+            answers: reply.answers.map(ToString::to_string),
             from_project: reply.from_project.map(String::from),
         };
         self.replies

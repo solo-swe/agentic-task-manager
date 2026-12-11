@@ -109,7 +109,7 @@ fn types(folder: &mut WorkingFolder) -> Vec<(String, String)> {
     with_vocabulary(folder, |v| {
         v.types
             .iter()
-            .map(|t| (t.id.clone(), t.label.clone()))
+            .map(|t| (t.id.to_string(), t.label.clone()))
             .collect()
     })
 }
@@ -118,7 +118,7 @@ fn priorities(folder: &mut WorkingFolder) -> Vec<(String, String)> {
     with_vocabulary(folder, |v| {
         v.priorities
             .iter()
-            .map(|p| (p.id.clone(), p.label.clone()))
+            .map(|p| (p.id.to_string(), p.label.clone()))
             .collect()
     })
 }

@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
-use crate::ids::{ComponentId, ReleaseId, SprintId, StatusId, valid_branch};
+use crate::ids::{ComponentId, PriorityId, ReleaseId, SprintId, StatusId, TypeId, valid_branch};
 use crate::json_record::MalformedField;
 use crate::project_info::WorkflowType;
 use crate::project_record::VocabList;
 use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip};
-use crate::{Component, ProjectInfo, Release, Sprint, SprintState};
+use crate::{Component, ProjectInfo, Release, ReviewMode, Sprint, SprintNaming, SprintState};
 
 /// The vocabularies' one source, shared with the dashboard.
 const VOCABULARIES_JSON: &str = include_str!("../schema/vocabularies.json");
@@ -87,11 +87,12 @@ impl<'de> Deserialize<'de> for Kind {
     }
 }
 
-/// An entry of a vocabulary: a type or a priority.
+/// An entry of a vocabulary: a type (`Term<TypeId>`) or a priority (`Term<PriorityId>`); its ID as the settings list
+/// it, a text, while they are read.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Term {
+pub struct Term<Id> {
     /// Its ID, as tasks name it.
-    pub id: String,
+    pub id: Id,
     /// Its label: the one `meta` gives, else (none, empty, or not a text) the ID in words.
     pub label: String,
 }
@@ -113,47 +114,48 @@ pub struct Vocabulary {
     /// The statuses, in order; at least one each of the kinds todo, active and done.
     pub statuses: Vec<Status>,
     /// The task types.
-    pub types: Vec<Term>,
+    pub types: Vec<Term<TypeId>>,
     /// The priorities, most urgent first.
-    pub priorities: Vec<Term>,
+    pub priorities: Vec<Term<PriorityId>>,
     /// The priority of a task without one (or with an unknown one); one of `priorities`.
-    pub default_priority: String,
+    pub default_priority: PriorityId,
     /// The sprints, in order, each with its `state` filled in.
     pub sprints: Vec<Sprint>,
     /// The releases, in order, each with its `state` filled in.
     pub releases: Vec<Release>,
-    /// How new sprints are named: `people` or `time`.
-    pub sprint_names: String,
-    /// The project's review mode: `blocker`, `async`, `batch` or `none`.
-    pub review: String,
+    /// How new sprints are named.
+    pub sprint_names: SprintNaming,
+    /// The project's review mode.
+    pub review: ReviewMode,
     /// The components, in order, each with its `paths` filled in.
     pub components: Vec<Component>,
 }
 
 struct Defaults {
     statuses: Vec<Status>,
-    types: Vec<Term>,
-    priorities: Vec<Term>,
-    default_priority: String,
+    types: Vec<Term<TypeId>>,
+    priorities: Vec<Term<PriorityId>>,
+    default_priority: PriorityId,
 }
 
 static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
-    let data: Value =
-        serde_json::from_str(VOCABULARIES_JSON).expect("vocabularies.json is valid JSON");
-    let terms = |key: &str| -> Vec<Term> {
+    fn terms<Id>(data: &Value, key: &str, parse: fn(&str) -> Result<Id>) -> Vec<Term<Id>> {
         data[key]
             .as_array()
             .expect("vocabularies.json lists each vocabulary")
             .iter()
             .map(|t| Term {
-                id: t["id"].as_str().expect("each term has an id").to_string(),
+                id: parse(t["id"].as_str().expect("each term has an id"))
+                    .expect("each term's id is an ID"),
                 label: t["label"]
                     .as_str()
                     .expect("each term has a label")
                     .to_string(),
             })
             .collect()
-    };
+    }
+    let data: Value =
+        serde_json::from_str(VOCABULARIES_JSON).expect("vocabularies.json is valid JSON");
     let statuses = data["statuses"]
         .as_array()
         .expect("vocabularies.json lists the statuses")
@@ -171,12 +173,14 @@ static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
         .collect();
     Defaults {
         statuses,
-        types: terms("types"),
-        priorities: terms("priorities"),
-        default_priority: data["default_priority"]
-            .as_str()
-            .expect("vocabularies.json has a default priority")
-            .to_string(),
+        types: terms(&data, "types", TypeId::parse),
+        priorities: terms(&data, "priorities", PriorityId::parse),
+        default_priority: PriorityId::parse(
+            data["default_priority"]
+                .as_str()
+                .expect("vocabularies.json has a default priority"),
+        )
+        .expect("the default priority is an ID"),
     }
 });
 
@@ -187,9 +191,6 @@ pub fn default_statuses() -> &'static [Status] {
 }
 
 const SPRINT_STATES: [&str; 3] = crate::SprintState::NAMES;
-const SPRINT_NAMING: [&str; 2] = ["people", "time"];
-/// The review modes (SR-3.8): a task's, a component's or the project's.
-pub const REVIEW_MODES: [&str; 4] = ["blocker", "async", "batch", "none"];
 const RELEASE_STATES: [&str; 3] = crate::ReleaseState::NAMES;
 /// The longest sprint name, in characters.
 pub const MAX_SPRINT_NAME: usize = 48;
@@ -332,7 +333,7 @@ fn not_text<'r>(layout: &'r crate::json_record::Layout, name: &str) -> Option<&'
 }
 
 /// A vocabulary's entries as `meta` lists them, each with its kind when the vocabulary has kinds.
-type Entries = Vec<(Term, Option<Kind>)>;
+type Entries = Vec<(Term<String>, Option<Kind>)>;
 
 /// The setting `key` when the settings have it but couldn't read it as what it should be (it is kept as the file has
 /// it): what a check names.
@@ -491,16 +492,25 @@ fn statuses(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Status>> {
         .collect())
 }
 
-fn plain_terms(
+fn plain_terms<Id: Clone>(
     info: &ProjectInfo,
     list: VocabList,
-    defaults: &[Term],
+    defaults: &[Term<Id>],
+    parse: fn(&str) -> Result<Id>,
     reading: &mut Reading,
-) -> Result<Vec<Term>> {
-    Ok(terms(info, list, false, reading)?.map_or_else(
-        || defaults.to_vec(),
-        |found| found.into_iter().map(|(t, _)| t).collect(),
-    ))
+) -> Result<Vec<Term<Id>>> {
+    let Some(found) = terms(info, list, false, reading)? else {
+        return Ok(defaults.to_vec());
+    };
+    found
+        .into_iter()
+        .map(|(term, _)| {
+            Ok(Term {
+                id: parse(&term.id)?,
+                label: term.label,
+            })
+        })
+        .collect()
 }
 
 /// `meta.workflow`, when set (docs/v4/skills-and-workflows.md S-1.1): an error naming what's wrong. A setting the
@@ -791,22 +801,16 @@ fn check_components(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Com
         } else if component.paths().any(str::is_empty) {
             return Err(paths_error());
         }
-        let review_error = |review: String| {
-            fail(format!(
-                "meta.components: {} has the review {review}; use one of {}",
-                repr_str(name),
-                REVIEW_MODES.join(", ")
-            ))
-        };
+        // A review mode atm doesn't know is refused as it is read
         if let Some(held) = layout.refused("review") {
             reading.unreadable(&place, fields("review", held), || {
-                review_error(py_repr(held))
+                fail(format!(
+                    "meta.components: {} has the review {}; use one of {}",
+                    repr_str(name),
+                    py_repr(held),
+                    ReviewMode::names()
+                ))
             })?;
-        } else if let Some(review) = component
-            .review()
-            .filter(|review| !REVIEW_MODES.contains(review))
-        {
-            return Err(review_error(repr_str(review)));
         }
         if let Some(held) = not_text(layout, "label") {
             reading.unreadable(&place, fields("label", held), || {
@@ -823,29 +827,25 @@ fn check_components(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Com
 
 /// One of the settings that name a choice (`sprint_names`, `review`): `given`, `default` without one (or, read
 /// leniently, with one atm can't read).
-fn check_setting(
+fn check_setting<T: Copy>(
     info: &ProjectInfo,
     (key, given): (&'static str, Option<&String>),
-    (choices, default): (&[&str], &str),
+    (parse, choices): (fn(&str) -> Option<T>, String),
+    default: T,
     reading: &mut Reading,
-) -> Result<String> {
-    let not_a_choice = || fail(format!("meta.{key} must be one of {}", choices.join(", ")));
-    let chosen = match (given, refused(info, key)) {
-        (Some(chosen), _) => chosen.as_str(),
+) -> Result<T> {
+    let not_a_choice = || fail(format!("meta.{key} must be one of {choices}"));
+    match (given, refused(info, key)) {
+        (Some(chosen), _) => parse(chosen).ok_or_else(not_a_choice),
         (None, Some(held)) => {
             reading.unreadable(
                 &SettingsPlace::Settings,
                 setting_fields(info, key, held),
                 not_a_choice,
             )?;
-            default
+            Ok(default)
         }
-        (None, None) => default,
-    };
-    if choices.contains(&chosen) {
-        Ok(chosen.to_string())
-    } else {
-        Err(not_a_choice())
+        (None, None) => Ok(default),
     }
 }
 
@@ -950,13 +950,19 @@ impl Vocabulary {
                 )));
             }
         }
-        let priorities = plain_terms(info, VocabList::Priority, &DEFAULTS.priorities, reading)?;
-        let ids: Vec<&str> = priorities.iter().map(|p| p.id.as_str()).collect();
+        let priorities = plain_terms(
+            info,
+            VocabList::Priority,
+            &DEFAULTS.priorities,
+            PriorityId::parse,
+            reading,
+        )?;
+        let ids: Vec<&PriorityId> = priorities.iter().map(|p| &p.id).collect();
         // Without a default: P2 if the project has it, else the middle priority (as the dashboard does)
-        let fallback = if ids.contains(&DEFAULTS.default_priority.as_str()) {
+        let fallback = if ids.contains(&&DEFAULTS.default_priority) {
             DEFAULTS.default_priority.clone()
         } else {
-            ids[(ids.len() - 1) / 2].to_string()
+            ids[(ids.len() - 1) / 2].clone()
         };
         let not_a_priority = |shown: String| {
             fail(format!(
@@ -964,8 +970,10 @@ impl Vocabulary {
             ))
         };
         let default_priority = match (&info.default_priority, refused(info, "default_priority")) {
-            (Some(p), _) if ids.contains(&p.as_str()) => p.clone(),
-            (Some(p), _) => return Err(not_a_priority(repr_str(p))),
+            (Some(p), _) => match ids.iter().find(|id| id.as_str() == p.as_str()) {
+                Some(id) => (*id).clone(),
+                None => return Err(not_a_priority(repr_str(p))),
+            },
             (None, Some(other)) => {
                 reading.unreadable(
                     &SettingsPlace::Settings,
@@ -980,7 +988,13 @@ impl Vocabulary {
         workflow_checked(info, reading)?;
         Ok(Vocabulary {
             statuses,
-            types: plain_terms(info, VocabList::Type, &DEFAULTS.types, reading)?,
+            types: plain_terms(
+                info,
+                VocabList::Type,
+                &DEFAULTS.types,
+                TypeId::parse,
+                reading,
+            )?,
             priorities,
             default_priority,
             sprints: check_sprints(info, reading)?,
@@ -988,41 +1002,44 @@ impl Vocabulary {
             sprint_names: check_setting(
                 info,
                 ("sprint_names", info.sprint_names.as_ref()),
-                (&SPRINT_NAMING, "people"),
+                (SprintNaming::parse, SprintNaming::names()),
+                SprintNaming::People,
                 reading,
             )?,
             review: check_setting(
                 info,
                 ("review", info.review.as_ref()),
-                (&REVIEW_MODES, "none"),
+                (ReviewMode::parse, ReviewMode::names()),
+                ReviewMode::None,
                 reading,
             )?,
             components: check_components(info, reading)?,
         })
     }
 
-    /// The kind of a status, as [`Vocabulary::kind_of_name`] reads a text; any other value has none.
+    /// The kind of a stored status, as [`Vocabulary::kind_of_status`] reads it; any value that isn't a status ID has
+    /// none.
     #[must_use]
     pub fn kind_of(&self, status: Option<&Value>) -> Option<Kind> {
-        self.kind_of_name(status?.as_str()?)
+        self.kind_of_status(&StatusId::parse(status?.as_str()?).ok()?)
     }
 
-    /// The kind of the status named `status`. One the project doesn't list keeps its default kind if it is a default
-    /// status; any other has none.
+    /// The kind of `status`. One the project doesn't list keeps its default kind if it is a default status; any other
+    /// has none.
     #[must_use]
-    pub fn kind_of_name(&self, status: &str) -> Option<Kind> {
+    pub fn kind_of_status(&self, status: &StatusId) -> Option<Kind> {
         self.statuses
             .iter()
             .chain(DEFAULTS.statuses.iter())
-            .find(|s| s.id == status)
+            .find(|s| s.id == *status)
             .map(|s| s.kind)
     }
 
     /// A task's priority: its own when the project has it, else the default.
     #[must_use]
-    pub fn priority_of(&self, task: &crate::Task) -> String {
+    pub fn priority_of(&self, task: &crate::Task) -> PriorityId {
         match task.priority() {
-            Some(p) if self.priorities.iter().any(|t| t.id == p) => p.to_string(),
+            Some(p) if self.priorities.iter().any(|t| t.id == *p) => p.clone(),
             _ => self.default_priority.clone(),
         }
     }
@@ -1053,7 +1070,10 @@ impl Vocabulary {
         if let Some(found) = options.iter().find(|s| **s == chosen) {
             return Ok((*found).clone());
         }
-        let what = match self.kind_of_name(chosen) {
+        let known = StatusId::parse(chosen)
+            .ok()
+            .and_then(|s| self.kind_of_status(&s));
+        let what = match known {
             Some(known) => format!("its kind is {}", known.as_str()),
             None => "the project has no such status".into(),
         };

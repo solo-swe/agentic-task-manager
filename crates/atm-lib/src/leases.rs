@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use atm_common::coordination::{Completion, Wait, WaitingEntry};
 use atm_common::{
-    Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result, Task, Vocabulary,
+    Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result, Task, TaskId,
+    Vocabulary,
 };
 use atm_db::working::{ChangeData, WorkLocation};
 use serde_json::json;
@@ -32,7 +33,7 @@ fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut T
     record
         .tasks_mut()
         .iter_mut()
-        .find(|t| t.id() == Some(task_id))
+        .find(|t| t.id().is_some_and(|id| id == task_id))
 }
 
 /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
@@ -71,11 +72,11 @@ pub fn drop_expired_claims(
 /// When another agent holds the claim.
 pub fn check_holder(
     store: &CoordinationRecord,
-    task_id: &str,
+    task_id: &TaskId,
     agent: Option<&str>,
     command: &str,
 ) -> Result<()> {
-    if let Some(claim) = store.claim(task_id)
+    if let Some(claim) = store.claim(task_id.as_str())
         && claim.agent() != agent
     {
         return Err(Error::Conflict(format!(
@@ -96,13 +97,13 @@ pub fn own_lease_expired(
     expired: &[Claim],
     record: &ProjectRecord,
     vocab: &Vocabulary,
-    task_id: &str,
+    task_id: &TaskId,
     agent: Option<&str>,
     then: Option<&str>,
 ) -> Option<Error> {
     let claim = expired
         .iter()
-        .find(|c| c.task() == Some(task_id) && c.agent() == agent)?;
+        .find(|c| c.task() == Some(task_id.as_str()) && c.agent() == agent)?;
     let task = record.task(task_id)?;
     if task.kind(vocab) != Some(Kind::Todo) {
         return None;
@@ -131,11 +132,17 @@ pub fn own_lease_expired(
 pub fn claim_record(
     here: &WorkLocation,
     record: &ProjectRecord,
-    task_id: &str,
+    task_id: &TaskId,
     agent: Option<&str>,
     now: Instant,
 ) -> Claim {
-    Claim::new(task_id, agent, place(here), now, lease_until(record, now))
+    Claim::new(
+        task_id.as_str(),
+        agent,
+        place(here),
+        now,
+        lease_until(record, now),
+    )
 }
 
 /// The working copy's folder and branch, as the coordination record's entries record them.
@@ -148,11 +155,11 @@ fn place(here: &WorkLocation) -> (Option<&str>, Option<&str>) {
 #[must_use]
 pub fn completion_record(
     here: &WorkLocation,
-    task_id: &str,
+    task_id: &TaskId,
     agent: Option<&str>,
     now: Instant,
 ) -> Completion {
-    Completion::new(task_id, agent, place(here), now)
+    Completion::new(task_id.as_str(), agent, place(here), now)
 }
 
 /// The shared record of a task blocked or sent for review in this working copy at `now` (T-204).
@@ -176,6 +183,10 @@ pub fn waiting_entry(here: &WorkLocation, task: &Task, now: Instant) -> WaitingE
 mod tests {
     use super::*;
     use serde_json::{Map, Value};
+
+    fn t1() -> TaskId {
+        TaskId::parse("T-1").unwrap()
+    }
 
     fn map(v: Value) -> Map<String, Value> {
         match v {
@@ -217,7 +228,7 @@ mod tests {
         );
         let expired = vec![expired[0].clone()];
         assert_eq!(store.claimed().collect::<Vec<_>>(), ["T-2"]);
-        assert_eq!(record.tasks()[0].status(), Some("todo"));
+        assert_eq!(record.tasks()[0].status().unwrap(), "todo");
         assert_eq!(
             record.tasks()[0].notes().next().unwrap().text(),
             Some("lease expired (a)")
@@ -226,7 +237,7 @@ mod tests {
             &expired,
             &record,
             &vocab,
-            "T-1",
+            &t1(),
             Some("a"),
             Some("atm task state T-1 done"),
         )
@@ -235,19 +246,19 @@ mod tests {
             own.to_string(),
             "T-1: your lease expired at 07:30 UTC (no heartbeat for 120 min), so it went back to todo. Your commit is kept. Run `atm task state T-1 in_progress`, then `atm task state T-1 done` again."
         );
-        assert!(own_lease_expired(&expired, &record, &vocab, "T-1", Some("b"), None).is_none());
+        assert!(own_lease_expired(&expired, &record, &vocab, &t1(), Some("b"), None).is_none());
     }
 
     #[test]
     fn another_agents_claim_is_refused_with_exit_code_4() {
         let store =
             claims(&json!({"T-1": {"agent": "a", "lease_expires_at": "2026-05-01T08:30:00Z"}}));
-        assert!(check_holder(&store, "T-1", Some("a"), "done").is_ok());
+        assert!(check_holder(&store, &t1(), Some("a"), "done").is_ok());
         assert!(
-            check_holder(&store, "T-2", Some("b"), "done").is_ok(),
+            check_holder(&store, &TaskId::parse("T-2").unwrap(), Some("b"), "done").is_ok(),
             "unclaimed"
         );
-        let error = check_holder(&store, "T-1", Some("b"), "done").unwrap_err();
+        let error = check_holder(&store, &t1(), Some("b"), "done").unwrap_err();
         assert_eq!(
             (error.to_string(), error.code()),
             (
@@ -258,9 +269,9 @@ mod tests {
         // A claim without an agent is refused to an agent, not to a change without one; a lease's end that isn't a
         // time is none
         let anonymous = claims(&json!({"T-1": {"lease_expires_at": "x"}}));
-        assert!(check_holder(&anonymous, "T-1", None, "done").is_ok());
+        assert!(check_holder(&anonymous, &t1(), None, "done").is_ok());
         assert_eq!(
-            check_holder(&anonymous, "T-1", Some("b"), "done")
+            check_holder(&anonymous, &t1(), Some("b"), "done")
                 .unwrap_err()
                 .to_string(),
             "can't done T-1: it is claimed by None until None"
@@ -282,14 +293,14 @@ mod tests {
             "2026-05-01T08:30:00Z"
         );
         assert_eq!(
-            json!(claim_record(&here, &record, "T-1", Some("a"), NOW)),
+            json!(claim_record(&here, &record, &t1(), Some("a"), NOW)),
             json!({
                 "task": "T-1", "agent": "a", "branch": "dev", "worktree": "/w",
                 "claimed_at": "2026-05-01T08:00:00Z", "lease_expires_at": "2026-05-01T08:30:00Z"
             })
         );
         assert_eq!(
-            json!(completion_record(&here, "T-1", None, NOW)),
+            json!(completion_record(&here, &t1(), None, NOW)),
             json!({"task": "T-1", "agent": null, "branch": "dev", "worktree": "/w", "completed_at": "2026-05-01T08:00:00Z"})
         );
         let task: Task = serde_json::from_value(
@@ -308,7 +319,7 @@ mod tests {
             branch: None,
             worktree: None,
         };
-        let claim = claim_record(&nowhere, &record, "T-1", None, NOW);
+        let claim = claim_record(&nowhere, &record, &t1(), None, NOW);
         assert_eq!((claim.branch(), claim.worktree()), (None, None));
     }
 

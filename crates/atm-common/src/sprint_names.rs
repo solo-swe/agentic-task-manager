@@ -102,14 +102,14 @@ fn seed_number(seed: Option<&str>) -> u64 {
 /// the local time's (month, day, hour, minute), for `time`; `seed` fixes the pick among the people (`ATM_SEED`).
 #[must_use]
 pub fn generate_sprint_name(
-    naming: &str,
+    naming: crate::SprintNaming,
     taken: &[String],
     local: (i64, i64, i64, i64),
     seed: Option<&str>,
 ) -> String {
     let used: Vec<String> = taken.iter().map(|n| n.to_lowercase()).collect();
     let is_used = |name: &str| used.contains(&name.to_lowercase());
-    if naming == "time" {
+    if naming == crate::SprintNaming::Time {
         let base = time_name(local.0, local.1, local.2, local.3);
         let (mut name, mut n) = (base.clone(), 1);
         while is_used(&name) {
@@ -140,6 +140,7 @@ pub fn generate_sprint_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SprintNaming::{People, Time};
 
     #[test]
     fn a_time_name_reads_as_a_clock_does() {
@@ -178,7 +179,7 @@ mod tests {
             .map(ToString::to_string)
             .collect();
         assert_eq!(
-            generate_sprint_name("time", &taken, (5, 12, 22, 38), None),
+            generate_sprint_name(Time, &taken, (5, 12, 22, 38), None),
             "May 12-10:38pm-3"
         );
     }
@@ -188,22 +189,17 @@ mod tests {
         let taken: Vec<String> = PEOPLE[1..].iter().map(|p| p.to_uppercase()).collect();
         for seed in ["1", "2", "3"] {
             assert_eq!(
-                generate_sprint_name("people", &taken, (1, 1, 0, 0), Some(seed)),
+                generate_sprint_name(People, &taken, (1, 1, 0, 0), Some(seed)),
                 PEOPLE[0]
             );
         }
-        // Any naming but `time` names after people
-        assert_eq!(
-            generate_sprint_name("unknown", &taken, (1, 1, 0, 0), None),
-            PEOPLE[0]
-        );
     }
 
     #[test]
     fn with_every_name_taken_in_two_rounds_the_third_round_is_numbered_3() {
         let mut taken: Vec<String> = PEOPLE.iter().map(|p| (*p).to_string()).collect();
         taken.extend(PEOPLE.iter().map(|p| format!("{p} 2")));
-        let name = generate_sprint_name("people", &taken, (1, 1, 0, 0), Some("7"));
+        let name = generate_sprint_name(People, &taken, (1, 1, 0, 0), Some("7"));
         assert!(name.ends_with(" 3"), "{name}");
     }
 
@@ -211,16 +207,16 @@ mod tests {
     fn a_name_is_never_one_taken() {
         let taken = vec!["may 12-10:38pm".to_string()];
         assert_eq!(
-            generate_sprint_name("time", &taken, (5, 12, 22, 38), None),
+            generate_sprint_name(Time, &taken, (5, 12, 22, 38), None),
             "May 12-10:38pm-2"
         );
         let all: Vec<String> = PEOPLE.iter().map(|p| (*p).to_string()).collect();
-        let name = generate_sprint_name("people", &all, (1, 1, 0, 0), Some("7"));
+        let name = generate_sprint_name(People, &all, (1, 1, 0, 0), Some("7"));
         assert!(name.ends_with(" 2"), "{name}");
-        let one = generate_sprint_name("people", &[], (1, 1, 0, 0), Some("7"));
+        let one = generate_sprint_name(People, &[], (1, 1, 0, 0), Some("7"));
         assert_eq!(
             one,
-            generate_sprint_name("people", &[], (1, 1, 0, 0), Some("7"))
+            generate_sprint_name(People, &[], (1, 1, 0, 0), Some("7"))
         );
         assert!(
             one.bytes()

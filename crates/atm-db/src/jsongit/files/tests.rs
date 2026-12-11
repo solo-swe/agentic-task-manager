@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{TaskFile, checked_tasks, last_with_id, task_document, tolerant_tasks};
 use crate::interface::Problems;
-use atm_common::{Result, Task};
+use atm_common::{Result, Task, TaskId};
 
 /// A task file's text as read: none when it isn't JSON
 fn read(text: &str) -> Option<Value> {
@@ -30,7 +30,7 @@ fn tolerant(text: &str) -> Result<(TaskFile, Problems)> {
 #[test]
 fn a_task_file_keeps_its_tasks_and_their_fields_in_order() {
     let loaded = checked(r#"{"tasks": [{"id": "T-2", "z": 1, "a": 2}, {"id": "T-1"}]}"#).unwrap();
-    let ids: Vec<Option<&str>> = loaded.tasks().map(Task::id).collect();
+    let ids: Vec<Option<&str>> = loaded.tasks().map(|t| t.id().map(TaskId::as_str)).collect();
     assert_eq!(ids, [Some("T-2"), Some("T-1")]);
     assert_eq!(
         serde_json::to_string(loaded.tasks().next().unwrap()).unwrap(),
@@ -170,7 +170,11 @@ fn the_last_task_with_an_id_wins() {
     .into_iter()
     .map(|task| serde_json::from_value(task).unwrap())
     .collect();
-    assert_eq!(json!(last_with_id(&tasks, "T-1").unwrap())["v"], json!(2));
-    assert_eq!(last_with_id(&tasks, "T-9"), None);
-    assert_eq!(last_with_id(&[], "T-1"), None);
+    let tid = |id: &str| TaskId::parse(id).unwrap();
+    assert_eq!(
+        json!(last_with_id(&tasks, &tid("T-1")).unwrap())["v"],
+        json!(2)
+    );
+    assert_eq!(last_with_id(&tasks, &tid("T-9")), None);
+    assert_eq!(last_with_id(&[], &tid("T-1")), None);
 }

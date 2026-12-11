@@ -3,11 +3,12 @@
 
 use std::fmt::Write;
 
-use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintId, SprintState};
+use atm_common::{FieldChange, Kind, ReleaseId, Result, SprintId, SprintState, TaskId};
 use atm_lib::sprints::{
-    SprintClosure, SprintDeletion, SprintDetails, SprintEdit, SprintOverview, add_sprint,
-    backlog_tasks, close_sprint, delete_sprint, edit_sprint, list_sprints, move_tasks,
-    rename_sprint, sprint_name, start_sprint,
+    CARRY_TO_WORDS, MOVE_TO_WORDS, MOVE_WORDS, SprintClosure, SprintDeletion, SprintDetails,
+    SprintEdit, SprintOverview, add_sprint, backlog_tasks, close_sprint, delete_sprint,
+    edit_sprint, list_sprints, move_tasks, rename_sprint, sprint_destination, sprint_name,
+    start_sprint,
 };
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -298,7 +299,7 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
     let mut line = format!(
         "Deleted the sprint “{}” ({})",
         result.sprint.id(),
-        result.state
+        result.state.name()
     );
     if !result.moved.is_empty() {
         let place = result
@@ -306,15 +307,23 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
             .as_ref()
             .map_or_else(|| "the backlog".to_string(), |t| format!("“{t}”"));
         let n = result.moved.len() as u64;
+        let moved: Vec<String> = result
+            .moved
+            .iter()
+            .map(|id| {
+                id.as_ref()
+                    .map_or_else(|| "None".to_owned(), ToString::to_string)
+            })
+            .collect();
         let _ = write!(
             line,
             ": {n} task{} moved to {place} ({})",
             plural(n),
-            result.moved.join(", ")
+            moved.join(", ")
         );
     }
     println!("{line}.");
-    if result.state == "active" {
+    if result.state == SprintState::Active {
         println!("{NONE_ACTIVE}");
     }
 }
@@ -455,10 +464,15 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             let name = SprintId::parse(&name)?;
             let new_name = given_name(new_name.as_deref())?;
             let project = folder.project_as(agent.as_deref())?;
+            let carry_to = carry_to
+                .as_deref()
+                .filter(|c| !c.is_empty())
+                .map(|c| sprint_destination(project, c, CARRY_TO_WORDS))
+                .transpose()?;
             let closed = close_sprint(
                 project,
                 &name,
-                carry_to.as_deref(),
+                carry_to.as_ref(),
                 new_name.as_ref(),
                 reviewed,
             )?;
@@ -475,8 +489,13 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             }
             let name = SprintId::parse(&name)?;
             let project = folder.project_as(agent.as_deref())?;
+            let move_to = move_to
+                .as_deref()
+                .filter(|m| !m.is_empty())
+                .map(|m| sprint_destination(project, m, MOVE_TO_WORDS))
+                .transpose()?;
             show_delete(
-                &delete_sprint(project, &name, move_to.as_deref(), force)?,
+                &delete_sprint(project, &name, move_to.as_ref(), force)?,
                 ctx,
             );
         }
@@ -490,6 +509,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             }
             let project = folder.project_as(agent.as_deref())?;
             let ids = project.resolve_tasks(&ids)?;
+            let to = sprint_destination(project, &to, MOVE_WORDS)?;
             let moved = move_tasks(project, &ids, &to)?;
             if ctx.json {
                 print_json(&json!(moved));
@@ -501,7 +521,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                     sprint_or_backlog(m.to.as_ref().map(SprintId::as_str)),
                 );
                 // A task without an ID shows as the Python atm printed it
-                let id = m.id.as_deref().unwrap_or("None");
+                let id = m.id.as_ref().map_or("None", TaskId::as_str);
                 if before == after {
                     println!("{id}: already in {after}");
                 } else {

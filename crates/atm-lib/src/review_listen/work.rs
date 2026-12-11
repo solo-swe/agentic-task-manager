@@ -18,7 +18,8 @@ pub(super) struct Work {
 }
 
 pub(super) fn declared_files(task: &atm_common::Task) -> Vec<String> {
-    task.files().map(String::from).collect()
+    // Compared with git's paths, and with a review's: text, as those are
+    task.files().map(|f| f.as_str().to_string()).collect()
 }
 
 /// The files each commit changed, as git said once (ATM-708): a commit never changes, and asking git again for every
@@ -48,10 +49,10 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
         .unwrap_or_default();
     let mut learned = false;
     for task in project.store().list_tasks().unwrap_or_default() {
-        let started = task.started_by().is_some_and(|by| *me == by);
+        let started = task.started_by() == Some(me);
         // As a review names it: its key, never with the `~` people read (ATM-594)
         let key = project.task_key(task);
-        if !(started || task.completed_by().is_some_and(|by| *me == by)) {
+        if !(started || task.completed_by() == Some(me)) {
             work.others.push((key, declared_files(task)));
             continue;
         }
@@ -59,7 +60,7 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
             work.held = Some(key.clone());
         }
         let mut files = declared_files(task);
-        let commit = task.commit();
+        let commit = task.commit().map(atm_common::CommitSha::as_str);
         if let Some(changed) = commit.and_then(|c| known.get(c)) {
             files.extend(changed.iter().cloned());
         } else if let (Some(vcs), Some(commit)) = (&vcs, commit)
