@@ -71,8 +71,8 @@ fn state() -> AppState {
 
 fn changed(project: Option<&str>) -> ChangeNotice {
     ChangeNotice {
-        workspace: "work".into(),
-        project: project.map(str::to_owned),
+        workspace: atm_common::WorkspaceId::parse("work").expect("a workspace ID"),
+        project: project.map(|p| atm_common::ProjectId::parse(p).expect("a project ID")),
     }
 }
 

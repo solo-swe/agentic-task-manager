@@ -166,7 +166,7 @@ impl Workspaces {
     /// No such workspace, nothing to change, a look that isn't one, `before` the workspace itself or none, the state
     /// folder's lock or the files.
     pub fn change(&self, id: &WorkspaceId, change: &WorkspaceChange) -> Result<WorkspaceEdit> {
-        self.existing(id)?;
+        self.workspace(id)?;
         let looks = change.name.is_some() || change.icon.is_some() || change.color.is_some();
         if !looks && change.order.is_none() {
             return Err(Error::Invalid(

@@ -56,6 +56,19 @@ pub(crate) fn locked<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A window's workspace as a page or the app's own file gives it (`menu_state`, a window's tabs): one that can't be a
+/// workspace's ID, or isn't text, reads as none, as a malformed value does.
+pub(crate) fn workspace_or_none<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<atm_common::WorkspaceId>, D::Error> {
+    use serde::Deserialize;
+    let given = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(given
+        .as_ref()
+        .and_then(serde_json::Value::as_str)
+        .and_then(|w| atm_common::WorkspaceId::parse(w).ok()))
+}
+
 // What the app serves on its own `atm:` scheme (`assets`), embedded by build.rs
 include!(concat!(env!("OUT_DIR"), "/atm_assets.rs"));
 

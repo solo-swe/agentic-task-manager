@@ -26,7 +26,8 @@ tauri-build.workspace = true
 tauri-codegen.workspace = true
 
 [dependencies]
-atm-common.workspace = true
+# Its commands take a workspace's and a project's ID (their TypeScript type a string)
+atm-common = { workspace = true, features = ["specta"] }
 atm-lib.workspace = true
 tauri-plugin-compmd.workspace = true
 serde.workspace = true

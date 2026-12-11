@@ -74,7 +74,7 @@ impl Workspaces {
         id: &WorkspaceId,
         project: &ProjectId,
     ) -> Result<RemovedProject> {
-        let found = self.existing(id)?;
+        let found = self.workspace(id)?;
         let entry = found.find(project).ok_or_else(|| {
             Error::NotFound(format!("no project {project} in the workspace {id}"))
         })?;
@@ -92,8 +92,8 @@ impl Workspaces {
         from: &WorkspaceId,
         project: &ProjectId,
     ) -> Result<AddedProject> {
-        let to = self.existing(id)?;
-        let entry = self.existing(from)?.find(project).ok_or_else(|| {
+        let to = self.workspace(id)?;
+        let entry = self.workspace(from)?.find(project).ok_or_else(|| {
             Error::NotFound(format!("no project {project} in the workspace {from}"))
         })?;
         let path = entry.folder();
@@ -109,7 +109,7 @@ impl Workspaces {
     /// No such workspace, not an absolute path to a folder, a symlinked task folder, a project that opted out of the
     /// dashboard, the state folder's lock or the file.
     pub fn add_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<FolderAddition> {
-        let to = self.existing(id)?;
+        let to = self.workspace(id)?;
         let root = project_folder(folder)?;
         if !has_task_file(&root) {
             return Ok(FolderAddition::NoProject(root));
@@ -126,7 +126,7 @@ impl Workspaces {
     /// # Errors
     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
     pub fn set_up_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<AddedProject> {
-        let to = self.existing(id)?;
+        let to = self.workspace(id)?;
         let root = project_folder(folder)?;
         let set_up = !has_task_file(&root);
         if set_up {

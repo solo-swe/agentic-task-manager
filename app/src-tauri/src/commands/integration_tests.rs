@@ -20,8 +20,8 @@ fn a_subscription_says_when_a_watched_folder_changes_and_ends_with_unsubscribe()
         Ok(())
     });
     let message = ChangeNotice {
-        workspace: "work".into(),
-        project: Some("abcd1234".into()),
+        workspace: atm_common::WorkspaceId::parse("work").expect("a workspace ID"),
+        project: Some(atm_common::ProjectId::parse("abcd1234").expect("a project ID")),
     };
     // The default workspace's: its list, in the state folder
     let workspace = state.workspaces.default_workspace();

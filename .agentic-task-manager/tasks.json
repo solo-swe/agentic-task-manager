@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 943,
+    "next_number": 944,
     "review": "async"
   },
   "tasks": [
@@ -12485,7 +12485,7 @@
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-10T22:44:50Z",
+      "updated_at": "2026-12-11T00:00:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12524,7 +12524,7 @@
       ],
       "started_at": "2026-12-10T22:19:06Z",
       "started_by": "claude:04883633",
-      "commit": "2d10f437d6142f1966dee7b667d5145b968adcd6",
+      "commit": "ad2a44a6319b9ee6a1b395a8b0022af821fa603f",
       "code_reviews": [
         {
           "id": "01a26221-76e9-77fa-9931-aedfbedb9162",
@@ -13584,6 +13584,35 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 942
+    },
+    {
+      "id": "01a2626c-39eb-702c-bfbc-a7ca8f97d698",
+      "name": "Retire atm_common::py: name the port's helpers for what they do",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "`atm_common::py` copies how the Python atm printed values, so the Rust atm's output stayed byte for byte the same through the port (docs/porting-to-rust.md §1). The Python atm is gone, and this repository has no Python any more, so every one of them goes (CR-299 c12, c14): each is replaced by what Rust has (`str::trim`, `str::lines`, a typed value's `Display`, `serde_json`) or by a function named for what it does, and the behavior that only copied Python goes where it no longer matters. The code's comments that explain a choice by the Python atm (\"as the Python atm printed it\", \"as the Python atm has them\") say the reason in atm's own terms, or go. CR-299 round 3 did `atm task list`'s rows (`TaskRow`) and `task.rs` and `sprint.rs`'s uses.\n\n- `repr_str`, `py_repr`, `py_repr_opt`, `py_number`: how a message quotes a value. Name them for that (a quoted value in a message), typed where the value is (an ID's `Display`).\n- `py_str`, `py_str_opt`, `truthy`, `py_list`: reading untyped JSON as Python did. Each caller reads its typed value instead; what is left reads `serde_json` directly.\n- `strip`, `splitlines`: `str::trim` and `str::lines`, unless a caller needs Python's set (say why where it does).\n- `to_json`, `dumps`: atm's JSON format (two-space indent, non-ASCII as is) and a task's size measure. Name them for that, and move them out of `py`.\n- `capitalize`, `invisible_format`: where they are used.\n\nOutput changes only where Python's behavior was the reason: the CLI suite's scenarios say where.\n\n## Done\nNo `py` module; each function named for what it does; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a25f46-6fe3-734d-96bd-a20beb414c24"
+      ],
+      "files": [],
+      "created_at": "2026-12-11T00:06:29Z",
+      "updated_at": "2026-12-11T00:14:30Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T00:06:29Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 943
     }
   ]
 }

@@ -15,6 +15,16 @@ use tauri::{App, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use super::super::tests::{json_of, recorded};
 use super::*;
 
+/// `id` as a workspace's ID, which a test gives as a valid one
+fn workspace_named(id: &str) -> WorkspaceId {
+    WorkspaceId::parse(id).expect("a workspace ID")
+}
+
+/// `id` as a project's ID, which a test gives as a valid one
+fn project_named(id: &str) -> ProjectId {
+    ProjectId::parse(id).expect("a project ID")
+}
+
 /// Task data in memory with one task, T-1
 fn project() -> MemoryStore {
     let task =
@@ -79,7 +89,7 @@ fn a_workspace_subscription_tells_of_its_projects_changes_until_its_window_ends_
     let id = block_on(subscribe_workspace(
         main.clone(),
         app.state(),
-        "default".into(),
+        WorkspaceId::default_workspace(),
         channel,
     ))
     .expect("subscribed");
@@ -109,8 +119,8 @@ fn a_project_subscription_tells_of_its_own_changes_only() {
     block_on(subscribe_project(
         main,
         app.state(),
-        "default".into(),
-        "p1".into(),
+        WorkspaceId::default_workspace(),
+        project_named("p1"),
         channel,
     ))
     .expect("subscribed");
@@ -123,8 +133,9 @@ fn a_project_subscription_tells_of_its_own_changes_only() {
     );
 }
 
-/// Each subscription refused is atm's error, and nothing is kept for the window: no such workspace or project, an ID
-/// that isn't one, a working copy of a project not in git or with no folder to watch
+/// Each subscription refused is atm's error, and nothing is kept for the window: no such workspace or project, a
+/// working copy of a project not in git or with no folder to watch (an ID that can't be one never reaches a command:
+/// its argument is refused)
 #[test]
 fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
     let dir = TestDir::new();
@@ -141,16 +152,7 @@ fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
         block_on(subscribe_workspace(
             main.clone(),
             state(),
-            "nope".into(),
-            recorded().0
-        )),
-        Err(unknown.clone())
-    );
-    assert_eq!(
-        block_on(subscribe_workspace(
-            main.clone(),
-            state(),
-            "../x".into(),
+            workspace_named("nope"),
             recorded().0
         )),
         Err(unknown.clone())
@@ -159,25 +161,22 @@ fn a_subscription_refused_is_atms_error_and_keeps_nothing() {
         block_on(subscribe_project(
             main.clone(),
             state(),
-            w.into(),
-            p.into(),
+            workspace_named(w),
+            project_named(p),
             recorded().0,
         ))
     };
     assert_eq!(project_of("nope", "p1"), Err(unknown));
-    for missing in ["p9", "../x"] {
-        assert_eq!(
-            project_of("default", missing),
-            Err(AppError::NotFound("unknown project".into())),
-            "{missing}"
-        );
-    }
+    assert_eq!(
+        project_of("default", "p9"),
+        Err(AppError::NotFound("unknown project".into()))
+    );
     let working_copy = |p: &str| {
         block_on(subscribe_working_copy(
             main.clone(),
             state(),
-            "default".into(),
-            p.into(),
+            WorkspaceId::default_workspace(),
+            project_named(p),
             recorded().0,
         ))
     };

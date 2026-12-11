@@ -8,6 +8,7 @@ use crate::badge::BadgeTracker;
 use crate::links::Links;
 use crate::menu::Menus;
 use crate::session::Session;
+use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::query::Filters;
 use atm_lib::{OnChange, Subscription, Workspaces};
 use serde::{Deserialize, Serialize};
@@ -376,7 +377,7 @@ impl ReloadAnswer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct ChangeNotice {
     /// The workspace the subscription watches.
-    pub workspace: String,
+    pub workspace: WorkspaceId,
     /// The project, for a project's subscription.
-    pub project: Option<String>,
+    pub project: Option<ProjectId>,
 }

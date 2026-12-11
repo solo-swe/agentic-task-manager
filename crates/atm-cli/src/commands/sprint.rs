@@ -11,9 +11,9 @@ use atm_lib::sprints::{
     start_sprint,
 };
 use clap::Subcommand;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::task::{list_lines, task_row};
+use super::task::{TaskRow, list_lines};
 use super::{Context, WorkingFolder, date_change, print_json};
 
 const NONE_ACTIVE: &str = "No sprint is active now: start the next one (atm sprint start <name>), or plan one with /atm-plan-sprint.";
@@ -276,7 +276,7 @@ fn show_close(result: &SprintClosure, ctx: Context) {
 
 /// The name given for a new sprint (`--name`, `add`'s argument), parsed; none when blank (atm makes one up).
 fn given_name(text: Option<&str>) -> Result<Option<SprintId>> {
-    text.filter(|n| !atm_common::py::strip(n).is_empty())
+    text.filter(|n| !n.trim().is_empty())
         .map(sprint_name)
         .transpose()
 }
@@ -332,7 +332,7 @@ fn show_delete(result: &SprintDeletion, ctx: Context) {
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's sprint_app has them
+#[allow(clippy::too_many_lines)] // reason: one arm per command
 pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         SprintCommand::List { all } => {
@@ -533,14 +533,21 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             let project = folder.project()?;
             let (tasks, vocab) = backlog_tasks(project, all)?;
             let record = project.store().record()?;
-            let rows: Vec<Value> = tasks
+            // Their keys, as `atm task list` shows them (ATM-557), and their effective priorities
+            let keyed: Vec<(atm_common::Task, atm_common::PriorityId)> = tasks
                 .iter()
-                // Their keys, as `atm task list` shows them (ATM-557)
                 .map(|t| atm_common::keys::with_key(record, t))
-                .map(|t| task_row(&t, t.kind(&vocab), &vocab.priority_of(&t)))
+                .map(|t| {
+                    let priority = vocab.priority_of(&t);
+                    (t, priority)
+                })
+                .collect();
+            let rows: Vec<TaskRow> = keyed
+                .iter()
+                .map(|(t, priority)| TaskRow::of(t, t.kind(&vocab), priority))
                 .collect();
             if ctx.json {
-                print_json(&Value::Array(rows));
+                print_json(&rows);
             } else if rows.is_empty() {
                 println!("The backlog is empty.");
             } else {

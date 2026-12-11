@@ -21,6 +21,7 @@ use atm_common::{
 use serde::Serialize;
 
 use crate::project::Project;
+use crate::workspaces::Workspace;
 
 /// How task events are summed: per UTC day, or per week from Monday.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -577,8 +578,7 @@ pub fn window_of(from: Option<&str>, to: Option<&str>, now: Instant) -> Result<W
 
 /// All projects' timeline (ATM-816, docs/timeline-design.md §3): each project's sprints and releases only (no tasks,
 /// reviews or inbox there), from each one's timeline, `(id, name, timeline)`, in the order given.
-#[must_use]
-pub fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> ProjectsTimeline {
+fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> ProjectsTimeline {
     ProjectsTimeline {
         from: window.from,
         to: window.to,
@@ -592,6 +592,25 @@ pub fn across(window: Window, projects: Vec<(ProjectId, String, Timeline)>) -> P
             })
             .collect(),
     }
+}
+
+/// All projects' timeline of `workspace` in `window` (the app's command and the route alike): each project it lists
+/// with its sprints and releases, in its order; a missing project, or one that can't be opened or read, is left out.
+#[must_use]
+pub fn of_workspace(workspace: &Workspace, window: Window, now: Instant) -> ProjectsTimeline {
+    let projects = workspace
+        .listing()
+        .projects()
+        .into_iter()
+        .filter(|listed| !listed.missing)
+        .filter_map(|listed| {
+            let id = listed.id.clone()?;
+            let project = workspace.member(&id).ok()?.project().ok()?;
+            let shown = timeline(&project, window, None, now).ok()?;
+            Some((id, listed.shown_name().to_owned(), shown))
+        })
+        .collect();
+    across(window, projects)
 }
 
 /// A sprint's lines: planned (with its due date), or started, and closed when it was

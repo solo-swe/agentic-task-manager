@@ -1,5 +1,6 @@
 //! The review and draft commands (ATM-572, ATM-612), each the REST route of the same name, acting as the user.
 
+use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::{review_drafts, review_requests};
 use serde::Deserialize;
@@ -7,7 +8,6 @@ use serde_json::{Value, json};
 use specta::Type;
 use tauri::State;
 
-use super::reads::member;
 use super::state::{AppError, AppState, Json, JsonShape};
 
 /// A review request's body, as the page sends it and the REST route takes it (ATM-572; atm-lib's `review_requests`
@@ -17,8 +17,12 @@ use super::state::{AppError, AppState, Json, JsonShape};
 pub struct ReviewRequest(#[specta(type = JsonShape)] pub Value);
 
 /// Project `p` of workspace `w`, opened to act as the user (never an agent's identity).
-fn as_user(workspaces: &Workspaces, w: &str, p: &str) -> Result<atm_lib::Project, AppError> {
-    Ok(member(workspaces, w, p)?.project_as_user()?)
+pub(super) fn as_user(
+    workspaces: &Workspaces,
+    w: &WorkspaceId,
+    p: &ProjectId,
+) -> Result<atm_lib::Project, AppError> {
+    Ok(workspaces.workspace(w)?.member(p)?.project_as_user()?)
 }
 
 fn header_json(header: &atm_lib::reviews::ReviewHeader) -> Result<Value, AppError> {
@@ -46,8 +50,8 @@ fn comment_id(comment: &str) -> atm_lib::reviews::CommentId {
 #[specta::specta]
 pub async fn create_review(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     opening: ReviewRequest,
 ) -> Result<Json, AppError> {
     let mut project = as_user(&state.workspaces, &workspace, &project)?;
@@ -63,8 +67,8 @@ pub async fn create_review(
 #[specta::specta]
 pub async fn close_review(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     closing: ReviewRequest,
 ) -> Result<Json, AppError> {
@@ -86,8 +90,8 @@ pub async fn close_review(
 #[specta::specta]
 pub async fn set_review_tasks(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     tasks: Vec<String>,
 ) -> Result<Json, AppError> {
@@ -109,8 +113,8 @@ pub async fn set_review_tasks(
 #[specta::specta]
 pub async fn submit_review_decision(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     decision: ReviewRequest,
 ) -> Result<Json, AppError> {
@@ -132,8 +136,8 @@ pub async fn submit_review_decision(
 #[specta::specta]
 pub async fn add_review_comment(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     comment: ReviewRequest,
 ) -> Result<Json, AppError> {
@@ -151,8 +155,8 @@ pub async fn add_review_comment(
 #[specta::specta]
 pub async fn update_review_comment(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     comment: String,
     update: ReviewRequest,
@@ -176,8 +180,8 @@ pub async fn update_review_comment(
 #[specta::specta]
 pub async fn reply_to_review_comment(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     comment: String,
     body: String,
@@ -203,8 +207,8 @@ pub async fn reply_to_review_comment(
 #[specta::specta]
 pub async fn poke_review(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     body: Option<String>,
 ) -> Result<Json, AppError> {
@@ -227,8 +231,8 @@ fn draft_json(value: &impl serde::Serialize) -> Result<serde_json::Value, AppErr
 #[specta::specta]
 pub async fn list_review_drafts(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
 ) -> Result<Json, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
@@ -246,8 +250,8 @@ pub async fn list_review_drafts(
 #[specta::specta]
 pub async fn add_review_draft(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     draft: ReviewRequest,
 ) -> Result<Json, AppError> {
@@ -265,8 +269,8 @@ pub async fn add_review_draft(
 #[specta::specta]
 pub async fn update_review_draft(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     draft: String,
     body: String,
@@ -289,8 +293,8 @@ pub async fn update_review_draft(
 #[specta::specta]
 pub async fn remove_review_draft(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     review: String,
     draft: String,
 ) -> Result<Json, AppError> {

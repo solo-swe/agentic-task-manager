@@ -1010,8 +1010,22 @@ was looked at; what names something got its type, the existing ones reused, and 
   `created_by` and `from_project`, `AskedItem.project_name` (ATM-939); a code review's ID, reference and status
   (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940); the coordination
   record's task, agent, branch and worktree, and branch names (ATM-941); version control's revisions and paths
-  (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942). `MemoryRuntime`'s test builders' IDs go
-  with CR-299's next round (the app's commands and the REST routes taking `WorkspaceId` and `ProjectId`).
+  (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942); the port's `atm_common::py` helpers,
+  every one of them (ATM-943).
+- CR-299 round 3 (the app's commands, CR-299 c8, c9): every app command takes `workspace: WorkspaceId` and
+  `project: ProjectId` (atm-common's `specta` feature, on in the app only, gives them their TypeScript, `string`);
+  `reads.rs`'s text helpers (`workspace`, `member`, `listed_projects`) went: each read is
+  `workspaces.workspace(&w)?.member(&p)?`, `Workspaces::workspace` public (not found, "unknown workspace"). A
+  workspace's timeline is atm-lib's `timeline::of_workspace`, the app's and the REST route's (`across` private). A
+  document's path, a revision and an inbox item's reference stay text arguments, parsed in the command: Tauri reads
+  a typed argument that can't parse as a bare message, which would turn their 403 and 400 into the page's 500. The
+  app's own state is typed too: `ChangeNotice`, the badge's tracker and `ProjectNeed`, the menus' `MenuAction`,
+  `MenuState`, `Places`, the session's `Tabs.workspace`, its pins' keys, `set_pins`; a stored or reported workspace
+  that can't be an ID reads as none (`workspace_or_none`; a pins key, left out), never refused. The REST routes and
+  the CLI parse the URL's or option's text at their edge with atm-lib's `workspace_id`/`project_id` (malformed: not
+  found, 404). `MemoryRuntime`'s builders keep taking a test's literal text and parsing it, as a test's own
+  `workspace_named` does. `atm task list`'s and `atm sprint backlog`'s rows are a `TaskRow` (serialized as before),
+  not a JSON map read back with `py_str` and `truthy`; `task.rs` and `sprint.rs` use `str::trim` and `str::lines`.
 - Kept as text, each a person's writing or a display: a task's `name`, `description`, `requirements` and `use_cases`;
   a pull request's URL; `phase()`; display labels (`task_key`, `task_label`, `LinkedTask`, `TaskDetails`' labels,
   `foreign::label`, `TaskRemoval.key`); option text the library itself reads (query `Filters`, `Selection.sprints`,

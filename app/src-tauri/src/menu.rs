@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::workspaces::WorkspaceOverview;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -53,9 +54,9 @@ pub enum MenuAction {
     Forward,
     Overview,
     /// Open a project of the workspace, by its ID
-    Project(String),
+    Project(ProjectId),
     /// Open a workspace, by its ID
-    Workspace(String),
+    Workspace(WorkspaceId),
     /// The Workspaces menu (ATM-846): the next workspace in the user's order, and the one before
     NextWorkspace,
     PreviousWorkspace,
@@ -194,8 +195,11 @@ pub struct MenuState {
     pub sidebar: bool,
     pub filters: bool,
     pub archived: bool,
-    /// The workspace the window shows: its projects are the Go menu's
-    pub workspace: Option<String>,
+    /// The workspace the window shows: its projects are the Go menu's. One that can't be a workspace's ID reads as
+    /// none.
+    #[serde(deserialize_with = "crate::workspace_or_none")]
+    #[specta(type = Option<WorkspaceId>)]
+    pub workspace: Option<WorkspaceId>,
 }
 
 /// The platforms whose conventions differ (§1a).
@@ -224,8 +228,8 @@ impl Platform {
 /// Workspaces menu, and the shown workspace's projects (ID, name), for the Go menu.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Places {
-    pub workspaces: Vec<(String, String)>,
-    pub projects: Vec<(String, String)>,
+    pub workspaces: Vec<(WorkspaceId, String)>,
+    pub projects: Vec<(ProjectId, String)>,
 }
 
 fn item(action: MenuAction, label: &str, accelerator: Option<&str>) -> MenuEntry {
@@ -430,7 +434,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
                         A::Workspace(id.clone()),
                         label,
                         None,
-                        state.workspace.as_deref() == Some(id),
+                        state.workspace.as_ref() == Some(id),
                     )
                 })
                 .collect(),
@@ -483,37 +487,34 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
 
 /// A workspace's label in a menu (ATM-846): its name, its ID when it has no name. Its icon is a Lucide line icon
 /// (ATM-885), which a menu's text can't draw.
-fn workspace_label(entry: &WorkspaceOverview) -> (String, String) {
+fn workspace_label(entry: &WorkspaceOverview) -> (WorkspaceId, String) {
     let name = entry
         .look
         .name
         .as_deref()
         .filter(|n| !n.is_empty())
         .unwrap_or(entry.id.as_str());
-    (entry.id.to_string(), name.to_owned())
+    (entry.id.clone(), name.to_owned())
 }
 
 /// The menus' places: the workspaces, and the projects of `workspace` (else the one opened last).
 #[must_use]
-pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&str>) -> Places {
+pub fn places_of(workspaces: &atm_lib::Workspaces, workspace: Option<&WorkspaceId>) -> Places {
     let summary = workspaces.summary();
-    let ids: Vec<(String, String)> = summary.workspaces.iter().map(workspace_label).collect();
-    let shown = match workspace {
-        Some(w) => atm_lib::workspaces::workspace_id(w).ok(),
-        None => Some(summary.recent),
-    };
+    let ids: Vec<(WorkspaceId, String)> = summary.workspaces.iter().map(workspace_label).collect();
+    let shown = workspace.unwrap_or(&summary.recent);
     // From the workspace's entries alone (ATM-677, audit A7): the menu is rebuilt on every focus change, on the main
     // thread, and a listing reads every project's tasks for an ID and a name the entries have
-    let projects = shown
-        .and_then(|id| workspaces.get(&id))
+    let projects = workspaces
+        .get(shown)
         .map(|found| {
             found
                 .entries()
                 .iter()
                 .filter_map(|p| {
-                    let id = p.id()?.as_str();
-                    let name = p.name().unwrap_or(id);
-                    Some((id.to_owned(), name.to_owned()))
+                    let id = p.id()?;
+                    let name = p.name().unwrap_or(id.as_str());
+                    Some((id.clone(), name.to_owned()))
                 })
                 .collect()
         })
@@ -672,7 +673,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         .as_ref()
         .map(|w| state.menus().state(w.label()))
         .unwrap_or_default();
-    let places = places_of(state.workspaces(), shown.workspace.as_deref());
+    let places = places_of(state.workspaces(), shown.workspace.as_ref());
     let menus = definition(Platform::current(), &shown, &places);
     match build(app, &menus) {
         Ok(menu) => {
@@ -735,7 +736,7 @@ pub async fn menu<R: Runtime>(
     state: State<'_, AppState>,
 ) -> Result<Vec<MenuDef>, AppError> {
     let shown = state.menus().state(window.label());
-    let places = places_of(state.workspaces(), shown.workspace.as_deref());
+    let places = places_of(state.workspaces(), shown.workspace.as_ref());
     Ok(definition(Platform::current(), &shown, &places))
 }
 
@@ -778,15 +779,25 @@ mod tests {
         }
     }
 
+    /// `id` as a workspace's ID, which a test gives as a valid one
+    fn workspace(id: &str) -> WorkspaceId {
+        WorkspaceId::parse(id).expect("a workspace ID")
+    }
+
+    /// `id` as a project's ID, which a test gives as a valid one
+    fn project(id: &str) -> ProjectId {
+        ProjectId::parse(id).expect("a project ID")
+    }
+
     /// Workspaces as the menus list them: (ID, label)
-    fn spaces(ids: &[&str]) -> Vec<(String, String)> {
-        ids.iter().map(|id| ((*id).into(), (*id).into())).collect()
+    fn spaces(ids: &[&str]) -> Vec<(WorkspaceId, String)> {
+        ids.iter().map(|id| (workspace(id), (*id).into())).collect()
     }
 
     fn items(platform: Platform) -> Vec<(MenuAction, Option<String>)> {
         let places = Places {
             workspaces: spaces(&["default", "work"]),
-            projects: vec![("abcd1234".into(), "App".into())],
+            projects: vec![(project("abcd1234"), "App".into())],
         };
         let mut out = Vec::new();
         for def in definition(platform, &MenuState::default(), &places) {
@@ -888,8 +899,8 @@ mod tests {
     #[test]
     fn the_go_menu_lists_the_projects_and_the_workspaces_menu_the_workspaces() {
         let items = items(Platform::Mac);
-        assert!(items.contains(&(MenuAction::Project("abcd1234".into()), None)));
-        assert!(items.contains(&(MenuAction::Workspace("work".into()), None)));
+        assert!(items.contains(&(MenuAction::Project(project("abcd1234")), None)));
+        assert!(items.contains(&(MenuAction::Workspace(workspace("work")), None)));
         let menus = definition(
             Platform::Mac,
             &MenuState::default(),
@@ -941,16 +952,16 @@ mod tests {
             MenuAction::ConfigureWorkspaces,
         ];
         let state = MenuState {
-            workspace: Some("work".into()),
+            workspace: Some(workspace("work")),
             ..MenuState::default()
         };
         for listed in [
             vec![],
-            vec![("default".to_string(), "default".to_string())],
+            vec![(workspace("default"), "default".to_string())],
             vec![
-                ("default".into(), "default".into()),
-                ("work".into(), "💼 Work".into()),
-                ("home".into(), "Home".into()),
+                (workspace("default"), "default".into()),
+                (workspace("work"), "💼 Work".into()),
+                (workspace("home"), "Home".into()),
             ],
         ] {
             let places = Places {
@@ -975,7 +986,7 @@ mod tests {
                     (
                         Some(MenuAction::Workspace(id.clone())),
                         label.clone(),
-                        Some(id == "work"),
+                        Some(*id == "work"),
                     )
                 }));
                 wanted.extend(
@@ -1023,14 +1034,14 @@ mod tests {
             assert_eq!(
                 labels(&workspaces),
                 [
-                    ("home".to_string(), "Home".to_string()),
-                    ("default".into(), "default".into()),
-                    ("work".into(), "Work".into()),
+                    (named("home"), "Home".to_string()),
+                    (named("default"), "default".into()),
+                    (named("work"), "Work".into()),
                 ]
             );
             workspaces.rename(&work, &named("office")).expect("renamed");
             assert!(
-                labels(&workspaces).contains(&("office".into(), "Work".into())),
+                labels(&workspaces).contains(&(named("office"), "Work".into())),
                 "{:?}",
                 labels(&workspaces)
             );
@@ -1088,7 +1099,7 @@ mod tests {
         let state = MenuState {
             view: Some("list".into()),
             archived: true,
-            workspace: Some("work".into()),
+            workspace: Some(workspace("work")),
             ..MenuState::default()
         };
         let places = Places {
@@ -1104,16 +1115,37 @@ mod tests {
             vec![
                 MenuAction::ShowList,
                 MenuAction::ToggleArchived,
-                MenuAction::Workspace("work".into())
+                MenuAction::Workspace(workspace("work"))
             ]
+        );
+    }
+
+    /// The workspace the page reports is read as its ID; one that can't be one, or isn't text, reads as none (the menus
+    /// then list the workspace opened last's projects)
+    #[test]
+    fn a_reported_workspace_that_isnt_one_reads_as_none() {
+        let read = |workspace: &str| {
+            serde_json::from_str::<MenuState>(&format!(r#"{{"workspace": {workspace}}}"#))
+                .expect("a menu state")
+                .workspace
+        };
+        assert_eq!(read(r#""work""#), Some(workspace("work")));
+        assert_eq!(read(r#""../x""#), None);
+        assert_eq!(read("3"), None);
+        assert_eq!(read("null"), None);
+        assert_eq!(
+            serde_json::from_str::<MenuState>("{}")
+                .expect("a menu state")
+                .workspace,
+            None
         );
     }
 
     #[test]
     fn an_items_id_is_its_action() {
         for action in ACTIONS.iter().cloned().chain([
-            MenuAction::Project("abcd1234".into()),
-            MenuAction::Workspace("w:x".into()),
+            MenuAction::Project(project("abcd1234")),
+            MenuAction::Workspace(workspace("w.x-1_2")),
         ]) {
             assert_eq!(
                 MenuAction::from_id(&action.id()),
@@ -1129,6 +1161,9 @@ mod tests {
         assert_eq!(MenuAction::CompMd.id(), "compmd");
         assert_eq!(MenuAction::from_id("nope"), None);
         assert_eq!(MenuAction::from_id("project"), None);
+        // An ID that can't be one names no item
+        assert_eq!(MenuAction::from_id("workspace:.x"), None);
+        assert_eq!(MenuAction::from_id("project:a/b"), None);
     }
 
     fn labels_of(platform: Platform, places: &Places) -> Vec<String> {
@@ -1200,7 +1235,10 @@ mod tests {
         // Projects: the projects (the workspaces are the Workspaces menu's)
         let places = Places {
             workspaces: vec![],
-            projects: vec![("a".into(), "Alpha".into()), ("b".into(), "Beta".into())],
+            projects: vec![
+                (project("a"), "Alpha".into()),
+                (project("b"), "Beta".into()),
+            ],
         };
         let menus = definition(Platform::Mac, &MenuState::default(), &places);
         let go = menus.iter().find(|d| d.label == "Go").expect("Go");
@@ -1212,8 +1250,8 @@ mod tests {
                 MenuAction::Back,
                 MenuAction::Forward,
                 MenuAction::Overview,
-                MenuAction::Project("a".into()),
-                MenuAction::Project("b".into()),
+                MenuAction::Project(project("a")),
+                MenuAction::Project(project("b")),
             ]
         );
     }
@@ -1222,7 +1260,7 @@ mod tests {
     #[test]
     fn the_menus_reach_the_page_tagged() {
         let entry = MenuEntry::Item {
-            action: MenuAction::Project("abcd1234".into()),
+            action: MenuAction::Project(project("abcd1234")),
             label: "App".into(),
             accelerator: None,
             checked: Some(true),

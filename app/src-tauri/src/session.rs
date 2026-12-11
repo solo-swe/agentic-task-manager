@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use serde::{Deserialize, Serialize};
+use atm_common::WorkspaceId;
+use serde::{Deserialize, Deserializer, Serialize};
 use specta::Type;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, State, WebviewWindow};
@@ -50,9 +51,14 @@ pub struct Tabs {
     #[serde(default)]
     pub open_close_on_quit: bool,
     /// The workspace the window shows (ATM-842): its pinned tabs are the app's, shared by its windows, so a window may
-    /// keep no open tab of its own
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub workspace: Option<String>,
+    /// keep no open tab of its own. One that can't be a workspace's ID reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::workspace_or_none"
+    )]
+    #[specta(type = Option<WorkspaceId>)]
+    pub workspace: Option<WorkspaceId>,
     /// When a pinned tab is active: its place among `workspace`'s pinned (ATM-842)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_pinned: Option<u32>,
@@ -61,14 +67,10 @@ pub struct Tabs {
 impl Tabs {
     /// These tabs, checked: only the dashboard's pages (each checked as a deep link is), at most `MAX_TABS`, the active
     /// one still active (else the first), the pinned ones those of the first `pinned` still there; none when no tab is
-    /// left, unless the window names its workspace (ATM-842: its pinned tabs are the app's), which must be one.
+    /// left, unless the window names its workspace (ATM-842: its pinned tabs are the app's).
     #[must_use]
     pub fn checked(self) -> Option<Self> {
-        let workspace = match self.workspace {
-            Some(w) if valid_workspace(&w) => Some(w),
-            Some(_) => return None,
-            None => None,
-        };
+        let workspace = self.workspace;
         let mut addresses = Vec::new();
         let mut active = 0;
         let mut pinned = 0;
@@ -144,45 +146,42 @@ impl Tabs {
 
 /// Each workspace's pinned tabs, shared by the app's windows (ATM-842, docs/workspaces-sidebar-design.md §3): their
 /// addresses, in order.
-pub type Pins = BTreeMap<String, Vec<String>>;
+pub type Pins = BTreeMap<WorkspaceId, Vec<String>>;
 
-/// A workspace's ID, as atm's are (letters, digits, `.`, `_` and `-`, not starting with `.`, at most 64): the app takes
-/// one only so from the file or a page.
-fn valid_workspace(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && !id.starts_with('.')
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+/// The file's pinned tabs: a workspace that can't be a workspace's ID is left out.
+fn pins_of_workspaces<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Pins>, D::Error> {
+    let given = Option::<BTreeMap<String, Vec<String>>>::deserialize(deserializer)?;
+    Ok(given.map(|pins| {
+        pins.into_iter()
+            .filter_map(|(w, addresses)| Some((WorkspaceId::parse(&w).ok()?, addresses)))
+            .collect()
+    }))
 }
 
 /// The workspace a page's address is in: its `/w/<w>`, else `default`.
-fn workspace_of(address: &str) -> String {
+fn workspace_of(address: &str) -> WorkspaceId {
     address
         .strip_prefix("/w/")
         .and_then(|rest| rest.split(['/', '?', '#']).next())
-        .filter(|w| valid_workspace(w))
-        .unwrap_or("default")
-        .to_owned()
+        .and_then(|w| WorkspaceId::parse(w).ok())
+        .unwrap_or_else(WorkspaceId::default_workspace)
 }
 
-/// A workspace's pinned tabs, checked as a window's are: the dashboard's pages, at most `MAX_TABS`; none for a workspace
-/// that isn't one.
-fn checked_pins(workspace: &str, addresses: &[String]) -> Option<Vec<String>> {
-    valid_workspace(workspace).then(|| {
-        addresses
-            .iter()
-            .filter_map(|a| page_address(a))
-            .take(MAX_TABS)
-            .collect()
-    })
+/// A workspace's pinned tabs, checked as a window's are: the dashboard's pages, at most `MAX_TABS`.
+fn checked_pins(addresses: &[String]) -> Vec<String> {
+    addresses
+        .iter()
+        .filter_map(|a| page_address(a))
+        .take(MAX_TABS)
+        .collect()
 }
 
 /// A workspace's pinned tabs changed in a window: told to the others (ATM-842).
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct PinsChange {
-    pub workspace: String,
+    pub workspace: WorkspaceId,
     pub addresses: Vec<String>,
 }
 
@@ -234,7 +233,11 @@ pub struct SavedWindow {
 #[derive(Debug, Serialize, Deserialize)]
 struct SessionFile {
     version: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "pins_of_workspaces"
+    )]
     pins: Option<Pins>,
     windows: Vec<SavedWindow>,
 }
@@ -263,7 +266,7 @@ pub fn read(text: &str) -> SessionContents {
         .pins
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|(w, a)| Some((w.clone(), checked_pins(&w, &a)?)))
+        .map(|(w, a)| (w, checked_pins(&a)))
         .filter(|(_, a)| !a.is_empty())
         .collect();
     let windows = saved
@@ -470,30 +473,21 @@ impl Session {
     }
 
     /// `window` changed `workspace`'s pinned tabs to `addresses` (checked: `checked_pins`): kept, and told to the other
-    /// windows' pages. Whether that changed them; an invalid workspace is refused.
-    ///
-    /// # Errors
-    /// A workspace that isn't one.
-    pub fn set_pins(
-        &self,
-        window: &str,
-        workspace: &str,
-        addresses: &[String],
-    ) -> Result<bool, String> {
-        let addresses = checked_pins(workspace, addresses)
-            .ok_or_else(|| format!("{workspace:?} isn't a workspace"))?;
+    /// windows' pages. Whether that changed them.
+    pub fn set_pins(&self, window: &str, workspace: &WorkspaceId, addresses: &[String]) -> bool {
+        let addresses = checked_pins(addresses);
         let mut inner = self.inner();
         let before = inner.pins.get(workspace).cloned().unwrap_or_default();
         if before == addresses {
-            return Ok(false);
+            return false;
         }
         if addresses.is_empty() {
             inner.pins.remove(workspace);
         } else {
-            inner.pins.insert(workspace.to_owned(), addresses.clone());
+            inner.pins.insert(workspace.clone(), addresses.clone());
         }
         let changed = PinsChange {
-            workspace: workspace.to_owned(),
+            workspace: workspace.clone(),
             addresses,
         };
         for (other, channel) in &inner.pin_channels {
@@ -501,7 +495,7 @@ impl Session {
                 let _ = channel.send(changed.clone());
             }
         }
-        Ok(true)
+        true
     }
 
     /// The windows to keep, in the order they opened: those whose page has said what it shows.
@@ -687,19 +681,18 @@ pub async fn pinned_tabs(state: State<'_, AppState>) -> Result<Pins, AppError> {
 /// other windows' pages (ATM-842). Addresses that aren't the dashboard's pages are dropped.
 ///
 /// # Errors
-/// A workspace that isn't one; a file that can't be written.
+/// A file that can't be written.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_pinned_tabs<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     addresses: Vec<String>,
 ) -> Result<(), AppError> {
     if state
         .session()
         .set_pins(window.label(), &workspace, &addresses)
-        .map_err(AppError::Invalid)?
     {
         state.session().write()?;
     }
@@ -773,7 +766,7 @@ mod tests {
         tab_focused: bool,
     ) -> Tabs {
         Tabs {
-            workspace: Some(workspace.to_owned()),
+            workspace: Some(WorkspaceId::parse(workspace).unwrap()),
             active_pinned,
             open_close_on_quit: tab_focused,
             ..tabs(addresses, active)
@@ -782,7 +775,12 @@ mod tests {
 
     fn pins(of: &[(&str, &[&str])]) -> Pins {
         of.iter()
-            .map(|(w, a)| ((*w).to_owned(), a.iter().map(|x| (*x).to_owned()).collect()))
+            .map(|(w, a)| {
+                (
+                    WorkspaceId::parse(w).unwrap(),
+                    a.iter().map(|x| (*x).to_owned()).collect(),
+                )
+            })
             .collect()
     }
 
@@ -829,7 +827,7 @@ mod tests {
     }
 
     /// ATM-842: tab-focused, a window of its workspace comes back after a quit with no open tab of its own (the page
-    /// shows the workspace's pinned ones, or New Tab); a window that names a workspace that isn't one is dropped
+    /// shows the workspace's pinned ones, or New Tab); a workspace that isn't one reads as none
     #[test]
     fn after_a_quit_a_window_of_its_workspace_keeps_no_open_tab() {
         let shown = window_tabs(&["/w/work/a", "/w/work/b"], 1, "work", None, true);
@@ -842,12 +840,25 @@ mod tests {
         // Project-focused: all of them
         let project = window_tabs(&["/a"], 0, "default", None, false);
         assert_eq!(project.clone().after_quit(), project);
-        // No open tab but its workspace: kept; a workspace that isn't one: dropped
+        // No open tab but its workspace: kept
         assert!(window_tabs(&[], 0, "work", None, true).checked().is_some());
+        // A workspace that isn't one, or isn't text: none, the window kept by its tabs, dropped without any
+        let read_tabs = |workspace: &str| {
+            serde_json::from_str::<Tabs>(&format!(
+                r#"{{"addresses": ["/board"], "active": 0, "workspace": {workspace}}}"#
+            ))
+            .unwrap()
+        };
+        assert_eq!(read_tabs(r#""../x""#).workspace, None);
+        assert_eq!(read_tabs("7").workspace, None);
         assert_eq!(
-            window_tabs(&["/board"], 0, "../x", None, true).checked(),
-            None
+            read_tabs(r#""work""#).workspace,
+            Some(WorkspaceId::parse("work").unwrap())
         );
+        assert_eq!(read_tabs(r#""../x""#).checked(), Some(tabs(&["/board"], 0)));
+        let without_tabs: Tabs =
+            serde_json::from_str(r#"{"addresses": [], "active": 0, "workspace": ".x"}"#).unwrap();
+        assert_eq!(without_tabs.checked(), None);
         // active_pinned only with a workspace
         assert_eq!(
             Tabs {
@@ -876,23 +887,19 @@ mod tests {
         let log = std::sync::Arc::new(Mutex::new(Vec::new()));
         session.listen_for_pins("main", told("main", log.clone()));
         session.listen_for_pins("w2", told("w2", log.clone()));
-        assert_eq!(
-            session.set_pins("main", "work", &["/w/work/board".into(), "nope".into()]),
-            Ok(true)
-        );
+        let work = WorkspaceId::parse("work").unwrap();
+        assert!(session.set_pins("main", &work, &["/w/work/board".into(), "nope".into()]));
         assert_eq!(session.pins(), pins(&[("work", &["/w/work/board"])]));
-        assert_eq!(
-            session.set_pins("main", "work", &["/w/work/board".into()]),
-            Ok(false),
+        assert!(
+            !session.set_pins("main", &work, &["/w/work/board".into()]),
             "the same"
         );
-        assert_eq!(session.set_pins("w2", "work", &[]), Ok(true));
+        assert!(session.set_pins("w2", &work, &[]));
         assert_eq!(
             session.pins(),
             Pins::new(),
             "none left: the workspace's entry goes"
         );
-        assert!(session.set_pins("w2", "../x", &[]).is_err());
         let log = crate::locked(&log).clone();
         assert_eq!(log.len(), 2, "{log:?}");
         assert!(
@@ -908,9 +915,11 @@ mod tests {
         session.closing("w2");
         session.opened("main");
         assert!(session.destroyed("w2"));
-        session
-            .set_pins("main", "lab", &["/w/lab/board".into()])
-            .unwrap();
+        session.set_pins(
+            "main",
+            &WorkspaceId::parse("lab").unwrap(),
+            &["/w/lab/board".into()],
+        );
         assert_eq!(crate::locked(&session.inner).pin_channels.len(), 1);
     }
 

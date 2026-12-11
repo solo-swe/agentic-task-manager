@@ -2,13 +2,13 @@
 //! the items, an item added, its text changed, a person's decision (discarded or restored), and a reply on it
 //! (ATM-811). No command injects an item: an agent records that with `atm inbox inject`.
 
+use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::inbox;
 use atm_lib::review_requests::request_from;
 use serde_json::{Value, json};
 use tauri::State;
 
-use super::reads::member;
-use super::reviews::ReviewRequest;
+use super::reviews::{ReviewRequest, as_user};
 use super::state::{AppError, AppState, Json};
 
 /// A request's body: an object, as the routes take it (a list would fill a request's fields in order)
@@ -28,12 +28,16 @@ fn object(body: ReviewRequest) -> Result<Value, AppError> {
 #[specta::specta]
 pub async fn project_inbox(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     which: Option<String>,
     archived: bool,
 ) -> Result<Json, AppError> {
-    let project = member(&state.workspaces, &workspace, &project)?.project()?;
+    let project = state
+        .workspaces
+        .workspace(&workspace)?
+        .member(&project)?
+        .project()?;
     let listed = inbox::list(&project, inbox::listing_of(which.as_deref())?, archived)?;
     Ok(Json(json!(listed)))
 }
@@ -47,10 +51,14 @@ pub async fn project_inbox(
 #[specta::specta]
 pub async fn inbox_asked(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
 ) -> Result<Json, AppError> {
-    let project = member(&state.workspaces, &workspace, &project)?.project()?;
+    let project = state
+        .workspaces
+        .workspace(&workspace)?
+        .member(&project)?
+        .project()?;
     Ok(Json(json!({ "asked": inbox::asked_of(&project)? })))
 }
 
@@ -62,11 +70,11 @@ pub async fn inbox_asked(
 #[specta::specta]
 pub async fn add_inbox_item(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     item: ReviewRequest,
 ) -> Result<Json, AppError> {
-    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let item: inbox::NewItem = request_from(object(item)?)?;
     Ok(Json(
         json!({ "item": inbox::add(&mut project, &item.text, None)? }),
@@ -81,12 +89,12 @@ pub async fn add_inbox_item(
 #[specta::specta]
 pub async fn edit_inbox_item(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     id: String,
     edit: ReviewRequest,
 ) -> Result<Json, AppError> {
-    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let edit: inbox::ItemEdit = request_from(object(edit)?)?;
     Ok(Json(
         json!({ "item": inbox::edit(&mut project, &inbox::item_reference(&id)?, &edit.text)? }),
@@ -101,12 +109,12 @@ pub async fn edit_inbox_item(
 #[specta::specta]
 pub async fn decide_inbox_item(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     id: String,
     decision: ReviewRequest,
 ) -> Result<Json, AppError> {
-    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let decision: inbox::ItemDecision = request_from(object(decision)?)?;
     Ok(Json(
         json!({ "item": inbox::decide(&mut project, &inbox::item_reference(&id)?, &decision)? }),
@@ -121,12 +129,12 @@ pub async fn decide_inbox_item(
 #[specta::specta]
 pub async fn reply_inbox_item(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     id: String,
     reply: ReviewRequest,
 ) -> Result<Json, AppError> {
-    let mut project = member(&state.workspaces, &workspace, &project)?.project_as_user()?;
+    let mut project = as_user(&state.workspaces, &workspace, &project)?;
     let reply: inbox::ItemReply = request_from(object(reply)?)?;
     Ok(Json(
         json!({ "reply": inbox::reply_to(&mut project, &inbox::item_reference(&id)?, &reply)? }),

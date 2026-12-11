@@ -17,6 +17,7 @@ fn id_characters(id: &str) -> bool {
 
 /// A workspace's ID: its file's name, so never starting with `.` (its folder's own files do, `.order.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "specta", derive(specta::Type), specta(transparent))]
 pub struct WorkspaceId(String);
 
 impl WorkspaceId {
@@ -58,6 +59,7 @@ impl WorkspaceId {
 
 /// A project's ID in a workspace: a key in URLs (`p/<id>/…`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "specta", derive(specta::Type), specta(transparent))]
 pub struct ProjectId(String);
 
 impl ProjectId {

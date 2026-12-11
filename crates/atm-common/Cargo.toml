@@ -10,12 +10,15 @@ publish.workspace = true
 [features]
 # A folder of a test's own (`test_dir::TestDir`, ATM-922), for every crate's tests: turned on in dev-dependencies only
 test-dir = []
+# The workspace's and project's IDs as the app's commands' arguments (their TypeScript type a string): the app only
+specta = ["dep:specta"]
 
 [dependencies]
 dirs.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+specta = { workspace = true, optional = true }
 thiserror.workspace = true
 uuid.workspace = true
 

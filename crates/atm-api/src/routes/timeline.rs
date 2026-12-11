@@ -11,7 +11,7 @@
 
 use atm_common::Instant;
 use atm_lib::Workspace;
-use atm_lib::timeline::{self, Bucket, Window, across, window_of};
+use atm_lib::timeline::{self, Bucket, Window, window_of};
 use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -81,19 +81,11 @@ pub(super) fn get_all_timeline(
         }
         Err(e) => return error_response(&e),
     };
-    let listed = workspace.listing().projects();
-    let projects = listed
-        .iter()
-        .filter(|p| !p.missing)
-        .filter_map(|p| {
-            let id = p.id.as_ref()?;
-            let name = p.shown_name();
-            let project = workspace.member(id).ok()?.project().ok()?;
-            let timeline = timeline::timeline(&project, window, None, now).ok()?;
-            Some((id.clone(), name.to_owned(), timeline))
-        })
-        .collect();
-    tagged(&json!(across(window, projects)), request, now_in(workspace))
+    tagged(
+        &json!(timeline::of_workspace(workspace, window, now)),
+        request,
+        now_in(workspace),
+    )
 }
 
 #[cfg(test)]

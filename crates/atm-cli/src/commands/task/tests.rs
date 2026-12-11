@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use super::super::test_project::{
     DRY, JSON, TEXT, archived_tasks, command, folder, printed, stored_tasks,
 };
-use super::{TaskCommand, count_line, render_task, run, task_row};
+use super::{TaskCommand, TaskRow, count_line, render_task, run};
 use crate::commands::WorkingFolder;
 use crate::output::Palette;
 
@@ -72,13 +72,21 @@ fn the_list_as_json_is_the_rows_and_derived_is_each_task_in_full() {
 
 #[test]
 fn the_count_line_counts_by_status_in_the_order_they_first_come() {
-    let rows = [
-        json!({"status": "in_progress"}),
-        json!({"status": "done"}),
-        json!({"status": "in_progress"}),
-    ];
-    assert_eq!(count_line(&rows), "3 tasks: 2 in progress, 1 done");
+    let tasks: Vec<atm_common::Task> = [
+        json!({"id": "T-1", "status": "in_progress"}),
+        json!({"id": "T-2", "status": "done"}),
+        json!({"id": "T-3", "status": "in_progress"}),
+        json!({"id": "T-4"}),
+    ]
+    .into_iter()
+    .map(|t| serde_json::from_value(t).unwrap())
+    .collect();
+    let p2 = priority("P2");
+    let rows: Vec<TaskRow> = tasks.iter().map(|t| TaskRow::of(t, None, &p2)).collect();
+    assert_eq!(count_line(&rows[..3]), "3 tasks: 2 in progress, 1 done");
     assert_eq!(count_line(&rows[1..2]), "1 task: 1 done");
+    // A task without a status counts as `None`
+    assert_eq!(count_line(&rows[3..]), "1 task: 1 None");
 }
 
 #[test]
@@ -177,7 +185,7 @@ fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one(
     }))
     .unwrap();
     assert_eq!(
-        serde_json::to_string(&task_row(
+        serde_json::to_string(&TaskRow::of(
             &keyed,
             Some(atm_common::Kind::Done),
             &priority("P1")
@@ -189,8 +197,18 @@ fn a_listed_tasks_row_has_its_key_twice_with_task_keys_and_its_pr_only_with_one(
     let bare =
         serde_json::from_value::<atm_common::Task>(json!({"id": "T-1", "status": "odd"})).unwrap();
     assert_eq!(
-        task_row(&bare, None, &priority("P2")),
+        json!(TaskRow::of(&bare, None, &priority("P2"))),
         json!({"id": "T-1", "status": "odd", "kind": null, "sprint": null, "priority": "P2", "labels": [], "name": ""})
+    );
+    // A pull request not merged yet: its merge time is there, null
+    let open = serde_json::from_value::<atm_common::Task>(
+        json!({"id": "T-2", "status": "todo", "pr": {"number": 4}}),
+    )
+    .unwrap();
+    let row = json!(TaskRow::of(&open, None, &priority("P2")));
+    assert_eq!(
+        (&row["pr"], row.get("merged_at")),
+        (&json!({"number": 4}), Some(&Value::Null))
     );
 }
 

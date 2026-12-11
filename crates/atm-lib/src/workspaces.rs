@@ -124,7 +124,10 @@ impl Workspaces {
     }
 
     /// Workspace `id`, or `NotFound` (the app's and the routes' answer for one that isn't there).
-    fn existing(&self, id: &WorkspaceId) -> Result<Arc<Workspace>> {
+    ///
+    /// # Errors
+    /// `NotFound`: no such workspace.
+    pub fn workspace(&self, id: &WorkspaceId) -> Result<Arc<Workspace>> {
         self.get(id)
             .ok_or_else(|| Error::NotFound("unknown workspace".into()))
     }

@@ -8,7 +8,7 @@ use super::commands::{
     projects_of, review_of, reviews_of, search_in, stats_of, tasks_of, workspaces_of, worktrees_of,
 };
 use super::*;
-use atm_common::{ProjectId, WorkspaceId};
+use atm_common::{DocumentPath, ObjectId, ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -20,6 +20,16 @@ fn workspace_named(id: &str) -> WorkspaceId {
 /// `id` as a project's ID, which a test gives as a valid one
 fn project_named(id: &str) -> ProjectId {
     ProjectId::parse(id).expect("a project ID")
+}
+
+/// `path` as a document's path, which a test gives as a valid one
+fn document_at(path: &str) -> DocumentPath {
+    DocumentPath::parse(path).expect("a document's path")
+}
+
+/// The `work` workspace of [`a_state_with_a_project`], and its project
+fn work_and_app() -> (WorkspaceId, ProjectId) {
+    (workspace_named("work"), project_named("abcd1234"))
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -38,11 +48,11 @@ fn an_empty_state_folder_has_only_default_with_no_projects() {
         json!({"workspaces": [{"id": "default", "projects": 0}], "recent": "default"})
     );
     assert_eq!(
-        projects_of(&workspaces, "default"),
+        projects_of(&workspaces, &WorkspaceId::default_workspace()),
         Ok(json!({"projects": []}))
     );
     assert_eq!(
-        projects_of(&workspaces, "nope"),
+        projects_of(&workspaces, &workspace_named("nope")),
         Err(AppError::NotFound("unknown workspace".into()))
     );
 }
@@ -155,25 +165,26 @@ fn rest(home: &Path, path: &str, query: &str) -> (u16, Value, Vec<u8>) {
 fn a_reload_with_nothing_new_carries_no_body() {
     let home = a_state_with_a_project("fresh");
     let workspaces = atm_lib::Workspaces::at(&home);
+    let (work, app) = work_and_app();
     let todo = || TaskFilters {
         status: vec!["todo".into()],
         ..TaskFilters::default()
     };
     let reads = |known: Option<&str>| -> Vec<ReloadAnswer> {
         vec![
-            fresh_projects(&workspaces, "work", known).expect("the projects"),
-            fresh_tasks(&workspaces, "work", "abcd1234", todo(), known).expect("the tasks"),
-            fresh_claims(&workspaces, "work", "abcd1234", known).expect("the claims"),
-            fresh_worktrees(&workspaces, "work", "abcd1234", known).expect("the worktrees"),
+            fresh_projects(&workspaces, &work, known).expect("the projects"),
+            fresh_tasks(&workspaces, &work, &app, todo(), known).expect("the tasks"),
+            fresh_claims(&workspaces, &work, &app, known).expect("the claims"),
+            fresh_worktrees(&workspaces, &work, &app, known).expect("the worktrees"),
         ]
     };
     // None given: each answers what its plain read does
     let first = reads(None);
     let plain = [
-        projects_of(&workspaces, "work").expect("the projects"),
-        tasks_of(&workspaces, "work", "abcd1234", todo()).expect("the tasks"),
-        claims_of(&workspaces, "work", "abcd1234").expect("the claims"),
-        worktrees_of(&workspaces, "work", "abcd1234").expect("the worktrees"),
+        projects_of(&workspaces, &work).expect("the projects"),
+        tasks_of(&workspaces, &work, &app, todo()).expect("the tasks"),
+        claims_of(&workspaces, &work, &app).expect("the claims"),
+        worktrees_of(&workspaces, &work, &app).expect("the worktrees"),
     ];
     for (answer, plain) in first.iter().zip(&plain) {
         assert_eq!(answer.body.as_ref().map(|b| &b.0), Some(plain));
@@ -196,14 +207,8 @@ fn a_reload_with_nothing_new_carries_no_body() {
             .all(|a| a.body.is_some())
     );
     // Other filters are another answer: another tag
-    let all = fresh_tasks(
-        &workspaces,
-        "work",
-        "abcd1234",
-        TaskFilters::default(),
-        None,
-    )
-    .expect("all the tasks");
+    let all =
+        fresh_tasks(&workspaces, &work, &app, TaskFilters::default(), None).expect("all the tasks");
     assert_ne!(all.tag, first[1].tag);
     // A task added: the tasks and the project list (its summary) change, with their tags
     let file = home.join("project/.agentic-task-manager/tasks.json");
@@ -213,8 +218,8 @@ fn a_reload_with_nothing_new_carries_no_body() {
         "id": "T-2", "name": "Another", "status": "todo",
         "created_at": "2026-11-08T11:00:00Z", "updated_at": "2026-11-08T11:00:00Z"}));
     std::fs::write(&file, data.to_string()).expect("tasks.json");
-    let tasks = fresh_tasks(&workspaces, "work", "abcd1234", todo(), Some(&first[1].tag))
-        .expect("the tasks");
+    let tasks =
+        fresh_tasks(&workspaces, &work, &app, todo(), Some(&first[1].tag)).expect("the tasks");
     assert_ne!(tasks.tag, first[1].tag);
     assert_eq!(
         tasks.body.expect("the new tasks").0["tasks"]
@@ -222,14 +227,20 @@ fn a_reload_with_nothing_new_carries_no_body() {
             .map(Vec::len),
         Some(2)
     );
-    let projects = fresh_projects(&workspaces, "work", Some(&first[0].tag)).expect("the projects");
+    let projects = fresh_projects(&workspaces, &work, Some(&first[0].tag)).expect("the projects");
     assert!(
         projects.body.is_some(),
         "the list changed with the task data"
     );
     // An error is the read's, whatever was known
     assert!(matches!(
-        fresh_tasks(&workspaces, "work", "ffff0000", todo(), Some(&first[1].tag)),
+        fresh_tasks(
+            &workspaces,
+            &work,
+            &project_named("ffff0000"),
+            todo(),
+            Some(&first[1].tag)
+        ),
         Err(AppError::NotFound(_))
     ));
     std::fs::remove_dir_all(&home).expect("clean up");
@@ -241,23 +252,24 @@ fn a_reload_with_nothing_new_carries_no_body() {
 fn the_documents_listing_answers_what_its_rest_route_does() {
     let home = a_state_with_a_project("listing");
     let workspaces = atm_lib::Workspaces::at(&home);
+    let (work, app) = work_and_app();
     let p = "/api/v2/workspaces/work/projects/abcd1234/documents";
     for query in ["", "q=read", "q=nothing"] {
         let q = query.strip_prefix("q=").unwrap_or_default();
-        let listed = documents_of(&workspaces, "work", "abcd1234", q).expect("the documents");
+        let listed = documents_of(&workspaces, &work, &app, q).expect("the documents");
         let (status, body, _) = rest(&home, p, query);
         assert_eq!((status, body), (200, listed), "{query}");
     }
-    let all = documents_of(&workspaces, "work", "abcd1234", "").expect("the documents");
+    let all = documents_of(&workspaces, &work, &app, "").expect("the documents");
     assert_eq!(all["documents"][0]["path"], json!("README.md"), "{all}");
     let long = "x".repeat(201);
     assert!(matches!(
-        documents_of(&workspaces, "work", "abcd1234", &long),
+        documents_of(&workspaces, &work, &app, &long),
         Err(AppError::Invalid(_))
     ));
     assert_eq!(rest(&home, p, &format!("q={long}")).0, 400);
     assert!(matches!(
-        documents_of(&workspaces, "work", "ffff0000", ""),
+        documents_of(&workspaces, &work, &project_named("ffff0000"), ""),
         Err(AppError::NotFound(_))
     ));
     std::fs::remove_dir_all(&home).expect("clean up");
@@ -268,6 +280,7 @@ fn the_documents_listing_answers_what_its_rest_route_does() {
 fn each_command_answers_what_its_rest_route_does() {
     let home = a_state_with_a_project("agree");
     let workspaces = atm_lib::Workspaces::at(&home);
+    let (work, app) = work_and_app();
     let v2 = "/api/v2/workspaces/work";
     let p = "/api/v2/workspaces/work/projects/abcd1234";
     let ok = |(status, body, _): (u16, Value, Vec<u8>)| {
@@ -279,47 +292,49 @@ fn each_command_answers_what_its_rest_route_does() {
         ok(rest(&home, "/api/v2/workspaces", "")),
         workspaces_of(&workspaces)
     );
-    let listed = projects_of(&workspaces, "work").expect("the projects");
+    let listed = projects_of(&workspaces, &work).expect("the projects");
     assert_eq!(listed["projects"][0]["missing"], json!(false), "{listed}");
     assert_eq!(ok(rest(&home, &format!("{v2}/projects"), "")), listed);
     // A workspace's members (ATM-844): the same answer, and neither opens it
     let recent = workspaces.recent();
-    let members = members_of(&workspaces, "work").expect("the members");
+    let members = members_of(&workspaces, &work).expect("the members");
     assert_eq!(members["members"][0]["id"], json!("abcd1234"), "{members}");
     assert_eq!(ok(rest(&home, &format!("{v2}/members"), "")), members);
     workspaces
         .opened(&WorkspaceId::default_workspace())
         .expect("recent.json");
-    let _ = members_of(&workspaces, "work");
+    let _ = members_of(&workspaces, &work);
     let _ = rest(&home, &format!("{v2}/members"), "");
     assert_eq!(workspaces.recent(), "default", "was {recent}");
-    let found = search_in(&workspaces, "work", "needle").expect("the search");
+    let found = search_in(&workspaces, &work, "needle").expect("the search");
     assert_eq!(found, json!({"abcd1234": ["T-1"]}));
     assert_eq!(ok(rest(&home, &format!("{v2}/search"), "q=needle")), found);
     let filters = TaskFilters {
         status: vec!["todo".into()],
         ..TaskFilters::default()
     };
-    let tasks = tasks_of(&workspaces, "work", "abcd1234", filters).expect("the tasks");
+    let tasks = tasks_of(&workspaces, &work, &app, filters).expect("the tasks");
     assert_eq!(ok(rest(&home, &format!("{p}/tasks"), "status=todo")), tasks);
     assert_eq!(
         ok(rest(&home, &format!("{p}/claims"), "")),
-        claims_of(&workspaces, "work", "abcd1234").expect("the claims")
+        claims_of(&workspaces, &work, &app).expect("the claims")
     );
     assert_eq!(
         ok(rest(&home, &format!("{p}/worktrees"), "")),
-        worktrees_of(&workspaces, "work", "abcd1234").expect("the worktrees")
+        worktrees_of(&workspaces, &work, &app).expect("the worktrees")
     );
     assert_eq!(
         ok(rest(&home, &format!("{p}/documents"), "path=README.md")),
-        document_of(&workspaces, "work", "abcd1234", "README.md", None).expect("the document")
+        document_of(&workspaces, &work, &app, &document_at("README.md"), None)
+            .expect("the document")
     );
     let listed =
-        reviews_of(&workspaces, "work", "abcd1234", ReviewFilters::default()).expect("the reviews");
+        reviews_of(&workspaces, &work, &app, ReviewFilters::default()).expect("the reviews");
     assert_eq!(listed["reviews"], json!([]), "{listed}");
     assert_eq!(ok(rest(&home, &format!("{p}/reviews"), "")), listed);
+    let pixel = document_at("pixel.png");
     let (status, _, bytes) = rest(&home, &format!("{p}/files"), "path=pixel.png");
-    let image = file_of(&workspaces, "work", "abcd1234", "pixel.png", None).expect("the image");
+    let image = file_of(&workspaces, &work, &app, &pixel, None).expect("the image");
     assert_eq!((status, bytes), (200, image.data));
     // At a revision too (a review's image file's side, ATM-689), named by its full object ID (ATM-671)
     let head = head_of(&home);
@@ -328,25 +343,36 @@ fn each_command_answers_what_its_rest_route_does() {
         &format!("{p}/files"),
         &format!("path=pixel.png&at={head}"),
     );
-    let then = file_of(&workspaces, "work", "abcd1234", "pixel.png", Some(&head)).expect("at HEAD");
+    let revision = ObjectId::parse(&head).expect("the commit's ID");
+    let then = file_of(&workspaces, &work, &app, &pixel, Some(&revision)).expect("at HEAD");
     assert_eq!((status, bytes), (200, then.data));
-    // A name that moves is refused by both, the same way
+    // A name that moves is refused by the route as the command refuses it (its own test, below)
     let (status, _, _) = rest(&home, &format!("{p}/files"), "path=pixel.png&at=HEAD");
     assert_eq!(status, 400);
-    assert!(matches!(
-        file_of(&workspaces, "work", "abcd1234", "pixel.png", Some("HEAD")),
-        Err(AppError::Invalid(_))
-    ));
     let (status, _, bytes) = rest(&home, &format!("{p}/logo"), "");
-    let logo = logo_of(&workspaces, "work", "abcd1234")
+    let logo = logo_of(&workspaces, &work, &app)
         .expect("the logo")
         .expect("a logo");
     assert_eq!((status, bytes), (200, logo.data));
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
 
-    // Refusals agree too
+/// ADR-003 §5: each read the app's commands make refuses what its REST route refuses
+#[test]
+fn each_command_refuses_what_its_rest_route_refuses() {
+    let home = a_state_with_a_project("refuse");
+    let workspaces = atm_lib::Workspaces::at(&home);
+    let (work, app) = work_and_app();
+    let v2 = "/api/v2/workspaces/work";
+    let p = "/api/v2/workspaces/work/projects/abcd1234";
     assert_eq!(rest(&home, "/api/v2/workspaces/nope/projects", "").0, 404);
     assert_eq!(
-        tasks_of(&workspaces, "work", "ffff0000", TaskFilters::default()),
+        tasks_of(
+            &workspaces,
+            &work,
+            &project_named("ffff0000"),
+            TaskFilters::default()
+        ),
         Err(AppError::NotFound("unknown project".into()))
     );
     assert_eq!(
@@ -354,15 +380,15 @@ fn each_command_answers_what_its_rest_route_does() {
         404
     );
     assert!(matches!(
-        review_of(&workspaces, "work", "abcd1234", "CR-9", None, None),
+        review_of(&workspaces, &work, &app, "CR-9", None, None),
         Err(AppError::NotFound(_))
     ));
     assert_eq!(rest(&home, &format!("{p}/reviews/CR-9"), "").0, 404);
     assert!(matches!(
         reviews_of(
             &workspaces,
-            "work",
-            "abcd1234",
+            &work,
+            &app,
             ReviewFilters {
                 status: vec!["merged".into()],
                 ..ReviewFilters::default()
@@ -381,6 +407,9 @@ fn expected_answers(
     workspaces: &atm_lib::Workspaces,
     head: &str,
 ) -> Vec<(&'static str, Value, Value)> {
+    let (work, app) = work_and_app();
+    let (readme, pixel) = (document_at("README.md"), document_at("pixel.png"));
+    let revision = ObjectId::parse(head).expect("the commit's ID");
     let at = json!({"workspace": "work", "project": "abcd1234"});
     let with = |extra: Value| {
         let mut args = at.clone();
@@ -396,20 +425,20 @@ fn expected_answers(
         (
             "workspace_members",
             json!({"workspace": "work"}),
-            members_of(workspaces, "work").expect("the members"),
+            members_of(workspaces, &work).expect("the members"),
         ),
         (
             "search",
             json!({"workspace": "work", "q": "needle"}),
-            search_in(workspaces, "work", "needle").expect("search"),
+            search_in(workspaces, &work, "needle").expect("search"),
         ),
         (
             "project_tasks",
             with(json!({"filters": {"status": ["todo"]}})),
             fresh(fresh_tasks(
                 workspaces,
-                "work",
-                "abcd1234",
+                &work,
+                &app,
                 TaskFilters {
                     status: vec!["todo".into()],
                     ..TaskFilters::default()
@@ -422,8 +451,8 @@ fn expected_answers(
             with(json!({"tasks": ["T-1"], "from": null, "to": null})),
             stats_of(
                 workspaces,
-                "work",
-                "abcd1234",
+                &work,
+                &app,
                 Some(vec!["T-1".into()]),
                 None,
                 None,
@@ -433,56 +462,52 @@ fn expected_answers(
         (
             "claims",
             at.clone(),
-            fresh(fresh_claims(workspaces, "work", "abcd1234", None)),
+            fresh(fresh_claims(workspaces, &work, &app, None)),
         ),
         (
             "worktrees",
             at.clone(),
-            fresh(fresh_worktrees(workspaces, "work", "abcd1234", None)),
+            fresh(fresh_worktrees(workspaces, &work, &app, None)),
         ),
         (
             "document",
             with(json!({"path": "README.md"})),
-            document_of(workspaces, "work", "abcd1234", "README.md", None).expect("document"),
+            document_of(workspaces, &work, &app, &readme, None).expect("document"),
         ),
         (
             "project_documents",
             with(json!({"q": "read"})),
-            documents_of(workspaces, "work", "abcd1234", "read").expect("documents"),
+            documents_of(workspaces, &work, &app, "read").expect("documents"),
         ),
         (
             "project_reviews",
             with(json!({"filters": {}})),
-            reviews_of(workspaces, "work", "abcd1234", ReviewFilters::default()).expect("reviews"),
+            reviews_of(workspaces, &work, &app, ReviewFilters::default()).expect("reviews"),
         ),
         (
             "file",
             with(json!({"path": "pixel.png"})),
-            serde_json::to_value(
-                file_of(workspaces, "work", "abcd1234", "pixel.png", None).expect("file"),
-            )
-            .expect("json"),
+            serde_json::to_value(file_of(workspaces, &work, &app, &pixel, None).expect("file"))
+                .expect("json"),
         ),
         (
             "file",
             with(json!({"path": "pixel.png", "at": head})),
             serde_json::to_value(
-                file_of(workspaces, "work", "abcd1234", "pixel.png", Some(head))
-                    .expect("file at HEAD"),
+                file_of(workspaces, &work, &app, &pixel, Some(&revision)).expect("file at HEAD"),
             )
             .expect("json"),
         ),
         (
             "logo",
             at.clone(),
-            serde_json::to_value(logo_of(workspaces, "work", "abcd1234").expect("logo"))
-                .expect("json"),
+            serde_json::to_value(logo_of(workspaces, &work, &app).expect("logo")).expect("json"),
         ),
         ("unsubscribe", json!({"id": 99}), json!(false)),
         (
             "list_projects",
             json!({"workspace": "work"}),
-            fresh(fresh_projects(workspaces, "work", None)),
+            fresh(fresh_projects(workspaces, &work, None)),
         ),
     ]
 }
@@ -566,34 +591,7 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
 fn the_main_windows_capability_lets_it_call_the_commands() {
     let home = a_state_with_a_project("ipc");
     let workspaces = atm_lib::Workspaces::at(&home);
-    let app = tauri::test::mock_builder()
-        .manage(state_in(&home))
-        .invoke_handler(tauri::generate_handler![
-            version,
-            shell,
-            list_workspaces,
-            list_projects,
-            workspace_members,
-            search,
-            project_tasks,
-            project_stats,
-            claims,
-            worktrees,
-            document,
-            project_documents,
-            file,
-            logo,
-            project_reviews,
-            project_review,
-            unsubscribe,
-            agents_status,
-            connect_agents,
-        ])
-        .build(context())
-        .expect("the mock app");
-    let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
-        .build()
-        .expect("a window");
+    let (_app, window) = app_with_the_reads(&home);
     let request = ipc_request;
     // Each command reaches its atm-lib call: it answers what the plain function does. `work` is opened first, as
     // list_projects (last) opens it
@@ -619,20 +617,6 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
             );
         }
     }
-    // An error is atm's kind, with its message
-    let missing = tauri::test::get_ipc_response(
-        &window,
-        request(
-            "claims",
-            &json!({"workspace": "nope", "project": "x"}),
-            "tauri://localhost",
-        ),
-    )
-    .expect_err("no such workspace");
-    assert_eq!(
-        missing,
-        json!({"kind": "not_found", "message": "unknown workspace"})
-    );
     // Connecting agents (T-458): the status reads the harnesses atm knows; connecting reaches atm-lib's install,
     // which refuses a harness it doesn't know before writing anything (so this test writes nowhere), and a page
     // from anywhere else can't ask for it
@@ -664,6 +648,87 @@ fn the_main_windows_capability_lets_it_call_the_commands() {
     );
     assert!(remote.is_err(), "connect_agents answered a remote page");
     std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// A command's refusal reaches the page as atm's kind, with its message: no such workspace; a path or a revision
+/// the command parses, as the route refuses it (a name that moves, ATM-671; a path atm never serves). A workspace or
+/// project that can't be an ID is refused as an argument, by Tauri
+#[test]
+#[cfg_attr(
+    windows,
+    ignore = "T-482: Windows' local origin differs (http://tauri.localhost?)"
+)]
+fn a_commands_refusal_reaches_the_page_as_atms_kind() {
+    let home = a_state_with_a_project("ipc-refused");
+    let (_app, window) = app_with_the_reads(&home);
+    let refused = |command: &str, args: Value| {
+        tauri::test::get_ipc_response(&window, ipc_request(command, &args, "tauri://localhost"))
+            .expect_err("refused")
+    };
+    assert_eq!(
+        refused("claims", json!({"workspace": "nope", "project": "x"})),
+        json!({"kind": "not_found", "message": "unknown workspace"})
+    );
+    let at = |extra: Value| {
+        let mut args = json!({"workspace": "work", "project": "abcd1234"});
+        args.as_object_mut()
+            .expect("an object")
+            .extend(extra.as_object().expect("an object").clone());
+        args
+    };
+    let head = refused("file", at(json!({"path": "pixel.png", "at": "HEAD"})));
+    assert_eq!(head["kind"], json!("invalid"), "{head}");
+    let secret = refused("file", at(json!({"path": ".env"})));
+    assert_eq!(secret["kind"], json!("refused"), "{secret}");
+    for (workspace, project) in [("../x", "abcd1234"), ("work", "a/b")] {
+        let bad = refused(
+            "file",
+            json!({"workspace": workspace, "project": project, "path": "pixel.png"}),
+        );
+        assert!(
+            bad.as_str().is_some_and(|m| m.contains("invalid args")),
+            "{bad}"
+        );
+    }
+    std::fs::remove_dir_all(&home).expect("clean up");
+}
+
+/// A mock app on the state folder `home`, in the app's own context, with the read commands, and its `main` window
+fn app_with_the_reads(
+    home: &Path,
+) -> (
+    tauri::App<tauri::test::MockRuntime>,
+    tauri::WebviewWindow<tauri::test::MockRuntime>,
+) {
+    let app = tauri::test::mock_builder()
+        .manage(state_in(home))
+        .invoke_handler(tauri::generate_handler![
+            version,
+            shell,
+            list_workspaces,
+            list_projects,
+            workspace_members,
+            search,
+            project_tasks,
+            project_stats,
+            claims,
+            worktrees,
+            document,
+            project_documents,
+            file,
+            logo,
+            project_reviews,
+            project_review,
+            unsubscribe,
+            agents_status,
+            connect_agents,
+        ])
+        .build(context())
+        .expect("the mock app");
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+        .build()
+        .expect("a window");
+    (app, window)
 }
 
 /// A call of `command` with `args` from a page at `url`.
@@ -1147,7 +1212,7 @@ fn a_windows_page_saves_its_tabs_and_gets_back_those_it_comes_back_with() {
 }
 
 /// ATM-842: the pinned tabs are the workspace's, the app's windows' alike: one window sets them, every window reads
-/// them; a workspace that isn't one is refused, an address that isn't a page dropped
+/// them; a workspace that can't be an ID is refused as an argument, an address that isn't a page dropped
 #[test]
 #[cfg_attr(
     windows,
@@ -1180,7 +1245,12 @@ fn the_pinned_tabs_are_set_by_one_window_and_read_by_every_one() {
         &json!({"workspace": "../x", "addresses": []}),
     )
     .expect_err("not a workspace");
-    assert_eq!(refused["kind"], json!("invalid"), "{refused}");
+    assert!(
+        refused
+            .as_str()
+            .is_some_and(|m| m.contains("invalid args `workspace`")),
+        "{refused}"
+    );
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 
@@ -1215,13 +1285,14 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
         );
     }
     // It saw the project with nothing waiting: one task more is news
+    let (work, project) = work_and_app();
     let more = [badge::ProjectNeed {
-        id: "abcd1234".into(),
+        id: project,
         name: "App".into(),
         count: 1,
     }];
     assert_eq!(
-        app.state::<AppState>().needs_you().update("work", &more),
+        app.state::<AppState>().needs_you().update(&work, &more),
         ["App: 1 thing needs you"]
     );
     std::fs::remove_dir_all(&home).expect("clean up");
@@ -1233,19 +1304,20 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
 fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
     let home = a_state_with_a_project("places");
     let workspaces = atm_lib::Workspaces::at(&home);
+    let (work, app) = work_and_app();
     let ids = vec![
-        ("default".to_owned(), "default".to_owned()),
-        ("work".to_owned(), "work".to_owned()),
+        (WorkspaceId::default_workspace(), "default".to_owned()),
+        (work.clone(), "work".to_owned()),
     ];
     assert_eq!(
-        menu::places_of(&workspaces, Some("work")),
+        menu::places_of(&workspaces, Some(&work)),
         menu::Places {
             workspaces: ids.clone(),
-            projects: vec![("abcd1234".into(), "App".into())],
+            projects: vec![(app, "App".into())],
         }
     );
     assert_eq!(
-        menu::places_of(&workspaces, Some("nope")),
+        menu::places_of(&workspaces, Some(&workspace_named("nope"))),
         menu::Places {
             workspaces: ids,
             projects: vec![],
@@ -1281,14 +1353,14 @@ fn each_windows_menu_shows_what_its_page_reports() {
     );
     let shown = menu::MenuState {
         view: Some("list".into()),
-        workspace: Some("work".into()),
+        workspace: Some(workspace_named("work")),
         ..menu::MenuState::default()
     };
     let expected = |shown: &menu::MenuState| {
         serde_json::to_value(menu::definition(
             menu::Platform::current(),
             shown,
-            &menu::places_of(&workspaces, shown.workspace.as_deref()),
+            &menu::places_of(&workspaces, shown.workspace.as_ref()),
         ))
         .expect("json")
     };

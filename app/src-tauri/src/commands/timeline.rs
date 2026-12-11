@@ -1,12 +1,11 @@
 //! The timeline's commands (docs/timeline-design.md §4, ATM-816), each the REST route of the same name: a project's
 //! timeline in a window, and All projects' (each project's sprints and releases). Read only.
 
-use atm_common::Instant;
-use atm_lib::timeline::{self, Bucket, across, window_of};
+use atm_common::{Instant, ProjectId, WorkspaceId};
+use atm_lib::timeline::{self, Bucket, window_of};
 use serde_json::json;
 use tauri::State;
 
-use super::reads::{listed_projects, member};
 use super::state::{AppError, AppState, Json};
 
 /// The runtime's now, to the minute, as the routes take it
@@ -24,8 +23,8 @@ fn this_minute(state: &AppState) -> Instant {
 #[specta::specta]
 pub async fn project_timeline(
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     from: Option<String>,
     to: Option<String>,
     bucket: Option<String>,
@@ -36,7 +35,11 @@ pub async fn project_timeline(
         .filter(|b| !b.trim().is_empty())
         .map(|b| Bucket::parse(&b))
         .transpose()?;
-    let project = member(&state.workspaces, &workspace, &project)?.project()?;
+    let project = state
+        .workspaces
+        .workspace(&workspace)?
+        .member(&project)?
+        .project()?;
     Ok(Json(json!(timeline::timeline(
         &project, window, bucket, now
     )?)))
@@ -51,25 +54,12 @@ pub async fn project_timeline(
 #[specta::specta]
 pub async fn timeline(
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     from: Option<String>,
     to: Option<String>,
 ) -> Result<Json, AppError> {
     let now = this_minute(&state);
     let window = window_of(from.as_deref(), to.as_deref(), now)?;
-    let projects = listed_projects(&state.workspaces, &workspace)?
-        .iter()
-        .filter(|p| !p.missing)
-        .filter_map(|p| {
-            let id = p.id.as_ref()?;
-            let name = p.shown_name();
-            let project = member(&state.workspaces, &workspace, id.as_str())
-                .ok()?
-                .project()
-                .ok()?;
-            let shown = timeline::timeline(&project, window, None, now).ok()?;
-            Some((id.clone(), name.to_owned(), shown))
-        })
-        .collect();
-    Ok(Json(json!(across(window, projects))))
+    let workspace = state.workspaces.workspace(&workspace)?;
+    Ok(Json(json!(timeline::of_workspace(&workspace, window, now))))
 }

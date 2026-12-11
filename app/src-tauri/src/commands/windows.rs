@@ -1,11 +1,11 @@
 //! The window's live parts: its subscriptions to a workspace, a project or a working copy, its links, and the agents'
 //! skills (their status, and connecting them).
 
+use atm_common::{ProjectId, WorkspaceId};
 use serde_json::json;
 use tauri::ipc::Channel;
 use tauri::{Runtime, State, WebviewWindow};
 
-use super::reads::{member, workspace};
 use super::state::{AppError, AppState, ChangeNotice, Json};
 
 /// Be told on `channel` when a workspace's list or any of its projects changes. The subscription's ID.
@@ -17,10 +17,10 @@ use super::state::{AppError, AppState, ChangeNotice, Json};
 pub async fn subscribe_workspace<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    workspace: String,
+    workspace: WorkspaceId,
     channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
-    let found = self::workspace(&state.workspaces, &workspace)?;
+    let found = state.workspaces.workspace(&workspace)?;
     let message = ChangeNotice {
         workspace,
         project: None,
@@ -37,11 +37,11 @@ pub async fn subscribe_workspace<R: Runtime>(
 pub async fn subscribe_project<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
-    let found = member(&state.workspaces, &workspace, &project)?;
+    let found = state.workspaces.workspace(&workspace)?.member(&project)?;
     let message = ChangeNotice {
         workspace,
         project: Some(project),
@@ -59,11 +59,11 @@ pub async fn subscribe_project<R: Runtime>(
 pub async fn subscribe_working_copy<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
-    workspace: String,
-    project: String,
+    workspace: WorkspaceId,
+    project: ProjectId,
     channel: Channel<ChangeNotice>,
 ) -> Result<u32, AppError> {
-    let found = member(&state.workspaces, &workspace, &project)?;
+    let found = state.workspaces.workspace(&workspace)?.member(&project)?;
     let message = ChangeNotice {
         workspace,
         project: Some(project),
