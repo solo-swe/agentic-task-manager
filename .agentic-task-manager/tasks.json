@@ -15411,13 +15411,13 @@
       "description": "Split from ATM-904. The Projects section came first, in the sidebar; this is the rest of docs/ui-simplification-design.md §3.3 and §7.\n\n- **One layout:** the Project-focused / Tab-focused choice goes, and the app is the sidebar layout.\n  - What goes: Settings ▸ Appearance ▸ Layout, `LAYOUTS` and `layoutChoice`, and the title bar's project-focused tab strip (`TitleBarTabs`).\n  - The code that is only the project-focused layout's goes too: one tab per project, `projectTab`, and the `tabFocused` switches in the tab actions and menus.\n  - The web app stays as it is.\n- **+ New Tab goes:**\n  - the sidebar's button, File ▸ New Tab (⌘T) in the app's menu, `NewTabPage` and the `new` route's page;\n  - `/new` still opens, as the workspace's first project row (§3.3);\n  - ⌘1 to ⌘9 select the Projects rows.\n- **The upgrade (§7):**\n  - The layout choice is dropped.\n  - Open and pinned tabs at one of a project's tabs become that project's row, on that tab (the active one wins).\n  - All Projects' tabs likewise become its row.\n  - A New Tab is closed.\n  - Reviews, documents and task pages stay where they were.\n- **Customization for existing users (§7, CR-279):**\n  - Someone whose preferences come from an earlier version starts with Show everything; a new user starts with the defaults.\n  - A one-time *Try minimal* invitation at the page's corner shows the sample card and header twice, Everything beside Minimal, with Try minimal and Keep everything.\n  - Trying it leaves a Switch back for a while there, and in Customization for good.\n\n## Tests\n\n- The app's e2e suite moves to the one layout.\n- Unit tests for the upgrade of saved tabs, and for the invitation (shown once, each answer).\n- The CLI suite's menu checks without New Tab.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0c3899dccc"
       ],
       "files": [],
       "created_at": "2026-12-11T11:28:13Z",
-      "updated_at": "2026-12-11T22:45:38Z",
+      "updated_at": "2026-12-11T23:22:06Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15430,7 +15430,24 @@
       "review": "async",
       "number": 961,
       "started_at": "2026-12-11T22:45:38Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "27e5c7a533951fec9a3625e216a05fa11bf72c86",
+      "code_reviews": [
+        {
+          "id": "01a26769-f191-7713-9a93-081ecd9c2575",
+          "ref": "CR-335"
+        }
+      ],
+      "review_requested_at": "2026-12-11T23:22:06Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T23:22:06Z",
+          "kind": "review",
+          "text": "CR-335: One layout in the app: the sidebar with its Projects rows, no New Tab, Try minimal for earlier users",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a265a1-fb81-7292-900a-aa196c94c098",
