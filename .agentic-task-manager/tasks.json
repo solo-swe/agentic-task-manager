@@ -11868,11 +11868,11 @@
       "description": "A code review's **Final** view flickers periodically (seen on another project's CR-32). Likely the periodic refresh renders the view again even when nothing changed. Find the cause and keep the view as it is when the review's data hasn't changed; when it has, update it without a blank or a jump.\n\n## Tests\nA component test: a refresh with the same data renders nothing again (the same nodes stay); with changed data, only the change. An e2e test of the Final view across refreshes, with `page.clock`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:13:06Z",
+      "updated_at": "2026-12-11T15:20:59Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11888,7 +11888,24 @@
         "IN-32"
       ],
       "started_at": "2026-12-11T15:13:06Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "1b29caa36d847ab51c71aa857ddf459414a2b051",
+      "code_reviews": [
+        {
+          "id": "01a265b1-7931-70d2-8baf-324be8d7d70a",
+          "ref": "CR-328"
+        }
+      ],
+      "review_requested_at": "2026-12-11T15:20:59Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T15:20:59Z",
+          "kind": "review",
+          "text": "CR-328: Final view no longer flickers on refresh",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d04-5db9-7459-8e98-7b04d3d12388",
@@ -15211,14 +15228,14 @@
       "description": "The timeline names a sprint by its ID instead of its name: `crates/atm-lib/src/timeline.rs` builds each `SprintSpan` with `name: s.id()`, since 9fc867bb (ATM-918) replaced the JSON with typed fields. Before, it was the sprint's `name`, else its ID.\n\nWhat it breaks:\n- the project's Timeline tab and its Overview strip, and All Projects' Timeline and strip: each sprint's bar and label read `S1`, not `First`;\n- `atm project timeline` and its `--json`;\n- five e2e specs in `dashboard/tests/e2e/timeline.spec.ts` fail (`a tab of its own (ATM-827)`, `the last two weeks`, `All projects’ Overview has their last two weeks (ATM-829)`, `a lane per project`, `a project’s name opens its own Timeline`).\n\nFix: the sprint's name, else its ID, as `ReleaseMark` already does. Add a unit test in atm-lib's timeline tests with a named sprint and one without a name, and check the e2e specs pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/timeline.rs",
         "dashboard/tests/e2e/timeline.spec.ts"
       ],
       "created_at": "2026-12-11T10:39:48Z",
-      "updated_at": "2026-12-11T10:39:48Z",
+      "updated_at": "2026-12-11T15:21:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15228,7 +15245,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 960
+      "number": 960,
+      "started_at": "2026-12-11T15:21:02Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a264dc-5fa5-71c1-9cc8-ee299b4837b6",

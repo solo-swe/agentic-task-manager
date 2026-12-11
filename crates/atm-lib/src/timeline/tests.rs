@@ -174,7 +174,8 @@ fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now()
         sprints: sprints(json!([
             {"id": "S1", "state": "closed", "start": "2026-10-01T09:00:00Z", "end": "2026-10-20T09:00:00Z"},
             {"id": "S2", "state": "closed", "start": "2026-10-25T09:00:00Z", "end": "2026-11-05T09:00:00Z"},
-            {"id": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"},
+            // A `name` beside its ID isn't the model's (ATM-960): kept in the file, never shown
+            {"id": "S3", "name": "Third", "state": "active", "start": "2026-11-10T09:00:00Z", "due": "2026-11-24"},
             {"id": "S4", "state": "planned", "due": "2026-11-28", "release": "1.0"},
             // Undated: it has no span
             {"id": "S5", "state": "planned"},
@@ -202,7 +203,7 @@ fn sprints_overlapping_the_window_by_their_start_and_end_one_going_runs_to_now()
             "id": "S3", "name": "S3", "state": "active", "start": "2026-11-10T09:00:00Z", "end": NOW,
             "due": "2026-11-24", "release": null,
         }),
-        "a sprint's name is its id"
+        "a sprint's name is its id, the only name a sprint has"
     );
     assert_eq!(timeline["sprints"][2]["release"], "1.0");
     assert_eq!(
