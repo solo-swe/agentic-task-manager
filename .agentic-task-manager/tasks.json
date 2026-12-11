@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 957,
+    "next_number": 958,
     "review": "async"
   },
   "tasks": [
@@ -14134,11 +14134,11 @@
       "description": "Step 2 of the plan to 100% unit coverage. The pure crates: every case of atm-common (vocabulary, dashboard, pathtext, rules, the records), atm-vcs (`files.rs`, the fake), atm-review (folder, rounds), atm-api's routes and assets, atm-docs. A branch no input can reach is removed or made a type, never marked off. Their floors go to 100%.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:59:40Z",
+      "updated_at": "2026-12-11T04:22:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14150,7 +14150,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 947,
       "started_at": "2026-12-11T03:59:40Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "dea22fbc2c194ad687980eb9c0c1e6c9162e3472",
+      "code_reviews": [
+        {
+          "id": "01a26356-32d3-77a6-9b88-1f9b8eef0089",
+          "ref": "CR-310"
+        }
+      ],
+      "review_requested_at": "2026-12-11T04:22:03Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T04:22:03Z",
+          "kind": "review",
+          "text": "CR-310: Unit coverage of atm-common, atm-vcs, atm-review, atm-api and atm-docs, case by case",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d2ff23fc9f",
@@ -14163,11 +14180,11 @@
       "description": "Step 3 of the plan to 100% unit coverage. atm-lib's every case: the review pages (a moved submodule, a comment whose round can't be read), the review listener's watch, work and lease on the fixed clock, summary, edit, lifecycle, review naming, live reviews, check, tasks, actor, maintenance and the rest. Its floor goes to 100%.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:56:20Z",
+      "updated_at": "2026-12-11T04:22:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14177,7 +14194,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 948
+      "number": 948,
+      "started_at": "2026-12-11T04:22:05Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d312ab16c0",
@@ -14275,7 +14294,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:56:21Z",
+      "updated_at": "2026-12-11T04:45:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14285,7 +14304,15 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 952
+      "number": 952,
+      "notes": [
+        {
+          "at": "2026-12-11T04:45:21Z",
+          "kind": "note",
+          "text": "From ATM-948: reviews::list_naming and the review page’s other-copies listing reach git directly through atm-review’s list_everywhere (git worktree list), so no unit test reaches them. The project’s version control listing its worktrees is the seam: list_everywhere then takes the copies (list_in), and list_naming, review_pages list.rs 171-173 and page.rs 170 are unit-tested on a mock.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d71551b2ee",
@@ -14356,7 +14383,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:56:21Z",
+      "updated_at": "2026-12-11T05:02:31Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14366,7 +14393,15 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 955
+      "number": 955,
+      "notes": [
+        {
+          "at": "2026-12-11T05:02:31Z",
+          "kind": "note",
+          "text": "From ATM-948: atm-lib actor.rs’s public functions (session_identity, harness_identity, agent_identity, check_named, user_identity) read the process’s environment (SystemEnvironment) and run git (main_worktree, git config user.name). Their rules are unit-tested on FakeEnvironment. Give them the runtime’s environment and the project’s version control (its worktree and user name) so the rest is unit-tested, or name what is left as an adapter.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2da02fd01b5",
@@ -14396,6 +14431,26 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 956
+    },
+    {
+      "id": "01a26377-a75a-7550-9439-0df1be729abc",
+      "name": "A decision’s check on a task with another project’s dependency hangs on a project in memory",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Found in ATM-948. reviews::commands::check_decision, with plain(Command::Start), on a review’s task (in review, changes requested) whose dependencies name another project’s task (b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01), on a project of MemoryRuntime::of (test_support::project), never returns. foreign::status reads the registry, whose snapshot opens every listed project, p1 too, while p1 is being read. Find whether the memory store waits on itself there (a test-only hang) or whether a folder project can wait the same way, fix it, and add the case to the commands tests (the foreign closure in check_decision, commands.rs line 233, is left unrun).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T04:58:35Z",
+      "updated_at": "2026-12-11T04:58:35Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 957
     }
   ]
 }

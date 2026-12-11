@@ -144,6 +144,26 @@ fn a_person_has_no_unread_line_and_the_agents_own_comments_arent_news() {
     assert_eq!(inbox(&agent, &the_agent(), false).unwrap(), []);
 }
 
+/// A person's comment in another agent's review of a task not the agent's isn't its news
+#[test]
+fn a_comment_on_another_agents_work_isnt_news() {
+    use crate::reviews::test_support::with_status;
+    let state = TestDir::new();
+    let runtime = MemoryRuntime::default()
+        .at_iso("2099-01-01T00:00:00Z")
+        .with_state_dir(state.path());
+    let list = tasks(&[in_progress("T-1"), with_status("T-2", "in_review")]);
+    let mut p = project_at(&list, &json!({}), AGENT, runtime);
+    create(
+        &mut p,
+        new_review(&["T-2"], Status::Waiting, Some("claude:2")),
+    )
+    .unwrap();
+    inbox(&p, &the_agent(), true).unwrap();
+    let p = commented(p, "Theirs?");
+    assert_eq!(inbox(&p, &the_agent(), false).unwrap(), []);
+}
+
 #[test]
 fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_then() {
     let state = TestDir::new();

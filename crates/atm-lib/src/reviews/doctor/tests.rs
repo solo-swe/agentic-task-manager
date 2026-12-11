@@ -195,6 +195,18 @@ fn a_task_in_review_with_no_review_waiting_on_it_is_stranded() {
     );
 }
 
+/// A task file whose statuses can't be read, or a task whose ID names no task, says nothing of stranded tasks: the
+/// task file's own checks name those
+#[test]
+fn a_task_file_whose_statuses_or_ids_cant_be_read_has_no_stranded_task() {
+    let p = project(&tasks(&[]), HAKAN);
+    let in_review = json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_review"});
+    let broken_vocabulary = json!({"meta": {"statuses": "none"}, "tasks": [in_review]});
+    assert_eq!(check(&p, &broken_vocabulary), (vec![], vec![]));
+    let unnamed = json!({"tasks": [{"id": "not a key", "name": "a", "type": "feature", "status": "in_review"}]});
+    assert_eq!(check(&p, &unnamed), (vec![], vec![]));
+}
+
 #[test]
 fn a_task_linked_to_a_review_the_project_doesnt_have_is_warned_about() {
     let p = project(

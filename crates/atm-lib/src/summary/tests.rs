@@ -431,6 +431,67 @@ fn the_git_line_is_the_highest_pr_with_a_web_address_and_merged_once_its_tasks_a
     );
     let none = served(&project(&json!([]), &json!({}))).unwrap();
     assert_eq!(none["git"]["pr"], Value::Null);
+    let merged = served(&project(
+        &json!([{"id": "T-1", "status": "done", "pr": {"number": 5, "url": "https://x/5"},
+            "merged_at": "2026-01-01T00:00:00Z"}]),
+        &json!({}),
+    ))
+    .unwrap();
+    assert_eq!(merged["git"]["pr"]["state"], "merged");
+}
+
+/// With task keys: two to-dos waiting alike are ordered by number, and what they wait on is labeled by its key, an
+/// archived task's too (one skipped there isn't done); the last day's finished tasks newest first
+#[test]
+fn waiting_to_dos_go_by_number_labeled_by_keys_and_the_finished_newest_first() {
+    const SKIPPED: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
+    let task = |id: &str, number: u64, extra: Value| {
+        let mut t =
+            json!({"id": format!("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f80{id}"), "number": number});
+        t.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value::<Task>(t).unwrap()
+    };
+    let waiting = json!({"status": "todo", "dependencies": [SKIPPED]});
+    let store = MemoryStore::new(
+        vec![
+            task("21", 21, waiting.clone()),
+            task("20", 20, waiting),
+            task(
+                "30",
+                30,
+                json!({"status": "done", "completed_at": "2026-04-30T12:00:00Z"}),
+            ),
+            task(
+                "31",
+                31,
+                json!({"status": "done", "completed_at": "2026-05-01T07:00:00Z"}),
+            ),
+            task("32", 32, json!({"status": "done"})),
+        ],
+        vec![task("03", 3, json!({"status": "skipped"}))],
+        json!({"format": 2, "key": "ATM", "next_number": 40})
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let s = served(&in_memory(store)).unwrap();
+    let column = |name: &str| -> Vec<Value> {
+        s["board"][name]["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["key"].clone())
+            .collect()
+    };
+    assert_eq!(column("todo"), [json!("ATM-20"), json!("ATM-21")]);
+    assert_eq!(
+        s["board"]["todo"]["cards"][0]["waiting_for_labels"],
+        json!(["ATM-3"])
+    );
+    // The last day's only: one with no time isn't shown
+    assert_eq!(column("done"), [json!("ATM-31"), json!("ATM-30")]);
 }
 
 #[test]

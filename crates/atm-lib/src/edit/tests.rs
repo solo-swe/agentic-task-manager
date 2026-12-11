@@ -390,6 +390,14 @@ fn a_placeholder_that_isnt_text_names_its_entry() {
         )),
         "placeholder ID true is used twice"
     );
+    // One that names no entry's placeholder names no task
+    assert_eq!(
+        refused(&mut p, |p| add_new_tasks(
+            p,
+            &[feature(json!({"dependencies": [2]}))]
+        )),
+        "T-003 (a) depends on 2, which doesn't exist"
+    );
 }
 
 #[test]
@@ -651,6 +659,28 @@ fn an_edit_sets_and_removes_the_review_and_who_it_is_done_with() {
 }
 
 #[test]
+fn an_edit_sets_a_known_type_and_release() {
+    let mut p = project(
+        json!([{"id": "T-1", "status": "todo"}]),
+        json!({"releases": [{"id": "R"}]}),
+    );
+    let set = edit_existing_task(
+        &mut p,
+        &tid("T-1"),
+        &edit_of(|e| {
+            e.type_ = Some(TypeId::parse("bugfix").unwrap());
+            e.release = FieldChange::Set(ReleaseId::parse("R").unwrap());
+        }),
+    )
+    .unwrap();
+    assert_eq!(set.changed, ["type", "release"]);
+    assert_eq!(
+        (&json!(set.task)["type"], &json!(set.task)["release"]),
+        (&json!("bugfix"), &json!("R"))
+    );
+}
+
+#[test]
 fn an_edit_of_lists_adds_whats_new_removes_whats_named_and_drops_empty_lists() {
     let mut p = project_with_archive(
         json!([
@@ -891,7 +921,7 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
         unknown.to_string(),
         "ATM-5 (a) depends on ATM-99, which doesn't exist"
     );
-    let mut p = project(json!([]), meta);
+    let mut p = project(json!([]), meta.clone());
     let itself = add_new_tasks(
         &mut p,
         &[entry(
@@ -900,6 +930,34 @@ fn in_a_keys_file_new_tasks_get_a_uuid_the_next_number_and_references_by_key() {
     )
     .unwrap_err();
     assert_eq!(itself.to_string(), "ATM-5 can't be related to itself");
+    let mut p = project(json!([]), meta.clone());
+    let unrelated = add_new_tasks(
+        &mut p,
+        &[entry(
+            json!({"name": "a", "type": "feature", "related": ["ATM-99"]}),
+        )],
+    )
+    .unwrap_err();
+    assert_eq!(
+        unrelated.to_string(),
+        "ATM-5 can't be related to ATM-99, which doesn't exist"
+    );
+    // Two new tasks depending on each other: named by their new keys
+    let mut p = project(json!([]), meta);
+    let cycle = add_new_tasks(
+        &mut p,
+        &[
+            entry(json!({"id": "a", "name": "a", "type": "feature", "dependencies": ["b"]})),
+            entry(json!({"id": "b", "name": "b", "type": "feature", "dependencies": ["a"]})),
+        ],
+    )
+    .unwrap_err();
+    assert!(
+        cycle
+            .to_string()
+            .starts_with("these dependencies would make a cycle: ATM-"),
+        "{cycle}"
+    );
 }
 
 #[test]

@@ -294,6 +294,9 @@ pub fn check(project: &Project, review: &Review, event: &Event, by: &Actor) -> R
     })
 }
 
+#[cfg(test)]
+mod tests;
+
 /// A live review's approval of a task in progress (§3.5): into review, then approved, each with `note`.
 #[must_use]
 pub fn live_approval(note: &NoteText) -> [StatusCommand; 2] {

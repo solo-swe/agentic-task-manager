@@ -139,7 +139,9 @@ fn an_open_task_in_a_closed_sprint_is_warned_about() {
         &meta,
         &json!([
             task("T-1", &json!({"sprint": "Old"})),
-            task("T-2", &json!({"sprint": "Old", "status": "done"}))
+            task("T-2", &json!({"sprint": "Old", "status": "done"})),
+            // One with no ID: named by its place among the errors, not here
+            json!({"name": "x", "type": "feature", "status": "todo", "sprint": "Old"})
         ]),
     );
     assert_eq!(
@@ -316,6 +318,58 @@ fn an_inbox_atm_cant_read_is_an_error() {
             "{}: the inbox: version 9, which this atm doesn't know",
             atm_common::PathText::shown(&inbox)
         )]
+    );
+}
+
+/// ADR-007 §8: another project in the workspaces with this one's key, in any case, is named with its workspace
+#[test]
+fn another_registered_project_with_the_same_key_is_warned_about() {
+    let home = atm_common::test_dir::TestDir::new();
+    let other = home.with_file(
+        &format!("other/{}/tasks.json", atm_common::TASK_DIR),
+        r#"{"meta": {"id": "other-id", "project": "other", "format": 2, "key": "atm", "next_number": 1}, "tasks": []}"#,
+    );
+    let folder = other.parent().unwrap().parent().unwrap();
+    let meta = json!({"format": 2, "key": "ATM", "next_number": 1});
+    let store = atm_db::MemoryStore::new(vec![], vec![], meta.as_object().unwrap()).unwrap();
+    let project = crate::runtime::MemoryRuntime::of(store)
+        .with_state_dir(home.path())
+        .open("p1");
+    crate::Workspaces::at(&project.state_dir())
+        .default_workspace()
+        .add_project(Some(&folder.to_string_lossy()), home.path())
+        .unwrap();
+    assert_eq!(
+        super::shared_key_warning(&project, Some("ATM")).as_deref(),
+        Some(
+            "Two projects in your workspaces use the key ATM (other (workspace default)): their keys read the same \
+             across projects, so they show by UUID there; rename one with `atm project key set`"
+        )
+    );
+    assert_eq!(super::shared_key_warning(&project, Some("XYZ")), None);
+}
+
+#[test]
+fn a_file_with_no_task_list_is_not_a_task_file() {
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file(
+        &format!("{}/tasks.json", atm_common::TASK_DIR),
+        r#"{"meta": {}}"#,
+    );
+    let project = crate::runtime::MemoryRuntime::default()
+        .with_state_dir(dir.path())
+        .runtime()
+        .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), true)
+        .unwrap();
+    assert_eq!(
+        check_project(&project, false).unwrap(),
+        DoctorReport {
+            errors: vec![
+                "tasks.json is not a task file (expected an object with a 'tasks' list)".into()
+            ],
+            warnings: Vec::new(),
+            count: None,
+        }
     );
 }
 

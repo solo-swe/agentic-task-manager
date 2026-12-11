@@ -33,24 +33,38 @@ const PATCH: &str = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 
 
 /// A repository whose every tree is [`TREE`], whose diffs change `a.rs`, and whose working copy's diff is `working`
 fn repository(working: &Arc<Mutex<String>>) -> Vcs {
+    let a_rs = ChangedFile {
+        path: "a.rs".into(),
+        status: 'M',
+        from: None,
+        binary: false,
+    };
+    repository_changing(working, PATCH, vec![a_rs], None)
+}
+
+/// A repository whose every tree is [`TREE`], whose diffs are `patch` listing `files`, its submodule `lib` (when
+/// given), and whose working copy's diff is `working`
+fn repository_changing(
+    working: &Arc<Mutex<String>>,
+    patch: &str,
+    files: Vec<ChangedFile>,
+    lib: Option<Vcs>,
+) -> Vcs {
     let mut git = MockVersionControl::new();
     git.expect_in_repository().return_const(true);
     git.expect_shown_folder().return_const(None);
-    git.expect_submodule_at().returning(|_| None);
+    git.expect_submodule_at()
+        .returning(move |path| lib.clone().filter(|_| path == "lib"));
     git.expect_resolve()
         .returning(|rev| ObjectId::parse(rev.as_str()).ok());
     git.expect_tree_of().returning(|_| ObjectId::parse(TREE));
     git.expect_tree_after()
         .returning(|_, _, _| ObjectId::parse(TREE));
-    git.expect_diff_between().returning(|_, _, _, _| {
+    let patch = patch.to_owned();
+    git.expect_diff_between().returning(move |_, _, _, _| {
         Ok(Diff {
-            patch: PATCH.into(),
-            files: vec![ChangedFile {
-                path: "a.rs".into(),
-                status: 'M',
-                from: None,
-                binary: false,
-            }],
+            patch: patch.clone(),
+            files: files.clone(),
         })
     });
     let working = Arc::clone(working);
@@ -142,6 +156,79 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
     assert_eq!(page["can"]["approve"], json!({"ok": true}));
     assert_eq!(page["can"]["round"]["ok"], false);
     assert_eq!(page["needs_you"], true);
+}
+
+/// ATM-599: a submodule moved is its entry, with its commits and its repository's address, then the files its own
+/// repository changed between them; a file the patch has no lines of (a binary one) is listed with its status
+#[test]
+fn a_moved_submodule_lists_its_own_changes_and_a_binary_file_its_status() {
+    let (from, to) = ("5".repeat(40), "6".repeat(40));
+    let moved = format!(
+        "diff --git a/lib b/lib\nindex 5555555..6666666 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n\
+         -Subproject commit {from}\n+Subproject commit {to}\n"
+    );
+    let inner = "diff --git a/x.rs b/x.rs\n--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@\n-x\n+y\n";
+    let mut lib = MockVersionControl::new();
+    lib.expect_remote_url()
+        .returning(|| Some("git@github.com:o/lib.git".into()));
+    lib.expect_diff_range().returning(move |_, _, _| {
+        Ok(Diff {
+            patch: inner.into(),
+            files: Vec::new(),
+        })
+    });
+    let file = |path: &str, status: char, from: Option<&str>| ChangedFile {
+        path: path.into(),
+        status,
+        from: from.map(String::from),
+        binary: path != "lib",
+    };
+    let files = vec![
+        file("lib", 'M', None),
+        file("new.png", 'A', None),
+        file("gone.png", 'D', None),
+        file("moved.png", 'R', Some("was.png")),
+        file("changed.png", 'M', None),
+    ];
+    let working = Arc::new(Mutex::new(String::new()));
+    let vcs = repository_changing(&working, &moved, files, Some(Vcs::new(Arc::new(lib))));
+    let hakan = opened_in(project_on(&tasks(&[in_progress("T-1")]), AGENT, vcs));
+    let page = review_page(&hakan, &cr1(), None, None).unwrap();
+    let files = page["view"]["files"].as_array().unwrap();
+    let listed: Vec<(&str, &str, &str)> = files
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap(),
+                f["old_path"].as_str().unwrap(),
+                f["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("lib", "lib", "modified"),
+            ("x.rs", "x.rs", "modified"),
+            ("new.png", "new.png", "added"),
+            ("gone.png", "gone.png", "deleted"),
+            ("moved.png", "was.png", "renamed"),
+            ("changed.png", "changed.png", "modified"),
+        ]
+    );
+    assert_eq!(
+        files[0]["submodule"],
+        json!({"from": from, "to": to, "repository": "https://github.com/o/lib"})
+    );
+    // The submodule's own file, its sides the submodule's two commits
+    assert_eq!(
+        (&files[1]["before"], &files[1]["after"]),
+        (&json!(from), &json!(to))
+    );
+    // An added file has no before, a deleted one no after
+    assert_eq!(files[2]["before"], Value::Null);
+    assert_eq!(files[3]["after"], Value::Null);
+    assert_eq!(files[2]["binary"], true);
 }
 
 #[test]
@@ -326,4 +413,22 @@ fn only_a_live_reviews_page_of_its_working_copy_is_stamped() {
         None,
         "not live"
     );
+}
+
+/// A live review whose working copy's state can't be read: no stamp, the page made each time
+#[test]
+fn a_live_page_whose_working_copy_cant_be_read_has_no_stamp() {
+    let mut git = MockVersionControl::new();
+    git.expect_in_repository().return_const(true);
+    git.expect_shown_folder().return_const(None);
+    git.expect_working_state().returning(|| None);
+    let mut p = project_on(
+        &tasks(&[in_progress("T-1")]),
+        HAKAN,
+        Vcs::new(Arc::new(git)),
+    );
+    let mut opening = new_review(&["T-1"], Status::Live, Some(HAKAN));
+    opening.first.kind = RoundKind::Working { base: BASE.into() };
+    create(&mut p, opening).unwrap();
+    assert_eq!(live_page_stamp(&p, &cr1(), None, None).unwrap(), None);
 }

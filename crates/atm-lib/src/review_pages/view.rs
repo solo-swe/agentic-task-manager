@@ -265,7 +265,7 @@ fn shown_chain<S: RoundDiffs + ?Sized>(
 }
 
 /// Where `anchor` shows in the view of round `shown` (since `against`), [`rounds::place`] and [`rounds::in_view`].
-fn placement<S: RoundDiffs + ?Sized>(
+pub(super) fn placement<S: RoundDiffs + ?Sized>(
     vcs: &atm_vcs::Vcs,
     store: &S,
     review: &Review,

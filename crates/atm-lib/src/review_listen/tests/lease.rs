@@ -30,6 +30,53 @@ fn a_watch_lease_holds_until_its_time_and_a_missing_or_broken_one_never() {
     }
 }
 
+/// The leases beside a cursor, in a folder of the test's own: one holding is enough, one run out is removed, another
+/// cursor's or another file left alone; a cursor with no folder or name has none
+#[test]
+fn a_cursors_watch_runs_while_any_of_its_leases_holds_and_those_run_out_are_removed() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let cursor = dir.path().join("w.json");
+    let now = Instant::from_unix_seconds(1_000);
+    let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    write("w.json", "{}");
+    write("w.7.live", "900");
+    write("other.8.live", "900");
+    write("w.reminded", "{}");
+    assert!(!any_lease_holds(&cursor, now));
+    assert!(!dir.path().join("w.7.live").exists(), "run out: removed");
+    assert!(dir.path().join("other.8.live").exists(), "another cursor's");
+    assert!(dir.path().join("w.reminded").exists(), "not a lease");
+    write("w.9.live", "2000");
+    // An older atm's one shared lease counts too
+    write("w.live", "800");
+    assert!(any_lease_holds(&cursor, now));
+    assert!(!dir.path().join("w.live").exists());
+    assert!(!any_lease_holds(Path::new(""), now), "no folder");
+    assert!(!any_lease_holds(Path::new("/"), now), "no name");
+}
+
+/// A watch of the agent's running: that is all its state says
+#[test]
+fn while_a_watch_runs_the_state_says_so_and_lists_nothing() {
+    use crate::reviews::test_support::{AGENT, NOW, project_at, tasks};
+    let dir = atm_common::test_dir::TestDir::new();
+    let runtime = crate::runtime::MemoryRuntime::default()
+        .at_iso(NOW)
+        .with_state_dir(dir.path());
+    let project = project_at(&tasks(&[]), &serde_json::json!({}), AGENT, runtime);
+    let me = Actor::from(AGENT);
+    let cursor = cursor_of(&project, &me);
+    std::fs::create_dir_all(cursor.parent().unwrap()).unwrap();
+    std::fs::write(lease_file(&cursor), "99999999999").unwrap();
+    assert_eq!(
+        watch_state(&project, &me).unwrap(),
+        WatchState {
+            running: true,
+            ..WatchState::default()
+        }
+    );
+}
+
 /// The lease's file, written and removed for real
 mod integration_tests {
     use super::*;

@@ -32,10 +32,11 @@ pub fn live_approval_for(project: &Project, id: &TaskId) -> Result<Option<Review
         Some(&key),
     ) {
         let review = reviews.get_review(&header.reference)?;
-        let Some(last) = review.rounds.last() else {
-            continue;
-        };
-        let RoundKind::Working { base } = &last.kind else {
+        // Only a review whose last round is the working copy's covers it as it is now
+        let Some((last, base)) = review.rounds.last().and_then(|last| match &last.kind {
+            RoundKind::Working { base } => Some((last, base)),
+            _ => None,
+        }) else {
             continue;
         };
         let approved = reviews.round_diff(&header.id, last.number)?;
@@ -104,20 +105,28 @@ pub fn subscribe_working_copy(
     let inside = root.clone();
     let keep: atm_db::subscription::PathFilter =
         std::sync::Arc::new(move |paths: &[std::path::PathBuf]| {
-            let relative: Vec<atm_common::ProjectPath> = paths
-                .iter()
-                .filter_map(|path| {
-                    let rel = path.strip_prefix(&inside).ok()?;
-                    let first = rel.components().next()?.as_os_str();
-                    if first == ".git" || first == TASK_DIR {
-                        return None;
-                    }
-                    atm_common::ProjectPath::parse(&rel.to_string_lossy().replace('\\', "/")).ok()
-                })
-                .collect();
-            vcs.any_not_ignored(&relative)
+            vcs.any_not_ignored(&reviewable(&inside, paths))
         });
     atm_db::subscription::watch_tree_where(&[root], keep, on_change)
+}
+
+/// The paths among `paths` (changed in the working copy at `root`) a review could show, as the project names them:
+/// none outside `root`, in `.git/` or in atm's task folder.
+pub(super) fn reviewable(
+    root: &std::path::Path,
+    paths: &[std::path::PathBuf],
+) -> Vec<atm_common::ProjectPath> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            let rel = path.strip_prefix(root).ok()?;
+            let first = rel.components().next()?.as_os_str();
+            if first == ".git" || first == TASK_DIR {
+                return None;
+            }
+            atm_common::ProjectPath::parse(&rel.to_string_lossy().replace('\\', "/")).ok()
+        })
+        .collect()
 }
 
 /// A task in progress whose change an approved live review covers: put in review and approved, its note naming the

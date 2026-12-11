@@ -119,6 +119,45 @@ fn a_review_not_approved_or_without_version_control_covers_nothing() {
     assert_eq!(live_approval_for(&p, &tid("T-9")).unwrap(), None);
 }
 
+/// An approved review of a range, not of the working copy, covers nothing as it is now
+#[test]
+fn an_approved_review_of_a_range_covers_nothing() {
+    let diff = Arc::new(Mutex::new("one".to_owned()));
+    let mut p = project_on(&tasks(&[in_progress("T-1")]), AGENT, working_copy(&diff));
+    let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
+    range.first.kind = RoundKind::Range {
+        base: BASE.into(),
+        head: "2".repeat(40),
+    };
+    range.first.patch = Patch("one".into());
+    create(&mut p, range).unwrap();
+    let mut hakan = as_actor(p, HAKAN);
+    submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
+    assert_eq!(live_approval_for(&hakan, &tid("T-1")).unwrap(), None);
+}
+
+/// What a change in the working copy's folder a review could show: a path under it, not in `.git/` or atm's folder
+#[test]
+fn a_change_a_review_could_show_is_under_the_copy_outside_git_and_atms_folder() {
+    use std::path::{Path, PathBuf};
+    let root = Path::new("/w");
+    let paths: Vec<PathBuf> = [
+        "/w/src/a.rs",
+        "/w/.git/index",
+        "/w/.agentic-task-manager/tasks.json",
+        "/elsewhere/b.rs",
+        "/w",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
+    let shown: Vec<String> = super::reviewable(root, &paths)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(shown, ["src/a.rs"]);
+}
+
 #[test]
 fn a_task_in_progress_covered_by_a_live_approval_is_put_in_review_and_approved() {
     let (mut p, diff) = live();

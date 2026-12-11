@@ -235,6 +235,90 @@ fn a_round_takes_the_authors_lapsed_task_back_before_it_goes_in_review() {
     );
 }
 
+/// ATM-725: in git, a round of a range is recorded from where the last one ended, and says so when its range started
+/// elsewhere
+#[test]
+fn a_round_in_git_is_recorded_as_its_increment() {
+    use atm_vcs::fake::{FakeRepository, id};
+    let mut repo = FakeRepository::default();
+    for name in ["a", "b", "c"] {
+        repo.commit_on_head(name, name, &[("x.rs", Some(name.as_bytes()))]);
+    }
+    let mut p =
+        super::super::test_support::project_on(&tasks(&[in_progress("T-1")]), AGENT, repo.handle());
+    let range = |base: &str, head: &str| crate::reviews::RoundKind::Range {
+        base: id(base).to_string(),
+        head: id(head).to_string(),
+    };
+    let mut first = new_review(&["T-1"], Status::Draft, Some(AGENT));
+    first.first.kind = range("a", "b");
+    create(&mut p, first).unwrap();
+    let mut next = round(AGENT);
+    next.kind = range("a", "c");
+    let added = add_round(&mut p, &cr1(), next).unwrap();
+    let recorded = added.recorded.unwrap();
+    let (a, b) = (id("a").to_string(), id("b").to_string());
+    assert!(
+        recorded.starts_with(&format!(
+            "its range started at {}, not where round 1 ended ({})",
+            &a[..12],
+            &b[..12]
+        )),
+        "{recorded}"
+    );
+    assert_eq!(review(&p, "CR-1").rounds[1].kind, range("b", "c"));
+}
+
+/// A task added whose claim lapsed while its agent worked is taken back first, then goes in review
+#[test]
+fn naming_the_authors_lapsed_task_takes_it_back_first() {
+    let runtime = MemoryRuntime::default().at_iso(NOW);
+    let clock = Arc::clone(runtime.clock());
+    let mut p = project_at(
+        &tasks(&[in_progress("T-1"), with_status("T-2", "todo")]),
+        &json!({}),
+        AGENT,
+        runtime,
+    );
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    crate::changes::change_task_status(&mut p, &plain(Command::Start), &tid("T-2"), None).unwrap();
+    clock.advance(Duration::from_hours(3));
+    crate::claims::expire_claims(&mut p).unwrap();
+    assert_eq!(task(&p, "T-2")["status"], "todo");
+    set_tasks(
+        &mut p,
+        &cr1(),
+        &[atm_common::TaskHandle::parse("T-2").unwrap()],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(task(&p, "T-2")["status"], "in_review");
+}
+
+/// A decision's check reads the tasks a change's rules reach beyond the list: a dependency looked for in the archive
+#[test]
+fn a_decisions_check_looks_for_a_dependency_in_the_archive() {
+    let mut t1 = in_progress("T-1");
+    t1["dependencies"] = json!(["T-0"]);
+    let mut p = project(&tasks(&[t1]), AGENT);
+    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+    let mut hakan = as_actor(p, HAKAN);
+    submit(
+        &mut hakan,
+        &cr1(),
+        Verdict::RequestChanges,
+        Some("Fix."),
+        None,
+    )
+    .unwrap();
+    let back = plain(Command::Start);
+    let checked = check_decision(&hakan, &super::super::test_support::tids(&["T-1"]), &back);
+    assert!(
+        checked.is_err(),
+        "its dependencies aren't done: {checked:?}"
+    );
+}
+
 #[test]
 fn the_author_edits_the_summary_and_no_one_else() {
     let p = opened();

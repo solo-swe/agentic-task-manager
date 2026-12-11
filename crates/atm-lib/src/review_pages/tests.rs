@@ -4,6 +4,7 @@ use super::*;
 use crate::reviews::ReviewId;
 
 mod page;
+mod view;
 
 fn header(status: Status, author: Option<&str>, reviewers: &[&str]) -> ReviewHeader {
     ReviewHeader {
@@ -441,6 +442,69 @@ fn a_submodules_move_is_an_entry_with_its_two_commits() {
     );
 }
 
+/// ATM-599: an entry with no lines whose path is a submodule in a side's tree is that submodule, by its commits there;
+/// a file with lines, a side that isn't a full object ID, or a path no tree has as a submodule, isn't looked up
+#[test]
+fn a_submodule_moved_without_lines_is_known_by_its_sides_trees() {
+    use atm_vcs::fake::{FakeRepository, id};
+    let mut repo = FakeRepository::default();
+    repo.submodules.push(("crates/lib".into(), None));
+    let vcs = repo.handle();
+    let renamed = "diff --git a/lib b/crates/lib\nsimilarity index 100%\nrename from lib\nrename to crates/lib\n";
+    let empty = "diff --git a/empty.md b/empty.md\nnew file mode 100644\n";
+    let patches = file_patches(&[renamed, empty, MODIFIED].concat());
+    let (before, after) = (id("before").to_string(), id("after").to_string());
+    let linked = super::patches::with_links(&vcs, patches.clone(), Some(&before), &after);
+    let subs: Vec<Option<(Option<String>, Option<String>)>> =
+        linked.iter().map(|f| f.submodule.clone()).collect();
+    assert_eq!(
+        subs,
+        [Some((None, Some(id("crates/lib").to_string()))), None, None]
+    );
+    // No side before, and an after that isn't an object's ID: nothing to look up
+    let unlinked = super::patches::with_links(&vcs, patches, None, &"HEAD".to_owned());
+    assert!(unlinked.iter().all(|f| f.submodule.is_none()));
+}
+
+/// ATM-775: a review found in a working copy is read whole from that copy's folder (once a copy); one the folder
+/// hasn't is the project's store's, and one neither has is its error
+#[test]
+fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
+    use crate::reviews::test_support::new_review;
+    use crate::reviews::{FileStore, ReviewLocation, Reviews};
+    let (copy, elsewhere) = (
+        atm_common::test_dir::TestDir::new(),
+        atm_common::test_dir::TestDir::new(),
+    );
+    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR)).unwrap();
+    let header = Reviews::new(&mut files)
+        .create(new_review(&["T-1"], Status::Waiting, None))
+        .unwrap();
+    let at = |folder: &std::path::Path, header: &ReviewHeader| ReviewLocation {
+        header: header.clone(),
+        branch: None,
+        working_copy: folder.to_path_buf(),
+    };
+    let mut wholes = super::list::Wholes::default();
+    let empty = FileStore::open(&elsewhere.path().join("none")).unwrap();
+    assert_eq!(
+        wholes.of(&at(copy.path(), &header), &empty).unwrap().header,
+        header
+    );
+    // Not in its copy's folder: the store's
+    assert_eq!(
+        wholes
+            .of(&at(elsewhere.path(), &header), &files)
+            .unwrap()
+            .header,
+        header
+    );
+    let mut other = header.clone();
+    other.id = ReviewId("other".into());
+    other.reference = crate::reviews::ReviewRef::numbered(9);
+    assert!(wholes.of(&at(elsewhere.path(), &other), &files).is_err());
+}
+
 #[test]
 fn an_empty_or_headless_patch_has_no_files() {
     assert_eq!(file_patches(""), []);
@@ -457,6 +521,11 @@ fn a_header_names_one_path_twice_or_none() {
     assert_eq!(paths_of_header("a/x b/x").as_deref(), Some("x"));
     assert_eq!(paths_of_header("a/a b b/a b").as_deref(), Some("a b"));
     assert_eq!(paths_of_header("a/x b/y"), None);
+    assert_eq!(
+        paths_of_header("a/xy b/x"),
+        None,
+        "two paths of different lengths"
+    );
     assert_eq!(paths_of_header("a/"), None);
     assert_eq!(paths_of_header(""), None);
 }

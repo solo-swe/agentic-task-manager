@@ -4,13 +4,13 @@
     "app/src-tauri": 89.79,
     "crates/atm-api": 95.83,
     "crates/atm-cli": 78.47,
-    "crates/atm-common": 99.6,
+    "crates/atm-common": 99.68,
     "crates/atm-db": 94.62,
     "crates/atm-docs": 100,
     "crates/atm-fs": 79.25,
-    "crates/atm-lib": 96.69,
+    "crates/atm-lib": 98.02,
     "crates/atm-review": 100,
-    "crates/atm-vcs": 99.94
+    "crates/atm-vcs": 100
   },
   "adapters": [
     {

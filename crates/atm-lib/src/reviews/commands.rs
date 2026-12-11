@@ -324,12 +324,9 @@ pub fn set_tasks(
     }
     link(project, &header, &added, true)?;
     link(project, &header, &removed, false)?;
+    let unlinked = format!("No longer reviewed in {}", header.reference);
     for id in &removed {
-        crate::changes::add_task_note(
-            project,
-            id,
-            &format!("No longer reviewed in {}", header.reference),
-        )?;
+        crate::changes::add_task_note(project, id, &unlinked)?;
     }
     if header.status == Status::Waiting {
         ask_review(project, &added, &header, &header.title)?;
