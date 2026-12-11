@@ -3,7 +3,7 @@
   // each checked (shown) or not. Drag a row by its handle, or ⌥↑ and ⌥↓ on its checkbox, to move it; the last tab
   // checked can't be unchecked, so a page always has one.
   import { tick, type Snippet } from 'svelte';
-  import { isLastShown, moved, movedBefore, toggled, type ViewTab } from '../customization';
+  import { isLastShown, move, moveBefore, toggle, type ViewTab } from '../customization';
 
   let {
     id,
@@ -28,22 +28,22 @@
 
   // The checkboxes, to keep the focus on the one moved (`$state`, as `bind:this` into an object's property needs)
   const boxes: Partial<Record<string, HTMLInputElement>> = $state({});
-  /** The tab being dragged, if any */
-  let dragged = $state<T | null>(null);
+  /** The tab a drag carries, if any */
+  let carried = $state<T | null>(null);
 
   async function onkeydown(e: KeyboardEvent, tab: T) {
     const step = !e.altKey ? 0 : e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     if (!step) return;
     e.preventDefault();
-    onchange(moved(view, tab, step));
+    onchange(move(view, tab, step));
     await tick();
     boxes[tab]?.focus();
   }
 
   function ondrop(e: DragEvent, before: T | null) {
     e.preventDefault();
-    if (dragged !== null) onchange(movedBefore(view, dragged, before));
-    dragged = null;
+    if (carried !== null) onchange(moveBefore(view, carried, before));
+    carried = null;
   }
 </script>
 
@@ -55,9 +55,9 @@
       {@const last = isLastShown(view, entry.tab)}
       <li
         class="customize-tab"
-        class:dragging={dragged === entry.tab}
+        class:dragging={carried === entry.tab}
         data-tab={entry.tab}
-        ondragover={(e) => dragged !== null && e.preventDefault()}
+        ondragover={(e) => carried !== null && e.preventDefault()}
         ondrop={(e) => ondrop(e, entry.tab)}
       >
         <span
@@ -66,10 +66,10 @@
           aria-hidden="true"
           title="Drag to move; or ⌥↑ and ⌥↓"
           ondragstart={(e) => {
-            dragged = entry.tab;
+            carried = entry.tab;
             e.dataTransfer?.setData('text/plain', entry.tab);
           }}
-          ondragend={() => (dragged = null)}>⠿</span
+          ondragend={() => (carried = null)}>⠿</span
         >
         <label title={last ? 'One tab stays shown' : undefined}
           ><input
@@ -80,7 +80,7 @@
             aria-disabled={last}
             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
             onclick={(e) => last && e.preventDefault()}
-            onchange={(e) => onchange(toggled(view, entry.tab, e.currentTarget.checked))}
+            onchange={(e) => onchange(toggle(view, entry.tab, e.currentTarget.checked))}
             onkeydown={(e) => onkeydown(e, entry.tab)}
           />
           {labels[entry.tab]}</label
@@ -91,7 +91,7 @@
     <li
       class="customize-end"
       aria-hidden="true"
-      ondragover={(e) => dragged !== null && e.preventDefault()}
+      ondragover={(e) => carried !== null && e.preventDefault()}
       ondrop={(e) => ondrop(e, null)}
     ></li>
   </ul>

@@ -24,13 +24,6 @@ fn tabs(entries: &[(&str, bool)]) -> Vec<ViewTab> {
         .collect()
 }
 
-fn ids(workspace: &str, project: &str) -> (WorkspaceId, ProjectId) {
-    (
-        WorkspaceId::parse(workspace).unwrap(),
-        ProjectId::parse(project).unwrap(),
-    )
-}
-
 #[test]
 fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
     let customization = CustomizationRecord::default().customization();
@@ -40,27 +33,21 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
     assert_eq!(shown(&customization.all_projects_view), ["projects"]);
     assert_eq!(order(&customization.all_projects_view), ALL_PROJECTS_TABS);
     assert!(!customization.timeline_strip);
-    assert!(customization.project_views.is_empty());
 }
 
 #[test]
 fn a_saved_customization_reads_back_as_it_was_set() {
-    let (workspace, project) = ids("default", "atm");
-    let mut chosen = Customization {
+    let chosen = Customization {
         project_view: tabs(&[("reviews", true), ("kanban", true)]),
+        all_projects_view: tabs(&[("board", true), ("projects", false)]),
         timeline_strip: true,
-        ..Customization::default()
     };
-    chosen
-        .project_views
-        .entry(workspace.clone())
-        .or_default()
-        .insert(project.clone(), tabs(&[("inbox", true)]));
-    let mut kept = CustomizationRecord::default();
-    kept.set(&chosen).unwrap();
-    let text = serde_json::to_string(&kept).unwrap();
-    let read: CustomizationRecord = serde_json::from_str(&text).unwrap();
-    let customization = read.customization();
+    let mut record = CustomizationRecord::default();
+    record.set(&chosen).unwrap();
+    let text = serde_json::to_string(&record).unwrap();
+    let customization = serde_json::from_str::<CustomizationRecord>(&text)
+        .unwrap()
+        .customization();
 
     assert_eq!(shown(&customization.project_view), ["reviews", "kanban"]);
     // The tabs it lacked follow, hidden, in their default order
@@ -68,33 +55,8 @@ fn a_saved_customization_reads_back_as_it_was_set() {
         order(&customization.project_view)[..4],
         ["reviews", "kanban", "list", "graph"]
     );
+    assert_eq!(shown(&customization.all_projects_view), ["board"]);
     assert!(customization.timeline_strip);
-    assert_eq!(
-        shown(customization.view_of_project(&workspace, &project)),
-        ["inbox"]
-    );
-}
-
-#[test]
-fn a_project_without_its_own_view_uses_the_default_one() {
-    let (workspace, project) = ids("default", "atm");
-    let (_, other) = ids("default", "cmd");
-    let mut customization = Customization::default();
-    customization
-        .project_views
-        .entry(workspace.clone())
-        .or_default()
-        .insert(project, tabs(&[("list", true)]));
-
-    assert_eq!(
-        customization.view_of_project(&workspace, &other),
-        customization.project_view.as_slice()
-    );
-    let elsewhere = WorkspaceId::parse("work").unwrap();
-    assert_eq!(
-        shown(customization.view_of_project(&elsewhere, &other)),
-        ["kanban"]
-    );
 }
 
 #[test]
@@ -128,34 +90,11 @@ fn a_tab_this_atm_doesnt_know_is_left_out_and_one_it_lacks_added_hidden() {
 fn a_view_showing_none_of_this_atms_tabs_is_its_default() {
     let customization = record(json!({
         "project_view": [{"tab": "roadmap", "shown": true}, {"tab": "kanban", "shown": false}],
-        "project_views": {"default": {"atm": [{"tab": "list", "shown": false}], "cmd": [{"tab": "inbox", "shown": true}]}}
+        "all_projects_view": [{"tab": "board", "shown": false}]
     }))
     .customization();
 
-    assert_eq!(
-        customization.project_view,
-        Customization::default().project_view
-    );
-    // atm's own view showed nothing: it uses the default one again; cmd keeps its own
-    let (workspace, atm) = ids("default", "atm");
-    let (_, cmd) = ids("default", "cmd");
-    assert_eq!(
-        shown(customization.view_of_project(&workspace, &atm)),
-        ["kanban"]
-    );
-    assert_eq!(
-        shown(customization.view_of_project(&workspace, &cmd)),
-        ["inbox"]
-    );
-}
-
-#[test]
-fn a_workspace_whose_projects_views_all_show_nothing_is_left_out() {
-    let customization = record(json!({
-        "project_views": {"default": {"atm": [{"tab": "list", "shown": false}]}}
-    }))
-    .customization();
-    assert!(customization.project_views.is_empty());
+    assert_eq!(customization, Customization::default());
 }
 
 #[test]
@@ -163,8 +102,7 @@ fn a_part_of_the_wrong_type_reads_as_not_set() {
     let customization = record(json!({
         "project_view": "kanban",
         "all_projects_view": [{"tab": "board"}, 5, {"tab": "list", "shown": true}],
-        "timeline_strip": "yes",
-        "project_views": {"default": 3}
+        "timeline_strip": "yes"
     }))
     .customization();
 
@@ -174,13 +112,14 @@ fn a_part_of_the_wrong_type_reads_as_not_set() {
     );
     assert_eq!(shown(&customization.all_projects_view), ["list"]);
     assert!(!customization.timeline_strip);
-    assert!(customization.project_views.is_empty());
 }
 
 #[test]
 fn what_a_newer_atm_kept_stays_when_this_one_sets_its_own() {
-    let mut kept = record(json!({
+    // A newer atm's chips, and the per-project views an earlier build of this one wrote
+    let mut record = record(json!({
         "chips": [{"chip": "priority", "as": "text"}],
+        "project_views": {"default": {"atm": [{"tab": "inbox", "shown": true}]}},
         "project_view": [{"tab": "kanban", "shown": true}],
         "timeline_strip": "on"
     }));
@@ -188,12 +127,16 @@ fn what_a_newer_atm_kept_stays_when_this_one_sets_its_own() {
         timeline_strip: true,
         ..Customization::default()
     };
-    kept.set(&chosen).unwrap();
-    let written = serde_json::to_value(&kept).unwrap();
+    record.set(&chosen).unwrap();
+    let written = serde_json::to_value(&record).unwrap();
 
     assert_eq!(
         written["chips"],
         json!([{"chip": "priority", "as": "text"}])
+    );
+    assert_eq!(
+        written["project_views"],
+        json!({"default": {"atm": [{"tab": "inbox", "shown": true}]}})
     );
     // The one of the wrong type is replaced by what was set
     assert_eq!(written["timeline_strip"], json!(true));
@@ -208,12 +151,11 @@ type Change = dyn Fn(&mut Customization);
 
 #[test]
 fn a_view_that_cant_be_kept_is_refused_and_nothing_changes() {
-    let (workspace, project) = ids("default", "atm");
     let cases: Vec<(&str, Box<Change>, &str)> = vec![
         (
             "an unknown tab",
             Box::new(|c| c.project_view.push(ViewTab::of("roadmap", true))),
-            "\"roadmap\" isn't a tab of the default project view",
+            "\"roadmap\" isn't a tab of the project view",
         ),
         (
             "a project tab in All Projects",
@@ -223,52 +165,35 @@ fn a_view_that_cant_be_kept_is_refused_and_nothing_changes() {
         (
             "a tab twice",
             Box::new(|c| c.project_view.push(ViewTab::of("kanban", false))),
-            "the default project view has \"kanban\" twice",
+            "the project view has \"kanban\" twice",
         ),
         (
             "none shown",
             Box::new(|c| c.all_projects_view.iter_mut().for_each(|t| t.shown = false)),
             "the All Projects view shows no tab",
         ),
-        (
-            "a project's own view showing none",
-            Box::new(move |c| {
-                c.project_views
-                    .entry(workspace.clone())
-                    .or_default()
-                    .insert(project.clone(), tabs(&[("kanban", false)]));
-            }),
-            "the view of atm in default shows no tab",
-        ),
     ];
     for (case, change, message) in cases {
         let mut chosen = Customization::default();
         change(&mut chosen);
-        let mut kept = CustomizationRecord::default();
-        let refused = kept.set(&chosen).expect_err(case);
+        let mut record = CustomizationRecord::default();
+        let refusal = record.set(&chosen).expect_err(case);
         assert!(
-            matches!(&refused, Error::Invalid(m) if m.starts_with(message)),
-            "{case}: {refused}"
+            matches!(&refusal, Error::Invalid(m) if m.starts_with(message)),
+            "{case}: {refusal}"
         );
-        assert_eq!(kept, CustomizationRecord::default(), "{case}");
+        assert_eq!(record, CustomizationRecord::default(), "{case}");
     }
 }
 
 #[test]
-fn a_customization_with_a_field_it_doesnt_have_or_an_id_that_isnt_one_isnt_one() {
-    let mut value = serde_json::to_value(Customization::default()).unwrap();
-    value["pills"] = json!("advanced");
-    assert!(serde_json::from_value::<Customization>(value).is_err());
-
-    let mut value = serde_json::to_value(Customization::default()).unwrap();
-    value["project_views"] = json!({"../x": {}});
-    assert!(serde_json::from_value::<Customization>(value).is_err());
-
-    // project_views may be left out
-    let mut value = serde_json::to_value(Customization::default()).unwrap();
-    value.as_object_mut().unwrap().remove("project_views");
-    assert_eq!(
-        serde_json::from_value::<Customization>(value).unwrap(),
-        Customization::default()
-    );
+fn a_customization_with_a_field_it_doesnt_have_isnt_one() {
+    for field in ["pills", "project_views"] {
+        let mut value = serde_json::to_value(Customization::default()).unwrap();
+        value[field] = json!({});
+        assert!(
+            serde_json::from_value::<Customization>(value).is_err(),
+            "{field}"
+        );
+    }
 }

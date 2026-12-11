@@ -11,21 +11,22 @@ export const CUSTOMIZATION_URL = '/api/v1/customization';
 
 /** The customization as atm keeps it, and the revision it is at (none when unknown: the next change is kept whatever
  * it is at) */
-export interface KeptCustomization {
+export interface CustomizationSnapshot {
   customization: unknown;
   revision: string | null;
 }
 
-export type CustomizationSave =
-  { ok: true; kept: KeptCustomization } | { ok: false; conflict: boolean; message: string };
+/** atm's answer to a change: what it keeps now, or its refusal */
+export type CustomizationAnswer =
+  { ok: true; snapshot: CustomizationSnapshot } | { ok: false; conflict: boolean; message: string };
 
-/** A tag's revision: its text, unquoted */
-const unquoted = (tag: string | null) => (tag ? tag.replace(/^W\//, '').replace(/^"|"$/g, '') : null);
+/** The revision an `ETag` names: its text, without its quotes or weak mark */
+const revisionOf = (tag: string | null) => (tag ? tag.replace(/^W\//, '').replace(/^"|"$/g, '') : null);
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** What atm keeps; null when it can't be reached or answers something else (the page uses its copy then) */
-export async function loadCustomization(fetchFn: Fetch = browserFetch): Promise<KeptCustomization | null> {
+export async function loadCustomization(fetchFn: Fetch = browserFetch): Promise<CustomizationSnapshot | null> {
   try {
     if (inApp) {
       const answer = await invoke<unknown>('customization');
@@ -39,7 +40,7 @@ export async function loadCustomization(fetchFn: Fetch = browserFetch): Promise<
     if (!resp.ok) return null;
     const body: unknown = await resp.json();
     if (!isObject(body)) return null;
-    return { customization: body.customization, revision: unquoted(resp.headers.get('ETag')) };
+    return { customization: body.customization, revision: revisionOf(resp.headers.get('ETag')) };
   } catch {
     return null;
   }
@@ -50,14 +51,17 @@ export async function saveCustomization(
   customization: Customization,
   revision: string | null,
   fetchFn: Fetch = fetch,
-): Promise<CustomizationSave> {
+): Promise<CustomizationAnswer> {
   if (inApp) {
     try {
       const answer = await invoke<unknown>('customize', { customization, revision });
-      const kept = isObject(answer) ? answer : {};
+      const body = isObject(answer) ? answer : {};
       return {
         ok: true,
-        kept: { customization: kept.customization, revision: typeof kept.revision === 'string' ? kept.revision : null },
+        snapshot: {
+          customization: body.customization,
+          revision: typeof body.revision === 'string' ? body.revision : null,
+        },
       };
     } catch (e) {
       const error = e as { kind?: string; message?: string };
@@ -83,7 +87,10 @@ export async function saveCustomization(
     const body = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
     if (!resp.ok)
       return { ok: false, conflict: resp.status === 409, message: String(body.error ?? `HTTP ${resp.status}`) };
-    return { ok: true, kept: { customization: body.customization, revision: unquoted(resp.headers.get('ETag')) } };
+    return {
+      ok: true,
+      snapshot: { customization: body.customization, revision: revisionOf(resp.headers.get('ETag')) },
+    };
   } catch (e) {
     return { ok: false, conflict: false, message: (e as Error).message };
   }

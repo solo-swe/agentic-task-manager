@@ -535,18 +535,17 @@ the app and every browser, never a project's. Read and replaced whole:
 {
   "project_view": [{"tab": "kanban", "shown": true}, {"tab": "list", "shown": false}, …],
   "all_projects_view": [{"tab": "projects", "shown": true}, {"tab": "board", "shown": false}, …],
-  "timeline_strip": false,
-  "project_views": {"<workspace>": {"<project id>": [{"tab": "inbox", "shown": true}, …]}}
+  "timeline_strip": false
 }
 ```
 
-- **A view** is every tab of its page, in the user's order, each `shown` or not. The project tabs are `kanban`,
-  `list`, `graph`, `project`, `inbox`, `reviews`, `documents`, `timeline`, `progress` and `agents`; All Projects'
-  `projects`, `board`, `list`, `reviews`, `timeline`, `progress` and `agents`. `timeline_strip` shows All Projects'
-  Overview's timeline strip. `project_views` holds the projects with a view of their own (none by default).
-- **A PUT is checked** before anything is kept: exactly these fields (`project_views` may be left out), every tab one
-  its view has, none twice, one at least shown, project and workspace IDs that are IDs. Behind the review routes'
-  checks (§2.9): the server's own `Origin`, the session token, JSON.
+- **A view** is every tab of its page, in the user's order, each `shown` or not: `project_view` is every project's,
+  `all_projects_view` All Projects'. The project tabs are `kanban`, `list`, `graph`, `project`, `inbox`, `reviews`,
+  `documents`, `timeline`, `progress` and `agents`; All Projects' `projects`, `board`, `list`, `reviews`, `timeline`,
+  `progress` and `agents`. `timeline_strip` shows All Projects' Overview's timeline strip. A project with a view of its
+  own is for later.
+- **A PUT is checked** before anything is kept: exactly these fields, every tab one its view has, none twice, one at
+  least shown. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
 - **Read leniently:** a tab this atm doesn't know (a newer atm's) is left out of the answer, one missing is added hidden
   at the end, and a view showing nothing is its default; what a newer atm keeps beside these fields stays through a
   change.

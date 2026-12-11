@@ -26,26 +26,26 @@ impl AtmRuntime {
         }
     }
 
-    /// Keep `customization` as the user's, if what is kept is still at `expected` (whatever it is at without one); what
-    /// a newer atm kept beside it stays.
+    /// Keep `customization` as the user's, if what is kept is still at `base`, the revision it was made from (whatever
+    /// it is at without one); what a newer atm kept beside it stays.
     ///
     /// # Errors
     /// `Invalid` for a view that can't be kept (a tab this atm hasn't, one twice, none shown), `Conflict` when it has
-    /// changed since `expected`; nothing kept then. The store's.
+    /// changed since `base`; nothing kept then. The store's.
     pub fn customize(
         &self,
         customization: &Customization,
-        expected: Option<&Revision>,
+        base: Option<&Revision>,
     ) -> Result<CustomizationSnapshot> {
-        // Served as it reads back, resolved, from the record written: another change may follow it at once
-        let mut kept = customization.clone();
-        let revision = self.customization_store().update(expected, &mut |record| {
+        // Served as the record written reads back: another change may follow it at once
+        let mut answer = customization.clone();
+        let revision = self.customization_store().update(base, &mut |record| {
             record.set(customization)?;
-            kept = record.customization();
+            answer = record.customization();
             Ok(())
         })?;
         Ok(CustomizationSnapshot {
-            customization: kept,
+            customization: answer,
             revision,
         })
     }

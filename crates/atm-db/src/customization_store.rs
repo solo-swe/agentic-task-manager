@@ -23,17 +23,13 @@ pub trait CustomizationStore: Send + Sync {
     /// The record kept, and its revision: with nothing kept, the empty record, at the revision of no text.
     fn customization(&self) -> (CustomizationRecord, Revision);
 
-    /// Change the record in one step no other change interleaves with, if it is still at `expected` (whatever it is at
-    /// without one): the revision it is at afterwards.
+    /// Change the record in one step no other change interleaves with, if it is still at `base`, the revision the
+    /// change was made from (whatever it is at without one): the revision it is at afterwards.
     ///
     /// # Errors
-    /// `Conflict` when it is no longer at `expected`; what `change` refuses; nothing kept then. The store can't be
+    /// `Conflict` when it is no longer at `base`; what `change` refuses; nothing kept then. The store can't be
     /// written.
-    fn update(
-        &self,
-        expected: Option<&Revision>,
-        change: CustomizationChange<'_>,
-    ) -> Result<Revision>;
+    fn update(&self, base: Option<&Revision>, change: CustomizationChange<'_>) -> Result<Revision>;
 }
 
 /// The record `text` keeps: the empty one when there is none, or it isn't one (read as missing, replaced by the next
@@ -42,16 +38,16 @@ pub(crate) fn record_of(text: &str) -> CustomizationRecord {
     serde_json::from_str(text).unwrap_or_default()
 }
 
-/// `text` changed by `change` if it is still at `expected`: the new text.
+/// The text that follows `text` once `change` is made, if it is still at `base`.
 ///
 /// # Errors
 /// As [`CustomizationStore::update`], but the store's.
-pub(crate) fn changed(
+pub(crate) fn next_text(
     text: &str,
-    expected: Option<&Revision>,
+    base: Option<&Revision>,
     change: CustomizationChange<'_>,
 ) -> Result<String> {
-    if expected.is_some_and(|expected| *expected != Revision::of_text(text)) {
+    if base.is_some_and(|base| *base != Revision::of_text(text)) {
         return Err(Error::Conflict(
             "the customization changed since it was read (in another window?): read it again, then change it".into(),
         ));

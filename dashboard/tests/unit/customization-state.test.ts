@@ -52,12 +52,12 @@ describe('the customization the page holds', () => {
     let shownWhileSent: unknown;
     fake.save.mockImplementationOnce(async () => {
       shownWhileSent = customization.value;
-      return { ok: true, kept: { customization: next, revision: 'r2' } };
+      return { ok: true, snapshot: { customization: next, revision: 'r2' } };
     });
     expect(await customization.change(next)).toBe(true);
     expect(shownWhileSent).toBe(next);
     expect(fake.save).toHaveBeenCalledWith(next, 'r1');
-    fake.save.mockResolvedValueOnce({ ok: true, kept: { customization: minimal, revision: 'r3' } });
+    fake.save.mockResolvedValueOnce({ ok: true, snapshot: { customization: minimal, revision: 'r3' } });
     await customization.change(minimal);
     expect(fake.save).toHaveBeenLastCalledWith(minimal, 'r2');
     expect(customization.problem).toBeNull();
@@ -83,7 +83,7 @@ describe('the customization the page holds', () => {
     fake.save.mockImplementation(
       (c: unknown) =>
         new Promise((resolve) =>
-          answers.push((revision) => resolve({ ok: true, kept: { customization: c, revision } })),
+          answers.push((revision) => resolve({ ok: true, snapshot: { customization: c, revision } })),
         ),
     );
     const a = { ...minimal, timeline_strip: true };
@@ -111,7 +111,7 @@ describe('the customization the page holds', () => {
     fake.save.mockReset();
   });
 
-  it('on a conflict, the changes made meanwhile are dropped too, not sent over the other window’s', async () => {
+  it('on a conflict, the changes made meanwhile aren’t sent either, not over the other window’s', async () => {
     let answer: (value: unknown) => void = () => {};
     fake.save.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     fake.load.mockResolvedValueOnce({ customization: minimal, revision: 'r5' });
@@ -124,12 +124,11 @@ describe('the customization the page holds', () => {
     expect(customization.value).toEqual(minimal);
   });
 
-  it('the dialog opens at a view, the default project view unless named, and closes', () => {
+  it('the dialog opens and closes', () => {
+    expect(customization.dialogOpen).toBe(false);
     customization.open();
-    expect(customization.editing).toEqual({ kind: 'default' });
-    customization.open({ kind: 'project', workspace: 'w', project: 'p' });
-    expect(customization.editing).toEqual({ kind: 'project', workspace: 'w', project: 'p' });
+    expect(customization.dialogOpen).toBe(true);
     customization.close();
-    expect(customization.editing).toBeNull();
+    expect(customization.dialogOpen).toBe(false);
   });
 });

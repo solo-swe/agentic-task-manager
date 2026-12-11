@@ -10,9 +10,8 @@ The sprint *Simple Multi-user & UI Simplifications* (in progress: the date is it
 
 ### Added
 - **Customization** (ATM-903, docs/ui-simplification-design.md §5): Settings' *Customize…* (the ⋯ menu, in the app and
-  the browser) opens a dialog that chooses which tabs a project and All Projects show, and in which order: the default project view,
-  the All Projects view with Overview's timeline strip, and a project's own view (*Use the default project view*
-  unchecked). Checked or not, dragged by ⠿ or moved with ⌥↑ and ⌥↓; one tab always stays. *Show everything* and *Back
+  the browser) opens a dialog that chooses which tabs projects and All Projects show, and in which order: the Project
+  view, which every project shows, and the All Projects view with Overview's timeline strip. Checked or not, dragged by ⠿ or moved with ⌥↑ and ⌥↓; one tab always stays. *Show everything* and *Back
   to the defaults* ask first. A new user's defaults: Kanban only, Overview only, no strip.
 - **A link to a tab not shown** visits it: at the row's end, dashed, with *Add to my tabs*, until it is left (§2.3). A
   project without a tab in its address opens on its view's first.

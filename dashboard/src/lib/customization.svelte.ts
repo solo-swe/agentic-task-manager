@@ -3,7 +3,7 @@
 // defaults. A change shows at once and is sent to atm, from the revision read: another window's change since is not
 // overwritten, the page reads atm's again and says so.
 import { loadCustomization, saveCustomization } from './api/customization';
-import { readCustomization, type Customization, type ViewChoice } from './customization';
+import { readCustomization, type Customization } from './customization';
 import { readStored, writeStored } from './prefs';
 
 /** The page's last copy of atm's customization, in this browser's storage */
@@ -14,25 +14,24 @@ class CustomizationState {
   value = $state.raw<Customization>(readCustomization(readStored(CUSTOMIZATION_COPY_KEY)));
   /** Why the last change wasn't kept, until the next one is */
   problem = $state<string | null>(null);
-  /** The Customization dialog, open at this view (a project's, from its row or a tab: §5.1); null while closed */
-  editing = $state<ViewChoice | null>(null);
+  /** Whether the Customization dialog is open */
+  dialogOpen = $state(false);
   /** The revision atm's was at when read: what a change is made from (none until read) */
   #revision: string | null = null;
 
-  /** The Customization dialog opened, at the view `choice` names */
-  open(choice: ViewChoice = { kind: 'default' }) {
-    this.editing = choice;
+  open() {
+    this.dialogOpen = true;
   }
 
   close() {
-    this.editing = null;
+    this.dialogOpen = false;
   }
 
   /** atm's, read: the page's from now on, and its copy */
   async load(): Promise<void> {
-    const kept = await loadCustomization();
-    if (!kept) return;
-    this.#take(kept.customization, kept.revision);
+    const snapshot = await loadCustomization();
+    if (!snapshot) return;
+    this.#take(snapshot.customization, snapshot.revision);
   }
 
   /** `next` shown at once and kept by atm; whether it was. Changes are sent one at a time, each from the revision the
@@ -41,37 +40,37 @@ class CustomizationState {
   async change(next: Customization): Promise<boolean> {
     this.value = next;
     const change = ++this.#changes;
-    const sent = this.#sending.then(() => {
-      if (change <= this.#dropped) return false;
+    const outcome = this.#sending.then(() => {
+      if (change <= this.#stale) return false;
       return change === this.#changes ? this.#send(next) : true;
     });
-    this.#sending = sent;
-    return sent;
+    this.#sending = outcome;
+    return outcome;
   }
 
   /** How many changes were made: the latest is the one to send */
   #changes = 0;
-  /** The changes up to this one were dropped, made on a customization another window had changed */
-  #dropped = 0;
+  /** The last change made on a customization another window had changed since: it and those before it aren't sent */
+  #stale = 0;
   /** The change on its way to atm */
   #sending: Promise<boolean> = Promise.resolve(true);
 
   async #send(next: Customization): Promise<boolean> {
     const change = this.#changes;
-    const saved = await saveCustomization(next, this.#revision);
-    if (saved.ok) {
+    const answer = await saveCustomization(next, this.#revision);
+    if (answer.ok) {
       if (change === this.#changes) {
         this.problem = null;
-        this.#take(saved.kept.customization, saved.kept.revision);
-      } else this.#revision = saved.kept.revision;
+        this.#take(answer.snapshot.customization, answer.snapshot.revision);
+      } else this.#revision = answer.snapshot.revision;
       return true;
     }
-    if (saved.conflict) {
-      // The changes made since were made on what is now stale: dropped too, the other window's shown instead
-      this.#dropped = this.#changes;
+    if (answer.conflict) {
+      // The changes made since were made on what is now stale: not sent either, the other window's shown instead
+      this.#stale = this.#changes;
       this.problem = 'Your customization was changed in another window: it now shows that change. Make yours again.';
       await this.load();
-    } else this.problem = `Your customization couldn’t be kept: ${saved.message}`;
+    } else this.problem = `Your customization couldn’t be kept: ${answer.message}`;
     return false;
   }
 

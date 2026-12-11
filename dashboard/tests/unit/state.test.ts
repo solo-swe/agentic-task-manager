@@ -124,7 +124,7 @@ vi.mock('../../src/lib/keys', async (actual) => ({
 
 const { DashboardState } = await import('../../src/lib/state.svelte');
 const { defaultView } = await import('../../src/lib/view-store');
-const { everything, readCustomization, withOwnView } = await import('../../src/lib/customization');
+const { everything, readCustomization } = await import('../../src/lib/customization');
 const { setApiWorkspace, apiWorkspace } = await import('../../src/lib/api/workspace');
 
 const project = (id: string, missing = false): ProjectEntry => ({
@@ -721,16 +721,6 @@ describe('the tabs the user’s views show (ATM-903)', () => {
     expect(new DashboardState().tab).toBe('list');
     f.address = '/projects/p1/inbox';
     expect(new DashboardState().tab).toBe('inbox');
-  });
-
-  it('a project with its own view opens on its own first tab', () => {
-    const own = withOwnView(listAndGraph(), 'default', 'p1', true);
-    own.project_views.default.p1 = own.project_views.default.p1.map((t) => ({ ...t, shown: t.tab === 'agents' }));
-    f.customization.value = own;
-    f.address = '/projects/p1';
-    expect(new DashboardState().tab).toBe('agents');
-    f.address = '/projects/p2';
-    expect(new DashboardState().tab).toBe('list');
   });
 
   it('All projects’ remembered tab when its view still shows it, else its first', () => {

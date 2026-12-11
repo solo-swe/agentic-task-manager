@@ -35,12 +35,12 @@ pub async fn customize(
     revision: Option<String>,
 ) -> Result<Json, AppError> {
     let customization: Customization = request_from(object(customization)?)?;
-    let expected = revision.as_deref().map(Revision::given);
+    let base = revision.as_deref().map(Revision::from_client);
     Ok(Json(json!(
         state
             .workspaces
             .runtime()
-            .customize(&customization, expected.as_ref())?
+            .customize(&customization, base.as_ref())?
     )))
 }
 

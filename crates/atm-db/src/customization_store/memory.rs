@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError};
 
 use atm_common::{CustomizationRecord, Result, Revision};
 
-use super::{CustomizationChange, CustomizationStore, changed, record_of};
+use super::{CustomizationChange, CustomizationStore, next_text, record_of};
 
 /// The customization kept in memory, as the text its file would have.
 #[derive(Debug, Default)]
@@ -37,15 +37,11 @@ impl CustomizationStore for MemoryCustomizationStore {
         (record_of(&text), Revision::of_text(&text))
     }
 
-    fn update(
-        &self,
-        expected: Option<&Revision>,
-        change: CustomizationChange<'_>,
-    ) -> Result<Revision> {
-        let mut kept = self.text.lock().unwrap_or_else(PoisonError::into_inner);
-        let text = changed(&kept, expected, change)?;
+    fn update(&self, base: Option<&Revision>, change: CustomizationChange<'_>) -> Result<Revision> {
+        let mut current = self.text.lock().unwrap_or_else(PoisonError::into_inner);
+        let text = next_text(&current, base, change)?;
         let revision = Revision::of_text(&text);
-        *kept = text;
+        *current = text;
         Ok(revision)
     }
 }

@@ -123,14 +123,14 @@ fn a_body_that_isnt_a_customization_is_a_400_and_nothing_is_kept() {
     unknown_field["pills"] = json!("advanced");
     let mut missing = with_list();
     missing.as_object_mut().unwrap().remove("project_view");
-    let mut bad_id = with_list();
-    bad_id["project_views"] = json!({"default": {"../x": []}});
+    let mut project_views = with_list();
+    project_views["project_views"] = json!({"default": {"atm": []}});
     for (case, body) in [
         ("a tab this atm hasn't", unknown_tab),
         ("none shown", none_shown),
         ("a field it doesn't have", unknown_field),
         ("a view missing", missing),
-        ("a project ID that isn't one", bad_id),
+        ("a project's own view (not yet)", project_views),
         ("a list", json!([1, 2])),
         ("a text", json!("kanban")),
     ] {

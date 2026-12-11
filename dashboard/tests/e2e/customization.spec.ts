@@ -62,10 +62,10 @@ test.describe('customization', () => {
     await tasksServer.customize(DEFAULTS);
     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
     await openCustomization(page);
-    await page.locator('#customize-default-list').check();
-    await page.locator('#customize-default-agents').check();
-    await page.locator('#customize-default-agents').press('Alt+ArrowUp');
-    await expect(page.locator('#customize-default-agents')).toBeFocused();
+    await page.locator('#customize-project-list').check();
+    await page.locator('#customize-project-agents').check();
+    await page.locator('#customize-project-agents').press('Alt+ArrowUp');
+    await expect(page.locator('#customize-project-agents')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.locator('#customize-overlay')).not.toHaveClass(/open/);
     expect(await tabNames(page)).toEqual(['Kanban', 'Task List', 'Agents']);
@@ -75,26 +75,23 @@ test.describe('customization', () => {
     await expect.poll(shown).toEqual(['kanban', 'list', 'agents']);
   });
 
-  test('a project’s own view: unchecking Use the default project view gives it its own tabs', async ({
+  test('the All Projects view: checking Task List and the strip shows them on All projects', async ({
     page,
     tasksServer,
   }) => {
     await tasksServer.customize(DEFAULTS);
-    await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+    tasksServer.addProject('second', { meta: { project: 'Second' }, tasks: [] }, 'Second');
+    await openDashboard(page, tasksServer, 'standard');
+    await expect(page.locator('#projects-grid')).toBeVisible();
     await openCustomization(page);
-    await page.locator('#customize-project-default').uncheck();
-    await page.locator('#customize-project-progress').check();
-    await page.locator('#customize-project-kanban').uncheck();
+    await page.locator('#customize-all-list').check();
+    await page.locator('#customize-timeline-strip').check();
     await page.keyboard.press('Escape');
-    // Its Kanban hidden: shown as visiting until left
-    await page.locator('#tab-progress').click();
-    await expect(page.locator('#graph-section [role=tablist]')).toHaveCount(0);
-    await expect(page.locator('#panel-progress')).toBeVisible();
-    const kept = tasksServer.customization as typeof DEFAULTS & {
-      project_views: Record<string, Record<string, unknown>>;
-    };
-    expect(Object.keys(kept.project_views.default ?? {})).toEqual([tasksServer.projectId]);
-    expect(kept.project_view).toEqual(DEFAULTS.project_view);
+    expect(await tabNames(page, '#projects-overview [role=tablist]')).toEqual(['Overview', 'Task List']);
+    await expect(page.locator('#all-recent-title')).toBeVisible();
+    // The project view is unchanged
+    await expect.poll(() => (tasksServer.customization as typeof DEFAULTS).timeline_strip).toBe(true);
+    expect((tasksServer.customization as typeof DEFAULTS).project_view).toEqual(DEFAULTS.project_view);
   });
 
   test('Show everything asks first, then shows every tab and the strip; Back to the defaults likewise', async ({
@@ -128,9 +125,9 @@ test.describe('customization', () => {
     // Another window's change, after this page read it
     tasksServer.customization = { ...DEFAULTS, timeline_strip: true };
     await tasksServer.customize(tasksServer.customization);
-    await page.locator('#customize-default-list').check();
+    await page.locator('#customize-project-list').check();
     await expect(page.locator('#customize-problem')).toContainText('another window');
-    await expect(page.locator('#customize-default-list')).not.toBeChecked();
+    await expect(page.locator('#customize-project-list')).not.toBeChecked();
     await expect(page.locator('#customize-timeline-strip')).toBeChecked();
   });
 });

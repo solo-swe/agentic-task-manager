@@ -72,7 +72,6 @@ export const EVERYTHING = {
   project_view: viewOf(PROJECT_TABS),
   all_projects_view: viewOf(ALL_TABS),
   timeline_strip: true,
-  project_views: {},
 };
 
 /** A new user's: Kanban only, Overview only, no strip */
@@ -80,7 +79,6 @@ export const DEFAULTS = {
   project_view: viewOf(PROJECT_TABS, ['kanban']),
   all_projects_view: viewOf(ALL_TABS, ['projects']),
   timeline_strip: false,
-  project_views: {},
 };
 
 /** An inbox item, as atm keeps it */

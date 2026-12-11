@@ -1,21 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  choiceOf,
+  addTab,
   defaultCustomization,
   everything,
   isLastShown,
-  moved,
-  movedBefore,
-  ownView,
-  projectView,
+  move,
+  moveBefore,
   readCustomization,
   rowOf,
   shownOr,
   shownTabs,
-  toggled,
+  toggle,
   viewFor,
-  withOwnView,
-  withTabAdded,
   withView,
   type Customization,
   type ViewTab,
@@ -29,22 +25,20 @@ const view = <T extends string>(entries: [T, boolean][]): ViewTab<T>[] =>
 const tabs = (v: readonly ViewTab[]) => v.map((t) => t.tab);
 
 describe('the defaults and Show everything', () => {
-  it('a new user’s: Kanban only, Overview only, no strip, no project’s own view, every tab listed in its order', () => {
+  it('a new user’s: Kanban only, Overview only, no strip, every tab listed in its order', () => {
     const c = defaultCustomization();
     expect(shownTabs(c.project_view)).toEqual(['kanban']);
     expect(shownTabs(c.all_projects_view)).toEqual(['projects']);
     expect(tabs(c.project_view)).toEqual(PROJECT_TABS);
     expect(tabs(c.all_projects_view)).toEqual(ALL_TABS);
     expect(c.timeline_strip).toBe(false);
-    expect(c.project_views).toEqual({});
   });
 
-  it('everything: every tab of every view, the strip', () => {
+  it('everything: every tab of both views, the strip', () => {
     const c = everything();
     expect(shownTabs(c.project_view)).toEqual(PROJECT_TABS);
     expect(shownTabs(c.all_projects_view)).toEqual(ALL_TABS);
     expect(c.timeline_strip).toBe(true);
-    expect(c.project_views).toEqual({});
   });
 });
 
@@ -54,15 +48,10 @@ describe('readCustomization', () => {
       expect(readCustomization(value)).toEqual(defaultCustomization());
   });
 
-  it('a saved one as it was', () => {
-    const saved: Customization = {
-      ...everything(),
-      timeline_strip: false,
-      project_views: {
-        default: { atm: view([...PROJECT_TABS.map((t): [string, boolean] => [t, t === 'inbox'])]) as never },
-      },
-    };
+  it('a saved one as it was; a field it doesn’t have (an earlier build’s project views) left out', () => {
+    const saved: Customization = { ...everything(), timeline_strip: false };
     expect(readCustomization(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(readCustomization({ ...saved, project_views: { default: {} } })).toEqual(saved);
   });
 
   it('an unknown tab (a newer atm’s, or one gone) left out, one missing added hidden at the end, a repeat ignored', () => {
@@ -90,67 +79,24 @@ describe('readCustomization', () => {
     expect(shownTabs(read.project_view)).toEqual(['list']);
   });
 
-  it('a view showing nothing is its default; a project’s showing nothing, or not a view, uses the default one', () => {
+  it('a view showing nothing, or not a view, is its default; a strip that isn’t a boolean is off', () => {
     const read = readCustomization({
       project_view: [{ tab: 'kanban', shown: false }],
       all_projects_view: 'all',
       timeline_strip: 'yes',
-      project_views: {
-        default: { a: [{ tab: 'list', shown: false }], b: 'x', c: [{ tab: 'inbox', shown: true }] },
-        w: 3,
-      },
     });
-    expect(read.project_view).toEqual(defaultCustomization().project_view);
-    expect(read.all_projects_view).toEqual(defaultCustomization().all_projects_view);
-    expect(read.timeline_strip).toBe(false);
-    expect(Object.keys(read.project_views)).toEqual(['default']);
-    expect(Object.keys(read.project_views.default)).toEqual(['c']);
-    expect(shownTabs(read.project_views.default.c)).toEqual(['inbox']);
+    expect(read).toEqual(defaultCustomization());
   });
 });
 
-describe('a project’s view', () => {
-  const own = view<(typeof PROJECT_TABS)[number]>([
-    ['inbox', true],
-    ['kanban', false],
-  ]);
-  const c: Customization = { ...defaultCustomization(), project_views: { w: { p: own } } };
-
-  it('its own when it has one, else the default project view; the choice that sets it the same', () => {
-    expect(ownView(c, 'w', 'p')).toBe(own);
-    expect(projectView(c, 'w', 'p')).toBe(own);
-    expect(ownView(c, 'w', 'q')).toBeNull();
-    expect(ownView(c, 'x', 'p')).toBeNull();
-    expect(projectView(c, 'w', 'q')).toBe(c.project_view);
-    expect(choiceOf(c, 'w', 'p')).toEqual({ kind: 'project', workspace: 'w', project: 'p' });
-    expect(choiceOf(c, 'w', 'q')).toEqual({ kind: 'default' });
-  });
-
-  it('viewFor and withView name each view', () => {
+describe('a page’s view', () => {
+  it('viewFor and withView name each page’s', () => {
+    const c = defaultCustomization();
     const next = view([['list', true]]);
-    expect(viewFor(c, { kind: 'default' })).toBe(c.project_view);
-    expect(viewFor(c, { kind: 'all' })).toBe(c.all_projects_view);
-    expect(viewFor(c, { kind: 'project', workspace: 'w', project: 'p' })).toBe(own);
-    expect(viewFor(c, { kind: 'project', workspace: 'w', project: 'q' })).toBe(c.project_view);
-    expect(withView(c, { kind: 'default' }, next).project_view).toBe(next);
-    expect(withView(c, { kind: 'all' }, next).all_projects_view).toBe(next);
-    const projects = withView(c, { kind: 'project', workspace: 'w', project: 'q' }, next).project_views;
-    expect(projects).toEqual({ w: { p: own, q: next } });
-    expect(withView(c, { kind: 'project', workspace: 'v', project: 'q' }, next).project_views.v).toEqual({ q: next });
-  });
-
-  it('given its own view, it starts as a copy of the default one; one it has stays', () => {
-    const fresh = withOwnView(c, 'w', 'q', true);
-    expect(fresh.project_views.w.q).toEqual(c.project_view);
-    expect(fresh.project_views.w.q).not.toBe(c.project_view);
-    expect(withOwnView(c, 'w', 'p', true)).toBe(c);
-  });
-
-  it('back on the default one, its own is dropped, and its workspace with it when it was the last', () => {
-    expect(withOwnView(c, 'w', 'p', false).project_views).toEqual({});
-    const two = withOwnView(c, 'w', 'q', true);
-    expect(Object.keys(withOwnView(two, 'w', 'p', false).project_views.w)).toEqual(['q']);
-    expect(withOwnView(c, 'x', 'p', false).project_views).toEqual(c.project_views);
+    expect(viewFor(c, 'project')).toBe(c.project_view);
+    expect(viewFor(c, 'all')).toBe(c.all_projects_view);
+    expect(withView(c, 'project', next).project_view).toBe(next);
+    expect(withView(c, 'all', next).all_projects_view).toBe(next);
   });
 });
 
@@ -161,15 +107,15 @@ describe('a view’s changes', () => {
     ['c', true],
   ]);
 
-  it('toggled shows or hides a tab, but never the last one shown', () => {
-    expect(toggled(v, 'b', true)).toEqual(
+  it('toggle shows or hides a tab, but never the last one shown', () => {
+    expect(toggle(v, 'b', true)).toEqual(
       view([
         ['a', true],
         ['b', true],
         ['c', true],
       ]),
     );
-    expect(toggled(v, 'a', false)).toEqual(
+    expect(toggle(v, 'a', false)).toEqual(
       view([
         ['a', false],
         ['b', false],
@@ -180,27 +126,27 @@ describe('a view’s changes', () => {
       ['a', false],
       ['b', true],
     ]);
-    expect(toggled(one, 'b', false)).toEqual(one);
+    expect(toggle(one, 'b', false)).toEqual(one);
     expect(isLastShown(one, 'b')).toBe(true);
     expect(isLastShown(one, 'a')).toBe(false);
     expect(isLastShown(v, 'a')).toBe(false);
   });
 
-  it('moved by a step, kept within the view; an unknown tab moves nothing', () => {
-    expect(tabs(moved(v, 'b', -1))).toEqual(['b', 'a', 'c']);
-    expect(tabs(moved(v, 'b', 1))).toEqual(['a', 'c', 'b']);
-    expect(tabs(moved(v, 'a', -1))).toEqual(['a', 'b', 'c']);
-    expect(tabs(moved(v, 'c', 5))).toEqual(['a', 'b', 'c']);
-    expect(tabs(moved(v, 'x' as never, 1))).toEqual(['a', 'b', 'c']);
+  it('move by a step, kept within the view; an unknown tab moves nothing', () => {
+    expect(tabs(move(v, 'b', -1))).toEqual(['b', 'a', 'c']);
+    expect(tabs(move(v, 'b', 1))).toEqual(['a', 'c', 'b']);
+    expect(tabs(move(v, 'a', -1))).toEqual(['a', 'b', 'c']);
+    expect(tabs(move(v, 'c', 5))).toEqual(['a', 'b', 'c']);
+    expect(tabs(move(v, 'x' as never, 1))).toEqual(['a', 'b', 'c']);
   });
 
-  it('dropped before another tab, or at the end; onto itself or unknown, nothing moves', () => {
-    expect(tabs(movedBefore(v, 'c', 'a'))).toEqual(['c', 'a', 'b']);
-    expect(tabs(movedBefore(v, 'a', 'c'))).toEqual(['b', 'a', 'c']);
-    expect(tabs(movedBefore(v, 'a', null))).toEqual(['b', 'c', 'a']);
-    expect(tabs(movedBefore(v, 'a', 'x' as never))).toEqual(['b', 'c', 'a']);
-    expect(tabs(movedBefore(v, 'b', 'b'))).toEqual(['a', 'b', 'c']);
-    expect(tabs(movedBefore(v, 'x' as never, 'a'))).toEqual(['a', 'b', 'c']);
+  it('moveBefore another tab, or to the end; onto itself or unknown, nothing moves', () => {
+    expect(tabs(moveBefore(v, 'c', 'a'))).toEqual(['c', 'a', 'b']);
+    expect(tabs(moveBefore(v, 'a', 'c'))).toEqual(['b', 'a', 'c']);
+    expect(tabs(moveBefore(v, 'a', null))).toEqual(['b', 'c', 'a']);
+    expect(tabs(moveBefore(v, 'a', 'x' as never))).toEqual(['b', 'c', 'a']);
+    expect(tabs(moveBefore(v, 'b', 'b'))).toEqual(['a', 'b', 'c']);
+    expect(tabs(moveBefore(v, 'x' as never, 'a'))).toEqual(['a', 'b', 'c']);
   });
 
   it('shownOr: the tab when shown, else the first shown', () => {
@@ -217,16 +163,13 @@ describe('a view’s changes', () => {
 });
 
 describe('Add to my tabs', () => {
-  it('shows the tab after the tabs shown, in the default view or a project’s own', () => {
+  it('shows the tab after the tabs shown, in the project view or All Projects’', () => {
     const c = defaultCustomization();
-    const added = withTabAdded(c, choiceOf(c, 'w', 'p'), 'inbox');
-    expect(shownTabs(added.project_view)).toEqual(['kanban', 'inbox']);
-    expect(tabs(added.project_view)).toHaveLength(PROJECT_TABS.length);
-    const own = withOwnView(c, 'w', 'p', true);
-    const ownAdded = withTabAdded(own, choiceOf(own, 'w', 'p'), 'reviews');
-    expect(shownTabs(ownAdded.project_views.w.p)).toEqual(['kanban', 'reviews']);
-    expect(ownAdded.project_view).toBe(own.project_view);
-    expect(shownTabs(withTabAdded(c, { kind: 'all' }, 'board').all_projects_view)).toEqual(['projects', 'board']);
+    const next = addTab(c, 'project', 'inbox');
+    expect(shownTabs(next.project_view)).toEqual(['kanban', 'inbox']);
+    expect(tabs(next.project_view)).toHaveLength(PROJECT_TABS.length);
+    expect(next.all_projects_view).toBe(c.all_projects_view);
+    expect(shownTabs(addTab(c, 'all', 'board').all_projects_view)).toEqual(['projects', 'board']);
   });
 
   it('after the last tab shown, wherever it is', () => {
@@ -238,10 +181,6 @@ describe('Add to my tabs', () => {
         ['list', true],
       ]),
     };
-    expect(tabs(withTabAdded(c as Customization, { kind: 'all' }, 'board').all_projects_view)).toEqual([
-      'projects',
-      'list',
-      'board',
-    ]);
+    expect(tabs(addTab(c as Customization, 'all', 'board').all_projects_view)).toEqual(['projects', 'list', 'board']);
   });
 });

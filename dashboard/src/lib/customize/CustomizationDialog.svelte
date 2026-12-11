@@ -6,11 +6,6 @@
   import CustomizationSection from './CustomizationSection.svelte';
 </script>
 
-<Dialog
-  id="customize"
-  title="Customization"
-  open={customization.editing !== null}
-  onclose={() => customization.close()}
->
+<Dialog id="customize" title="Customization" open={customization.dialogOpen} onclose={() => customization.close()}>
   <CustomizationSection />
 </Dialog>

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use atm_common::home::{ensure_home, write_private_atomic};
 use atm_common::{CustomizationRecord, Error, PathText, Result, Revision};
 
-use super::{CustomizationChange, CustomizationStore, changed, record_of};
+use super::{CustomizationChange, CustomizationStore, next_text, record_of};
 use crate::jsongit::lock::lock;
 
 /// The customization's file in the state folder.
@@ -43,19 +43,15 @@ impl CustomizationStore for FileCustomizationStore {
         (record_of(&text), Revision::of_text(&text))
     }
 
-    fn update(
-        &self,
-        expected: Option<&Revision>,
-        change: CustomizationChange<'_>,
-    ) -> Result<Revision> {
-        let failed = |e: std::io::Error| Error::failed(format!("{}: {e}", self.home.shown()));
-        ensure_home(&self.home).map_err(failed)?;
-        let held = lock(&self.home, None)?;
-        let text = changed(&self.text(), expected, change)?;
+    fn update(&self, base: Option<&Revision>, change: CustomizationChange<'_>) -> Result<Revision> {
+        ensure_home(&self.home)
+            .map_err(|e| Error::failed(format!("{}: {e}", self.home.shown())))?;
+        let guard = lock(&self.home, None)?;
+        let text = next_text(&self.text(), base, change)?;
         let file = self.file();
         write_private_atomic(&file, &text)
             .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
-        drop(held);
+        drop(guard);
         Ok(Revision::of_text(&text))
     }
 }

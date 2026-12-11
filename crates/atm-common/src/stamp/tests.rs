@@ -72,5 +72,8 @@ fn a_revision_changes_with_what_it_is_made_from_and_is_served_as_text() {
     );
     assert_eq!(json!(Revision::of_text("")), json!("da39a3ee5e6b4b0d"));
     // One given back is the one served
-    assert_eq!(Revision::given("da39a3ee5e6b4b0d"), Revision::of_text(""));
+    assert_eq!(
+        Revision::from_client("da39a3ee5e6b4b0d"),
+        Revision::of_text("")
+    );
 }

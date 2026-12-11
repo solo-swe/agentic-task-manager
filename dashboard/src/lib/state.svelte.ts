@@ -67,7 +67,7 @@ function documentDepth(): number {
   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
 }
 import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
-import { projectView, shownOr } from './customization';
+import { shownOr } from './customization';
 import { customization } from './customization.svelte';
 import {
   isOverviewTab,
@@ -143,8 +143,7 @@ function savedOverviewTab(): OverviewTab {
  * docs/ui-simplification-design.md §2.3), else `current` if the project's view shows it, else the first it shows */
 function tabOf(address: string, current: ViewId | null): ViewId {
   if (namesView(address)) return viewOf(address);
-  const view = projectView(customization.value, workspaceOf(address), projectOf(address) ?? '');
-  return shownOr(view, current);
+  return shownOr(customization.value.project_view, current);
 }
 
 /** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */

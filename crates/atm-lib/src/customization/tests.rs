@@ -56,7 +56,10 @@ fn a_change_from_a_copy_another_window_changed_is_refused() {
     // A revision no store gave is refused the same way
     let made_up = atm
         .runtime()
-        .customize(&Customization::default(), Some(&Revision::given("nope")))
+        .customize(
+            &Customization::default(),
+            Some(&Revision::from_client("nope")),
+        )
         .unwrap_err();
     assert!(matches!(made_up, Error::Conflict(_)), "{made_up}");
 }

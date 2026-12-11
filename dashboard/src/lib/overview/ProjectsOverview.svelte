@@ -12,7 +12,7 @@
   import BoardProjects from './BoardProjects.svelte';
   import { dashboard } from '../state.svelte';
   import { OVERVIEW_ICONS, OVERVIEW_LABELS } from '../tabs';
-  import { rowOf, withTabAdded } from '../customization';
+  import { addTab, rowOf } from '../customization';
   import { customization } from '../customization.svelte';
   import AllProjectsBoard from './AllProjectsBoard.svelte';
   import AllProjectsList from './AllProjectsList.svelte';
@@ -35,8 +35,7 @@
   // Projects view shows, in their order (ATM-903, §5.1), and one a link leads to, visiting (§2.3)
   const row = $derived(rowOf(customization.value.all_projects_view, tab));
   const tabs = $derived(row.tabs.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] })));
-  const addTab = (next: OverviewTab) =>
-    void customization.change(withTabAdded(customization.value, { kind: 'all' }, next));
+  const keepTab = (next: OverviewTab) => void customization.change(addTab(customization.value, 'all', next));
 
   const onTasks = $derived(tab === 'board' || tab === 'list');
   // The views the project filter applies to: the Omniboard's and the Timeline (ATM-818)
@@ -65,7 +64,7 @@
     current={tab}
     onselect={(next) => next !== tab && dashboard.selectOverviewTab(next)}
     visiting={row.visiting}
-    onadd={addTab}
+    onadd={keepTab}
     idPrefix="overview-tab-"
     panel={() => 'overview-panel'}
     label="All projects"

@@ -87,7 +87,7 @@ impl Revision {
     /// The revision a client gave back, as it was served (an `If-Match`, an app command's argument): one no store is
     /// at is no store's, so a change naming it is refused.
     #[must_use]
-    pub fn given(text: &str) -> Self {
+    pub fn from_client(text: &str) -> Self {
         Self(text.to_string())
     }
 

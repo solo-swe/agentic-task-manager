@@ -4,7 +4,7 @@
 //! | Method | Resource | Body | Does |
 //! |---|---|---|---|
 //! | GET | `/api/v1/customization` | | `{customization}`, its revision the `ETag` |
-//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip, project_views?}` | it replaced, if still at `If-Match` |
+//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip}` | it replaced, if still at `If-Match` |
 //!
 //! A PUT is a change behind `serve_request`'s checks (the Host, the server's own Origin, the session token, JSON), its
 //! body at most [`MAX_CUSTOMIZATION_BYTES`]. With `If-Match`, it is kept only if the customization is still at that
@@ -39,27 +39,27 @@ fn tag_of(revision: &Revision) -> String {
 }
 
 /// The revision an `If-Match` names: its tag unquoted, or a weak one's; none for none, or `*` (any).
-fn expected_of(if_match: Option<&str>) -> Option<Revision> {
+fn base_of(if_match: Option<&str>) -> Option<Revision> {
     let tag = if_match?.trim();
     if tag == "*" {
         return None;
     }
     let tag = tag.strip_prefix("W/").unwrap_or(tag);
-    Some(Revision::given(tag.trim_matches('"')))
+    Some(Revision::from_client(tag.trim_matches('"')))
 }
 
 /// `GET /api/v1/customization`: the user's customization, each view whole; a 304 when the page has this revision.
 pub(super) fn get_customization(projects: &Projects, request: &HeaderMap) -> Response {
     let runtime = projects.runtime();
-    let served = runtime.customization();
+    let snapshot = runtime.customization();
     let now = runtime.clock().now();
     send_conditional(
         request,
-        &tag_of(&served.revision),
+        &tag_of(&snapshot.revision),
         || {
             to_json(&stamped(
                 CustomizationAnswer {
-                    customization: &served.customization,
+                    customization: &snapshot.customization,
                 },
                 now,
             ))
@@ -89,23 +89,21 @@ pub fn serve_customization_change(
         );
     }
     let runtime = projects.runtime();
-    let kept = body
+    let outcome = body
         .object_request::<Customization>()
-        .and_then(|customization| {
-            runtime.customize(&customization, expected_of(if_match).as_ref())
-        });
-    match kept {
-        Ok(kept) => send(
+        .and_then(|customization| runtime.customize(&customization, base_of(if_match).as_ref()));
+    match outcome {
+        Ok(snapshot) => send(
             StatusCode::OK,
             to_json(&stamped(
                 CustomizationAnswer {
-                    customization: &kept.customization,
+                    customization: &snapshot.customization,
                 },
                 runtime.clock().now(),
             ))
             .into_bytes(),
             "application/json",
-            Some(&tag_of(&kept.revision)),
+            Some(&tag_of(&snapshot.revision)),
             &[],
         ),
         Err(e) => error_response(&e),

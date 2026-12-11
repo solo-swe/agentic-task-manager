@@ -254,14 +254,14 @@ A new section of Settings, after Appearance. In the app, it's in Settings (⌘, 
 settings are. In the web app, today's settings are a small popup under the ⋯ button at the top right (mode, theme,
 auto-refresh). Customization needs more room, so the popup gets a *Customize…* entry that opens it as a dialog.
 
-```wireframe {alt="Settings, Customization: the default project view and the All Projects view as ordered lists with checkboxes, a project's own view, then cards and pills"}
+```wireframe {alt="Settings, Customization: the project view and the All Projects view as ordered lists with checkboxes, then cards and pills"}
 window "Settings ▸ Customization" device=desktop:
   row:
     col 200:
       button "Appearance"
       button "Customization" primary
     col fill:
-      section "Default project view" id=ptabs:
+      section "Project view" id=ptabs:
         checkbox "⠿ Kanban" checked
         checkbox "⠿ Task List"
         checkbox "⠿ Dependencies"
@@ -281,8 +281,6 @@ window "Settings ▸ Customization" device=desktop:
         checkbox "⠿ Timeline"
         checkbox "⠿ Progress"
         checkbox "⠿ Agents"
-      section "ATM view" id=projview:
-        checkbox "Use the default project view" checked
       section "Task cards" id=chips:
         checkbox "⠿ Priority · as text" checked
         checkbox "⠿ Kind · as text"
@@ -297,25 +295,22 @@ window "Settings ▸ Customization" device=desktop:
         button "Back to the defaults"
 annotation "Checked: shown; drag ⠿, or ⌥↑ ⌥↓, to reorder" target="ptabs" position=left
 annotation "Text or color, chosen per chip" target="chips" position=left
-annotation "One per project; unchecked, the project gets its own tabs" target="projview" position=left
 ```
 
 ### 5.1 Views: which tabs, in which order
 
 A **view** is the set of tabs a page shows, in its order. Customization names them for what they set (Ebru, CR-279):
 
-- **Default project view:** the tabs every project shows, unless it has its own.
+- **Project view:** the tabs every project shows.
 - **All Projects view:** All Projects' tabs.
-- **A project's own view** (*ATM view*, *CMD view*, …): one per project, starting as *Use the default project view*.
-  Unchecked, that project gets its own tabs and order, starting from a copy of the default. Also reached from a
-  project's row: right-click ▸ *Customize ATM view…*.
+
+A project with a view of its own is for later (Hakan, CR-324): one Project view for every project for now.
 
 Each view is an ordered list, each tab checked or not; drag (or ⌥↑ and ⌥↓) to reorder. At least one tab stays
 checked in each: the last one can't be unchecked.
 
-- **Defaults:** the default project view shows **Kanban** only; the All Projects view shows **Overview** only, with
-  its timeline strip (`AllTimelineStrip`) hidden. The strip's checkbox sits under Overview. No project has its own
-  view until you give it one.
+- **Defaults:** the Project view shows **Kanban** only; the All Projects view shows **Overview** only, with its
+  timeline strip (`AllTimelineStrip`) hidden. The strip's checkbox sits under Overview.
 - The views are yours, the same in the app and the web app (§6).
 - **Per project: tabs only, for now.** The chips and the pills stay one setting for every project (§10.9).
 - **Beyond tabs** (Ebru, CR-279): customizing the layout itself (where the sidebar, the header and the pills go) is a
@@ -450,8 +445,8 @@ once it has been used (ATM-916; §10.9 is ATM-915).
    a later task, with some research (§11).
 8. ~~**Where All Projects goes**~~ Decided (Ebru, CR-279): under the projects, set apart (outlined) and not
    reorderable (§3.1).
-9. **Per-project views beyond tabs:** a project's own view sets its tabs (§5.1). Should it set its chips and pills
-   too, or do those stay the same everywhere?
+9. **Per-project views:** for later (Hakan, CR-324): one Project view for every project (§5.1). If projects get views
+   of their own, should they set their chips and pills too, or do those stay the same everywhere?
 
 ## 11. Tasks
 
@@ -466,8 +461,7 @@ The sprint's tasks, in order, each as it stands with this design's details:
 5. **ATM-906, the pills:** §5.3.
 6. **ATM-907, the leftover workspace selector:** §4's last point.
 
-ATM-903's description changes with §5.1: views (default, All Projects, a project's own), not one list for every
-project.
+ATM-903's description changes with §5.1: two views (Project and All Projects), not one list for every page.
 
 Then the Gamification sprint's designs (ATM-888, ATM-882, ATM-881, ATM-793) are revised as §8 says.
 
@@ -475,5 +469,5 @@ Then the Gamification sprint's designs (ATM-888, ATM-882, ATM-881, ATM-793) are 
 - **ATM-912:** what a task card shows by default: research with users, then the default chips (§5.2).
 - **ATM-913:** a simpler code review page, with fewer and clearer buttons (§2.1).
 - **ATM-914:** customizing the layout itself, beyond tabs (§5.1).
-- **ATM-915:** a project's own view setting its chips and pills too (§10.9).
+- **ATM-915:** a project's own view, its tabs, and its chips and pills too (§10.9).
 - **ATM-916:** revisiting the first iteration's open choices (§10.3 to §10.6).

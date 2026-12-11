@@ -63,10 +63,16 @@ describe('loadCustomization', () => {
 describe('saveCustomization', () => {
   it('in the app, its command with the revision; the answer what it kept', async () => {
     app.invoke.mockResolvedValueOnce({ customization: { x: 2 }, revision: 'r2' });
-    expect(await saveCustomization(c, 'r1')).toEqual({ ok: true, kept: { customization: { x: 2 }, revision: 'r2' } });
+    expect(await saveCustomization(c, 'r1')).toEqual({
+      ok: true,
+      snapshot: { customization: { x: 2 }, revision: 'r2' },
+    });
     expect(app.invoke).toHaveBeenCalledWith('customize', { customization: c, revision: 'r1' });
     app.invoke.mockResolvedValueOnce(null);
-    expect(await saveCustomization(c, null)).toEqual({ ok: true, kept: { customization: undefined, revision: null } });
+    expect(await saveCustomization(c, null)).toEqual({
+      ok: true,
+      snapshot: { customization: undefined, revision: null },
+    });
   });
 
   it('in the app, a conflict is told apart from another refusal', async () => {
@@ -83,7 +89,7 @@ describe('saveCustomization', () => {
     const fetch = vi.fn(async () => json({ customization: { x: 2 } }, 200, '"r2"'));
     expect(await saveCustomization(c, 'r1', fetch)).toEqual({
       ok: true,
-      kept: { customization: { x: 2 }, revision: 'r2' },
+      snapshot: { customization: { x: 2 }, revision: 'r2' },
     });
     expect(fetch).toHaveBeenCalledWith(CUSTOMIZATION_URL, {
       method: 'PUT',
