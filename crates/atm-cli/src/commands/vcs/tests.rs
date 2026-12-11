@@ -5,7 +5,8 @@ use atm_common::Result;
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, command, folder, meta_now, nowhere, printed, stored_tasks,
+    DRY, JSON, TEXT, command, folder, folder_in_repository, meta_now, nowhere, printed,
+    stored_tasks,
 };
 use super::{VcsCommand, run};
 use crate::commands::{Context, WorkingFolder};
@@ -103,6 +104,48 @@ fn a_merge_is_recorded_once_and_says_which_releases_it_completes() {
     let again: Value =
         serde_json::from_str(&vcs(&mut f, &["pushed", "--pr", "5"], JSON).unwrap()).unwrap();
     assert_eq!(again["tasks"], json!([]));
+}
+
+/// A release still waiting on more than one task says them in the plural
+#[test]
+fn a_release_waiting_on_several_tasks_says_them_all() {
+    let mut f = folder(
+        json!([
+            {"id": "T-1", "status": "done", "type": "feature", "release": "2.0"},
+            {"id": "T-2", "status": "todo", "type": "feature", "release": "2.0"},
+            {"id": "T-3", "status": "todo", "type": "feature", "release": "2.0"}
+        ]),
+        json!([]),
+        json!({"releases": [{"id": "2.0", "state": "planned"}]}),
+    );
+    vcs(&mut f, &["pr", "T-1", "--number", "5", "--url", URL], TEXT).unwrap();
+    let merged = vcs(&mut f, &["pushed", "--pr", "5"], TEXT).unwrap();
+    assert!(
+        merged.ends_with("2.0 stays planned: T-2, T-3 are not merged yet.\n"),
+        "{merged}"
+    );
+}
+
+/// PR links moved from the old address are counted, in the singular or the plural
+#[test]
+fn the_pr_links_moved_are_counted() {
+    let old =
+        |n: u64| json!({"number": n, "url": format!("https://old.example/acme/app/pull/{n}")});
+    let mut f = folder(
+        json!([{"id": "T-1", "status": "done", "pr": old(5)}, {"id": "T-2", "status": "done", "pr": old(6)}]),
+        json!([]),
+        json!({}),
+    );
+    let set = [
+        "repository",
+        "https://github.com/acme/app",
+        "--from",
+        "https://old.example/acme/app",
+    ];
+    assert_eq!(
+        vcs(&mut f, &set, TEXT).unwrap(),
+        "Repository address set: https://github.com/acme/app (2 PR links moved from https://old.example/acme/app)\n"
+    );
 }
 
 /// The merge's time is a time, refused before anything is written
@@ -244,6 +287,76 @@ fn each_dry_run_says_the_command_it_would_run() {
             "{words:?}"
         );
     }
+}
+
+/// A repository with the task file, `a` and `src/a.rs` tracked, `src/b.rs` new
+fn repository() -> atm_lib::FakeRepository {
+    let mut repository = atm_lib::FakeRepository::with_files(&[
+        (".agentic-task-manager/tasks.json", "{}"),
+        ("a", "a"),
+        ("src/a.rs", "fn a() {}"),
+    ]);
+    repository.file("src/b.rs").data = b"fn b() {}".to_vec();
+    repository
+}
+
+fn working() -> Value {
+    json!([{"id": "T-1", "name": "Fix it", "type": "bugfix", "status": "in_progress"}])
+}
+
+/// A commit is the files named and those changed under the folders named (each once), with the task file: said with
+/// its files, as JSON the commit made
+#[test]
+fn a_commit_is_the_files_and_folders_named_and_said_with_its_files() {
+    let repository = repository();
+    let mut f = folder_in_repository(working(), &repository);
+    let out = vcs(
+        &mut f,
+        &[
+            "commit", "T-1", "--file", "a", "--file", "src/b.rs", "--dir", "src",
+        ],
+        TEXT,
+    )
+    .unwrap();
+    let log = repository.commit_log();
+    assert_eq!(log.len(), 1);
+    let files: Vec<&str> = log[0]
+        .files
+        .iter()
+        .map(atm_common::ProjectPath::as_str)
+        .collect();
+    assert!(
+        files.contains(&"a") && files.contains(&"src/b.rs"),
+        "{files:?}"
+    );
+    assert_eq!(
+        files.iter().filter(|f| **f == "src/b.rs").count(),
+        1,
+        "once"
+    );
+    let (said, listed) = out.trim_end().split_once("\n  ").unwrap();
+    assert!(said.starts_with("T-1: committed "), "{out}");
+    assert_eq!(listed, files.join(", "));
+    let mut again = folder_in_repository(working(), &repository);
+    let made: Value =
+        serde_json::from_str(&vcs(&mut again, &["commit", "T-1", "--file", "a"], JSON).unwrap())
+            .unwrap();
+    assert!(made["files"].is_array(), "{made}");
+}
+
+/// An existing commit recorded on the task: said, or as JSON
+#[test]
+fn an_existing_commit_is_recorded_on_its_task() {
+    let repository = repository();
+    let mut f = folder_in_repository(working(), &repository);
+    vcs(&mut f, &["commit", "T-1", "--file", "a"], TEXT).unwrap();
+    let sha = repository.commit_log()[0].sha.to_string();
+    let out = vcs(&mut f, &["commit", "T-1", "--record", &sha], TEXT).unwrap();
+    assert!(out.contains(&sha[..7]), "{out}");
+    let recorded: Value =
+        serde_json::from_str(&vcs(&mut f, &["commit", "T-1", "--record", &sha], JSON).unwrap())
+            .unwrap();
+    assert!(recorded.is_object(), "{recorded}");
 }
 
 #[test]

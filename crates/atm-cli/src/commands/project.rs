@@ -175,7 +175,6 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
                 return Ok(());
             }
             let key = ProjectKey::parse(key.trim())?;
-            let workspaces = folder.workspaces()?;
             let project = folder.project()?;
             // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
             let legacy = !atm_common::keys::keys_format(project.store().record()?);
@@ -189,7 +188,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             } else {
                 atm_lib::settings::set_project_key(project, &key)?
             };
-            let others = workspaces.key_users(set.to.as_str(), project.address().as_ref());
+            let others = atm_lib::check::key_users(project, set.to.as_str());
             let migrated = if legacy {
                 super::db::maintenance(project)?.migrate_to_keys()?
             } else {
@@ -317,17 +316,19 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
         String::new()
     };
     let what = if renamed.from == renamed.to {
-        format!("Relabelled the {list} {} “{}”", renamed.from, renamed.label)
+        format!("Relabeled the {list} {} “{}”", renamed.from, renamed.label)
     } else {
         format!(
             "Renamed the {list} {} to {} (“{}”)",
             renamed.from, renamed.to, renamed.label
         )
     };
-    println!(
-        "{what}: {n} task{}{archived} use it.",
-        if n == 1 { "" } else { "s" }
-    );
+    let (tasks, use_) = if n == 1 {
+        ("task", "uses")
+    } else {
+        ("tasks", "use")
+    };
+    println!("{what}: {n} {tasks}{archived} {use_} it.");
     Ok(())
 }
 
@@ -361,7 +362,6 @@ fn inbox_lines(
 /// # Errors
 /// An unknown sprint or release in the scope; task data that can't be read.
 pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
-    let cwd = folder.path();
     match command {
         ProjectCommand::Status {
             sprint,
@@ -377,6 +377,8 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                 component,
                 ..Filters::default()
             };
+            // The labels of the lines printed for people, of the project as it is now
+            let labels = (!ctx.json).then(|| super::Labeler::open(folder));
             let project = folder.project()?;
             let status = status_report(project, &filters)?;
             // Another registered project with this project's key (ADR-007 §8)
@@ -393,7 +395,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
             // other registered projects' about what this one left there
             let questions = atm_lib::inbox::questions_waiting(project)?;
             let asked_elsewhere = atm_lib::inbox::asked_elsewhere(project).unwrap_or_default();
-            if ctx.json {
+            let Some(labels) = labels else {
                 let output = StatusOutput {
                     report: &status.report,
                     key_warning: shared.as_deref(),
@@ -409,38 +411,36 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                         .collect(),
                 };
                 print_json(&output);
-            } else {
-                let labels = super::Labeler::open(cwd);
-                let sprints =
-                    atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
-                        .map(|v| {
-                            v.sprints
-                                .iter()
-                                .map(|s| (s.id().to_string(), s.state().name().to_string()))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                let with = StatusText {
-                    labels: &labels,
-                    sprints,
-                    all,
-                };
-                for line in status_lines(&status, &with) {
-                    crate::output::emit(&line);
-                }
-                if let Some(line) = forecast_line(&forecast.forecast) {
-                    crate::output::emit(&labels.text(&line));
-                }
-                for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
-                    crate::output::emit(&line);
-                }
-                if let Some(warning) = shared {
-                    crate::output::emit(&format!(
-                        "{} {}",
-                        crate::output::warning_prefix(),
-                        labels.text(&warning)
-                    ));
-                }
+                return Ok(());
+            };
+            let sprints = atm_common::vocabulary::Vocabulary::of_record(project.store().record()?)
+                .map(|v| {
+                    v.sprints
+                        .iter()
+                        .map(|s| (s.id().to_string(), s.state().name().to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let with = StatusText {
+                labels: &labels,
+                sprints,
+                all,
+            };
+            for line in status_lines(&status, &with) {
+                crate::output::emit(&line);
+            }
+            if let Some(line) = forecast_line(&forecast.forecast) {
+                crate::output::emit(&labels.text(&line));
+            }
+            for line in inbox_lines(inbox_open, questions, &asked_elsewhere) {
+                crate::output::emit(&line);
+            }
+            if let Some(warning) = shared {
+                crate::output::emit(&format!(
+                    "{} {}",
+                    crate::output::warning_prefix(),
+                    labels.text(&warning)
+                ));
             }
             Ok(())
         }

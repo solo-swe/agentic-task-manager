@@ -155,6 +155,32 @@ fn a_refused_add_prints_nothing_and_writes_nothing() {
     assert_eq!(meta_now(&mut f).get("components"), None);
 }
 
+/// A component named by what can't be an ID is none of the project's, said with those there are; one added again is
+/// refused
+#[test]
+fn a_component_that_cant_be_one_is_said_with_those_there_are() {
+    let mut none = folder(tasks(), json!([]), json!({}));
+    assert_eq!(
+        run(Options::default().edit("no such"), TEXT, &mut none)
+            .unwrap_err()
+            .to_string(),
+        "no component 'no such'; the components: none yet"
+    );
+    let mut f = folder(
+        tasks(),
+        json!([]),
+        json!({"components": [{"id": "ui", "paths": []}, {"id": "api", "paths": []}]}),
+    );
+    assert_eq!(
+        run(Options::default().edit("no such"), TEXT, &mut f)
+            .unwrap_err()
+            .to_string(),
+        "no component 'no such'; the components: ui, api"
+    );
+    assert!(run(Options::default().add("ui"), TEXT, &mut f).is_err());
+    assert_eq!(printed(), "");
+}
+
 #[test]
 fn an_edit_says_what_changed_what_moved_or_that_nothing_did() {
     let mut f = folder(

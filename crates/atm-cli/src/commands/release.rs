@@ -362,21 +362,21 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let edit = release_edit(name, target.as_deref())?;
             let project = folder.project()?;
             let release_id = release_to_find(project, &release_id)?;
-            let (edited, changed) = if fields {
-                let (release, changed) = edit_release(project, &release_id, &edit)?;
-                (Some(release), changed)
-            } else {
-                (None, Vec::new())
-            };
-            let marked = match &mark {
-                Some(mark) => Some(mark_release(project, &release_id, mark, force)?),
-                None => None,
-            };
-            // The release as the last change left it: without a mark, the fields were edited
-            let release = match (&marked, edited) {
-                (Some(m), _) => m.release.clone(),
-                (None, Some(release)) => release,
-                (None, None) => return Ok(()),
+            // The release as the last change left it: without a mark, the fields are edited
+            let (release, changed, marked) = match &mark {
+                None => {
+                    let (release, changed) = edit_release(project, &release_id, &edit)?;
+                    (release, changed, None)
+                }
+                Some(mark) => {
+                    let changed = if fields {
+                        edit_release(project, &release_id, &edit)?.1
+                    } else {
+                        Vec::new()
+                    };
+                    let marked = mark_release(project, &release_id, mark, force)?;
+                    (marked.release.clone(), changed, Some(marked))
+                }
             };
             if ctx.json {
                 let details = ReleaseDetails::of(release);

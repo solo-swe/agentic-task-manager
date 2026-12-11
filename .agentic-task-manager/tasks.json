@@ -14332,11 +14332,11 @@
       "description": "Step 5 of the plan to 100% unit coverage. The menu's what-to-show taken out of `refresh` into a function and tested (only `set_menu` stays an adapter), the session's restore against the mock's screens, `external.rs`, `state.rs`, the rest of reads, workspaces and reviews.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T06:09:21Z",
+      "updated_at": "2026-12-11T06:22:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14348,7 +14348,44 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 950,
       "started_at": "2026-12-11T06:09:21Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "132aefdaab655ed974605a99f60b9aeaba478aab",
+      "code_reviews": [
+        {
+          "id": "01a263c2-f0ef-70bb-9489-9ab9a51f54c3",
+          "ref": "CR-313"
+        }
+      ],
+      "review_requested_at": "2026-12-11T06:20:49Z",
+      "notes": [
+        {
+          "at": "2026-12-11T06:20:49Z",
+          "kind": "review",
+          "text": "CR-313: The app unit-tested case by case, every command through the IPC on the mock",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T06:22:03Z",
+          "kind": "note",
+          "text": "Approved: in CR-313 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T06:22:08Z",
+          "kind": "outcome",
+          "text": "The app at 91.54 percent unit coverage, every command called through the IPC on the mock, the real app lines left for ATM-955, approved in CR-313",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T06:20:49Z",
+          "to": "2026-12-11T06:22:03Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T06:22:08Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d5ba6c0d54",
@@ -14361,11 +14398,11 @@
       "description": "Step 6 of the plan to 100% unit coverage. `db init` and `db migrate` on a folder project in a test folder outside git, `project key set` on an old project, `output.rs`, `commands.rs`, `vcs.rs`, the settings, `task state`, review talk, completion and the rest.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:56:21Z",
+      "updated_at": "2026-12-11T06:22:08Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14375,7 +14412,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 951
+      "number": 951,
+      "started_at": "2026-12-11T06:22:08Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d66778df7f",

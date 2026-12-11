@@ -88,6 +88,21 @@ impl<'a> WorkingFolder<'a> {
         }
     }
 
+    /// The folder at `path`, in `runtime`, run in by `runner`, its project opened from the folder when first asked for.
+    #[cfg(test)]
+    pub fn in_runtime(
+        path: &'a std::path::Path,
+        runtime: atm_lib::AtmRuntime,
+        runner: atm_common::Actor,
+    ) -> Self {
+        Self {
+            path,
+            runtime: std::cell::OnceCell::from(runtime),
+            project: None,
+            runner: Some(runner),
+        }
+    }
+
     /// Where it is.
     #[must_use]
     pub fn path(&self) -> &'a std::path::Path {
@@ -284,26 +299,33 @@ pub fn labeled(cwd: &std::path::Path, text: &str) -> String {
     if !has_uuid(text) {
         return text.to_string();
     }
-    LABELER.with(|cell| {
-        let mut shared = cell.borrow_mut();
-        if shared
-            .as_ref()
-            .is_none_or(|(dir, labeler)| dir != cwd || labeler.stale())
-        {
-            *shared = Some((cwd.to_path_buf(), Labeler::open(cwd)));
-        }
-        let (out, missed) = shared.as_ref().map_or_else(
-            || (text.to_string(), false),
-            |(_, labeler)| labeler.labels(text),
-        );
-        if !missed {
-            return out;
-        }
-        let fresh = Labeler::open(cwd);
-        let out = fresh.text(text);
-        *shared = Some((cwd.to_path_buf(), fresh));
-        out
-    })
+    let open = |cwd: &std::path::Path| Labeler::open(&WorkingFolder::new(cwd));
+    LABELER.with(|cell| relabeled(&mut cell.borrow_mut(), cwd, text, open))
+}
+
+/// `text` labeled by the labeler `shared` keeps (with the folder it is of): one opened by `open` when it keeps none, one
+/// of another folder, or one whose task file changed since; opened again when `text` names a task it doesn't know.
+fn relabeled(
+    shared: &mut Option<(std::path::PathBuf, Labeler)>,
+    cwd: &std::path::Path,
+    text: &str,
+    open: impl Fn(&std::path::Path) -> Labeler,
+) -> String {
+    if shared
+        .as_ref()
+        .is_some_and(|(dir, labeler)| dir != cwd || labeler.stale())
+    {
+        *shared = None;
+    }
+    let (_, labeler) = shared.get_or_insert_with(|| (cwd.to_path_buf(), open(cwd)));
+    let (out, missed) = labeler.labels(text);
+    if !missed {
+        return out;
+    }
+    let fresh = open(cwd);
+    let out = fresh.text(text);
+    *shared = Some((cwd.to_path_buf(), fresh));
+    out
 }
 
 thread_local! {
@@ -340,21 +362,18 @@ fn task_file_stamp(project: &atm_lib::Project) -> Option<(u64, std::time::System
 }
 
 impl Labeler {
-    /// The labeler of the project in `cwd`, opened in atm's runtime as its configuration has it (one that can't be
-    /// opened leaves texts as they are).
+    /// The labeler of the project in `folder`, opened in its runtime (one that can't be opened leaves texts as they
+    /// are).
     #[must_use]
-    pub fn open(cwd: &std::path::Path) -> Self {
-        let project = WorkingFolder::new(cwd)
-            .open(cwd, false)
-            .ok()
-            .map(|project| {
-                let archive: Vec<atm_common::Task> = project
-                    .store()
-                    .list_archived()
-                    .map(|a| a.into_iter().cloned().collect())
-                    .unwrap_or_default();
-                (project, archive)
-            });
+    pub fn open(folder: &WorkingFolder) -> Self {
+        let project = folder.open(folder.path(), false).ok().map(|project| {
+            let archive: Vec<atm_common::Task> = project
+                .store()
+                .list_archived()
+                .map(|a| a.into_iter().cloned().collect())
+                .unwrap_or_default();
+            (project, archive)
+        });
         let read = project.as_ref().and_then(|(p, _)| task_file_stamp(p));
         Labeler { project, read }
     }

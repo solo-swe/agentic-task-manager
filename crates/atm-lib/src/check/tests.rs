@@ -344,29 +344,53 @@ fn an_inbox_atm_cant_read_is_an_error() {
 /// ADR-007 §8: another project in the workspaces with this one's key, in any case, is named with its workspace
 #[test]
 fn another_registered_project_with_the_same_key_is_warned_about() {
-    let home = atm_common::test_dir::TestDir::new();
-    let other = home.with_file(
-        &format!("other/{}/tasks.json", atm_common::TASK_DIR),
-        r#"{"meta": {"id": "other-id", "project": "other", "format": 2, "key": "atm", "next_number": 1}, "tasks": []}"#,
-    );
-    let folder = other.parent().unwrap().parent().unwrap();
-    let meta = json!({"format": 2, "key": "ATM", "next_number": 1});
-    let store = atm_db::MemoryStore::new(vec![], vec![], meta.as_object().unwrap()).unwrap();
-    let project = crate::runtime::MemoryRuntime::of(store)
-        .with_state_dir(home.path())
-        .open("p1");
-    crate::Workspaces::at(&project.state_dir())
-        .default_workspace()
-        .add_project(Some(&folder.to_string_lossy()), home.path())
-        .unwrap();
+    let project = keyed_projects().open("p1");
     assert_eq!(
         super::shared_key_warning(&project, Some("ATM")).as_deref(),
         Some(
-            "Two projects in your workspaces use the key ATM (other (workspace default)): their keys read the same \
-             across projects, so they show by UUID there; rename one with `atm project key set`"
+            "Two projects in your workspaces use the key ATM (p2 (workspace default), p2 (workspace work)): their keys \
+             read the same across projects, so they show by UUID there; rename one with `atm project key set`"
         )
     );
-    assert_eq!(super::shared_key_warning(&project, Some("XYZ")), None);
+    assert_eq!(
+        super::shared_key_warning(&project, Some("XYZ"))
+            .as_deref()
+            .map(|w| w.contains("p3")),
+        Some(true)
+    );
+    assert_eq!(super::shared_key_warning(&project, Some("NONE")), None);
+    assert_eq!(super::shared_key_warning(&project, None), None);
+}
+
+/// An atm whose `default` workspace lists `p1` (key `ATM`), `p2` (`atm`) and `p3` (`XYZ`), and whose `work` lists `p2`
+/// again
+fn keyed_projects() -> crate::runtime::MemoryRuntime {
+    let keyed = |key: &str| {
+        let meta = json!({"format": 2, "key": key, "next_number": 1});
+        atm_db::MemoryStore::new(vec![], vec![], meta.as_object().unwrap()).unwrap()
+    };
+    crate::runtime::MemoryRuntime::of(keyed("ATM"))
+        .listing("default", "p2", keyed("atm"))
+        .listing("default", "p3", keyed("XYZ"))
+        .listing("work", "p2", keyed("atm"))
+}
+
+/// The projects with a key, in any case, are found in every workspace that lists them, the one asking left out
+#[test]
+fn the_projects_sharing_a_key_are_found_in_every_workspace_but_the_one_asking() {
+    let runtime = keyed_projects();
+    let work = atm_common::WorkspaceId::parse("work").unwrap();
+    let default = atm_common::WorkspaceId::parse("default").unwrap();
+    assert_eq!(
+        super::key_users(&runtime.open("p1"), "ATM"),
+        [(default.clone(), "p2".to_owned()), (work, "p2".to_owned())]
+    );
+    assert_eq!(super::key_users(&runtime.open("p3"), "xyz"), []);
+    assert_eq!(
+        super::key_users(&runtime.open("p3"), "atm")[0],
+        (default, "p1".to_owned())
+    );
+    assert_eq!(super::key_users(&runtime.open("p1"), "NONE"), []);
 }
 
 #[test]

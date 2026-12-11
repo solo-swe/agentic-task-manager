@@ -177,6 +177,25 @@ fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and
     );
 }
 
+/// Claude Code's settings file, atm's hook's, is the project's, else the one in the runtime's home
+#[test]
+fn the_hooks_file_is_the_projects_else_the_one_in_the_runtimes_home() {
+    let harnesses = crate::runtime::MemoryRuntime::default()
+        .in_environment(atm_common::environment::FakeEnvironment::of(&[(
+            "HOME", "/h",
+        )]))
+        .runtime()
+        .harnesses();
+    assert_eq!(
+        harnesses.hooks_file(Some(Path::new("/p"))),
+        Path::new("/p/.claude/settings.json")
+    );
+    assert_eq!(
+        harnesses.hooks_file(None),
+        Path::new("/h/.claude/settings.json")
+    );
+}
+
 /// What a runtime's harnesses install, they report and uninstall: in the test's own home and state folders
 #[test]
 fn a_runtimes_harnesses_install_report_and_uninstall_in_its_folders() {

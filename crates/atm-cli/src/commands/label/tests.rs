@@ -1,15 +1,13 @@
 //! `atm label rename` on a project in memory: what it says for each count, its JSON, a refusal that changes nothing,
 //! and a dry run that opens no project.
 
-use std::path::Path;
-
 use serde_json::json;
 
 use super::super::test_project::{
-    JSON, TEXT, archived_tasks, printed, printed_json, project, project_with, stored_tasks,
+    DRY, JSON, TEXT, archived_tasks, folder, nowhere, printed, printed_json, project, project_with,
+    stored_tasks,
 };
 use super::{LabelCommand, rename, run};
-use crate::commands::{Context, WorkingFolder};
 
 #[test]
 fn the_label_is_renamed_on_every_task_and_said_with_the_count_and_the_archived_ones() {
@@ -62,21 +60,26 @@ fn a_name_atm_refuses_or_a_label_no_task_has_prints_nothing_and_changes_nothing(
     assert_eq!(stored_tasks(&p)[0]["labels"], json!(["ui"]));
 }
 
-#[test]
-fn a_dry_run_says_what_it_would_do_without_opening_a_project() {
-    let dry = Context {
-        json: false,
-        dry_run: true,
-    };
-    let command = LabelCommand::Rename {
+fn renaming() -> LabelCommand {
+    LabelCommand::Rename {
         label: "ui".into(),
         new: "front".into(),
-    };
-    run(
-        command,
-        dry,
-        &mut WorkingFolder::new(Path::new("/no/project/here")),
-    )
-    .unwrap();
+    }
+}
+
+#[test]
+fn a_dry_run_says_what_it_would_do_without_opening_a_project() {
+    run(renaming(), DRY, &mut nowhere()).unwrap();
     assert_eq!(printed(), "[dry-run] would rename the label ui to front\n");
+}
+
+#[test]
+fn the_command_renames_in_the_folders_project() {
+    let mut f = folder(
+        json!([{"id": "T-1", "labels": ["ui"]}]),
+        json!([]),
+        json!({}),
+    );
+    run(renaming(), TEXT, &mut f).unwrap();
+    assert_eq!(printed(), "Renamed the label ui to front on 1 task.\n");
 }

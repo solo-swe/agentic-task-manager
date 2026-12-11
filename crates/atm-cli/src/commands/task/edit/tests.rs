@@ -125,6 +125,40 @@ fn a_dry_run_finds_the_task_and_its_references_first_and_writes_nothing() {
     assert_eq!(printed(), "");
 }
 
+/// The sprint, type, priority and release given are the project's: a sprint by its name, the backlog for none; one
+/// that isn't refuses the edit
+#[test]
+fn the_sprint_type_priority_and_release_are_the_projects() {
+    let mut f = folder(
+        json!([{"id": "T-1", "status": "todo", "type": "feature"}]),
+        json!([]),
+        json!({"sprints": [{"id": "S", "state": "planned"}], "releases": [{"id": "1.0", "state": "planned"}]}),
+    );
+    let edit = [
+        "edit",
+        "T-1",
+        "--sprint",
+        "S",
+        "--type",
+        "bugfix",
+        "--priority",
+        "P1",
+        "--release",
+        "1.0",
+    ];
+    assert_eq!(
+        task(&mut f, &edit, TEXT).unwrap(),
+        "T-1: changed sprint, type, priority, release\n"
+    );
+    task(&mut f, &["edit", "T-1", "--backlog"], TEXT).unwrap();
+    assert_eq!(first(&mut f).get("sprint"), None);
+    for option in ["--type", "--priority", "--release"] {
+        let refused = task(&mut f, &["edit", "T-1", option, "no such"], TEXT);
+        assert!(refused.is_err(), "{option}");
+    }
+    assert_eq!(printed(), "");
+}
+
 #[test]
 fn the_description_is_read_from_the_file_named() {
     let dir = TestDir::new();

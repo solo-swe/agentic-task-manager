@@ -12,7 +12,8 @@ const ALLOWED = {
   // What the file stores share (ATM-563): git, the lock, the watcher
   'crates/atm-fs': ['atm-common'],
   'crates/atm-db': ['atm-common', 'atm-fs'],
-  'crates/atm-vcs': ['atm-common', 'atm-db'],
+  // The git atm-fs runs for every store (ATM-949)
+  'crates/atm-vcs': ['atm-common', 'atm-db', 'atm-fs'],
   // The code review tool (docs/code-review-design.md §3.1, ATM-561): a component of its own, which knows a task only
   // as a key; never atm-db or atm-lib
   'crates/atm-review': ['atm-common', 'atm-fs', 'atm-vcs'],

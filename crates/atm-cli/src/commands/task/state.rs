@@ -219,7 +219,7 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
 }
 
 /// On stderr, the claims a command found expired (their tasks went back to to do).
-fn report_expired(expired: &[atm_common::Claim]) {
+pub(crate) fn report_expired(expired: &[atm_common::Claim]) {
     for claim in expired {
         eprintln!(
             "atm: lease of {} by {} expired; it is available again",

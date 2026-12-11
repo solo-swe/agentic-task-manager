@@ -45,10 +45,7 @@ pub fn read_option_file(cwd: &Path, option: &str, file: &str) -> Result<String> 
     if !meta.is_file() {
         return Err(refused("not a regular file".into()));
     }
-    if meta.len() > MAX_OPTION_FILE {
-        return Err(refused("larger than 1 MiB".into()));
-    }
-    // Read no more than the limit, should it grow meanwhile
+    // Read no more than one byte past the limit, however large it is or grows meanwhile
     let mut bytes = Vec::new();
     std::fs::File::open(&path)
         .and_then(|f| f.take(MAX_OPTION_FILE + 1).read_to_end(&mut bytes))

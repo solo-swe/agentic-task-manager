@@ -111,17 +111,7 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         args.claim,
         args.status.as_deref(),
     )?;
-    for claim in &result.expired {
-        eprintln!(
-            "atm: lease of {} by {} expired; it is available again",
-            claim
-                .task()
-                .map_or_else(|| "None".to_string(), ToString::to_string),
-            claim
-                .agent()
-                .map_or_else(|| "None".to_string(), ToString::to_string)
-        );
-    }
+    super::task::state::report_expired(&result.expired);
     if ctx.json {
         // Whether the agent's reviews are watched (ATM-642): the loop starts its watch first when not
         let watch = project

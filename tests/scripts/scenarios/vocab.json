@@ -63,7 +63,7 @@
     },
     "args": ["project", "vocab", "rename", "priority", "P2", "normal"],
     "expect": {
-      "stdoutIncludes": ["Renamed the priority P2 to normal", "1 task use it."],
+      "stdoutIncludes": ["Renamed the priority P2 to normal", "1 task uses it."],
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {

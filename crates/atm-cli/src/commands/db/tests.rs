@@ -1,17 +1,18 @@
 //! `atm db` on a project in memory: what the archive moves, keeps and says, what comes back from it, the merge driver
-//! on files of the test's own, and what each refuses or would do. The task files' moves (migrate, init) are the
-//! store's, through git: the CLI suite's.
+//! on files of the test's own, and what each refuses or would do; `init` and `migrate` on a project in a test folder
+//! outside git (what they do in git is the CLI suite's, what `init` says of it [`init_lines`]'s).
 
 use atm_common::Result;
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, folder_with_inbox, nowhere,
-    printed, printed_err, stored_tasks,
+    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, folder_with_inbox, meta_now,
+    nowhere, printed, printed_err, project_folder_in, stored_tasks,
 };
-use super::{DbCommand, describe_ids, run};
+use super::{DbCommand, describe_ids, init_lines, run};
 use crate::commands::{Context, WorkingFolder};
+use atm_lib::settings::ProjectSetup;
 
 fn db(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
     run(command::<DbCommand>(words), ctx, f)?;
@@ -161,15 +162,112 @@ fn the_inboxs_decided_items_are_archived_and_brought_back() {
     );
 }
 
-/// A sprint whose name can't be one is none to archive
+/// A sprint whose name can't be one is none to archive, as is one the project doesn't have
 #[test]
 fn a_sprint_that_cant_be_one_is_refused() {
-    assert_eq!(
-        db(&mut finished(), &["archive", "--sprint", "../x"], TEXT)
-            .unwrap_err()
-            .to_string(),
-        "no sprint '../x'"
+    for name in ["../x", " padded "] {
+        assert_eq!(
+            db(&mut finished(), &["archive", "--sprint", name], TEXT)
+                .unwrap_err()
+                .to_string(),
+            format!("no sprint {}", atm_common::quote::quoted(name))
+        );
+    }
+}
+
+/// A task in both files (a move cut short) stays in tasks.json and loses its archived copy, said; finished tasks kept
+/// for one reason are said together
+#[test]
+fn an_interrupted_moves_copy_is_dropped_and_tasks_kept_alike_are_said_together() {
+    let recent = |id: &str| json!({"id": id, "status": "done", "type": "feature", "completed_at": "2026-01-01T00:00:00Z"});
+    let mut f = folder(
+        json!([recent("T-2"), recent("T-4"), {"id": "T-5", "status": "todo", "type": "feature"}]),
+        json!([{"id": "T-5", "status": "todo", "type": "feature"}]),
+        json!({}),
     );
+    assert_eq!(
+        db(&mut f, &["archive"], TEXT).unwrap(),
+        "Kept T-5 in tasks.json and dropped the archive's copy (an interrupted move).\nNothing to archive.\n\
+         Kept 2 finished: T-2, T-4 (finished in the last 14 days).\n"
+    );
+    assert_eq!(archived_tasks(f.project().unwrap()), json!([]));
+}
+
+/// `db init` in a folder outside git: the project gets an ID and joins the default workspace, nothing set up for git
+#[test]
+fn init_gives_a_folders_project_an_id_and_lists_it() {
+    let dir = TestDir::new();
+    dir.with_file("meta.json", r#"{"project": "Shop"}"#);
+    let mut f = project_folder_in(&dir);
+    let out = db(&mut f, &["init", "--meta-file", "meta.json"], TEXT).unwrap();
+    let id = meta_now(&mut f)["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        out,
+        format!(
+            "Created tasks.json; meta: project\nGave this project an id ({id}) in tasks.json meta, for the dashboard's \
+             saved view.\nNot in a git repository: there is no merge driver to set up.\n"
+        )
+    );
+    let listed = f.workspaces().unwrap().default_workspace().entries().len();
+    assert_eq!(listed, 1);
+    // Again, as JSON: the meta file updates it, the ID is kept
+    let again: Value =
+        serde_json::from_str(&db(&mut f, &["init", "--meta-file", "meta.json"], JSON).unwrap())
+            .unwrap();
+    assert_eq!(
+        again,
+        json!({"meta": {"created": false, "keys": ["project"]}, "project_id": null,
+               "repository": null, "git": false, "gitattributes_added": false})
+    );
+}
+
+/// What `db init` says, for each part of its work
+#[test]
+fn init_says_what_it_did() {
+    let setup = |meta: Option<(bool, Vec<String>)>, git: bool, gitattributes_added: bool| {
+        init_lines(&ProjectSetup {
+            meta,
+            project_id: None,
+            repository: Some("https://example.com/shop".to_owned()),
+            git,
+            gitattributes_added,
+        })
+    };
+    assert_eq!(
+        setup(Some((false, Vec::new())), true, true),
+        [
+            "Updated tasks.json meta: -",
+            "Recorded the repository address (https://example.com/shop), for commit and PR links on the dashboard.",
+            "Registered the tasks.json merge driver (git config merge.atm) and added \
+             .agentic-task-manager/.gitattributes (staged).",
+        ]
+    );
+    assert_eq!(
+        setup(None, true, false)[1],
+        "Registered the tasks.json merge driver (git config merge.atm); .gitattributes already set."
+    );
+}
+
+/// `db migrate` in a folder whose task file an older atm left in `docs/`: moved into the task folder, said, as text
+/// or JSON
+#[test]
+fn migrate_moves_a_folders_old_task_file_in_and_says_so() {
+    let dir = TestDir::new();
+    dir.with_file("docs/tasks.json", r#"{"meta": {}, "tasks": []}"#);
+    let mut f = project_folder_in(&dir);
+    let out = db(&mut f, &["migrate"], TEXT).unwrap();
+    assert!(out.contains("tasks.json"), "{out}");
+    assert!(
+        dir.path()
+            .join(atm_common::TASK_DIR)
+            .join("tasks.json")
+            .is_file()
+    );
+    assert!(!dir.path().join("docs/tasks.json").exists());
+    let again: Value =
+        serde_json::from_str(&db(&mut project_folder_in(&dir), &["migrate"], JSON).unwrap())
+            .unwrap();
+    assert!(again.is_object(), "{again}");
 }
 
 #[test]
@@ -252,6 +350,39 @@ fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
     assert!(
         err.starts_with("atm: .agentic-task-manager/tasks.json has conflicting edits"),
         "{err}"
+    );
+}
+
+/// `db init` without a meta file, where there is no task file, writes none and says so; the merge driver refuses
+/// versions it can't read
+#[test]
+fn init_without_a_meta_file_and_a_merge_of_missing_versions() {
+    let dir = TestDir::new();
+    let mut f = project_folder_in(&dir);
+    assert_eq!(
+        db(&mut f, &["init"], TEXT).unwrap(),
+        "Not in a git repository: there is no merge driver to set up.\n"
+    );
+    let merged = run(
+        command(&["merge-driver", "base", "ours", "theirs"]),
+        TEXT,
+        &mut f,
+    );
+    assert!(merged.is_err());
+}
+
+/// Finished tasks brought back together are said to go again together
+#[test]
+fn finished_tasks_brought_back_together_are_said_in_the_plural() {
+    let mut f = folder(
+        json!([]),
+        json!([{"id": "T-0", "status": "done"}, {"id": "T-9", "status": "done"}]),
+        json!({}),
+    );
+    let out = db(&mut f, &["unarchive", "T-0", "T-9"], TEXT).unwrap();
+    assert!(
+        out.ends_with("T-0, T-9 are finished: the next `atm db archive` moves them back, unless reopened (`atm task state <id> todo --reason …`).\n"),
+        "{out}"
     );
 }
 

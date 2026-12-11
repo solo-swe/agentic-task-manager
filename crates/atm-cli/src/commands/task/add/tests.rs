@@ -267,6 +267,47 @@ fn an_entry_of_the_wrong_type_or_an_option_that_isnt_an_id_is_refused_and_adds_n
     assert!(added.get("sprint").is_none() && added.get("release").is_none());
 }
 
+/// A type or priority that can't be an ID is none of the project's, said with those there are, and adds nothing; a
+/// description file that can't be read refuses the task
+#[test]
+fn a_type_or_priority_that_cant_be_one_is_said_with_those_there_are() {
+    let dir = TestDir::new();
+    let mut f = folder_in(&dir, json!([]));
+    let unknown = |f: &mut WorkingFolder, type_: &str, priority: &str| {
+        let words = [
+            "add",
+            "--name",
+            "x",
+            "--type",
+            type_,
+            "--priority",
+            priority,
+        ];
+        task(f, &words, TEXT).unwrap_err().to_string()
+    };
+    let types = unknown(&mut f, "no such", "P1");
+    assert!(
+        types.starts_with("unknown type 'no such'; use one of feature, "),
+        "{types}"
+    );
+    let priorities = unknown(&mut f, "feature", "no such");
+    assert!(
+        priorities.starts_with("unknown priority 'no such'; use one of P0, "),
+        "{priorities}"
+    );
+    let missing = [
+        "add",
+        "--name",
+        "x",
+        "--type",
+        "feature",
+        "--description-file",
+        "d.md",
+    ];
+    assert!(task(&mut f, &missing, TEXT).is_err());
+    assert_eq!(stored(&mut f), json!([]));
+}
+
 #[test]
 fn a_note_is_added_by_its_writer_and_counted() {
     let mut f = folder(

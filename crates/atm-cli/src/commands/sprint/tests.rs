@@ -287,6 +287,50 @@ fn deleting_says_where_its_tasks_went_and_that_none_is_active_after_the_active_o
     );
 }
 
+/// A sprint with nothing to carry or move says only that it closed or went; one whose tasks wait for the sprint
+/// review says how many in the list
+#[test]
+fn an_empty_sprint_closes_and_goes_with_nothing_more_said_and_the_list_counts_the_review() {
+    let mut f = folder(
+        json!([{"id": "T-1", "status": "done", "sprint": "S", "sprint_review": "pending"}]),
+        json!([]),
+        json!({"sprints": [{"id": "S", "state": "planned"}, {"id": "E", "state": "planned"}]}),
+    );
+    run(SprintCommand::List { all: false }, TEXT, &mut f).unwrap();
+    let listed = printed();
+    assert!(
+        listed.contains("done 1 · 1 waiting for the sprint review"),
+        "{listed}"
+    );
+    run(close("E", None, None), TEXT, &mut f).unwrap();
+    assert_eq!(printed(), "Closed the sprint “E”: 0 done.\n");
+    run(delete("E", None), TEXT, &mut f).unwrap();
+    assert_eq!(printed(), "Deleted the sprint “E” (closed).\n");
+}
+
+/// Each command that changes a sprint says what it would do in a dry run, and opens no project
+#[test]
+fn each_change_says_what_it_would_do_in_a_dry_run() {
+    let rename = SprintCommand::Rename {
+        name: "S".into(),
+        new: "T".into(),
+        agent: None,
+    };
+    let start = SprintCommand::Start {
+        name: "S".into(),
+        agent: None,
+    };
+    for (command, would) in [
+        (rename, "rename the sprint S to T"),
+        (start, "start the sprint S"),
+        (close("S", None, None), "close the sprint S"),
+        (delete("S", None), "delete the sprint S"),
+    ] {
+        run(command, DRY, &mut nowhere()).unwrap();
+        assert_eq!(printed(), format!("[dry-run] would {would}\n"));
+    }
+}
+
 #[test]
 fn a_move_without_to_is_refused_as_a_usage_error_before_the_project_is_opened() {
     assert_eq!(

@@ -244,6 +244,25 @@ fn a_dry_run_says_each_option_given_and_opens_no_project() {
     }
 }
 
+/// What can't be a release's ID is none of the project's, said with those there are; a dry run with no option names
+/// the release alone
+#[test]
+fn a_release_that_cant_be_one_is_said_with_those_there_are_and_a_bare_dry_run_names_it() {
+    let mut f = in_memory(
+        json!([]),
+        json!([]),
+        json!({"releases": [{"id": "1.0", "name": "First one", "state": "planned"}]}),
+    );
+    assert_eq!(
+        run(edit("First one"), TEXT, &mut f)
+            .unwrap_err()
+            .to_string(),
+        "no release 'First one'; the releases: 1.0"
+    );
+    run(edit("1.0"), DRY, &mut nowhere()).unwrap();
+    assert_eq!(printed(), "[dry-run] would edit release 1.0\n");
+}
+
 #[test]
 fn force_without_released_is_refused_before_the_project_is_opened() {
     let forced = Edit {

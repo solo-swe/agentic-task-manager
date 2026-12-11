@@ -198,6 +198,57 @@ fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
     assert!(workspace(&f, &["add-project", "default", "nowhere"], TEXT).is_err());
 }
 
+/// A project whose folder is gone is pruned, said line by line or as JSON; removed as JSON it is the entry
+#[test]
+fn prune_removes_the_projects_whose_folder_is_gone() {
+    let dir = TestDir::new();
+    dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
+    dir.with_file("old/.agentic-task-manager/tasks.json", TASKS);
+    let f = folder_in(&dir, json!([]));
+    workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
+    json_of(&f, &["add-project", "default", "old"]);
+    std::fs::remove_dir_all(dir.path().join("old")).unwrap();
+    let pruned = workspace(&f, &["prune"], TEXT).unwrap();
+    assert!(
+        pruned.starts_with("Removed from default: ") && pruned.contains("  Web  "),
+        "{pruned}"
+    );
+    assert_eq!(pruned.lines().count(), 1, "{pruned}");
+    std::fs::remove_dir_all(dir.path().join("web")).unwrap();
+    let pruned = json_of(&f, &["prune"]);
+    assert_eq!(
+        pruned["removed"].as_array().map(Vec::len),
+        Some(1),
+        "{pruned}"
+    );
+    dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
+    let added = json_of(&f, &["add-project", "default", "web"]);
+    let id = added["project"]["id"].as_str().unwrap().to_string();
+    let removed = json_of(&f, &["remove-project", &id]);
+    assert_eq!(removed["removed"]["id"], json!(id), "{removed}");
+}
+
+/// A workspace file atm can't read is moved aside, said, and an empty one started
+#[test]
+fn an_unreadable_workspace_is_moved_aside_and_said() {
+    let dir = TestDir::new();
+    dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
+    let f = folder_in(&dir, json!([]));
+    workspace(&f, &["list"], TEXT).unwrap();
+    dir.with_file("state/workspaces/default.json", "{");
+    let added = workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
+    assert!(
+        added.starts_with(
+            "The workspace default (workspaces/default.json) was unreadable: moved it to "
+        ),
+        "{added}"
+    );
+    std::fs::remove_dir_all(dir.path().join("web")).unwrap();
+    dir.with_file("state/workspaces/default.json", "{");
+    let pruned = workspace(&f, &["prune"], TEXT).unwrap();
+    assert!(pruned.contains("was unreadable: moved it to "), "{pruned}");
+}
+
 #[test]
 fn each_change_s_dry_run_says_it_and_changes_nothing() {
     let dir = TestDir::new();

@@ -305,6 +305,95 @@ fn an_injected_items_tasks_are_shown_with_their_states() {
     );
 }
 
+/// A task an injected item became that is gone is said not found, in its line and in full; a reply of no kind
+/// (an older atm's) is shown without one
+#[test]
+fn a_task_gone_is_said_not_found_and_a_reply_of_no_kind_is_shown() {
+    let mut injected = item("IN-1", "injected", "Faster search");
+    injected["tasks"] = json!(["T-9"]);
+    injected["decided_at"] = json!("2026-01-01T10:00:00Z");
+    injected["decided_by"] = json!(PERSON);
+    injected["replies"] =
+        json!([{"id": "r1", "by": PERSON, "at": "2026-01-01T11:00:00Z", "body": "Seen"}]);
+    let mut f = folder_with_inbox(json!([]), json!([injected]), json!({}));
+    let listed = inbox(&mut f, &["list", "--state", "injected"], TEXT).unwrap();
+    assert!(
+        listed.starts_with("IN-1  injected  Faster search → T-9 (not found) · 1 reply\n"),
+        "{listed}"
+    );
+    let shown = inbox(&mut f, &["show", "IN-1"], TEXT).unwrap();
+    assert!(shown.contains("\n  T-9  not found\n"), "{shown}");
+    assert!(
+        shown.contains(&format!(
+            "\n  r1   · {PERSON} · 2026-01-01T11:00:00Z\n      Seen\n"
+        )),
+        "{shown}"
+    );
+}
+
+/// A reply's body and an injection's note can come from a file; a reply as JSON is the reply made; an injection
+/// refused by the inbox writes nothing
+#[test]
+fn a_reply_or_a_note_from_a_file_and_a_reply_as_json() {
+    let dir = TestDir::new();
+    dir.with_file("body.md", "From a file");
+    let mut f = folder_in(
+        &dir,
+        json!([{"id": "T-1", "name": "One", "status": "todo", "type": "feature"}]),
+    );
+    inbox(&mut f, &["add", "An idea", "--agent", PERSON], TEXT).unwrap();
+    let said = inbox(
+        &mut f,
+        &["reply", "IN-1", "--note", "--body-file", "body.md"],
+        TEXT,
+    )
+    .unwrap();
+    assert!(said.ends_with(" note\n"), "{said}");
+    let reply: Value = serde_json::from_str(
+        &inbox(&mut f, &["reply", "IN-1", "--note", "--body", "x"], JSON).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(reply["body"], json!("x"));
+    let injected = [
+        "inject",
+        "IN-1",
+        "--task",
+        "T-1",
+        "--note-file",
+        "body.md",
+        "--agent",
+        PERSON,
+    ];
+    assert_eq!(
+        inbox(&mut f, &injected, TEXT).unwrap(),
+        "IN-1: injected → T-1\n"
+    );
+    assert!(
+        inbox(
+            &mut f,
+            &["inject", "IN-1", "--task", "T-9", "--agent", PERSON],
+            TEXT
+        )
+        .is_err()
+    );
+}
+
+/// Adding to another project's inbox in a dry run names both projects and adds nothing
+#[test]
+fn adding_to_another_projects_inbox_in_a_dry_run_adds_nothing() {
+    let atm = two_projects(
+        json!({"project": "App", "key": "APP"}),
+        json!({"project": "Web", "key": "WEB"}),
+    );
+    let mut here = folder_on(&atm, "p1", "claude:a");
+    assert_eq!(
+        inbox(&mut here, &["add", "Login fails", "--project", "WEB"], DRY).unwrap(),
+        "[dry-run] would add an item to WEB's inbox, from APP\n"
+    );
+    let listed = inbox(&mut folder_on(&atm, "p2", PERSON), &["list"], TEXT).unwrap();
+    assert!(listed.starts_with("0 items"), "{listed}");
+}
+
 #[test]
 fn an_item_names_its_project_by_its_key_or_key_colon_id() {
     type ItemName<'a> = (&'a str, Option<&'a str>);

@@ -45,6 +45,13 @@ impl Harnesses {
             folders: UserFolders::of(runtime),
         }
     }
+
+    /// Claude Code's settings file, where atm's hook goes (`crate::agent_hooks`): the project's at `project`, else the
+    /// user's, in the home folder.
+    #[must_use]
+    pub fn hooks_file(&self, project: Option<&Path>) -> PathBuf {
+        crate::agent_hooks::settings_in(project.unwrap_or(&self.folders.home))
+    }
 }
 
 /// Where the harnesses are, for [`Harnesses`] alone: the user's home folder, where the harnesses read the user's skills

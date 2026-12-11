@@ -561,7 +561,7 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
 mod add;
 mod edit;
 mod review;
-mod state;
+pub(crate) mod state;
 
 #[cfg(test)]
 mod tests;

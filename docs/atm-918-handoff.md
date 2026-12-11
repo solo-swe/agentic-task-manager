@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948 and ATM-949 done; ATM-950 in review (their sections below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948, ATM-949 and ATM-950 done; ATM-951 in review (their sections below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1376,6 +1376,39 @@ Left for ATM-955 (in its description): each command's `#[tauri::command]` line, 
 runtime's expansion apart from the mock's that the IPC test runs; and the code only the real app runs: setting the
 menu bar, the folder dialog, the opener, notifications, the release-only updater, and the start in `lib.rs`. A few `?`
 error paths the mock can't produce stay (a shortcut Tauri can't read, a window that can't unmaximize).
+
+## ATM-951: the CLI's ordinary commands
+
+atm-cli from 78.47% to 83.39% unit line coverage (1104 lines missed of 6647; floor raised to it), atm-lib's to 98.77%.
+What was done:
+
+- **A folder project in a test folder.** `test_project::project_folder_in` is a folder project (outside git) in an
+  atm of memory parts whose state folder and home are the test's own: `db init`, `db migrate` and the workspaces run
+  there. `folder_in_repository` is a project on a `FakeRepository`, for `vcs commit`. `WorkingFolder::in_runtime`
+  gives a test a folder with no project opened yet.
+- **Claude Code's hook through the runtime.** `agent_hooks::install_hooks`, `uninstall_hooks` and `hooks_status`
+  take the settings file; `Harnesses::hooks_file` names it (the project's, else the one in the runtime's home), so
+  `atm agents hooks` without `--project` writes the test's home, not the user's. Before, it read the process's home.
+- **Who else uses a key, through the runtime.** `check::key_users` opens the other projects the runtime's workspaces
+  list (`Workspaces::key_users` read the state folder's files and is gone), so `project status` and `key set` warn
+  of it on memory projects too.
+- **Thin seams.** The process's labeler (`labeled`) is `relabeled` on a labeler given to it; color is
+  `clean_styled` and `painted` with the setting passed (`output.rs`, its inline tests moved out); what `db init`
+  prints is `init_lines`; `release edit` reads its flow by whether a mark is given; `loop next` reports expired claims
+  with `task state`'s `report_expired`; `option_file` refuses a large file once, after reading at most a byte past
+  the limit.
+- **Tested case by case:** `db` (init, migrate, the archive's moves), `project` (key set on an old project, the
+  status's archive, forecast, inbox and key warning, config, logo, workflow), `task state`, `task add` and `edit`
+  (unknown types, priorities, sprints, releases), `inbox`, `vcs` (commit, existing commit, merges, PR links), the
+  review talk and decisions as JSON and drafts by place, `agents` (the user's folders, a folder in the way),
+  `component`, `release`, `sprint`, `label`, `workspace` (prune, a damaged workspace file), completion.
+- **Fixed on the way:** "1 task use it" says "1 task uses it" (`project vocab rename`); the British spelling of
+  "relabeled" is gone, and the American English check knows it now; the CLI suite's layer rule allows atm-vcs on
+  atm-fs, whose git ATM-949 made it run.
+
+Left: the review commands' git paths (`review/read.rs`, `open.rs`, `review.rs`) for ATM-952; `review/listen.rs` and
+the claim watcher for ATM-953; the service in `maintenance.rs`, `process.rs`, `detach.rs` and `claim hold` for ATM-954;
+`main.rs`, `output::init`, `labeled`'s and completion's reading of the process's folder for ATM-955.
 
 ## The stores' contracts
 

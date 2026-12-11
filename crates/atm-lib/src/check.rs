@@ -19,7 +19,8 @@ use atm_common::ids::ProjectKey;
 use atm_common::quote::quoted;
 use atm_common::rules::ForeignDependency;
 use atm_common::{
-    ForeignReference, MalformedField, ProjectRecord, Result, StatusId, Task, TaskId, Vocabulary,
+    ForeignReference, MalformedField, ProjectId, ProjectRecord, Result, StatusId, Task, TaskId,
+    Vocabulary, WorkspaceId,
 };
 
 use crate::edit::find_cycle;
@@ -138,8 +139,7 @@ pub fn check_data(
 #[must_use]
 pub fn shared_key_warning(project: &Project, key: Option<&str>) -> Option<String> {
     let key = key?;
-    let others = crate::workspaces::Workspaces::at(&project.state_dir())
-        .key_users(key, project.address().as_ref());
+    let others = key_users(project, key);
     if others.is_empty() {
         return None;
     }
@@ -152,6 +152,38 @@ pub fn shared_key_warning(project: &Project, key: Option<&str>) -> Option<String
          show by UUID there; rename one with `atm project key set`",
         names.join(", ")
     ))
+}
+
+/// The other projects the workspaces of `project`'s runtime list whose short name (`meta.key`, ADR-007 §2) is `key` in
+/// any case: `(workspace, project's name)`, for `atm project key set`'s warning and doctor's. `project` itself is left
+/// out by where its runtime found it (a folder's however it is spelled), as is a project that can't be read. `key` is
+/// text: doctor also asks with the text a `meta.key` that is no key holds.
+#[must_use]
+pub fn key_users(project: &Project, key: &str) -> Vec<(WorkspaceId, String)> {
+    let runtime = project.runtime();
+    let asking = project.address().map(crate::foreign::same_place);
+    let mut found = Vec::new();
+    for workspace in runtime.listed_workspaces() {
+        for entry in &workspace.entries {
+            let Some(other) = entry
+                .address()
+                .ok()
+                .filter(|a| Some(crate::foreign::same_place(a.clone())) != asking)
+                .and_then(|address| runtime.open_project(&address, true).ok())
+            else {
+                continue;
+            };
+            if other
+                .store()
+                .record()
+                .is_ok_and(|r| r.key().is_some_and(|k| k.is_named(key)))
+            {
+                let name = entry.name().or(entry.id().map(ProjectId::as_str));
+                found.push((workspace.id.clone(), name.unwrap_or_default().to_owned()));
+            }
+        }
+    }
+    found
 }
 
 /// `atm doctor`: what is wrong with the task data as stored. With `files`, a finished task's files that don't exist

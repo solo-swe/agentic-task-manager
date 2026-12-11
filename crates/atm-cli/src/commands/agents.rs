@@ -76,25 +76,24 @@ pub enum HooksAction {
     },
 }
 
-/// The project's root for `atm agents hooks --project`: Claude Code reads `.claude/` there.
-fn hooks_dir(scope: &Scope, folder: &mut WorkingFolder) -> Result<Option<PathBuf>> {
-    if !scope.project {
-        return Ok(None);
-    }
+/// Claude Code's settings file for `atm agents hooks`: with `--project`, the one at the project's root (Claude Code
+/// reads `.claude/` there), else the user's.
+fn hooks_file(scope: &Scope, folder: &mut WorkingFolder) -> Result<PathBuf> {
     let cwd = folder.path();
-    Ok(Some(
-        folder
-            .project()?
-            .root()
-            .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf),
-    ))
+    let project = if scope.project {
+        let root = folder.project()?.root();
+        Some(root.map_or_else(|| cwd.to_path_buf(), Path::to_path_buf))
+    } else {
+        None
+    };
+    Ok(folder.runtime()?.harnesses().hooks_file(project.as_deref()))
 }
 
 fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
     use atm_lib::agent_hooks::{HOOK_EVENTS, hooks_status, install_hooks, uninstall_hooks};
     let (change, verb) = match action {
         HooksAction::Status { scope } => {
-            let (file, on) = hooks_status(hooks_dir(&scope, folder)?.as_deref())?;
+            let (file, on) = hooks_status(&hooks_file(&scope, folder)?);
             if ctx.json {
                 print_json(&HooksStatus {
                     file: &file,
@@ -120,12 +119,11 @@ fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> R
             }
             return Ok(0);
         }
-        HooksAction::Install { scope } => (
-            install_hooks(hooks_dir(&scope, folder)?.as_deref())?,
-            "added to",
-        ),
+        HooksAction::Install { scope } => {
+            (install_hooks(&hooks_file(&scope, folder)?)?, "added to")
+        }
         HooksAction::Uninstall { scope } => (
-            uninstall_hooks(hooks_dir(&scope, folder)?.as_deref())?,
+            uninstall_hooks(&hooks_file(&scope, folder)?)?,
             "removed from",
         ),
     };

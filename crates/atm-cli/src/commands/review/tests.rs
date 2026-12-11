@@ -218,6 +218,82 @@ fn a_review_names_more_tasks_or_fewer() {
     );
 }
 
+/// The text of `answer`, as JSON
+fn answer(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"))
+}
+
+/// Each move in a review answers with JSON: the comment, the reply and what it answers, the comment edited, the
+/// comment resolved
+#[test]
+fn each_move_in_a_review_answers_as_json() {
+    let dir = TestDir::new();
+    let mut f = with_review(&dir);
+    let commented = as_who(&mut f, &["comment", "CR-1", "--body", "Why?"], PERSON, JSON);
+    let commented = answer(&commented.unwrap());
+    let id = commented["comment"].as_str().unwrap().to_string();
+    assert_eq!(commented, json!({"review": "CR-1", "comment": id}));
+    let replied = answer(&review(&mut f, &["reply", "CR-1", &id, "--body", "So."], JSON).unwrap());
+    assert_eq!(replied["reply_to"], json!(id));
+    assert_eq!(replied["review"], json!("CR-1"));
+    let edited = as_who(
+        &mut f,
+        &["edit", "CR-1", &id, "--body", "Why, here?"],
+        PERSON,
+        JSON,
+    );
+    assert_eq!(
+        answer(&edited.unwrap()),
+        json!({"review": "CR-1", "comment": id})
+    );
+    let resolved = as_who(&mut f, &["resolve", "CR-1", &id], PERSON, JSON);
+    assert_eq!(answer(&resolved.unwrap())["resolved"], json!(true));
+}
+
+/// A draft is a reply to a comment, on a file, on lines of it, or on the review; each answers as JSON too
+#[test]
+fn a_draft_is_said_by_where_it_goes_and_answers_as_json() {
+    let dir = TestDir::new();
+    let mut f = with_review(&dir);
+    let commented = as_who(&mut f, &["comment", "CR-1", "--body", "Why?"], AGENT, TEXT).unwrap();
+    let comment = commented
+        .trim_end()
+        .strip_prefix("CR-1: ")
+        .unwrap()
+        .to_string();
+    let reply = [
+        "draft",
+        "add",
+        "CR-1",
+        "--reply-to",
+        &comment,
+        "--body",
+        "Yes",
+    ];
+    let drafted = answer(&as_who(&mut f, &reply, PERSON, JSON).unwrap());
+    let draft = drafted["id"].as_str().unwrap().to_string();
+    let on_file = [
+        "draft", "add", "CR-1", "--file", "src/a.rs", "--body", "Here",
+    ];
+    as_who(&mut f, &on_file, PERSON, TEXT).unwrap();
+    let listed = as_who(&mut f, &["draft", "list", "CR-1"], PERSON, TEXT).unwrap();
+    assert!(
+        listed.contains(&format!("{draft} (reply to {comment}): Yes\n")),
+        "{listed}"
+    );
+    assert!(listed.ends_with(" (src/a.rs): Here\n"), "{listed}");
+    let edit = ["draft", "edit", "CR-1", &draft, "--body", "No"];
+    assert_eq!(
+        answer(&as_who(&mut f, &edit, PERSON, JSON).unwrap())["body"],
+        json!("No")
+    );
+    let removed = as_who(&mut f, &["draft", "remove", "CR-1", &draft], PERSON, JSON).unwrap();
+    assert_eq!(
+        answer(&removed),
+        json!({"review": "CR-1", "draft": draft, "removed": true})
+    );
+}
+
 #[test]
 fn a_person_s_drafts_are_added_listed_changed_and_removed() {
     let dir = TestDir::new();
@@ -355,6 +431,20 @@ fn a_review_closed_with_a_reason_says_so() {
     let header: Value =
         serde_json::from_str(&review(&mut f, &["show", "CR-1"], JSON).unwrap()).unwrap();
     assert_eq!(header["header"]["status"], json!("closed"));
+}
+
+/// A comment sent as a decision leaves the review as it was; closed with JSON, the review's header is printed
+#[test]
+fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
+    let dir = TestDir::new();
+    let mut f = with_review(&dir);
+    let sent = ["submit", "CR-1", "--comment", "--body", "A look so far."];
+    assert_eq!(
+        as_who(&mut f, &sent, PERSON, TEXT).unwrap(),
+        "CR-1 · waiting · The change · T-1\n"
+    );
+    let closed = as_who(&mut f, &["close", "CR-1", "--reason", "gone"], PERSON, JSON).unwrap();
+    assert_eq!(answer(&closed)["status"], json!("closed"));
 }
 
 /// What it holds once something was said is atm-lib's to test, on files of its own: the inbox reads from when its file

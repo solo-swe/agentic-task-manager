@@ -183,23 +183,17 @@ fn task_keys(item: &InboxItem) -> String {
 }
 
 /// What an injected item's tasks are now, as one line's end: `ATM-760 (done), ATM-761 (in_progress)`; a task not
-/// found says so (ATM-773). Without their states, their keys.
+/// found says so (ATM-773). An item has states for each task it names (none when it names none).
 fn tasks_line(shown: &ShownItem) -> String {
-    if let Some(states) = &shown.task_states {
-        return states
-            .iter()
-            .map(|s| {
-                let key = s.key();
-                if s.found() {
-                    format!("{key} ({})", or_blank(s.status()))
-                } else {
-                    format!("{key} (not found)")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-    }
-    task_keys(&shown.item)
+    let said = |s: &atm_common::inbox::TaskState| {
+        if s.found() {
+            format!("{} ({})", s.key(), or_blank(s.status()))
+        } else {
+            format!("{} (not found)", s.key())
+        }
+    };
+    let states = shown.task_states.iter().flatten();
+    states.map(said).collect::<Vec<_>>().join(", ")
 }
 
 /// One line per item: its ID, its state, its title, what became of it, and its thread's state (ATM-810): a question

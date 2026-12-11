@@ -837,9 +837,9 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
             "Gave {tasks} labeled interactive `with: user` (done together with you; unattended loops skip them)."
         ));
     }
-    let relabelled = count("interactive_label_moved");
-    if relabelled > 0 {
-        let tasks = some_tasks(relabelled);
+    let relabeled = count("interactive_label_moved");
+    if relabeled > 0 {
+        let tasks = some_tasks(relabeled);
         lines.push(format!(
             "Moved the label interactive to `with: user` on {tasks}, finished ones too: `with: user` alone says the work was done with you."
         ));

@@ -58,6 +58,8 @@ const WORDS = [
   'labelled',
   'labelling',
   'labeller',
+  'relabelled',
+  'relabelling',
   'modelled',
   'modelling',
   'signalled',

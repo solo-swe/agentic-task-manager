@@ -308,64 +308,68 @@ fn init(
         }
         None => None,
     };
-    let ProjectSetup {
-        meta,
-        project_id,
-        repository,
-        git,
-        gitattributes_added,
-    } = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
+    let setup = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
     // The dashboard lists every project atm runs in
     folder.open(cwd, false)?.join_default_workspace()?;
     if ctx.json {
         // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
         print_json(&InitAnswer {
-            meta: meta
+            meta: setup
+                .meta
                 .as_ref()
                 .map(|(created, keys)| MetaWritten { created, keys }),
-            project_id: &project_id,
-            repository: &repository,
-            git,
-            gitattributes_added,
+            project_id: &setup.project_id,
+            repository: &setup.repository,
+            git: setup.git,
+            gitattributes_added: setup.gitattributes_added,
         });
         return Ok(());
     }
-    if let Some((created, keys)) = meta {
+    for line in init_lines(&setup) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+/// What `atm db init` says it did.
+fn init_lines(setup: &ProjectSetup) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some((created, keys)) = &setup.meta {
         let keys = if keys.is_empty() {
             "-".to_string()
         } else {
             keys.join(", ")
         };
-        let start = if created {
+        let start = if *created {
             "Created tasks.json; meta: "
         } else {
             "Updated tasks.json meta: "
         };
-        println!("{start}{keys}");
+        lines.push(format!("{start}{keys}"));
     }
-    if let Some(id) = project_id {
-        println!(
+    if let Some(id) = &setup.project_id {
+        lines.push(format!(
             "Gave this project an id ({id}) in tasks.json meta, for the dashboard's saved view."
-        );
+        ));
     }
-    if let Some(repository) = repository {
-        println!(
+    if let Some(repository) = &setup.repository {
+        lines.push(format!(
             "Recorded the repository address ({repository}), for commit and PR links on the dashboard."
-        );
+        ));
     }
-    if !git {
-        println!("Not in a git repository: there is no merge driver to set up.");
-        return Ok(());
+    if !setup.git {
+        lines.push("Not in a git repository: there is no merge driver to set up.".to_owned());
+        return lines;
     }
-    println!(
+    lines.push(format!(
         "Registered the tasks.json merge driver (git config merge.atm){}",
-        if gitattributes_added {
+        if setup.gitattributes_added {
             " and added .agentic-task-manager/.gitattributes (staged)."
         } else {
             "; .gitattributes already set."
         }
-    );
-    Ok(())
+    ));
+    lines
 }
 
 /// Run a `db` command in `folder`; its exit code (1 when a merge kept conflicting edits).

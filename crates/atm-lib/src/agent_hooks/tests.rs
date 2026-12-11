@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{
-    HOOK_COMMAND, HOOK_EVENTS, HookInput, has_ours, hooks_status, install_hooks, settings_file,
+    HOOK_COMMAND, HOOK_EVENTS, HookInput, has_ours, hooks_status, install_hooks, settings_in,
     uninstall_hooks,
 };
 use atm_common::test_dir::TestDir;
@@ -48,19 +48,9 @@ fn with_settings(text: &str) -> TestDir {
     project
 }
 
-#[test]
-fn the_settings_are_the_projects_or_else_the_users() {
-    let project = TestDir::new();
-    assert_eq!(
-        settings_file(Some(project.path())).unwrap(),
-        project.path().join(".claude/settings.json")
-    );
-    if let Some(home) = atm_common::home::home_dir() {
-        assert_eq!(
-            settings_file(None).unwrap(),
-            home.join(".claude/settings.json")
-        );
-    }
+/// The settings file of a project's folder, `.claude/settings.json` in it
+fn settings(project: &TestDir) -> std::path::PathBuf {
+    settings_in(project.path())
 }
 
 #[test]
@@ -74,7 +64,7 @@ fn install_adds_atms_hook_to_each_event_once_and_keeps_every_other_setting_in_it
         "model": "opus"
     });
     let project = with_settings(&theirs.to_string());
-    let first = install_hooks(Some(project.path())).unwrap();
+    let first = install_hooks(&settings(&project)).unwrap();
     assert_eq!(first.changed, HOOK_EVENTS.map(String::from));
     assert_eq!(
         first.file,
@@ -103,10 +93,10 @@ fn install_adds_atms_hook_to_each_event_once_and_keeps_every_other_setting_in_it
         assert!(has_ours(&after["hooks"][event]), "{event}");
     }
     // Again: nothing changes
-    assert_eq!(install_hooks(Some(project.path())).unwrap().changed, NONE);
+    assert_eq!(install_hooks(&settings(&project)).unwrap().changed, NONE);
     assert_eq!(settings_of(project.path()), after);
     assert_eq!(
-        hooks_status(Some(project.path())).unwrap().1,
+        hooks_status(&settings(&project)).1,
         HOOK_EVENTS.map(String::from)
     );
 }
@@ -116,7 +106,7 @@ fn install_adds_only_the_events_it_isnt_on_yet() {
     let ours = json!({"hooks": [{"type": "command", "command": HOOK_COMMAND}]});
     let project = with_settings(&json!({"hooks": {"Stop": [ours]}}).to_string());
     assert_eq!(
-        install_hooks(Some(project.path())).unwrap().changed,
+        install_hooks(&settings(&project)).unwrap().changed,
         ["UserPromptSubmit", "PostToolUse"]
     );
     assert_eq!(
@@ -135,12 +125,12 @@ fn uninstall_removes_atms_entries_only_and_leaves_the_file_as_it_was_before() {
         "model": "opus"
     });
     let project = with_settings(&theirs.to_string());
-    install_hooks(Some(project.path())).unwrap();
-    let removed = uninstall_hooks(Some(project.path())).unwrap();
+    install_hooks(&settings(&project)).unwrap();
+    let removed = uninstall_hooks(&settings(&project)).unwrap();
     assert_eq!(removed.changed.len(), 3);
     assert_eq!(settings_of(project.path()), theirs);
-    assert_eq!(uninstall_hooks(Some(project.path())).unwrap().changed, NONE);
-    assert_eq!(hooks_status(Some(project.path())).unwrap().1, NONE);
+    assert_eq!(uninstall_hooks(&settings(&project)).unwrap().changed, NONE);
+    assert_eq!(hooks_status(&settings(&project)).1, NONE);
 }
 
 #[test]
@@ -152,7 +142,7 @@ fn uninstall_keeps_a_group_with_other_commands_and_events_it_cant_read() {
     let project =
         with_settings(&json!({"hooks": {"Stop": [mixed], "Odd": "not a list"}}).to_string());
     assert_eq!(
-        uninstall_hooks(Some(project.path())).unwrap().changed,
+        uninstall_hooks(&settings(&project)).unwrap().changed,
         ["Stop"]
     );
     assert_eq!(
@@ -165,7 +155,7 @@ fn uninstall_keeps_a_group_with_other_commands_and_events_it_cant_read() {
 fn a_new_file_gets_the_hooks_alone_and_uninstalling_them_leaves_an_empty_object() {
     let project = TestDir::new();
     assert_eq!(
-        uninstall_hooks(Some(project.path())).unwrap().changed,
+        uninstall_hooks(&settings(&project)).unwrap().changed,
         NONE,
         "no file: nothing"
     );
@@ -173,23 +163,20 @@ fn a_new_file_gets_the_hooks_alone_and_uninstalling_them_leaves_an_empty_object(
         !project.path().join(".claude").exists(),
         "and nothing written"
     );
-    install_hooks(Some(project.path())).unwrap();
+    install_hooks(&settings(&project)).unwrap();
     let after = settings_of(project.path());
     assert_eq!(
         after.as_object().unwrap().keys().collect::<Vec<_>>(),
         ["hooks"]
     );
-    uninstall_hooks(Some(project.path())).unwrap();
+    uninstall_hooks(&settings(&project)).unwrap();
     assert_eq!(settings_of(project.path()), json!({}));
 }
 
 #[test]
 fn an_empty_settings_file_is_no_settings() {
     let project = with_settings("  \n");
-    assert_eq!(
-        install_hooks(Some(project.path())).unwrap().changed.len(),
-        3
-    );
+    assert_eq!(install_hooks(&settings(&project)).unwrap().changed.len(), 3);
 }
 
 #[test]
@@ -202,20 +189,16 @@ fn a_settings_file_that_isnt_a_json_object_or_hooks_that_arent_is_left_alone() {
     ] {
         let project = with_settings(text);
         let file = project.path().join(".claude/settings.json");
-        let error = install_hooks(Some(project.path())).unwrap_err();
+        let error = install_hooks(&settings(&project)).unwrap_err();
         assert_eq!(error.code(), 2, "{text}");
         assert!(
             error.to_string().contains("leaves it alone"),
             "{text}: {error}"
         );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
-        assert_eq!(
-            hooks_status(Some(project.path())).unwrap().1,
-            NONE,
-            "{text}: none on"
-        );
+        assert_eq!(hooks_status(&settings(&project)).1, NONE, "{text}: none on");
     }
-    assert!(uninstall_hooks(Some(with_settings("[1]").path())).is_err());
+    assert!(uninstall_hooks(&settings(&with_settings("[1]"))).is_err());
 }
 
 #[test]
@@ -223,7 +206,7 @@ fn a_settings_file_that_cant_be_read_is_refused_and_counts_as_none() {
     // A folder where the file should be
     let project = TestDir::new();
     std::fs::create_dir_all(project.path().join(".claude/settings.json")).unwrap();
-    let error = install_hooks(Some(project.path())).unwrap_err();
+    let error = install_hooks(&settings(&project)).unwrap_err();
     assert_eq!(error.code(), 1, "{error}");
-    assert_eq!(hooks_status(Some(project.path())).unwrap().1, NONE);
+    assert_eq!(hooks_status(&settings(&project)).1, NONE);
 }

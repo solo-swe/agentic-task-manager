@@ -48,17 +48,10 @@ impl HookInput {
     }
 }
 
-/// The settings file the hook goes in: a project's `.claude/settings.json`, else the user's.
-///
-/// # Errors
-/// No home folder to find the user's in.
-pub fn settings_file(project_dir: Option<&Path>) -> Result<PathBuf> {
-    match project_dir {
-        Some(dir) => Ok(dir.join(".claude").join("settings.json")),
-        None => atm_common::home::home_dir()
-            .map(|home| home.join(".claude").join("settings.json"))
-            .ok_or_else(|| Error::failed("no home folder to find Claude Code's settings in")),
-    }
+/// Claude Code's settings file in `folder` (a project's, or the user's home folder): `.claude/settings.json`.
+#[must_use]
+pub fn settings_in(folder: &Path) -> PathBuf {
+    folder.join(".claude").join("settings.json")
 }
 
 /// The settings as they are: none when the file isn't there. A file that isn't a JSON object is refused, never
@@ -113,14 +106,14 @@ pub struct HooksChange {
     pub changed: Vec<String>,
 }
 
-/// Add atm's hook to each of [`HOOK_EVENTS`] it isn't on yet, in the settings for `project_dir` (the user's without
-/// one). Again changes nothing; the other hooks and settings stay as they were, in their order.
+/// Add atm's hook to each of [`HOOK_EVENTS`] it isn't on yet, in the settings `file` (the runtime's harnesses find
+/// it: [`crate::agents::Harnesses::hooks_file`]). Again changes nothing; the other hooks and settings stay as they
+/// were, in their order.
 ///
 /// # Errors
 /// The settings file isn't a JSON object, or can't be read or written.
-pub fn install_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
-    let file = settings_file(project_dir)?;
-    let mut settings = read_settings(&file)?;
+pub fn install_hooks(file: &Path) -> Result<HooksChange> {
+    let mut settings = read_settings(file)?;
     let hooks = settings
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()));
@@ -150,7 +143,7 @@ pub fn install_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
         changed.push(event.to_string());
     }
     if !changed.is_empty() {
-        write_settings(&file, &settings)?;
+        write_settings(file, &settings)?;
     }
     Ok(HooksChange {
         file: file.display().to_string(),
@@ -158,14 +151,13 @@ pub fn install_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
     })
 }
 
-/// Remove atm's hook from every event in the settings for `project_dir`: its entries only (a group left empty goes,
-/// an event left with none too, `hooks` left empty too); nothing else changes. No file, or none of atm's: nothing.
+/// Remove atm's hook from every event in the settings `file`: its entries only (a group left empty goes, an event left
+/// with none too, `hooks` left empty too); nothing else changes. No file, or none of atm's: nothing.
 ///
 /// # Errors
 /// The settings file isn't a JSON object, or can't be read or written.
-pub fn uninstall_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
-    let file = settings_file(project_dir)?;
-    let mut settings = read_settings(&file)?;
+pub fn uninstall_hooks(file: &Path) -> Result<HooksChange> {
+    let mut settings = read_settings(file)?;
     let mut changed = Vec::new();
     if let Some(Value::Object(hooks)) = settings.get_mut("hooks") {
         for (event, groups) in hooks.iter_mut() {
@@ -189,7 +181,7 @@ pub fn uninstall_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
         }
     }
     if !changed.is_empty() {
-        write_settings(&file, &settings)?;
+        write_settings(file, &settings)?;
     }
     Ok(HooksChange {
         file: file.display().to_string(),
@@ -197,13 +189,10 @@ pub fn uninstall_hooks(project_dir: Option<&Path>) -> Result<HooksChange> {
     })
 }
 
-/// The events atm's hook is on in the settings for `project_dir`, and the file; an unreadable file counts as none.
-///
-/// # Errors
-/// No home folder to find the user's settings in.
-pub fn hooks_status(project_dir: Option<&Path>) -> Result<(String, Vec<String>)> {
-    let file = settings_file(project_dir)?;
-    let settings = read_settings(&file).unwrap_or_default();
+/// The events atm's hook is on in the settings `file`, and the file as said; an unreadable file counts as none.
+#[must_use]
+pub fn hooks_status(file: &Path) -> (String, Vec<String>) {
+    let settings = read_settings(file).unwrap_or_default();
     let on = HOOK_EVENTS
         .iter()
         .filter(|event| {
@@ -215,7 +204,7 @@ pub fn hooks_status(project_dir: Option<&Path>) -> Result<(String, Vec<String>)>
         })
         .map(|e| (*e).to_string())
         .collect();
-    Ok((file.display().to_string(), on))
+    (file.display().to_string(), on)
 }
 
 #[cfg(test)]

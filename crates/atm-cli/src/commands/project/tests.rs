@@ -2,10 +2,12 @@
 //! refusal or a dry run leaves. The report's counts, the stats and the timeline are atm-lib's to test; here, how they
 //! are shown.
 
+use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, folder, meta_now, nowhere, printed, printed_json, stored_tasks,
+    AGENT, DRY, JSON, TEXT, folder, folder_on, folder_with_inbox, meta_now, nowhere, printed,
+    printed_json, project_folder_in, stored_tasks, two_projects,
 };
 use super::settings::WorkflowArgs;
 use super::{KeyCommand, ProjectCommand, VocabCommand, inbox_lines, minutes_text, run};
@@ -191,6 +193,61 @@ fn the_status_breaks_down_by_sprint_in_the_projects_order_marking_the_open_ones_
     assert_eq!(rows[2][1], "1", "the backlog last: {all:#?}");
 }
 
+/// With an archive, the file line says its size; worth archiving, the status says so
+#[test]
+fn the_status_says_the_archives_size_and_when_to_archive() {
+    let mut f = folder(
+        json!([{"id": "T-1", "status": "done", "type": "feature", "completed_at": "2025-01-01T00:00:00Z"}]),
+        json!([{"id": "T-0", "status": "done", "type": "feature"}]),
+        json!({"archive": {"threshold_tasks": 0, "keep_days": 0}}),
+    );
+    let text = status_lines_of(&mut f, false).join("\n");
+    assert!(text.contains(" · archive: 1 tasks, 0 KB"), "{text}");
+    assert!(text.contains("atm db archive"), "{text}");
+}
+
+/// After tasks finished at a steady pace, the status forecasts the rest; the inbox's open items are said after it
+#[test]
+fn the_status_forecasts_the_work_left_and_says_what_the_inbox_holds() {
+    let finished = |n: u32| {
+        json!({"id": format!("T-{n}"), "status": "done", "type": "feature", "started_by": "claude:a",
+               "started_at": format!("2026-01-01T0{n}:00:00Z"), "completed_at": format!("2026-01-01T0{n}:30:00Z")})
+    };
+    let mut f = folder_with_inbox(
+        json!([finished(1), finished(2), finished(3), finished(4), {"id": "T-5", "status": "todo", "type": "feature"}]),
+        json!([{"id": "IN-1", "text": "x", "state": "created", "created_at": "2026-01-01T09:00:00Z",
+                "created_by": "Ada", "updated_at": "2026-01-01T09:00:00Z"}]),
+        json!({}),
+    );
+    let lines = status_lines_of(&mut f, false);
+    let forecast = lines
+        .iter()
+        .position(|l| l.starts_with("Forecast: the backlog done in about "));
+    let inbox = lines
+        .iter()
+        .position(|l| l == "Inbox: 1 open (/atm-triage-inbox)");
+    assert!(forecast.is_some() && forecast < inbox, "{lines:#?}");
+}
+
+/// Another project of the workspace with this project's key: the status warns, and says so as JSON
+#[test]
+fn the_status_warns_of_a_key_another_project_uses() {
+    let runtime = two_projects(
+        json!({"format": 2, "key": "SHOP"}),
+        json!({"format": 2, "key": "SHOP"}),
+    );
+    let mut f = folder_on(&runtime, "p1", AGENT);
+    let lines = status_lines_of(&mut f, false);
+    assert!(lines.last().unwrap().contains("SHOP"), "{lines:#?}");
+    run(status(false), JSON, &mut f).unwrap();
+    assert!(
+        printed_json()["key_warning"]
+            .as_str()
+            .unwrap()
+            .contains("SHOP")
+    );
+}
+
 #[test]
 fn the_status_with_json_is_the_report_with_the_forecast_and_the_inbox() {
     let mut f = folder(
@@ -293,7 +350,7 @@ fn the_timeline_says_when_nothing_happened_or_lists_what_did() {
 }
 
 #[test]
-fn a_vocabulary_rename_says_what_was_renamed_or_relabelled_and_how_many_tasks_use_it() {
+fn a_vocabulary_rename_says_what_was_renamed_or_relabeled_and_how_many_tasks_use_it() {
     let mut f = folder(
         json!([{"id": "T-1", "type": "feature"}, {"id": "T-2", "type": "feature"}]),
         json!([{"id": "T-0", "type": "feature"}]),
@@ -317,7 +374,7 @@ fn a_vocabulary_rename_says_what_was_renamed_or_relabelled_and_how_many_tasks_us
     .unwrap();
     assert_eq!(
         printed(),
-        "Relabelled the type story “User story”: 3 tasks (1 archived) use it.\n"
+        "Relabeled the type story “User story”: 3 tasks (1 archived) use it.\n"
     );
     run(rename("priority", "P1", Some("high"), None), JSON, &mut f).unwrap();
     let renamed = printed_json();
@@ -419,6 +476,140 @@ fn setting_the_key_of_a_keys_project_says_the_old_one_still_finds_its_tasks() {
     assert_eq!(printed(), "[dry-run] would set the project's key to X\n");
 }
 
+/// A project of keys with none yet is given one, and says only that
+#[test]
+fn a_keys_project_without_one_is_given_its_first() {
+    let mut f = folder(json!([]), json!([]), json!({"format": 2}));
+    run(
+        ProjectCommand::Key(KeyCommand::Set { key: "NEW".into() }),
+        TEXT,
+        &mut f,
+    )
+    .unwrap();
+    assert_eq!(printed(), "The project's key is NEW now.\n");
+}
+
+/// A relabeled entry no archived task uses says nothing of the archive
+#[test]
+fn a_rename_no_archived_task_uses_says_nothing_of_the_archive() {
+    let mut f = folder(
+        json!([{"id": "T-1", "type": "feature"}]),
+        json!([]),
+        json!({}),
+    );
+    run(rename("type", "feature", None, Some("Story")), TEXT, &mut f).unwrap();
+    assert_eq!(
+        printed(),
+        "Relabeled the type feature “Story”: 1 task uses it.\n"
+    );
+}
+
+/// An item waiting in another worktree names its branch, or says it is detached
+#[test]
+fn an_item_in_another_worktree_names_its_branch() {
+    use atm_lib::status::OtherCopy;
+    assert_eq!(super::elsewhere(None), "");
+    let branch = atm_common::BranchName::parse("dev/x").ok();
+    assert_eq!(
+        super::elsewhere(Some(&OtherCopy { branch })),
+        " [in another worktree, dev/x]"
+    );
+    assert_eq!(
+        super::elsewhere(Some(&OtherCopy { branch: None })),
+        " [in another worktree, detached]"
+    );
+}
+
+/// A project of IDs given a key gets task keys now, said by the migration; given the key it already names, it is
+/// migrated alike
+#[test]
+fn setting_the_key_of_an_old_project_gives_its_tasks_keys() {
+    let set = |key: &str| ProjectCommand::Key(KeyCommand::Set { key: key.into() });
+    for meta in [json!({}), json!({"key": "SHOP"})] {
+        let dir = TestDir::new();
+        let mut f = project_folder_in(&dir);
+        dir.with_file(
+            ".agentic-task-manager/tasks.json",
+            json!({"meta": meta, "tasks": [{"id": "T-1", "status": "todo", "type": "feature"}]})
+                .to_string(),
+        );
+        run(set("SHOP"), TEXT, &mut f).unwrap();
+        assert_eq!(
+            printed(),
+            "Task keys: 1 tasks (0 archived) are stored by UUID now and shown as SHOP-<number>, keeping their \
+             numbers; T-<number> still finds each (staged, not committed).\n",
+            "{meta}"
+        );
+        let mut again = project_folder_in(&dir);
+        assert_eq!(meta_now(&mut again)["key"], json!("SHOP"));
+    }
+    let dir = TestDir::new();
+    let mut f = project_folder_in(&dir);
+    dir.with_file(
+        ".agentic-task-manager/tasks.json",
+        r#"{"meta": {}, "tasks": []}"#,
+    );
+    run(set("SHOP"), JSON, &mut f).unwrap();
+    assert!(printed_json()["migrated"].is_object());
+}
+
+/// A key another project of a workspace uses is set, with a warning naming it
+#[test]
+fn a_key_another_project_uses_is_set_with_a_warning() {
+    let runtime = two_projects(
+        json!({"format": 2, "key": "OLD"}),
+        json!({"format": 2, "key": "SHOP"}),
+    );
+    let mut f = folder_on(&runtime, "p1", AGENT);
+    run(
+        ProjectCommand::Key(KeyCommand::Set { key: "SHOP".into() }),
+        TEXT,
+        &mut f,
+    )
+    .unwrap();
+    assert_eq!(
+        crate::output::printed(),
+        (
+            "The project's key is SHOP now (was OLD; OLD-<number> still finds each task).\n".to_owned(),
+            "warning: p2 (workspace default) uses the key SHOP too: its keys and this project's would read the same \
+             across the workspace; give one another key\n"
+                .to_owned()
+        )
+    );
+}
+
+/// In a folder: the config is where its task files are; a logo is found in the usual places, and one set is kept
+/// relative to the project
+#[test]
+fn a_folders_config_and_logo() {
+    let dir = TestDir::new();
+    let mut f = project_folder_in(&dir);
+    dir.with_file(
+        ".agentic-task-manager/tasks.json",
+        r#"{"meta": {}, "tasks": []}"#,
+    );
+    run(ProjectCommand::Config, TEXT, &mut f).unwrap();
+    assert!(printed().contains("tasks.json"));
+    run(ProjectCommand::Config, JSON, &mut f).unwrap();
+    assert!(printed_json().is_object());
+    dir.with_file("logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+    run(logo(None, None), TEXT, &mut f).unwrap();
+    assert_eq!(
+        printed(),
+        "logo.svg (found; set one with `atm project logo set <path>`)\n"
+    );
+    dir.with_file(
+        "art/mark.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+    );
+    run(logo(Some("set"), Some("art/mark.svg")), TEXT, &mut f).unwrap();
+    assert_eq!(printed(), "Logo set: art/mark.svg\n");
+    run(logo(None, None), TEXT, &mut f).unwrap();
+    assert_eq!(printed(), "art/mark.svg\n");
+    run(logo(Some("set"), Some("logo.svg")), JSON, &mut f).unwrap();
+    assert_eq!(printed_json(), json!({"logo": "logo.svg"}));
+}
+
 #[test]
 fn the_workflow_says_none_is_set_or_describes_it() {
     let mut f = folder(json!([]), json!([]), json!({}));
@@ -466,6 +657,38 @@ fn a_workflow_without_a_base_uses_the_remote_s_default_branch_and_forbidden_trai
         out.contains("  trailers: none (Co-Authored-By lines are removed)\n"),
         "{out}"
     );
+}
+
+/// Without a trailer rule, trailers are the agent's; a bad trailer choice or a base that can't be a branch is refused
+/// before anything is written
+#[test]
+fn a_workflows_trailers_and_base_are_checked() {
+    let mut f = folder(
+        json!([]),
+        json!([]),
+        json!({"workflow": {"type": "direct"}}),
+    );
+    run(ProjectCommand::Workflow(workflow(None, None)), TEXT, &mut f).unwrap();
+    assert!(printed().ends_with("  trailers: as the agent writes them\n"));
+    let trailers = WorkflowArgs {
+        trailers: Some("sometimes".into()),
+        ..workflow(Some("set"), Some("direct"))
+    };
+    assert_eq!(
+        run(ProjectCommand::Workflow(trailers), TEXT, &mut nowhere())
+            .unwrap_err()
+            .to_string(),
+        "--trailers: invalid choice 'sometimes' (choose from forbid, require, none)"
+    );
+    let base = WorkflowArgs {
+        base: Some("no..branch".into()),
+        ..workflow(Some("set"), Some("pull-request"))
+    };
+    assert_eq!(
+        run(ProjectCommand::Workflow(base), TEXT, &mut f).unwrap_err(),
+        atm_common::project_info::base_refusal()
+    );
+    assert_eq!(meta_now(&mut f)["workflow"], json!({"type": "direct"}));
 }
 
 #[test]

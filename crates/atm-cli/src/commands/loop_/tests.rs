@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    AGENT, DRY, JSON, TEXT, command, folder_with_records, nowhere, printed, stored_tasks,
+    AGENT, DRY, JSON, TEXT, claim, command, folder_with_records, nowhere, printed, stored_tasks,
 };
 use super::{LoopCommand, run};
 use crate::commands::{Context, WorkingFolder};
@@ -88,6 +88,31 @@ fn as_json_it_is_the_task_the_claim_and_whether_reviews_are_watched() {
     assert_eq!(answer["claim"]["agent"], json!(AGENT));
     let keys: Vec<&String> = answer.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["task", "claim", "reason", "watch"]);
+}
+
+/// Claims found expired are said on standard error; a status the project doesn't have is refused
+#[test]
+fn expired_claims_are_said_and_an_unknown_status_is_refused() {
+    let mut f = folder_with_records(
+        json!([
+            {"id": "T-1", "name": "One", "status": "todo", "type": "feature"},
+            {"id": "T-3", "status": "in_progress", "type": "feature", "started_by": "codex:b"}
+        ]),
+        json!({"claims": {"T-3": claim("T-3", "codex:b", "2026-01-01T00:00:00Z")}}),
+    );
+    run(command(&["next", "--claim"]), TEXT, &mut f).unwrap();
+    assert_eq!(
+        crate::output::printed().1,
+        "atm: lease of T-3 by codex:b expired; it is available again\n"
+    );
+    assert!(
+        run(
+            command(&["next", "--claim", "--status", "nope"]),
+            TEXT,
+            &mut two()
+        )
+        .is_err()
+    );
 }
 
 #[test]

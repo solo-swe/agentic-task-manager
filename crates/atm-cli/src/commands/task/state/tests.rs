@@ -4,8 +4,8 @@
 use serde_json::{Value, json};
 
 use super::super::super::test_project::{
-    AGENT, DRY, JSON, TEXT, claim, command, folder_with_records, nowhere, printed, printed_err,
-    stored_tasks,
+    AGENT, DRY, JSON, TEXT, claim, command, folder, folder_with_records, nowhere, printed,
+    printed_err, stored_tasks,
 };
 use super::super::{TaskCommand, run};
 use crate::commands::{Context, WorkingFolder};
@@ -118,6 +118,115 @@ fn back_to_to_do_is_the_command_for_where_the_task_is() {
         refusal(&mut blocked, &["state", "T-1", "todo", "--reason", "x"])
             .starts_with("--reason: not for todo (")
     );
+}
+
+/// Back to to do with nothing said hands a task in progress back; a blocked one takes its answers; a finished one is
+/// reopened, said to be stranded when its sprint is closed
+#[test]
+fn back_to_to_do_releases_unblocks_or_reopens() {
+    let mut f = working("in_progress");
+    let out = task(&mut f, &["state", "T-1", "todo"], TEXT).unwrap();
+    assert!(out.starts_with("T-1: in_progress -> todo\n"), "{out}");
+    let mut blocked = folder_with_records(
+        json!([{"id": "T-1", "status": "blocked", "type": "feature", "waiting_on": "user",
+                "questions": ["Which one?"]}]),
+        json!({}),
+    );
+    task(
+        &mut blocked,
+        &["state", "T-1", "todo", "--answer", "The first"],
+        TEXT,
+    )
+    .unwrap();
+    assert_eq!(status_of(&mut blocked, 0), json!("todo"));
+    let mut closed = folder(
+        json!([{"id": "T-1", "status": "done", "type": "feature", "sprint": "Old"}]),
+        json!([]),
+        json!({"sprints": [{"id": "Old", "state": "closed"}]}),
+    );
+    assert_eq!(
+        task(
+            &mut closed,
+            &["state", "T-1", "todo", "--reason", "broke"],
+            TEXT
+        )
+        .unwrap(),
+        "T-1: done -> todo\n  T-1 is now open in the closed sprint 'Old', where the loop won't take it: atm sprint \
+         move T-1 --to backlog (or --to active)\n"
+    );
+}
+
+/// Once a day, finishing a task says when the task file is worth archiving
+#[test]
+fn finishing_a_task_says_when_to_archive() {
+    let mut f = folder(
+        json!([
+            {"id": "T-0", "status": "done", "type": "feature", "completed_at": "2026-01-01T00:00:00Z"},
+            {"id": "T-1", "status": "in_progress", "type": "feature"}
+        ]),
+        json!([]),
+        json!({"archive": {"threshold_tasks": 0, "keep_days": 0}}),
+    );
+    let out = task(&mut f, &["state", "T-1", "done"], TEXT).unwrap();
+    assert!(out.starts_with("T-1: in_progress -> done\n"), "{out}");
+    assert!(out.contains("atm db archive"), "{out}");
+}
+
+/// Each command is made of the options it takes; the decisions are `task review`'s, made here alike
+#[test]
+fn each_command_is_made_of_its_options() {
+    use super::{Command, StatusCommand};
+    let args = |words: &[&str]| {
+        let TaskCommand::State(args) =
+            command::<TaskCommand>(&[&["state", "T-1", "todo"], words].concat())
+        else {
+            panic!("a state command")
+        };
+        args
+    };
+    let made = |command: Command, words: &[&str]| {
+        super::status_command(command, &args(words), None).unwrap()
+    };
+    assert!(matches!(
+        made(Command::Review, &["--note", "n"]),
+        StatusCommand::Review { note: Some(_) }
+    ));
+    assert!(matches!(
+        made(Command::Release, &[]),
+        StatusCommand::Release { handoff: None }
+    ));
+    assert!(matches!(
+        made(Command::Drop, &[]),
+        StatusCommand::Drop { handoff: None }
+    ));
+    assert!(matches!(
+        made(Command::Reopen, &["--reason", "r"]),
+        StatusCommand::Reopen { reason: Some(_) }
+    ));
+    assert!(matches!(
+        made(Command::Approve, &[]),
+        StatusCommand::Approve { .. }
+    ));
+    assert!(matches!(
+        made(Command::Reject, &["--reason", "r"]),
+        StatusCommand::Reject { .. }
+    ));
+    let StatusCommand::Unblock { answers, .. } =
+        made(Command::Unblock, &["--answer", "a", "--answer", "b"])
+    else {
+        panic!("an unblock")
+    };
+    assert_eq!(answers.len(), 2);
+    let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
+    assert!(super::status_command(Command::Unblock, &args(&["--answer", &long]), None).is_err());
+    for (command, options) in [
+        (Command::Review, &["note"][..]),
+        (Command::Approve, &["note"]),
+        (Command::Release, &["note"]),
+        (Command::Drop, &[]),
+    ] {
+        assert_eq!(super::takes(command), options, "{command:?}");
+    }
 }
 
 #[test]

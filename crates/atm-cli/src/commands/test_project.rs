@@ -70,6 +70,15 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
     in_memory(Path::new(NOWHERE), &runtime_of(store))
 }
 
+/// A folder whose project holds `list`, its version control `repository` (a fake: its files and commits).
+pub fn folder_in_repository(
+    list: Value,
+    repository: &atm_lib::FakeRepository,
+) -> WorkingFolder<'static> {
+    let runtime = runtime_of(store(list, json!([]), json!({}))).with_vcs("p1", repository.handle());
+    in_memory(Path::new(NOWHERE), &runtime)
+}
+
 /// An atm at [`NOW`] whose `default` workspace lists two projects: `p1` with the settings `meta`, and `p2` with
 /// `other_meta`, neither with tasks. A folder on either is [`folder_on`].
 pub fn two_projects(meta: Value, other_meta: Value) -> MemoryRuntime {
@@ -113,20 +122,11 @@ pub fn meta_now(folder: &mut WorkingFolder) -> Value {
 }
 
 fn tasks(list: Value) -> Vec<Task> {
-    match list {
-        Value::Array(items) => items
-            .into_iter()
-            .map(|t| serde_json::from_value::<Task>(t).expect("a task"))
-            .collect(),
-        other => panic!("not a list of tasks: {other}"),
-    }
+    serde_json::from_value(list).expect("a list of tasks")
 }
 
 fn object(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(map) => map,
-        other => panic!("not an object: {other}"),
-    }
+    serde_json::from_value(value).expect("an object")
 }
 
 /// The project whose task file holds `list`, with nothing archived and no settings.
@@ -212,6 +212,23 @@ pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
     let runtime = runtime_of(store(list, json!([]), json!({})))
         .with_reviews("p1", Arc::new(std::sync::Mutex::new(reviews)));
     in_dir(dir, runtime)
+}
+
+/// `dir` as a command's folder holding a project in files of its own (its task folder, outside git, with no task file
+/// yet), opened from the folder when a command first asks for it, in an atm at [`NOW`] set up as [`in_dir`]'s, run in
+/// by [`AGENT`].
+pub fn project_folder_in(dir: &TestDir) -> WorkingFolder<'_> {
+    std::fs::create_dir_all(dir.path().join(atm_common::TASK_DIR)).expect("the task folder");
+    let home = dir.path().join("home").to_string_lossy().into_owned();
+    let state = dir.path().join("state");
+    let environment =
+        FakeEnvironment::of(&[("HOME", &home), ("ATM_STATE_DIR", &state.to_string_lossy())]);
+    let runtime = MemoryRuntime::default()
+        .at_iso(NOW)
+        .with_state_dir(&state)
+        .keeping_workspaces_in_state_folder()
+        .in_environment(environment);
+    WorkingFolder::in_runtime(dir.path(), runtime.runtime(), AGENT.into())
 }
 
 /// `dir` as a command's folder, in `runtime` (at [`NOW`]) with its workspaces kept in the files of its state folder in

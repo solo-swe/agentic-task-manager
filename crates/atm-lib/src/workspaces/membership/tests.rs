@@ -1,9 +1,9 @@
 //! The projects a workspace lists (ATM-840): a known project joining by its ID, a picked folder joining (set up first
-//! when it has none), what a picked folder can't be, a project removed by its ID, and projects sharing a short name.
+//! when it has none), what a picked folder can't be, and a project removed by its ID.
 
 use std::path::PathBuf;
 
-use atm_common::{Error, ProjectAddress, ProjectId, WorkspaceId};
+use atm_common::{Error, ProjectId};
 use serde_json::{Value, json};
 
 use super::super::Workspaces;
@@ -233,45 +233,5 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
     assert_eq!(
         ids_in(&workspaces.get(&work).unwrap()),
         Vec::<String>::new()
-    );
-}
-
-#[test]
-fn the_projects_sharing_a_short_name_are_found_in_every_workspace_but_the_one_asking() {
-    let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
-    let keyed = |name: &str, key: &str| {
-        let folder = home.path().join(name);
-        let file = folder.join(atm_common::TASK_DIR).join("tasks.json");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        let meta = json!({"id": format!("{name}-id"), "project": name, "format": 2, "key": key, "next_number": 1});
-        std::fs::write(&file, json!({"meta": meta, "tasks": []}).to_string()).unwrap();
-        folder
-    };
-    let (mine, other, unrelated) = (
-        keyed("mine", "ATM"),
-        keyed("other", "atm"),
-        keyed("unrelated", "XYZ"),
-    );
-    let work = workspace_named("work");
-    workspaces.create(&work).unwrap();
-    for folder in [&mine, &other, &unrelated] {
-        workspaces
-            .default_workspace()
-            .add_project(Some(&folder.to_string_lossy()), home.path())
-            .unwrap();
-    }
-    workspaces.add_folder(&work, &other).unwrap();
-    let mine = ProjectAddress::of_folder(&mine);
-    assert_eq!(
-        workspaces.key_users("ATM", Some(&mine)),
-        [
-            (workspace_named("default"), "other".to_string()),
-            (work, "other".to_string())
-        ]
-    );
-    assert_eq!(
-        workspaces.key_users("NONE", Some(&mine)),
-        Vec::<(WorkspaceId, String)>::new()
     );
 }
