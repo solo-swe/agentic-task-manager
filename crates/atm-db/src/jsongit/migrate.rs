@@ -17,7 +17,7 @@ use atm_common::{Error, Instant, Kind, Result, ServerRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use super::claims::{CLAIMS_SNAPSHOT, read_store, write_claims_snapshot};
-use super::files::{archive_document, load_stored, read_json};
+use super::files::{archive_document, load_stored};
 use super::lock::lock;
 use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
 use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
@@ -184,12 +184,13 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
     let mut stopped = None;
     let record_path = task_dir.join(OLD_SERVER_RECORD);
     let record = if written_by_atm(&paths.root, &record_path) {
-        read_json(&record_path)
+        std::fs::read_to_string(&record_path).ok()
     } else {
         None
     };
     let recorded = record
-        .and_then(ServerRecord::of_value)
+        .as_deref()
+        .and_then(ServerRecord::parse)
         .map(|record| record.server);
     if let Some(recorded) = recorded
         && let Some(info) = whoami(recorded.port)

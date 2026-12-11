@@ -10,7 +10,7 @@ use atm_lib::releases::{
     edit_release, list_releases, mark_release, release_notes, rename_release,
 };
 use clap::Subcommand;
-use serde_json::json;
+use serde::Serialize;
 
 use atm_lib::Project;
 
@@ -252,7 +252,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
         ReleaseCommand::List { all } => {
             let (releases, any) = list_releases(folder.project()?, all)?;
             if ctx.json {
-                print_json(&json!(releases));
+                print_json(&releases);
             } else if releases.is_empty() {
                 println!(
                     "{}",
@@ -295,10 +295,10 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let id = ReleaseId::parse(&release_id)?;
             let added = add_release(folder.project()?, &id, &edit, &pr, released_at)?;
             if ctx.json {
-                print_json(&json!({
-                    "release": ReleaseDetails::of(added.release),
-                    "tasks": added.tasks,
-                }));
+                print_json(&ReleaseAddition {
+                    release: ReleaseDetails::of(added.release),
+                    tasks: &added.tasks,
+                });
                 return Ok(());
             }
             let mut line = format!(
@@ -381,9 +381,11 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             if ctx.json {
                 let details = ReleaseDetails::of(release);
                 match &marked {
-                    Some(m) => print_json(
-                        &json!({"release": details, "open": m.open, "unmerged": m.unmerged}),
-                    ),
+                    Some(m) => print_json(&ReleaseMark {
+                        release: details,
+                        open: &m.open,
+                        unmerged: &m.unmerged,
+                    }),
                     None => print_json(&details),
                 }
                 return Ok(());
@@ -424,13 +426,13 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let release_id = release_to_find(project, &release_id)?;
             let renamed = rename_release(project, &release_id, &new)?;
             if ctx.json {
-                print_json(&json!({
-                    "from": renamed.from,
-                    "to": renamed.to,
-                    "tasks": renamed.tasks,
-                    "archived": renamed.archived,
-                    "sprints": renamed.sprints,
-                }));
+                print_json(&ReleaseRename {
+                    from: &renamed.from,
+                    to: &renamed.to,
+                    tasks: renamed.tasks,
+                    archived: renamed.archived,
+                    sprints: &renamed.sprints,
+                });
                 return Ok(());
             }
             let n = renamed.tasks + renamed.archived;
@@ -468,7 +470,7 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
             let release_id = release_to_find(project, &release_id)?;
             let notes = release_notes(project, &release_id)?;
             if ctx.json {
-                print_json(&json!(notes));
+                print_json(&notes);
             } else {
                 for line in describe_notes(&notes) {
                     println!("{line}");
@@ -477,6 +479,31 @@ pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) ->
         }
     }
     Ok(())
+}
+
+/// `atm release add --json`: the release, and the tasks its pull requests put in it.
+#[derive(Serialize)]
+struct ReleaseAddition<'a, R, T> {
+    release: R,
+    tasks: &'a T,
+}
+
+/// `atm release edit --json` with a mark: the release, and the tasks still open and not merged in it.
+#[derive(Serialize)]
+struct ReleaseMark<'a, R, O, U> {
+    release: R,
+    open: &'a O,
+    unmerged: &'a U,
+}
+
+/// `atm release rename --json`: its ID before and now, and the tasks and sprints that follow it.
+#[derive(Serialize)]
+struct ReleaseRename<'a, I, N, S> {
+    from: &'a I,
+    to: &'a I,
+    tasks: N,
+    archived: N,
+    sprints: &'a S,
 }
 
 #[cfg(test)]

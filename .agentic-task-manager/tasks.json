@@ -13762,13 +13762,13 @@
       "description": "Follow-up of ATM-925 (CR-299): atm-vcs's `VersionControl` takes and gives revisions and paths as text.\n\n## Do\n- Revisions: `head`, `resolve`, `resolve_tree`, `commit`'s result, `commits_between`, `first_commit_adding`, `blob_in`: `ObjectId` (a full object ID) where git has answered, `Rev` where a name is asked for.\n- Paths: a path in the repository (from its root) for `file_stamp`, `read_file`, `ignored`, `tracked`, `submodule_of`, `paths`, `changes_under`, `commit`'s files, `listed_files`' entries.\n- atm-lib's callers: `record_commit`'s `rev`, the paths `commit_task` gives git, `Member::head` (now parsed from the text).\n- The fake (`FakeRepository`) and the mock follow.\n\n## Done\nNo revision or path in `VersionControl` kept as text; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:43Z",
-      "updated_at": "2026-12-11T01:20:48Z",
+      "updated_at": "2026-12-11T01:35:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13780,7 +13780,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 942,
       "started_at": "2026-12-11T01:20:48Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "12758872752ea0905c115f05eab6ecb1dc27f22f",
+      "code_reviews": [
+        {
+          "id": "01a262bd-d9d2-71ad-ac5a-494c6968d8b1",
+          "ref": "CR-306"
+        }
+      ],
+      "review_requested_at": "2026-12-11T01:35:38Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T01:35:38Z",
+          "kind": "review",
+          "text": "CR-306: ATM-942: version control's revisions and paths typed",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2626c-39eb-702c-bfbc-a7ca8f97d698",
@@ -13861,13 +13878,13 @@
       "description": "No `serde_json::Value` in production code: every piece of JSON atm reads or writes is a type of its own (the user, after CR-299). Tests may keep building their fixtures with `json!`.\n\nAbout 70 production files use it today, in four groups:\n\n1. **Records that keep what atm doesn't read.** `ProjectRecord` and `json_record.rs` keep the task file's unknown fields and malformed values as `Value`, so they are written back byte for byte and doctor can name them. Keep that guarantee with a type that isn't `Value`, such as `serde_json::value::RawValue` (the stored text, untouched) for what atm doesn't read. Doctor's messages still quote what was stored.\n2. **The merge drivers and migrations** (`jsongit/merge.rs`, `inbox_merge.rs`, `migrate.rs`, `migrate/phases.rs`, `migrate/keys.rs`). They merge or upgrade files from any version, malformed ones too. They work on the typed records, with group 1's raw parts for what they don't read. A migration of an old format reads that format's own type.\n3. **Response bodies built with `json!`.** The app's commands answer `Json(Value)` (`reads.rs`, `reviews.rs`, `inbox.rs`, `workspaces.rs`, `timeline.rs`), and atm-api's routes build theirs the same way. Each answer becomes a `Serialize` struct, the same JSON as before (the REST API's and the dashboard's tests say so). For the app, each also derives `specta::Type`, so the bindings name each answer's type instead of `Json`, and the dashboard reads typed answers.\n4. **Request bodies and small reads:** review requests (`review_requests/bodies.rs`), the claim hook's payload, the lock owner, `server_record`, the CLI's settings and `meta` editing, and the agent hooks. Each is a `Deserialize` struct, with what it can't read as missing (the lenient readers).\n\nThe JSON on disk, over REST and over IPC stays the same. The CLI suite, the REST tests and the dashboard's tests check that.\n\n## Done\n`grep -rw Value` finds `serde_json::Value` only in tests; the bindings have no `Json` answers left; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a2626c-39eb-702c-bfbc-a7ca8f97d698"
       ],
       "files": [],
       "created_at": "2026-12-11T00:26:56Z",
-      "updated_at": "2026-12-11T00:26:56Z",
+      "updated_at": "2026-12-11T01:35:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13877,7 +13894,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 944
+      "number": 944,
+      "started_at": "2026-12-11T01:35:46Z",
+      "started_by": "claude:04883633"
     }
   ]
 }

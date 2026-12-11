@@ -106,7 +106,7 @@ fn stats(
     };
     let project = folder.tolerant_project()?;
     let now = project.now();
-    print_json(&serde_json::json!(project_stats(project, &query, now)?));
+    print_json(&project_stats(project, &query, now)?);
     Ok(())
 }
 
@@ -129,7 +129,7 @@ fn timeline(
         .transpose()?;
     let shown = timeline(project, window, bucket, now)?;
     if ctx.json {
-        print_json(&serde_json::json!(shown));
+        print_json(&shown);
         return Ok(());
     }
     let (start, end) = (shown.from, shown.to);
@@ -153,11 +153,11 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
             let key = record.key();
             let history: Vec<&str> = record.key_history().collect();
             if ctx.json {
-                print_json(&serde_json::json!({
-                    "key": key,
-                    "history": history,
-                    "format": record.format(),
-                }));
+                print_json(&KeyShown {
+                    key,
+                    history: &history,
+                    format: record.format(),
+                });
             } else {
                 match key {
                     Some(k) => println!("key: {k}"),
@@ -196,16 +196,16 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
                 None
             };
             if ctx.json {
-                print_json(&serde_json::json!({
-                    "from": set.from,
-                    "to": set.to,
-                    "history": set.history,
-                    "migrated": migrated,
-                    "also_used_by": others
+                print_json(&KeyChange {
+                    from: set.from.as_ref(),
+                    to: &set.to,
+                    history: &set.history,
+                    migrated: migrated.as_ref(),
+                    also_used_by: others
                         .iter()
-                        .map(|(w, p)| serde_json::json!({"workspace": w, "project": p}))
-                        .collect::<Vec<_>>(),
-                }));
+                        .map(|(workspace, project)| KeyUser { workspace, project })
+                        .collect(),
+                });
             } else {
                 if let Some(migration) = &migrated {
                     for line in &migration.lines {
@@ -300,14 +300,14 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
     })?;
     let renamed = rename_term(project, &from, new.as_ref(), label.as_deref())?;
     if ctx.json {
-        print_json(&serde_json::json!({
-            "list": list,
-            "from": renamed.from,
-            "to": renamed.to,
-            "label": renamed.label,
-            "tasks": renamed.tasks,
-            "archived": renamed.archived,
-        }));
+        print_json(&TermRename {
+            list: &list,
+            from: &renamed.from,
+            to: &renamed.to,
+            label: &renamed.label,
+            tasks: renamed.tasks,
+            archived: renamed.archived,
+        });
         return Ok(());
     }
     let n = renamed.tasks + renamed.archived;
@@ -408,7 +408,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
                         })
                         .collect(),
                 };
-                print_json(&serde_json::json!(output));
+                print_json(&output);
             } else {
                 let labels = super::Labeler::open(cwd);
                 let sprints =
@@ -451,7 +451,7 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
         }
         ProjectCommand::Summary => {
             let summary = atm_lib::summary::project_summary(folder.project()?)?;
-            print_json(&serde_json::json!(summary));
+            print_json(&summary);
             Ok(())
         }
         ProjectCommand::Stats { tasks, from, to } => stats(tasks, from, to, folder),
@@ -468,6 +468,43 @@ pub fn run(command: ProjectCommand, ctx: Context, folder: &mut WorkingFolder) ->
 }
 
 mod settings;
+/// `atm project key show --json`: the key, the earlier ones that still find tasks, the task file's format.
+#[derive(Serialize)]
+struct KeyShown<'a, K, F> {
+    key: K,
+    history: &'a [&'a str],
+    format: F,
+}
+
+/// `atm project key set --json`: the key before and now, the earlier ones, the keys migration it ran, and the
+/// projects that use the key too.
+#[derive(Serialize)]
+struct KeyChange<'a> {
+    from: Option<&'a atm_common::ProjectKey>,
+    to: &'a atm_common::ProjectKey,
+    history: &'a [String],
+    migrated: Option<&'a atm_lib::maintenance::KeysMigration>,
+    also_used_by: Vec<KeyUser<'a>>,
+}
+
+/// A project of another workspace's that uses the key too.
+#[derive(Serialize)]
+struct KeyUser<'a> {
+    workspace: &'a atm_common::WorkspaceId,
+    project: &'a str,
+}
+
+/// `atm project vocab rename --json`: the entry renamed in its list, and how many tasks follow it.
+#[derive(Serialize)]
+struct TermRename<'a, N> {
+    list: &'a str,
+    from: &'a atm_lib::settings::TermId,
+    to: &'a atm_lib::settings::TermId,
+    label: &'a str,
+    tasks: usize,
+    archived: N,
+}
+
 #[cfg(test)]
 mod tests;
 

@@ -27,8 +27,12 @@ use serde_json::{Map, Value};
 use crate::Instant;
 use crate::quote::quoted_value;
 
-/// A field read as what it should be, or absent when it is anything else.
-pub(crate) fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+/// A field read as what it should be, or absent when it is anything else: any record's `deserialize_with` for an
+/// optional field, with `#[serde(default)]`.
+///
+/// # Errors
+/// Only when the input isn't JSON at all (the deserializer's own error).
+pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     let value = Value::deserialize(deserializer)?;

@@ -4,6 +4,7 @@
 //! `live`, `round`, a round's diff), and the list reads every working copy's folder: the CLI suite has those.
 
 use atm_common::test_dir::TestDir;
+use serde_json::{Value, json};
 
 use super::super::test_project::{DRY, JSON, TEXT, command, printed, review_folder_in};
 use super::*;

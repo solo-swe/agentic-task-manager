@@ -18,16 +18,13 @@ use atm_common::Instant;
 use atm_common::json_text::to_json;
 use atm_common::workspace_record::Registration;
 use atm_lib::Workspace;
-use atm_lib::review_requests::request_from;
 use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange, project_id, workspace_id};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
-use serde_json::{Value, json};
 
-use super::inbox::object;
 use super::query::Query;
-use super::{Projects, error_response, etag, now_in, ok_json, stamped};
+use super::{JsonObject, Projects, RequestBody, error_response, etag, now_in, ok_json, stamped};
 use crate::{send, send_conditional, send_error};
 
 /// Whether `path` is one of the workspaces' change routes' resources (the table above), where a POST, PATCH or DELETE
@@ -72,6 +69,25 @@ fn route<'a>(
     })
 }
 
+/// A workspace deleted: which, and that it is.
+#[derive(Serialize)]
+struct WorkspaceDeletion<'a> {
+    workspace: &'a str,
+    deleted: bool,
+}
+
+/// `GET …/<w>/projects`'s body.
+#[derive(Serialize)]
+struct ProjectsAnswer<T> {
+    projects: T,
+}
+
+/// `GET …/<w>/members`'s body.
+#[derive(Serialize)]
+struct MembersAnswer<T> {
+    members: T,
+}
+
 /// The answer to a change: `status` with what atm-lib answered, stamped `now`; or its refusal.
 fn answer<T: Serialize>(
     status: StatusCode,
@@ -81,7 +97,7 @@ fn answer<T: Serialize>(
     match result {
         Ok(value) => send(
             status,
-            to_json(&stamped(json!(value), now)).into_bytes(),
+            to_json(&stamped(value, now)).into_bytes(),
             "application/json",
             None,
             &[],
@@ -96,7 +112,7 @@ pub fn serve_workspace_change(
     projects: &Projects,
     method: &Method,
     path: &str,
-    body: Value,
+    body: &RequestBody,
 ) -> Response {
     let resource: Vec<&str> = match path.strip_prefix("/api/v2/workspaces") {
         Some("") => Vec::new(),
@@ -115,40 +131,37 @@ pub fn serve_workspace_change(
     };
     let workspaces = &projects.workspaces;
     let now = projects.runtime().clock().now();
-    let body = object(body);
     match route {
         Route::Create => answer(
             StatusCode::CREATED,
-            body.and_then(request_from::<NewWorkspace>)
+            body.object_request::<NewWorkspace>()
                 .and_then(|new| workspaces.create_with(&new)),
             now,
         ),
         Route::Change(w) => answer(
             StatusCode::OK,
-            body.and_then(request_from::<WorkspaceChange>)
+            body.object_request::<WorkspaceChange>()
                 .and_then(|change| workspaces.change(&workspace_id(w)?, &change)),
             now,
         ),
         Route::Delete(w) => answer(
             StatusCode::OK,
-            body.and_then(|_| workspace_id(w))
+            body.object_request::<JsonObject>()
+                .and_then(|_| workspace_id(w))
                 .and_then(|w| match workspaces.get(&w) {
                     Some(_) => workspaces.delete(&w),
                     None => Err(atm_common::Error::NotFound("unknown workspace".into())),
                 })
-                .map(|()| json!({"workspace": w, "deleted": true})),
+                .map(|()| WorkspaceDeletion {
+                    workspace: w,
+                    deleted: true,
+                }),
             now,
         ),
         Route::AddProject(w) => {
-            let added = body
-                .and_then(request_from::<KnownProject>)
-                .and_then(|known| {
-                    workspaces.add_known_project(
-                        &workspace_id(w)?,
-                        &known.workspace,
-                        &known.project,
-                    )
-                });
+            let added = body.object_request::<KnownProject>().and_then(|known| {
+                workspaces.add_known_project(&workspace_id(w)?, &known.workspace, &known.project)
+            });
             // Made when it joined; already there, as it was
             let status = match &added {
                 Ok(added) if added.result == Registration::Added => StatusCode::CREATED,
@@ -158,7 +171,8 @@ pub fn serve_workspace_change(
         }
         Route::RemoveProject(w, p) => answer(
             StatusCode::OK,
-            body.and_then(|_| workspaces.remove_listed_project(&workspace_id(w)?, &project_id(p)?)),
+            body.object_request::<JsonObject>()
+                .and_then(|_| workspaces.remove_listed_project(&workspace_id(w)?, &project_id(p)?)),
             now,
         ),
     }
@@ -168,7 +182,7 @@ pub fn serve_workspace_change(
 pub(super) fn get_workspaces(projects: &Projects) -> Response {
     ok_json(
         &stamped(
-            json!(projects.workspaces.summary()),
+            projects.workspaces.summary(),
             projects.runtime().clock().now(),
         ),
         None,
@@ -181,8 +195,11 @@ pub(super) fn get_workspaces(projects: &Projects) -> Response {
 pub(super) fn get_projects(workspace: &Workspace, request: &HeaderMap) -> Response {
     let now = now_in(workspace);
     let listing = workspace.listing();
-    let tag = etag(&json!(listing.stamp));
-    let body = move || to_json(&stamped(json!({"projects": listing.projects()}), now)).into_bytes();
+    let tag = etag(&listing.stamp);
+    let body = move || {
+        let projects = listing.projects();
+        to_json(&stamped(ProjectsAnswer { projects }, now)).into_bytes()
+    };
     send_conditional(request, &tag, body, "application/json", &[])
 }
 
@@ -191,8 +208,8 @@ pub(super) fn get_projects(workspace: &Workspace, request: &HeaderMap) -> Respon
 /// open the workspace and reads no project's tasks; tagged by the list, so a poll of it unchanged is a 304.
 pub(super) fn get_members(workspace: &Workspace, request: &HeaderMap) -> Response {
     let members = workspace.members();
-    let body = json!({ "members": members });
-    let tag = etag(&json!(["members", &body]));
+    let body = MembersAnswer { members };
+    let tag = etag(&("members", &body));
     send_conditional(
         request,
         &tag,
@@ -208,10 +225,7 @@ pub(super) fn get_members(workspace: &Workspace, request: &HeaderMap) -> Respons
 pub(super) fn get_search(workspace: &Workspace, query: &Query) -> Response {
     // Stamped as every JSON answer is (ATM-672, audit H13); a reader takes the project entries, lists, beside it
     ok_json(
-        &stamped(
-            json!(workspace.search(query.parameter("q"))),
-            now_in(workspace),
-        ),
+        &stamped(workspace.search(query.parameter("q")), now_in(workspace)),
         None,
     )
 }

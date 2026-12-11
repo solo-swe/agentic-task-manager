@@ -6,7 +6,6 @@ use atm_common::{DocumentPath, FileStamp, ObjectId};
 use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use serde_json::json;
 
 use super::query::Query;
 use super::{IMAGE_HEADERS, error_response, etag, not_modified, ok_json, unchanged};
@@ -46,7 +45,7 @@ pub(super) fn get_document(project: &Member, query: &Query, request: &HeaderMap)
         Err(e) => return error_response(&e),
     };
     // atm's version in the tag (ATM-672, audit H9): another atm may answer the same revision otherwise
-    let tag = etag(&json!(["document-at", VERSION, at, path]));
+    let tag = etag(&("document-at", VERSION, &at, &path));
     if unchanged(request, &tag) {
         return not_modified(&tag, &[KEPT]);
     }
@@ -68,7 +67,7 @@ fn get_working_document(project: &Member, path: &DocumentPath, request: &HeaderM
         Ok(version) => version,
         Err(e) => return error_response(&e),
     };
-    let tag = etag(&json!(["document", version, project.head()]));
+    let tag = etag(&("document", version, project.head()));
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
@@ -84,7 +83,7 @@ fn get_working_document(project: &Member, path: &DocumentPath, request: &HeaderM
 /// without the listing being made again; a project without git isn't tagged.
 fn list_documents(project: &Member, q: &str, request: &HeaderMap) -> Response {
     let tag = match project.documents_stamp() {
-        Ok(stamp) => stamp.map(|stamp| etag(&json!(["documents", stamp, q]))),
+        Ok(stamp) => stamp.map(|stamp| etag(&("documents", stamp, q))),
         Err(e) => return error_response(&e),
     };
     if let Some(tag) = &tag
@@ -122,7 +121,7 @@ pub(super) fn get_file(project: &Member, query: &Query, request: &HeaderMap) -> 
         Err(e) => return error_response(&e),
     };
     if let Some(at) = at {
-        let tag = etag(&json!(["image-at", VERSION, at, path]));
+        let tag = etag(&("image-at", VERSION, &at, &path));
         if unchanged(request, &tag) {
             return not_modified(&tag, &IMAGE_KEPT);
         }

@@ -1,7 +1,7 @@
 //! `atm version` and `atm docs` (and, with its slice, `atm help`): the commands about atm itself.
 
 use atm_common::{Error, Result};
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::{Context, print_json};
 
@@ -10,7 +10,9 @@ include!(concat!(env!("OUT_DIR"), "/agent_docs.rs"));
 /// `atm version`: atm's version, as text or `{"version": …}`.
 pub fn version(ctx: Context) {
     if ctx.json {
-        print_json(&json!({"version": atm_common::VERSION}));
+        print_json(&VersionAnswer {
+            version: atm_common::VERSION,
+        });
     } else {
         println!("{}", atm_common::VERSION);
     }
@@ -28,11 +30,15 @@ fn text_of(raw: &str) -> String {
 pub fn docs(topic: Option<&str>, ctx: Context) -> Result<()> {
     let Some(topic) = topic else {
         if ctx.json {
-            let topics: Vec<Value> = AGENT_DOCS
+            let topics: Vec<DocTopic> = AGENT_DOCS
                 .iter()
-                .map(|(name, summary, _)| json!({"topic": name, "summary": summary}))
+                .map(|(name, summary, _)| DocTopic {
+                    topic: name,
+                    summary,
+                    text: None,
+                })
                 .collect();
-            print_json(&Value::Array(topics));
+            print_json(&topics);
         } else {
             let width = AGENT_DOCS
                 .iter()
@@ -56,11 +62,30 @@ pub fn docs(topic: Option<&str>, ctx: Context) -> Result<()> {
     };
     let text = text_of(raw);
     if ctx.json {
-        print_json(&json!({"topic": name, "summary": summary, "text": text}));
+        print_json(&DocTopic {
+            topic: name,
+            summary,
+            text: Some(&text),
+        });
     } else {
         println!("{}", text.trim_end_matches('\n'));
     }
     Ok(())
+}
+
+/// `atm version --json`.
+#[derive(Serialize)]
+struct VersionAnswer {
+    version: &'static str,
+}
+
+/// A topic of `atm docs`: its name and summary, and its text when it is the one asked for.
+#[derive(Serialize)]
+struct DocTopic<'a> {
+    topic: &'a str,
+    summary: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<&'a str>,
 }
 
 #[cfg(test)]

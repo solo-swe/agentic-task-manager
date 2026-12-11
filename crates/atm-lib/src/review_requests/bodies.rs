@@ -149,12 +149,12 @@ pub struct ReviewTasks {
     pub tasks: Vec<String>,
 }
 
-/// A page's JSON as the request it is.
+/// A page's JSON, as `body` reads it (the request's text, or the app's argument), as the request it is.
 ///
 /// # Errors
 /// `Invalid` naming what doesn't fit (an unknown field, a missing one).
-pub fn request_from<T: for<'de> Deserialize<'de>>(body: serde_json::Value) -> Result<T> {
-    serde_json::from_value(body).map_err(|e| Error::Invalid(format!("not this request: {e}")))
+pub fn request_from<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(body: D) -> Result<T> {
+    T::deserialize(body).map_err(|e| Error::Invalid(format!("not this request: {e}")))
 }
 
 /// A request's text, checked: not empty, at most [`MAX_TEXT`] characters.

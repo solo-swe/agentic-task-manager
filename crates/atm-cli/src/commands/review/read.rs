@@ -4,9 +4,10 @@ use clap::Subcommand;
 
 use super::{
     CommentFilter, CommentsFile, Context, Error, FileStore, Result, ReviewFilter, ReviewRef,
-    ReviewStore, RoundKind, Value, WorkingFolder, comments_md, json, print_json, reference,
-    reviews, rounds, status_of, summary_line, vcs_of,
+    ReviewStore, RoundKind, WorkingFolder, comments_md, print_json, reference, reviews, rounds,
+    status_of, summary_line, vcs_of,
 };
+use super::{ListedReview, ReviewDiff};
 
 /// The commands that read the reviews (in `atm review`'s list, ATM-711).
 #[derive(Debug, Subcommand)]
@@ -123,12 +124,14 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 })
                 .collect();
             if ctx.json {
-                print_json(&Value::Array(
-                    found
-                        .iter()
-                        .map(|f| json!({ "review": as_json!(&f.header), "branch": f.branch }))
-                        .collect(),
-                ));
+                let listed: Vec<_> = found
+                    .iter()
+                    .map(|f| ListedReview {
+                        review: &f.header,
+                        branch: &f.branch,
+                    })
+                    .collect();
+                print_json(&listed);
                 for line in &unreadable {
                     eprintln!("atm: {line}");
                 }
@@ -162,16 +165,19 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 let view = rounds::between(&vcs_of(project)?, &store, &found, since, round)?;
                 let patch = view.diff.patch;
                 if ctx.json {
-                    print_json(
-                        &json!({ "review": found.header.reference, "round": round, "against": against, "diff": patch }),
-                    );
+                    print_json(&ReviewDiff {
+                        review: &found.header.reference,
+                        round,
+                        against,
+                        diff: &patch,
+                    });
                 } else {
                     print!("{patch}");
                 }
                 return Ok(0);
             }
             if ctx.json {
-                print_json(&as_json!(&found));
+                print_json(&found);
                 return Ok(0);
             }
             println!("{}", summary_line(&found.header));
@@ -241,7 +247,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
             let chains =
                 store.list_comments(&found.header.id, &CommentFilter { open_only: open })?;
             if ctx.json {
-                print_json(&as_json!(&chains));
+                print_json(&chains);
             } else if chains.is_empty() {
                 println!(
                     "{}: no comments{}",

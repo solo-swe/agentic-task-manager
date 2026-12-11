@@ -7,7 +7,7 @@ use atm_lib::code::{
     repository_paths, set_repository,
 };
 use clap::Subcommand;
-use serde_json::json;
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, joined, print_json};
 
@@ -143,7 +143,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 }
                 let recorded = record_commit(project, vcs, &task_id, &rev)?;
                 if ctx.json {
-                    print_json(&json!(recorded));
+                    print_json(&recorded);
                 } else {
                     for line in recorded.lines() {
                         println!("{line}");
@@ -161,7 +161,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             }
             let made = commit_task(project, vcs, &task_id, &files, message.as_deref())?;
             if ctx.json {
-                print_json(&json!(made));
+                print_json(&made);
                 return Ok(());
             }
             folder.say(&made.line());
@@ -189,7 +189,10 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             let ids = project.resolve_tasks(&ids)?;
             let recorded = record_pr(project, &ids, number, &url)?;
             if ctx.json {
-                print_json(&json!({"tasks": recorded, "pr": {"number": number, "url": url}}));
+                print_json(&PullRequestRecord {
+                    tasks: &recorded,
+                    pr: PullRequestLink { number, url: &url },
+                });
             } else {
                 folder.say(&format!(
                     "{}: in PR #{number} ({url})",
@@ -216,7 +219,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             }
             folder.project()?;
             if ctx.json {
-                print_json(&json!({ "tasks": [] }));
+                print_json(&PushRecord { tasks: Vec::new() });
             } else {
                 println!("Nothing to record without --pr: a direct push changes no task.");
             }
@@ -236,7 +239,7 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             let at = at.as_deref().map(merge_time).transpose()?;
             let result = record_merge(folder.project_as(agent.as_deref())?, pr, at)?;
             if ctx.json {
-                print_json(&json!(result));
+                print_json(&result);
                 return Ok(());
             }
             if result.tasks.is_empty() {
@@ -278,7 +281,9 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 }
                 let current = get_repository(project)?;
                 if ctx.json {
-                    print_json(&json!({"repository": current}));
+                    print_json(&RepositoryAddress {
+                        repository: &current,
+                    });
                 } else if let Some(current) = current {
                     println!("{current}");
                 } else {
@@ -291,7 +296,10 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
             let result = set_repository(project, &url, old.as_deref())?;
             let moved = result.moved_links;
             if ctx.json {
-                print_json(&json!({"repository": result.repository, "moved_links": moved}));
+                print_json(&RepositoryChange {
+                    repository: &result.repository,
+                    moved_links: moved,
+                });
             } else {
                 let links = if moved > 0 {
                     format!(
@@ -307,6 +315,39 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
         }
     }
     Ok(())
+}
+
+/// `atm vcs pr --json`: the tasks recorded in the pull request, and it.
+#[derive(Serialize)]
+struct PullRequestRecord<'a, T, N> {
+    tasks: &'a T,
+    pr: PullRequestLink<'a, N>,
+}
+
+/// A pull request as `atm vcs pr` names it.
+#[derive(Serialize)]
+struct PullRequestLink<'a, N> {
+    number: N,
+    url: &'a str,
+}
+
+/// `atm vcs pushed --json` without a pull request: no task recorded.
+#[derive(Serialize)]
+struct PushRecord {
+    tasks: Vec<String>,
+}
+
+/// `atm vcs repository --json`: the project's repository address, if it has one.
+#[derive(Serialize)]
+struct RepositoryAddress<'a, T> {
+    repository: &'a T,
+}
+
+/// `atm vcs repository URL --json`: the address set, and how many PR links moved to it.
+#[derive(Serialize)]
+struct RepositoryChange<'a, T, N> {
+    repository: &'a T,
+    moved_links: N,
 }
 
 #[cfg(test)]

@@ -56,7 +56,6 @@ use commands::{
     vcs::VcsCommand,
     workspace::WorkspaceCommand,
 };
-use serde_json::json;
 
 /// atm, the Agentic Task Manager's command line: its commands, by group. `atm <command> --help` describes one.
 ///
@@ -249,11 +248,23 @@ fn renew_own_claims(folder: &mut commands::WorkingFolder) {
     }
 }
 
+/// An error as `--json` reports it, on stderr.
+#[derive(serde::Serialize)]
+struct ErrorAnswer<'a> {
+    error: &'a str,
+    code: u8,
+}
+
 /// An error as atm reports it: `atm: <message>` on stderr, or `{"error", "code"}` with `--json`.
 fn report(message: &str, code: u8, as_json: bool) {
     if as_json {
         // Exactly, as print_json prints
-        output::err(&(to_json(&json!({"error": message, "code": code})) + "\n"));
+        output::err(
+            &(to_json(&ErrorAnswer {
+                error: message,
+                code,
+            }) + "\n"),
+        );
     } else {
         eprintln!("atm: {message}");
     }

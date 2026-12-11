@@ -4,7 +4,7 @@ use atm_common::{Label, Result};
 use atm_lib::Project;
 use atm_lib::edit::{no_task_with_label, relabel};
 use clap::Subcommand;
-use serde_json::json;
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -43,12 +43,12 @@ fn rename(project: &mut Project, ctx: Context, label: &str, new: &str) -> Result
     let from = Label::parse(label).map_err(|_| no_task_with_label(label))?;
     let renamed = relabel(project, &from, &to)?;
     if ctx.json {
-        print_json(&json!({
-            "from": label,
-            "to": new,
-            "tasks": renamed.tasks,
-            "archived": renamed.archived,
-        }));
+        print_json(&LabelRename {
+            from: label,
+            to: new,
+            tasks: renamed.tasks,
+            archived: renamed.archived,
+        });
         return Ok(());
     }
     let n = renamed.tasks + renamed.archived;
@@ -62,6 +62,15 @@ fn rename(project: &mut Project, ctx: Context, label: &str, new: &str) -> Result
         if n == 1 { "" } else { "s" }
     );
     Ok(())
+}
+
+/// `atm label rename --json`: the label before and now, and how many tasks follow it.
+#[derive(Serialize)]
+struct LabelRename<'a, N> {
+    from: &'a str,
+    to: &'a str,
+    tasks: N,
+    archived: N,
 }
 
 #[cfg(test)]

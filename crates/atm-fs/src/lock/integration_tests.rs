@@ -71,7 +71,7 @@ fn a_waiter_takes_the_lock_when_its_holder_leaves_and_writes_its_own_token() {
     leaves.join().unwrap();
     assert!(held.is_ok(), "{held:?}");
     let owner = owner_of(&path).unwrap();
-    assert!(owner["token"].as_str().is_some_and(|t| t != "holder"));
+    assert!(owner.token.is_some_and(|t| t != "holder"));
 }
 
 #[test]

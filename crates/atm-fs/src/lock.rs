@@ -12,11 +12,9 @@ use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use atm_common::home::write_text_atomic;
-use atm_common::json_text::{as_text, to_json};
-use atm_common::{Error, Result};
-use serde_json::{Value, json};
-
-use crate::read_json;
+use atm_common::json_text::to_json;
+use atm_common::{Error, Result, lenient};
+use serde::{Deserialize, Serialize};
 
 /// The lock's folder, in the folder it locks.
 pub const LOCK_DIR: &str = ".lock";
@@ -55,18 +53,47 @@ fn pid_alive(pid: u32) -> bool {
         .is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie)
 }
 
-fn owner_of(lock: &Path) -> Option<Value> {
-    read_json(&lock.join(LOCK_OWNER))
+/// `owner.json`: who holds the lock. Each field read leniently: one that isn't what it should be is unknown, and the
+/// lock then breaks only by its age.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct LockOwner {
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    host: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pid: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    acquired_at: Option<atm_common::Instant>,
+    /// Unique to one holding of the lock (ATM-481); an older atm wrote none.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    token: Option<String>,
+}
+
+/// The owner `lock`'s `owner.json` names: none when it can't be read or isn't an object.
+fn owner_of(lock: &Path) -> Option<LockOwner> {
+    crate::read_json(&lock.join(LOCK_OWNER))
 }
 
 /// How long ago the lock was taken: by `owner.json`, or the folder itself if `owner.json` isn't written yet; none when
 /// that can't be read or is later than the system's clock.
-fn lock_age(lock: &Path, owner: Option<&Value>) -> Duration {
+fn lock_age(lock: &Path, owner: Option<&LockOwner>) -> Duration {
     let since = match owner {
-        Some(owner) => owner
-            .get("acquired_at")
-            .and_then(Value::as_str)
-            .and_then(atm_common::Instant::parse),
+        Some(owner) => owner.acquired_at,
         None => fs::metadata(lock)
             .and_then(|m| m.modified())
             .ok()
@@ -77,13 +104,10 @@ fn lock_age(lock: &Path, owner: Option<&Value>) -> Duration {
         .unwrap_or(Duration::ZERO)
 }
 
-fn lock_is_stale(lock: &Path, owner: Option<&Value>) -> bool {
+fn lock_is_stale(lock: &Path, owner: Option<&LockOwner>) -> bool {
     if let Some(o) = owner
-        && o.get("host").and_then(Value::as_str) == Some(host_name().as_str())
-        && let Some(pid) = o
-            .get("pid")
-            .and_then(Value::as_u64)
-            .and_then(|p| u32::try_from(p).ok())
+        && o.host.as_deref() == Some(host_name().as_str())
+        && let Some(pid) = o.pid
         && !pid_alive(pid)
     {
         return true;
@@ -93,7 +117,7 @@ fn lock_is_stale(lock: &Path, owner: Option<&Value>) -> bool {
 
 /// Move a stale lock aside; true if this process broke it. Rename first, then check the owner inside the renamed
 /// folder (docs/security-review.md F13): if what was moved isn't the stale lock judged here, it goes back.
-fn break_lock(lock: &Path, owner: Option<&Value>) -> bool {
+fn break_lock(lock: &Path, owner: Option<&LockOwner>) -> bool {
     let name = lock
         .file_name()
         .map_or_else(|| LOCK_DIR.into(), |n| n.to_string_lossy().into_owned());
@@ -113,18 +137,16 @@ fn break_lock(lock: &Path, owner: Option<&Value>) -> bool {
     true
 }
 
-fn describe_owner(owner: Option<&Value>) -> String {
+fn describe_owner(owner: Option<&LockOwner>) -> String {
+    let known = |field: Option<String>| field.unwrap_or_else(|| "unknown".to_owned());
     match owner {
         None => "another process".into(),
-        Some(o) => {
-            let field = |key: &str| o.get(key).map_or_else(|| "unknown".to_owned(), as_text);
-            format!(
-                "pid {} on {} since {}",
-                field("pid"),
-                field("host"),
-                field("acquired_at")
-            )
-        }
+        Some(o) => format!(
+            "pid {} on {} since {}",
+            known(o.pid.map(|pid| pid.to_string())),
+            known(o.host.clone()),
+            known(o.acquired_at.map(|at| at.to_string()))
+        ),
     }
 }
 
@@ -172,10 +194,21 @@ fn io_error(path: &Path) -> impl Fn(io::Error) -> Error + '_ {
     move |e| Error::failed(format!("{}: {e}", path.shown()))
 }
 
-/// What tells one holding of the lock from the next: the owner's `token`, unique to each holding (ATM-481), else the
-/// rest of `owner.json` (a lock written by an older atm).
-fn holding(owner: Option<&Value>) -> Option<Value> {
-    owner.map(|o| o.get("token").cloned().unwrap_or_else(|| o.clone()))
+/// What tells one holding of the lock from the next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LockHolding {
+    /// The owner's `token`, unique to each holding (ATM-481).
+    Token(String),
+    /// The rest of `owner.json`, for a lock written by an older atm.
+    Owner(LockOwner),
+}
+
+fn holding(owner: Option<&LockOwner>) -> Option<LockHolding> {
+    owner.map(|o| {
+        o.token
+            .clone()
+            .map_or_else(|| LockHolding::Owner(o.clone()), LockHolding::Token)
+    })
 }
 
 /// A token unique to one holding of a lock: the process, the time and a count.
@@ -196,7 +229,7 @@ struct Queue {
     wait: Duration,
     deadline: Instant,
     last_deadline: Instant,
-    seen: Option<Value>,
+    seen: Option<LockHolding>,
 }
 
 impl Queue {
@@ -210,7 +243,7 @@ impl Queue {
     }
 
     /// The lock is taken, by `holding` as far as it could be read, at `now`: whether to wait on (false: time's up).
-    fn waits_on(&mut self, holding: Option<Value>, now: Instant) -> bool {
+    fn waits_on(&mut self, holding: Option<LockHolding>, now: Instant) -> bool {
         if let Some(holding) = holding
             && self.seen.as_ref() != Some(&holding)
         {
@@ -269,10 +302,12 @@ pub fn lock(directory: &Path, timeout: Option<f64>) -> Result<Lock> {
         held.push(lock.clone());
     }
     let held = Lock { path: lock };
-    let owner = json!({
-        "host": host_name(), "pid": std::process::id(), "acquired_at": atm_common::Instant::now(),
-        "token": new_token()
-    });
+    let owner = LockOwner {
+        host: Some(host_name()),
+        pid: Some(std::process::id()),
+        acquired_at: Some(atm_common::Instant::now()),
+        token: Some(new_token()),
+    };
     write_text_atomic(&held.path.join(LOCK_OWNER), &(to_json(&owner) + "\n"))
         .map_err(io_error(&held.path))?;
     Ok(held)

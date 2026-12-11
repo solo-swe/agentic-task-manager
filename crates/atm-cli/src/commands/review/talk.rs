@@ -3,8 +3,11 @@
 use clap::Subcommand;
 
 use super::{
-    Body, CommentId, Context, Error, Result, ReviewStore, Reviews, Side, Value, WorkingFolder,
-    json, print_json, reference, reviews, text_of,
+    Body, CommentId, Context, Error, Result, ReviewStore, Reviews, Side, WorkingFolder, print_json,
+    reference, reviews, text_of,
+};
+use super::{
+    CommentAnswer, CommentResolution, DraftRemoval, DraftsAnswer, PokeAnswer, ReplyAnswer,
 };
 
 /// The commands that talk in a review: comments, replies, pokes and drafts (in `atm review`'s list, ATM-711).
@@ -191,7 +194,10 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
             let id =
                 atm_lib::review_requests::add_comment(project, &found.header.reference, comment)?;
             if ctx.json {
-                print_json(&json!({ "review": found.header.reference, "comment": id }));
+                print_json(&CommentAnswer {
+                    review: &found.header.reference,
+                    comment: &id,
+                });
             } else {
                 println!("{}: {id}", found.header.reference);
             }
@@ -213,7 +219,10 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                 &atm_lib::review_requests::NewPoke { body },
             )?;
             if ctx.json {
-                print_json(&json!({ "review": review, "poke": id }));
+                print_json(&PokeAnswer {
+                    review: &review,
+                    poke: &id,
+                });
             } else {
                 println!("{review}: poked ({id})");
             }
@@ -239,7 +248,11 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                 &project.review_actor(),
             )?;
             if ctx.json {
-                print_json(&json!({ "review": review, "comment": id, "reply_to": comment }));
+                print_json(&ReplyAnswer {
+                    review: &review,
+                    comment: &id,
+                    reply_to: &comment,
+                });
             } else {
                 println!("{review}: {id}, in reply to {comment}");
             }
@@ -264,7 +277,10 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                 &project.review_actor(),
             )?;
             if ctx.json {
-                print_json(&json!({ "review": review, "comment": comment }));
+                print_json(&CommentAnswer {
+                    review: &review,
+                    comment: &comment,
+                });
             } else {
                 println!("{review}: {comment} changed");
             }
@@ -289,7 +305,11 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
                 &project.review_actor(),
             )?;
             if ctx.json {
-                print_json(&json!({ "review": review, "comment": comment, "resolved": !reopen }));
+                print_json(&CommentResolution {
+                    review: &review,
+                    comment: &comment,
+                    resolved: !reopen,
+                });
             } else {
                 println!(
                     "{review}: {comment} {}",
@@ -362,7 +382,7 @@ pub(super) fn run_draft(
             }
             let draft = drafts::add_draft(project, &reference(&review), new)?;
             if ctx.json {
-                print_json(&as_json!(&draft));
+                print_json(&draft);
             } else {
                 println!("{review}: drafted {}", draft_line(&draft));
             }
@@ -371,7 +391,10 @@ pub(super) fn run_draft(
             let project = folder.project_as(agent.as_deref())?;
             let listed = drafts::list_drafts(project, &reference(&review))?;
             if ctx.json {
-                print_json(&json!({ "review": review, "drafts": as_json!(&listed) }));
+                print_json(&DraftsAnswer {
+                    review: &review,
+                    drafts: &listed,
+                });
             } else if listed.is_empty() {
                 println!("{review}: no drafts");
             } else {
@@ -396,7 +419,7 @@ pub(super) fn run_draft(
             let changed =
                 drafts::update_draft(project, &reference(&review), &DraftId(draft), &update)?;
             if ctx.json {
-                print_json(&as_json!(&changed));
+                print_json(&changed);
             } else {
                 println!("{review}: changed {}", draft_line(&changed));
             }
@@ -412,7 +435,11 @@ pub(super) fn run_draft(
             }
             drafts::remove_draft(project, &reference(&review), &DraftId(draft.clone()))?;
             if ctx.json {
-                print_json(&json!({ "review": review, "draft": draft, "removed": true }));
+                print_json(&DraftRemoval {
+                    review: &review,
+                    draft: &draft,
+                    removed: true,
+                });
             } else {
                 println!("{review}: removed {draft}");
             }

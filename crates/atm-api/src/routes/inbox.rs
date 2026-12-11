@@ -19,16 +19,15 @@ use atm_common::inbox::ChangedItem;
 use atm_common::json_text::to_json;
 use atm_lib::Project;
 use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, NewItem, listing_of};
-use atm_lib::review_requests::request_from;
 use atm_lib::workspaces::{Member, project_id, workspace_id};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
-use serde_json::Value;
 
 use super::query::Query;
 use super::{
-    Projects, error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged,
+    Projects, RequestBody, error_response, etag, not_modified, now_in, now_of, ok_json, stamped,
+    unchanged,
 };
 use crate::{send, send_error};
 
@@ -52,14 +51,11 @@ pub(super) fn get_inbox(project: &Member, query: &Query, request: &HeaderMap) ->
         Ok(listed) => listed,
         Err(e) => return error_response(&e),
     };
-    let tag = etag(&serde_json::json!(["inbox", archived, &listed]));
+    let tag = etag(&("inbox", archived, &listed));
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
-    ok_json(
-        &stamped(serde_json::json!(listed), now_of(project)),
-        Some(&tag),
-    )
+    ok_json(&stamped(&listed, now_of(project)), Some(&tag))
 }
 
 /// `GET …/inbox/asked` (ATM-814, docs/inbox-replies-design.md §4): *Asked of you*, the open items this project left in
@@ -70,29 +66,41 @@ pub(super) fn get_asked(project: &Member, request: &HeaderMap) -> Response {
         Ok(asked) => asked,
         Err(e) => return error_response(&e),
     };
-    let tag = etag(&serde_json::json!(["asked", &asked]));
+    let tag = etag(&("asked", &asked));
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
     ok_json(
-        &stamped(serde_json::json!({ "asked": asked }), now_of(project)),
+        &stamped(AskedAnswer { asked: &asked }, now_of(project)),
         Some(&tag),
     )
 }
 
-/// The answer to an inbox change at `now`: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
-fn answer(made: bool, result: atm_common::Result<ChangedItem>, now: Instant) -> Response {
-    answer_as("item", made, result, now)
+/// `GET …/inbox/asked`'s body.
+#[derive(Serialize)]
+struct AskedAnswer<'a, T> {
+    asked: &'a T,
 }
 
-/// The answer to a change at `now`: 201 with what it made, 200 with what it changed, under `field`; or atm-lib's
-/// refusal.
-fn answer_as<T: Serialize>(
-    field: &str,
-    made: bool,
-    result: atm_common::Result<T>,
-    now: Instant,
-) -> Response {
+/// A change's body: the item it made or changed.
+#[derive(Serialize)]
+struct ItemAnswer<T> {
+    item: T,
+}
+
+/// A reply's body: the reply it made.
+#[derive(Serialize)]
+struct ReplyAnswer<T> {
+    reply: T,
+}
+
+/// The answer to an inbox change at `now`: 201 with the item made, 200 with the item changed, or atm-lib's refusal.
+fn answer(made: bool, result: atm_common::Result<ChangedItem>, now: Instant) -> Response {
+    answer_as(made, result.map(|item| ItemAnswer { item }), now)
+}
+
+/// The answer to a change at `now`: 201 with what it made, 200 with what it changed; or atm-lib's refusal.
+fn answer_as<T: Serialize>(made: bool, result: atm_common::Result<T>, now: Instant) -> Response {
     match result {
         Ok(value) => send(
             if made {
@@ -100,7 +108,7 @@ fn answer_as<T: Serialize>(
             } else {
                 StatusCode::OK
             },
-            to_json(&stamped(serde_json::json!({ field: value }), now)).into_bytes(),
+            to_json(&stamped(value, now)).into_bytes(),
             "application/json",
             None,
             &[],
@@ -145,55 +153,40 @@ fn route<'a>(
     })
 }
 
-/// The body, when it is an object: a list would fill a request's fields in order (the workspaces' changes too)
-pub(super) fn object(body: Value) -> atm_common::Result<Value> {
-    if body.is_object() {
-        Ok(body)
-    } else {
-        Err(atm_common::Error::Invalid(
-            "not this request: the body is an object".into(),
-        ))
-    }
-}
-
 /// The page's: the user adding to the project shown, its own inbox
-fn add(project: &mut Project, body: Value, now: Instant) -> Response {
+fn add(project: &mut Project, body: &RequestBody, now: Instant) -> Response {
     answer(
         true,
-        object(body)
-            .and_then(request_from::<NewItem>)
+        body.object_request::<NewItem>()
             .and_then(|item| inbox::add(project, &item.text, None)),
         now,
     )
 }
 
-fn edit(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
+fn edit(project: &mut Project, item: &str, body: &RequestBody, now: Instant) -> Response {
     answer(
         false,
-        object(body)
-            .and_then(request_from::<ItemEdit>)
+        body.object_request::<ItemEdit>()
             .and_then(|e| inbox::edit(project, &inbox::item_reference(item)?, &e.text)),
         now,
     )
 }
 
-fn decide(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
+fn decide(project: &mut Project, item: &str, body: &RequestBody, now: Instant) -> Response {
     answer(
         true,
-        object(body)
-            .and_then(request_from::<ItemDecision>)
+        body.object_request::<ItemDecision>()
             .and_then(|d| inbox::decide(project, &inbox::item_reference(item)?, &d)),
         now,
     )
 }
 
-fn reply(project: &mut Project, item: &str, body: Value, now: Instant) -> Response {
+fn reply(project: &mut Project, item: &str, body: &RequestBody, now: Instant) -> Response {
     answer_as(
-        "reply",
         true,
-        object(body)
-            .and_then(request_from::<ItemReply>)
-            .and_then(|r| inbox::reply_to(project, &inbox::item_reference(item)?, &r)),
+        body.object_request::<ItemReply>()
+            .and_then(|r| inbox::reply_to(project, &inbox::item_reference(item)?, &r))
+            .map(|reply| ReplyAnswer { reply }),
         now,
     )
 }
@@ -204,7 +197,7 @@ pub fn serve_inbox_change(
     projects: &Projects,
     method: &Method,
     path: &str,
-    body: Value,
+    body: &RequestBody,
 ) -> Response {
     let Some(rest) = path.strip_prefix("/api/v2/workspaces/") else {
         return send_error(StatusCode::NOT_FOUND, "not found");

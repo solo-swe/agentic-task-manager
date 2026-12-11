@@ -12,6 +12,7 @@ use atm_lib::runtime::MemoryRuntime;
 use super::super::test_support::{Answer, answer, having, plain, project_with, query};
 use super::*;
 use atm_common::test_dir::TestDir;
+use serde_json::{Value, json};
 
 const REVIEWS: &str = "/api/v2/workspaces/default/projects/p1/reviews";
 
@@ -57,7 +58,7 @@ fn send(fixture: &MemoryRuntime, method: &Method, resource: &str, body: Value) -
         &Projects::of(fixture.workspaces()),
         method,
         &format!("{REVIEWS}{resource}"),
-        body,
+        &super::super::tests::body(body),
     ))
 }
 
@@ -729,7 +730,7 @@ fn a_path_outside_a_projects_reviews_is_not_found() {
             &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
-            json!({"title": "x", "change": {"files": ["a.txt"]}}),
+            &super::super::tests::body(json!({"title": "x", "change": {"files": ["a.txt"]}})),
         ));
         assert_eq!(got.status, StatusCode::NOT_FOUND, "{path}");
     }
@@ -750,7 +751,7 @@ fn an_unknown_workspace_or_project_or_one_outside_git_is_refused() {
             &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
-            json!({"title": "x", "change": {"files": ["a.txt"]}}),
+            &super::super::tests::body(json!({"title": "x", "change": {"files": ["a.txt"]}})),
         ))
     };
     let unknown = open("/api/v2/workspaces/nope/projects/p1/reviews");

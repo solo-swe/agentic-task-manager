@@ -11,6 +11,15 @@ pub fn to_json<T: serde::Serialize + ?Sized>(value: &T) -> String {
     serde_json::to_string_pretty(value).expect("JSON values always serialize")
 }
 
+/// JSON on one line, compact, and the line's end: what a stream of objects (a watch's events) prints for each.
+///
+/// # Panics
+/// Never, as [`to_json`].
+#[must_use]
+pub fn to_json_line<T: serde::Serialize + ?Sized>(value: &T) -> String {
+    serde_json::to_string(value).expect("JSON values always serialize") + "\n"
+}
+
 /// A stored value as a line of text names it: a text as it is, anything else as its JSON (`7`, `null`, `["a"]`).
 #[must_use]
 pub fn as_text(value: &Value) -> String {
@@ -30,6 +39,14 @@ mod tests {
         assert_eq!(
             to_json(&json!({"a": [1, "é"], "b": {}, "c": []})),
             "{\n  \"a\": [\n    1,\n    \"é\"\n  ],\n  \"b\": {},\n  \"c\": []\n}"
+        );
+    }
+
+    #[test]
+    fn a_line_is_compact_and_ends_the_line() {
+        assert_eq!(
+            to_json_line(&json!({"a": [1, "é"], "b": {}})),
+            "{\"a\":[1,\"é\"],\"b\":{}}\n"
         );
     }
 

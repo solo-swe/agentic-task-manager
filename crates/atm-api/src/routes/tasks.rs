@@ -4,7 +4,6 @@ use atm_lib::query::Filters;
 use atm_lib::workspaces::{Member, too_large};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use serde_json::json;
 
 use super::query::Query;
 use super::{error_response, etag, not_modified, now_of, ok_json, stamped, unchanged};
@@ -50,17 +49,17 @@ pub(super) fn get_tasks(project: &Member, query: &Query, request: &HeaderMap) ->
     {
         return error_response(&e);
     }
-    let tag = etag(&json!([
-        stamp.tasks,
-        stamp.archive,
+    let tag = etag(&(
+        &stamp.tasks,
+        &stamp.archive,
         query,
-        project.others_version()
-    ]));
+        project.others_version(),
+    ));
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
     match project.tasks(&task_filters(query)) {
-        Ok(snapshot) => ok_json(&stamped(json!(snapshot), now_of(project)), Some(&tag)),
+        Ok(snapshot) => ok_json(&stamped(snapshot, now_of(project)), Some(&tag)),
         // As every route maps them (ATM-664): a filter naming no such sprint or release 400, an unreadable task file 500
         Err(e) => error_response(&e),
     }

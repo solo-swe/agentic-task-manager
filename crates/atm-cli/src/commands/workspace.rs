@@ -11,7 +11,7 @@ use atm_common::{Error, ProjectEntry, Result, WorkspaceLook};
 use atm_lib::Workspaces;
 use atm_lib::workspaces::{Workspace, workspace_id};
 use clap::Subcommand;
-use serde_json::json;
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -161,7 +161,10 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             }
             let made = workspaces.create(&WorkspaceId::parse(&workspace)?)?;
             if ctx.json {
-                print_json(&serde_json::json!({"workspace": workspace, "created": made}));
+                print_json(&WorkspaceCreation {
+                    workspace: &workspace,
+                    created: made,
+                });
             } else if made {
                 println!(
                     "Made the workspace {workspace}. `atm workspace add-project {workspace} [FOLDER]` adds a project."
@@ -177,7 +180,10 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             }
             workspaces.delete(&workspace_id(&workspace)?)?;
             if ctx.json {
-                print_json(&serde_json::json!({"workspace": workspace, "deleted": true}));
+                print_json(&WorkspaceDeletion {
+                    workspace: &workspace,
+                    deleted: true,
+                });
             } else {
                 println!("Deleted the workspace {workspace}; its projects are where they were.");
             }
@@ -189,7 +195,10 @@ pub fn run(command: WorkspaceCommand, ctx: Context, folder: &WorkingFolder) -> R
             }
             workspaces.rename(&workspace_id(&workspace)?, &WorkspaceId::parse(&new)?)?;
             if ctx.json {
-                print_json(&serde_json::json!({"workspace": new, "was": workspace}));
+                print_json(&WorkspaceRename {
+                    workspace: &new,
+                    was: &workspace,
+                });
             } else {
                 println!("Renamed the workspace {workspace} to {new}.");
             }
@@ -242,7 +251,7 @@ fn edit(
     }
     let edited = workspaces.edit(&workspace_id(workspace)?, name, icon, color)?;
     if ctx.json {
-        print_json(&json!(edited));
+        print_json(&edited);
     } else {
         println!("{}", describe_look(workspace, &edited.look));
     }
@@ -263,7 +272,10 @@ fn move_workspace(
     let before = before.map(workspace_id).transpose()?;
     let order = workspaces.move_before(&workspace_id(workspace)?, before.as_ref())?;
     if ctx.json {
-        print_json(&serde_json::json!({"workspace": workspace, "order": order}));
+        print_json(&WorkspaceOrder {
+            workspace,
+            order: &order,
+        });
     } else {
         let order: Vec<&str> = order.iter().map(WorkspaceId::as_str).collect();
         println!(
@@ -373,7 +385,7 @@ fn prune(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<()> 
 fn list(workspaces: &Workspaces, ctx: Context) {
     let summary = workspaces.summary();
     if ctx.json {
-        print_json(&json!(summary));
+        print_json(&summary);
         return;
     }
     let all = &summary.workspaces;
@@ -437,6 +449,34 @@ fn projects(workspaces: &Workspaces, id: Option<&str>, ctx: Context) -> Result<(
         println!("{}{missing}", describe_entry(&e.entry));
     }
     Ok(())
+}
+
+/// `atm workspace create --json`: the workspace, and whether it was made (false: it was there).
+#[derive(Serialize)]
+struct WorkspaceCreation<'a> {
+    workspace: &'a str,
+    created: bool,
+}
+
+/// `atm workspace delete --json`.
+#[derive(Serialize)]
+struct WorkspaceDeletion<'a> {
+    workspace: &'a str,
+    deleted: bool,
+}
+
+/// `atm workspace rename --json`: its new ID, and the one it had.
+#[derive(Serialize)]
+struct WorkspaceRename<'a> {
+    workspace: &'a str,
+    was: &'a str,
+}
+
+/// `atm workspace move --json`: the workspace moved, and the workspaces' order now.
+#[derive(Serialize)]
+struct WorkspaceOrder<'a> {
+    workspace: &'a str,
+    order: &'a [WorkspaceId],
 }
 
 #[cfg(test)]

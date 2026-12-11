@@ -6,7 +6,6 @@
 //! (never as a refusal of the whole), and only what identifies a server (its process, where it listens) is required.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::Instant;
 use crate::json_record::{lenient, lenient_rfc3339};
@@ -37,18 +36,10 @@ pub struct ServerRecord {
 
 impl ServerRecord {
     /// The record `text` is; none for a text that isn't one (not JSON, not an object, no pid or port that is one).
+    /// Its flattened identity makes serde read it from an object only.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        Self::of_value(serde_json::from_str(text).ok()?)
-    }
-
-    /// The record a stored value is; none for one that isn't (serde would read a struct from an array too).
-    #[must_use]
-    pub fn of_value(value: Value) -> Option<Self> {
-        value
-            .is_object()
-            .then(|| serde_json::from_value(value).ok())
-            .flatten()
+        serde_json::from_str(text).ok()
     }
 }
 
@@ -96,19 +87,41 @@ impl ServerIdentity {
     /// (a per-project server's answer didn't).
     #[must_use]
     pub fn parse(body: &str, answered_on: u16) -> Option<Self> {
-        let Value::Object(mut answer) = serde_json::from_str(body).ok()? else {
-            return None;
-        };
-        if answer.get("atm") != Some(&Value::Bool(true)) {
-            return None;
-        }
-        if answer
-            .get("port")
-            .is_none_or(|port| serde_json::from_value::<u16>(port.clone()).is_err())
-        {
-            answer.insert("port".into(), answered_on.into());
-        }
-        serde_json::from_value(Value::Object(answer)).ok()
+        let answer: WhoamiAnswer = serde_json::from_str(body).ok()?;
+        (answer.atm == Some(true)).then(|| Self {
+            pid: answer.pid,
+            port: answer.port.unwrap_or(answered_on),
+            version: answer.version,
+            build: answer.build,
+            home: answer.home,
+            folder: answer.folder,
+        })
+    }
+}
+
+/// Whoami's answer as a server gives it: a server's identity, its `atm` saying it is atm's, its port none when it
+/// names none that is one (a per-project server's answer named none). Read from an object only.
+#[derive(Deserialize)]
+#[serde(remote = "Self")]
+struct WhoamiAnswer {
+    #[serde(default, deserialize_with = "lenient")]
+    atm: Option<bool>,
+    pid: u32,
+    #[serde(default, deserialize_with = "lenient")]
+    port: Option<u16>,
+    #[serde(default, deserialize_with = "lenient")]
+    version: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    build: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    home: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    folder: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for WhoamiAnswer {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::json_record::from_object(deserializer, Self::deserialize)
     }
 }
 

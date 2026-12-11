@@ -58,6 +58,35 @@ impl Default for TaskSnapshot {
     }
 }
 
+/// A snapshot as `atm task list --json --all` prints it: without its size, which only the REST API serves.
+#[derive(Debug, Clone, Serialize)]
+pub struct ListedSnapshot<'a> {
+    pub meta: &'a ProjectInfo,
+    pub vocabulary: &'a VocabularyView,
+    pub sprints: &'a SprintViews,
+    pub releases: &'a [ReleaseView],
+    pub tasks: &'a [TaskView],
+    pub problems: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_hint: Option<&'a ArchiveHint>,
+}
+
+impl TaskSnapshot {
+    /// The snapshot without its size ([`ListedSnapshot`]).
+    #[must_use]
+    pub fn listed(&self) -> ListedSnapshot<'_> {
+        ListedSnapshot {
+            meta: &self.meta,
+            vocabulary: &self.vocabulary,
+            sprints: &self.sprints,
+            releases: &self.releases,
+            tasks: &self.tasks,
+            problems: &self.problems,
+            archive_hint: self.archive_hint.as_ref(),
+        }
+    }
+}
+
 /// The project's tasks the filters keep, with its meta, vocabulary, sprints, releases and size in the same snapshot.
 ///
 /// # Errors

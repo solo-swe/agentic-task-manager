@@ -9,7 +9,7 @@ use atm_lib::components::{
 };
 use atm_lib::edit::no_task_with_label;
 use clap::Subcommand;
-use serde_json::json;
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -148,7 +148,7 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
         ComponentCommand::List => {
             let listed = list_components(folder.project()?)?;
             if ctx.json {
-                print_json(&json!(listed));
+                print_json(&listed);
             } else if listed.is_empty() {
                 println!("No components yet: atm component add <id> --path GLOB.");
             } else {
@@ -212,11 +212,11 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
                 assign,
             )?;
             if ctx.json {
-                print_json(&json!({
-                    "component": ComponentDetails::of(component),
-                    "from_label": moved.from_label,
-                    "by_files": moved.by_files,
-                }));
+                print_json(&ComponentAddition {
+                    component: ComponentDetails::of(component),
+                    from_label: &moved.from_label,
+                    by_files: &moved.by_files,
+                });
                 return Ok(());
             }
             let text = moved_text(from_label.as_deref(), &moved, assign);
@@ -256,12 +256,12 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
             let moving = label_to_move(from_label.as_deref())?;
             let edited = edit_component(project, &id, &edit, &add_path, moving.as_ref(), assign)?;
             if ctx.json {
-                print_json(&json!({
-                    "component": ComponentDetails::of(edited.component),
-                    "changed": edited.changed,
-                    "from_label": edited.moved.from_label,
-                    "by_files": edited.moved.by_files,
-                }));
+                print_json(&ComponentChange {
+                    component: ComponentDetails::of(edited.component),
+                    changed: &edited.changed,
+                    from_label: &edited.moved.from_label,
+                    by_files: &edited.moved.by_files,
+                });
                 return Ok(());
             }
             let mut parts = Vec::new();
@@ -289,12 +289,12 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
             let id = component_to_find(project, &component_id)?;
             let renamed = rename_component(project, &id, &new)?;
             if ctx.json {
-                print_json(&json!({
-                    "from": renamed.from,
-                    "to": renamed.to,
-                    "tasks": renamed.tasks,
-                    "archived": renamed.archived,
-                }));
+                print_json(&ComponentRename {
+                    from: &renamed.from,
+                    to: &renamed.to,
+                    tasks: renamed.tasks,
+                    archived: renamed.archived,
+                });
                 return Ok(());
             }
             let n = renamed.tasks + renamed.archived;
@@ -312,6 +312,32 @@ pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) 
         }
     }
     Ok(())
+}
+
+/// `atm component add --json`: the component, and the tasks it took from a label and by their files.
+#[derive(Serialize)]
+struct ComponentAddition<'a, C, M> {
+    component: C,
+    from_label: &'a M,
+    by_files: &'a M,
+}
+
+/// `atm component edit --json`: the component, what changed, and the tasks it took.
+#[derive(Serialize)]
+struct ComponentChange<'a, C, F, M> {
+    component: C,
+    changed: &'a F,
+    from_label: &'a M,
+    by_files: &'a M,
+}
+
+/// `atm component rename --json`: its ID before and now, and how many tasks follow it.
+#[derive(Serialize)]
+struct ComponentRename<'a, I, N> {
+    from: &'a I,
+    to: &'a I,
+    tasks: N,
+    archived: N,
 }
 
 #[cfg(test)]

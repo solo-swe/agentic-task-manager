@@ -8,7 +8,6 @@ use atm_common::{
 use atm_lib::query::{Filters, task_dependencies, task_views};
 use atm_lib::tasks::{TaskDetails, show_tasks};
 use clap::{Args, Subcommand};
-use serde_json::json;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -172,7 +171,7 @@ fn delete(
     }
     let answer = atm_lib::delete::delete_tasks(folder.project_as(agent)?, &ids, force)?;
     if ctx.json {
-        print_json(&json!(answer));
+        print_json(&answer);
         return Ok(());
     }
     for task in &answer.deleted {
@@ -189,7 +188,7 @@ fn delete(
 fn deps(task_id: &atm_common::TaskId, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let deps = task_dependencies(folder.project()?, task_id)?;
     if ctx.json {
-        print_json(&json!(deps));
+        print_json(&deps);
         return Ok(());
     }
     let line = |tasks: &[atm_lib::query::LinkedTask]| {
@@ -220,18 +219,14 @@ fn list(args: ListArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> 
     if derived && tolerant {
         // The REST API's snapshot, as the dashboard reads a malformed task file (T-377), without its size
         let snapshot = atm_lib::snapshot::task_snapshot(folder.tolerant_project()?, &filters)?;
-        let mut printed = json!(snapshot);
-        if let Some(fields) = printed.as_object_mut() {
-            fields.shift_remove("bytes");
-        }
-        print_json(&printed);
+        print_json(&snapshot.listed());
         return Ok(());
     }
     let project = folder.project()?;
     let views = task_views(project, &filters)?;
     if derived {
         // JSON either way: it is for tools (the dashboard's tests take atm's own values from it)
-        print_json(&json!(views));
+        print_json(&views);
         return Ok(());
     }
     let rows: Vec<TaskRow> = views

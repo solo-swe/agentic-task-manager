@@ -73,7 +73,7 @@ pub use ids::{
     WorktreePath,
 };
 pub use instant::{Instant, InvalidInstant};
-pub use json_record::MalformedField;
+pub use json_record::{MalformedField, lenient};
 pub use kind_counts::KindCounts;
 pub use pathtext::PathText;
 pub use project_address::ProjectAddress;

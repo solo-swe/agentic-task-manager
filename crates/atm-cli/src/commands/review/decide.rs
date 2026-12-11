@@ -3,8 +3,8 @@
 use clap::Subcommand;
 
 use super::{
-    Body, Context, Error, Result, ReviewStore, Value, WorkingFolder, print_json, reference,
-    reviews, summary_line, text_of,
+    Body, Context, Error, Result, ReviewStore, WorkingFolder, print_json, reference, reviews,
+    summary_line, text_of,
 };
 
 /// The commands that decide a review (in `atm review`'s list, ATM-711).
@@ -98,7 +98,7 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
                 },
             )?;
             if ctx.json {
-                print_json(&as_json!(&header));
+                print_json(&header);
             } else {
                 println!("{}", summary_line(&header));
             }
@@ -119,7 +119,7 @@ pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFold
                 .get_review(&reference(&review))?
                 .header;
             if ctx.json {
-                print_json(&as_json!(&header));
+                print_json(&header);
             } else {
                 println!("{}", summary_line(&header));
             }

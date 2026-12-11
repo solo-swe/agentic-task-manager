@@ -42,20 +42,23 @@ fn each_request_is_its_own_body_and_takes_nothing_else() {
     // An unknown field (another author, an action), a missing one, a wrong kind: refused, naming why
     for (bad, what) in [
         (
-            request_from::<NewReply>(json!({"body": "x", "author": "claude:x"})).err(),
+            request_from::<NewReply, _>(json!({"body": "x", "author": "claude:x"})).err(),
             "an unknown field",
         ),
-        (request_from::<NewReply>(json!({})).err(), "a missing one"),
         (
-            request_from::<Decision>(json!({"decision": "merge"})).err(),
+            request_from::<NewReply, _>(json!({})).err(),
+            "a missing one",
+        ),
+        (
+            request_from::<Decision, _>(json!({"decision": "merge"})).err(),
             "an unknown decision",
         ),
         (
-            request_from::<ReviewTasks>(json!({"tasks": "T-1"})).err(),
+            request_from::<ReviewTasks, _>(json!({"tasks": "T-1"})).err(),
             "not a list",
         ),
         (
-            request_from::<NewPoke>(json!({"body": 3})).err(),
+            request_from::<NewPoke, _>(json!({"body": 3})).err(),
             "not a text",
         ),
     ] {
@@ -96,11 +99,11 @@ fn the_page_bodies_take_their_defaults() {
         (None, None, Side::New, None)
     );
     assert_eq!(
-        request_from::<CommentUpdate>(json!({})).unwrap(),
+        request_from::<CommentUpdate, _>(json!({})).unwrap(),
         CommentUpdate::default()
     );
     assert_eq!(
-        request_from::<NewPoke>(json!({})).unwrap(),
+        request_from::<NewPoke, _>(json!({})).unwrap(),
         NewPoke::default()
     );
     let closing: ReviewClosing = request_from(json!({"status": "closed", "reason": "r"})).unwrap();
@@ -113,7 +116,7 @@ fn the_page_bodies_take_their_defaults() {
         json!({"title": "T", "change": {"range": "a..b", "extra": 1}}),
     ] {
         assert!(matches!(
-            request_from::<ReviewOpening>(bad),
+            request_from::<ReviewOpening, _>(bad),
             Err(Error::Invalid(_))
         ));
     }

@@ -10,7 +10,7 @@ use atm_common::{Error, Instant, ProjectKey, ProjectReference, Result};
 use atm_lib::Project;
 use atm_lib::inbox;
 use clap::{Args, Subcommand};
-use serde_json::json;
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -347,13 +347,13 @@ fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
     }
     let archived = of.archived;
     if ctx.json {
-        print_json(&json!({
-            "items": listed.items,
-            "created": listed.created,
-            "discarded": listed.discarded,
-            "injected": listed.injected,
-            "archived": archived,
-        }));
+        print_json(&InboxListing {
+            items: &listed.items,
+            created: listed.created,
+            discarded: listed.discarded,
+            injected: listed.injected,
+            archived,
+        });
         return Ok(());
     }
     for item in &listed.items {
@@ -681,6 +681,16 @@ pub fn run(command: InboxCommand, ctx: Context, folder: &mut WorkingFolder) -> R
         }
     }
     Ok(())
+}
+
+/// `atm inbox list --json`: the items listed, how many there are in each state, and whether of the archive.
+#[derive(Serialize)]
+struct InboxListing<'a, I, N> {
+    items: &'a I,
+    created: N,
+    discarded: N,
+    injected: N,
+    archived: bool,
 }
 
 #[cfg(test)]

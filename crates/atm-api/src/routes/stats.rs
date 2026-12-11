@@ -7,7 +7,6 @@ use atm_common::Error;
 use atm_lib::stats::StatsQuery;
 use atm_lib::workspaces::Member;
 use axum::response::Response;
-use serde_json::json;
 
 use super::query::Query;
 use super::{error_response, now_of, ok_json, stamped};
@@ -50,7 +49,7 @@ pub(super) fn stats_query(query: &Query) -> atm_common::Result<StatsQuery> {
 /// (work going on, time idle since the last).
 pub(super) fn get_stats(project: &Member, query: &Query) -> Response {
     match stats_query(query).and_then(|q| project.stats(&q)) {
-        Ok(stats) => ok_json(&stamped(json!(stats), now_of(project)), None),
+        Ok(stats) => ok_json(&stamped(stats, now_of(project)), None),
         Err(e) => error_response(&e),
     }
 }

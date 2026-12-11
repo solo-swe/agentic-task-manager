@@ -16,7 +16,7 @@ use atm_common::dashboard::{
 use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of, state_dir};
 use atm_common::{Error, Result, ServerIdentity, ServerRecord};
 use atm_lib::check::check_project;
-use serde_json::{Map, Value, json};
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -42,7 +42,7 @@ pub fn doctor(files: bool, ctx: Context, folder: &mut WorkingFolder) -> Result<u
     };
     let (errors, warnings) = (&label(&result.errors), &label(&result.warnings));
     if ctx.json {
-        print_json(&json!({"errors": errors, "warnings": warnings}));
+        print_json(&DoctorAnswer { errors, warnings });
     } else {
         for e in errors {
             crate::output::emit(&format!("{} {e}", crate::output::error_prefix()));
@@ -289,15 +289,15 @@ fn ensure_server(home: &Path, port: u16) -> Result<(ServerRecord, bool)> {
 
 /// What a service command did (ATM-679, audit C11): its lines for people, and the same as one JSON object for
 /// `--json`.
-struct ServiceReport {
+struct ServiceReport<T> {
     lines: Vec<String>,
-    json: Map<String, Value>,
+    answer: T,
 }
 
-impl ServiceReport {
+impl<T: Serialize> ServiceReport<T> {
     fn print(&self, json: bool) {
         if json {
-            print_json(&Value::Object(self.json.clone()));
+            print_json(&self.answer);
         } else {
             for line in &self.lines {
                 println!("{line}");
@@ -308,11 +308,15 @@ impl ServiceReport {
 
 /// Start (or reuse) the server; the URL to show: the project's (at or above `cwd`), or the overview's. `--json`:
 /// `{url, started, listed, migrated}`.
-fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, ServiceReport)> {
+fn serve_start(
+    cwd: &Path,
+    port: u16,
+    overview: bool,
+) -> Result<(String, ServiceReport<ServiceStart>)> {
     let mut project = None;
     let mut lines = Vec::new();
     let mut migrated = Vec::new();
-    let mut listed = Value::Null;
+    let mut listed = None;
     if !overview {
         // Opened again after the migration, which may have moved the task file
         let folder = super::WorkingFolder::new(cwd);
@@ -329,7 +333,7 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
             ));
         }
         let (id, shown) = folder.open(cwd, false)?.join_default_workspace()?;
-        listed = Value::Bool(shown);
+        listed = Some(shown);
         if shown {
             project = Some(id);
         } else {
@@ -350,9 +354,53 @@ fn serve_start(cwd: &Path, port: u16, overview: bool) -> Result<(String, Service
             "already running"
         }
     ));
-    let json = json!({ "url": url, "started": started, "listed": listed, "migrated": migrated });
-    let json = json.as_object().cloned().unwrap_or_default();
-    Ok((url, ServiceReport { lines, json }))
+    let answer = ServiceStart {
+        url: url.clone(),
+        started,
+        listed,
+        migrated,
+    };
+    Ok((url, ServiceReport { lines, answer }))
+}
+
+/// `atm service start --json`: the URL shown, whether this call started the server, whether the project is listed
+/// on the dashboard (none for the overview), and what the migration did.
+#[derive(Serialize)]
+struct ServiceStart {
+    url: String,
+    started: bool,
+    listed: Option<bool>,
+    migrated: Vec<String>,
+}
+
+/// `atm service stop --json`: the servers stopped, and the pid of a record whose server was gone (removed).
+#[derive(Serialize)]
+struct ServiceStop {
+    stopped: Vec<StoppedServer>,
+    stale_record: Option<u32>,
+}
+
+/// A server `atm service stop` stopped: whether the record named it.
+#[derive(Serialize)]
+struct StoppedServer {
+    pid: u32,
+    port: u16,
+    recorded: bool,
+}
+
+/// `atm service --refresh --json`: whether the server was restarted, and its dashboard's version and URL then.
+#[derive(Serialize)]
+struct ServiceRefresh<'a> {
+    restarted: bool,
+    version: Option<&'a String>,
+    url: &'a Option<String>,
+}
+
+/// `atm doctor --json`.
+#[derive(Serialize)]
+struct DoctorAnswer<'a> {
+    errors: &'a [String],
+    warnings: &'a [String],
 }
 
 /// How many checks in a row must miss a process before it counts as gone: a busy machine can make one look miss it.
@@ -490,27 +538,24 @@ fn older_atms_servers(home: &Path, servers: &[ServerIdentity]) -> Vec<ServerIden
 
 /// Stop the server, and any atm server the record doesn't name. `--json`: `{stopped: [{pid, port, recorded}],
 /// stale_record}` (the pid of a record whose server was gone, removed).
-fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
+fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport<ServiceStop>> {
     let record = read_record(home);
     let live = record
         .as_ref()
         .is_some_and(|r| ask(r.server.port).is_some_and(|i| answers_for(&i, r, home)));
     let recorded = record.as_ref().filter(|_| live).map(|r| r.server.pid);
     let strays = unrecorded_servers(home, &servers_on(port), recorded);
-    let mut said = ServiceReport {
-        lines: Vec::new(),
-        json: Map::new(),
-    };
+    let mut lines = Vec::new();
     let mut stopped = Vec::new();
-    let mut stale = Value::Null;
+    let mut stale = None;
     match &record {
-        None if strays.is_empty() => said.lines.push("Dashboard server is not running.".into()),
+        None if strays.is_empty() => lines.push("Dashboard server is not running.".into()),
         None => {}
         Some(record) if !live => {
             let _ = std::fs::remove_file(record_path(home));
-            stale = json!(record.server.pid);
+            stale = Some(record.server.pid);
             if strays.is_empty() {
-                said.lines.push(format!(
+                lines.push(format!(
                     "Dashboard server is not running (removed a stale record for pid {}).",
                     record.server.pid
                 ));
@@ -519,14 +564,22 @@ fn serve_stop(home: &Path, port: u16) -> Result<ServiceReport> {
         Some(record) => {
             let ServerIdentity { pid, port, .. } = record.server;
             stop_server(home, pid, Some(record))?;
-            said.lines
-                .push(format!("Dashboard server stopped (pid {pid})."));
-            stopped.push(json!({ "pid": pid, "port": port, "recorded": true }));
+            lines.push(format!("Dashboard server stopped (pid {pid})."));
+            stopped.push(StoppedServer {
+                pid,
+                port,
+                recorded: true,
+            });
         }
     }
-    let failed = stop_strays(home, &strays, &mut said.lines, &mut stopped);
-    said.json.insert("stopped".into(), Value::Array(stopped));
-    said.json.insert("stale_record".into(), stale);
+    let failed = stop_strays(home, &strays, &mut lines, &mut stopped);
+    let said = ServiceReport {
+        lines,
+        answer: ServiceStop {
+            stopped,
+            stale_record: stale,
+        },
+    };
     failed.map_or(Ok(said), Err)
 }
 
@@ -536,7 +589,7 @@ fn stop_strays(
     home: &Path,
     strays: &[ServerIdentity],
     lines: &mut Vec<String>,
-    stopped: &mut Vec<Value>,
+    stopped: &mut Vec<StoppedServer>,
 ) -> Option<Error> {
     let mut failed = None;
     for info in strays {
@@ -546,7 +599,11 @@ fn stop_strays(
                 lines.push(format!(
                     "Stopped a dashboard server the record didn't name (pid {pid}, port {port})."
                 ));
-                stopped.push(json!({ "pid": pid, "port": port, "recorded": false }));
+                stopped.push(StoppedServer {
+                    pid,
+                    port,
+                    recorded: false,
+                });
             }
             Err(e) => {
                 eprintln!("atm: port {port}: {e}");
@@ -605,8 +662,31 @@ pub fn refresh_server(home: &Path) -> Result<Option<ServerRecord>> {
 }
 
 /// A server the record doesn't name, as `atm service status --json` lists it.
-fn listed(server: &ServerIdentity) -> Value {
-    json!({"pid": server.pid, "port": server.port, "version": server.version})
+#[derive(Serialize)]
+struct ListedServer<'a> {
+    pid: u32,
+    port: u16,
+    version: &'a Option<String>,
+}
+
+fn listed(server: &ServerIdentity) -> ListedServer<'_> {
+    ListedServer {
+        pid: server.pid,
+        port: server.port,
+        version: &server.version,
+    }
+}
+
+/// `atm service status --json`: whether the server runs, its record's fields, its URL (none when it doesn't run), and
+/// the servers the record doesn't name and those of an older atm.
+#[derive(Serialize)]
+struct ServiceStatus<'a> {
+    running: bool,
+    #[serde(flatten)]
+    record: Option<&'a ServerRecord>,
+    url: Option<String>,
+    unrecorded: Vec<ListedServer<'a>>,
+    older_atms: Vec<ListedServer<'a>>,
 }
 
 fn serve_status(home: &Path, as_json: bool, port: u16) {
@@ -615,26 +695,13 @@ fn serve_status(home: &Path, as_json: bool, port: u16) {
     let strays = unrecorded_servers(home, &servers, record.as_ref().map(|r| r.server.pid));
     let older = older_atms_servers(home, &servers);
     if as_json {
-        let mut status = Map::new();
-        status.insert("running".into(), json!(record.is_some()));
-        if let Some(Value::Object(fields)) = record.as_ref().map(|r| json!(r)) {
-            status.extend(fields);
-        }
-        status.insert(
-            "url".into(),
-            record
-                .as_ref()
-                .map_or(Value::Null, |r| json!(server_url(r.server.port, None))),
-        );
-        status.insert(
-            "unrecorded".into(),
-            Value::Array(strays.iter().map(listed).collect()),
-        );
-        status.insert(
-            "older_atms".into(),
-            Value::Array(older.iter().map(listed).collect()),
-        );
-        print_json(&Value::Object(status));
+        print_json(&ServiceStatus {
+            running: record.is_some(),
+            record: record.as_ref(),
+            url: record.as_ref().map(|r| server_url(r.server.port, None)),
+            unrecorded: strays.iter().map(listed).collect(),
+            older_atms: older.iter().map(listed).collect(),
+        });
         return;
     }
     match &record {
@@ -719,10 +786,11 @@ pub fn service(args: &ServiceArgs, ctx: Context, cwd: &Path) -> Result<()> {
         let restarted = refresh_server(&home)?;
         let url = restarted.as_ref().map(|r| server_url(r.server.port, None));
         if ctx.json {
-            let version = restarted.as_ref().and_then(|r| r.server.version.clone());
-            print_json(
-                &json!({ "restarted": restarted.is_some(), "version": version, "url": url }),
-            );
+            print_json(&ServiceRefresh {
+                restarted: restarted.is_some(),
+                version: restarted.as_ref().and_then(|r| r.server.version.as_ref()),
+                url: &url,
+            });
         } else if let (Some(record), Some(url)) = (&restarted, &url) {
             println!(
                 "Dashboard server restarted with dashboard {}: {url}",

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use atm_common::Result;
 use atm_lib::agents::{FolderSkills, SkillAction, project_folder};
 use clap::{Args, Subcommand};
-use serde_json::json;
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -96,7 +96,10 @@ fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> R
         HooksAction::Status { scope } => {
             let (file, on) = hooks_status(hooks_dir(&scope, folder)?.as_deref())?;
             if ctx.json {
-                print_json(&json!({"file": file, "events": on}));
+                print_json(&HooksStatus {
+                    file: &file,
+                    events: &on,
+                });
             } else if on.is_empty() {
                 println!("atm's hook isn't in {file}");
             } else {
@@ -127,7 +130,7 @@ fn run_hooks(action: HooksAction, ctx: Context, folder: &mut WorkingFolder) -> R
         ),
     };
     if ctx.json {
-        print_json(&json!({"file": change.file, "changed": change.changed}));
+        print_json(&change);
     } else if change.changed.is_empty() {
         println!("{}: nothing to change", change.file);
     } else {
@@ -214,7 +217,10 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 version,
             )?;
             if ctx.json {
-                print_json(&json!({"written": result.written, "refused": result.refused}));
+                print_json(&SkillsInstall {
+                    written: &result.written,
+                    refused: &result.refused,
+                });
             } else {
                 let mut lines: Vec<String> = result
                     .written
@@ -244,7 +250,7 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 .harnesses()
                 .status(project.as_deref(), version);
             if ctx.json {
-                print_json(&json!(report));
+                print_json(&report);
                 return Ok(0);
             }
             let lines: Vec<String> = report.iter().flat_map(status_lines).collect();
@@ -258,7 +264,7 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                 .harnesses()
                 .uninstall(harness.as_deref(), project.as_deref())?;
             if ctx.json {
-                print_json(&json!({"removed": removed}));
+                print_json(&SkillsRemoval { removed: &removed });
             } else if removed.is_empty() {
                 println!("nothing atm installed to remove");
             } else {
@@ -268,6 +274,26 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             Ok(0)
         }
     }
+}
+
+/// `atm agents hooks status --json`: the settings file, and the events atm's hook is on there.
+#[derive(Serialize)]
+struct HooksStatus<'a> {
+    file: &'a str,
+    events: &'a [String],
+}
+
+/// `atm agents install --json`: what was written, and what was refused.
+#[derive(Serialize)]
+struct SkillsInstall<'a, W, R> {
+    written: &'a W,
+    refused: &'a R,
+}
+
+/// `atm agents uninstall --json`: what was removed.
+#[derive(Serialize)]
+struct SkillsRemoval<'a, R> {
+    removed: &'a R,
 }
 
 #[cfg(test)]

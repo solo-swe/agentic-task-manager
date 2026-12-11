@@ -1,7 +1,14 @@
 //! The lock's rules on made-up times and owners: how long a waiter waits, what a holding is, how an owner is
 //! described, and when another machine's lock is stale.
 
+use serde_json::{Value, json};
+
 use super::*;
+
+/// The owner `owner.json` holding `value` names
+fn owner(value: Value) -> LockOwner {
+    serde_json::from_value(value).unwrap()
+}
 
 // The queue's waits on made-up times (`Queue`): real threads handing a lock around stall on shared CI runners
 // longer than any wait a test can afford, so these timed the runner, not the lock (CI runs 44013270217,
@@ -12,8 +19,8 @@ fn at(start: Instant, ms: u64) -> Instant {
 }
 // reason: it stands for what `holding` reads, which is an Option
 #[allow(clippy::unnecessary_wraps)]
-fn holder(token: &str) -> Option<Value> {
-    Some(json!(token))
+fn holder(token: &str) -> Option<LockHolding> {
+    Some(LockHolding::Token(token.to_string()))
 }
 
 #[test]
@@ -64,11 +71,14 @@ fn a_waiter_that_keeps_losing_gives_up_after_six_waits() {
 fn a_holding_is_its_token_else_the_whole_owner_an_older_atm_wrote() {
     assert_eq!(holding(None), None);
     assert_eq!(
-        holding(Some(&json!({"pid": 1, "token": "t"}))),
-        Some(json!("t"))
+        holding(Some(&owner(json!({"pid": 1, "token": "t"})))),
+        holder("t")
     );
-    let older = json!({"pid": 1, "host": "h"});
-    assert_eq!(holding(Some(&older)), Some(older.clone()));
+    let older = owner(json!({"pid": 1, "host": "h"}));
+    assert_eq!(
+        holding(Some(&older)),
+        Some(LockHolding::Owner(older.clone()))
+    );
     assert_ne!(new_token(), new_token());
 }
 
@@ -76,14 +86,21 @@ fn a_holding_is_its_token_else_the_whole_owner_an_older_atm_wrote() {
 fn an_owner_is_described_by_its_pid_host_and_time_and_none_as_another_process() {
     assert_eq!(describe_owner(None), "another process");
     assert_eq!(
-        describe_owner(Some(&json!({}))),
+        describe_owner(Some(&LockOwner::default())),
         "pid unknown on unknown since unknown"
     );
     assert_eq!(
-        describe_owner(Some(
-            &json!({"pid": 7, "host": "h", "acquired_at": "2026-01-01T00:00:00Z"})
-        )),
+        describe_owner(Some(&owner(
+            json!({"pid": 7, "host": "h", "acquired_at": "2026-01-01T00:00:00Z"})
+        ))),
         "pid 7 on h since 2026-01-01T00:00:00Z"
+    );
+    // A field that isn't what it should be is unknown
+    assert_eq!(
+        describe_owner(Some(&owner(
+            json!({"pid": "7", "host": 1, "acquired_at": "soon"})
+        ))),
+        "pid unknown on unknown since unknown"
     );
 }
 
@@ -91,7 +108,7 @@ fn an_owner_is_described_by_its_pid_host_and_time_and_none_as_another_process() 
 fn a_lock_of_another_machine_is_stale_by_its_age_only_and_one_at_an_unreadable_time_is_not() {
     // An owner with its time: the folder is never read, so it needn't exist
     let lock = Path::new("never-read").join(LOCK_DIR);
-    let since = |at: &Value| json!({"host": "elsewhere", "pid": 999_999, "acquired_at": at});
+    let since = |at: &Value| owner(json!({"host": "elsewhere", "pid": 999_999, "acquired_at": at}));
     let now = atm_common::Instant::real_now();
     // (acquired at, stale)
     for (at, stale) in [

@@ -9,6 +9,7 @@ use super::test_support::{
     Answer, answer, having, plain, project_named, project_with, query, refusals, workspace_named,
 };
 use super::*;
+use serde_json::{Value, json};
 
 #[test]
 fn an_etag_is_a_quoted_hash_that_changes_with_what_it_depends_on() {
@@ -29,10 +30,11 @@ fn an_etag_is_a_quoted_hash_that_changes_with_what_it_depends_on() {
 
 #[test]
 fn a_json_answer_starts_with_when_it_was_made_then_the_body_in_its_order() {
-    let body = stamped(
+    let body = serde_json::to_value(stamped(
         json!({"tasks": [], "meta": {}, "a": 1}),
         atm_common::Instant::from_unix_seconds(1_777_622_400),
-    );
+    ))
+    .unwrap();
     let keys: Vec<&str> = body
         .as_object()
         .expect("an object")
@@ -41,15 +43,52 @@ fn a_json_answer_starts_with_when_it_was_made_then_the_body_in_its_order() {
         .collect();
     assert_eq!(keys, ["generated_at", "tasks", "meta", "a"]);
     assert_eq!(body["generated_at"], json!("2026-05-01T08:00:00Z"));
-    // A body that isn't an object has nothing to add
-    for other in [json!([1]), json!("x"), Value::Null] {
-        let only = stamped(other.clone(), atm_common::Instant::EPOCH);
-        assert_eq!(
-            only.as_object().map(serde_json::Map::len),
-            Some(1),
-            "{other}"
+}
+
+/// A request's body as the page sends it
+pub(super) fn body(value: impl serde::Serialize) -> RequestBody {
+    RequestBody::parse(serde_json::to_vec(&value).expect("JSON")).expect("JSON")
+}
+
+#[test]
+fn a_body_is_json_read_as_its_request_and_an_object_request_only_from_an_object() {
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Named {
+        name: String,
+    }
+    for not_json in ["", "{", "{\"a\": 1} x", "nope"] {
+        assert!(
+            RequestBody::parse(not_json.as_bytes().to_vec()).is_none(),
+            "{not_json}"
         );
     }
+    let named = body(json!({"name": "x"}));
+    assert_eq!(
+        named.object_request::<Named>().unwrap(),
+        Named { name: "x".into() }
+    );
+    // A list would fill the fields in order: read as a request, refused as an object request
+    let listed = body(json!(["x"]));
+    assert_eq!(listed.request::<Named>().unwrap().name, "x");
+    assert_eq!(
+        listed.object_request::<Named>().unwrap_err().to_string(),
+        "not this request: the body is an object"
+    );
+    let unknown = body(json!({"name": "x", "other": 1}))
+        .object_request::<Named>()
+        .unwrap_err();
+    assert!(
+        unknown
+            .to_string()
+            .starts_with("not this request: unknown field `other`"),
+        "{unknown}"
+    );
+    // An object of any fields, counted
+    for (value, fields) in [(json!({}), 0), (json!({"a": [1], "b": {"c": null}}), 2)] {
+        assert_eq!(body(value).request::<JsonObject>().unwrap().fields, fields);
+    }
+    assert!(body(json!([])).request::<JsonObject>().is_err());
 }
 
 #[test]

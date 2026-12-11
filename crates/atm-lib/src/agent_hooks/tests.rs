@@ -6,10 +6,32 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{
-    HOOK_COMMAND, HOOK_EVENTS, has_ours, hooks_status, install_hooks, settings_file,
+    HOOK_COMMAND, HOOK_EVENTS, HookInput, has_ours, hooks_status, install_hooks, settings_file,
     uninstall_hooks,
 };
 use atm_common::test_dir::TestDir;
+
+#[test]
+fn a_hooks_input_is_its_event_session_and_folder_each_none_when_not_text() {
+    assert_eq!(
+        HookInput::parse(
+            r#"{"hook_event_name": "Stop", "session_id": "s1", "cwd": "/p", "other": [1]}"#
+        ),
+        HookInput {
+            hook_event_name: Some("Stop".into()),
+            session_id: Some("s1".into()),
+            cwd: Some("/p".into()),
+        }
+    );
+    assert_eq!(
+        HookInput::parse(r#"{"hook_event_name": 3, "session_id": null}"#),
+        HookInput::default()
+    );
+    // Not Claude Code's: none of them
+    for text in ["", "nope", "[\"Stop\", \"s1\", \"/p\"]", "3"] {
+        assert_eq!(HookInput::parse(text), HookInput::default(), "{text}");
+    }
+}
 
 /// No events
 const NONE: [String; 0] = [];

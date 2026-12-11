@@ -2,6 +2,7 @@
 //! are the tests above.
 
 use super::*;
+use crate::jsongit::files::read_json;
 use crate::jsongit::paths::find_paths;
 use atm_common::TASK_DIR;
 use atm_common::test_dir::TestDir;

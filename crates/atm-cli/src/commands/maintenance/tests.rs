@@ -5,7 +5,7 @@
 //! says. Starting, asking, signaling and stopping a server process is the CLI suite's.
 
 use atm_common::test_dir::TestDir;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::super::test_project::{DRY, JSON, TEXT, folder, printed};
 use super::*;
@@ -18,14 +18,6 @@ fn record(value: Value) -> ServerRecord {
 /// `value` as a whoami answer
 fn identity(value: &Value) -> ServerIdentity {
     ServerIdentity::parse(&value.to_string(), 7777).expect("an atm server's answer")
-}
-
-/// `value` as an object
-fn object(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(fields) => fields,
-        other => panic!("not an object: {other}"),
-    }
 }
 
 fn args(action: &str) -> ServiceArgs {
@@ -275,7 +267,7 @@ fn refreshing_a_server_not_running_or_not_outdated_does_nothing() {
 fn a_service_report_is_its_lines_or_its_json() {
     let said = ServiceReport {
         lines: vec!["one".into(), "two".into()],
-        json: object(json!({"url": "http://localhost:7777/"})),
+        answer: json!({"url": "http://localhost:7777/"}),
     };
     said.print(false);
     assert_eq!(printed(), "one\ntwo\n");

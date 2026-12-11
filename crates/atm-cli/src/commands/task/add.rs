@@ -15,7 +15,7 @@ use atm_lib::edit::{
 };
 use clap::Args;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::commands::{Context, WorkingFolder, print_json};
 
@@ -292,8 +292,7 @@ pub fn note(args: &NoteArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
     }
     let task = add_task_note(project, &stored, &args.text)?;
     if ctx.json {
-        let last = task.notes().last().map_or(Value::Null, |n| json!(n));
-        print_json(&last);
+        print_json(&task.notes().last());
     } else {
         folder.say(&format!(
             "{}: note added ({} in all)",

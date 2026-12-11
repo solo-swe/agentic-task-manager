@@ -1181,6 +1181,36 @@ No object ID or path in the project kept as text in `VersionControl`'s answers o
   (each type serializes as its text). A recorded round whose head or base isn't a full ID is no longer a commit the
   review keys look in.
 
+## ATM-944: no `serde_json::Value` in production code (in part, blocked on two questions)
+
+What atm writes and reads as a shape it knows is a type of its own, not a JSON tree:
+- **REST (atm-api):** a request body is a `RequestBody` (its bytes, checked to be JSON once), read as the request it
+  is (`request::<T>()`, or `object_request::<T>()`, which refuses a body that isn't an object; `JsonObject` counts an
+  object's fields where only `{}` is taken). Every answer is a small `Serialize` struct of the route's (generic over
+  the fields' types where atm-lib gives them), a stamped answer `Stamped<T>` (`generated_at` and the body flattened),
+  and an `ETag` is made of a tuple of the parts it depends on (`etag<T: Serialize>`). atm-lib's `request_from` is
+  generic over the deserializer.
+- **The CLI (`--json`):** every command's answer is a struct beside the command (the review commands' in
+  `review.rs`, shared by its subcommands; `as_json!` is gone), `print_json(&x)` with no `json!`; the watch's and the
+  hook's one-object-a-line output is `json_text::to_json_line`. `ServiceReport<T>` is generic over the service
+  command's answer (`ServiceStart`, `ServiceStop`); `atm service status --json` flattens the `ServerRecord` into
+  `ServiceStatus`. `atm task list --json --all --tolerant` prints `TaskSnapshot::listed()` (`ListedSnapshot`: the
+  snapshot without its size). Claude Code's hook input is atm-lib's `agent_hooks::HookInput` (event, session, folder,
+  each read leniently), read by `atm review inbox --hook` and `atm claim heartbeat --auto`.
+- **Small records:** the server record (`ServerRecord::parse`, `ServerIdentity::parse` through a lenient
+  `WhoamiAnswer`), a lock's owner (`atm_fs::lock::LockOwner`, each field lenient; `LockHolding` the token or the
+  owner), the review counter (`ReviewCounter`), each read with `atm_common::lenient` (now public);
+  `atm_fs::read_json<T>` is generic over what it reads.
+
+Left, and why (the task is blocked on the user with these two questions):
+1. **The records, the merge drivers and the migrations** (`json_record`'s layout, atm-db's `jsongit/merge.rs`,
+   `inbox_merge.rs`, `migrate*`, `files.rs`; `atm db init --meta-file`'s keys, a new task's entry in `task add`, a
+   migration's result): `Value` is the generic JSON tree there on purpose (a record keeps the fields atm doesn't
+   know, in their order; a merge and a migration work on any field). Replacing it means `RawValue` and a canonicalizer
+   of atm's own: a design decision.
+2. **The app's commands** (`app/src-tauri/src/commands/*`): returning typed answers means `specta::Type` on
+   atm-lib's views, which reach the task record's layout: a cascade across the crates.
+
 ## The stores' contracts
 
 Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
@@ -1252,6 +1282,9 @@ cases before it is decided. The whole plan stays in ATM-918 (no split into furth
   and `ATM_HOME`. A project's config file may name its review store (`reviews = folder`, the default; another is
   refused), and `atm db migrate` writes that line in a new config file. A project in memory (a test's) always has a
   review store, so an agent's move to review there needs a review, as in a folder.
+- ATM-944: a REST body refused as "not this request: …" may now end with serde's "at line N column M". A lock's owner
+  field of the wrong type shows as "unknown" in the message about who holds it. The server's own record is forgotten
+  on shutdown only when it reads as a whole record (its pid and port).
 
 ## How each step is checked
 

@@ -4,7 +4,6 @@ use atm_common::FileStamp;
 use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use serde_json::json;
 
 use super::{IMAGE_HEADERS, etag, unchanged};
 use crate::{send_conditional, send_error};
@@ -18,7 +17,7 @@ pub(super) fn get_logo(project: &Member, request: &HeaderMap) -> Response {
     let Some(stamp) = FileStamp::of(&file) else {
         return send_error(StatusCode::NOT_FOUND, "no logo");
     };
-    let tag = etag(&json!(stamp));
+    let tag = etag(&stamp);
     if unchanged(request, &tag) {
         return send_conditional(request, &tag, Vec::new, kind, &IMAGE_HEADERS);
     }

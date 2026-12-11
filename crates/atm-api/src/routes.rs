@@ -35,7 +35,6 @@ use atm_lib::workspaces::{project_id, workspace_id};
 use atm_lib::{AtmRuntime, Workspace, Workspaces};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use serde_json::{Value, json};
 
 use super::{send, send_error};
 
@@ -84,18 +83,88 @@ fn now_in(workspace: &Workspace) -> Instant {
     workspace.runtime().clock().now()
 }
 
-/// A strong `ETag` from what a response depends on.
-fn etag(parts: &Value) -> String {
+/// A strong `ETag` from what a response depends on (several parts a tuple, written as a list).
+fn etag<T: serde::Serialize + ?Sized>(parts: &T) -> String {
     format!("\"{}\"", &sha1_hex(to_json(parts).as_bytes())[..16])
 }
 
-/// `body` with `generated_at` (`now`) first, as every JSON answer has it.
-fn stamped(body: Value, now: Instant) -> Value {
-    let mut out = json!({"generated_at": now});
-    if let (Some(out), Value::Object(body)) = (out.as_object_mut(), body) {
-        out.extend(body);
+/// A JSON answer: `generated_at` first, as every one has it, then its body's fields.
+#[derive(Debug, serde::Serialize)]
+struct Stamped<T> {
+    generated_at: Instant,
+    #[serde(flatten)]
+    body: T,
+}
+
+/// `body` stamped with `now` ([`Stamped`]).
+fn stamped<T>(body: T, now: Instant) -> Stamped<T> {
+    Stamped {
+        generated_at: now,
+        body,
     }
-    out
+}
+
+/// A change's body: JSON, checked to be when it came in, read as the request each route takes.
+pub struct RequestBody(Vec<u8>);
+
+impl RequestBody {
+    /// The body `bytes` are; none when they aren't JSON.
+    #[must_use]
+    pub fn parse(bytes: Vec<u8>) -> Option<Self> {
+        serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).ok()?;
+        Some(Self(bytes))
+    }
+
+    /// The body read as the request `T`.
+    ///
+    /// # Errors
+    /// `Invalid` naming what doesn't fit (an unknown field, a missing one).
+    fn request<T: serde::de::DeserializeOwned>(&self) -> atm_common::Result<T> {
+        atm_lib::review_requests::request_from(&mut serde_json::Deserializer::from_slice(&self.0))
+    }
+
+    /// The body read as the request `T`, when it is an object: a list would fill a request's fields in order.
+    ///
+    /// # Errors
+    /// `Invalid` when it isn't an object, or as [`RequestBody::request`].
+    fn object_request<T: serde::de::DeserializeOwned>(&self) -> atm_common::Result<T> {
+        serde_json::from_slice::<JsonObject>(&self.0).map_err(|_| {
+            atm_common::Error::Invalid("not this request: the body is an object".into())
+        })?;
+        self.request()
+    }
+}
+
+/// A JSON object, whatever it holds: what an object request's body is checked to be, and how many fields it has (a
+/// removal's body is an empty one).
+struct JsonObject {
+    fields: usize,
+}
+
+impl<'de> serde::Deserialize<'de> for JsonObject {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor;
+        impl<'de> serde::de::Visitor<'de> for ObjectVisitor {
+            type Value = JsonObject;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<JsonObject, A::Error> {
+                let mut fields = 0;
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {
+                    fields += 1;
+                }
+                Ok(JsonObject { fields })
+            }
+        }
+        deserializer.deserialize_map(ObjectVisitor)
+    }
 }
 
 fn ok_json<T: serde::Serialize + ?Sized>(body: &T, tag: Option<&str>) -> Response {

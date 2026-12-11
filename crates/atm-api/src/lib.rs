@@ -223,18 +223,18 @@ async fn serve_checked_review_change(
     let Ok(bytes) = axum::body::to_bytes(request.into_body(), MAX_CHANGE_BYTES).await else {
         return send_error(StatusCode::PAYLOAD_TOO_LARGE, "the body is too large");
     };
-    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+    let Some(body) = routes::RequestBody::parse(bytes.to_vec()) else {
         return send_error(StatusCode::BAD_REQUEST, "the body isn't JSON");
     };
     tokio::task::spawn_blocking(move || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // An inbox change (ATM-761), or a workspaces' change (ATM-841), behind the same checks, to its own routes
             if routes::is_inbox_path(&path) {
-                routes::serve_inbox_change(&served.projects, &method, &path, body)
+                routes::serve_inbox_change(&served.projects, &method, &path, &body)
             } else if routes::is_workspaces_path(&path) {
-                routes::serve_workspace_change(&served.projects, &method, &path, body)
+                routes::serve_workspace_change(&served.projects, &method, &path, &body)
             } else {
-                routes::serve_review_change(&served.projects, &method, &path, body)
+                routes::serve_review_change(&served.projects, &method, &path, &body)
             }
         }))
         .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
@@ -485,10 +485,8 @@ fn listen(first: u16) -> Option<(TcpListener, Option<TcpListener>)> {
 fn forget(record_path: &Path) {
     let ours = std::fs::read_to_string(record_path)
         .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .is_some_and(|r| {
-            r.get("pid").and_then(serde_json::Value::as_u64) == Some(u64::from(std::process::id()))
-        });
+        .and_then(|t| atm_common::server_record::ServerRecord::parse(&t))
+        .is_some_and(|r| r.server.pid == std::process::id());
     if ours {
         let _ = std::fs::remove_file(record_path);
     }

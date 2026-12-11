@@ -5,7 +5,7 @@
 use atm_common::inbox::InboxState;
 use atm_lib::MemoryStore;
 use atm_lib::inbox::{InboxPage, Listing};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use atm_lib::runtime::MemoryRuntime;
 
@@ -71,7 +71,7 @@ fn send(fixture: &MemoryRuntime, method: &Method, resource: &str, body: Value) -
         &Projects::of(fixture.workspaces()),
         method,
         &format!("{INBOX}{resource}"),
-        body,
+        &super::super::tests::body(body),
     ))
 }
 
@@ -424,7 +424,7 @@ fn an_unknown_workspace_or_project_or_a_path_outside_is_404() {
             &Projects::of(fixture.workspaces()),
             &Method::POST,
             path,
-            json!({"text": "x"}),
+            &super::super::tests::body(json!({"text": "x"})),
         ));
         assert_eq!(got.status, StatusCode::NOT_FOUND, "{path}");
     }

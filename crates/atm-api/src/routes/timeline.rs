@@ -15,7 +15,7 @@ use atm_lib::timeline::{self, Bucket, Window, window_of};
 use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::query::Query;
 use super::{error_response, etag, not_modified, now_in, now_of, ok_json, stamped, unchanged};
@@ -39,12 +39,12 @@ fn window_and_bucket(query: &Query, now: Instant) -> atm_common::Result<(Window,
 }
 
 /// The answer, tagged by what it holds (a poll of it unchanged is a 304), stamped `now`
-fn tagged(answer: &Value, request: &HeaderMap, now: Instant) -> Response {
+fn tagged<T: Serialize>(answer: &T, request: &HeaderMap, now: Instant) -> Response {
     let tag = etag(answer);
     if unchanged(request, &tag) {
         return not_modified(&tag, &[]);
     }
-    ok_json(&stamped(answer.clone(), now), Some(&tag))
+    ok_json(&stamped(answer, now), Some(&tag))
 }
 
 /// `GET …/projects/<p>/timeline?from=&to=&bucket=`: the project's timeline in the window
@@ -58,7 +58,7 @@ pub(super) fn get_timeline(project: &Member, query: &Query, request: &HeaderMap)
         .project()
         .and_then(|p| timeline::timeline(&p, window, bucket, now))
     {
-        Ok(timeline) => tagged(&json!(timeline), request, now_of(project)),
+        Ok(timeline) => tagged(&timeline, request, now_of(project)),
         Err(e) => error_response(&e),
     }
 }
@@ -82,7 +82,7 @@ pub(super) fn get_all_timeline(
         Err(e) => return error_response(&e),
     };
     tagged(
-        &json!(timeline::of_workspace(workspace, window, now)),
+        &timeline::of_workspace(workspace, window, now),
         request,
         now_in(workspace),
     )

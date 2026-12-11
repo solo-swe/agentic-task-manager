@@ -3,7 +3,7 @@
 //! answers, and each class of refusal.
 
 use atm_lib::runtime::MemoryRuntime;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::super::test_support::{
     Answer, add_task, answer, folder_project, having, plain, project, project_with, query,
@@ -34,7 +34,12 @@ fn two_projects() -> MemoryRuntime {
 
 fn change(projects: &Projects, method: &str, path: &str, body: Value) -> Answer {
     let method = Method::from_bytes(method.as_bytes()).expect("a method");
-    answer(serve_workspace_change(projects, &method, path, body))
+    answer(serve_workspace_change(
+        projects,
+        &method,
+        path,
+        &super::super::tests::body(body),
+    ))
 }
 
 /// The IDs of the projects `workspace` lists.

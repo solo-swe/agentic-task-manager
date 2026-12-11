@@ -4,7 +4,7 @@ use atm_common::{Error, Result, SprintId, TaskId, TypeId};
 use atm_lib::changes::next_task_for;
 use atm_lib::loop_rules::Selection;
 use clap::{Args, Subcommand};
-use serde_json::json;
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -127,9 +127,12 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         let watch = project
             .actor()
             .and_then(|me| atm_lib::review_listen::watch_state(project, me).ok());
-        print_json(
-            &json!({"task": result.task, "claim": result.claim, "reason": result.reason, "watch": watch}),
-        );
+        print_json(&LoopPick {
+            task: &result.task,
+            claim: &result.claim,
+            reason: &result.reason,
+            watch: &watch,
+        });
     } else if let Some(task) = &result.task {
         let verb = if result.claim.is_some() {
             "Claimed"
@@ -150,6 +153,15 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
         );
     }
     Ok(if result.task.is_some() { 0 } else { 3 })
+}
+
+/// `atm loop next --json`: the task picked (none: why), its claim, and the reviews' watch.
+#[derive(Serialize)]
+struct LoopPick<'a, T, C, R, W> {
+    task: &'a T,
+    claim: &'a C,
+    reason: &'a R,
+    watch: &'a W,
 }
 
 #[cfg(test)]

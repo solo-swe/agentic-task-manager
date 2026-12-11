@@ -13,7 +13,7 @@ use atm_lib::reviews::{
     vcs as vcs_of,
 };
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -171,10 +171,80 @@ fn summary_line(header: &ReviewHeader) -> String {
 }
 
 /// A review's value as JSON (its types are serde's; the CLI names no serde itself).
-macro_rules! as_json {
-    ($value:expr) => {
-        serde_json::to_value($value).unwrap_or(Value::Null)
-    };
+/// A comment made, changed or reopened: its review and its ID.
+#[derive(Serialize)]
+struct CommentAnswer<'a, R, C> {
+    review: &'a R,
+    comment: &'a C,
+}
+
+/// A reply made: its review, its ID and the comment it answers.
+#[derive(Serialize)]
+struct ReplyAnswer<'a, R, C, T> {
+    review: &'a R,
+    comment: &'a C,
+    reply_to: &'a T,
+}
+
+/// A comment resolved or reopened: its review, its ID and whether it is resolved now.
+#[derive(Serialize)]
+struct CommentResolution<'a, R, C> {
+    review: &'a R,
+    comment: &'a C,
+    resolved: bool,
+}
+
+/// A poke made: its review and its ID.
+#[derive(Serialize)]
+struct PokeAnswer<'a, R, P> {
+    review: &'a R,
+    poke: &'a P,
+}
+
+/// The user's drafts on a review.
+#[derive(Serialize)]
+struct DraftsAnswer<'a, R, D> {
+    review: &'a R,
+    drafts: &'a D,
+}
+
+/// A draft thrown away: its review, its ID, and that it is.
+#[derive(Serialize)]
+struct DraftRemoval<'a, R, D> {
+    review: &'a R,
+    draft: &'a D,
+    removed: bool,
+}
+
+/// A round added: its review, its number, and whether it was recorded (false: the same as the last).
+#[derive(Serialize)]
+struct RoundRecord<'a, R, N, B> {
+    review: &'a R,
+    round: N,
+    recorded: B,
+}
+
+/// A review's diff: its review, the round and the one it is against, and the patch.
+#[derive(Serialize)]
+struct ReviewDiff<'a, R, N, A, D> {
+    review: &'a R,
+    round: N,
+    against: A,
+    diff: &'a D,
+}
+
+/// A review listed: its header, and the branch it is on.
+#[derive(Serialize)]
+struct ListedReview<'a, H, B> {
+    review: &'a H,
+    branch: &'a B,
+}
+
+/// A wait that ended with nothing to tell.
+#[derive(Serialize)]
+struct WaitTimeout<'a, R> {
+    review: &'a R,
+    timed_out: bool,
 }
 
 // The commands, a module per group (ATM-711), after the macro they use

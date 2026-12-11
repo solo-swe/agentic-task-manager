@@ -8,7 +8,7 @@ use atm_lib::settings::{
     WorkflowChange, get_logo, get_workflow, set_logo, set_workflow, unset_logo,
 };
 use clap::Args;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::commands::{Context, WorkingFolder, print_json};
 
@@ -35,7 +35,7 @@ fn dry(ctx: Context, what: &str) -> bool {
 pub fn config(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let paths = crate::commands::db::maintenance(folder.project()?)?.task_paths()?;
     if ctx.json {
-        print_json(&serde_json::json!(paths));
+        print_json(&paths);
         return Ok(());
     }
     for line in paths.lines() {
@@ -155,12 +155,32 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
     if ctx.json {
         match &current {
             Some(workflow) => print_json(workflow),
-            None => print_json(&json!({"type": null})),
+            None => print_json(&NoWorkflow { r#type: None }),
         }
     } else {
         println!("{}", describe_workflow(current.as_ref(), project));
     }
     Ok(())
+}
+
+/// `atm project workflow --json` when the project names none.
+#[derive(Serialize)]
+struct NoWorkflow {
+    r#type: Option<&'static str>,
+}
+
+/// `atm project logo --json`: the logo the dashboard shows and where it is from (none: no logo), and `meta.logo`.
+#[derive(Serialize)]
+struct LogoShown<'a, P, S, C> {
+    logo: Option<&'a P>,
+    source: Option<&'a S>,
+    set: &'a C,
+}
+
+/// `atm project logo set|unset --json`: the logo now (none: unset).
+#[derive(Serialize)]
+struct LogoSet<P> {
+    logo: Option<P>,
 }
 
 /// `atm project logo [set PATH | unset]`: print, set or unset the project's logo (`meta.logo`).
@@ -190,10 +210,11 @@ pub fn logo(
             }
             let (found, chosen) = get_logo(project)?;
             if ctx.json {
-                let (logo, source) = found.as_ref().map_or((Value::Null, Value::Null), |l| {
-                    (json!(l.path), json!(l.source))
+                print_json(&LogoShown {
+                    logo: found.as_ref().map(|l| &l.path),
+                    source: found.as_ref().map(|l| &l.source),
+                    set: &chosen,
                 });
-                print_json(&json!({"logo": logo, "source": source, "set": chosen}));
             } else if let Some(found) = found {
                 let hint = if found.source == "found" {
                     " (found; set one with `atm project logo set <path>`)"
@@ -214,7 +235,7 @@ pub fn logo(
         Some("unset") => {
             let removed = unset_logo(project)?;
             if ctx.json {
-                print_json(&json!({"logo": null}));
+                print_json(&LogoSet::<&str> { logo: None });
             } else {
                 println!(
                     "{}",
@@ -234,7 +255,9 @@ pub fn logo(
             // project
             let relative = set_logo(project, path, cwd)?;
             if ctx.json {
-                print_json(&json!({"logo": relative}));
+                print_json(&LogoSet {
+                    logo: Some(&relative),
+                });
             } else {
                 println!("Logo set: {relative}");
             }

@@ -9,7 +9,8 @@ use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tas
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
 use atm_lib::settings::{ProjectSetup, set_up_project};
 use clap::Subcommand;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use super::{Context, WorkingFolder, joined, print_json};
 
@@ -137,18 +138,15 @@ fn archive(
     let (ids, dropped, kept) = (&result.moved, &result.duplicates_dropped, &result.kept);
     let (tasks_kb, archive_kb) = (result.sizes.0 / 1024, result.sizes.1 / 1024);
     if ctx.json {
-        let mut out = json!({
-            "moved": ids,
-            "dry_run": ctx.dry_run,
-            "tasks_kb": tasks_kb,
-            "archive_kb": archive_kb,
-            "duplicates_dropped": dropped,
-            "kept": kept,
+        print_json(&ArchiveAnswer {
+            moved: ids,
+            dry_run: ctx.dry_run,
+            tasks_kb,
+            archive_kb,
+            duplicates_dropped: dropped,
+            kept,
+            inbox_moved: &inbox_moved,
         });
-        if !inbox_moved.is_empty() {
-            out["inbox_moved"] = json!(inbox_moved);
-        }
-        print_json(&out);
         return Ok(());
     }
     if !inbox_moved.is_empty() {
@@ -190,6 +188,54 @@ fn archive(
     Ok(())
 }
 
+/// `atm db archive --json`: the tasks moved (or that would be), the files' sizes after, the copies dropped, the
+/// finished tasks kept, and the inbox items moved (left out when none).
+#[derive(Serialize)]
+struct ArchiveAnswer<'a, T, D, K, I> {
+    moved: &'a T,
+    dry_run: bool,
+    tasks_kb: u64,
+    archive_kb: u64,
+    duplicates_dropped: &'a D,
+    kept: &'a K,
+    #[serde(skip_serializing_if = "<[I]>::is_empty")]
+    inbox_moved: &'a [I],
+}
+
+/// `atm db unarchive --json`: the tasks brought back, those the next archive moves back, and the inbox items (left
+/// out when none).
+#[derive(Serialize)]
+struct UnarchiveAnswer<'a, T, I> {
+    restored: &'a [T],
+    moves_back: &'a [T],
+    #[serde(skip_serializing_if = "<[I]>::is_empty")]
+    inbox_restored: &'a [I],
+}
+
+/// What `atm db init --meta-file` did to the meta: whether it made tasks.json, and the keys it set.
+#[derive(Serialize)]
+struct MetaWritten<'a, K> {
+    created: &'a bool,
+    keys: &'a K,
+}
+
+/// `atm db init --json`: the meta file's work (none without one), the project's new ID and repository address (none
+/// when it had them), whether it is in git, and whether .gitattributes was added.
+#[derive(Serialize)]
+struct InitAnswer<'a, K, P, R> {
+    meta: Option<MetaWritten<'a, K>>,
+    project_id: &'a P,
+    repository: &'a R,
+    git: bool,
+    gitattributes_added: bool,
+}
+
+/// `atm db merge-driver --json`: the conflicting edits kept as this branch had them.
+#[derive(Serialize)]
+struct MergeAnswer<'a, C> {
+    conflicts: &'a C,
+}
+
 fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result<()> {
     if ctx.dry_run {
         println!("[dry-run] would unarchive {}", ids.join(", "));
@@ -219,11 +265,11 @@ fn unarchive(ctx: Context, folder: &mut WorkingFolder, ids: &[String]) -> Result
     let (restored, moves_back) =
         result.map_or_else(|| (Vec::new(), Vec::new()), |r| (r.restored, r.moves_back));
     if ctx.json {
-        let mut out = json!({"restored": restored, "moves_back": moves_back});
-        if !back.is_empty() {
-            out["inbox_restored"] = json!(back);
-        }
-        print_json(&out);
+        print_json(&UnarchiveAnswer {
+            restored: &restored,
+            moves_back: &moves_back,
+            inbox_restored: &back,
+        });
         return Ok(());
     }
     println!("Brought back {} from the archive.", ids.join(", "));
@@ -273,17 +319,15 @@ fn init(
     folder.open(cwd, false)?.join_default_workspace()?;
     if ctx.json {
         // What the meta file did, for `--json` too (ATM-679, audit C11): none without one
-        let meta = meta.map_or(
-            Value::Null,
-            |(created, keys)| json!({ "created": created, "keys": keys }),
-        );
-        print_json(&json!({
-            "meta": meta,
-            "project_id": project_id,
-            "repository": repository,
-            "git": git,
-            "gitattributes_added": gitattributes_added,
-        }));
+        print_json(&InitAnswer {
+            meta: meta
+                .as_ref()
+                .map(|(created, keys)| MetaWritten { created, keys }),
+            project_id: &project_id,
+            repository: &repository,
+            git,
+            gitattributes_added,
+        });
         return Ok(());
     }
     if let Some((created, keys)) = meta {
@@ -361,7 +405,9 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 path.as_deref(),
             )?;
             if ctx.json {
-                print_json(&json!({"conflicts": conflicts}));
+                print_json(&MergeAnswer {
+                    conflicts: &conflicts,
+                });
             }
             if conflicts.is_empty() {
                 return Ok(0);

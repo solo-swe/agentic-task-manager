@@ -25,6 +25,29 @@ pub const HOOK_EVENTS: [&str; 3] = ["UserPromptSubmit", "PostToolUse", "Stop"];
 /// How long Claude Code lets the hook run, in seconds: it reads the reviews' files, no network.
 const HOOK_TIMEOUT_SECS: u64 = 10;
 
+/// What Claude Code gives the hook on stdin: the event, the session, and the folder it runs in. Each read leniently:
+/// a field that isn't text is none, and an input that isn't Claude Code's has none of them.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct HookInput {
+    #[serde(default, deserialize_with = "atm_common::lenient")]
+    pub hook_event_name: Option<String>,
+    #[serde(default, deserialize_with = "atm_common::lenient")]
+    pub session_id: Option<String>,
+    #[serde(default, deserialize_with = "atm_common::lenient")]
+    pub cwd: Option<String>,
+}
+
+impl HookInput {
+    /// The input `text` is: none of its fields when it isn't a JSON object.
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        serde_json::from_str::<Self>(text)
+            .ok()
+            .filter(|_| text.trim_start().starts_with('{'))
+            .unwrap_or_default()
+    }
+}
+
 /// The settings file the hook goes in: a project's `.claude/settings.json`, else the user's.
 ///
 /// # Errors

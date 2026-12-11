@@ -22,7 +22,6 @@ use std::sync::{Arc, OnceLock};
 use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::{Error, PathText, Result, TaskHandle};
-use serde_json::json;
 
 use crate::files::comments_md::{self, CommentsFile};
 use crate::files::review_md;
@@ -38,6 +37,14 @@ const REVIEW_FILE: &str = "review.md";
 const COMMENTS_FILE: &str = "comments.md";
 const ROUNDS_DIR: &str = "rounds";
 const COUNTER_FILE: &str = "counter.json";
+
+/// `counter.json`: the number the next review takes, shared by the clone's worktrees. One that isn't a number reads
+/// as none (the reviews there count instead).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct ReviewCounter {
+    #[serde(default, deserialize_with = "atm_common::lenient")]
+    next_number: Option<u32>,
+}
 
 /// A review as the folder holds it.
 #[derive(Debug, Clone)]
@@ -457,9 +464,8 @@ impl FileStore {
         std::fs::create_dir_all(counter_dir).map_err(io(counter_dir))?;
         let _lock = atm_fs::lock::lock(counter_dir, None)?;
         let path = counter_dir.join(COUNTER_FILE);
-        let counted = atm_fs::read_json(&path)
-            .and_then(|v| v.get("next_number").and_then(serde_json::Value::as_u64))
-            .and_then(|n| u32::try_from(n).ok())
+        let counted = atm_fs::read_json::<ReviewCounter>(&path)
+            .and_then(|counter| counter.next_number)
             .unwrap_or(1);
         let here = std::fs::read_dir(&self.reviews_dir)
             .into_iter()
@@ -469,7 +475,10 @@ impl FileStore {
             .max()
             .map_or(1, |n| n + 1);
         let number = counted.max(here);
-        let text = json!({ "next_number": number + 1 }).to_string() + "\n";
+        let next = ReviewCounter {
+            next_number: Some(number + 1),
+        };
+        let text = serde_json::to_string(&next).map_err(|e| Error::failed(e.to_string()))? + "\n";
         write_text_atomic(&path, &text).map_err(io(&path))?;
         Ok(number)
     }

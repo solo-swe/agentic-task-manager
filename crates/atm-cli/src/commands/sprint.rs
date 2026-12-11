@@ -11,7 +11,7 @@ use atm_lib::sprints::{
     start_sprint,
 };
 use clap::Subcommand;
-use serde_json::json;
+use serde::Serialize;
 
 use super::task::{TaskRow, list_lines};
 use super::{Context, WorkingFolder, date_change, print_json};
@@ -232,10 +232,10 @@ fn sprint_lines(sprints: &[SprintOverview], backlog: u64) -> Vec<String> {
 
 fn show_close(result: &SprintClosure, ctx: Context) {
     if ctx.json {
-        print_json(&json!({
-            "sprint": SprintDetails::of(result.sprint.clone()),
-            "created": result.created.clone().map(SprintDetails::of),
-        }));
+        print_json(&SprintClosing {
+            sprint: SprintDetails::of(result.sprint.clone()),
+            created: result.created.clone().map(SprintDetails::of),
+        });
         return;
     }
     let (done, carried, added) = (
@@ -288,12 +288,12 @@ fn sprint_or_backlog(sprint: Option<&str>) -> &str {
 
 fn show_delete(result: &SprintDeletion, ctx: Context) {
     if ctx.json {
-        print_json(&json!({
-            "deleted": result.sprint.id(),
-            "state": result.state,
-            "moved": result.moved,
-            "to": result.target.as_ref().map_or("backlog", SprintId::as_str),
-        }));
+        print_json(&SprintRemoval {
+            deleted: result.sprint.id(),
+            state: &result.state,
+            moved: &result.moved,
+            to: result.target.as_ref().map_or("backlog", SprintId::as_str),
+        });
         return;
     }
     let mut line = format!(
@@ -338,7 +338,10 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
         SprintCommand::List { all } => {
             let listed = list_sprints(folder.project()?, all)?;
             if ctx.json {
-                print_json(&json!({"sprints": listed.sprints, "backlog": listed.backlog}));
+                print_json(&SprintList {
+                    sprints: &listed.sprints,
+                    backlog: &listed.backlog,
+                });
                 return Ok(());
             }
             if listed.sprints.is_empty() {
@@ -414,13 +417,13 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             let (name, new) = (SprintId::parse(&name)?, sprint_name(&new)?);
             let renamed = rename_sprint(folder.project_as(agent.as_deref())?, &name, &new)?;
             if ctx.json {
-                print_json(&json!({
-                    "from": renamed.from,
-                    "to": renamed.to,
-                    "tasks": renamed.tasks,
-                    "archived": renamed.archived,
-                    "reports": renamed.reports,
-                }));
+                print_json(&SprintRename {
+                    from: &renamed.from,
+                    to: &renamed.to,
+                    tasks: renamed.tasks,
+                    archived: renamed.archived,
+                    reports: &renamed.reports,
+                });
             } else {
                 let n = (renamed.tasks + renamed.archived) as u64;
                 let mut line = format!(
@@ -512,7 +515,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             let to = sprint_destination(project, &to, MOVE_WORDS)?;
             let moved = move_tasks(project, &ids, &to)?;
             if ctx.json {
-                print_json(&json!(moved));
+                print_json(&moved);
                 return Ok(());
             }
             for m in &moved {
@@ -562,6 +565,39 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
         }
     }
     Ok(())
+}
+
+/// `atm sprint close --json`: the sprint closed, and the one made for what it carried, if any.
+#[derive(Serialize)]
+struct SprintClosing<S> {
+    sprint: S,
+    created: Option<S>,
+}
+
+/// `atm sprint delete --json`: the sprint, the state it was in, the tasks moved and where to.
+#[derive(Serialize)]
+struct SprintRemoval<'a, I, S, M> {
+    deleted: I,
+    state: &'a S,
+    moved: &'a M,
+    to: &'a str,
+}
+
+/// `atm sprint list --json`: the sprints listed, and the backlog.
+#[derive(Serialize)]
+struct SprintList<'a, S, B> {
+    sprints: &'a S,
+    backlog: &'a B,
+}
+
+/// `atm sprint rename --json`: its ID before and now, and the tasks and reports that follow it.
+#[derive(Serialize)]
+struct SprintRename<'a, I, N, R> {
+    from: &'a I,
+    to: &'a I,
+    tasks: N,
+    archived: N,
+    reports: &'a R,
 }
 
 #[cfg(test)]

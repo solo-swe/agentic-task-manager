@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::super::{LOCK_DIR, LOCK_OWNER, break_lock, host_name, lock, owner_of};
+use super::super::{LOCK_DIR, LOCK_OWNER, LockOwner, break_lock, host_name, lock, owner_of};
 use atm_common::Instant;
 use atm_common::test_dir::TestDir;
 
@@ -25,8 +25,9 @@ fn the_lock_is_a_folder_with_its_owner_removed_when_dropped() {
     let dir = TestDir::new();
     let held = lock(dir.path(), None).unwrap();
     let owner = owner_of(&dir.path().join(LOCK_DIR)).unwrap();
-    assert_eq!(owner["pid"], json!(std::process::id()));
-    assert_eq!(owner["host"], json!(host_name()));
+    assert_eq!(owner.pid, Some(std::process::id()));
+    assert_eq!(owner.host, Some(host_name()));
+    assert!(owner.acquired_at.is_some() && owner.token.is_some());
     drop(held);
     assert!(!dir.path().join(LOCK_DIR).exists());
 }
@@ -58,9 +59,15 @@ fn breaking_a_lock_puts_back_one_that_changed_hands_since_it_was_judged() {
     let dir = TestDir::new();
     let path = dir.path().join(LOCK_DIR);
     plant(&path, "new holder");
-    let judged = json!({"token": "old holder"});
+    let judged = LockOwner {
+        token: Some("old holder".into()),
+        ..LockOwner::default()
+    };
     assert!(!break_lock(&path, Some(&judged)));
-    assert_eq!(owner_of(&path).unwrap()["token"], json!("new holder"));
+    assert_eq!(
+        owner_of(&path).unwrap().token.as_deref(),
+        Some("new holder")
+    );
     // The one judged: moved aside and removed
     let owner = owner_of(&path);
     assert!(break_lock(&path, owner.as_ref()));

@@ -2,9 +2,10 @@
 
 use clap::Subcommand;
 
+use super::RoundRecord;
 use super::{
-    Actor, Change, Context, NewReview, Result, ReviewStore, Status, Value, WorkingFolder, json,
-    new_round, print_json, reference, reviews, summary_line, task_list,
+    Actor, Change, Context, NewReview, Result, ReviewStore, Status, WorkingFolder, new_round,
+    print_json, reference, reviews, summary_line, task_list,
 };
 
 /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
@@ -128,7 +129,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 },
             )?;
             if ctx.json {
-                print_json(&as_json!(&header));
+                print_json(&header);
             } else {
                 println!("Opened {}", summary_line(&header));
             }
@@ -166,7 +167,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 },
             )?;
             if ctx.json {
-                print_json(&as_json!(&header));
+                print_json(&header);
             } else {
                 println!("Opened {}", summary_line(&header));
             }
@@ -213,9 +214,11 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 reviews::edit_summary(project, &found.header.reference, summary.trim_end())?;
             }
             if ctx.json {
-                print_json(
-                    &json!({ "review": found.header.reference, "round": number, "recorded": added.recorded }),
-                );
+                print_json(&RoundRecord {
+                    review: &found.header.reference,
+                    round: number,
+                    recorded: added.recorded,
+                });
             } else {
                 println!("{}: round {number}", found.header.reference);
                 // Its range recorded from where the round before ended (ATM-725), saying so
@@ -241,7 +244,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             );
             let header = reviews::set_tasks(project, &reference(&review), &add, &remove)?;
             if ctx.json {
-                print_json(&as_json!(&header));
+                print_json(&header);
             } else {
                 println!(
                     "{}: {}",

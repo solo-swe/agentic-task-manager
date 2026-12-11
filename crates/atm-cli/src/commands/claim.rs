@@ -12,7 +12,7 @@ use atm_lib::claims::{expire_claims, renew_due_claims, renew_lease};
 
 use crate::process::process_started;
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
@@ -123,7 +123,7 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     let current = project.now();
     let live = expire_claims(project)?.claims;
     if ctx.json {
-        print_json(&json!(live));
+        print_json(&live);
         return Ok(());
     }
     if live.is_empty() {
@@ -173,20 +173,10 @@ impl HookCall {
 
     /// The call `text` tells of
     fn read(text: &str) -> Self {
-        let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(text) else {
-            return Self::default();
-        };
+        let input = atm_lib::agent_hooks::HookInput::parse(text);
         Self {
-            folder: payload
-                .get("cwd")
-                .and_then(Value::as_str)
-                .filter(|cwd| !cwd.is_empty())
-                .map(PathBuf::from),
-            session: payload
-                .get("session_id")
-                .and_then(Value::as_str)
-                .filter(|session| !session.is_empty())
-                .map(String::from),
+            folder: input.cwd.filter(|cwd| !cwd.is_empty()).map(PathBuf::from),
+            session: input.session_id.filter(|session| !session.is_empty()),
         }
     }
 }
@@ -334,13 +324,13 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
         folder.path(),
     )?;
     let until = now + max;
-    let held = json!({
-        "task": args.task_id,
-        "claim": renewed.claim,
-        "watcher": watcher,
-        "watching": shell,
-        "until": until,
-    });
+    let held = HeldClaim {
+        task: &args.task_id,
+        claim: &renewed.claim,
+        watcher: &watcher,
+        watching: &shell,
+        until,
+    };
     if ctx.json {
         print_json(&held);
     } else {
@@ -403,6 +393,17 @@ pub fn watch(args: &WatchArgs, cwd: &Path) {
 /// not when it was refused (`Conflict`: no live claim, or another agent holds it).
 fn watch_goes_on<T>(renewed: &Result<T>) -> bool {
     !matches!(renewed, Err(Error::Conflict(_)))
+}
+
+/// `atm claim hold --json`: the task, its claim renewed, the watcher holding it, the shell it watches, and until when
+/// at most.
+#[derive(Serialize)]
+struct HeldClaim<'a, T, C, W, S> {
+    task: &'a T,
+    claim: &'a C,
+    watcher: &'a W,
+    watching: &'a S,
+    until: atm_common::Instant,
 }
 
 #[cfg(test)]
