@@ -214,6 +214,32 @@ fn a_record_is_read_from_and_gives_its_object_with_what_it_refused() {
     assert_eq!(note.layout().refused("at"), None, "not there");
 }
 
+/// A field taken from another record keeps what that one kept: the file's value, written back while it reads as it did
+#[test]
+fn a_field_adopted_keeps_what_the_other_record_kept_of_it() {
+    let theirs = read(r#"{"id":"b","by":5}"#);
+    let mut mine = read(r#"{"id":"a"}"#);
+    mine.layout.adopt(&theirs.layout, "by");
+    assert_eq!(written(&mine), r#"{"id":"a","by":5}"#);
+}
+
+/// A record whose written form isn't an object can't be read or written
+#[test]
+fn a_record_written_as_anything_but_an_object_is_refused() {
+    let object = json!({"id": "n1"}).as_object().unwrap().clone();
+    let read = Layout::read_object(
+        object,
+        Note::deserialize,
+        |_| Ok(Value::Null),
+        |note: &mut Note| &mut note.layout,
+    );
+    assert_eq!(
+        read.unwrap_err().to_string(),
+        "a record is written as an object"
+    );
+    assert!(Layout::default().to_map(Ok(json!([1]))).is_err());
+}
+
 /// Each malformed field by its name and what it holds
 fn malformed(note: &Note) -> Vec<(&'static str, String)> {
     super::held_by_name(&note.malformed_fields())

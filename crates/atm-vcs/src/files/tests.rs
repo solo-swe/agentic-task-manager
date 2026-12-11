@@ -9,6 +9,8 @@ use crate::Rev;
 use crate::git::GitAnswer;
 use crate::git::test_support::{ScriptedGit, vcs};
 
+mod disk;
+
 const IN_REPO: [&str; 2] = ["rev-parse", "--git-dir"];
 const B1: &str = "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
 const B2: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";

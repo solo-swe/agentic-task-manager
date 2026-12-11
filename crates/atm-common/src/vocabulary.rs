@@ -182,12 +182,6 @@ static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
     }
 });
 
-/// The statuses every project has unless `meta.statuses` names its own.
-#[must_use]
-pub fn default_statuses() -> &'static [Status] {
-    &DEFAULTS.statuses
-}
-
 const SPRINT_STATES: [&str; 3] = crate::SprintState::NAMES;
 const RELEASE_STATES: [&str; 3] = crate::ReleaseState::NAMES;
 /// The longest sprint name, in characters.
@@ -307,6 +301,14 @@ impl Reading {
                 }));
                 Ok(())
             }
+        }
+    }
+
+    /// The fields listed: none for a strict read, which refuses instead.
+    fn into_found(self) -> Vec<MalformedSetting> {
+        match self {
+            Self::Strict => Vec::new(),
+            Self::Lenient(found) => found,
         }
     }
 }
@@ -918,10 +920,7 @@ impl Vocabulary {
                                 usable.remove("default_priority");
                             }
                         }
-                        _ if usable.is_empty() => {
-                            return (Vocabulary::default(), problems, usable);
-                        }
-                        // Nothing to narrow it to: the defaults
+                        // Nothing to narrow it to: the defaults, which always read
                         _ => usable = ProjectInfo::default(),
                     }
                 }
@@ -945,11 +944,7 @@ impl Vocabulary {
     pub fn of_info_lenient(info: &ProjectInfo) -> (Result<Vocabulary>, Vec<MalformedSetting>) {
         let mut reading = Reading::Lenient(Vec::new());
         let vocabulary = Vocabulary::read(info, &mut reading);
-        let found = match reading {
-            Reading::Lenient(found) => found,
-            Reading::Strict => Vec::new(),
-        };
-        (vocabulary, found)
+        (vocabulary, reading.into_found())
     }
 
     /// The vocabularies the settings `info` define, read as `reading` says.

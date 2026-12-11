@@ -222,6 +222,15 @@ fn all_projects_of_an_empty_workspace_are_none() {
 }
 
 #[test]
+fn the_timeline_of_a_project_that_cant_be_opened_is_its_error_untagged() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let broken = super::super::test_support::unopenable(&dir);
+    let got = answer(get_timeline(&broken, &query(""), &plain()));
+    assert_eq!(got.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(got.tag(), "");
+}
+
+#[test]
 fn now_is_to_the_minute() {
     assert_eq!(to_the_minute(MINUTE + seconds(59)), MINUTE);
     assert_eq!(to_the_minute(MINUTE), MINUTE);

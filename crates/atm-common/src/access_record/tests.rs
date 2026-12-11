@@ -61,6 +61,15 @@ fn what_is_opened_goes_first_once_and_older_atm_still_reads_the_last() {
     assert_eq!(stored["extra"], json!([1]), "what atm doesn't know stays");
 }
 
+/// A record of the workspaces opened with no projects yet starts their lists at the first one opened
+#[test]
+fn a_project_opened_after_only_workspaces_were_is_the_first_of_its_list() {
+    let mut record = record_of(json!({"accessed": {"workspaces": ["work"]}}));
+    record.open(&w("work"), Some(&p("a")));
+    assert_eq!(record.projects_in(&w("work")), vec![p("a")]);
+    assert_eq!(record.workspaces(), vec![w("work")]);
+}
+
 #[test]
 fn a_workspace_renamed_keeps_its_place_and_projects_and_one_deleted_drops_them() {
     let mut record = AccessRecord::default();

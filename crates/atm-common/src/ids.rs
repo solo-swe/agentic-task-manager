@@ -154,6 +154,17 @@ impl ProjectPath {
             Ok(Self(path.to_string()))
         }
     }
+
+    /// The path `rest` names inside this folder (a file of a submodule, from the project's root): a path in the
+    /// project, as both are.
+    #[must_use]
+    pub fn join(&self, rest: &ProjectPath) -> ProjectPath {
+        Self(format!(
+            "{}/{}",
+            self.0.trim_end_matches(['/', '\\']),
+            rest.0
+        ))
+    }
 }
 
 /// An inbox item's ID as a task names the items it was made from (`from`): `IN-<n>` ([`crate::inbox::item_id`]).
@@ -694,12 +705,6 @@ impl fmt::Display for TaskReference {
 impl PartialEq<TaskId> for TaskReference {
     fn eq(&self, other: &TaskId) -> bool {
         self.task() == Some(other)
-    }
-}
-
-impl From<TaskId> for TaskReference {
-    fn from(id: TaskId) -> Self {
-        Self::Task(id)
     }
 }
 
@@ -1313,6 +1318,13 @@ mod tests {
         for bad in ["", " ", "/etc/passwd", "../x", "a/../../b", "C:/x", "\\x"] {
             assert!(ProjectPath::parse(bad).is_err(), "{bad}");
         }
+        let path = |p: &str| ProjectPath::parse(p).unwrap();
+        assert_eq!(
+            path("lib").join(&path("inner/a.md")),
+            path("lib/inner/a.md")
+        );
+        assert_eq!(path("c").join(&path("x")), path("c/x"));
+        assert_eq!(path("lib/").join(&path("a.md")), path("lib/a.md"));
         assert!(ItemId::parse("IN-3").is_ok());
         assert!(ItemId::parse("IN-0").is_err());
         assert!(CommitSha::parse("abc1234").is_ok());
@@ -1348,6 +1360,14 @@ mod tests {
             TaskReference::Task(TaskId::parse("T-1").unwrap())
         );
         assert!(TaskReference::parse("lfb-id:ATM-1").is_err());
+        // A reference is its task's ID only when it names one of this project's
+        let t1 = TaskId::parse("T-1").unwrap();
+        assert_eq!(TaskReference::parse("T-1").unwrap(), t1);
+        assert_ne!(TaskReference::parse("T-2").unwrap(), t1);
+        assert_ne!(
+            TaskReference::parse(&format!("lfb-id:{UUID}")).unwrap(),
+            uuid
+        );
         for not_one in [
             String::new(),
             UUID.to_string(),

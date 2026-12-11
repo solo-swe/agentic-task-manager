@@ -87,6 +87,11 @@ pub struct FakeRepository {
     pub remote: Option<String>,
     /// A hook refusing every commit, with what it says
     pub refusing_hook: Option<String>,
+    /// git can't list the commits between two (`commits_between` fails), though it has them
+    pub unlisted_history: bool,
+    /// The working copy's files that are there, with their size and time, but whose bytes can't be read (no
+    /// permission)
+    pub unreadable: Vec<String>,
     log: Arc<Mutex<HandleLog>>,
 }
 

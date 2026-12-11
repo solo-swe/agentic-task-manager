@@ -202,6 +202,8 @@ fn answers_pair_with_their_questions_in_one_note_however_long() {
     );
     assert_eq!(answers(&[], &["Just this"]), json!("Just this"));
     assert_eq!(answers(&["", "Q"], &["A", ""]), json!("A; Q → (no answer)"));
+    // Neither a question nor an answer: an empty part
+    assert_eq!(answers(&["", "Q"], &["", "B"]), json!("; Q → B"));
     // Nothing asked or answered: no note
     assert_eq!(answers(&[], &[]), Value::Null);
     let long = "q".repeat(MAX_NOTE);

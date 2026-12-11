@@ -70,3 +70,22 @@ fn no_logo_named_or_found_or_its_file_gone_is_not_found_untagged() {
         assert_eq!(got.tag(), "");
     }
 }
+
+/// ATM-671 (audit H8): a logo that is there but can't be read is none, never an empty image tagged as its version
+#[cfg(unix)]
+#[test]
+fn a_logo_that_cant_be_read_is_not_found_untagged() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TestDir::new();
+    let fixture = with_logo(&dir, SVG);
+    let file = dir.path().join("app/logo.svg");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&file).is_ok() {
+        // Run as root: every file can be read
+        return;
+    }
+    let got = answer(get_logo(&fixture.member("p1"), &plain()));
+    assert_eq!(got.status, StatusCode::NOT_FOUND);
+    assert_eq!(got.json(), json!({"error": "no logo"}));
+    assert_eq!(got.tag(), "");
+}

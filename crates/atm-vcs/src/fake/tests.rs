@@ -267,4 +267,67 @@ fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
     assert_eq!(vcs.gitlink_in(&rev("HEAD"), "lib"), Some(id("lib")));
     assert_eq!(vcs.gitlink_in(&rev("HEAD"), "src"), None);
     assert_eq!(vcs.listed_files().unwrap().submodules.len(), 2);
+    assert_eq!(
+        vcs.submodule_containing(std::path::Path::new("lib")),
+        None,
+        "the fake has no folders on the disk"
+    );
+}
+
+#[test]
+fn a_history_ends_at_a_commit_the_repository_doesnt_hold() {
+    let mut repo = FakeRepository::default();
+    repo.commits.insert(
+        id("orphan"),
+        super::RepositoryCommit {
+            files: super::Files::default(),
+            message: "orphan".into(),
+            parent: Some(id("gone")),
+        },
+    );
+    repo.head = Some(id("orphan"));
+    let vcs = repo.handle();
+    assert!(vcs.in_history(&Rev::of(&id("orphan"))));
+    assert!(!vcs.in_history(&Rev::of(&id("gone"))));
+}
+
+#[test]
+fn a_history_git_cant_list_fails_to_list() {
+    let repo = FakeRepository {
+        unlisted_history: true,
+        ..history()
+    };
+    assert_eq!(
+        repo.handle()
+            .commits_between(&rev("a"), &rev("c"))
+            .unwrap_err()
+            .to_string(),
+        "git log failed"
+    );
+}
+
+#[test]
+fn a_working_copy_answers_whether_a_burst_counts_and_which_base_a_branch_has() {
+    let mut repo = FakeRepository::with_files(&[("a.md", "a\n")]);
+    repo.file("cache.log").ignored = true;
+    let vcs = repo.handle();
+    assert!(vcs.any_not_ignored(&[path("cache.log"), path("a.md")]));
+    assert!(!vcs.any_not_ignored(&[path("cache.log")]));
+    assert_eq!(vcs.default_base(), atm_common::BranchName::main());
+    let outside = FakeRepository {
+        not_a_repository: true,
+        ..FakeRepository::default()
+    }
+    .handle();
+    assert_eq!(outside.working_state(), None);
+    assert_eq!(outside.listed_files(), None);
+}
+
+#[test]
+fn committing_a_file_gone_from_the_working_copy_removes_it() {
+    let mut repo = history();
+    repo.working.clear();
+    let vcs = repo.handle();
+    let sha = vcs.commit(&[path("a.md")], "remove a").unwrap();
+    assert_eq!(vcs.file_in(&Rev::of(&sha), "a.md"), None);
 }

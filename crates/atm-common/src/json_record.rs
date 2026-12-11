@@ -325,6 +325,8 @@ impl Layout {
     /// keeps it so, set after the others when the record didn't have it.
     pub(crate) fn adopt(&mut self, other: &Layout, name: &str) {
         self.forget(name);
+        // Taken is set: no longer a default the record's file left out
+        self.defaulted.shift_remove(name);
         if let Some(value) = other.unread.get(name) {
             self.unread.insert(name.to_string(), value.clone());
         }

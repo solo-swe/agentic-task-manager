@@ -430,3 +430,12 @@ fn an_unknown_workspace_or_project_or_a_path_outside_is_404() {
     }
     assert_eq!(items(&fixture), json!([]));
 }
+
+#[test]
+fn the_inbox_of_a_project_that_cant_be_opened_is_its_error_untagged() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let broken = super::super::test_support::unopenable(&dir);
+    let got = answer(get_inbox(&broken, &query(""), &plain()));
+    assert_eq!(got.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(got.tag(), "");
+}

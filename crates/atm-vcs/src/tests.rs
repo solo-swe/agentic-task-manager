@@ -43,4 +43,22 @@ fn paths_are_made_relative_as_relpath_does() {
     assert_eq!(relative_to(Path::new("/x"), Path::new("/r")), "../x");
     assert_eq!(relative_to(Path::new("/r"), Path::new("/r")), ".");
     assert_eq!(normalize(Path::new("/r/a/../b")), PathBuf::from("/r/b"));
+    assert_eq!(normalize(Path::new("/r/./a/.")), PathBuf::from("/r/a"));
+    // Only a leading `.` is a part of its own
+    assert_eq!(normalize(Path::new("./a")), PathBuf::from("a"));
+}
+
+/// A path's links resolved through the folders that exist; one with no folder that does is only normalized
+#[test]
+fn a_path_is_real_from_its_nearest_existing_folder() {
+    let dir = atm_common::test_dir::TestDir::new();
+    assert_eq!(real_path(dir.path()), dir.path());
+    assert_eq!(
+        real_path(&dir.path().join("new/../a/b.md")),
+        dir.path().join("a").join("b.md")
+    );
+    assert_eq!(
+        real_path(Path::new("no-such/./x")),
+        PathBuf::from("no-such/x")
+    );
 }

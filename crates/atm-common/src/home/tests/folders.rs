@@ -125,3 +125,16 @@ fn nothing_moves_without_a_legacy_folder_or_into_an_existing_state_or_twice() {
     move_legacy_state(&legacy, &state);
     assert!(!state.exists());
 }
+
+/// A folder that can't be moved there (its parent a file) stays, with its content and no note
+#[test]
+fn a_legacy_folder_that_cant_be_moved_stays_as_it_is() {
+    let dir = Scratch::new();
+    let legacy = dir.join("legacy");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("projects.json"), "{}").unwrap();
+    fs::write(dir.join("a-file"), "x").unwrap();
+    move_legacy_state(&legacy, &dir.join("a-file/state"));
+    assert!(legacy.join("projects.json").exists());
+    assert!(!legacy.join(MOVED_NOTE).exists());
+}

@@ -1,7 +1,6 @@
 //! Running git: the one place this crate starts it (I24), behind [`GitCommands`], the git a working copy runs.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use atm_common::{Error, Result};
 
@@ -34,45 +33,8 @@ pub(crate) trait GitCommands: std::fmt::Debug + Send + Sync {
     ) -> Option<GitAnswer>;
 }
 
-/// The git program installed on the machine.
-#[derive(Debug)]
-pub(crate) struct SystemGit;
-
-impl GitCommands for SystemGit {
-    fn run(
-        &self,
-        args: &[&str],
-        cwd: &Path,
-        env: &[(&str, &Path)],
-        input: Option<&[u8]>,
-    ) -> Option<GitAnswer> {
-        use std::io::Write as _;
-        let mut command = Command::new("git");
-        command
-            .args(args)
-            .current_dir(cwd)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            });
-        for (name, value) in env {
-            command.env(name, value);
-        }
-        let mut child = command.spawn().ok()?;
-        if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
-            pipe.write_all(input).ok()?;
-        }
-        let output = child.wait_with_output().ok()?;
-        Some(GitAnswer {
-            code: output.status.code(),
-            stdout: output.stdout,
-            stderr: output.stderr,
-        })
-    }
-}
+mod system;
+pub(crate) use system::SystemGit;
 
 impl GitVcs {
     /// Run git in the working copy; none when it can't be started.
@@ -156,3 +118,46 @@ impl GitVcs {
 
 #[cfg(test)]
 pub(crate) mod test_support;
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::git::test_support::{ScriptedGit, vcs};
+
+    /// A step's error is git's message: what it printed on stderr, else on stdout (some commands report there), named
+    /// by its command; and none when git can't be started
+    #[test]
+    fn a_failed_steps_error_is_gits_message_from_stderr_else_stdout() {
+        let git = Arc::new(
+            ScriptedGit::new()
+                .fails(&["--no-pager", "merge", "b"], 1, "conflict\n")
+                .answers_with(
+                    &["apply", "p"],
+                    super::GitAnswer {
+                        code: Some(1),
+                        stdout: b"patch failed\n".to_vec(),
+                        stderr: b"  \n".to_vec(),
+                    },
+                )
+                .answers(&["log"], " kept \n"),
+        );
+        let vcs = vcs(&git);
+        assert_eq!(
+            vcs.step(&["--no-pager", "merge", "b"], false)
+                .unwrap_err()
+                .to_string(),
+            "git merge failed: conflict"
+        );
+        assert_eq!(
+            vcs.step(&["apply", "p"], false).unwrap_err().to_string(),
+            "git apply failed: patch failed"
+        );
+        assert_eq!(vcs.step(&["log"], true).unwrap(), " kept \n");
+        assert_eq!(vcs.step(&["log"], false).unwrap(), "kept");
+        assert_eq!(
+            vcs.step(&["status"], false).unwrap_err().to_string(),
+            "git isn't available"
+        );
+    }
+}

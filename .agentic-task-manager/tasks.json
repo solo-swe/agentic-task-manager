@@ -11936,13 +11936,13 @@
       "description": "Improve atm's unit tests, together with the user, in a live session: what to improve and in what order is decided as it goes.\n\n## Measure\nThe testing conventions in `AGENTS.md`: every case a unit promises, not a coverage number; a unit test tests its unit alone, with hand-written fakes behind a trait (in TypeScript, a stub of the module or the API).\n\n## Scope\nThe dashboard's Vitest tests (`dashboard/tests/unit/`) and the Rust crates' unit tests (`crates/`, `app/src-tauri/`), as the session picks.\n\n## Done\nWhat the session agreed is in, the checks pass, and the change is reviewed.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-08T22:23:09Z",
-      "updated_at": "2026-12-11T03:17:59Z",
+      "updated_at": "2026-12-11T04:19:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12008,6 +12008,18 @@
           "kind": "review",
           "text": "CR-308: ATM-918 closing: unit coverage, the front ends' commands tested alone, the report",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T04:19:05Z",
+          "kind": "note",
+          "text": "Approved: in CR-308 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T04:19:20Z",
+          "kind": "outcome",
+          "text": "Approved in CR-308: unit coverage and timing reported, the road to 100% is ATM-946 to ATM-956",
+          "by": "claude:04883633"
         }
       ],
       "commit": "9f5544c9800904696485243235aa2ccf47dd2b81",
@@ -12020,7 +12032,15 @@
         }
       ],
       "review_requested_at": "2026-12-11T03:17:59Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-11T03:17:59Z",
+          "to": "2026-12-11T04:19:05Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T04:19:20Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a25f46-62ca-7571-bfe6-146aaded1779",
@@ -14045,14 +14065,14 @@
       "description": "Step 1 of the plan to 100% unit coverage (docs/atm-918-handoff.md, \"ATM-918: unit coverage and timing\"; the user chose option A). Every rule and orchestrator is unit-tested to 100%; the thin adapters to the OS (a few lines each, no logic) are on an allowlist a check keeps short, and a measurement over the unit and integration tests together covers them.\n\n- `cargo make coverage-rust` fails under a floor per crate that only goes up (raised after each task of the plan).\n- The per-file missed-lines report moves into the repository as a script `cargo make` runs.\n- The allowlist: its file and its check (each entry a function of few lines, with why).\n- AGENTS.md says how coverage is measured and what may be on the allowlist.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "Makefile.toml",
         "AGENTS.md"
       ],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:59:37Z",
+      "updated_at": "2026-12-11T04:20:09Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14065,7 +14085,7 @@
       "number": 946,
       "started_at": "2026-12-11T03:56:24Z",
       "started_by": "claude:04883633",
-      "commit": "20606e7c8afe1b0bdebc0fa4b8a67742ff3459cf",
+      "commit": "58829ba0c1f7d7391680486882be0d703e9939d3",
       "code_reviews": [
         {
           "id": "01a26341-aa2e-7719-8bdf-f9b8652d27c3",
@@ -14073,15 +14093,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T03:59:37Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T03:59:37Z",
           "kind": "review",
           "text": "CR-309: The Rust coverage gate: floors per crate, the missed-lines report, the adapter allowlist",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T04:20:04Z",
+          "kind": "note",
+          "text": "Approved: in CR-309 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T04:20:09Z",
+          "kind": "outcome",
+          "text": "Approved in CR-309: the coverage gate, floors per crate, the missed-lines report and the adapter allowlist",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T03:59:37Z",
+          "to": "2026-12-11T04:20:04Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T04:20:09Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d1bb1390b1",

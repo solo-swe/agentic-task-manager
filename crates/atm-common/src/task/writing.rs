@@ -42,18 +42,8 @@ impl Task {
         at: Instant,
         keep_commit: bool,
     ) {
-        // A project with no to-do status: the defaults' (todo)
-        let todo = vocab
-            .statuses_of(Kind::Todo)
-            .first()
-            .copied()
-            .or_else(|| {
-                crate::vocabulary::default_statuses()
-                    .iter()
-                    .find(|s| s.kind == Kind::Todo)
-                    .map(|s| &s.id)
-            })
-            .cloned();
+        // Its first to-do status: a vocabulary always has one (it refuses a list without)
+        let todo = vocab.statuses_of(Kind::Todo).first().copied().cloned();
         // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `at`
         // while an agent was still at it
         let stopped = match self.kind(vocab) {

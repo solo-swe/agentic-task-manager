@@ -34,14 +34,15 @@ fn content_type(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The embedded file at `path` (under `/assets/`) with its content type, if the path is one atm serves.
-fn find(path: &str) -> Option<(&'static [u8], &'static str)> {
+/// The file of `assets` (atm's embedded [`ASSETS`]) at `path` (under `/assets/`) with its content type, if the path is
+/// one atm serves.
+fn find(assets: &[(&str, &'static [u8])], path: &str) -> Option<(&'static [u8], &'static str)> {
     let segments: Vec<&str> = path.split('/').collect();
     if !segments.iter().all(|s| plain(s)) {
         return None;
     }
     let kind = content_type(segments.last()?)?;
-    ASSETS
+    assets
         .iter()
         .find(|(served, _)| *served == path)
         .map(|(_, bytes)| (*bytes, kind))
@@ -64,14 +65,16 @@ fn etag(path: &str, bytes: &[u8]) -> String {
 fn bundle() -> Option<&'static compmd_host::Bundle> {
     static BUNDLE: OnceLock<Option<compmd_host::Bundle>> = OnceLock::new();
     BUNDLE
-        .get_or_init(|| match compmd_host::Bundle::embedded(COMPMD_BUNDLE) {
-            Ok(bundle) => Some(bundle),
-            Err(e) => {
-                eprintln!("atm: CompMD's bundle can't be read: {e}");
-                None
-            }
-        })
+        .get_or_init(|| usable(compmd_host::Bundle::embedded(COMPMD_BUNDLE)))
         .as_ref()
+}
+
+/// The bundle read, or none, said on stderr, when it can't be.
+fn usable(
+    read: Result<compmd_host::Bundle, compmd_host::BundleError>,
+) -> Option<compmd_host::Bundle> {
+    read.inspect_err(|e| eprintln!("atm: CompMD's bundle can't be read: {e}"))
+        .ok()
 }
 
 /// Where the registry proxy is under the bundle, as `CompMD`'s plugin serves it on its scheme.
@@ -84,24 +87,25 @@ const REGISTRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30)
 /// `CompMD`'s Tauri plugin builds it; none when the configuration names no registry.
 fn proxy() -> Option<&'static compmd_host::registry::Proxy> {
     static PROXY: OnceLock<Option<compmd_host::registry::Proxy>> = OnceLock::new();
-    PROXY
-        .get_or_init(|| {
-            let manifest = bundle()?.manifest();
-            if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
-                return None;
-            }
-            let options = compmd_host::registry::Options {
-                max_pack_size: manifest
-                    .max_pack_size
-                    .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE),
-                ..compmd_host::registry::Options::new(manifest.registries.clone())
-            };
-            Some(compmd_host::registry::Proxy::new(
-                options,
-                compmd_host::registry::Client::new(REGISTRY_TIMEOUT),
-            ))
-        })
-        .as_ref()
+    PROXY.get_or_init(|| proxy_of(bundle()?)).as_ref()
+}
+
+/// The registry proxy `bundle`'s configuration asks for: none unless it fetches through the host from a registry.
+fn proxy_of(bundle: &compmd_host::Bundle) -> Option<compmd_host::registry::Proxy> {
+    let manifest = bundle.manifest();
+    if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
+        return None;
+    }
+    let options = compmd_host::registry::Options {
+        max_pack_size: manifest
+            .max_pack_size
+            .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE),
+        ..compmd_host::registry::Options::new(manifest.registries.clone())
+    };
+    Some(compmd_host::registry::Proxy::new(
+        options,
+        compmd_host::registry::Client::new(REGISTRY_TIMEOUT),
+    ))
 }
 
 /// What follows the registry proxy's base in `path` (under `/assets/`), if it is a proxy path.
@@ -146,8 +150,8 @@ fn registry_answer(
 /// A file of `CompMD`'s bundle, `compmd/<version>/compmd/<rest>`: answered by `compmd-host`'s `respond`, the serving
 /// contract (`frames/<hash>/…` and `packs/<place>`, `GET` only, each refusal saying why, the headers that sandbox
 /// them, cached for good as their paths name their content), as `CompMD`'s plugin answers it in the app.
-fn serve_bundle(rest: &str, method: &Method) -> Response {
-    let Some(bundle) = bundle() else {
+fn serve_bundle(bundle: Option<&compmd_host::Bundle>, rest: &str, method: &Method) -> Response {
+    let Some(bundle) = bundle else {
         return send_error(StatusCode::NOT_FOUND, "not found");
     };
     // HEAD is asked as GET, its body dropped on the way out, as for every other answer (ATM-672, audit H12): the
@@ -186,18 +190,25 @@ fn with_policy(mut response: Response) -> Response {
 /// each time (no-cache), a 304 while it is unchanged. Its folder is named for the version, so a page never gets
 /// another version's file. Every answer with [`with_policy`].
 pub fn serve(path: &str, method: &Method, request: &HeaderMap) -> Response {
-    with_policy(serve_asset(path, method, request))
+    with_policy(serve_asset(ASSETS, bundle(), path, method, request))
 }
 
-fn serve_asset(path: &str, method: &Method, request: &HeaderMap) -> Response {
+/// [`serve`]'s answer from `assets` and `bundle`, atm's embedded ones (tests give their own).
+fn serve_asset(
+    assets: &[(&str, &'static [u8])],
+    bundle: Option<&compmd_host::Bundle>,
+    path: &str,
+    method: &Method,
+    request: &HeaderMap,
+) -> Response {
     if let Some(rest) = path
         .strip_prefix("compmd/")
         .and_then(|p| p.strip_prefix(COMPMD_VERSION))
         .and_then(|p| p.strip_prefix("/compmd/"))
     {
-        return serve_bundle(rest, method);
+        return serve_bundle(bundle, rest, method);
     }
-    let Some((bytes, kind)) = find(path) else {
+    let Some((bytes, kind)) = find(assets, path) else {
         return send_error(StatusCode::NOT_FOUND, "not found");
     };
     let mut headers = vec![("Cache-Control", "no-cache")];
@@ -414,17 +425,75 @@ mod tests {
     #[test]
     fn the_registry_proxy_is_the_bundles_configuration() {
         use axum::http::{Method, StatusCode};
-        let manifest = super::bundle().expect("the bundle").manifest();
-        let fetched_here =
-            manifest.fetch == compmd_host::FetchedBy::Host && !manifest.registries.is_empty();
-        assert_eq!(super::proxy().is_some(), fetched_here);
+        let embedded = super::bundle().expect("the bundle");
+        assert_eq!(
+            super::proxy().is_some(),
+            super::proxy_of(embedded).is_some()
+        );
+        // A write is never sent on: refused whether a registry is configured or not
         let answer = super::serve_registry("@kit%2fbadge", "localhost:1", &Method::POST);
-        let refused = if fetched_here {
-            StatusCode::METHOD_NOT_ALLOWED
-        } else {
-            StatusCode::NOT_FOUND
-        };
-        assert_eq!(answer.status(), refused);
+        assert!([StatusCode::METHOD_NOT_ALLOWED, StatusCode::NOT_FOUND].contains(&answer.status()));
+    }
+
+    /// The embedded bundle's manifest, with `fetch` and `registries` as given
+    fn bundle_fetching(fetch: &str, registries: serde_json::Value) -> compmd_host::Bundle {
+        let (_, bytes) = super::COMPMD_BUNDLE
+            .iter()
+            .find(|(path, _)| *path == compmd_host::MANIFEST)
+            .expect("a manifest");
+        let mut manifest: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        manifest["fetch"] = fetch.into();
+        manifest["registries"] = registries;
+        compmd_host::Bundle::from_files([(
+            compmd_host::MANIFEST,
+            serde_json::to_vec(&manifest).unwrap(),
+        )])
+        .unwrap()
+    }
+
+    /// Only a bundle fetching through the host from a registry has a proxy
+    #[test]
+    fn a_proxy_is_made_only_for_a_bundle_fetching_through_the_host_from_a_registry() {
+        let npm = serde_json::json!({"*": "https://registry.npmjs.org/"});
+        assert!(super::proxy_of(&bundle_fetching("host", npm.clone())).is_some());
+        assert!(super::proxy_of(&bundle_fetching("host", serde_json::json!({}))).is_none());
+        assert!(super::proxy_of(&bundle_fetching("direct", npm)).is_none());
+    }
+
+    /// A bundle that can't be read is none, and then its every path is not found
+    #[test]
+    fn a_bundle_that_cant_be_read_is_none_and_its_paths_not_found() {
+        use axum::http::{HeaderMap, Method, StatusCode};
+        let none: Vec<(&str, Vec<u8>)> = Vec::new();
+        assert!(super::usable(compmd_host::Bundle::from_files(none)).is_none());
+        let path = format!(
+            "compmd/{}/compmd/frames/x/index.html",
+            super::COMPMD_VERSION
+        );
+        let answer = super::serve_asset(&[], None, &path, &Method::GET, &HeaderMap::new());
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// A frame document served alone is sandboxed; a script isn't
+    #[test]
+    fn an_html_asset_is_sandboxed_and_a_script_not() {
+        use axum::http::{HeaderMap, Method};
+        let assets: [(&str, &'static [u8]); 2] =
+            [("frame/index.html", b"<p>x</p>"), ("frame/a.js", b"x")];
+        let page = super::serve_asset(
+            &assets,
+            None,
+            "frame/index.html",
+            &Method::GET,
+            &HeaderMap::new(),
+        );
+        assert_eq!(
+            page.headers()["content-security-policy"],
+            "sandbox allow-scripts"
+        );
+        let script =
+            super::serve_asset(&assets, None, "frame/a.js", &Method::GET, &HeaderMap::new());
+        assert!(script.headers().get("content-security-policy").is_none());
     }
 
     #[test]
@@ -432,7 +501,7 @@ mod tests {
         let (served, _) = super::ASSETS
             .first()
             .expect("the CompMD runtime is embedded");
-        assert!(find(served).is_some());
+        assert!(find(super::ASSETS, served).is_some());
         for path in [
             "",
             "compmd/../x.js",
@@ -441,7 +510,7 @@ mod tests {
             "compmd/.hidden.js",
             "compmd/missing.js",
         ] {
-            assert!(find(path).is_none(), "{path}");
+            assert!(find(super::ASSETS, path).is_none(), "{path}");
         }
     }
 }

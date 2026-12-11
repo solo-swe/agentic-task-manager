@@ -40,13 +40,14 @@ struct Walk {
     heads: Vec<Option<ObjectId>>,
 }
 
-/// The documents of the repository `vcs` (shown under `prefix`, the submodule's folder from the project's root), and
-/// its submodules', down to [`SUBMODULE_DEPTH`].
-fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
+/// The documents of the repository `vcs` (shown under `folder`, the submodule's folder from the project's root; none for
+/// the project's own), and its submodules', down to [`SUBMODULE_DEPTH`].
+fn walk(vcs: &Vcs, folder: Option<&ProjectPath>, depth: usize, into: &mut Walk) {
     let Some(listing) = vcs.listed_files() else {
         return;
     };
     into.heads.push(vcs.head());
+    let prefix = folder.map(|f| format!("{f}/")).unwrap_or_default();
     for file in listing.files {
         let path = format!("{prefix}{}", file.path);
         // Markdown only (§2), and nothing the viewer refuses: git's and atm's folders, environment and key files
@@ -69,19 +70,16 @@ fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
         });
     }
     for sub in listing.submodules {
-        let path = format!("{prefix}{}", sub.path);
-        let Ok(shown) = ProjectPath::parse(&path) else {
-            continue;
-        };
+        let shown = folder.map_or_else(|| sub.path.clone(), |f| f.join(&sub.path));
         into.submodules.push(ListedSubmodule {
-            path: shown,
+            path: shown.clone(),
             checked_out: sub.checked_out,
         });
         if sub.checked_out
             && depth < SUBMODULE_DEPTH
             && let Some(inner) = vcs.submodule_at(sub.path.as_str())
         {
-            walk(&inner, &format!("{path}/"), depth + 1, into);
+            walk(&inner, Some(&shown), depth + 1, into);
         }
     }
 }
@@ -94,7 +92,7 @@ fn found(vcs: Option<&Vcs>) -> Option<Walk> {
         submodules: Vec::new(),
         heads: Vec::new(),
     };
-    walk(vcs, "", 0, &mut into);
+    walk(vcs, None, 0, &mut into);
     into.documents.sort_by(|a, b| a.path.cmp(&b.path));
     into.documents.dedup_by(|a, b| a.path == b.path);
     into.submodules.sort_by(|a, b| a.path.cmp(&b.path));

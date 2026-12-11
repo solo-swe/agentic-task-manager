@@ -2,15 +2,21 @@
   "adapter_max_lines": 40,
   "floors": {
     "app/src-tauri": 89.79,
-    "crates/atm-api": 93.94,
+    "crates/atm-api": 95.83,
     "crates/atm-cli": 78.47,
-    "crates/atm-common": 98.58,
+    "crates/atm-common": 99.6,
     "crates/atm-db": 94.62,
-    "crates/atm-docs": 99.57,
-    "crates/atm-fs": 73.7,
+    "crates/atm-docs": 100,
+    "crates/atm-fs": 79.25,
     "crates/atm-lib": 96.69,
-    "crates/atm-review": 98.73,
-    "crates/atm-vcs": 96.31
+    "crates/atm-review": 100,
+    "crates/atm-vcs": 99.94
   },
-  "adapters": []
+  "adapters": [
+    {
+      "file": "crates/atm-vcs/src/git/system.rs",
+      "why": "starts the git installed on the machine; what atm asks it and makes of its answers is unit-tested on ScriptedGit",
+      "tested_by": "atm-vcs's integration_tests, on throwaway repositories"
+    }
+  ]
 }

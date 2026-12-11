@@ -593,6 +593,137 @@ fn a_range_of_only_the_reviews_own_commits_is_kept() {
 }
 
 #[test]
+fn a_round_after_a_round_of_own_commits_is_rebuilt_from_its_files_even_with_no_other_work() {
+    let (mut repo, tasks) = (FakeRepository::default(), after_round_one(&[]).2);
+    repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
+    repo.commit_on_head("b", "feat(ATM-1): b", &[("a.rs", Some(b"one\n2\n3\n"))]);
+    repo.commit_on_head(
+        "mine",
+        "feat(ATM-1): mine",
+        &[("a.rs", Some(b"one\ntwo\n3\n"))],
+    );
+    repo.commit_on_head(
+        "c",
+        "feat(ATM-1): more",
+        &[("a.rs", Some(b"one\ntwo\nthree\n"))],
+    );
+    let vcs = repo.handle();
+    let second = vcs
+        .diff_range(&rev("b"), &rev("mine"), &[TASK_DIR])
+        .unwrap();
+    let r = review(vec![
+        round(1, range("a", "b")),
+        round(
+            2,
+            RoundKind::Commits {
+                base: id("b").to_string(),
+                head: id("mine").to_string(),
+                commits: vec![id("mine").to_string()],
+            },
+        ),
+    ]);
+    let diffs = FakeDiffs(HashMap::from([
+        (1, Patch::default()),
+        (2, Patch(second.patch)),
+    ]));
+    let (made, said) = as_increment(&vcs, &diffs, &r, next_range("mine"), &tasks);
+    assert_eq!(
+        made.kind,
+        RoundKind::Commits {
+            base: id("mine").to_string(),
+            head: id("c").to_string(),
+            commits: vec![id("c").to_string()]
+        }
+    );
+    assert!(made.patch.0.contains("-3\n+three\n"), "{}", made.patch.0);
+    assert_eq!(
+        said.as_deref(),
+        Some("only the review's own commits, on the round before's files")
+    );
+}
+
+#[test]
+fn a_range_whose_commits_or_repository_cant_be_had_is_its_increment_or_kept_as_given() {
+    // git can't list the range's commits: the increment, as it can't tell them apart
+    let (_, r, tasks) = after_round_one(&[]);
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
+    repo.commit_on_head("b", "feat(ATM-1): b", &[("a.rs", Some(b"one\n2\n3\n"))]);
+    repo.commit_on_head(
+        "c",
+        "feat(ATM-2): other",
+        &[("a.rs", Some(b"one\n2\nthree\n"))],
+    );
+    repo.unlisted_history = true;
+    let (made, said) = as_increment(&repo.handle(), &empty_diffs(1), &r, next_range("b"), &tasks);
+    assert_eq!((made.kind, said), (range("b", "c"), None));
+    // The round before's submodule isn't here: kept as given
+    let in_lib = Round {
+        submodule: Some("lib".into()),
+        ..round(1, range("a", "b"))
+    };
+    let new = NewRound {
+        submodule: Some("lib".into()),
+        ..next_range("b")
+    };
+    let (made, said) = as_increment(
+        &history().handle(),
+        &no_diffs(),
+        &review(vec![in_lib]),
+        new.clone(),
+        &tasks,
+    );
+    assert_eq!((made, said), (new, None));
+}
+
+#[test]
+fn a_view_from_the_base_of_a_first_round_of_own_commits_starts_at_its_base() {
+    let vcs = history().handle();
+    let r = review(vec![
+        round(
+            1,
+            RoundKind::Commits {
+                base: id("a").to_string(),
+                head: id("b").to_string(),
+                commits: vec![id("b").to_string()],
+            },
+        ),
+        round(2, range("b", "c")),
+    ]);
+    let view = between(&vcs, &empty_diffs(2), &r, RoundStart::Base, 2).unwrap();
+    assert_eq!(view.before, Rev::of(&id("a")));
+    let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["a.rs", "b.rs"]);
+}
+
+#[test]
+fn a_view_spanning_a_files_round_and_a_range_holds_every_file_they_name() {
+    let mut repo = history();
+    repo.working = FakeRepository::with_files(&[("a.rs", "one\n2\n3\n4\nfive\n")]).working;
+    let vcs = repo.handle();
+    let plan = from_files(
+        &vcs,
+        &[atm_common::ProjectPath::parse("a.rs").unwrap()],
+        &by(),
+    )
+    .unwrap();
+    let r = review(vec![
+        recorded(1, &plan),
+        Round {
+            files: vec![file("b.rs", FileStatus::Added, false)],
+            ..round(2, range("b", "c"))
+        },
+    ]);
+    let diffs = FakeDiffs(HashMap::from([
+        (1, plan.patch.clone()),
+        (2, Patch::default()),
+    ]));
+    let view = between(&vcs, &diffs, &r, RoundStart::Base, 2).unwrap();
+    let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["a.rs", "b.rs"]);
+}
+
+#[test]
 fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_trees() {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n4\n5\n"))]);

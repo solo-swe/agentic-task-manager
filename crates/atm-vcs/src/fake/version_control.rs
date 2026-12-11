@@ -146,8 +146,11 @@ impl VersionControl for FakeGit {
         })
     }
     fn read_file(&self, relative: &ProjectPath) -> Result<Vec<u8>> {
-        self.repo()
-            .working
+        let repo = self.repo();
+        if repo.unreadable.iter().any(|path| path == relative.as_str()) {
+            return Err(Error::failed(format!("{relative} can't be read")));
+        }
+        repo.working
             .get(relative.as_str())
             .map(|f| f.data.clone())
             .ok_or_else(|| Error::NotFound(relative.to_string()))
@@ -373,6 +376,9 @@ impl VersionControl for FakeGit {
     /// The commits of `base..head`, oldest first, each with its message.
     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>> {
         let repo = self.repo();
+        if repo.unlisted_history {
+            return Err(Error::failed("git log failed"));
+        }
         let commit = |rev: &Rev| {
             repo.resolve_commit(rev.as_str())
                 .filter(|sha| repo.commits.contains_key(sha))

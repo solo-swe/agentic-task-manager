@@ -2,6 +2,7 @@
 //! (`folders`). With git and the file system's watcher, it is `integration_tests`.
 
 mod folders;
+mod places;
 
 use super::{folder_name, folder_number};
 use crate::model::ReviewId;

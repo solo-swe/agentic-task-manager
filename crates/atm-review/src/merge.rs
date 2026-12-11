@@ -25,13 +25,10 @@ fn same_comment(a: &Comment, b: &Comment) -> bool {
     a.author == b.author && a.at == b.at && a.body == b.body
 }
 
+/// The same chain: at the same place, started by the same comment (its author and time).
 fn same_chain(a: &Chain, b: &Chain) -> bool {
-    a.anchor == b.anchor
-        && match (a.comments.first(), b.comments.first()) {
-            (Some(x), Some(y)) => x.author == y.author && x.at == y.at,
-            (None, None) => true,
-            _ => false,
-        }
+    let started = |chain: &Chain| chain.comments.first().map(|c| (c.author.clone(), c.at));
+    a.anchor == b.anchor && started(a) == started(b)
 }
 
 /// One side's value of a field against the base: the one that changed, or `None` when both did and differ.

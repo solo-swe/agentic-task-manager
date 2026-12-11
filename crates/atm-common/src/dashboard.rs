@@ -86,6 +86,12 @@ pub fn whoami(port: u16, timeout: std::time::Duration) -> Option<ServerIdentity>
     .ok()?;
     let mut response = Vec::new();
     stream.take(1 << 20).read_to_end(&mut response).ok()?;
+    identity_answered(response, port)
+}
+
+/// The server's identity from its whoami answer (`response`, the HTTP response whole): none unless it is text, a 200,
+/// and an atm server's identity.
+fn identity_answered(response: Vec<u8>, port: u16) -> Option<ServerIdentity> {
     let text = String::from_utf8(response).ok()?;
     let (head, body) = text.split_once("\r\n\r\n")?;
     if head.split(' ').nth(1).is_none_or(|code| code != "200") {
@@ -180,11 +186,32 @@ mod tests {
     fn inline_scripts_are_found_and_those_with_a_source_skipped() {
         let page = b"<SCRIPT>a()</script><scripts></scripts><script src=x.js></script><script type=module>b</SCRIPT>";
         assert_eq!(inline_scripts(page), [&b"a()"[..], &b"b"[..]]);
+        // A tag never closed, or a script never ended: what came before it
+        assert_eq!(inline_scripts(b"<script>a</script><script"), [&b"a"[..]]);
+        assert_eq!(inline_scripts(b"<script>a</script><script>b"), [&b"a"[..]]);
         let policy = page_csp(&script_hashes(b"<script></script>"), "http://localhost:1");
         assert!(policy.starts_with(
             "default-src 'none'; script-src 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'wasm-unsafe-eval' \
              http://localhost:1/assets/compmd/; frame-src http://localhost:1/assets/compmd/;"
         ));
+    }
+
+    /// Whoami's answer is an identity only as text, a 200, with an atm server's body
+    #[test]
+    fn whoamis_answer_is_an_identity_only_from_an_atm_server_answering_200() {
+        let body = r#"{"atm": true, "pid": 7, "port": 7781}"#;
+        let answer = |head: &str, body: &str| format!("{head}\r\n\r\n{body}").into_bytes();
+        let identity = identity_answered(answer("HTTP/1.0 200 OK", body), 1).unwrap();
+        assert_eq!((identity.pid, identity.port), (7, 7781));
+        for not_one in [
+            answer("HTTP/1.0 404 Not Found", body),
+            answer("HTTP/1.0", body),
+            b"HTTP/1.0 200 OK".to_vec(),
+            answer("HTTP/1.0 200 OK", r#"{"atm": false, "pid": 7}"#),
+            vec![0xff, 0xfe],
+        ] {
+            assert!(identity_answered(not_one, 1).is_none());
+        }
     }
 
     #[test]

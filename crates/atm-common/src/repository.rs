@@ -147,6 +147,10 @@ mod tests {
             ("https://github.com/", None),
             ("not a remote", None),
             ("ftp://example.com/r", None),
+            // No host, a port that isn't digits, something after the port other than a path
+            ("https:///o/r", None),
+            ("https://example.com:x/o/r", None),
+            ("https://example.com:22x/o/r", None),
         ];
         for (remote, web) in cases {
             assert_eq!(repository_url(remote).as_deref(), web, "{remote}");

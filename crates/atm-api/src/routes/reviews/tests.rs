@@ -768,3 +768,13 @@ fn an_unknown_workspace_or_project_or_one_outside_git_is_refused() {
     );
     assert_eq!(written(&fixture)["reviews"]["reviews"], json!([]));
 }
+
+/// A query atm-lib refuses (a status no review has) is its status
+#[test]
+fn a_review_query_atm_lib_refuses_is_its_error() {
+    let member =
+        MemoryRuntime::of(project_with(&json!([]), &json!({"project": "App"}))).member("p1");
+    let got = answer(get_reviews(&member, &query("status=nonsense")));
+    assert_eq!(got.status, StatusCode::BAD_REQUEST);
+    assert_ne!(got.error(), "");
+}

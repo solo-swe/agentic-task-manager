@@ -72,11 +72,9 @@ impl GitVcs {
         )?;
         let mut parts = listed.split('\0');
         let mut out = Vec::new();
+        // `<sha>\0<message>\0`, a newline between commits; after the last, nothing (the output trimmed)
         while let (Some(sha), Some(message)) = (parts.next(), parts.next()) {
-            let sha = sha.trim();
-            if !sha.is_empty() {
-                out.push((ObjectId::parse(sha)?, message.trim().to_string()));
-            }
+            out.push((ObjectId::parse(sha.trim())?, message.trim().to_string()));
         }
         Ok(out)
     }

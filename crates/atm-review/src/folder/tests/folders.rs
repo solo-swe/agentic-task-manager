@@ -20,7 +20,7 @@ fn agent() -> Actor {
 fn hakan() -> Actor {
     Actor::from("Hakan Serce")
 }
-fn new_review(title: &str) -> NewReview {
+pub(super) fn new_review(title: &str) -> NewReview {
     NewReview {
         title: title.into(),
         summary: "Why and what.".into(),

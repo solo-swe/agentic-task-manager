@@ -93,6 +93,12 @@ fn a_patch_applied_to_its_before_makes_its_after() {
     // An empty patch changes nothing
     let some = files(&[("a.md", "a\n")]);
     assert_eq!(apply(&some, "", &[]).unwrap(), some);
+    // A context line (git's patches have them, the fake's own never) is passed over
+    let (before, after) = (files(&[("a.md", "1\n2\n")]), files(&[("a.md", "1\nTWO\n")]));
+    let patch = diff(&before, &after).patch;
+    let with_context = patch.replacen("\n-2\n", "\n 1\n-2\n", 1);
+    assert_ne!(with_context, patch);
+    assert_eq!(apply(&before, &with_context, &[]).unwrap(), after);
 }
 
 #[test]

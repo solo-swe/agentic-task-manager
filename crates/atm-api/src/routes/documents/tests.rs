@@ -462,6 +462,17 @@ fn a_listing_without_git_is_never_tagged() {
     }
 }
 
+/// A document whose bytes can't be read, once its version is had, is its error, untagged
+#[test]
+fn a_document_that_cant_be_read_is_its_error_untagged() {
+    let mut repo = repository();
+    repo.unreadable.push(PATH.into());
+    let answer = document(&member(&repo), QUERY, &plain());
+    assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(answer.error(), format!("{PATH} can't be read"));
+    assert_eq!(answer.tag(), "");
+}
+
 /// A search longer than atm-docs takes: its `Invalid`, untagged
 #[test]
 fn a_listing_atm_docs_refuses_is_its_status() {

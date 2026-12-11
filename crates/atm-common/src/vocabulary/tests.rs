@@ -379,9 +379,28 @@ fn releases_and_components_are_checked() {
             json!({"components": [{"id": "api", "review": 2}]}),
             "meta.components: 'api' has the review 2; use one of blocker, async, batch, none",
         ),
+        (
+            json!({"releases": [{"id": "1", "name": 5}]}),
+            "meta.releases: '1''s name must be a string",
+        ),
+        (
+            json!({"components": [{"id": "api"}, {"id": "api"}]}),
+            "meta.components: 'api' is listed twice",
+        ),
+        (
+            json!({"components": [{"id": "api", "label": 5}]}),
+            "meta.components: 'api''s label must be a string",
+        ),
     ] {
         assert_eq!(error(meta.clone()), message, "{meta}");
     }
+    assert_eq!(
+        error(json!({"releases": [{"id": "1", "state": "later"}]})),
+        format!(
+            "meta.releases: '1' has the state 'later'; use one of {}",
+            RELEASE_STATES.join(", ")
+        )
+    );
     let vocab = Vocabulary::of_info(&info(json!({"components": [{"id": "api"}]}))).unwrap();
     assert_eq!(vocab.components[0].paths().count(), 0);
 }
@@ -557,4 +576,21 @@ fn a_lenient_read_lists_what_the_strict_one_refuses_and_reads_on() {
     let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({"review": "async"})));
     assert_eq!(vocab.unwrap().review, "async");
     assert_eq!(found, []);
+}
+
+#[test]
+fn a_strict_read_lists_nothing_as_it_refuses_instead() {
+    assert_eq!(Reading::Strict.into_found(), []);
+}
+
+/// Read leniently, a list whose every entry can't be read is none: the defaults' statuses, no release, no component
+#[test]
+fn a_lenient_read_of_lists_with_no_entry_it_can_read_is_the_defaults() {
+    let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({
+        "statuses": [5], "releases": [5], "components": [7]
+    })));
+    let vocab = vocab.unwrap();
+    assert_eq!(vocab.statuses, Vocabulary::default().statuses);
+    assert_eq!((vocab.releases.len(), vocab.components.len()), (0, 0));
+    assert_eq!(found.len(), 3);
 }

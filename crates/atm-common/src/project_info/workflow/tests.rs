@@ -119,3 +119,11 @@ fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
         "a value set replaces the file's"
     );
 }
+
+#[test]
+fn a_base_that_isnt_one_is_refused_by_the_rule() {
+    assert_eq!(
+        super::base_refusal().to_string(),
+        format!("meta.workflow.base must be {}", super::BASE_BRANCH_RULE)
+    );
+}

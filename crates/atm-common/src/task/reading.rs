@@ -103,12 +103,6 @@ impl Task {
         self.review_state
     }
 
-    /// Where it stands with its sprint's end-of-sprint review (a `batch` task done).
-    #[must_use]
-    pub fn sprint_review(&self) -> Option<SprintReviewState> {
-        self.sprint_review
-    }
-
     /// Whether it waits for its sprint's end-of-sprint review (a `batch` task done, not reviewed yet).
     #[must_use]
     pub fn awaits_sprint_review(&self) -> bool {
@@ -161,12 +155,6 @@ impl Task {
     #[must_use]
     pub fn created_by(&self) -> Option<&Actor> {
         self.created_by.as_ref()
-    }
-
-    /// Who last changed it.
-    #[must_use]
-    pub fn updated_by(&self) -> Option<&Actor> {
-        self.updated_by.as_ref()
     }
 
     /// Who completed it.

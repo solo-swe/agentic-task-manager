@@ -45,9 +45,10 @@ struct ListenerGuard(Listeners, u64);
 
 impl Drop for ListenerGuard {
     fn drop(&mut self) {
-        if let Ok(mut listeners) = self.0.lock() {
-            listeners.retain(|(id, _)| *id != self.1);
-        }
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(id, _)| *id != self.1);
     }
 }
 

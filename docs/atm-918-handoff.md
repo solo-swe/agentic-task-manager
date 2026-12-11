@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 in review (its section below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1270,6 +1270,31 @@ coverage and its floors; `cargo make coverage-combined` (in `ci`, after `integra
 build) checks that the unit and integration tests together run every line of each. Each later task puts its adapters
 there as it splits them out (the watcher's in ATM-949, the system `Processes` in ATM-954, …). The gate runs in
 `cargo make dev` and `ci`; GitHub's CI runs `cargo test`, not coverage, so it doesn't run there yet.
+
+## ATM-947: the lower crates' cases
+
+atm-docs and atm-review at 100% unit line coverage, atm-vcs 99.94%, atm-common 99.60%, atm-api 95.83% (floors
+raised to them; atm-fs went to 79.25% on the way). What was done:
+
+- Tests of each case left: files and submodules on disk behind a scripted git, git's failed steps, the fake
+  repository's history and working copy, the review folder's places (its counter folder, other working copies, an
+  unreadable review), the rounds' line mapping and increments, the CompMD bundle and registry proxy, the server's
+  change routes and a header it can't send, each route's error arm, the vocabulary's lenient read, task keys found
+  twice, remote addresses, whoami's answer.
+- Seams where a decision sat on the system: `SystemGit` in `git/system.rs`, the first entry of the adapter allowlist
+  (the integration tests run all of it); the bundle, proxy and asset list taken as values (`assets.rs`); whoami's
+  answer read by a pure function; the review folder's counter folder and listing of working copies from git's answers.
+- The fakes: `FakeRepository`'s `unlisted_history` and `unreadable`; the routes' `unopenable` project.
+- Code no input reaches, removed rather than tested: guards in `history`, `follow`, the document listing's walk
+  (`ProjectPath::join`), `quoted`'s `\U` form, `back_to_todo`'s fallback (a vocabulary always has a to-do status),
+  `tolerant`'s empty case; unused API: `is_foreign_reference`, `keyed_state_file`, `default_statuses`,
+  `Task::sprint_review`/`updated_by`, `PartialEq<str>` on task values, `From<TaskId> for TaskReference`.
+- A fix the tests found: `Layout::adopt` dropped the adopted field when the record had defaulted it.
+
+Left, each with its task: atm-api's `serve`, `listen` and signals, and atm-common's whoami TCP exchange (ATM-954); the
+document listing's arm for a project that can't be opened (ATM-948, atm-lib's opening); `ATM_NOW` and a missing home
+folder (ATM-949's environment); `pathtext`'s Windows-only branches (run on Windows CI only); one `tolerant` fallback
+no setting reaches.
 
 ## The stores' contracts
 

@@ -41,6 +41,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(handle.changes_under(&["build".into()], None).is_err());
     assert!(handle.commit(&files, "m").is_err());
     assert_eq!(handle.remote_url(), None);
+    assert_eq!(handle.default_base(), atm_common::BranchName::main());
     assert_eq!(handle.head(), None);
     assert_eq!(handle.resolve(&rev), None);
     assert_eq!(handle.resolve_tree(&rev), None);

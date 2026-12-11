@@ -55,9 +55,13 @@ fn a_submodules_documents_are_its_own_repositorys_and_one_not_checked_out_is_lis
     let inner = FakeRepository::with_files(&[("deep.md", "# Deep")]);
     let mut lib = FakeRepository::with_files(&[("lib.md", "# Lib")]);
     lib.submodules.push(("inner".into(), Some(inner)));
+    // A checkout git can't list (its repository broken): listed, with no documents
+    let mut broken = FakeRepository::with_files(&[("lost.md", "# Lost")]);
+    broken.not_a_repository = true;
     let mut vcs = FakeRepository::with_files(&[("top.md", "# Top")]);
     vcs.submodules.push(("lib".into(), Some(lib)));
     vcs.submodules.push(("vendor".into(), None));
+    vcs.submodules.push(("broken".into(), Some(broken)));
     let listing = list_documents(Some(&vcs.handle()), "").unwrap();
     assert_eq!(
         listed(&listing),
@@ -66,6 +70,7 @@ fn a_submodules_documents_are_its_own_repositorys_and_one_not_checked_out_is_lis
     assert_eq!(
         listing["submodules"],
         json!([
+            {"path": "broken", "checked_out": true},
             {"path": "lib", "checked_out": true},
             {"path": "lib/inner", "checked_out": true},
             {"path": "vendor", "checked_out": false}

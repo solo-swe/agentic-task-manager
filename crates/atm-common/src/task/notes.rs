@@ -222,7 +222,7 @@ fn answer_note(questions: &[Question], answers: &[Answer]) -> String {
                 (Some(q), Some(a)) => format!("{q} → {a}"),
                 (Some(q), None) => format!("{q} → (no answer)"),
                 (None, Some(a)) => a.to_string(),
-                (None, None) => answer.unwrap_or_default().to_string(),
+                (None, None) => String::new(),
             }
         })
         .collect::<Vec<_>>()

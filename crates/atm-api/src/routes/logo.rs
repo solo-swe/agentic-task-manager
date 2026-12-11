@@ -11,10 +11,11 @@ use crate::{send_conditional, send_error};
 /// `GET …/projects/<p>/logo`: the project's logo (the store checks it is inside the project and small enough), kept
 /// by the browser and asked for again each time (no-cache), a 304 while it is unchanged.
 pub(super) fn get_logo(project: &Member, request: &HeaderMap) -> Response {
-    let Some((file, kind)) = project.logo() else {
-        return send_error(StatusCode::NOT_FOUND, "no logo");
-    };
-    let Some(stamp) = FileStamp::of(&file) else {
+    // One gone since it was found is none too
+    let Some((file, kind, stamp)) = project
+        .logo()
+        .and_then(|(file, kind)| FileStamp::of(&file).map(|stamp| (file, kind, stamp)))
+    else {
         return send_error(StatusCode::NOT_FOUND, "no logo");
     };
     let tag = etag(&stamp);

@@ -334,6 +334,63 @@ fn a_change_is_checked_before_its_route_runs() {
     );
 }
 
+/// A change that passes its checks reaches the inbox's routes, the reviews' or the workspaces', by its path
+#[test]
+fn a_change_reaches_the_routes_its_path_names() {
+    let facts = Arc::new(facts());
+    let own = format!("http://{HOST}");
+    let headers = [
+        ("origin", own.as_str()),
+        (SESSION_HEADER, facts.session.as_str()),
+        ("content-type", "application/json"),
+    ];
+    let project = "/api/v2/workspaces/default/projects/p1";
+    // A method neither route has for the collection: each route's own refusal
+    for path in [format!("{project}/inbox"), format!("{project}/reviews")] {
+        let answer = take(&facts, request(Method::DELETE, &path, &headers, "{}"));
+        assert_eq!(
+            (answer.status, answer.json()["error"].clone()),
+            (
+                StatusCode::METHOD_NOT_ALLOWED,
+                json!("not with this method")
+            ),
+            "{path}"
+        );
+    }
+}
+
+/// ATM-672: a header the response builder refuses is a bare 500 with the security headers, never a 200 without them
+#[test]
+fn a_header_that_cant_be_sent_is_a_bare_500_with_the_security_headers() {
+    let response = send(
+        StatusCode::OK,
+        b"x".to_vec(),
+        "text/plain",
+        None,
+        &[("x-bad", "a\nb")],
+    );
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let headers = response.headers();
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert_eq!(headers["cross-origin-resource-policy"], "same-origin");
+    assert!(headers.get("content-type").is_none());
+}
+
+/// ATM-897: the registry proxy's path is answered by it, on a thread of its own; one that names no pack asks no
+/// registry
+#[test]
+fn the_registry_proxys_path_is_answered_by_it() {
+    let facts = Arc::new(facts());
+    let path = format!(
+        "/assets/compmd/{}/compmd/registry/-/tarball",
+        assets::COMPMD_VERSION
+    );
+    let answer = take(&facts, get(&path, &[]));
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    assert_eq!(answer.header("x-content-type-options"), "nosniff");
+}
+
 /// The record says this process, its port, the page's tags, the program and the state folder, private to the user;
 /// it is forgotten only by the process it names
 #[test]

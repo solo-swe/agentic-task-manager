@@ -54,6 +54,17 @@ pub(super) fn folder_project(
     dir.path().join(name)
 }
 
+/// The project `p1`, listed in a folder of `dir` whose task file isn't JSON: there, but it can't be opened.
+pub(super) fn unopenable(dir: &atm_common::test_dir::TestDir) -> atm_lib::workspaces::Member {
+    dir.with_file(
+        &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
+        "not JSON",
+    );
+    MemoryRuntime::default()
+        .listing_folder("default", "p1", &dir.path().join("broken"))
+        .member("p1")
+}
+
 /// `task` of `atm`'s project `p1` claimed by `agent` in the worktree `worktree` until `until`, written as an agent's
 /// command does.
 pub(super) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str, until: &str) {

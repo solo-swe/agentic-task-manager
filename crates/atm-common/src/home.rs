@@ -75,12 +75,6 @@ pub fn keyed_file_name(key: &str, ext: &str) -> String {
     format!("{}{ext}", &crate::sha256::sha256_hex(key.as_bytes())[..16])
 }
 
-/// The file for `key` in the state folder's `kind` folder (`watches`, …), named by [`keyed_file_name`].
-#[must_use]
-pub fn keyed_state_file(kind: &str, key: &str, ext: &str) -> PathBuf {
-    state_dir().join(kind).join(keyed_file_name(key, ext))
-}
-
 /// The legacy folder an older atm may still write to, when `home` is the state folder its content moved to (T-501):
 /// `~/.agentic-task-manager` once it holds the move's note, and only for the platform's state folder, never one set
 /// with `ATM_STATE_DIR` or `ATM_HOME` (a test's or another setup's must never take in the user's projects).

@@ -134,12 +134,6 @@ pub struct ForeignDependency {
     pub status: Option<StatusId>,
 }
 
-/// Whether a reference names another project's task: `<project id>:<UUID>` (ADR-007 §7).
-#[must_use]
-pub fn is_foreign_reference(reference: &str) -> bool {
-    ForeignReference::parse(reference).is_some()
-}
-
 /// The archive's task with an ID, if it has one: how the rules read the archive (an `Fn(&TaskId) ->
 /// Result<Option<Task>>`).
 pub type ArchivedTask<'a> = dyn Fn(&TaskId) -> Result<Option<Task>> + 'a;
@@ -393,11 +387,6 @@ mod tests {
         assert_eq!(v.effective_review(&task(json!({"review": "x"}))), "batch");
     }
 
-    /// No other project's task is found
-    fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
-        None
-    }
-
     /// ADR-007 §7: another project's task, looked up there: met as it says, waited for with its status there, missing
     /// when it can't be found; a duplicate of it met when it is
     #[test]
@@ -457,7 +446,7 @@ mod tests {
         let archived =
             |id: &TaskId| Ok((*id == "T-3").then(|| task(json!({"id": "T-3", "status": "done"}))));
         let found =
-            unfinished_dependencies(&v, &[&done, &todo, &odd, &me], &me, &archived, &no_other)
+            unfinished_dependencies(&v, &[&done, &todo, &odd, &me], &me, &archived, &|_| None)
                 .unwrap();
         assert_eq!(
             texts(found),
@@ -496,7 +485,7 @@ mod tests {
             let me = task(json!({"id": "ME", "dependencies": [dep]}));
             let mut all: Vec<&Task> = live.iter().collect();
             all.push(&me);
-            !unfinished_dependencies(&v, &all, &me, &archived, &no_other)
+            !unfinished_dependencies(&v, &all, &me, &archived, &|_| None)
                 .unwrap()
                 .is_empty()
         };
@@ -525,6 +514,20 @@ mod tests {
         ids.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(ids, ["T-1", "T-2", "t-3", "T-10"]);
         assert_eq!(natural_cmp("T-01", "T-1"), Ordering::Equal);
+        // A number before a word
+        assert_eq!(natural_cmp("1a", "a1"), Ordering::Less);
+        assert_eq!(natural_cmp("a1", "1a"), Ordering::Greater);
+    }
+
+    /// A dependency's status is written as its text: the status, or `missing`
+    #[test]
+    fn a_dependencys_status_is_written_as_its_text() {
+        let status = DependencyStatus::Status(StatusId::parse("todo").unwrap());
+        assert_eq!(serde_json::to_value(&status).unwrap(), json!("todo"));
+        assert_eq!(
+            serde_json::to_value(DependencyStatus::Missing).unwrap(),
+            json!("missing")
+        );
     }
 
     #[test]

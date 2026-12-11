@@ -717,12 +717,7 @@ pub fn follow(
     // A reversed range is never written (ATM-670): read as its two ends in order, never an empty list to index
     let (first, last) = (lines.0.min(lines.1), lines.0.max(lines.1));
     let mapped: Vec<LineMapping> = (first..=last).map(|line| map_line(hunks, line)).collect();
-    let (Some(start), Some(end)) = (
-        mapped.first().map(|m| m.line()),
-        mapped.last().map(|m| m.line()),
-    ) else {
-        return Placement::At((first, last));
-    };
+    let (start, end) = (map_line(hunks, first).line(), map_line(hunks, last).line());
     let moved = (start, end.max(start));
     let Some(new_text) = new_text else {
         return Placement::Drifted {

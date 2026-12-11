@@ -29,13 +29,12 @@ pub fn quoted(text: &str) -> String {
             }
             c if !printable(c) => {
                 let code = u32::from(c);
-                // Writing to a String can't fail
+                // Writing to a String can't fail. Every character that doesn't print is below U+10000 (controls,
+                // separators, the format characters): four digits hold it
                 let _ = if code < 0x100 {
                     write!(out, "\\x{code:02x}")
-                } else if code < 0x1_0000 {
-                    write!(out, "\\u{code:04x}")
                 } else {
-                    write!(out, "\\U{code:08x}")
+                    write!(out, "\\u{code:04x}")
                 };
             }
             c => out.push(c),

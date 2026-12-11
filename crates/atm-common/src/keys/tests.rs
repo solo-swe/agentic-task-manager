@@ -149,6 +149,36 @@ fn two_tasks_with_one_number_are_named_not_guessed() {
     );
 }
 
+/// The same holds for each way a reference finds a task: a UUID, an earlier prefix's key, an alias
+#[test]
+fn two_tasks_one_reference_finds_are_named_by_each_way_of_finding() {
+    let record = record_from(json!({
+        "meta": {"format": 2, "key": "ATM", "key_history": ["T"], "next_number": 9},
+        "tasks": [
+            {"id": A, "number": 5, "aliases": ["OLD-1"]},
+            {"id": A, "number": 6, "aliases": ["OLD-1"]}
+        ]
+    }));
+    let archive: Vec<Task> = Vec::new();
+    for reference in [A, "OLD-1"] {
+        let e = resolve(&record, &archive, reference).unwrap_err();
+        assert!(e.to_string().contains("names 2 tasks"), "{reference}: {e}");
+    }
+    let (mut record, archive) = project();
+    record.tasks_mut()[1].set_number(527);
+    let e = resolve(&record, &archive, "T-527").unwrap_err();
+    assert!(e.to_string().contains("names 2 tasks"), "{e}");
+}
+
+/// Only `PREFIX-NUMBER` is a key: a prefix, a dash, digits
+#[test]
+fn a_key_is_a_prefix_a_dash_and_digits() {
+    assert_eq!(split_key("ATM-527"), Some(("ATM", 527)));
+    for not_one in ["-5", "ATM-", "ATM-5x", "ATM"] {
+        assert_eq!(split_key(not_one), None, "{not_one}");
+    }
+}
+
 #[test]
 fn a_legacy_file_matches_ids_exactly() {
     let record = record_from(json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]}));

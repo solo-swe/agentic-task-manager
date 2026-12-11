@@ -124,6 +124,58 @@ fn a_hunk_header_without_lengths_is_one_line_and_what_isnt_a_hunks_line_is_left_
     }
 }
 
+/// A line inside a hunk is followed through its context lines, those removed and those added before it; one past the
+/// lines a hunk holds (a header longer than its lines) counts as removed, the new text going on after them
+#[test]
+fn a_line_inside_a_hunk_is_followed_through_its_lines() {
+    use super::{LineMapping, map_line};
+    let hunk = Hunk {
+        old_start: 10,
+        old_len: 3,
+        new_start: 10,
+        new_len: 3,
+        ops: " +- ".into(),
+    };
+    assert_eq!(
+        map_line(std::slice::from_ref(&hunk), 10),
+        LineMapping::Kept(10)
+    );
+    assert_eq!(
+        map_line(std::slice::from_ref(&hunk), 11),
+        LineMapping::Removed(12)
+    );
+    assert_eq!(
+        map_line(std::slice::from_ref(&hunk), 12),
+        LineMapping::Kept(12)
+    );
+    let short = Hunk {
+        ops: " ".into(),
+        ..hunk
+    };
+    assert_eq!(map_line(&[short], 12), LineMapping::Removed(11));
+}
+
+/// ATM-725: a comment is in a view when it was made on a round the view's increment holds
+#[test]
+fn a_comment_is_in_the_view_of_the_rounds_it_spans() {
+    use super::{RoundStart, in_view};
+    assert!(in_view(RoundStart::Base, 3, 1));
+    assert!(in_view(RoundStart::Base, 3, 3));
+    assert!(!in_view(RoundStart::Base, 3, 4), "made on a later round");
+    assert!(in_view(RoundStart::Round(1), 3, 2));
+    assert!(!in_view(RoundStart::Round(1), 3, 1), "made on round M");
+}
+
+/// A task is named as a whole word, never inside a longer name; no name is never named
+#[test]
+fn a_commit_names_a_task_as_a_whole_word() {
+    use super::mentions;
+    assert!(mentions("feat(ATM-7): x", "ATM-7"));
+    assert!(!mentions("feat(ATM-70): x", "ATM-7"));
+    assert!(!mentions("feat(XATM-7): x", "ATM-7"));
+    assert!(!mentions("feat: x y", ""));
+}
+
 #[test]
 fn lines_removed_above_move_the_anchor_up_and_a_change_below_leaves_it() {
     assert_eq!(

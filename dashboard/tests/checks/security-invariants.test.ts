@@ -46,7 +46,7 @@ describe('security invariants (docs/security-architecture.md)', () => {
         'atm-fs/src/git.rs: "git"',
         // atm-vcs's runner (ATM-711: lib.rs's, moved), a code review's diffs on a temporary index too (ATM-564,
         // through it since ATM-918)
-        'atm-vcs/src/git.rs: "git"',
+        'atm-vcs/src/git/system.rs: "git"',
       ].sort(),
     );
     // The watcher and the server are started with atm's own path, never one from the command line or a task; the
