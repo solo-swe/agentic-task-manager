@@ -142,12 +142,14 @@
   const newText = $derived(newDoc?.text ?? oldDoc?.text ?? null);
 
   let expanded = $state(new Set<number>());
-  // Another file: its folds start closed, nothing picked (the same file given again, a refresh, keeps them)
+  // Another file: its folds start closed, nothing picked, drawn from its first chunk (the same file given again, a
+  // refresh, keeps them)
   let shownPath = untrack(() => path);
   $effect(() => {
     if (path === shownPath) return;
     shownPath = path;
     untrack(() => {
+      limit = CHUNK;
       expanded = new Set();
       picked = null;
       renderedPick = null;
@@ -219,11 +221,10 @@
     });
     return { out, total: start };
   });
+  // Back to the first chunk for another file only (above, with its folds), never for the same one given again: a
+  // refresh gives a new `file`, so `path` notifies with the same text, and a reset then dropped every row past the first
+  // chunk and drew them again, a long file's flicker in Final (ATM-910)
   let limit = $state(CHUNK);
-  $effect(() => {
-    void path;
-    untrack(() => (limit = CHUNK));
-  });
   $effect(() => {
     const total = items.total;
     if (limit >= total) return;

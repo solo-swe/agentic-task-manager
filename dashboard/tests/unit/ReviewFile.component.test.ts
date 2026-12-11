@@ -444,6 +444,33 @@ describe('ReviewFile: its diff, made when near the view', () => {
     expect(binary.container.querySelector('.review-file-card')).not.toHaveAttribute('data-pending');
   });
 
+  // ATM-910: a refresh gives the card a new file entry for the same file; Final shows a long file whole
+  it('a refresh keeps a long file’s rows as drawn: the same text redraws nothing, a changed line only itself', async () => {
+    const lines = Array.from({ length: 250 }, (_, i) => `line ${i + 1}`);
+    const added = (all: string[]) =>
+      file({ before: null, patch: `@@ -0,0 +1,250 @@\n${all.map((l) => `+${l}`).join('\n')}\n` });
+    const { container, rerender } = show({
+      file: added(lines),
+      before: null,
+      after: side(lines.join('\n') + '\n'),
+      mode: 'final',
+    });
+    const rows = () => [...container.querySelectorAll('.diff-line')];
+    await vi.waitFor(() => expect(rows()).toHaveLength(250));
+    const [first, last] = [rows()[0], rows()[249]];
+    // The same file again, as a refresh gives it: a new entry, a new revision of the same text
+    await rerender({ file: { ...added(lines), after: 'a2' }, after: side(lines.join('\n') + '\n') });
+    expect(rows()).toHaveLength(250);
+    await vi.waitFor(() => expect(rows()[249]).toBe(last));
+    expect(rows()[0]).toBe(first);
+    // Its last line changed: that line shows it, the first stays as drawn
+    const changed = [...lines.slice(0, 249), 'line 250, changed'];
+    await rerender({ file: { ...added(changed), after: 'a3' }, after: side(changed.join('\n') + '\n') });
+    await vi.waitFor(() => expect(container.querySelector('.diff-view')).toHaveTextContent('line 250, changed'));
+    expect(rows()).toHaveLength(250);
+    expect(rows()[0]).toBe(first);
+  });
+
   it('gives its diff the page’s layout and view, no header and no keys of its own; a comment goes up with its lines', async () => {
     const { container, oncomment } = show({ mode: 'unified' });
     await vi.waitFor(() => expect(container.querySelector('.diff-view')).toHaveAttribute('data-mode', 'unified'));

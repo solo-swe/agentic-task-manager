@@ -47,6 +47,11 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   `not_updatable` with the running version), and a latest release whose version isn't a release's is an error rather
   than an offer the install would refuse. The check reads the latest GitHub release's `latest.json`, never Homebrew's
   formula; checked on its own (at the start, then every few hours) it still says nothing unless it finds an update.
+- **A review's Final view no longer flickers** (ATM-910): each time the page read the review again (every few seconds
+  on a live review, and after a reply or a comment), a file longer than 100 lines was cut back to its first 100 and
+  drawn again a chunk at a time, its Markdown blank meanwhile. `DiffView` started its drawing over whenever its `path`
+  prop was given again, which a new file entry for the same file does in Svelte 5; it now starts over only for
+  another file. What is drawn stays as it is when the review's text hasn't changed, and a change redraws only itself.
 
 ## [0.48.0] - 2026-12-04
 

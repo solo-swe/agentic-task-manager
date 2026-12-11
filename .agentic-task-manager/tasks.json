@@ -11787,11 +11787,11 @@
       "description": "The atm app 0.46.0, installed with Homebrew, didn't see 0.48.0: restarting didn't help, and the menu's **Check for Updates** did nothing at all, with no message. Only `brew update` then `brew upgrade` (by hand) updated it.\n\n## Do\n- Find why the check missed the release (a likely cause: it reads Homebrew's local formula, which knows a new version only after Homebrew updates itself) and make it see new releases without that step.\n- Check for Updates always answers: up to date, a version available (and how to get it), or the error.\n\n## Tests\nUnit tests of the check with a faked release source: newer, same, older, unreachable, malformed; and of the menu command's answer in each case.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:07:13Z",
+      "updated_at": "2026-12-11T15:13:04Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11807,7 +11807,24 @@
         "IN-34"
       ],
       "started_at": "2026-12-11T15:07:13Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "3d48b2eefaab21afc8c9f9328bf5c17b6206a893",
+      "code_reviews": [
+        {
+          "id": "01a265aa-397a-7135-92e8-d6ea08ba490a",
+          "ref": "CR-327"
+        }
+      ],
+      "review_requested_at": "2026-12-11T15:13:04Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T15:13:04Z",
+          "kind": "review",
+          "text": "CR-327: Check for Updates always answers, and offers a version put off when asked",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf1111aa1950",
@@ -11851,13 +11868,13 @@
       "description": "A code review's **Final** view flickers periodically (seen on another project's CR-32). Likely the periodic refresh renders the view again even when nothing changed. Find the cause and keep the view as it is when the review's data hasn't changed; when it has, update it without a blank or a jump.\n\n## Tests\nA component test: a refresh with the same data renders nothing again (the same nodes stay); with changed data, only the change. An e2e test of the Final view across refreshes, with `page.clock`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-11T15:13:06Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11869,7 +11886,9 @@
       "number": 910,
       "from": [
         "IN-32"
-      ]
+      ],
+      "started_at": "2026-12-11T15:13:06Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24d04-5db9-7459-8e98-7b04d3d12388",
