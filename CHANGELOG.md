@@ -38,6 +38,16 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 - **The web app's project chooser** (ATM-904, §4): the workspace's projects in its order, then All Projects (only with
   more than one project), then _Configure Workspaces…_; Projects Overview is no longer first.
 
+### Fixed
+
+- **The app's Check for Updates always answers** (ATM-908): a version put off with _Not now_ is offered again when
+  asked for (it stayed hidden for good, the menu's check included, so a release could go unseen); otherwise the same
+  line says the app is up to date, that a build doesn't update itself, or why the check failed (it said nothing). The
+  app's `check_update` command answers a `ReleaseStatus` (`available` with the update, `up_to_date` or
+  `not_updatable` with the running version), and a latest release whose version isn't a release's is an error rather
+  than an offer the install would refuse. The check reads the latest GitHub release's `latest.json`, never Homebrew's
+  formula; checked on its own (at the start, then every few hours) it still says nothing unless it finds an update.
+
 ## [0.48.0] - 2026-12-04
 
 The sprint _UX Improvements_: comments kept as drafts as you type, Lucide workspace icons and their right-click menu,

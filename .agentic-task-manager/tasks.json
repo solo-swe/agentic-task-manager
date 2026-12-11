@@ -11583,13 +11583,13 @@
       "description": "As the design says (docs/ui-simplification-design.md §3.1, §3.2, §4). The one layout, + New Tab's going and the upgrade are ATM-961.\n\n**The sidebar's Projects section**\n\nIt sits above Pinned and Open and lists the workspace's projects, in the workspace's own order (its record, read and moved through the WorkspaceStore).\n\n- **A row** is permanent: no ×, no Unpin or Unfreeze, no snowflake.\n- **How a row looks:** the full name with the sidebar open; the project's logo, or its key in its color, on the rail when the sidebar is closed. Its badge counts what waits on you there.\n- **Opening a row:** a project opens with its enabled tabs in the person's order, on the tab it was last on.\n- **A row is frozen:** a link out of its tabs opens a new tab in Open.\n- **All Projects** comes last, set apart (outlined) and not reorderable. It shows only when the workspace has more than one project.\n- **Reordering:** drag, or ⌥↑ and ⌥↓ on the focused row; each move is announced.\n- **Right-click:** Open in New Tab, Copy Link and the workspace items.\n\n**The web app** has no sidebar. Its project chooser, the chevron menu, lists the same rows in the same order, then Configure Workspaces….\n\n## Tests\n\n- Component tests for the section: one project, several, reordering, closed with logos.\n- Unit tests for the rows' tabs: kept apart from Pinned and Open, never closed, frozen.\n- An e2e test for the app's section and the web app's chooser.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_review",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:05:09Z",
+      "updated_at": "2026-12-11T15:07:10Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11633,9 +11633,15 @@
           "at": "2026-12-11T15:05:09Z",
           "kind": "failure",
           "text": "lease expired (claude:04883633)"
+        },
+        {
+          "at": "2026-12-11T15:07:10Z",
+          "kind": "review",
+          "text": "CR-326: The sidebar’s Projects section and the web chooser’s order (its claim had lapsed: taken back to open this review)",
+          "by": "claude:04883633"
         }
       ],
-      "commit": "f5f7a17ddc6583e52afcd71bc5ce25c49f90fec7",
+      "commit": "539da9e4720f3067329dcc509a5138c04e941735",
       "attempts": [
         {
           "from": "2026-12-11T11:21:02Z",
@@ -11643,7 +11649,17 @@
           "outcome": "lapsed",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-11T15:07:10Z",
+      "started_by": "claude:04883633",
+      "code_reviews": [
+        {
+          "id": "01a265a4-d25d-73f7-93eb-b8854cd52d9c",
+          "ref": "CR-326"
+        }
+      ],
+      "review_requested_at": "2026-12-11T15:07:10Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0d70851cec",
@@ -11771,13 +11787,13 @@
       "description": "The atm app 0.46.0, installed with Homebrew, didn't see 0.48.0: restarting didn't help, and the menu's **Check for Updates** did nothing at all, with no message. Only `brew update` then `brew upgrade` (by hand) updated it.\n\n## Do\n- Find why the check missed the release (a likely cause: it reads Homebrew's local formula, which knows a new version only after Homebrew updates itself) and make it see new releases without that step.\n- Check for Updates always answers: up to date, a version available (and how to get it), or the error.\n\n## Tests\nUnit tests of the check with a faked release source: newer, same, older, unreachable, malformed; and of the menu command's answer in each case.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-11T15:07:13Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11789,7 +11805,9 @@
       "number": 908,
       "from": [
         "IN-34"
-      ]
+      ],
+      "started_at": "2026-12-11T15:07:13Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf1111aa1950",

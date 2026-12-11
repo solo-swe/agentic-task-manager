@@ -7,6 +7,7 @@ import {
   restartApp,
   UPDATE_CHECK_MS,
   type AppUpdate,
+  type ReleaseStatus,
 } from './api/updates';
 import { apiWorkspace, DEFAULT_WORKSPACE, setApiWorkspace } from './api/workspace';
 import { loadClaims, type ClaimMap } from './claims';
@@ -180,6 +181,9 @@ export class DashboardState {
   newVersion = $state<string | null>(null);
   /** In the atm app, a newer version of the app it can install (T-483): a bar offers it, never installs by itself */
   appUpdate = $state.raw<AppUpdate | null>(null);
+  /** What Check for Updates found, when it offers nothing (ATM-908): up to date, a build that doesn't update itself,
+   * or why the check failed; until it is closed or an update is offered */
+  updateAnswer = $state.raw<Exclude<ReleaseStatus, { status: 'available' }> | null>(null);
   /** Where the offered update's install is (T-526): downloading, installing, restarting, or installed and waiting for
    * Restart Now (the app didn't restart by itself); null before the click and after a failure */
   updateStep = $state<'downloading' | 'installing' | 'restarting' | 'installed' | null>(null);
@@ -847,13 +851,26 @@ export class DashboardState {
   }
 
   /** In the atm app (T-483): look for a newer version of the app, at most every UPDATE_CHECK_MS (now, `force`d by
-   * the menu's Check for Updates, T-512); one put off ("Not now") isn't offered again, a newer one is */
+   * the menu's Check for Updates, T-512). One put off ("Not now") isn't offered again on its own, a newer one is; asked
+   * for, it is (ATM-908). Asked for, the check always answers: the update, or `updateAnswer` (up to date, a build
+   * that doesn't update itself, or why it failed). A failed check on its own keeps what it offered, and says nothing */
   async checkAppUpdate(now = Date.now(), force = false) {
     if (!this.live || (!force && now - this.#updateCheckedAt < UPDATE_CHECK_MS)) return;
     this.#updateCheckedAt = now;
-    const update = await checkAppUpdate();
-    const dismissed = getPref('dismissedAppUpdate', '');
-    this.appUpdate = update && update.version !== dismissed ? update : null;
+    const found = await checkAppUpdate();
+    if (found.status === 'available') {
+      const dismissed = force ? '' : getPref('dismissedAppUpdate', '');
+      this.appUpdate = found.update.version !== dismissed ? found.update : null;
+      if (this.appUpdate) this.updateAnswer = null;
+      return;
+    }
+    if (found.status !== 'unknown') this.appUpdate = null;
+    if (force) this.updateAnswer = found;
+  }
+
+  /** The answer to Check for Updates closed */
+  dismissUpdateAnswer() {
+    this.updateAnswer = null;
   }
 
   /** Install the offered update, on the user's click, showing how it goes: the app restarts into it, or the bar says

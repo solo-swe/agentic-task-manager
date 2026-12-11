@@ -3181,6 +3181,22 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
     await expect.poll(() => tasksServer.updateCalls.filter((c) => c === 'check_update').length).toBe(2);
     await expect(bar).toHaveCount(0);
+
+    // ATM-908: the menu's Check for Updates always answers: the version put off, offered again
+    await tasksServer.chooseMenu({ kind: 'check_for_updates' });
+    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
+    // Up to date, said so, until closed
+    tasksServer.update = null;
+    await tasksServer.chooseMenu({ kind: 'check_for_updates' });
+    await expect(bar).toHaveCount(0);
+    const answer = page.locator('#update-answer');
+    await expect(answer).toHaveText('atm 0.34.0 is up to date');
+    await answer.getByRole('button', { name: 'Close' }).click();
+    await expect(answer).toHaveCount(0);
+    // A check that fails says why
+    tasksServer.updateCheckFails = 'the latest release couldn’t be read: offline';
+    await tasksServer.chooseMenu({ kind: 'check_for_updates' });
+    await expect(answer).toHaveText('Couldn’t check for updates: the latest release couldn’t be read: offline');
   });
 
   // ATM-891: the same one line in the tab-focused layout, inside the window, over the status bar, not covering it

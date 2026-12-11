@@ -129,6 +129,92 @@ fn only_a_newer_release_is_installable() {
     }
 }
 
+/// A release the updater found, at `version`, for an app running 0.46.0
+fn release(version: &str) -> UpdateInfo {
+    UpdateInfo {
+        version: version.into(),
+        current_version: "0.46.0".into(),
+        notes: Some("New things".into()),
+    }
+}
+
+/// ATM-908: a newer release is available, with its notes; none found, the same or an older one is up to date
+#[test]
+fn the_check_says_available_or_up_to_date() {
+    for version in ["0.48.0", "v0.46.1", "1.0.0"] {
+        assert_eq!(
+            status_of("0.46.0", Some(release(version))),
+            Ok(ReleaseStatus::Available {
+                update: release(version)
+            }),
+            "{version}"
+        );
+    }
+    let up_to_date = Ok(ReleaseStatus::UpToDate {
+        current_version: "0.46.0".into(),
+    });
+    assert_eq!(status_of("0.46.0", None), up_to_date, "none found");
+    for version in ["0.46.0", "0.45.9", "v0.9.0"] {
+        assert_eq!(
+            status_of("0.46.0", Some(release(version))),
+            up_to_date,
+            "{version}"
+        );
+    }
+}
+
+/// ATM-908: a version that isn't a release's, the latest's or the running app's, is an error the check reports,
+/// never an update offered that the install would refuse
+#[test]
+fn a_malformed_version_is_an_error() {
+    for (current, version, why) in [
+        (
+            "0.46.0",
+            "0.48.0-rc.1",
+            "the latest release's version \"0.48.0-rc.1\"",
+        ),
+        ("0.46.0", "0.48", "the latest release's version \"0.48\""),
+        ("0.46.0", "", "the latest release's version \"\""),
+        ("dev", "0.48.0", "this app's version \"dev\""),
+    ] {
+        let error = status_of(current, Some(release(version))).expect_err(version);
+        assert!(error.starts_with(why), "{current} → {version}: {error}");
+    }
+    // None found needs no version: a dev build is up to date with nothing newer
+    assert!(status_of("dev", None).is_ok());
+}
+
+/// What the page reads: `status`, and the update or the running version
+#[test]
+fn the_status_is_tagged() {
+    let available = ReleaseStatus::Available {
+        update: release("0.48.0"),
+    };
+    assert_eq!(
+        serde_json::to_value(available).unwrap(),
+        serde_json::json!({"status": "available", "update": {"version": "0.48.0", "current_version": "0.46.0", "notes": "New things"}})
+    );
+    for (status, name) in [
+        (
+            ReleaseStatus::UpToDate {
+                current_version: "0.46.0".into(),
+            },
+            "up_to_date",
+        ),
+        (
+            ReleaseStatus::NotUpdatable {
+                current_version: "0.46.0".into(),
+            },
+            "not_updatable",
+        ),
+    ] {
+        assert_eq!(
+            serde_json::to_value(status).unwrap(),
+            serde_json::json!({"status": name, "current_version": "0.46.0"})
+        );
+    }
+}
+
 /// What the check answers the page: the versions and the notes, by these names
 #[test]
 fn an_update_is_its_version_the_running_one_and_its_notes() {

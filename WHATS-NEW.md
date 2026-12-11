@@ -8,6 +8,7 @@ The short version, for people using atm. The full list of changes, for developer
 - A link to a tab you don't show still opens it, with Add to my tabs beside it.
 - Your choice follows you: the same in the app and every browser.
 - Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.
+- Check for Updates always answers now, and offers an update even if you said Not now to it before.
 
 ## [0.48.0] - 2026-12-04
 

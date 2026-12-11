@@ -1354,8 +1354,10 @@ export class TasksServer {
     }
   }
 
-  /** The update the app's `check_update` finds (T-483), and why `install_update` fails, if it should */
+  /** The update the app's `check_update` finds (T-483; none: up to date), and why `check_update` (ATM-908) and
+   * `install_update` fail, if they should */
   update: { version: string; current_version: string; notes: string | null } | null = null;
+  updateCheckFails: string | null = null;
   updateFails: string | null = null;
   /** What `install_update` sends on its progress channel before it returns (T-526) */
   updateProgress: unknown[] = [];
@@ -1718,7 +1720,12 @@ export class TasksServer {
         return { ok: this.subscriptions.delete(Number(args.id)) };
       case 'check_update':
         this.updateCalls.push(command);
-        return { ok: this.update };
+        if (this.updateCheckFails) return { error: { kind: 'failed', message: this.updateCheckFails } };
+        return {
+          ok: this.update
+            ? { status: 'available', update: this.update }
+            : { status: 'up_to_date', current_version: '0.34.0' },
+        };
       case 'restart_app':
         this.updateCalls.push(command);
         return { ok: null };

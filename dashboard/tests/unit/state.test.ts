@@ -191,7 +191,7 @@ beforeEach(() => {
   f.loadProjectSources.mockReset().mockResolvedValue([]);
   f.keptProjects.mockReset().mockReturnValue(null);
   f.keepProjects.mockReset();
-  f.checkAppUpdate.mockReset().mockResolvedValue(null);
+  f.checkAppUpdate.mockReset().mockResolvedValue({ status: 'up_to_date', current_version: '1.0.0' });
   f.installAppUpdate.mockReset();
   f.restartApp.mockReset().mockResolvedValue(undefined);
   f.readView.mockReset().mockImplementation(() => defaultView());
@@ -877,12 +877,16 @@ describe('a newer dashboard on the server', () => {
 });
 
 describe('the app’s updates (T-483)', () => {
-  it('looked for in the app only, at most every so often unless forced; a version put off isn’t offered', async () => {
+  const available = (version: string) => ({ status: 'available', update: { version } });
+  /** How often the app looks on its own, as the stubbed module says */
+  const UPDATE_CHECK_MS = 1000;
+
+  it('looked for in the app only, at most every so often unless forced; a version put off isn’t offered on its own', async () => {
     const browser = new DashboardState();
     await browser.checkAppUpdate(0, true);
     expect(f.checkAppUpdate).not.toHaveBeenCalled();
     f.inApp = true;
-    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
+    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
     const s = new DashboardState();
     await s.checkAppUpdate(5000);
     await s.checkAppUpdate(5500);
@@ -890,15 +894,57 @@ describe('the app’s updates (T-483)', () => {
     expect(s.appUpdate).toEqual({ version: '2.0.0' });
     s.dismissAppUpdate();
     expect([s.appUpdate, f.prefs.dismissedAppUpdate]).toEqual([null, '2.0.0']);
-    await s.checkAppUpdate(5600, true);
+    // On its own (the next check, after a while), it stays put off; a newer one is offered
+    await s.checkAppUpdate(5000 + UPDATE_CHECK_MS);
     expect(s.appUpdate).toBeNull();
-    s.dismissAppUpdate();
+    f.checkAppUpdate.mockResolvedValue(available('2.1.0'));
+    await s.checkAppUpdate(5000 + 2 * UPDATE_CHECK_MS);
+    expect(s.appUpdate).toEqual({ version: '2.1.0' });
+  });
+
+  // ATM-908: the menu's Check for Updates did nothing, with a version put off or none newer
+  it('asked for, a version put off is offered again, and any earlier answer closes', async () => {
+    f.inApp = true;
+    f.prefs.dismissedAppUpdate = '2.0.0';
+    const s = new DashboardState();
+    s.updateAnswer = { status: 'up_to_date', current_version: '1.0.0' };
+    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
+    await s.checkAppUpdate(0, true);
+    expect([s.appUpdate, s.updateAnswer]).toEqual([{ version: '2.0.0' }, null]);
+  });
+
+  it.each([
+    [{ status: 'up_to_date', current_version: '1.0.0' }, 'up to date'],
+    [{ status: 'not_updatable', current_version: '1.0.0' }, 'a build that doesn’t update itself'],
+    [{ status: 'unknown', error: 'offline' }, 'the check failed'],
+  ])('asked for, %j is the answer (%s), until closed', async (found, what) => {
+    f.inApp = true;
+    f.checkAppUpdate.mockResolvedValue(found);
+    const s = new DashboardState();
+    await s.checkAppUpdate(0, true);
+    expect([s.appUpdate, s.updateAnswer], what).toEqual([null, found]);
+    s.dismissUpdateAnswer();
+    expect(s.updateAnswer).toBeNull();
+  });
+
+  it('on its own, a check answers nothing; up to date drops an offer, a failed check keeps it', async () => {
+    f.inApp = true;
+    const s = new DashboardState();
+    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
+    await s.checkAppUpdate(5000);
+    f.checkAppUpdate.mockResolvedValue({ status: 'unknown', error: 'offline' });
+    await s.checkAppUpdate(5000 + UPDATE_CHECK_MS);
+    expect(f.checkAppUpdate).toHaveBeenCalledTimes(2);
+    expect([s.appUpdate, s.updateAnswer]).toEqual([{ version: '2.0.0' }, null]);
+    f.checkAppUpdate.mockResolvedValue({ status: 'up_to_date', current_version: '2.0.0' });
+    await s.checkAppUpdate(5000 + 2 * UPDATE_CHECK_MS);
+    expect([s.appUpdate, s.updateAnswer]).toEqual([null, null]);
   });
 
   it('installed: its download shown, then installing, then the restart; a page still here offers Restart Now', async () => {
     vi.useFakeTimers();
     f.inApp = true;
-    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
+    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
     f.installAppUpdate.mockImplementation(async (progress: (p: unknown) => void) => {
       progress({ step: 'downloading', downloaded: 5, total: 10 });
       progress({ step: 'installing' });
@@ -918,7 +964,7 @@ describe('the app’s updates (T-483)', () => {
     const s = new DashboardState();
     await s.installAppUpdate();
     expect(f.installAppUpdate).not.toHaveBeenCalled();
-    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
+    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
     await s.checkAppUpdate(0, true);
     f.installAppUpdate.mockResolvedValueOnce({ error: 'no space' });
     await s.installAppUpdate();

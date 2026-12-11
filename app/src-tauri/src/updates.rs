@@ -38,6 +38,55 @@ pub struct UpdateInfo {
     pub notes: Option<String>,
 }
 
+/// Where the running app stands against the latest published release (ATM-908): what `check_update` answers, so a
+/// check always says something, the menu's Check for Updates included.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ReleaseStatus {
+    /// A newer release, which the app can install.
+    Available {
+        /// The release.
+        update: UpdateInfo,
+    },
+    /// The running version is the latest release (or newer).
+    UpToDate {
+        /// The running version.
+        current_version: String,
+    },
+    /// A build that doesn't update itself (a debug build): never offered a release.
+    NotUpdatable {
+        /// The running version.
+        current_version: String,
+    },
+}
+
+/// What the latest release the updater `found` (none: none newer than the running one) means for the app running
+/// `current`: available only when it is a release of atm's form newer than the running one, up to date when not newer.
+/// A version that isn't a release's, the latest's or the running one's, is an error, so the check says so rather than
+/// offer what the install would refuse (`installable`).
+fn status_of(current: &str, found: Option<UpdateInfo>) -> Result<ReleaseStatus, String> {
+    let up_to_date = || ReleaseStatus::UpToDate {
+        current_version: current.to_string(),
+    };
+    let Some(update) = found else {
+        return Ok(up_to_date());
+    };
+    let Some(offered) = release_of(&update.version) else {
+        return Err(format!(
+            "the latest release's version {:?} isn't a release's",
+            update.version
+        ));
+    };
+    let Some(running) = release_of(current) else {
+        return Err(format!("this app's version {current:?} isn't a release's"));
+    };
+    Ok(if offered > running {
+        ReleaseStatus::Available { update }
+    } else {
+        up_to_date()
+    })
+}
+
 /// A version as atm's releases have them, `MAJOR.MINOR.PATCH` (a leading `v` allowed): its numbers, or none.
 fn release_of(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.strip_prefix('v').unwrap_or(version).split('.');

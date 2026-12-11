@@ -3,7 +3,7 @@
 // isn't the page's.
 import { Channel, invoke } from '@tauri-apps/api/core';
 
-/** An update the app can install: what `check_update` answers */
+/** An update the app can install */
 export interface AppUpdate {
   version: string;
   current_version: string;
@@ -19,13 +19,23 @@ export const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
  * two; a page still here after this the restart didn't take) */
 export const RESTART_WAIT_MS = 10_000;
 
-/** A newer published version, or null (up to date, a build without updates, or the check failed: logged only) */
-export async function checkAppUpdate(): Promise<AppUpdate | null> {
+/** Where the running app stands against the latest release (ATM-908): `check_update`'s answer (a newer release to
+ * install, up to date, or a build that doesn't update itself), or unknown when the check failed, with why */
+export type ReleaseStatus =
+  | { status: 'available'; update: AppUpdate }
+  | { status: 'up_to_date'; current_version: string }
+  | { status: 'not_updatable'; current_version: string }
+  | { status: 'unknown'; error: string };
+
+/** Ask the app where it stands against the latest release; a failed check is logged and answered as unknown, with
+ * why */
+export async function checkAppUpdate(): Promise<ReleaseStatus> {
   try {
-    return await invoke<AppUpdate | null>('check_update');
+    return await invoke<ReleaseStatus>('check_update');
   } catch (e) {
     console.error('Checking for an update failed:', e);
-    return null;
+    const error = e as { message?: unknown };
+    return { status: 'unknown', error: typeof error?.message === 'string' ? error.message : String(e) };
   }
 }
 
