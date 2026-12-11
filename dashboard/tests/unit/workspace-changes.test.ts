@@ -28,6 +28,7 @@ const {
   deleteWorkspace,
   editWorkspace,
   loadMembers,
+  moveProject,
   pruneWorkspace,
   removeProject,
   setUpFolder,
@@ -47,11 +48,13 @@ describe('the workspaces’ changes', () => {
     await deleteWorkspace('my w'),
     await addKnownProject('my w', 'default', 'p 1'),
     await removeProject('my w', 'p 1'),
+    await moveProject('my w', 'p 1', 'p 2'),
+    await moveProject('my w', 'p 2', null),
   ];
 
   it('in the app, each is its command with its arguments, the answer its body', async () => {
     app.invoke.mockResolvedValue({ done: 1 });
-    expect(await sendAll()).toEqual(Array(5).fill({ ok: true, body: { done: 1 } }));
+    expect(await sendAll()).toEqual(Array(7).fill({ ok: true, body: { done: 1 } }));
     expect(await pruneWorkspace('my w')).toEqual({ ok: true, body: { done: 1 } });
     expect(app.invoke.mock.calls).toEqual([
       ['create_workspace', { workspace: 'my w', look: { name: 'Mine', icon: 'star' } }],
@@ -59,6 +62,8 @@ describe('the workspaces’ changes', () => {
       ['delete_workspace', { workspace: 'my w' }],
       ['add_workspace_project', { workspace: 'my w', from: { kind: 'known', workspace: 'default', project: 'p 1' } }],
       ['remove_workspace_project', { workspace: 'my w', project: 'p 1' }],
+      ['move_workspace_project', { workspace: 'my w', project: 'p 1', before: 'p 2' }],
+      ['move_workspace_project', { workspace: 'my w', project: 'p 2', before: null }],
       ['prune_workspace', { workspace: 'my w' }],
     ]);
   });
@@ -74,7 +79,7 @@ describe('the workspaces’ changes', () => {
     app.inApp = false;
     const fetch = vi.fn(async () => new Response('{"done":1}', { status: 200 }));
     vi.stubGlobal('fetch', fetch);
-    expect(await sendAll()).toEqual(Array(5).fill({ ok: true, body: { done: 1 } }));
+    expect(await sendAll()).toEqual(Array(7).fill({ ok: true, body: { done: 1 } }));
     const base = '/api/v2/workspaces';
     expect(fetch.mock.calls.map(([url, init]: unknown[]) => [url, init])).toEqual(
       [
@@ -83,6 +88,8 @@ describe('the workspaces’ changes', () => {
         [`${base}/my%20w`, 'DELETE', {}],
         [`${base}/my%20w/projects`, 'POST', { workspace: 'default', project: 'p 1' }],
         [`${base}/my%20w/projects/p%201`, 'DELETE', {}],
+        [`${base}/my%20w/projects/p%201`, 'PATCH', { before: 'p 2' }],
+        [`${base}/my%20w/projects/p%202`, 'PATCH', { before: null }],
       ].map(([url, method, body]) => [
         url,
         {
@@ -131,6 +138,9 @@ describe('the workspaces’ changes', () => {
       await addKnownProject('w', 'default', id),
       await removeProject(id, 'p'),
       await removeProject('w', id),
+      await moveProject(id, 'p', null),
+      await moveProject('w', id, null),
+      await moveProject('w', 'p', id),
       await pruneWorkspace(id),
     ];
     for (const result of results)

@@ -9,7 +9,7 @@ use std::path::Path;
 
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
-use atm_lib::workspaces::{NewWorkspace, WorkspaceChange};
+use atm_lib::workspaces::{NewWorkspace, ProjectPlace, WorkspaceChange};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use specta::Type;
@@ -290,6 +290,28 @@ pub async fn remove_workspace_project<R: Runtime>(
         &app,
         remove_project_in(&state.workspaces, &workspace, &project),
     )
+}
+
+/// A project moved in a workspace's order (ATM-904: the sidebar's Projects section): just before `before`, or last
+/// without one. `{workspace, projects}`, the order after.
+///
+/// # Errors
+/// No such workspace or project, `before` the project itself, the state folder's lock or the file.
+#[tauri::command]
+#[specta::specta]
+pub async fn move_workspace_project<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    before: Option<ProjectId>,
+) -> Result<Json, AppError> {
+    let moved = state
+        .workspaces
+        .move_listed_project(&workspace, &project, &ProjectPlace { before })
+        .map(|order| json!(order))
+        .map_err(AppError::from);
+    changed(&app, moved)
 }
 
 /// The projects whose folder is gone removed from a workspace (`atm workspace prune`).

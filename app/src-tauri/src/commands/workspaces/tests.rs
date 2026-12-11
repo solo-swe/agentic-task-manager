@@ -170,6 +170,26 @@ fn a_project_is_added_by_its_id_or_folder_and_removed() {
     .expect("added");
     assert_eq!(members(&app, "work").len(), 2, "{}", folder.0);
 
+    // ATM-904: the second moved before the first, the order after answered
+    let listed = members(&app, "work");
+    let (one, two) = (
+        listed[0].as_str().expect("its ID").to_owned(),
+        listed[1].as_str().expect("its ID").to_owned(),
+    );
+    let moved = block_on(move_workspace_project(
+        app.handle().clone(),
+        app.state(),
+        workspace_id("work"),
+        project_id(&two),
+        Some(project_id(&one)),
+    ))
+    .expect("moved");
+    assert_eq!(
+        moved.0,
+        json!({"workspace": "work", "projects": [two, one]})
+    );
+    assert_eq!(members(&app, "work"), [json!(two), json!(one)]);
+
     let first = members(&app, "work")[0]
         .as_str()
         .expect("its ID")
@@ -314,6 +334,17 @@ fn a_change_atm_lib_refuses_is_its_kind_and_writes_nothing() {
                 state(),
                 workspace_id("work"),
                 project_id("p9"),
+            )),
+            "not_found",
+        ),
+        (
+            "a project it doesn't list moved",
+            block_on(move_workspace_project(
+                handle(),
+                state(),
+                workspace_id("work"),
+                project_id("p9"),
+                None,
             )),
             "not_found",
         ),

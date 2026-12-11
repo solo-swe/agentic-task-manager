@@ -21,6 +21,21 @@ pub struct KnownProject {
     pub project: ProjectId,
 }
 
+/// Where a project goes in its workspace's order (ATM-904, the server's PATCH body): just before `before`, or last
+/// without one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectPlace {
+    pub before: Option<ProjectId>,
+}
+
+/// A workspace's projects in the user's order, after one moved (ATM-904).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectOrder {
+    pub workspace: WorkspaceId,
+    pub projects: Vec<ProjectId>,
+}
+
 /// What adding a folder the user picked did (ATM-840).
 #[derive(Debug, Clone, PartialEq)]
 pub enum FolderAddition {
@@ -83,6 +98,26 @@ impl Workspaces {
             Error::NotFound(format!("no project {project} in the workspace {id}"))
         })?;
         found.remove_project(project.as_str(), &entry.folder())
+    }
+
+    /// Move project `project` of workspace `id` to `place` in its order (ATM-904: the sidebar's Projects section, the
+    /// web app's chooser): the workspace's projects in their order afterwards.
+    ///
+    /// # Errors
+    /// No such workspace or project, `before` the project itself, the state folder's lock or the file.
+    pub fn move_listed_project(
+        &self,
+        id: &WorkspaceId,
+        project: &ProjectId,
+        place: &ProjectPlace,
+    ) -> Result<ProjectOrder> {
+        let projects = self
+            .workspace(id)?
+            .move_project(project, place.before.as_ref())?;
+        Ok(ProjectOrder {
+            workspace: id.clone(),
+            projects,
+        })
     }
 
     /// Add to workspace `id` the project `project` of workspace `from` (ATM-840): a project atm knows, named by its ID

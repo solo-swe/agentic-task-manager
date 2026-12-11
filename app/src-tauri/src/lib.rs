@@ -38,8 +38,8 @@ use commands::{
     set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
 };
 use commands::{
-    add_workspace_project, create_workspace, delete_workspace, edit_workspace, prune_workspace,
-    remove_workspace_project, set_up_workspace_project,
+    add_workspace_project, create_workspace, delete_workspace, edit_workspace,
+    move_workspace_project, prune_workspace, remove_workspace_project, set_up_workspace_project,
 };
 use commands::{customization, customize};
 use commands::{project_timeline, timeline};
@@ -129,6 +129,7 @@ macro_rules! app_commands {
             delete_workspace::<$runtime>,
             add_workspace_project::<$runtime>,
             set_up_workspace_project::<$runtime>,
+            move_workspace_project::<$runtime>,
             remove_workspace_project::<$runtime>,
             prune_workspace::<$runtime>,
             choose_folder::<$runtime>,

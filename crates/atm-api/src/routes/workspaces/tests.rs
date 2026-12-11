@@ -274,6 +274,28 @@ fn each_change_writes_and_answers_its_status_and_body() {
         "the project stays"
     );
 
+    // ATM-904: a project moves in its workspace's order, the order after answered
+    let first = change(
+        &projects,
+        "PATCH",
+        "/api/v2/workspaces/default/projects/app",
+        json!({"before": "p1"}),
+    );
+    check(&first, StatusCode::OK);
+    assert_eq!(
+        first.unstamped(),
+        json!({"workspace": "default", "projects": ["app", "p1", "p2"]})
+    );
+    assert_eq!(listed_in(&projects, "default"), ["app", "p1", "p2"]);
+    let last = change(
+        &projects,
+        "PATCH",
+        "/api/v2/workspaces/default/projects/app",
+        json!({"before": null}),
+    );
+    check(&last, StatusCode::OK);
+    assert_eq!(listed_in(&projects, "default"), ["p1", "p2", "app"]);
+
     let deleted = change(&projects, "DELETE", "/api/v2/workspaces/home", json!({}));
     check(&deleted, StatusCode::OK);
     assert_eq!(
@@ -357,6 +379,18 @@ fn a_change_atm_lib_refuses_is_its_status_and_writes_nothing() {
             json!({}),
             StatusCode::NOT_FOUND,
         ),
+        (
+            "PATCH",
+            "/api/v2/workspaces/default/projects/p1",
+            json!({"before": "nope"}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "PATCH",
+            "/api/v2/workspaces/default/projects/p1",
+            json!({"before": "p1"}),
+            StatusCode::BAD_REQUEST,
+        ),
     ] {
         let got = change(&projects, method, path, body.clone());
         assert_eq!(got.status, status, "{method} {path} {body}: {}", got.json());
@@ -401,6 +435,11 @@ fn a_body_that_isnt_the_request_is_a_400_and_writes_nothing() {
             "POST",
             "/api/v2/workspaces/work/projects",
             json!({"project": "p1"}),
+        ),
+        (
+            "PATCH",
+            "/api/v2/workspaces/default/projects/p1",
+            json!({"before": "p2", "after": "p2"}),
         ),
     ] {
         let got = change(&projects, method, path, body.clone());

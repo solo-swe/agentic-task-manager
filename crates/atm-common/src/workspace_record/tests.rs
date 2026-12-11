@@ -155,6 +155,46 @@ fn projects_are_added_last_found_by_their_folder_and_removed_keeping_the_order()
     assert_eq!(workspace.take(|_| false), []);
 }
 
+/// ATM-904: a project moves before another, or last; a move that changes nothing says so; one before itself, or of or
+/// before a project it doesn't list, is refused and moves nothing
+#[test]
+fn a_project_moves_before_another_or_last_and_a_move_it_cant_make_is_refused() {
+    let mut workspace = WorkspaceRecord::empty();
+    for id in ["a", "b", "c"] {
+        workspace.add(entry(id));
+    }
+    let (a, b, c) = (project_id("a"), project_id("b"), project_id("c"));
+    assert!(workspace.move_project(&c, Some(&a)).unwrap());
+    assert_eq!(ids(&workspace), ["c", "a", "b"]);
+    assert!(workspace.move_project(&c, None).unwrap());
+    assert_eq!(ids(&workspace), ["a", "b", "c"]);
+    assert!(
+        !workspace.move_project(&a, Some(&b)).unwrap(),
+        "already there"
+    );
+    assert!(!workspace.move_project(&c, None).unwrap(), "already last");
+    assert!(workspace.move_project(&a, Some(&c)).unwrap());
+    assert_eq!(ids(&workspace), ["b", "a", "c"]);
+    let refused = [
+        (
+            workspace.move_project(&a, Some(&a)),
+            "a can't move before itself",
+        ),
+        (
+            workspace.move_project(&project_id("x"), None),
+            "no project x here",
+        ),
+        (
+            workspace.move_project(&a, Some(&project_id("y"))),
+            "no project y here",
+        ),
+    ];
+    for (outcome, why) in refused {
+        assert_eq!(outcome.unwrap_err().to_string(), why);
+    }
+    assert_eq!(ids(&workspace), ["b", "a", "c"]);
+}
+
 #[test]
 fn the_look_gives_what_is_set_and_an_icon_only_when_it_is_a_workspace_icon() {
     let mut workspace = WorkspaceRecord::empty();

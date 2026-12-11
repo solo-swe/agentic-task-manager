@@ -103,6 +103,72 @@ fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
     }
 }
 
+/// ATM-904: a project moves in its workspace's order, before another or last, the order after given; the other
+/// workspaces keep theirs; a move of or before a project it doesn't list, before itself, or in a workspace that isn't
+/// there is refused
+#[test]
+fn a_listed_project_moves_in_its_workspaces_order() {
+    let home = TestDir::new();
+    let workspaces = Workspaces::at(home.path());
+    let work = workspace_named("work");
+    workspaces.create(&work).unwrap();
+    for name in ["app", "lib", "web"] {
+        let folder = a_project(home.path(), name);
+        workspaces.add_folder(&work, &folder).unwrap();
+        workspaces
+            .default_workspace()
+            .add_project(Some(&folder.to_string_lossy()), home.path())
+            .unwrap();
+    }
+    let place = |before: Option<&str>| super::ProjectPlace {
+        before: before.map(project_named),
+    };
+    let moved = workspaces
+        .move_listed_project(&work, &project_named("web-id"), &place(Some("app-id")))
+        .unwrap();
+    assert_eq!(
+        json!(moved),
+        json!({"workspace": "work", "projects": ["web-id", "app-id", "lib-id"]})
+    );
+    assert_eq!(
+        ids_in(&workspaces.get(&work).unwrap()),
+        vec!["web-id", "app-id", "lib-id"]
+    );
+    let last = workspaces
+        .move_listed_project(&work, &project_named("web-id"), &place(None))
+        .unwrap();
+    assert_eq!(
+        json!(last)["projects"],
+        json!(["app-id", "lib-id", "web-id"])
+    );
+    assert_eq!(
+        ids_in(&workspaces.default_workspace()),
+        vec!["app-id", "lib-id", "web-id"],
+        "the other workspace keeps its order"
+    );
+    for (w, p, before) in [
+        ("nope", "app-id", None),
+        ("work", "nope", None),
+        ("work", "app-id", Some("nope")),
+    ] {
+        assert!(
+            matches!(
+                workspaces.move_listed_project(
+                    &workspace_named(w),
+                    &project_named(p),
+                    &place(before)
+                ),
+                Err(Error::NotFound(_))
+            ),
+            "{w} {p} {before:?}"
+        );
+    }
+    assert!(matches!(
+        workspaces.move_listed_project(&work, &project_named("app-id"), &place(Some("app-id"))),
+        Err(Error::Invalid(_))
+    ));
+}
+
 #[test]
 fn a_picked_folder_joins_with_its_project_a_folder_in_it_too() {
     let home = TestDir::new();

@@ -4,9 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ProjectEntry;
 use crate::json_record::{Layout, json_record, lenient, lenient_elements};
 use crate::workspace_icons::is_workspace_icon;
+use crate::{ProjectEntry, ProjectId};
 
 mod changes;
 
@@ -210,6 +210,37 @@ impl WorkspaceRecord {
             .partition(|entry| leaving(entry));
         self.projects = kept;
         gone
+    }
+
+    /// Project `project` just before `before`, or last without one: the user's order of its projects, as the
+    /// sidebar's Projects section and the web app's project chooser show it (ATM-904). Whether it moved.
+    ///
+    /// # Errors
+    /// `Invalid` for `before` the project itself; `NotFound` for either not listed.
+    pub fn move_project(
+        &mut self,
+        project: &ProjectId,
+        before: Option<&ProjectId>,
+    ) -> crate::Result<bool> {
+        let unknown = |id: &ProjectId| crate::Error::NotFound(format!("no project {id} here"));
+        if before == Some(project) {
+            return Err(crate::Error::Invalid(format!(
+                "{project} can't move before itself"
+            )));
+        }
+        let place = |id: &ProjectId| self.projects.iter().position(|e| e.id() == Some(id));
+        let from = place(project).ok_or_else(|| unknown(project))?;
+        if let Some(before) = before
+            && place(before).is_none()
+        {
+            return Err(unknown(before));
+        }
+        let entry = self.projects.remove(from);
+        let to = before
+            .and_then(|b| self.projects.iter().position(|e| e.id() == Some(b)))
+            .unwrap_or(self.projects.len());
+        self.projects.insert(to, entry);
+        Ok(to != from)
     }
 
     /// How it looks. An icon that isn't one of the workspace icons (an emoji from before ATM-885) isn't given: the

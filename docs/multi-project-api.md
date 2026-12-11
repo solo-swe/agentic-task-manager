@@ -395,6 +395,8 @@ old parameters from its hash and moves to the new address.
   - `set_up_workspace_project(workspace, path)`: `atm db init`'s work in that folder (the project named after it),
     then added to the workspace and `default`. It answers `{result, project, damaged, set_up}`; a folder that has a
     project is only added.
+  - `move_workspace_project(workspace, project, before)` (ATM-904): answers `{workspace, projects}`, its projects’ IDs
+    in their order after the move.
   - `remove_workspace_project(workspace, project)`: answers `{removed, damaged}`.
   - `prune_workspace(workspace)`: answers `{removed, damaged}`.
   - `choose_folder()`: the system's folder dialog over the calling window. It answers the folder's path, or `null` when
@@ -409,6 +411,7 @@ old parameters from its hash and moves to the new address.
   | PATCH | `/api/v2/workspaces/<w>` | `{name?, icon?, color?, order?: {before?}}` | `200 {workspace, name?, icon?, color?, order?}` |
   | DELETE | `/api/v2/workspaces/<w>` | `{}` | `200 {workspace, deleted: true}`; never `default` |
   | POST | `/api/v2/workspaces/<w>/projects` | `{workspace, project}` | `201 {result: "added", project, damaged}`, or `200` when it was there |
+  | PATCH | `/api/v2/workspaces/<w>/projects/<p>` | `{before}` (a project ID, or null for last) | `200 {workspace, projects}`, the order after (ATM-904) |
   | DELETE | `/api/v2/workspaces/<w>/projects/<p>` | `{}` | `200 {removed, damaged}` |
 
   - **No path:** a project joins by its ID in a workspace that lists it, never by a path; a folder is the app's alone.

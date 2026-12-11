@@ -171,6 +171,19 @@ export function removeProject(id: string, project: string): Promise<ChangeResult
   });
 }
 
+/** Project `project` of workspace `id` moved in its order (ATM-904, the Projects section): before `before`, or last
+ * with null */
+export function moveProject(id: string, project: string, before: string | null): Promise<ChangeResult> {
+  if (dotted(id, project) || (before !== null && dotted(before))) return Promise.resolve(refused());
+  return send({
+    command: 'move_workspace_project',
+    args: { workspace: id, project, before },
+    method: 'PATCH',
+    resource: `${at(id)}/projects${at(project)}`,
+    body: { before },
+  });
+}
+
 /** The projects whose folder is gone, removed from workspace `id`: the app's only (the server has no route for it) */
 export function pruneWorkspace(id: string): Promise<ChangeResult> {
   if (!inApp)

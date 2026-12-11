@@ -11583,13 +11583,13 @@
       "description": "As the design says:\n- The sidebar gets a **Projects** section above Pinned and Open: the workspace's projects, reorderable, permanent (no unpin, no unfreeze, no snowflake), the full name with the sidebar open and the project's logo when it's closed. A project opens with its enabled tabs in the person's order. **All Projects** shows last, only when the workspace has more than one project.\n- **+ New Tab** goes; CRs, documents and task details opened from links still land in Pinned and Open as new tabs.\n- The **Project-focused / Tab-focused** layout option goes: one layout.\n- The **web app** has no sidebar: its project chooser is in the chevron menu, and it follows the same customizations.\n\n## Tests\nComponent tests for the section (one project, several, reordering, collapsed with logos), e2e for the app shell and the web app; the upgrade from a saved layout choice and open tabs.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T10:59:10Z",
+      "updated_at": "2026-12-11T11:21:02Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11629,7 +11629,9 @@
           "text": "CR-324 changed ATM-903: no per-project views for now, one Project view for every project. So the project row Customize ATM view… from my earlier note is out. The dialog opens with customization.open() and has no project section.",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-11T11:21:02Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0d70851cec",
@@ -15084,7 +15086,7 @@
       "description": "What atm keeps per user is read and written by naming paths in the state folder directly, above atm-db, the same design leak the customization had (ATM-903): only a store's file backend should know where things go, as the `WorkspaceStore` does.\n\nWhere it happens today:\n- `crates/atm-lib/src/project/folder.rs`: builds `FileWorkspaceStore::at(state_dir)` itself instead of using the runtime's `WorkspaceStore`, so a memory runtime's project still reaches the files.\n- `crates/atm-lib/src/review_drafts.rs`: a reviewer's drafts at `state_dir/drafts`.\n- `crates/atm-lib/src/review_listen/cursor.rs` and `review_listen/work.rs`: the review watch's cursor and its known commit files, by path.\n- `crates/atm-lib/src/agents.rs`: the harness installs' state path.\n- `Project::state_dir()` (`crates/atm-lib/src/project.rs`) and `ProjectRuntime::state_dir()`, which hand the path out; and in atm-api `server.rs` (the server record) and `lib.rs` (the home id).\n\n## Do\n- Give each of these a store in atm-db that names what it keeps (drafts, the review watch's cursor, the server record, …), with a file backend and a memory one, as parts of the runtime; atm-lib and the front ends use the stores.\n- Remove `state_dir()` from `Project` and narrow it on `ProjectRuntime`; keep it only where the configuration itself needs the folder (the file backends, the lock, the home id if it can't be a store's).\n- `docs/layered-architecture.md` and ADR-013 §5 say the rule: nothing above atm-db names a path in the state folder.\n\n## Tests\nEach store's backends unit-tested (the file one in a `TestDir`), the moved callers' tests on `MemoryRuntime` with no folder, and a check (a test or a clippy-style grep in `tests/checks/`) that atm-lib, atm-api, atm-cli and the app don't call `state_dir()` outside the allowed places. Coverage stays at 100%.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/project/folder.rs",
@@ -15095,7 +15097,7 @@
         "crates/atm-api/src/server.rs"
       ],
       "created_at": "2026-12-11T10:04:27Z",
-      "updated_at": "2026-12-11T10:42:14Z",
+      "updated_at": "2026-12-11T11:21:00Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15110,7 +15112,24 @@
       ],
       "number": 959,
       "started_at": "2026-12-11T10:42:14Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "546e7fc2f2c1af334668d83b029e8df984bfb22b",
+      "code_reviews": [
+        {
+          "id": "01a264d5-c4d2-776d-a8b1-404a07fb0f05",
+          "ref": "CR-325"
+        }
+      ],
+      "review_requested_at": "2026-12-11T11:21:00Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T11:21:00Z",
+          "kind": "review",
+          "text": "CR-325: What atm keeps for its user in atm-db stores, parts of the runtime",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a264b0-0b4b-7741-b6a3-e5b834cb7d80",

@@ -266,6 +266,29 @@ impl Workspace {
         )
     }
 
+    /// Move project `project` just before `before`, or last without one (ATM-904: the Projects section's order, the
+    /// user's): its projects' IDs in their order afterwards.
+    ///
+    /// # Errors
+    /// What [`atm_common::WorkspaceRecord::move_project`] refuses, the store.
+    pub fn move_project(
+        &self,
+        project: &ProjectId,
+        before: Option<&ProjectId>,
+    ) -> Result<Vec<ProjectId>> {
+        let mut order = Err(Error::NotFound(format!("no workspace {}", self.id)));
+        self.store().update(&self.id, &mut |record| {
+            let moved = record.move_project(project, before)?;
+            order = Ok(record
+                .projects()
+                .iter()
+                .filter_map(|e| e.id().cloned())
+                .collect());
+            Ok(moved)
+        })?;
+        order
+    }
+
     /// Remove the projects whose task folder is gone.
     ///
     /// # Errors

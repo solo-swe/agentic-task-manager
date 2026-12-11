@@ -10,6 +10,7 @@
 //! | PATCH | `…/<w>` | `{name?, icon?, color?, order?: {before?}}` | its look, its place, or both |
 //! | DELETE | `…/<w>` | `{}` | it deleted; its projects stay |
 //! | POST | `…/<w>/projects` | `{workspace, project}` | a project atm knows joins it, by its ID in that workspace |
+//! | PATCH | `…/<w>/projects/<p>` | `{before}` | a project moves in its order: before `before`, or last for null |
 //! | DELETE | `…/<w>/projects/<p>` | `{}` | a project leaves it; its folder and tasks stay |
 //!
 //! A project joins by its ID only, never by a path: a folder is the app's alone (its picker).
@@ -18,7 +19,9 @@ use atm_common::Instant;
 use atm_common::json_text::to_json;
 use atm_common::workspace_record::Registration;
 use atm_lib::Workspace;
-use atm_lib::workspaces::{KnownProject, NewWorkspace, WorkspaceChange, project_id, workspace_id};
+use atm_lib::workspaces::{
+    KnownProject, NewWorkspace, ProjectPlace, WorkspaceChange, project_id, workspace_id,
+};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
@@ -47,6 +50,7 @@ enum Route<'a> {
     Change(&'a str),
     Delete(&'a str),
     AddProject(&'a str),
+    MoveProject(&'a str, &'a str),
     RemoveProject(&'a str, &'a str),
 }
 
@@ -61,6 +65,7 @@ fn route<'a>(
         ("PATCH", [w]) => Route::Change(w),
         ("DELETE", [w]) => Route::Delete(w),
         ("POST", [w, "projects"]) => Route::AddProject(w),
+        ("PATCH", [w, "projects", p]) => Route::MoveProject(w, p),
         ("DELETE", [w, "projects", p]) => Route::RemoveProject(w, p),
         (_, [] | [_] | [_, "projects"] | [_, "projects", _]) => {
             return Err((StatusCode::METHOD_NOT_ALLOWED, "not with this method"));
@@ -169,6 +174,13 @@ pub fn serve_workspace_change(
             };
             answer(status, added, now)
         }
+        Route::MoveProject(w, p) => answer(
+            StatusCode::OK,
+            body.object_request::<ProjectPlace>().and_then(|place| {
+                workspaces.move_listed_project(&workspace_id(w)?, &project_id(p)?, &place)
+            }),
+            now,
+        ),
         Route::RemoveProject(w, p) => answer(
             StatusCode::OK,
             body.object_request::<JsonObject>()
