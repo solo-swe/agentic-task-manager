@@ -1,5 +1,6 @@
 // The user's customization (docs/ui-simplification-design.md §5.1, ATM-903): which tabs each view shows, in which
-// order, and which chips task cards show, in which order, each as text or color (§5.2, ATM-905). A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
+// order, which chips task cards show, in which order, each as text or color (§5.2, ATM-905), and how the headers'
+// Progress and Activity pills show (§5.3, ATM-906). A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
 // shows, and the All Projects view. One at least is always shown. atm keeps it (api/customization.ts); what it answers,
 // or the page's own copy, is read here as atm reads it: a tab this dashboard doesn't know left out, one it lacks added
 // hidden at the end, a view showing nothing its default; the chips the same way, though cards may show none.
@@ -33,6 +34,11 @@ export interface CardChip {
   look: ChipLook;
 }
 
+/** How the headers' Progress and Activity pills show: not at all; as plain information with its tooltip, not a button
+ * (a new user's); or as buttons that open their popups */
+export const PILL_STYLES = ['hidden', 'basic', 'advanced'] as const;
+export type PillStyle = (typeof PILL_STYLES)[number];
+
 export type ProjectView = ViewTab<ViewId>[];
 export type AllProjectsView = ViewTab<OverviewTab>[];
 
@@ -45,6 +51,8 @@ export interface Customization {
   timeline_strip: boolean;
   /** The chips task cards show, in their order, each as text or color: every chip, shown or not */
   card_chips: CardChip[];
+  /** How the headers' Progress and Activity pills show */
+  pills: PillStyle;
 }
 
 /** The page a view is of: a project's (every project's), or All Projects' */
@@ -68,6 +76,7 @@ export function defaultCustomization(): Customization {
     all_projects_view: viewOf(ALL_TABS, ['projects']),
     timeline_strip: false,
     card_chips: chipsOf(CARD_CHIPS, ['priority']),
+    pills: 'basic',
   };
 }
 
@@ -79,6 +88,7 @@ export function everything(): Customization {
     all_projects_view: viewOf(ALL_TABS, ALL_TABS),
     timeline_strip: true,
     card_chips: chipsOf(CARDS_AS_THEY_WERE, CARDS_AS_THEY_WERE),
+    pills: 'advanced',
   };
 }
 
@@ -124,6 +134,7 @@ export function readCustomization(value: unknown): Customization {
     all_projects_view: viewFrom(record.all_projects_view, ALL_TABS) ?? defaults.all_projects_view,
     timeline_strip: typeof record.timeline_strip === 'boolean' ? record.timeline_strip : defaults.timeline_strip,
     card_chips: chipsFrom(record.card_chips) ?? defaults.card_chips,
+    pills: PILL_STYLES.includes(record.pills as PillStyle) ? (record.pills as PillStyle) : defaults.pills,
   };
 }
 

@@ -160,6 +160,26 @@ describe('CustomizationSection', () => {
     expect(api.saved).toHaveLength(6);
   });
 
+  it('the pills: one of hidden, basic and advanced, basic for a new user; another chosen at once and sent', async () => {
+    const { container } = render(CustomizationSection);
+    const chosen = () =>
+      [...container.querySelectorAll<HTMLInputElement>('#customize-pills input[type=radio]')]
+        .filter((r) => r.checked)
+        .map((r) => r.value);
+    expect(
+      [...container.querySelectorAll('#customize-pills label')].map((l) => l.textContent!.trim().split(':')[0]),
+    ).toEqual(['Hidden', 'Basic', 'Advanced']);
+    expect(chosen()).toEqual(['basic']);
+    await fireEvent.click(container.querySelector('#customize-pills-advanced')!);
+    await settle();
+    expect(customization.value.pills).toBe('advanced');
+    expect(chosen()).toEqual(['advanced']);
+    await fireEvent.click(container.querySelector('#customize-pills-hidden')!);
+    await settle();
+    expect(customization.value.pills).toBe('hidden');
+    expect(api.saved).toHaveLength(2);
+  });
+
   it('Show everything asks first: Cancel (or Escape) changes nothing, confirmed it shows every tab', async () => {
     const { container } = render(CustomizationSection);
     await fireEvent.click(container.querySelector('#customize-everything')!);

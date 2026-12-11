@@ -46,6 +46,13 @@ const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/revi
 /** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
 const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
 
+/** Settings' Customize…, from the ⋯ popup (ATM-903) */
+export async function openCustomization(page: Page) {
+  await openMenu(page, '#settings-btn');
+  await page.locator('#customize-open').click();
+  await expect(page.locator('#customize-overlay')).toHaveClass(/open/);
+}
+
 /** The user's customization (ATM-903), read and replaced whole */
 const CUSTOMIZATION = /\/api\/v1\/customization(\?.*)?$/;
 /** The page's copy of it (customization.svelte.ts CUSTOMIZATION_COPY_KEY) */
@@ -70,21 +77,23 @@ const ALL_TABS = ['projects', 'board', 'list', 'reviews', 'timeline', 'progress'
 const chipsOf = (order: string[], shown = order) =>
   order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
 
-/** Every tab of every view, the timeline strip, and every chip on the cards as they were: the dashboard as it was
+/** Every tab of every view, the timeline strip, every chip on the cards as they were, and the pills as buttons: the dashboard as it was
  * before customization, which the specs written before it expect */
 export const EVERYTHING = {
   project_view: viewOf(PROJECT_TABS),
   all_projects_view: viewOf(ALL_TABS),
   timeline_strip: true,
   card_chips: chipsOf(['kind', 'priority', 'components', 'labels']),
+  pills: 'advanced',
 };
 
-/** A new user's: Kanban only, Overview only, no strip, the priority only on cards */
+/** A new user's: Kanban only, Overview only, no strip, the priority only on cards, the pills basic */
 export const DEFAULTS = {
   project_view: viewOf(PROJECT_TABS, ['kanban']),
   all_projects_view: viewOf(ALL_TABS, ['projects']),
   timeline_strip: false,
   card_chips: chipsOf(['priority', 'kind', 'labels', 'components'], ['priority']),
+  pills: 'basic',
 };
 
 /** An inbox item, as atm keeps it */

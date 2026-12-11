@@ -1,5 +1,6 @@
 //! What a user chose of how atm shows itself to them (docs/ui-simplification-design.md §5, §6; ATM-903): which tabs
-//! each view shows, in which order, and which chips task cards show, in which order and how (ATM-905). Everyone has their own, the same in the app and every browser, and none of it is
+//! each view shows, in which order, which chips task cards show, in which order and how (ATM-905), and how the
+//! headers' Progress and Activity pills show (ATM-906). Everyone has their own, the same in the app and every browser, and none of it is
 //! in a project's files: atm keeps it per user (atm-db's `CustomizationStore`).
 //!
 //! What is kept is a [`CustomizationRecord`], read leniently: a field of the wrong type reads as not set, and the
@@ -109,6 +110,19 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
     Ok(())
 }
 
+/// How the Progress and Activity pills at the right of a page's header show (§5.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PillStyle {
+    /// Not at all.
+    Hidden,
+    /// What they show as plain information, its tooltip saying what it is: not a button, no popup. A new user's.
+    #[default]
+    Basic,
+    /// Buttons that open their popups.
+    Advanced,
+}
+
 /// A tab of a view, and whether the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewTab {
@@ -210,17 +224,20 @@ pub struct Customization {
     pub timeline_strip: bool,
     /// The chips task cards show, in their order, each as text or color: every chip this atm has, shown or not.
     pub card_chips: Vec<CardChip>,
+    /// How the headers' Progress and Activity pills show.
+    pub pills: PillStyle,
 }
 
 impl Default for Customization {
-    /// A new user's (§5.1, §5.2): projects show Kanban only, All Projects its Overview only, without the timeline
-    /// strip; cards their priority only, as text.
+    /// A new user's (§5.1 to §5.3): projects show Kanban only, All Projects its Overview only, without the timeline
+    /// strip; cards their priority only, as text; the pills basic.
     fn default() -> Self {
         Self {
             project_view: Page::Project.default_view(),
             all_projects_view: Page::AllProjects.default_view(),
             timeline_strip: false,
             card_chips: default_card_chips(),
+            pills: PillStyle::default(),
         }
     }
 }
@@ -267,6 +284,12 @@ pub struct CustomizationRecord {
         skip_serializing_if = "Option::is_none"
     )]
     card_chips: Option<Vec<CardChip>>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pills: Option<PillStyle>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -295,6 +318,7 @@ impl CustomizationRecord {
                 .card_chips
                 .as_deref()
                 .map_or_else(default_card_chips, card_chips_from),
+            pills: self.pills.unwrap_or_default(),
         }
     }
 
@@ -309,6 +333,7 @@ impl CustomizationRecord {
             "all_projects_view",
             "timeline_strip",
             "card_chips",
+            "pills",
         ] {
             self.layout.forget(name);
         }
@@ -316,6 +341,7 @@ impl CustomizationRecord {
         self.all_projects_view = Some(customization.all_projects_view.clone());
         self.timeline_strip = Some(customization.timeline_strip);
         self.card_chips = Some(customization.card_chips.clone());
+        self.pills = Some(customization.pills);
         Ok(())
     }
 }

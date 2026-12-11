@@ -120,7 +120,7 @@ fn a_body_that_isnt_a_customization_is_a_400_and_nothing_is_kept() {
     let mut none_shown = with_list();
     none_shown["all_projects_view"][0]["shown"] = json!(false);
     let mut unknown_field = with_list();
-    unknown_field["pills"] = json!("advanced");
+    unknown_field["layout"] = json!("compact");
     let mut missing = with_list();
     missing.as_object_mut().unwrap().remove("project_view");
     let mut project_views = with_list();

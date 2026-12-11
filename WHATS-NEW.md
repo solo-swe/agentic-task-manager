@@ -4,8 +4,8 @@ The short version, for people using atm. The full list of changes, for developer
 
 ## [0.49.0] - 2026-12-13
 
-- Choose what you see: Customize… in the ⋯ menu picks the tabs projects and All Projects show, in your order, and the
-  chips on task cards, as text or color.
+- Choose what you see: Customize… in the ⋯ menu picks the tabs projects and All Projects show, in your order, the
+  chips on task cards, and the header's progress and activity pills.
 - A link to a tab you don't show still opens it, with Add to my tabs beside it.
 - Your choice follows you: the same in the app and every browser.
 - Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.

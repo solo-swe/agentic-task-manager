@@ -764,6 +764,15 @@ h1 {
   border-color: var(--accent);
   color: var(--text);
 }
+/* Basic (ATM-906, §5.3): plain information, drawn as text and not as a button: no border, no hover, no chevron */
+.widget-card.widget-basic,
+.widget-card.widget-basic:hover {
+  background: none;
+  border-color: transparent;
+  color: var(--text-muted);
+  padding: 0 var(--space-3);
+  cursor: default;
+}
 .widget-body {
   display: flex;
   align-items: center;

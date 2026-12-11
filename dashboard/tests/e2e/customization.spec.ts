@@ -1,17 +1,11 @@
 import type { Page } from '@playwright/test';
-import { DEFAULTS, EVERYTHING, expect, openDashboard, openMenu, test } from './helpers';
+import { DEFAULTS, EVERYTHING, expect, openCustomization, openDashboard, test } from './helpers';
 
 // Customization (ATM-903, docs/ui-simplification-design.md §5): which tabs a project and All Projects show, in which
 // order, kept by atm (the fixture's route) and the same in every window
 
 const tabNames = (page: Page, list = '#graph-section [role=tablist]') =>
   page.locator(`${list} [role=tab]`).allTextContents();
-/** Settings' Customize…, from the ⋯ popup */
-async function openCustomization(page: Page) {
-  await openMenu(page, '#settings-btn');
-  await page.locator('#customize-open').click();
-  await expect(page.locator('#customize-overlay')).toHaveClass(/open/);
-}
 
 test.describe('customization', () => {
   test('a new user’s defaults: a project shows its Kanban alone, no tab row; All projects its Overview, no strip', async ({

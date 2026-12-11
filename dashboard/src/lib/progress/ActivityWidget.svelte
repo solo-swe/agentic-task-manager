@@ -13,8 +13,10 @@
     STEPPED_PRESETS,
     type ActivityPreset,
     type ActivityRange,
+    type ActivitySeries,
   } from '../insights';
   import type { ClaimMap } from '../claims';
+  import { customization } from '../customization.svelte';
   import { dashboard } from '../state.svelte';
   import { timeUse } from '../timeuse';
   import type { Task } from '../types';
@@ -59,6 +61,9 @@
       : undefined,
   );
 
+  // As the user's customization has the pills (ATM-906, §5.3): hidden, basic (the sparkline as plain information, its
+  // tooltip saying what it is) or advanced (a button that opens the deep dive)
+  const pills = $derived(customization.value.pills);
   // Compact: completions per period (bars) with their rolling average (line, same scale). Click: the deep dive.
   // The pill charts the task files' completions alone, never the archive's (ATM-739, Hakan): the same chart every
   // time, whether a view has loaded the archive or not. The deep dive counts the archive too (D-5.2)
@@ -143,7 +148,56 @@
   onkeydown={(e) => e.key === 'Escape' && (open = false)}
 />
 
-{#if series}
+{#snippet sparkline(shown: ActivitySeries)}
+  <span class="widget-body">
+    <svg class="sparkline" width={W} height={H} viewBox="0 0 {W} {H}" aria-hidden="true">
+      {#each shown.buckets as b, i (b.start)}
+        {#if b.completed.length && group}
+          <!-- On the overview, stacked by project in their colors (T-328 review) -->
+          {#each group.order.filter((p) => b.byType[p]) as p, j (p)}
+            {@const below = group.order
+              .filter((q) => b.byType[q])
+              .slice(0, j)
+              .reduce((n, q) => n + b.byType[q], 0)}
+            <rect
+              class:ongoing={ongoing(b, dashboard.loadedAt)}
+              x={i * step + 1}
+              y={y(below + b.byType[p])}
+              width={Math.max(1, step - 2)}
+              height={y(below) - y(below + b.byType[p])}
+              fill={group.color(p)}
+            />
+          {/each}
+        {:else if b.completed.length}
+          <!-- The current period, not over yet, lighter: it would otherwise look like a drop -->
+          <rect
+            class:ongoing={ongoing(b, dashboard.loadedAt)}
+            x={i * step + 1}
+            y={y(b.completed.length)}
+            width={Math.max(1, step - 2)}
+            height={H - y(b.completed.length)}
+            rx="1.5"
+            fill="var(--series-remaining)"
+          />
+        {/if}
+      {/each}
+      <path d={avgPath} fill="none" stroke="var(--series-scope)" stroke-width="1.5" stroke-linejoin="round" />
+    </svg>
+  </span>
+{/snippet}
+
+{#if series && pills === 'basic'}
+  <div class="widget">
+    <span
+      class="widget-card activity-card widget-basic"
+      id="activity-card"
+      role="img"
+      title={sparklineTitle(series, dashboard.loadedAt, archiveLeftOut, false)}
+      aria-label="Activity: {series.totalCompleted} tasks completed{archiveLeftOut ? ', archived tasks left out' : ''}"
+      >{@render sparkline(series)}</span
+    >
+  </div>
+{:else if series && pills === 'advanced'}
   <div class="widget" bind:this={root}>
     <button
       class="widget-card activity-card"
@@ -153,41 +207,7 @@
       aria-label="Activity: {series.totalCompleted} tasks completed{archiveLeftOut ? ', archived tasks left out' : ''}"
       onclick={() => (open = !open)}
     >
-      <span class="widget-body">
-        <svg class="sparkline" width={W} height={H} viewBox="0 0 {W} {H}" aria-hidden="true">
-          {#each series.buckets as b, i (b.start)}
-            {#if b.completed.length && group}
-              <!-- On the overview, stacked by project in their colors (T-328 review) -->
-              {#each group.order.filter((p) => b.byType[p]) as p, j (p)}
-                {@const below = group.order
-                  .filter((q) => b.byType[q])
-                  .slice(0, j)
-                  .reduce((n, q) => n + b.byType[q], 0)}
-                <rect
-                  class:ongoing={ongoing(b, dashboard.loadedAt)}
-                  x={i * step + 1}
-                  y={y(below + b.byType[p])}
-                  width={Math.max(1, step - 2)}
-                  height={y(below) - y(below + b.byType[p])}
-                  fill={group.color(p)}
-                />
-              {/each}
-            {:else if b.completed.length}
-              <!-- The current period, not over yet, lighter: it would otherwise look like a drop -->
-              <rect
-                class:ongoing={ongoing(b, dashboard.loadedAt)}
-                x={i * step + 1}
-                y={y(b.completed.length)}
-                width={Math.max(1, step - 2)}
-                height={H - y(b.completed.length)}
-                rx="1.5"
-                fill="var(--series-remaining)"
-              />
-            {/if}
-          {/each}
-          <path d={avgPath} fill="none" stroke="var(--series-scope)" stroke-width="1.5" stroke-linejoin="round" />
-        </svg>
-      </span>
+      {@render sparkline(series)}
       <Icon name="chevron-down" size={14} />
     </button>
     {#if open}

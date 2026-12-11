@@ -11673,13 +11673,13 @@
       "description": "In Customization (per person): which chips task cards show (labels, components, priority, kind), in which order, and how each shows: as text, or as color. Default: priority only.\n\n## Tests\nUnit tests for the preference (defaults, each chip, order, text or color), component tests for the card with each setting, the Kanban e2e specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:22:20Z",
+      "updated_at": "2026-12-11T15:34:43Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11695,7 +11695,24 @@
         "IN-36"
       ],
       "started_at": "2026-12-11T15:22:20Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "33a834cf5d4d0a15e26935a8d95ed941fb9db172",
+      "code_reviews": [
+        {
+          "id": "01a265be-0c63-75f1-be2d-5f52521ca5ca",
+          "ref": "CR-330"
+        }
+      ],
+      "review_requested_at": "2026-12-11T15:34:43Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T15:34:43Z",
+          "kind": "review",
+          "text": "CR-330: Customization: the chips task cards show, their order and look",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0e70c94259",
@@ -11709,15 +11726,15 @@
       "description": "In Customization (per person), the progress and activity pills take one of three settings: **hidden** (not shown at all), **basic** (plain information, not a button and not clickable, still with its tooltip saying what it is) or **advanced** (buttons that open their popups, as today). The design gives the default.\n\n## Tests\nComponent tests for each setting (hidden, basic with its tooltip and no popup, advanced with its popup), e2e for the pills.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T20:19:13Z",
+      "updated_at": "2026-12-11T15:34:46Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11729,7 +11746,9 @@
       "number": 906,
       "from": [
         "IN-36"
-      ]
+      ],
+      "started_at": "2026-12-11T15:34:46Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0f1c8eb786",

@@ -67,7 +67,9 @@ pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
 pub use component::Component;
 pub use config::{ConfigFile, ConfigValues};
 pub use coordination::{Claim, CoordinationRecord};
-pub use customization::{CardChip, ChipLook, Customization, CustomizationRecord, ViewTab};
+pub use customization::{
+    CardChip, ChipLook, Customization, CustomizationRecord, PillStyle, ViewTab,
+};
 pub use date::Date;
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};

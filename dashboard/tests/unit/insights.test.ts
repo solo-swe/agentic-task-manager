@@ -181,6 +181,10 @@ describe('the sparkline tooltip (T-249)', () => {
       'Tasks completed per hour, all time: 3 (archived tasks left out) · the line is the average of the last 3 hours · ' +
         'click for details',
     );
+    // A basic pill opens nothing (ATM-906): no click
+    expect(sparklineTitle(s, T0 + 5 * H, false, false)).toBe(
+      'Tasks completed per hour, all time: 3 · the line is the average of the last 3 hours',
+    );
     const months = series([worked('a', 0, 1), worked('b', 0, 24 * 365 * 5)])!;
     expect(sparklineTitle(months, Date.parse('2040-01-01'))).toContain('the average of the last 3 periods of 30 days');
   });

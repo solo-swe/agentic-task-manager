@@ -8,6 +8,7 @@ import {
   isLastShown,
   move,
   moveBefore,
+  PILL_STYLES,
   readCustomization,
   rowOf,
   setShown,
@@ -45,6 +46,8 @@ describe('the defaults and Show everything', () => {
     // Cards: the priority only, as text; every chip listed in its order
     expect(showing(c.card_chips)).toEqual(['priority:text']);
     expect(c.card_chips.map((x) => x.chip)).toEqual(CARD_CHIPS);
+    // The pills plain information, not buttons
+    expect(c.pills).toBe('basic');
   });
 
   it('everything: every tab of both views, the strip, every chip as text in the order cards had them', () => {
@@ -53,6 +56,7 @@ describe('the defaults and Show everything', () => {
     expect(shownTabs(c.all_projects_view)).toEqual(ALL_TABS);
     expect(c.timeline_strip).toBe(true);
     expect(showing(c.card_chips)).toEqual(['kind:text', 'priority:text', 'components:text', 'labels:text']);
+    expect(c.pills).toBe('advanced');
   });
 });
 
@@ -118,6 +122,12 @@ describe('readCustomization', () => {
     expect(readCustomization({ card_chips: { priority: 'text' } }).card_chips).toEqual(
       defaultCustomization().card_chips,
     );
+  });
+
+  it('the pills by name; a name this build doesn’t have, or not a name, basic', () => {
+    for (const pills of PILL_STYLES) expect(readCustomization({ pills }).pills).toBe(pills);
+    for (const pills of ['floating', true, null, { style: 'hidden' }])
+      expect(readCustomization({ pills }).pills).toBe('basic');
   });
 
   it('a view showing nothing, or not a view, is its default; a strip that isn’t a boolean is off', () => {

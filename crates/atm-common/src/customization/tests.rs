@@ -59,6 +59,7 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
             ("components", false, ChipLook::Text),
         ]
     );
+    assert_eq!(customization.pills, PillStyle::Basic);
 }
 
 #[test]
@@ -72,6 +73,7 @@ fn a_saved_customization_reads_back_as_it_was_set() {
             chip("priority", false, ChipLook::Text),
             chip("kind", true, ChipLook::Text),
         ],
+        pills: PillStyle::Hidden,
     };
     let mut record = CustomizationRecord::default();
     record.set(&chosen).unwrap();
@@ -98,6 +100,22 @@ fn a_saved_customization_reads_back_as_it_was_set() {
             ("components", false, ChipLook::Text),
         ]
     );
+}
+
+#[test]
+fn the_pills_are_read_by_name_a_name_this_atm_doesnt_have_basic() {
+    for (kept, expected) in [
+        (json!("hidden"), PillStyle::Hidden),
+        (json!("basic"), PillStyle::Basic),
+        (json!("advanced"), PillStyle::Advanced),
+        (json!("floating"), PillStyle::Basic),
+        (json!(true), PillStyle::Basic),
+    ] {
+        let customization = record(json!({"pills": kept})).customization();
+        assert_eq!(customization.pills, expected, "{kept}");
+    }
+    let written = serde_json::to_value(Customization::default()).unwrap();
+    assert_eq!(written["pills"], json!("basic"));
 }
 
 #[test]
@@ -300,7 +318,7 @@ fn a_chip_is_written_with_its_look_by_name() {
 
 #[test]
 fn a_customization_with_a_field_it_doesnt_have_isnt_one() {
-    for field in ["pills", "project_views"] {
+    for field in ["layout", "project_views"] {
         let mut value = serde_json::to_value(Customization::default()).unwrap();
         value[field] = json!({});
         assert!(

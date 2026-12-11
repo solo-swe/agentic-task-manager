@@ -539,7 +539,8 @@ Which tabs the user's pages show, in which order, and which chips task cards sho
   "project_view": [{"tab": "kanban", "shown": true}, {"tab": "list", "shown": false}, …],
   "all_projects_view": [{"tab": "projects", "shown": true}, {"tab": "board", "shown": false}, …],
   "timeline_strip": false,
-  "card_chips": [{"chip": "priority", "shown": true, "look": "text"}, {"chip": "kind", "shown": false, "look": "text"}, …]
+  "card_chips": [{"chip": "priority", "shown": true, "look": "text"}, {"chip": "kind", "shown": false, "look": "text"}, …],
+  "pills": "basic"
 }
 ```
 
@@ -551,10 +552,14 @@ Which tabs the user's pages show, in which order, and which chips task cards sho
 - **`card_chips`** (ATM-905) is every chip a task card can show, in the user's order, each `shown` or not and its
   `look`, `text` (its name) or `color` (a swatch): `priority`, `kind`, `labels` and `components`. Showing none is
   allowed. By default, the priority only, as text.
+- **`pills`** (ATM-906) is how the headers' Progress and Activity pills show: `hidden`, `basic` (what they show as
+  plain information, its tooltip saying what it is, opening nothing; the default) or `advanced` (buttons that open
+  their details).
 - **A PUT is checked** before anything is kept: exactly these fields, every tab one its view has, none twice, one at
-  least shown; every chip one of the four, none twice, its look `text` or `color`. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
+  least shown; every chip one of the four, none twice, its look `text` or `color`; the pills one of the three. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
 - **Read leniently:** a tab or chip this atm doesn't know (a newer atm's) is left out of the answer, one missing is
-  added hidden at the end (a chip as text), and a view showing nothing is its default; what a newer atm keeps beside these fields stays through a
+  added hidden at the end (a chip as text), a view showing nothing is its default, and pills this atm doesn't name
+  are basic; what a newer atm keeps beside these fields stays through a
   change.
 - **`If-Match`** names the revision a change was made from: another window's change since is a `409`, never written
   over. Without it (or with `*`), the change is kept whatever the revision.

@@ -263,9 +263,9 @@ export const ongoing = (bucket: ActivityBucket, now: number) => bucket.end > now
 /**
  * The Activity sparkline's tooltip (docs/activity-popup-review.md §1): what the bars and the line are, and what the
  * current bucket has so far: "Tasks completed per day, all time: 236 · the line is the average of the last 3 days ·
- * this day so far: 12 · click for details".
+ * this day so far: 12 · click for details". A pill that opens nothing (basic, ATM-906) leaves out the click.
  */
-export function sparklineTitle(series: ActivitySeries, now: number, archiveLeftOut = false): string {
+export function sparklineTitle(series: ActivitySeries, now: number, archiveLeftOut = false, opens = true): string {
   const unit = series.unitLabel;
   // "day" → "days", "30 days" → "periods of 30 days"
   const counted = /^\d/.test(unit);
@@ -277,7 +277,7 @@ export function sparklineTitle(series: ActivitySeries, now: number, archiveLeftO
   const last = series.buckets.at(-1);
   if (last && ongoing(last, now))
     parts.push(`${counted ? `the current ${unit}` : `this ${unit}`} so far: ${last.completed.length}`);
-  return [...parts, 'click for details'].join(' · ');
+  return [...parts, ...(opens ? ['click for details'] : [])].join(' · ');
 }
 
 /**

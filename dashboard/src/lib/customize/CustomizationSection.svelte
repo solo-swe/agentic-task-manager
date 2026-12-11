@@ -2,7 +2,8 @@
   // Settings ▸ Customization (ATM-903, docs/ui-simplification-design.md §5): which tabs the user's pages show, in which
   // order. The project view, which every project shows, and the All Projects view with its Overview's timeline strip;
   // then the chips task cards show, in which order, each as text or color (ATM-905, §5.2). Show everything and Back to
-  // the defaults each ask first (§5.4). Every change shows at once and is kept by atm (§6).
+  // the defaults each ask first (§5.4); then how the Progress and Activity pills show (ATM-906, §5.3). Every change
+  // shows at once and is kept by atm (§6).
   import {
     CHIP_LABELS,
     chipRows,
@@ -14,6 +15,7 @@
     type CardChipName,
     type ChipLook,
     type Customization,
+    type PillStyle,
     type Page,
     type ViewTab,
   } from '../customization';
@@ -29,6 +31,11 @@
   const change = (next: Customization) => void customization.change(next);
   const changeView = (page: Page) => (view: ViewTab[]) => change(withView(c, page, view));
   const changeChips = (rows: ViewTab<CardChipName>[]) => change({ ...c, card_chips: withChipRows(c.card_chips, rows) });
+  const PILLS: { style: PillStyle; label: string }[] = [
+    { style: 'hidden', label: 'Hidden' },
+    { style: 'basic', label: 'Basic: plain information, with its tooltip' },
+    { style: 'advanced', label: 'Advanced: buttons that open their details' },
+  ];
   const lookOf = (chip: CardChipName) => c.card_chips.find((x) => x.chip === chip)?.look ?? 'text';
 
   function reset() {
@@ -102,6 +109,26 @@
     {/snippet}
   </ViewList>
 
+  <section class="customize-view" aria-labelledby="customize-pills-title">
+    <h4 class="menu-label" id="customize-pills-title">Progress and activity pills</h4>
+    <p class="menu-note">The two at the right of a page's header, beside the search.</p>
+    <div class="customize-tabs" id="customize-pills" role="radiogroup" aria-labelledby="customize-pills-title">
+      {#each PILLS as { style, label } (style)}
+        <label class="customize-option"
+          ><input
+            type="radio"
+            name="customize-pills"
+            id="customize-pills-{style}"
+            value={style}
+            checked={c.pills === style}
+            onchange={() => change({ ...c, pills: style })}
+          />
+          {label}</label
+        >
+      {/each}
+    </div>
+  </section>
+
   {#if customization.problem}
     <p class="customize-problem" id="customize-problem" role="alert">{customization.problem}</p>
   {/if}
@@ -111,8 +138,8 @@
     <div class="customize-confirm" id="customize-confirm" role="group" aria-label={action}>
       <p>
         {asking === 'everything'
-          ? 'Every tab of both views, the timeline strip, and every chip on cards?'
-          : 'Kanban only in projects, Overview only in All Projects, the priority only on cards?'}
+          ? 'Every tab of both views, the timeline strip, every chip on cards, and the pills as buttons?'
+          : 'Kanban only in projects, Overview only in All Projects, the priority only on cards, the pills basic?'}
       </p>
       <div class="customize-actions">
         <button

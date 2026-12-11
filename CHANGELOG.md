@@ -40,6 +40,12 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   is a choice too. A new user's cards show their priority only; _Show everything_ shows every chip as text, as cards
   were. Kept with the rest as `card_chips` (`{chip, shown, look}`), read leniently: a chip this atm doesn't know is
   left out, one missing added hidden.
+- **The Progress and Activity pills, hidden, basic or advanced** (ATM-906, §5.3): Customization's _Progress and
+  activity pills_ chooses how the two at the right of the header show: _Hidden_, not at all; _Basic_, the ring and its
+  share, and the sparkline, as plain information, not buttons, each named for screen readers and its tooltip saying
+  what it is (without _click for details_), opening nothing; _Advanced_, the buttons that open their details, as
+  before. A new user's are basic; _Show everything_ makes them advanced. Kept with the rest as `pills`, read
+  leniently: a style this atm doesn't name is basic.
 
 ### Changed
 
