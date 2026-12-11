@@ -126,7 +126,7 @@ flowchart TB
     CliFull["the CLI's ordinary commands: folder projects in a test folder, Claude Code's hook and a key's other users through the runtime, the labeler and color as functions of what they are given (ATM-951)"]:::done
     ReviewCli["the CLI's review commands on a fake repository, the reviews' working copies from the task store (ATM-952)"]:::done
     Waiting["waiting on the runtime's clock: Clock::wait and pause (WakeUp), FixedClock's scripted events; review watch, wait, the inbox's cursor time and the claim watcher on it (ATM-953)"]:::doing
-    Processes["Processes, a part of the runtime: atm service, claim hold (ATM-954)"]:::todo
+    Processes["Processes (atm-common), a part of the runtime: started, exists, command_line, signal, shell, user, start_detached, whoami; ProcessIdentity and CommandLine; FakeProcesses for tests, SystemProcesses (atm-fs adapters) for a real run; atm service's DashboardService, claim hold and migrate's old dashboard cleanup on it; atm-api's ports, server and stop signal adapters of their own (ATM-954)"]:::doing
     Mains["a thin main over a tested run, the CLI's and the app's (ATM-955)"]:::todo
     Close["the adapters on the allowlist, every floor at 100%, the review (ATM-956)"]:::todo
   end

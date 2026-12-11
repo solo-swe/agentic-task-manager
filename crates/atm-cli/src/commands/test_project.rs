@@ -5,9 +5,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::Task;
 use atm_common::environment::FakeEnvironment;
 use atm_common::test_dir::TestDir;
+use atm_common::{FakeProcesses, Task};
 use atm_lib::runtime::MemoryRuntime;
 use atm_lib::{MemoryStore, Project};
 use serde_json::{Map, Value, json};
@@ -50,11 +50,22 @@ pub fn folder(list: Value, archive: Value, meta: Value) -> WorkingFolder<'static
 /// A folder whose project holds `list`, in the worktree `/wt/main` on `main`, its clone's records (claims, completed,
 /// waiting, …) `records`.
 pub fn folder_with_records(list: Value, records: Value) -> WorkingFolder<'static> {
+    folder_with_records_among(list, records, FakeProcesses::default()).0
+}
+
+/// [`folder_with_records`], in an atm among `processes`, given back to see what was started.
+pub fn folder_with_records_among(
+    list: Value,
+    records: Value,
+    processes: FakeProcesses,
+) -> (WorkingFolder<'static>, Arc<FakeProcesses>) {
     let store = MemoryStore::new(tasks(list), Vec::new(), &Map::new())
         .expect("a store")
         .with_claims(&object(records))
         .with_here("/wt/main", "main");
-    in_memory(Path::new(NOWHERE), &runtime_of(store))
+    let runtime = runtime_of(store).among(processes);
+    let processes = Arc::clone(runtime.processes());
+    (in_memory(Path::new(NOWHERE), &runtime), processes)
 }
 
 /// A folder whose project holds `list` and `meta`, its inbox `items` (its archive empty).
@@ -257,6 +268,25 @@ pub fn project_folder_in(dir: &TestDir) -> WorkingFolder<'_> {
         .keeping_workspaces_in_state_folder()
         .in_environment(environment);
     WorkingFolder::in_runtime(dir.path(), runtime.runtime(), AGENT.into())
+}
+
+/// `dir` as a command's folder holding a project in files of its own, as [`project_folder_in`]'s, in an atm among
+/// `processes` whose state folder is `dir/state`; with the atm, for a test to see what was started and stopped and to
+/// script on its clock what happens meanwhile.
+pub fn folder_among(dir: &TestDir, processes: FakeProcesses) -> (WorkingFolder<'_>, MemoryRuntime) {
+    std::fs::create_dir_all(dir.path().join(atm_common::TASK_DIR)).expect("the task folder");
+    let home = dir.path().join("home").to_string_lossy().into_owned();
+    let state = dir.path().join("state");
+    let environment =
+        FakeEnvironment::of(&[("HOME", &home), ("ATM_STATE_DIR", &state.to_string_lossy())]);
+    let runtime = MemoryRuntime::default()
+        .at_iso(NOW)
+        .with_state_dir(dir.path())
+        .keeping_workspaces_in_state_folder()
+        .in_environment(environment)
+        .among(processes);
+    let folder = WorkingFolder::in_runtime(dir.path(), runtime.runtime(), AGENT.into());
+    (folder, runtime)
 }
 
 /// `dir` as a command's folder, in `runtime` (at [`NOW`]) with its workspaces kept in the files of its state folder in

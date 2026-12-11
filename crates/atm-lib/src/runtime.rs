@@ -7,9 +7,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::{
-    Clock, ConfigValues, Environment, ProjectAddress, Result, SystemClock, SystemEnvironment,
+    Clock, ConfigValues, Environment, Processes, ProjectAddress, Result, SystemClock,
+    SystemEnvironment,
 };
 use atm_db::{FileWorkspaceStore, WorkspaceStore};
+use atm_fs::processes::SystemProcesses;
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::{ListedWorkspace, ProjectRuntime};
@@ -30,6 +32,7 @@ pub struct AtmRuntime {
     schemes: ProjectSchemes,
     clock: Arc<dyn Clock>,
     environment: Arc<dyn Environment>,
+    processes: Arc<dyn Processes>,
     foreign: Arc<ForeignProjectCache>,
 }
 
@@ -75,8 +78,16 @@ impl AtmRuntime {
             schemes: ProjectSchemes::files(),
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
+            processes: Arc::new(SystemProcesses),
             foreign: Arc::default(),
         }
+    }
+
+    /// The same, among `processes`.
+    #[must_use]
+    pub fn with_processes(mut self, processes: Arc<dyn Processes>) -> Self {
+        self.processes = processes;
+        self
     }
 
     /// The same, on `clock`.
@@ -124,6 +135,12 @@ impl AtmRuntime {
         &self.environment
     }
 
+    /// The machine's processes, as it finds, starts and stops them (a test's runtime, the test's own).
+    #[must_use]
+    pub fn processes(&self) -> &Arc<dyn Processes> {
+        &self.processes
+    }
+
     /// The workspaces. Each call is a set of its own, with its own summaries: a front end keeps one.
     #[must_use]
     pub fn workspaces(&self) -> Workspaces {
@@ -154,6 +171,10 @@ impl ProjectRuntime for AtmRuntime {
 
     fn environment(&self) -> &Arc<dyn Environment> {
         &self.environment
+    }
+
+    fn processes(&self) -> &Arc<dyn Processes> {
+        &self.processes
     }
 
     fn state_dir(&self) -> &Path {

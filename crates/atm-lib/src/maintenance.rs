@@ -5,8 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use atm_common::{Clock, PathText, Result, SystemClock};
+use atm_common::{Clock, PathText, Processes, Result, SystemClock};
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
+use atm_fs::processes::SystemProcesses;
 use serde::Serialize;
 
 /// The JSON-in-git store's own operations, for the project at `root`, at its clock's time.
@@ -14,6 +15,7 @@ use serde::Serialize;
 pub struct StoreMaintenance {
     root: PathBuf,
     clock: Arc<dyn Clock>,
+    processes: Arc<dyn Processes>,
 }
 
 impl std::fmt::Debug for StoreMaintenance {
@@ -112,12 +114,14 @@ pub struct RenumberedTask {
 }
 
 impl StoreMaintenance {
-    /// The store's operations for the project at or above `folder`, on the system's clock.
+    /// The store's operations for the project at or above `folder`, on the system's clock, among the machine's
+    /// processes.
     #[must_use]
     pub fn at(folder: &Path) -> Self {
         Self {
             root: folder.to_path_buf(),
             clock: Arc::new(SystemClock),
+            processes: Arc::new(SystemProcesses),
         }
     }
 
@@ -125,6 +129,13 @@ impl StoreMaintenance {
     #[must_use]
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// The same, among `processes` (what migrate's cleanup asks and stops an old dashboard's server through).
+    #[must_use]
+    pub fn with_processes(mut self, processes: Arc<dyn Processes>) -> Self {
+        self.processes = processes;
         self
     }
 
@@ -176,7 +187,7 @@ impl StoreMaintenance {
     /// The task folder's checks, a file that can't be moved, read or written.
     pub fn migrate(&self, joining: Option<&Path>) -> Result<Migration> {
         let paths = self.paths()?;
-        let result = atm_db::jsongit::migrate::migrate(&paths, self.clock.now())?;
+        let result = atm_db::jsongit::migrate::migrate(&paths, self.clock.now(), &*self.processes)?;
         let tasks_exists = paths.tasks.is_file();
         if let Some(state_dir) = joining
             && tasks_exists

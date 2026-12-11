@@ -1,11 +1,14 @@
-//! What a project has of the atm it runs in (ADR-013 §5, ATM-929): its clock, its environment, its state folder, the
+//! What a project has of the atm it runs in (ADR-013 §5, ATM-929): its clock, its environment, the machine's processes
+//! (ATM-954), its state folder, the
 //! projects its workspaces list and opening them, and what it has read of them. Narrower than [`crate::AtmRuntime`],
 //! which implements it, so a project reaches nothing else of the runtime.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use atm_common::{Clock, Environment, ProjectAddress, ProjectEntry, Result, Revision, WorkspaceId};
+use atm_common::{
+    Clock, Environment, Processes, ProjectAddress, ProjectEntry, Result, Revision, WorkspaceId,
+};
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::Project;
@@ -28,6 +31,9 @@ pub trait ProjectRuntime: Send + Sync {
 
     /// Where environment variables come from.
     fn environment(&self) -> &Arc<dyn Environment>;
+
+    /// The machine's processes (ATM-954).
+    fn processes(&self) -> &Arc<dyn Processes>;
 
     /// atm's state folder.
     fn state_dir(&self) -> &Path;

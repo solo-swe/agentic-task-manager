@@ -2,12 +2,14 @@
 //! of several tasks grouped); what a task reference is. `atm service`'s decisions (ATM-927), on a state folder of the
 //! test's own: the record read, whether a server answering is the recorded one, whether a process is the one a record
 //! names, which servers aren't recorded, whether a server is outdated, the address shown, what a refusal or a dry run
-//! says. Starting, asking, signaling and stopping a server process is the CLI suite's.
+//! says. Starting, asking, signaling and stopping a server among the processes a test gives is `service`'s (ATM-954).
 
+use atm_common::FakeProcesses;
 use atm_common::test_dir::TestDir;
+use atm_lib::runtime::MemoryRuntime;
 use serde_json::{Value, json};
 
-use super::super::test_project::{DRY, JSON, TEXT, folder, printed};
+use super::super::test_project::{DRY, JSON, TEXT, folder, folder_among, printed};
 use super::*;
 
 /// `value` as a record (as the server writes one)
@@ -248,20 +250,6 @@ fn a_server_is_outdated_only_when_this_atm_has_a_newer_dashboard() {
     );
 }
 
-/// Refreshing never starts a server: none recorded, or one that isn't outdated, is nothing to do, its record kept
-#[test]
-fn refreshing_a_server_not_running_or_not_outdated_does_nothing() {
-    let dir = TestDir::new();
-    assert_eq!(refresh_server(dir.path()).unwrap(), None);
-    dir.with_file(
-        SERVER_RECORD,
-        r#"{"pid": 1, "port": 7777, "version": "999.0.0"}"#,
-    );
-    assert_eq!(refresh_server(dir.path()).unwrap(), None);
-    assert!(read_record(dir.path()).is_some(), "kept");
-    assert!(!dir.path().join(SERVER_LOCK).exists(), "no lock taken");
-}
-
 /// What a service command did, for people or as one JSON object
 #[test]
 fn a_service_report_is_its_lines_or_its_json() {
@@ -282,9 +270,10 @@ fn a_service_report_is_its_lines_or_its_json() {
 #[test]
 fn a_service_command_refuses_a_bad_folder_and_a_dry_run_does_nothing() {
     let dir = TestDir::new();
+    let (folder, runtime) = folder_among(&dir, FakeProcesses::default());
     let mut elsewhere = args("start");
     elsewhere.dir = Some("missing".into());
-    let refused = service(&elsewhere, TEXT, dir.path());
+    let refused = service(&elsewhere, TEXT, &folder);
     assert!(
         matches!(&refused, Err(Error::Invalid(m)) if m == "--dir missing: not a directory"),
         "{refused:?}"
@@ -304,7 +293,17 @@ fn a_service_command_refuses_a_bad_folder_and_a_dry_run_does_nothing() {
     ] {
         let mut asked = args(action);
         asked.refresh = refresh;
-        service(&asked, DRY, dir.path()).unwrap();
+        service(&asked, DRY, &folder).unwrap();
         assert_eq!(printed(), line, "{action} {refresh}");
     }
+    assert!(
+        runtime.processes().started_processes().is_empty(),
+        "no server started"
+    );
+    assert!(
+        !dir.path().join("state").exists(),
+        "no state folder touched"
+    );
 }
+
+mod service;

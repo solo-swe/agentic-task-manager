@@ -19,8 +19,9 @@ const ALLOWED = {
   'crates/atm-review': ['atm-common', 'atm-fs', 'atm-vcs'],
   // The document viewer's files (§3.1, ATM-570): a component of its own, with no task model; never atm-db or atm-lib
   'crates/atm-docs': ['atm-common', 'atm-vcs'],
-  // atm-review through its link to the tasks (docs/code-review-design.md §3.1, ATM-565); atm-docs re-exported
-  'crates/atm-lib': ['atm-common', 'atm-db', 'atm-docs', 'atm-review', 'atm-vcs'],
+  // atm-review through its link to the tasks (docs/code-review-design.md §3.1, ATM-565); atm-docs re-exported; the
+  // system's processes, a part of its runtime, from atm-fs (ATM-954)
+  'crates/atm-lib': ['atm-common', 'atm-db', 'atm-docs', 'atm-fs', 'atm-review', 'atm-vcs'],
   'crates/atm-api': ['atm-common', 'atm-lib'],
   // The CLI enters the server (`atm _serve`), never calls it otherwise
   'crates/atm-cli': ['atm-common', 'atm-lib', 'atm-api'],
@@ -50,6 +51,7 @@ describe('layers', () => {
       'atm-common',
       'atm-db',
       'atm-docs',
+      'atm-fs',
       'atm-review',
       'atm-vcs',
     ]);

@@ -6,7 +6,6 @@ pub mod claim;
 pub mod completion;
 pub mod component;
 pub mod db;
-pub mod detach;
 pub mod inbox;
 pub mod label;
 pub mod loop_;

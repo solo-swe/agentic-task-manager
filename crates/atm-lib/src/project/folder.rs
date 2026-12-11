@@ -45,8 +45,11 @@ impl Project {
     #[must_use]
     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
         let root = self.root()?;
-        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit))
-            .then(|| StoreMaintenance::at(root).with_clock(Arc::clone(self.clock())))
+        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit)).then(|| {
+            StoreMaintenance::at(root)
+                .with_clock(Arc::clone(self.clock()))
+                .with_processes(Arc::clone(self.processes()))
+        })
     }
 }
 

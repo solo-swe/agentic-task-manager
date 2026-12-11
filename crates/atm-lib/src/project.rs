@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use atm_common::{
-    Actor, Clock, Environment, Error, Instant, ProjectAddress, ProjectConfig, Result,
+    Actor, Clock, Environment, Error, Instant, Processes, ProjectAddress, ProjectConfig, Result,
 };
 use atm_db::Store;
 use atm_db::working::ChangeData;
@@ -135,6 +135,12 @@ impl Project {
     #[must_use]
     pub fn environment(&self) -> &Arc<dyn Environment> {
         self.runtime.environment()
+    }
+
+    /// Its runtime's processes: the machine's, or a test's.
+    #[must_use]
+    pub fn processes(&self) -> &Arc<dyn Processes> {
+        self.runtime.processes()
     }
 
     /// Environment variable `name`, in its runtime's environment (none when unset or empty).

@@ -29,5 +29,9 @@ atm-lib = { workspace = true, features = ["memory"] }
 # CompMD's registry on the machine, for the proxy route's tests
 compmd-host = { workspace = true, features = ["client", "local-registry"] }
 
+# The SIGTERM that stops the server in its integration test (ATM-954)
+[target.'cfg(unix)'.dev-dependencies]
+signal-hook.workspace = true
+
 [lints]
 workspace = true

@@ -158,6 +158,8 @@ if (mode === 'unit') {
   console.log('The adapters, by the unit and integration tests together:');
   for (const [name, entry] of adapters) {
     const f = files.find((f) => f.name === name);
+    // An adapter built only on one platform (`only_on`, as Node names it: win32) is run by that platform's CI
+    if (!f && entry.only_on && entry.only_on !== process.platform) continue;
     if (!f) {
       problems.push(`adapter ${name}: not in the report`);
       continue;

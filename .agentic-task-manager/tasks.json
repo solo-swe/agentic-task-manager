@@ -14536,11 +14536,11 @@
       "description": "Step 8 of the plan to 100% unit coverage. `review watch`, `review wait` (`review/listen.rs`) and the claim watcher's loop wait through the runtime's clock, so a fixed clock drives them in unit tests with no real time.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T06:55:38Z",
+      "updated_at": "2026-12-11T07:08:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14552,7 +14552,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 953,
       "started_at": "2026-12-11T06:55:38Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "2eb4f21f088b67323a30739124cdb78193508f45",
+      "code_reviews": [
+        {
+          "id": "01a263ee-73c3-7514-90f4-70b8120d6c71",
+          "ref": "CR-316"
+        }
+      ],
+      "review_requested_at": "2026-12-11T07:08:21Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T07:08:21Z",
+          "kind": "review",
+          "text": "CR-316: Unit coverage: waiting on the runtime's clock",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d898e17670",
@@ -14565,11 +14582,11 @@
       "description": "Step 9 of the plan to 100% unit coverage. A `Processes` part of the runtime beside `Clock` and `Environment` (start one detached, whether it is alive, stop it, ask a local server who it is). The system implementation is the thin adapter on the allowlist; a fake in tests. Then `atm service` start, stop, status and refresh (`maintenance.rs`), `process.rs`, `claim hold` and its heartbeat, the old dashboard's cleanup in migrate and atm-api's `port_in_use` are unit-tested.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:56:21Z",
+      "updated_at": "2026-12-11T07:08:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14579,7 +14596,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 954
+      "number": 954,
+      "started_at": "2026-12-11T07:08:21Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d9ad8545fd",

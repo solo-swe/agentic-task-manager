@@ -267,6 +267,7 @@ dependencies = [
  "compmd-host",
  "serde",
  "serde_json",
+ "signal-hook",
  "tokio",
  "uuid",
 ]
@@ -308,9 +309,7 @@ dependencies = [
  "clap_complete",
  "serde",
  "serde_json",
- "sysinfo",
  "terminal_size",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -334,7 +333,6 @@ dependencies = [
  "atm-fs",
  "serde",
  "serde_json",
- "sysinfo",
  "uuid",
 ]
 
@@ -360,6 +358,7 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "sysinfo",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -369,6 +368,7 @@ dependencies = [
  "atm-common",
  "atm-db",
  "atm-docs",
+ "atm-fs",
  "atm-review",
  "atm-vcs",
  "mockall",

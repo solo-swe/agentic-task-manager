@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-952 done; ATM-953 in review (their sections below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-952 done; ATM-953 and ATM-954 in review (their sections below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1468,6 +1468,40 @@ No unit test waits in real time any more: the review listener's took 50 ms sleep
 Left: the claim watcher's renewals while its shell lives and a watch ending when its shell goes, which ask the
 system about processes (ATM-954); the task file's and the working copy's watchers of a project in a folder
 (integration tests); the hook's stdin (ATM-955).
+
+## ATM-954: the processes a part of the runtime
+
+Unit line coverage: atm-cli from 88.80% to 95.82%, atm-api to 99.94%, atm-common to 99.80%, atm-db to 98.12%, atm-lib
+to 99.01% (floors raised to them); atm-fs stays at 96.24% with its new adapters left out. What was done:
+
+- **`Processes` (atm-common)**, the machine's processes as atm asks about them: when one started (none for a zombie),
+  whether it is there, its `CommandLine`, a signal to it, the shell that ran atm, the user atm runs as, a detached
+  start (its folder, its log) and an atm server's whoami on a local port. `ProcessIdentity` (a pid and its start
+  time) moved there from the CLI's `process.rs`. `FakeProcesses` plays them for tests: processes with their start
+  times and lines, how each ends on a signal (`Ending`), servers on ports, what was started and signaled.
+- **The system's in atm-fs** (`processes/`): `SystemProcesses` hands each question to an adapter file (`table.rs`
+  sysinfo, `own.rs` the user and the shell, `start.rs` the detached start, `whoami.rs` the TCP question, `windows.rs`
+  the handles kept from a child), each on the allowlist, run by atm-fs's integration tests. atm-lib depends on atm-fs
+  for this default part (the layer rule allows it). `whoami` lost its socket from atm-common's `dashboard.rs`, which
+  keeps the request and the reading of the answer.
+- **The runtime has them:** `AtmRuntime::processes()` (`with_processes`), a project's through `ProjectRuntime`,
+  `StoreMaintenance`'s for migrate; `MemoryRuntime::among(FakeProcesses)` in tests.
+- **What uses them, unit-tested:** `atm service` (a `DashboardService` of the runtime's state folder, processes and
+  clock: start waits on the clock for the server to answer, a server outliving SIGTERM killed or reported, only the
+  recorded server or an `atm _serve` stopped, strays stopped, refresh restarting an outdated server only, the server
+  lock waited for then refused), `claim hold` (its watcher started following the shell, refused without the shell's
+  start), the claim watcher's renewals while its shell lives, migrate's old dashboard cleanup (stopped only when it
+  answers for this folder). The CLI's `process.rs`, `detach.rs` and their integration tests are gone.
+- **atm-api's OS parts** are adapters of their own: `ports.rs` (a port in use, listening on the first free one),
+  `server.rs` (the server process) and `stop_signal.rs` (SIGTERM and SIGINT, listened for before the record is
+  written), run by atm-api's new `integration_tests` (a port taken passed over, the server recording itself,
+  answering whoami and stopping on a raised SIGTERM). The decision of a port's `[::1]` (`with_ipv6`) and what no free
+  port says are unit-tested.
+- **The checks:** I24 now lists the one detached start (atm-fs's `start.rs`) and every line given to it;
+  `report.mjs` skips an adapter built only on another platform (`only_on`).
+
+Left: the CLI's remaining lines (`maintenance.rs`'s and `claim.rs`'s edges, `review/listen.rs`, `output.rs`) for the
+close (ATM-956); the hook's stdin and the mains (ATM-955).
 
 ## The stores' contracts
 

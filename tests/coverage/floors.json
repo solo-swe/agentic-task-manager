@@ -2,17 +2,32 @@
   "adapter_max_lines": 40,
   "floors": {
     "app/src-tauri": 91.54,
-    "crates/atm-api": 95.83,
-    "crates/atm-cli": 88.8,
-    "crates/atm-common": 99.68,
-    "crates/atm-db": 97.65,
+    "crates/atm-api": 99.94,
+    "crates/atm-cli": 95.82,
+    "crates/atm-common": 99.8,
+    "crates/atm-db": 98.12,
     "crates/atm-docs": 100,
     "crates/atm-fs": 96.24,
-    "crates/atm-lib": 99,
+    "crates/atm-lib": 99.01,
     "crates/atm-review": 100,
     "crates/atm-vcs": 100
   },
   "adapters": [
+    {
+      "file": "crates/atm-api/src/ports.rs",
+      "why": "asks the system whether a local port is taken and listens on the first free one, on 127.0.0.1 and [::1] (ATM-954)",
+      "tested_by": "atm-api's integration_tests: a port taken passed over, none free, one freed"
+    },
+    {
+      "file": "crates/atm-api/src/server.rs",
+      "why": "the server process: listens, serves its routes on tokio, records itself, waits for its stop; the facts, routes and record are unit-tested in tests.rs (ATM-954)",
+      "tested_by": "atm-api's integration_tests: the server records itself, answers whoami and stops on SIGTERM; the CLI suite's atm service"
+    },
+    {
+      "file": "crates/atm-api/src/stop_signal.rs",
+      "why": "listens for the system's SIGTERM and SIGINT (Ctrl+C on Windows), which stop the server (ATM-954)",
+      "tested_by": "atm-api's integration_tests: a SIGTERM raised stops the server and removes its record"
+    },
     {
       "file": "crates/atm-fs/src/git/system.rs",
       "why": "starts the git installed on the machine, for every store (ATM-949); what atm asks it and makes of its answers is unit-tested on ScriptedGit",
@@ -27,6 +42,37 @@
       "file": "crates/atm-fs/src/lock/system.rs",
       "why": "asks the system for this machine's name and whether a process runs, and releases the held locks on SIGTERM; when a lock is stale is lock_is_stale in lock.rs, unit-tested on the answers given (ATM-949)",
       "tested_by": "atm-fs's lock integration_tests: a dead holder broken, a live one timed out, a holder stopped with SIGTERM releasing its lock"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/system.rs",
+      "why": "the runtime's Processes as the operating system answers, each question handed to table.rs, shell.rs or start.rs; what atm makes of the answers is atm service's, claim hold's and migrate's, unit-tested on FakeProcesses (ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests: this process found, the shell and the user, a process started detached, logged and stopped, a refusal, a silent port"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/table.rs",
+      "why": "asks sysinfo's process table about one process: when it started, whether it is there, what it runs, a signal to it (ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests, on this process and processes they start and stop"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/own.rs",
+      "why": "atm's own process: the user it runs as, and the shell that ran it, its parent on Unix, from the process list on Windows (ATM-482, ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests: the user is the owner of a folder the test made, the shell found is a process that runs"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/start.rs",
+      "why": "starts a process detached from whatever ran atm, its output in a log or nowhere (T-480, ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests: this test binary started, logging, then stopped; a missing program and an unwritable log refused"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/whoami.rs",
+      "why": "asks the server on a local port who it is over TCP; the request and reading its answer are atm-common's dashboard.rs, unit-tested (ATM-954)",
+      "tested_by": "atm-fs's processes integration_tests: a silent port, a closed one, and one answering as an atm server"
+    },
+    {
+      "file": "crates/atm-fs/src/processes/windows.rs",
+      "why": "Windows only: atm's standard handles kept from a process it starts detached (T-480)",
+      "tested_by": "atm-fs's processes integration_tests on Windows CI, and the CLI suite's claim hold there (ATM-482)",
+      "only_on": "win32"
     }
   ]
 }

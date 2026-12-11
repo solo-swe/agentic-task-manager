@@ -12,6 +12,8 @@ atm-common.workspace = true
 atm-db.workspace = true
 # The document viewer's files (docs/code-review-design.md §3.1, ATM-570), re-exported as `atm_lib::documents`
 atm-docs.workspace = true
+# The system's processes, a part of the runtime (ATM-954)
+atm-fs.workspace = true
 # Code reviews, and their link to tasks (docs/code-review-design.md §3.1, ATM-565)
 atm-review.workspace = true
 atm-vcs.workspace = true

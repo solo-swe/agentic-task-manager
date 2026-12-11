@@ -3,14 +3,12 @@
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
-use atm_common::{Actor, Error, Instant, Result, TaskId};
+use atm_common::{Actor, CommandLine, Error, Instant, Processes, Result, TaskId};
 use atm_lib::Project;
 use atm_lib::actor::{agent_identity, session_identity};
 use atm_lib::claims::{expire_claims, renew_due_claims, renew_lease};
 
-use crate::process::process_started;
 use clap::{Args, Subcommand};
 use serde::Serialize;
 
@@ -252,21 +250,14 @@ fn shown(at: Option<Instant>) -> String {
     at.map_or_else(|| "None".to_owned(), |at| at.to_string())
 }
 
-/// Start the watcher: this binary again, as `atm _claim-watch`, detached (`detach::spawn_detached`; stdin, stdout and
-/// stderr on the null device, so the caller's pipes close when atm exits). Returns its pid.
-fn detach(args: &[String], cwd: &Path) -> Result<u32> {
+/// Start the watcher: this binary again, as `atm _claim-watch`, detached among `processes` (its output on the null
+/// device, so the caller's pipes close when atm exits). Returns its pid.
+fn detach(processes: &dyn Processes, args: Vec<String>, cwd: &Path) -> Result<u32> {
     let own_binary = std::env::current_exe()
         .map_err(|e| Error::failed(format!("can't find atm's own binary: {e}")))?;
-    let mut command = std::process::Command::new(own_binary);
-    command
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let child = crate::commands::detach::spawn_detached(&mut command)
-        .map_err(|e| Error::failed(format!("can't start the claim's watcher: {e}")))?;
-    Ok(child.id())
+    processes
+        .start_detached(&CommandLine::of(&own_binary, args), cwd, None)
+        .map_err(|e| Error::failed(format!("can't start the claim's watcher: {e}")))
 }
 
 fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
@@ -292,7 +283,8 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
         .every
         .unwrap_or((renewed.minutes * 60.0 / 3.0).max(60.0));
     // The shell that ran atm: atm's parent (the launchers exec)
-    let shell = crate::process::shell_pid();
+    let processes = &**folder.runtime()?.processes();
+    let shell = processes.shell();
     let now = Instant::real_now();
     let max = std::time::Duration::from_secs_f64(args.max_minutes * 60.0);
     // The watcher's --until, in seconds since 1970 with their fraction: its arguments are numbers
@@ -300,14 +292,15 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
     let deadline = now.unix_seconds() as f64 + max.as_secs_f64();
     // Without the shell's start time the watcher can't tell it from a later process given its pid, and quits at once:
     // refused, not said to hold (ATM-679, audit C12). The lease renewed above stays, as any command's would
-    let started = process_started(shell).ok_or_else(|| {
+    let started = processes.started(shell).ok_or_else(|| {
         Error::failed(format!(
             "can't read when this shell (pid {shell}) started, so the claim on {} can't be held while it runs: renew it with `atm claim heartbeat {}` during long commands instead",
             args.task_id, args.task_id
         ))
     })?;
     let watcher = detach(
-        &[
+        processes,
+        vec![
             "_claim-watch".into(),
             args.task_id.clone(),
             "--shell".into(),
@@ -349,7 +342,8 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
 /// The project is opened once (ATM-823): opening it runs git, several processes a renewal on Windows, where a loaded
 /// machine took longer than an interval for them. A renewal that fails for another reason (the store locked or being
 /// written by someone else, git slow to answer) is tried again at the next interval rather than ending the watch: the
-/// shell's end and `--until` still end it. It waits on the runtime's clock (ATM-953).
+/// shell's end and `--until` still end it. It waits on the runtime's clock (ATM-953), and asks after the shell among its
+/// processes (ATM-954).
 pub fn watch(args: &WatchArgs, folder: &WorkingFolder) {
     // atm hold starts the watch with the task's stored ID: one that can't be one has no claim to hold
     let Ok(task_id) = TaskId::parse(&args.task_id) else {
@@ -376,7 +370,7 @@ pub fn watch(args: &WatchArgs, folder: &WorkingFolder) {
         let span = args.every.min(left);
         clock.pause(std::time::Duration::from_secs_f64(span));
         left -= span;
-        if left <= 0.0 || process_started(args.shell) != Some(args.started) {
+        if left <= 0.0 || runtime.processes().started(args.shell) != Some(args.started) {
             return;
         }
         if project.is_none() {

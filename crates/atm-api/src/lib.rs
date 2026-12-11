@@ -12,23 +12,20 @@ const APP_VERSION: &str = "/_app/version.json";
 
 mod assets;
 mod pages;
+mod ports;
 /// The read API's routes: public so the app's tests can check its commands answer the same (ADR-003 §5).
 pub mod routes;
-
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+mod server;
+mod stop_signal;
 
 use atm_common::PathText;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
-use atm_common::dashboard::{
-    PAGE, SERVER_RECORD, WHOAMI, home_id, page_csp, page_tags, script_hashes,
-};
+use atm_common::dashboard::{PAGE, WHOAMI, home_id, page_csp, page_tags, script_hashes};
 use atm_common::home::write_private_atomic;
 use atm_common::json_text::to_json;
 use atm_common::{Instant, ServerIdentity, ServerRecord};
-use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
@@ -441,46 +438,6 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
 }
 
-/// Something accepts connections on `127.0.0.1:port` or `[::1]:port` (`localhost` may resolve to either). Both asked
-/// at once: on a free port each can take the whole timeout (Windows tries again before giving up: ATM-482).
-fn port_in_use(port: u16) -> bool {
-    let addresses = [
-        SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
-        SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
-    ];
-    std::thread::scope(|scope| {
-        let asks: Vec<_> = addresses
-            .iter()
-            .map(|a| {
-                scope.spawn(move || {
-                    TcpStream::connect_timeout(a, Duration::from_millis(500)).is_ok()
-                })
-            })
-            .collect();
-        asks.into_iter().any(|ask| ask.join().unwrap_or(false))
-    })
-}
-
-/// The first free port from `first`: listening on `127.0.0.1` and, where there is IPv6, on `[::1]` too, so no
-/// other local user can take `[::1]` on our port and answer for localhost (docs/security-review.md F10).
-fn listen(first: u16) -> Option<(TcpListener, Option<TcpListener>)> {
-    for candidate in first..first.saturating_add(PORT_TRIES) {
-        if port_in_use(candidate) {
-            continue;
-        }
-        let Ok(v4) = TcpListener::bind((Ipv4Addr::LOCALHOST, candidate)) else {
-            continue;
-        };
-        match TcpListener::bind((Ipv6Addr::LOCALHOST, candidate)) {
-            Ok(v6) => return Some((v4, Some(v6))),
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {}
-            // No IPv6 on this machine: nobody can listen on [::1] then
-            Err(_) => return Some((v4, None)),
-        }
-    }
-    None
-}
-
 /// Remove the server's record when it is this process's (a newer server's record is left alone).
 fn forget(record_path: &Path) {
     let ours = std::fs::read_to_string(record_path)
@@ -492,77 +449,37 @@ fn forget(record_path: &Path) {
     }
 }
 
-/// The detached server process: serve `runtime`'s workspaces on the first free port from `first_port`, record it in
-/// its state folder, run until stopped (SIGTERM or SIGINT, which remove the record).
-///
-/// What binds ports and waits for signals is the integration tests' (the CLI suite's `atm service`); the facts, the
-/// requests and the record are unit-tested.
-///
-/// # Errors
-/// No free port, the record can't be written, or the server can't run.
-pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), String> {
-    let Some((v4, v6)) = listen(first_port) else {
-        return Err(format!(
-            "no free port in {first_port}-{}",
-            first_port.saturating_add(PORT_TRIES - 1)
-        ));
-    };
-    let port = v4.local_addr().map_err(|e| e.to_string())?.port();
-    let served = Arc::new(ServerFacts::of(runtime, port));
-    let record_path: PathBuf = runtime.config().state_dir().join(SERVER_RECORD);
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| e.to_string())?;
-    runtime.block_on(async move {
-        let app = Router::new()
-            .fallback(serve_request)
-            .with_state(Arc::clone(&served));
-        let mut listeners = vec![v4];
-        listeners.extend(v6);
-        for listener in listeners {
-            listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-            let listener =
-                tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
-            let app = app.clone();
-            tokio::spawn(async move {
-                let _ = axum::serve(listener, app).await;
-            });
-        }
-        let plugin_root = std::env::current_exe()
-            .map(|p| p.shown())
-            .unwrap_or_default();
-        served
-            .write_record(&record_path, &plugin_root, Instant::now())
-            .map_err(|e| e.to_string())?;
-        stopped().await;
-        forget(&record_path);
-        Ok(())
-    })
+/// The listeners of a port free on `127.0.0.1`, given its IPv4 one and what binding `[::1]` on it gave: both; none
+/// when another has `[::1]` on it, so the port isn't free (no other local user may answer for localhost on our port:
+/// docs/security-review.md F10); the IPv4 one alone where there is no IPv6, as nobody can listen on `[::1]` then.
+fn with_ipv6<L>(v4: L, v6: std::io::Result<L>) -> Option<(L, Option<L>)> {
+    match v6 {
+        Ok(v6) => Some((v4, Some(v6))),
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => None,
+        Err(_) => Some((v4, None)),
+    }
 }
 
-/// Until the process is asked to stop: SIGTERM, or SIGINT.
-async fn stopped() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        let (Ok(mut term), Ok(mut int)) = (
-            signal(SignalKind::terminate()),
-            signal(SignalKind::interrupt()),
-        ) else {
-            std::future::pending::<()>().await;
-            return;
-        };
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = int.recv() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
+/// What no free port from `first_port` says.
+fn no_free_port(first_port: u16) -> String {
+    format!(
+        "no free port in {first_port}-{}",
+        first_port.saturating_add(PORT_TRIES - 1)
+    )
 }
+
+/// The program serving, as the record names it (`plugin_root`): another install's server isn't this one's to restart.
+fn program_serving() -> String {
+    std::env::current_exe()
+        .map(|p| p.shown())
+        .unwrap_or_default()
+}
+
+pub use server::serve;
 
 #[cfg(test)]
 mod tests;
+
+/// The server and its ports and signals, for real
+#[cfg(all(test, unix))]
+mod integration_tests;

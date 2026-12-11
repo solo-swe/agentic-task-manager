@@ -37,25 +37,46 @@ describe('security invariants (docs/security-architecture.md)', () => {
     );
     expect(starts.sort()).toEqual(
       [
-        'atm-cli/src/commands/claim.rs: own_binary',
-        'atm-cli/src/commands/maintenance.rs: own_binary',
-        'atm-cli/src/commands/maintenance.rs: opener',
-        // Its integration test's process to stop: the test binary itself (ATM-673; an integration test since ATM-918)
-        'atm-cli/src/commands/maintenance/integration_tests.rs: own_binary',
         // The one git runner (ATM-949): atm-db's and the review store's questions (ATM-563) and atm-vcs's commands
         // (ATM-711), a code review's diffs on a temporary index too (ATM-564)
         'atm-fs/src/git/system.rs: "git"',
         // Its integration test's lock holder, stopped with SIGTERM: the test binary itself (ATM-949)
         'atm-fs/src/lock/integration_tests.rs: own_binary',
+        // The one detached start (ATM-954), of the line the runtime's processes are given: the callers below
+        'atm-fs/src/processes/start.rs: &line.program',
       ].sort(),
     );
-    // The watcher and the server are started with atm's own path, never one from the command line or a task; the
-    // browser opener is `open`, `explorer.exe` (Windows, ATM-673) or `xdg-open`, with the URL atm made
-    for (const file of ['claim.rs', 'maintenance.rs']) {
-      expect(read(`crates/atm-cli/src/commands/${file}`)).toContain('let own_binary = std::env::current_exe()');
-    }
-    expect(read('crates/atm-cli/src/commands/maintenance.rs')).toMatch(
+    // Every line started detached, and the program it names: the watcher and the server with atm's own path, never one
+    // from the command line or a task; the browser opener `open`, `explorer.exe` (Windows, ATM-673) or `xdg-open`, with
+    // the URL atm made; the integration tests' process to stop, the test binary itself
+    const detached = filesIn('crates', '.rs')
+      .filter((file) => !/\/tests?(\.rs|\/)/.test(file))
+      .flatMap((file) =>
+        [...read(file).matchAll(/\.start_detached\(\s*([^,]+),/g)].map(
+          (call) => `${file.replace(/^crates\//, '')}: ${call[1].trim()}`,
+        ),
+      );
+    expect(detached.sort()).toEqual(
+      [
+        // Up to its first comma: atm's own path, then the watcher's arguments
+        'atm-cli/src/commands/claim.rs: &CommandLine::of(&own_binary',
+        'atm-cli/src/commands/maintenance.rs: &line',
+        'atm-cli/src/commands/maintenance.rs: &browser_opener(url)',
+        'atm-fs/src/processes/integration_tests.rs: &sleeper_line()',
+        'atm-fs/src/processes/integration_tests.rs: &sleeper_line()',
+        'atm-fs/src/processes/integration_tests.rs: &missing',
+        'atm-fs/src/processes/integration_tests.rs: &sleeper_line()',
+      ].sort(),
+    );
+    const maintenance = read('crates/atm-cli/src/commands/maintenance.rs');
+    expect(read('crates/atm-cli/src/commands/claim.rs')).toContain('let own_binary = std::env::current_exe()');
+    expect(maintenance).toContain('let line = CommandLine::of(&own_program()?, arguments);');
+    expect(maintenance).toMatch(/fn own_program\(\) -> Result<PathBuf> \{\s*std::env::current_exe\(\)/);
+    expect(maintenance).toMatch(
       /let opener = if cfg!\(target_os = "macos"\) \{\s*"open"\s*\} else if cfg!\(windows\) \{\s*"explorer\.exe"\s*\} else \{\s*"xdg-open"\s*\};/,
+    );
+    expect(read('crates/atm-fs/src/processes/integration_tests.rs')).toMatch(
+      /fn sleeper_line\(\) -> CommandLine \{\s*let own = std::env::current_exe\(\)/,
     );
   });
 

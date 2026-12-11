@@ -7,8 +7,9 @@ mod keys;
 mod phases;
 
 use std::path::Path;
+use std::time::Duration;
 
-use atm_common::PathText;
+use atm_common::{PathText, Processes};
 
 use atm_common::archive::archive_hint;
 use atm_common::home::write_text_atomic;
@@ -115,65 +116,33 @@ fn write_json(path: &Path, value: &Value) -> Result<()> {
     write_text_atomic(path, &(to_json(value) + "\n")).map_err(|e| failed(path, &e))
 }
 
-/// Whether the file is owned by the user running atm (the owner of atm's own process).
+/// Whether the file is owned by `user`, the user running atm.
 #[cfg(unix)]
-fn owned_by_user(path: &Path) -> bool {
+fn owned_by(path: &Path, user: Option<u32>) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    let current = || -> Option<u32> {
-        let pid = sysinfo::get_current_pid().ok()?;
-        let mut system = sysinfo::System::new().ok()?;
-        // The user is read only when asked for (on Linux a plain refresh leaves it out)
-        system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::Some(&[pid]),
-            true,
-            sysinfo::ProcessRefreshKind::nothing().with_user(sysinfo::UpdateKind::Always),
-        );
-        system.process(pid)?.user_id().map(|u| **u)
-    };
-    current() == Some(meta.uid())
+    std::fs::metadata(path).is_ok_and(|meta| user == Some(meta.uid()))
 }
 
 /// Without user IDs (Windows), no file counts as the user's: an old server is never contacted there.
 #[cfg(not(unix))]
-fn owned_by_user(_path: &Path) -> bool {
+fn owned_by(_path: &Path, _user: Option<u32>) -> bool {
     false
 }
 
-/// Whether an old server record is one atm wrote here: owned by this user and not tracked by git (atm always kept it
-/// out of git). A record that came with the repository is only deleted: atm never contacts its port or signals its
-/// pid (docs/security-review.md F14).
-fn written_by_atm(paths: &Paths, path: &Path) -> bool {
-    owned_by_user(path) && !is_tracked(paths, path)
+/// Whether an old server record is one atm wrote here: owned by the user running atm and not tracked by git (atm
+/// always kept it out of git). A record that came with the repository is only deleted: atm never contacts its port or
+/// signals its pid (docs/security-review.md F14).
+fn written_by_atm(paths: &Paths, path: &Path, processes: &dyn Processes) -> bool {
+    owned_by(path, processes.user()) && !is_tracked(paths, path)
 }
 
-/// Ask the atm server on this port who it is (on localhost); none if nothing, or not an atm server, answers.
-fn whoami(port: u16) -> Option<atm_common::ServerIdentity> {
-    atm_common::dashboard::whoami(port, std::time::Duration::from_secs(1))
-}
-
-/// Stop process `pid` (SIGTERM); whether the signal was sent.
-fn terminate(pid: u32) -> bool {
-    let Ok(pid) = usize::try_from(pid) else {
-        return false;
-    };
-    let pid = sysinfo::Pid::from(pid);
-    let Ok(mut system) = sysinfo::System::new() else {
-        return false;
-    };
-    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-    system
-        .process(pid)
-        .and_then(|p| p.kill_with(sysinfo::Signal::Term))
-        .unwrap_or(false)
-}
+/// How long the old server on a recorded port has to say who it is.
+const WHOAMI_WAIT: Duration = Duration::from_secs(1);
 
 /// Per-project dashboards (0.10.0-0.14.0): delete the project's copy of the dashboard, stop its server if one still
-/// runs (only when whoami confirms it serves this folder), and remove the server's record and log. What was done
-/// (`{dashboard, server}`), or none when there was nothing left.
-fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
+/// runs (only when whoami confirms it serves this folder: a SIGTERM), and remove the server's record and log. What was
+/// done (`{dashboard, server}`), or none when there was nothing left.
+fn clean_up_old_dashboard(paths: &Paths, processes: &dyn Processes) -> Result<Option<Value>> {
     let task_dir = &paths.dir;
     let copy = task_dir.join(DASHBOARD_FILE);
     let removed = copy.is_file();
@@ -182,7 +151,7 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
     }
     let mut stopped = None;
     let record_path = task_dir.join(OLD_SERVER_RECORD);
-    let record = if written_by_atm(paths, &record_path) {
+    let record = if written_by_atm(paths, &record_path, processes) {
         std::fs::read_to_string(&record_path).ok()
     } else {
         None
@@ -192,12 +161,12 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
         .and_then(ServerRecord::parse)
         .map(|record| record.server);
     if let Some(recorded) = recorded
-        && let Some(info) = whoami(recorded.port)
+        && let Some(info) = processes.whoami(recorded.port, WHOAMI_WAIT)
     {
         let folder = task_dir.shown();
         if info.folder.as_deref() == Some(folder.as_str())
             && info.pid == recorded.pid
-            && terminate(recorded.pid)
+            && processes.signal(recorded.pid, false)
         {
             stopped = Some(recorded.pid);
         }
@@ -662,7 +631,11 @@ fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
 ///
 /// # Errors
 /// When a file can't be moved, read or written.
-pub fn migrate(paths: &Paths, now: Instant) -> Result<Map<String, Value>> {
+pub fn migrate(
+    paths: &Paths,
+    now: Instant,
+    processes: &dyn Processes,
+) -> Result<Map<String, Value>> {
     let root = &paths.root;
     let mut result: Map<String, Value> = json!({
         "moved": null,
@@ -724,7 +697,7 @@ pub fn migrate(paths: &Paths, now: Instant) -> Result<Map<String, Value>> {
     set_up_folder(paths, &mut result)?;
     result.insert(
         "cleaned_up".into(),
-        clean_up_old_dashboard(paths)?.unwrap_or(Value::Null),
+        clean_up_old_dashboard(paths, processes)?.unwrap_or(Value::Null),
     );
     result.insert(
         "finish_times_filled".into(),

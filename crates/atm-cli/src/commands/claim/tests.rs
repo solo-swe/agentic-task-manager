@@ -3,12 +3,14 @@
 //! watcher's time on the runtime's clock (starting it, a process of its own, and the hook's stdin are the CLI suite's).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use atm_common::{Error, Result, TaskId};
+use atm_common::{Clock, Error, FakeProcesses, Result, TaskId};
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    AGENT, DRY, JSON, NOW, TEXT, claim, command, folder_with_records, nowhere, printed,
+    AGENT, DRY, JSON, NOW, TEXT, claim, command, folder_among, folder_with_records,
+    folder_with_records_among, nowhere, printed,
 };
 use super::{
     ClaimCommand, HookCall, WatchArgs, format_duration, renew_due_claims_of, run, watch,
@@ -23,7 +25,23 @@ fn claims(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String>
 
 /// T-1 claimed by the test's agent, an hour left; T-2 by another, ten minutes left; T-3's lease ran out.
 fn three() -> WorkingFolder<'static> {
-    folder_with_records(
+    three_among(FakeProcesses::default()).0
+}
+
+/// The shell atm runs in, in [`with_a_shell`]
+const SHELL: u32 = 4321;
+
+/// Processes where atm runs in [`SHELL`], started an hour before the test's time
+fn with_a_shell() -> FakeProcesses {
+    let started = atm_common::Instant::parse("2026-01-02T02:04:05Z").unwrap();
+    FakeProcesses::default()
+        .with_process(SHELL, started, None)
+        .run_from(SHELL)
+}
+
+/// [`three`], among `processes`
+fn three_among(processes: FakeProcesses) -> (WorkingFolder<'static>, Arc<FakeProcesses>) {
+    folder_with_records_among(
         json!([
             {"id": "T-1", "status": "in_progress", "type": "feature", "started_by": AGENT},
             {"id": "T-2", "status": "in_progress", "type": "feature", "started_by": "codex:b"},
@@ -34,7 +52,130 @@ fn three() -> WorkingFolder<'static> {
             "T-2": claim("T-2", "codex:b", "2026-01-02T03:14:05Z"),
             "T-3": claim("T-3", "codex:c", "2026-01-02T00:00:00Z")
         }}),
+        processes,
     )
+}
+
+/// `hold` starts its watcher, atm itself as `atm _claim-watch`, following the shell that ran atm by its pid and start
+/// time, until the time `--max` gives, renewing every third of the lease (a minute at least) or `--every`; it says
+/// so, or gives what it holds as JSON
+#[test]
+fn hold_starts_a_watcher_following_this_shell() {
+    let (mut f, processes) = three_among(with_a_shell());
+    let said = claims(&mut f, &["hold", "T-1", "--max", "30"], TEXT).unwrap();
+    assert!(
+        said.starts_with("T-1: holding the claim while this shell runs (pid 4321), until 20"),
+        "{said}"
+    );
+    assert!(said.contains("; lease now to 2026-01-02T"), "{said}");
+    let held: Value =
+        serde_json::from_str(&claims(&mut f, &["hold", "T-1", "--every", "90"], JSON).unwrap())
+            .unwrap();
+    assert_eq!(
+        (&held["task"], &held["watching"]),
+        (&json!("T-1"), &json!(SHELL))
+    );
+    // The fake's first two pids
+    assert_eq!(held["watcher"], json!(1001));
+    let started = processes.started_processes();
+    let arguments = |i: usize| -> Vec<String> {
+        started[i]
+            .line
+            .arguments
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    };
+    let first = arguments(0);
+    assert_eq!(
+        first[..6],
+        [
+            "_claim-watch",
+            "T-1",
+            "--shell",
+            "4321",
+            "--started",
+            "2026-01-02T02:04:05Z"
+        ]
+    );
+    assert_eq!(
+        (first[6].as_str(), first[8].as_str(), first[9].as_str()),
+        ("--until", "--every", "2400"),
+        "a third of the two hours' lease"
+    );
+    assert_eq!(first[10..], ["--agent", AGENT]);
+    assert_eq!(arguments(1)[9], "90");
+    assert_eq!(started[0].line.program, std::env::current_exe().unwrap());
+    assert_eq!(
+        (started[0].folder.as_path(), started[0].log.as_deref()),
+        (f.path(), None)
+    );
+}
+
+/// Seconds since 1970 by the wall clock, as `--until` is
+fn wall() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
+}
+
+/// While its shell lives (its pid, started when the watcher was told), the watcher tries to renew at each interval: a
+/// project it can't open is tried again until its time is up; a renewal refused (no claim to hold) ends it
+#[test]
+fn the_watcher_renews_while_its_shell_lives() {
+    let shell_started = atm_common::Instant::parse("2026-01-02T02:04:05Z").unwrap();
+    let args = |until_in: f64| WatchArgs {
+        task_id: "T-1".into(),
+        shell: SHELL,
+        started: shell_started,
+        until: wall() + until_in,
+        every: 60.0,
+        agent: AGENT.into(),
+    };
+    let (f, _) = three_among(with_a_shell());
+    let clock = Arc::clone(f.runtime().unwrap().clock());
+    let start = clock.now().unix_seconds();
+    watch(&args(150.0), &f);
+    let waited = clock.now().unix_seconds() - start;
+    assert!((149..=150).contains(&waited), "never opened: {waited}");
+
+    let dir = atm_common::test_dir::TestDir::new();
+    let (f, runtime) = folder_among(&dir, with_a_shell());
+    dir.with_file(
+        ".agentic-task-manager/tasks.json",
+        r#"{"tasks": [{"id": "T-1", "name": "One", "status": "todo", "type": "feature"}]}"#,
+    );
+    let start = runtime.clock().now().unix_seconds();
+    watch(&args(600.0), &f);
+    assert_eq!(
+        runtime.clock().now().unix_seconds(),
+        start + 60,
+        "refused at its first renewal"
+    );
+}
+
+/// A shell whose start time can't be read, or a watcher that can't be started: refused, said why
+#[test]
+fn hold_is_refused_without_the_shells_start_or_a_watcher() {
+    let mut f = three();
+    let refused = claims(&mut f, &["hold", "T-1"], TEXT)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.starts_with(
+            "can't read when this shell (pid 0) started, so the claim on T-1 can't be held"
+        ),
+        "{refused}"
+    );
+    let (mut f, _) = three_among(with_a_shell().failing_to_start());
+    let refused = claims(&mut f, &["hold", "T-1"], TEXT)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.starts_with("can't start the claim's watcher: "),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -205,19 +346,12 @@ fn the_watch_ends_on_a_refusal_only() {
 
 /// The watcher's deadline is the wall clock's (`claim hold` sets it so, whatever `ATM_NOW` says); it pauses on the
 /// runtime's clock, counting its time down by each pause: it ends at once when its time is up or its task can't be
-/// one, and after its first pause when the shell it follows is gone (no process has the largest pid). Its renewals
-/// while the shell lives wait for the runtime's processes (ATM-954).
+/// one, and after its first pause when the shell it follows is gone (no process has the largest pid).
 #[test]
 fn the_watcher_ends_when_its_time_is_up_or_its_shell_is_gone() {
     let f = three();
-    let clock = std::sync::Arc::clone(f.runtime().unwrap().clock());
+    let clock = Arc::clone(f.runtime().unwrap().clock());
     let now = || clock.now().unix_seconds();
-    let wall = || {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs_f64()
-    };
     let args = |task: &str, until_in: f64| WatchArgs {
         task_id: task.into(),
         shell: u32::MAX,

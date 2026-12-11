@@ -4,6 +4,7 @@
 
 pub mod git;
 pub mod lock;
+pub mod processes;
 pub mod watch;
 
 use std::path::Path;

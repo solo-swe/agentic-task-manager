@@ -140,7 +140,8 @@ flowchart TD
 - the REST API, the CLI and other tools depend on atm-lib;
 - atm-lib depends on the db and vcs **interfaces**, never on an implementation; the implementation is chosen once,
   when a project is opened, by the factories (`atm_db::open_store`, `atm_vcs::open`, `atm_review::open::open`) that
-  `Project::open` calls, from the project's configuration;
+  `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
+  runtime is built of by default (its processes, `SystemProcesses`; ATM-954), each a trait of atm-common's;
 - the db and vcs implementations depend on their interfaces;
 - every Python layer may use common.
 
@@ -820,7 +821,8 @@ are unchanged (the atm-cli suite, at every step).
   (atm-lib's `StoreMaintenance`: `task_paths`, `set_up`, `migrate`, `hold_lock_for_test`; `merge_versions` beside
   it, as git runs it outside any project) is none for a store without such things; registering is
   `project.join_default_workspace()` (and the hook's `join_default_workspace_if_needed()`); the actor is
-  `atm_lib::actor`; the pid and signal helpers are the CLI's (`atm-cli/src/process.rs`); `hook_project` is gone. The
+  `atm_lib::actor`; the pid and signal helpers are the runtime's processes (atm-common's `Processes` and `ProcessIdentity`, the
+  system's in atm-fs's `processes/`, faked by `FakeProcesses`; ATM-954, the CLI's `process.rs` until then); `hook_project` is gone. The
   crate `atm-boot` was removed, and the front ends' `Cargo.toml` files name only atm-common, atm-lib (and the CLI
   atm-api, to enter the server), so the compiler refuses a front end that reaches atm-db or atm-vcs.
 

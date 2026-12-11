@@ -1,0 +1,562 @@
+//! `atm service` among the processes a test gives (ATM-954), on its state folder and clock: the server started as
+//! `atm _serve`, waited for until it answers, ends or the time is up; found running or not; stopped by its SIGTERM,
+//! then a SIGKILL, only when it is the recorded server or an atm server; refreshed when outdated; the browser opened.
+
+use std::ffi::OsString;
+use std::sync::Arc;
+
+use atm_common::processes::Ending;
+use atm_common::{CommandLine, Instant};
+
+use super::super::super::test_project::printed_json;
+use super::*;
+
+const PORT: u16 = 7777;
+const PID: u32 = 42;
+/// The pid the first process atm starts gets
+const FIRST: u32 = 1000;
+
+/// When the running server started: an hour before the test's time
+fn an_hour_ago() -> Instant {
+    Instant::parse("2026-01-02T02:04:05Z").unwrap()
+}
+
+/// The state folder of a test's atm in `dir`
+fn home_in(dir: &TestDir) -> PathBuf {
+    dir.path().join("state")
+}
+
+/// The server `pid` of the state folder `home` on `port`, serving this atm's dashboard
+fn server(home: &Path, pid: u32, port: u16) -> ServerIdentity {
+    let (version, build) = page_tags(PAGE);
+    ServerIdentity {
+        pid,
+        port,
+        version: Some(version),
+        build: Some(build),
+        home: Some(home_id(home)),
+        folder: None,
+    }
+}
+
+/// `server`'s record in `home`, saying it started `at`
+fn write_record(home: &Path, server: &ServerIdentity, at: Instant) {
+    let record = ServerRecord {
+        server: server.clone(),
+        plugin_root: None,
+        started_at: Some(at),
+    };
+    std::fs::create_dir_all(home).unwrap();
+    std::fs::write(
+        home.join(SERVER_RECORD),
+        serde_json::to_string(&record).unwrap(),
+    )
+    .unwrap();
+}
+
+/// `atm _serve <home> <port>`
+fn serving(home: &Path, port: u16) -> CommandLine {
+    let arguments: [OsString; 3] = ["_serve".into(), home.into(), port.to_string().into()];
+    CommandLine::of(Path::new("/usr/local/bin/atm"), arguments)
+}
+
+/// The server of `home`, running since an hour ago, answering on [`PORT`]
+fn running(home: &Path) -> FakeProcesses {
+    FakeProcesses::default()
+        .with_process(PID, an_hour_ago(), Some(serving(home, PORT)))
+        .with_server(PORT, server(home, PID, PORT))
+}
+
+/// `dir`'s atm among `processes`, the server of its state folder recorded as `recorded` (none: no record)
+fn among<'a>(
+    dir: &'a TestDir,
+    processes: FakeProcesses,
+    recorded: Option<&ServerIdentity>,
+) -> (WorkingFolder<'a>, MemoryRuntime) {
+    if let Some(server) = recorded {
+        write_record(&home_in(dir), server, an_hour_ago());
+    }
+    folder_among(dir, processes)
+}
+
+/// The process atm starts writes its record and answers at the first pause: a server that starts
+fn starts_meanwhile(runtime: &MemoryRuntime, home: &Path, port: u16) {
+    let (home, processes) = (home.to_path_buf(), Arc::clone(runtime.processes()));
+    runtime.clock().meanwhile(move || {
+        let started = server(&home, FIRST, port);
+        write_record(&home, &started, an_hour_ago());
+        processes.serve(port, started);
+    });
+}
+
+fn overview(action: &str) -> ServiceArgs {
+    ServiceArgs {
+        all: true,
+        ..args(action)
+    }
+}
+
+#[test]
+fn status_says_whether_the_server_runs_and_which_others_answer() {
+    let dir = TestDir::new();
+    let (folder, _) = among(&dir, FakeProcesses::default(), None);
+    service(&args("status"), TEXT, &folder).unwrap();
+    assert_eq!(printed(), "Dashboard server is not running.\n");
+    service(&args("status"), JSON, &folder).unwrap();
+    assert_eq!(
+        printed_json(),
+        json!({"running": false, "url": null, "unrecorded": [], "older_atms": []})
+    );
+
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let (version, _) = page_tags(PAGE);
+    let stray = server(&home, 43, PORT + 1);
+    let processes = running(&home).with_server(PORT + 1, stray);
+    let (folder, _) = among(&dir, processes, Some(&server(&home, PID, PORT)));
+    service(&args("status"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        format!(
+            "Dashboard server running: http://localhost:7777/ (pid 42, dashboard {version}, up 1h 0m)\nAlso \
+             running, without a record: pid 43 on port 7778 (dashboard {version}); `atm service stop` stops it.\n"
+        )
+    );
+    service(&args("status"), JSON, &folder).unwrap();
+    let said = printed_json();
+    assert_eq!(
+        (&said["running"], &said["pid"], &said["url"]),
+        (&json!(true), &json!(42), &json!("http://localhost:7777/"))
+    );
+    assert_eq!(
+        said["unrecorded"],
+        json!([{"pid": 43, "port": 7778, "version": version}])
+    );
+}
+
+/// A record whose server doesn't answer, or answers for another state folder, is stale: removed, nothing running
+#[test]
+fn a_record_whose_server_doesnt_answer_for_this_folder_is_removed() {
+    for answering in [None, Some(7)] {
+        let dir = TestDir::new();
+        let home = home_in(&dir);
+        let mut processes = FakeProcesses::default();
+        if let Some(pid) = answering {
+            processes = processes.with_server(PORT, server(&home, pid, PORT));
+        }
+        let (folder, _) = among(&dir, processes, Some(&server(&home, PID, PORT)));
+        service(&args("status"), TEXT, &folder).unwrap();
+        assert!(
+            printed().starts_with("Dashboard server is not running.\n"),
+            "{answering:?}"
+        );
+        assert!(!home.join(SERVER_RECORD).exists(), "{answering:?}");
+    }
+}
+
+/// None running: the server is started as `atm _serve <state folder> <port>` there, its output in its log, and its
+/// address said once its record names it and it answers; then the one running is used
+#[test]
+fn start_runs_the_server_and_waits_for_it_to_answer() {
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let (folder, runtime) = among(&dir, FakeProcesses::default(), None);
+    starts_meanwhile(&runtime, &home, PORT);
+    service(&overview("start"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        "Dashboard server started: http://localhost:7777/\n"
+    );
+    let started = runtime.processes().started_processes();
+    let [only] = started.as_slice() else {
+        panic!("one start: {started:?}")
+    };
+    assert_eq!(only.line.program, std::env::current_exe().unwrap());
+    let expected: Vec<OsString> = vec!["_serve".into(), home.clone().into(), "7777".into()];
+    assert_eq!(only.line.arguments, expected);
+    assert_eq!(
+        (&only.folder, only.log.as_deref()),
+        (&home, Some(home.join(SERVER_LOG).as_path()))
+    );
+    assert!(home.join(SERVER_LOCK).is_file(), "started under the lock");
+    service(&overview("start"), JSON, &folder).unwrap();
+    assert_eq!(
+        printed_json(),
+        json!({"url": "http://localhost:7777/", "started": false, "listed": null, "migrated": []})
+    );
+    assert_eq!(runtime.processes().started_processes().len(), 1);
+}
+
+/// A server that can't be started, one that ends before it answers, one that never answers in time (another's record
+/// meanwhile): each refused, the log named
+#[test]
+fn a_server_that_doesnt_start_is_refused() {
+    let dir = TestDir::new();
+    let (folder, _) = among(&dir, FakeProcesses::default().failing_to_start(), None);
+    let refused = service(&overview("start"), TEXT, &folder).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("can't start the dashboard server: "),
+        "{refused}"
+    );
+    let did_not = |dir: &TestDir| {
+        format!(
+            "the dashboard server did not start; see {}",
+            home_in(dir).join(SERVER_LOG).shown()
+        )
+    };
+    let dir = TestDir::new();
+    let (folder, runtime) = among(&dir, FakeProcesses::default(), None);
+    let processes = Arc::clone(runtime.processes());
+    runtime.clock().meanwhile(move || processes.end(FIRST));
+    let refused = service(&overview("start"), TEXT, &folder).unwrap_err();
+    assert_eq!(refused.to_string(), did_not(&dir));
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let (folder, runtime) = among(&dir, FakeProcesses::default(), None);
+    let processes = Arc::clone(runtime.processes());
+    runtime.clock().meanwhile(move || {
+        let other = server(&home, 7, PORT);
+        write_record(&home, &other, an_hour_ago());
+        processes.serve(PORT, other);
+    });
+    let refused = service(&overview("start"), TEXT, &folder).unwrap_err();
+    assert_eq!(refused.to_string(), did_not(&dir));
+    assert!(runtime.processes().runs(FIRST), "left to its log");
+}
+
+/// Started for a project: the folder's project is migrated, joins the dashboard's list and gets the project's address;
+/// a folder without a task file has nothing to serve
+#[test]
+fn start_for_a_project_shows_the_projects_page() {
+    let dir = TestDir::new();
+    let (folder, runtime) = among(&dir, FakeProcesses::default(), None);
+    let refused = service(&args("start"), TEXT, &folder).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "no tasks.json to serve. Run /atm-create-tasks first."
+    );
+    assert!(
+        runtime.processes().started_processes().is_empty(),
+        "refused before a server is started"
+    );
+    dir.with_file(".agentic-task-manager/tasks.json", r#"{"tasks": []}"#);
+    starts_meanwhile(&runtime, &home_in(&dir), PORT);
+    service(&args("start"), JSON, &folder).unwrap();
+    let said = printed_json();
+    assert!(
+        said["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("http://localhost:7777/projects/"),
+        "{said}"
+    );
+    assert_eq!(
+        (&said["started"], &said["listed"]),
+        (&json!(true), &json!(true))
+    );
+}
+
+/// `--open`: the dashboard's address opened in the browser by the system's opener, never a shell; without one, said
+#[test]
+fn open_starts_the_browser_on_the_address_or_says_to_open_it() {
+    let dir = TestDir::new();
+    let (folder, runtime) = among(
+        &dir,
+        running(&home_in(&dir)),
+        Some(&server(&home_in(&dir), PID, PORT)),
+    );
+    let opened = ServiceArgs {
+        open: true,
+        ..overview("start")
+    };
+    service(&opened, TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        "Dashboard server already running: http://localhost:7777/\n"
+    );
+    let started = runtime.processes().started_processes();
+    assert_eq!(started[0].line, browser_opener("http://localhost:7777/"));
+    let expected: Vec<OsString> = vec!["http://localhost:7777/".into()];
+    assert_eq!(started[0].line.arguments, expected);
+    let program = started[0].line.program.to_string_lossy().into_owned();
+    assert!(["open", "explorer.exe", "xdg-open"].contains(&program.as_str()));
+    open_browser(
+        &FakeProcesses::default().failing_to_start(),
+        "http://localhost:1/",
+        dir.path(),
+    );
+    assert_eq!(
+        printed(),
+        "Could not open a browser; open http://localhost:1/ yourself.\n"
+    );
+}
+
+/// Stop: none running, said; a stale record removed and said; the recorded server stopped by its SIGTERM, its record
+/// removed
+#[test]
+fn stop_stops_the_recorded_server_or_says_none_runs() {
+    let dir = TestDir::new();
+    let (folder, _) = among(&dir, FakeProcesses::default(), None);
+    service(&args("stop"), TEXT, &folder).unwrap();
+    assert_eq!(printed(), "Dashboard server is not running.\n");
+
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let (folder, _) = among(
+        &dir,
+        FakeProcesses::default(),
+        Some(&server(&home, PID, PORT)),
+    );
+    service(&args("stop"), JSON, &folder).unwrap();
+    assert_eq!(printed_json(), json!({"stopped": [], "stale_record": 42}));
+    assert!(!home.join(SERVER_RECORD).exists());
+    service(&args("stop"), TEXT, &folder).unwrap();
+    assert_eq!(printed(), "Dashboard server is not running.\n");
+    write_record(&home, &server(&home, PID, PORT), an_hour_ago());
+    service(&args("stop"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        "Dashboard server is not running (removed a stale record for pid 42).\n"
+    );
+
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let (folder, runtime) = among(&dir, running(&home), Some(&server(&home, PID, PORT)));
+    service(&args("stop"), TEXT, &folder).unwrap();
+    assert_eq!(printed(), "Dashboard server stopped (pid 42).\n");
+    assert_eq!(runtime.processes().signals(), [(PID, false)]);
+    assert!(!home.join(SERVER_RECORD).exists());
+}
+
+/// A server that outlives its SIGTERM gets a SIGKILL; one that outlives both is reported, its record kept
+#[test]
+fn a_server_outliving_its_sigterm_is_killed_or_reported() {
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let processes = running(&home).ending_on(PID, Ending::Kill);
+    let (folder, runtime) = among(&dir, processes, Some(&server(&home, PID, PORT)));
+    service(&args("stop"), JSON, &folder).unwrap();
+    assert_eq!(
+        printed_json(),
+        json!({"stopped": [{"pid": 42, "port": 7777, "recorded": true}], "stale_record": null})
+    );
+    let signals = runtime.processes().signals();
+    assert_eq!(signals.first(), Some(&(PID, false)));
+    assert_eq!(signals.last(), Some(&(PID, true)));
+
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let processes = running(&home).ending_on(PID, Ending::Never);
+    let (folder, runtime) = among(&dir, processes, Some(&server(&home, PID, PORT)));
+    let refused = service(&args("stop"), TEXT, &folder).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "the dashboard server (pid 42) didn't stop; its record is kept"
+    );
+    assert!(home.join(SERVER_RECORD).exists() && runtime.processes().runs(PID));
+}
+
+/// ATM-673, audit C14 and C6: the recorded pid is stopped only if it started when the record says; a server the record
+/// doesn't name only if it is `atm _serve`; the others are left running, said, and the rest still stopped
+#[test]
+fn only_the_recorded_server_or_an_atm_server_is_stopped() {
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let later = FakeProcesses::default()
+        .with_process(PID, Instant::parse("2026-01-02T03:00:00Z").unwrap(), None)
+        .with_server(PORT, server(&home, PID, PORT));
+    let (folder, runtime) = among(&dir, later, Some(&server(&home, PID, PORT)));
+    let refused = service(&args("stop"), TEXT, &folder).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "pid 42 isn't the server its record names (it started at another time): it is left running"
+    );
+    assert!(runtime.processes().signals().is_empty(), "left running");
+
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let python = CommandLine::of(Path::new("/usr/bin/python3"), ["_serve"]);
+    let strays = FakeProcesses::default()
+        .with_process(43, an_hour_ago(), Some(serving(&home, PORT + 1)))
+        .with_server(PORT + 1, server(&home, 43, PORT + 1))
+        .with_process(44, an_hour_ago(), Some(python))
+        .with_server(PORT + 2, server(&home, 44, PORT + 2));
+    let (folder, runtime) = among(&dir, strays, None);
+    let refused = service(&args("stop"), TEXT, &folder).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "pid 44 answered as a dashboard server but isn't one (not `atm _serve`): it is left running"
+    );
+    let (out, err) = crate::output::printed();
+    assert_eq!(out, "", "a refusal prints its error, not what was done");
+    assert!(
+        err.starts_with("atm: port 7779: pid 44 answered as a dashboard server"),
+        "{err}"
+    );
+    assert_eq!(runtime.processes().signals(), [(43, false)]);
+    assert!(runtime.processes().runs(44));
+}
+
+/// A server the record doesn't name, stopped, is said apart; one gone by the time it is stopped is forgotten
+#[test]
+fn a_server_the_record_doesnt_name_is_stopped_and_said() {
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let processes = running(&home)
+        .with_process(43, an_hour_ago(), Some(serving(&home, PORT + 1)))
+        .with_server(PORT + 1, server(&home, 43, PORT + 1));
+    let (folder, _) = among(&dir, processes, Some(&server(&home, PID, PORT)));
+    service(&args("stop"), TEXT, &folder).unwrap();
+    assert_eq!(
+        printed(),
+        "Dashboard server stopped (pid 42).\nStopped a dashboard server the record didn't name (pid 43, port 7778).\n"
+    );
+
+    // Answering for the record, but gone from the process table by the time it is stopped: its record forgotten
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let gone = FakeProcesses::default().with_server(PORT, server(&home, PID, PORT));
+    let (folder, runtime) = among(&dir, gone, Some(&server(&home, PID, PORT)));
+    service(&args("stop"), TEXT, &folder).unwrap();
+    assert_eq!(printed(), "Dashboard server stopped (pid 42).\n");
+    assert!(!home.join(SERVER_RECORD).exists());
+    assert!(
+        runtime.processes().signals().is_empty(),
+        "nothing to signal"
+    );
+}
+
+/// A server that ended is waited for until it is reaped, or its pid is a later process's; one never reaped counts as
+/// gone once the wait is over
+#[test]
+fn a_server_gone_is_waited_for_until_reaped() {
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let (_, runtime) = among(&dir, running(&home).ended(PID), None);
+    let atm = runtime.runtime();
+    let dashboard = DashboardService::of(&atm);
+    let server = ProcessIdentity {
+        pid: PID,
+        started: an_hour_ago(),
+    };
+    assert!(
+        dashboard.wait_gone(server, STOP_WAIT, false),
+        "never reaped"
+    );
+    // Reaped meanwhile, or its pid given to a later process
+    let processes = Arc::clone(runtime.processes());
+    runtime.clock().meanwhile(move || processes.end(PID));
+    assert!(dashboard.wait_gone(server, STOP_WAIT, false));
+    let later = FakeProcesses::default().with_process(
+        PID,
+        Instant::parse("2026-01-02T03:00:00Z").unwrap(),
+        None,
+    );
+    let (_, runtime) = among(&TestDir::new(), later, None);
+    let atm = runtime.runtime();
+    assert!(DashboardService::of(&atm).wait_gone(server, STOP_WAIT, true));
+    assert!(
+        runtime.processes().signals().is_empty(),
+        "a later process is never signaled"
+    );
+}
+
+/// The server of `home`, its dashboard older than this atm's
+fn outdated_server(home: &Path) -> ServerIdentity {
+    ServerIdentity {
+        version: Some("0.0.1".into()),
+        ..server(home, PID, PORT)
+    }
+}
+
+/// Refresh: an outdated server running is stopped and started again on its port; one outdated but gone has its record
+/// removed and none started; none recorded, or one up to date, is nothing to do, and takes no lock
+#[test]
+fn refresh_restarts_an_outdated_server_only() {
+    let refreshed = ServiceArgs {
+        refresh: true,
+        ..args("start")
+    };
+    let (version, _) = page_tags(PAGE);
+    for (context, said) in [
+        (
+            JSON,
+            json!({"restarted": true, "version": version, "url": "http://localhost:7777/"})
+                .to_string(),
+        ),
+        (
+            TEXT,
+            format!(
+                "Dashboard server restarted with dashboard {version}: http://localhost:7777/\n"
+            ),
+        ),
+    ] {
+        let dir = TestDir::new();
+        let home = home_in(&dir);
+        let old = outdated_server(&home);
+        let processes = running(&home).with_server(PORT, old.clone());
+        let (folder, runtime) = among(&dir, processes, Some(&old));
+        starts_meanwhile(&runtime, &home, PORT);
+        service(&refreshed, context, &folder).unwrap();
+        if context.json {
+            assert_eq!(printed_json().to_string(), said);
+        } else {
+            assert_eq!(printed(), said);
+        }
+        assert_eq!(runtime.processes().signals(), [(PID, false)]);
+        let started = runtime.processes().started_processes();
+        assert_eq!(started.len(), 1);
+        assert_eq!(
+            started[0].line.arguments[2],
+            OsString::from("7777"),
+            "on its port"
+        );
+    }
+
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let old = outdated_server(&home);
+    let (folder, runtime) = among(&dir, FakeProcesses::default(), Some(&old));
+    service(&refreshed, TEXT, &folder).unwrap();
+    assert_eq!(printed(), "");
+    assert!(
+        !home.join(SERVER_RECORD).exists(),
+        "gone: its record removed"
+    );
+    assert!(
+        runtime.processes().started_processes().is_empty(),
+        "none started in its place"
+    );
+
+    for recorded in [None, Some(server(&home, PID, PORT))] {
+        let dir = TestDir::new();
+        let (folder, _) = among(&dir, running(&home_in(&dir)), recorded.as_ref());
+        service(&refreshed, JSON, &folder).unwrap();
+        assert_eq!(
+            printed_json(),
+            json!({"restarted": false, "version": null, "url": null})
+        );
+        assert!(!home_in(&dir).join(SERVER_LOCK).exists(), "no lock taken");
+    }
+}
+
+/// Another `atm service` holding the lock past the wait: refused; a folder an older atm's lock left is no lock
+#[test]
+fn the_server_lock_is_waited_for_then_refused() {
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    std::fs::create_dir_all(home.join(SERVER_LOCK)).unwrap();
+    let clock = atm_common::FixedClock::at_iso("2026-01-02T03:04:05Z");
+    let held = ServerLock::take(&home, &clock).expect("an old lock folder is no lock");
+    let refused = ServerLock::take(&home, &clock).err().expect("held");
+    assert!(
+        refused.to_string().ends_with(
+            "another `atm service` has been starting the server for too long; try again"
+        ),
+        "{refused}"
+    );
+    drop(held);
+    assert!(ServerLock::take(&home, &clock).is_ok());
+}

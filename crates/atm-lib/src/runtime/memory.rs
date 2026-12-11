@@ -1,12 +1,14 @@
 //! An atm of memory parts (ADR-013 §5), what a front end's unit tests run on: its workspaces in memory, listing
 //! projects in memory (`memory:` addresses) or in a test's own folders, on a fixed clock, in an empty environment,
+//! among fake processes (none running unless a test gives them),
 //! its state folder one that exists only when a test gives it.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use atm_common::{
-    FakeEnvironment, FixedClock, Instant, ProjectAddress, ProjectEntry, ProjectId, WorkspaceId,
+    FakeEnvironment, FakeProcesses, FixedClock, Instant, ProjectAddress, ProjectEntry, ProjectId,
+    WorkspaceId,
 };
 use atm_db::{MemoryStore, MemoryWorkspaceStore};
 use atm_review::ReviewStore;
@@ -44,6 +46,7 @@ pub struct MemoryRuntime {
     /// Its clock, shared by every runtime it builds, so a test moves their time together
     clock: Arc<FixedClock>,
     environment: FakeEnvironment,
+    processes: Arc<FakeProcesses>,
 }
 
 impl Default for MemoryRuntime {
@@ -54,6 +57,7 @@ impl Default for MemoryRuntime {
             state: "/nonexistent/atm-state".into(),
             clock: Arc::new(FixedClock::at(Self::NOW)),
             environment: FakeEnvironment::default(),
+            processes: Arc::default(),
         }
     }
 }
@@ -106,6 +110,19 @@ impl MemoryRuntime {
     pub fn keeping_workspaces_in_state_folder(mut self) -> Self {
         self.workspace_storage = WorkspaceStorage::StateFolder;
         self
+    }
+
+    /// The same, among `processes` (none unless a test gives them), shared by every runtime it builds.
+    #[must_use]
+    pub fn among(mut self, processes: FakeProcesses) -> Self {
+        self.processes = Arc::new(processes);
+        self
+    }
+
+    /// Its processes, for a test to see what was started and stopped.
+    #[must_use]
+    pub fn processes(&self) -> &Arc<FakeProcesses> {
+        &self.processes
     }
 
     /// The same, its environment `environment` (an empty one unless a test gives it one).
@@ -237,6 +254,7 @@ impl MemoryRuntime {
         runtime
             .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)
             .with_environment(Arc::new(self.environment.clone()))
+            .with_processes(Arc::clone(&self.processes) as Arc<dyn atm_common::Processes>)
             .with_scheme(Arc::new(scheme))
     }
 

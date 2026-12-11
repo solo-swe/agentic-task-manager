@@ -24,9 +24,19 @@ sysinfo.workspace = true
 [target.'cfg(unix)'.dependencies]
 signal-hook.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 # A folder of a test's own (ATM-922)
 atm-common = { workspace = true, features = ["test-dir"] }
 
-[lints]
-workspace = true
+# The workspace's lints, but `unsafe_code` denied rather than forbidden: one Windows-only file (`processes/windows.rs`,
+# T-480) calls the Windows API, with its own `#[allow]`. A `forbid` can't be allowed anywhere, and Cargo doesn't let a
+# crate change one entry of the workspace's lints, so they are all here
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }

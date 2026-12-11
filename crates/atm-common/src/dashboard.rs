@@ -67,31 +67,17 @@ pub fn parse_version(text: &str) -> Vec<u64> {
         .collect()
 }
 
-/// Ask the atm server on this port (on localhost) who it is: none if nothing, or not an atm server, answers in
-/// `timeout`. On `127.0.0.1` only: an atm server always listens there (its `[::1]` listener only keeps that address
-/// from anyone else), and each address tried costs the whole timeout on a port nothing listens on where connecting
-/// to it isn't refused at once (Windows tries again for about two seconds: ATM-482).
+/// What atm asks the server on local `port` to learn who it is (ATM-954: the system's processes send it, atm-fs's
+/// `processes/whoami.rs`, and read the answer with [`identity_answered`]).
 #[must_use]
-pub fn whoami(port: u16, timeout: std::time::Duration) -> Option<ServerIdentity> {
-    use std::io::{Read, Write};
-    use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-    let mut stream =
-        TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), timeout).ok()?;
-    stream.set_read_timeout(Some(timeout)).ok()?;
-    stream.set_write_timeout(Some(timeout)).ok()?;
-    write!(
-        stream,
-        "GET {WHOAMI} HTTP/1.0\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n"
-    )
-    .ok()?;
-    let mut response = Vec::new();
-    stream.take(1 << 20).read_to_end(&mut response).ok()?;
-    identity_answered(response, port)
+pub fn whoami_request(port: u16) -> String {
+    format!("GET {WHOAMI} HTTP/1.0\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n")
 }
 
-/// The server's identity from its whoami answer (`response`, the HTTP response whole): none unless it is text, a 200,
-/// and an atm server's identity.
-fn identity_answered(response: Vec<u8>, port: u16) -> Option<ServerIdentity> {
+/// The server's identity from its whoami answer (`response`, the HTTP response whole, as it answered on `port`): none
+/// unless it is text, a 200, and an atm server's identity.
+#[must_use]
+pub fn identity_answered(response: Vec<u8>, port: u16) -> Option<ServerIdentity> {
     let text = String::from_utf8(response).ok()?;
     let (head, body) = text.split_once("\r\n\r\n")?;
     if head.split(' ').nth(1).is_none_or(|code| code != "200") {
@@ -212,6 +198,15 @@ mod tests {
         ] {
             assert!(identity_answered(not_one, 1).is_none());
         }
+    }
+
+    /// Whoami is asked with a plain HTTP/1.0 GET of its route, naming the local port, the connection closed after
+    #[test]
+    fn whoami_is_asked_of_localhost_on_its_port() {
+        assert_eq!(
+            whoami_request(7781),
+            "GET /__atm/whoami HTTP/1.0\r\nHost: localhost:7781\r\nConnection: close\r\n\r\n"
+        );
     }
 
     #[test]

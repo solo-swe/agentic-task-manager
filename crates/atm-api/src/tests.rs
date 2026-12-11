@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use atm_common::dashboard::SERVER_RECORD;
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
 use axum::body::Body;
@@ -389,6 +390,35 @@ fn the_registry_proxys_path_is_answered_by_it() {
     let answer = take(&facts, get(&path, &[]));
     assert_eq!(answer.status, StatusCode::NOT_FOUND);
     assert_eq!(answer.header("x-content-type-options"), "nosniff");
+}
+
+/// A port is ours on both addresses; not free when `[::1]` on it is another's; ours on `127.0.0.1` alone without IPv6
+#[test]
+fn a_port_is_listened_on_with_ipv6_where_there_is_one() {
+    use std::io::{Error, ErrorKind};
+    assert_eq!(with_ipv6(4, Ok(6)), Some((4, Some(6))));
+    assert_eq!(
+        with_ipv6(4, Err::<u8, _>(Error::from(ErrorKind::AddrInUse))),
+        None
+    );
+    for no_ipv6 in [
+        ErrorKind::AddrNotAvailable,
+        ErrorKind::Unsupported,
+        ErrorKind::Other,
+    ] {
+        assert_eq!(
+            with_ipv6(4, Err::<u8, _>(Error::from(no_ipv6))),
+            Some((4, None))
+        );
+    }
+}
+
+/// What no free port says, and the program serving, as the record names it: this one, as atm shows a path
+#[test]
+fn no_free_port_names_the_ports_tried_and_the_program_is_this_one() {
+    assert_eq!(no_free_port(7777), "no free port in 7777-7876");
+    assert_eq!(no_free_port(u16::MAX - 1), "no free port in 65534-65535");
+    assert_eq!(program_serving(), std::env::current_exe().unwrap().shown());
 }
 
 /// The record says this process, its port, the page's tags, the program and the state folder, private to the user;

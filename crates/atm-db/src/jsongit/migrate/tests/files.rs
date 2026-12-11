@@ -5,8 +5,14 @@ use super::*;
 use crate::jsongit::files::read_json;
 use crate::jsongit::paths::find_paths;
 use crate::test_support::outside_git;
-use atm_common::TASK_DIR;
+use atm_common::processes::Ending;
 use atm_common::test_dir::TestDir;
+use atm_common::{FakeProcesses, ServerIdentity, TASK_DIR};
+
+/// No process running, no server answering: what a migration with nothing to stop runs among
+fn none() -> FakeProcesses {
+    FakeProcesses::default()
+}
 
 fn project(tasks: &str) -> (TestDir, Paths) {
     let dir = TestDir::new();
@@ -23,7 +29,7 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
     std::fs::write(dir.path().join("docs/tasks.json"), r#"{"tasks": []}"#).unwrap();
     std::fs::write(dir.path().join("docs/tasks-dashboard.html"), "old").unwrap();
     let paths = find_paths(dir.path(), &outside_git()).unwrap();
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         result["moved"],
         json!({"from": "docs/tasks.json", "to": ".agentic-task-manager/tasks.json", "git": false})
@@ -41,7 +47,7 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
          dashboard now comes with atm: /atm-serve)."
     );
     // A second run has nothing to do
-    let again = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }
 
@@ -49,7 +55,7 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
 fn a_project_without_a_config_file_gets_one_saying_the_defaults_and_one_there_is_kept() {
     let (_dir, paths) = project(r#"{"tasks": []}"#);
     let config = paths.dir.join(crate::open::CONFIG_FILE);
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         result["config_created"],
         json!({"staged": false}),
@@ -72,7 +78,7 @@ fn a_project_without_a_config_file_gets_one_saying_the_defaults_and_one_there_is
     );
     // One the user wrote is theirs
     std::fs::write(&config, "vcs = git\n").unwrap();
-    let again = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(again["config_created"], json!(false));
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "vcs = git\n");
 }
@@ -85,7 +91,7 @@ fn finish_times_and_with_user_are_filled_in_once() {
             {"id": "T-2", "status": "todo", "labels": ["interactive"]}
         ]}"#,
     );
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         (
             result["finish_times_filled"].clone(),
@@ -123,7 +129,7 @@ fn the_interactive_label_moves_to_with_user_everywhere_once() {
         r#"{"tasks": [{"id": "T-0", "status": "done", "completed_at": "2026-01-01T00:00:00Z", "labels": ["interactive"]}]}"#,
     )
     .unwrap();
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(result["interactive_label_moved"], json!(3));
     assert!(describe_migration(&result, &paths).contains(
         &"Moved the label interactive to `with: user` on 3 tasks, finished ones too: `with: user` alone says the work was done with you."
@@ -142,7 +148,7 @@ fn the_interactive_label_moves_to_with_user_everywhere_once() {
     again["tasks"][2]["labels"] = json!(["interactive"]);
     std::fs::write(&paths.tasks, serde_json::to_string(&again).unwrap()).unwrap();
     assert_eq!(
-        migrate(&paths, atm_common::Instant::now()).unwrap()["interactive_label_moved"],
+        migrate(&paths, atm_common::Instant::now(), &none()).unwrap()["interactive_label_moved"],
         json!(0)
     );
 }
@@ -163,7 +169,7 @@ fn key_final_is_dropped_from_the_tasks_and_the_archive_once() {
         r#"{"tasks": [{"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8000", "number": 9, "key_final": true, "status": "done"}]}"#,
     )
     .unwrap();
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(result["key_final_dropped"], json!(3));
     assert!(
         describe_migration(&result, &paths)
@@ -187,7 +193,7 @@ fn key_final_is_dropped_from_the_tasks_and_the_archive_once() {
         json!(2),
         "nothing else changed"
     );
-    let again = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(again["key_final_dropped"], json!(0));
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }
@@ -208,7 +214,7 @@ fn phases_become_sprints_in_the_files_once() {
     )
     .unwrap();
     let now = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
-    let result = migrate(&paths, now).unwrap();
+    let result = migrate(&paths, now, &none()).unwrap();
     assert_eq!(result["sprints_from_phases"][0]["id"], json!("Setup"));
     assert!(
         describe_migration(&result, &paths)
@@ -222,7 +228,7 @@ fn phases_become_sprints_in_the_files_once() {
     assert_eq!(archived["tasks"][0]["sprint"], json!("Setup"));
     assert_eq!(archived["meta"].get("phases"), None);
     assert_eq!(
-        migrate(&paths, now).unwrap()["sprints_from_phases"],
+        migrate(&paths, now, &none()).unwrap()["sprints_from_phases"],
         Value::Null
     );
 }
@@ -238,7 +244,7 @@ fn finish_times_are_filled_in_the_archive_too() {
         r#"{"tasks": [{"id": "T-1", "status": "done", "updated_at": "2026-01-02T00:00:00Z"}]}"#,
     )
     .unwrap();
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(result["finish_times_filled"], json!(2));
     assert!(describe_migration(&result, &paths).contains(
         &"Filled in the finish time of 2 finished tasks that had none, from the last update (completed_at/skipped_at)."
@@ -262,7 +268,7 @@ fn an_old_dashboards_files_are_removed() {
     for name in [DASHBOARD_FILE, OLD_SERVER_RECORD, OLD_SERVER_LOG] {
         std::fs::write(paths.dir.join(name), "old").unwrap();
     }
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         result["cleaned_up"],
         json!({"dashboard": true, "server": null})
@@ -282,9 +288,79 @@ fn an_old_dashboards_files_are_removed() {
             .contains("stopped its old dashboard server (pid 42)")
     );
     assert_eq!(
-        migrate(&paths, atm_common::Instant::now()).unwrap()["cleaned_up"],
+        migrate(&paths, atm_common::Instant::now(), &none()).unwrap()["cleaned_up"],
         Value::Null
     );
+}
+
+/// The old server a record of atm's names is stopped (a SIGTERM) only when it answers on its port for this folder with
+/// that pid; a record of another user's, or that isn't one, is deleted without asking anything (F14)
+#[cfg(unix)]
+#[test]
+fn an_old_server_is_stopped_only_when_it_answers_for_this_folder() {
+    use std::os::unix::fs::MetadataExt;
+    let (_dir, paths) = project(r#"{"tasks": []}"#);
+    let me = std::fs::metadata(&paths.tasks).unwrap().uid();
+    let started = atm_common::Instant::EPOCH;
+    let answering = |pid: u32, folder: &str| ServerIdentity {
+        pid,
+        port: 8123,
+        version: None,
+        build: None,
+        home: None,
+        folder: Some(folder.to_string()),
+    };
+    let this_folder = paths.dir.shown();
+    let cleanup = |record: &str, processes: &FakeProcesses| {
+        std::fs::write(paths.dir.join(OLD_SERVER_RECORD), record).unwrap();
+        let result = migrate(&paths, started, processes).unwrap();
+        assert!(
+            !paths.dir.join(OLD_SERVER_RECORD).exists(),
+            "the record goes"
+        );
+        result["cleaned_up"]["server"].clone()
+    };
+    let record = r#"{"pid": 4242, "port": 8123}"#;
+    let serving = |answer: ServerIdentity, user: u32| {
+        FakeProcesses::default()
+            .with_process(4242, started, None)
+            .with_server(8123, answer)
+            .as_user(user)
+    };
+    // It answers for this folder with its pid: stopped
+    let stopped = serving(answering(4242, &this_folder), me);
+    assert_eq!(cleanup(record, &stopped), json!(4242));
+    assert_eq!(stopped.signals(), [(4242, false)]);
+    // Another pid, another folder, nothing answering, a server ignoring the signal: left alone
+    for (processes, says) in [
+        (serving(answering(4243, &this_folder), me), "another pid"),
+        (serving(answering(4242, "/elsewhere"), me), "another folder"),
+        (FakeProcesses::default().as_user(me), "nothing answers"),
+    ] {
+        assert_eq!(cleanup(record, &processes), Value::Null, "{says}");
+        assert!(processes.signals().is_empty(), "{says}");
+    }
+    let gone = serving(answering(4242, &this_folder), me);
+    gone.end(4242);
+    assert_eq!(cleanup(record, &gone), Value::Null, "no such process");
+    let stubborn = serving(answering(4242, &this_folder), me).ending_on(4242, Ending::Never);
+    assert_eq!(
+        cleanup(record, &stubborn),
+        json!(4242),
+        "the signal was sent"
+    );
+    // Another user's record, or atm run as no user it knows, or a record that isn't one: nothing asked or signaled
+    for (processes, text) in [
+        (serving(answering(4242, &this_folder), me + 1), record),
+        (
+            FakeProcesses::default().with_server(8123, answering(4242, &this_folder)),
+            record,
+        ),
+        (serving(answering(4242, &this_folder), me), "not a record"),
+    ] {
+        assert_eq!(cleanup(text, &processes), Value::Null, "{text}");
+        assert_eq!(processes.signals(), [] as [(u32, bool); 0], "{text}");
+    }
 }
 
 /// An old task file beside the new one is left where it is, with a warning, the new one used
@@ -293,7 +369,7 @@ fn an_old_task_file_beside_the_new_one_is_a_warning() {
     let (dir, paths) = project(r#"{"tasks": []}"#);
     std::fs::create_dir(dir.path().join("docs")).unwrap();
     std::fs::write(dir.path().join("docs/tasks.json"), r#"{"tasks": []}"#).unwrap();
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(result["moved"], Value::Null);
     assert_eq!(
         describe_migration(&result, &paths)[0],
@@ -313,7 +389,7 @@ fn a_move_with_git_and_no_task_file_are_said() {
         "Moved tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed)."
     );
     std::fs::remove_file(&paths.tasks).unwrap();
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         describe_migration(&result, &paths),
         ["No tasks.json found. Run /atm-create-tasks to create one."]
@@ -386,7 +462,7 @@ fn in_git_a_tracked_legacy_task_file_moves_with_git_mv() {
     let git = repository(&["tasks.json", "tasks-dashboard.html"]);
     let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
     // The move is git's (the script moves nothing, so the migration ends there, with no task file to set up)
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         result["moved"],
         json!({"from": "tasks.json", "to": ".agentic-task-manager/tasks.json", "git": true})
@@ -417,7 +493,7 @@ fn a_git_mv_that_fails_is_an_error() {
             ),
     );
     let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
-    let refused = migrate(&paths, atm_common::Instant::now()).unwrap_err();
+    let refused = migrate(&paths, atm_common::Instant::now(), &none()).unwrap_err();
     assert_eq!(refused.to_string(), "git mv tasks.json failed");
     assert!(dir.path().join("tasks.json").is_file());
 }
@@ -442,7 +518,7 @@ fn in_git_what_a_migration_writes_is_staged() {
     .unwrap();
     let git = repository(&[]);
     let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(result["config_created"], json!({"staged": true}));
     let staged = index_changes(&git);
     for file in [
@@ -491,7 +567,7 @@ fn in_git_each_data_migration_stages_its_task_file() {
         std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
         let git = repository(&[]);
         let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
-        migrate(&paths, atm_common::Instant::now()).unwrap();
+        migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
         assert!(
             index_changes(&git)
                 .iter()
@@ -510,7 +586,7 @@ fn what_a_merge_renumbered_is_said_once() {
             {"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8009", "number": 9, "aliases": ["ATM-5"], "status": "todo"}
         ]}"#,
     );
-    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(
         result["renumbered"],
         json!([{"from": "ATM-5", "to": "ATM-9"}])
@@ -522,7 +598,7 @@ fn what_a_merge_renumbered_is_said_once() {
         read_json(&paths.tasks).unwrap()["meta"].get("renumbered"),
         None
     );
-    let again = migrate(&paths, atm_common::Instant::now()).unwrap();
+    let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
     assert_eq!(again["renumbered"], json!([]));
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }

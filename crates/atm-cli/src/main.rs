@@ -29,7 +29,6 @@ macro_rules! eprint {
 mod commands;
 mod option_file;
 mod output;
-mod process;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -371,7 +370,9 @@ fn run(args: &[OsString]) -> u8 {
     output::set_project_dir(&cwd);
     if cli.command.refreshes_server() {
         // Never in the way of the command itself
-        let _ = commands::maintenance::refresh_server(&atm_common::home::state_dir());
+        if let Ok(runtime) = commands::WorkingFolder::new(&cwd).runtime() {
+            let _ = commands::maintenance::DashboardService::of(runtime).refresh();
+        }
     }
     // Run as someone else: `--agent`, unless the command's `--agent` is a filter (ATM-679)
     let other = as_someone_else(args) && !cli.command.agent_is_a_filter();
@@ -473,7 +474,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
                 dir,
                 refresh,
             };
-            commands::maintenance::service(&args, ctx, &cwd).map(|()| 0)
+            commands::maintenance::service(&args, ctx, folder).map(|()| 0)
         }
         Command::Serve { home, port } => Ok(commands::maintenance::serve(&home, port)),
         Command::Agents(command) => commands::agents::run(command, ctx, folder),
