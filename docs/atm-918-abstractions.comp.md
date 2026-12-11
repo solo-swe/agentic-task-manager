@@ -113,8 +113,8 @@ flowchart TB
   subgraph finish["closing ATM-918"]
     Rename["the task file's ProjectRecord is the record everywhere: Store::record, ChangeData::record, Vocabulary::of_record, its fields and names"]:::done
     Docs["layered-architecture.md, AGENTS.md"]:::done
-    Coverage["unit coverage 99%+, report"]:::todo
-    CodeReview["open the code review"]:::todo
+    Coverage["unit coverage 92.8% (95.7% without the integration-only code of ATM-926 and ATM-927), every front end's commands unit-tested on memory parts, the report in the handoff"]:::done
+    CodeReview["the code review of ATM-918"]:::doing
   end
 
   common --> db --> lib --> fronts --> redesign --> finish

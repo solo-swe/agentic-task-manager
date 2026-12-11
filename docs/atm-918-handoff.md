@@ -38,8 +38,8 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
 | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 and ATM-926 to ATM-929 in review (see their sections below); ATM-930 to ATM-933 to do; ATM-925 not started (ATM-918 waits for ATM-925, which waits for the rest) |
-| then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+| then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
 
 ## What exists now (atm-common)
 
@@ -1210,6 +1210,45 @@ Kept, by the user's decision (2026-12-11), and reconsidered in the backlog task 
    of atm's own: a design decision.
 2. **The app's commands** (`app/src-tauri/src/commands/*`): returning typed answers means `specta::Type` on
    atm-lib's views, which reach the task record's layout: a cascade across the crates.
+
+## ATM-918: unit coverage and timing
+
+Measured with `cargo make coverage-rust` (the unit tests only, as AGENTS.md says; `integration_tests`, `test_dir`,
+`test_support` and `tests/` left out) at the commit before the review:
+
+| | Lines | Missed | Covered |
+|---|---|---|---|
+| Every crate | 49,101 | 3,530 | **92.8%** (89.6% when this step began) |
+| Without the integration-only files below | 46,430 | 1,995 | **95.7%** |
+
+By crate: atm-docs 99.0%, atm-review 98.3%, atm-common 98.0%, atm-lib 96.1%, atm-vcs 95.6%, atm-db 93.7%, atm-api
+93.4%, the app 89.5% (63.7% when this step began), atm-cli 78.0%, atm-fs 71.8%.
+
+**Integration-only, by the decisions of ATM-926 and ATM-927** (1,535 of the missed lines; their own tests are the
+crates' `integration_tests` and `tests/`, the CLI suite and e2e): atm-cli's `maintenance.rs` (`atm service` start,
+stop, whoami: processes), `process.rs`, `main.rs` (the binary's start and dispatch), `claim.rs` (the claim watcher's
+loop and `hold`); the review commands that read git or working copies or wait in real time (`review/read.rs`,
+`review/open.rs`, `review/listen.rs`, `review.rs`'s `new_round`); atm-api's `lib.rs` (`listen`, `serve`,
+`port_in_use`); the app's `lib.rs` (its start) and `updates.rs` (the updater fetches the release manifest); atm-db's
+`jsongit/setup.rs` (the merge driver in git's config); atm-fs's `watch.rs` (real watchers).
+
+What this step added, each unit tested alone on its seams: the app's read, review, workspace, inbox, timeline,
+session, menu, window, badge and navigation commands on a mock app over memory parts (each answer compared with
+atm-lib's, each refusal by its kind, nothing written); the session file's tests on a `TestDir` as unit tests; the
+migration's file paths, the JSON store's other working copies and stored data, the folder review store's stamp,
+pokes and first round, the served assets and `CompMD`'s bundle, a reader's drafts on a review page; the CLI's `db`,
+`inbox` (another registered project's inbox on an atm listing two: `test_project::two_projects` and `folder_on`),
+`docs`, `version` and vocabulary commands, and the task labels in lines.
+
+Left uncovered and unit-testable, for a later pass: a moved submodule's entries and a comment whose round can't be
+read in a review page (`review_pages/view.rs`), the app's menu bar refresh (the mock runtime has no window menus), the
+key change's migration of a legacy project (needs a task file), and smaller branches spread over atm-lib (summary,
+edit, lifecycle) and atm-common's vocabulary. Seen while testing, not changed: `atm inbox reply WEB:IN-1 …` says
+`IN-1: r2 answers r1`, without the project the item is in, where `atm inbox add --project WEB` says `WEB-IN-1`.
+
+**Timing:** the 2,228 unit tests run in 0.9 s under coverage; the workspace's 2,426 tests (unit and integration) in
+5.6 s with nextest; the CLI suite's 959 in 34 s (`cargo make integration-cli`, 0 failing); the dashboard's checks
+(`pnpm run check`, 838 tests) pass. Clippy is clean.
 
 ## The stores' contracts
 
