@@ -1846,7 +1846,9 @@ entry points, the third exception to ADR-003 §5's read-only routes:
 - **Two windows:** a change names the revision it was made from (`If-Match`, the store's revision, the sha1 of what is
   kept); one another window changed since is refused (409), never written over.
 - **What the page does with it:** the tabs it shows, in its order. A tab it doesn't know is skipped on read; the page
-  keeps a copy in the browser's storage for when atm can't be reached, read the same way.
+  keeps a copy in the browser's storage for when atm can't be reached, read the same way. Each answer says whether the
+  user has kept one (`kept`, ATM-961: whether the store holds one, read only); the page, for a user with preferences
+  from an earlier version and none kept, keeps everything through the same checked PUT and offers the minimal style.
 
 Tests: atm-common's `customization` tests (each refusal, unknown entries skipped, a newer atm's fields kept), atm-db's
 `customization_store` tests (both backends, a stale revision, a damaged file, the file's mode), atm-lib's

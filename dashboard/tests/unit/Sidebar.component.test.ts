@@ -7,13 +7,13 @@ import Sidebar from '../../src/lib/shell/Sidebar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { summary as fullSummary } from './summary.helpers';
 
-// The tab-focused sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1): New Tab, the Pinned tabs, the Open ones.
-// The app's, in its tab-focused layout
+// The app's sidebar (ATM-807, docs/tab-focused-layout-design.md §5.1; ATM-961: no New Tab): the Projects rows, the
+// Pinned tabs, the Open ones
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
 }));
-dashboard.layoutChoice = 'tab';
+dashboard.layout = 'tab';
 // A move of a project in the workspace's order is atm's (api/workspace-changes.ts): a stand-in answers it
 const changes = vi.hoisted(() => ({
   moves: [] as [string, string, string | null][],
@@ -71,9 +71,9 @@ describe('the tab-focused sidebar (ATM-807)', () => {
   });
   afterEach(() => history.replaceState(null, '', '/'));
 
-  it('New Tab, then Pinned (empty, saying how to pin) and Open, each row named by its page, the active one selected', () => {
+  it('Pinned (empty, saying how to pin) and Open, each row named by its page, the active one selected; no New Tab', () => {
     const { container } = render(Sidebar);
-    expect(container.querySelector('#app-sidebar-new')).toHaveTextContent('New Tab');
+    expect(container.querySelector('#app-sidebar-new')).toBeNull();
     expect(rows(container, 'pinned')).toEqual([]);
     expect(container.querySelector('#app-sidebar-pinned-empty')).not.toBeNull();
     expect(rows(container, 'open')).toEqual(['ALP - Tasks', 'ALP - Inbox', 'ALP - Code Reviews', 'Beta - Tasks']);
@@ -105,7 +105,7 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(row(container, '/projects').querySelector('.app-sidebar-tab-mark')).toBeNull();
   });
 
-  it('a click shows the tab; × closes it; a middle click too; New Tab opens the chooser at the bottom of Open', async () => {
+  it('a click shows the tab; × closes it; a middle click too', async () => {
     const { container } = render(Sidebar);
     await fireEvent.click(tabOf(container, '/projects/b/kanban'));
     expect(appTabs.current?.address).toBe('/projects/b/kanban');
@@ -114,9 +114,6 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     expect(appTabs.current?.address).toBe('/projects/b/kanban');
     await fireEvent(tabOf(container, '/projects/a/reviews'), new MouseEvent('auxclick', { button: 1, bubbles: true }));
     expect(appTabs.tabs.map((t) => t.address)).not.toContain('/projects/a/reviews');
-    await fireEvent.click(container.querySelector('#app-sidebar-new')!);
-    expect(appTabs.tabs.at(-1)?.address).toBe('/new');
-    expect(appTabs.current?.address).toBe('/new');
   });
 
   it('pinned tabs are a section of their own, first; dragged rows move within a section and between them', async () => {
@@ -245,21 +242,15 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
   const railItems = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('.app-sidebar-rail-item')].map((b) => b.getAttribute('title'));
 
-  it('hidden: the sidebar’s rows, its labels hidden (ATM-893): +, P, the pinned tabs, O, the open ones; the page leaves its room', () => {
+  it('hidden: the sidebar’s rows, its labels hidden (ATM-893): P, the pinned tabs, O, the open ones; the page leaves its room', () => {
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar')).toBeNull();
     expect(railItems(container)).toEqual(['ALP - Code Reviews', 'ALP - Tasks']);
-    // In the sidebar's order and boxes: New Tab as +, the headings as P and O, each section's rows
-    const parts = [
-      ...rail(container)!.querySelectorAll<HTMLElement>('.app-sidebar-new, .app-sidebar-heading, .app-sidebar-tab'),
-    ].map((el) => el.getAttribute('aria-label'));
-    expect(parts).toEqual([
-      'New Tab',
-      'Pinned',
-      expect.stringMatching(/^ALP - /),
-      'Open',
-      expect.stringMatching(/^ALP - /),
-    ]);
+    // In the sidebar's order and boxes: the headings as P and O, each section's rows
+    const parts = [...rail(container)!.querySelectorAll<HTMLElement>('.app-sidebar-heading, .app-sidebar-tab')].map(
+      (el) => el.getAttribute('aria-label'),
+    );
+    expect(parts).toEqual(['Pinned', expect.stringMatching(/^ALP - /), 'Open', expect.stringMatching(/^ALP - /)]);
     expect([...rail(container)!.querySelectorAll('.app-sidebar-heading')].map((h) => h.textContent)).toEqual([
       'P',
       'O',
@@ -375,7 +366,7 @@ describe('the Projects section (ATM-904)', () => {
     history.replaceState(null, '', '/');
   });
 
-  it('above New Tab and Pinned: each project, named with its key, its badge what waits on you there; All Projects last, set apart', () => {
+  it('above Pinned: each project, named with its key, its badge what waits on you there; All Projects last, set apart', () => {
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar-projects-heading')).toHaveTextContent('Projects');
     expect(projectRows(container)).toEqual([
@@ -384,8 +375,8 @@ describe('the Projects section (ATM-904)', () => {
       { name: 'Gamma', badge: null },
       { name: 'All Projects', badge: '2' },
     ]);
-    const order = [...container.querySelectorAll('#app-sidebar-projects, #app-sidebar-new, #app-sidebar-pinned')];
-    expect(order.map((el) => el.id)).toEqual(['app-sidebar-projects', 'app-sidebar-new', 'app-sidebar-pinned']);
+    const order = [...container.querySelectorAll('#app-sidebar-projects, #app-sidebar-pinned')];
+    expect(order.map((el) => el.id)).toEqual(['app-sidebar-projects', 'app-sidebar-pinned']);
     expect(rowOf(container, '*')).toHaveClass('all');
     expect(rowOf(container, 'a')).not.toHaveClass('all');
     // A project's logo, or its monogram; All Projects' grid
@@ -500,10 +491,10 @@ describe('the Projects section (ATM-904)', () => {
       'All Projects (2 waiting for you)',
     ]);
     expect(items[0].querySelector('.project-logo')).not.toBeNull();
-    // Its heading's line kept, as the sidebar's, unseen: before New Tab's +
-    const parts = [...rail.querySelectorAll('.app-sidebar-heading, .app-sidebar-new')].map((el) => el.className);
-    expect(parts[0]).toContain('app-sidebar-heading');
-    expect(parts[1]).toContain('app-sidebar-new');
+    // Its heading's line kept, as the sidebar's, unseen: first in the rail
+    expect(rail.querySelector('.app-sidebar-heading, [data-rail-section="projects"]')).toHaveClass(
+      'app-sidebar-heading',
+    );
     await fireEvent.click(items[2]);
     expect(appTabs.current?.home).toBe('c');
   });

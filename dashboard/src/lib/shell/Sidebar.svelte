@@ -540,7 +540,7 @@
   onkeydown={onzonekeydown}
 >
   {#if !dashboard.sidebarOpen}
-    <!-- Hidden: the sidebar itself, its labels hidden, row for row (ATM-893): New Tab as +, Pinned as P, Open as O,
+    <!-- Hidden: the sidebar itself, its labels hidden, row for row (ATM-893): Pinned as P, Open as O,
          each tab's icon on its row's line, so showing the sidebar (the toggle, or a hover) moves no row up or down.
          From the window's top, as the sidebar: its top strip under the title bar, which keeps the window's width -->
     <nav
@@ -556,12 +556,6 @@
         </div>
         {@render railProjects()}
       {/if}
-      <button class="app-sidebar-item app-sidebar-new" title="New Tab" aria-label="New Tab" onclick={() => tabs.open()}
-        ><span class="app-sidebar-icon"><Icon name="plus" size={16} /></span><span
-          class="app-sidebar-name"
-          aria-hidden="true">New Tab</span
-        ></button
-      >
       <h2 class="app-sidebar-heading" title="Pinned" aria-label="Pinned"><span aria-hidden="true">P</span></h2>
       {@render railSection(sections.pinned, true)}
       <h2 class="app-sidebar-heading open" title="Open" aria-label="Open"><span aria-hidden="true">O</span></h2>
@@ -598,12 +592,6 @@
         <h2 class="app-sidebar-heading" id="app-sidebar-projects-heading">Projects</h2>
         {@render projectsSection()}
       {/if}
-      <!-- New Tab (and ⌘T, File ▸ New Tab): the chooser of scope and item, a new open tab at the bottom of Open -->
-      <button class="app-sidebar-item app-sidebar-new" id="app-sidebar-new" onclick={() => tabs.open()}
-        ><span class="app-sidebar-icon"><Icon name="plus" size={16} /></span><span class="app-sidebar-name"
-          >New Tab</span
-        ></button
-      >
       <h2 class="app-sidebar-heading" id="app-sidebar-pinned-heading">Pinned</h2>
       {@render section(sections.pinned, true, 'Pinned tabs', 'app-sidebar-pinned')}
       <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
@@ -657,7 +645,6 @@
     padding-right: var(--space-1);
     width: 44px;
   }
-  .app-sidebar.collapsed .app-sidebar-item,
   .app-sidebar.collapsed .app-sidebar-tab {
     gap: 0;
     grid-template-columns: auto 0;
@@ -811,7 +798,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .app-sidebar-item,
   .app-sidebar-tab {
     align-items: center;
     background: none;
@@ -826,9 +812,6 @@
     position: relative;
     text-align: left;
     width: 100%;
-  }
-  .app-sidebar-new {
-    flex: none;
   }
   .app-sidebar-tab {
     cursor: default;
@@ -856,7 +839,6 @@
   .app-sidebar-tab-freeze {
     position: relative;
   }
-  .app-sidebar-item:hover,
   .app-sidebar-tab:hover {
     background: var(--surface);
   }

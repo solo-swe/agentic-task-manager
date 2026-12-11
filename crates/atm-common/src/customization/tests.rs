@@ -63,6 +63,19 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
 }
 
 #[test]
+fn a_record_keeps_any_once_set_or_with_a_field_of_a_newer_atm_none_empty() {
+    assert!(!CustomizationRecord::default().keeps_any());
+    let mut record = CustomizationRecord::default();
+    record.set(&Customization::default()).unwrap();
+    assert!(record.keeps_any());
+    let newer: CustomizationRecord = serde_json::from_value(json!({"layout": "compact"})).unwrap();
+    assert!(newer.keeps_any());
+    // A part of the wrong type reads as not set, but the record keeps it, to write it back: something was kept
+    let wrong: CustomizationRecord = serde_json::from_value(json!({"pills": 3})).unwrap();
+    assert!(wrong.keeps_any());
+}
+
+#[test]
 fn a_saved_customization_reads_back_as_it_was_set() {
     let chosen = Customization {
         project_view: tabs(&[("reviews", true), ("kanban", true)]),

@@ -53,6 +53,9 @@ export async function openCustomization(page: Page) {
   await expect(page.locator('#customize-overlay')).toHaveClass(/open/);
 }
 
+/** The workspaces the specs use, their tabs already turned into Projects rows (ATM-961) */
+const UPGRADED_WORKSPACES = ['default', 'work', 'side-projects', 'lab'];
+
 /** The user's customization (ATM-903), read and replaced whole */
 const CUSTOMIZATION = /\/api\/v1\/customization(\?.*)?$/;
 /** The page's copy of it (customization.svelte.ts CUSTOMIZATION_COPY_KEY) */
@@ -885,6 +888,9 @@ export class TasksServer {
 
   /** The user's customization as atm keeps it, and its revision (the `ETag`); the changes the page sent, in order */
   customization: unknown = EVERYTHING;
+  /** Whether the user has kept a customization (ATM-961): false plays a new atm on an earlier version's data, until the
+   * page keeps one */
+  customizationKept = true;
   private customizationRevision = 1;
   customizationChanges: { body: unknown; ifMatch: string | undefined; session: string | undefined }[] = [];
 
@@ -920,13 +926,18 @@ export class TasksServer {
           body: JSON.stringify({ error: 'the customization changed since it was read' }),
         });
       this.customization = body;
+      this.customizationKept = true;
       this.customizationRevision += 1;
     }
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
       headers: { ETag: `"r${this.customizationRevision}"` },
-      body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', customization: this.customization }),
+      body: JSON.stringify({
+        generated_at: '2026-01-01T00:00:00Z',
+        customization: this.customization,
+        kept: this.customizationKept,
+      }),
     });
   }
 
@@ -1447,16 +1458,20 @@ export class TasksServer {
    * default, the layout with the tab strip most of the app's specs are about; `tab` for the tab-focused sidebar's
    * (ATM-807); `null` for none chosen (the default's: project-focused).
    */
-  async asApp({ layout = 'project' }: { layout?: 'project' | 'tab' | null } = {}) {
-    if (layout) {
-      await this.page.addInitScript((chosen) => {
+  /** The page as the atm app shows it. `upgraded` (the default): the specs' workspaces have had their tabs from an
+   * earlier version turned into their Projects rows already (ATM-961), so the tab the app starts on stays a tab; false
+   * plays the first start after the update */
+  async asApp({ upgraded = true }: { upgraded?: boolean } = {}) {
+    if (upgraded) {
+      await this.page.addInitScript((workspaces) => {
         try {
           const kept = JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}') as Record<string, unknown>;
-          if (!('layout' in kept)) localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, layout: chosen }));
+          if (!('rowsUpgraded' in kept))
+            localStorage.setItem('atm-dashboard', JSON.stringify({ ...kept, rowsUpgraded: workspaces }));
         } catch {
-          // No storage: the default layout
+          // No storage: every start is the first
         }
-      }, layout);
+      }, UPGRADED_WORKSPACES);
     }
     this.page.on('request', (r) => {
       const { pathname } = new URL(r.url());
@@ -1636,7 +1651,13 @@ export class TasksServer {
       }
       // The user's customization (ATM-903): its revision named by a change, as the route's If-Match
       case 'customization':
-        return { ok: { customization: this.customization, revision: `r${this.customizationRevision}` } };
+        return {
+          ok: {
+            customization: this.customization,
+            revision: `r${this.customizationRevision}`,
+            kept: this.customizationKept,
+          },
+        };
       case 'customize': {
         this.customizationChanges.push({
           body: args.customization,
@@ -1646,8 +1667,9 @@ export class TasksServer {
         if (typeof args.revision === 'string' && args.revision !== `r${this.customizationRevision}`)
           return { error: { kind: 'conflict', message: 'the customization changed since it was read' } };
         this.customization = args.customization;
+        this.customizationKept = true;
         this.customizationRevision += 1;
-        return { ok: { customization: this.customization, revision: `r${this.customizationRevision}` } };
+        return { ok: { customization: this.customization, revision: `r${this.customizationRevision}`, kept: true } };
       }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;

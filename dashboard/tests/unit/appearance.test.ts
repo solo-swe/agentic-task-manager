@@ -2,15 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   applyAppearance,
   DEFAULT_DOC_STYLE,
-  DEFAULT_LAYOUT,
   DOC_SIZES,
   DOC_STYLES,
   isModePref,
   knownDocSize,
   knownDocStyle,
-  knownLayout,
   knownTheme,
-  LAYOUTS,
   layoutIn,
   resolveMode,
   THEMES,
@@ -65,18 +62,8 @@ describe('appearance', () => {
     expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab' });
   });
 
-  it('layouts (ATM-803): Project-focused first and the default, then Tab-focused, each with its line', () => {
-    expect(LAYOUTS.map((l) => l.id)).toEqual(['project', 'tab']);
-    expect(DEFAULT_LAYOUT).toBe('project');
-    for (const layout of LAYOUTS) expect(layout.note).not.toBe('');
-    expect(knownLayout('tab')).toBe('tab');
-    for (const bad of ['sidebar', '', null, 1]) expect(knownLayout(bad)).toBe('project');
-  });
-
-  it('the layout shown: the choice in the app, project-focused on the web whatever was chosen', () => {
-    expect(layoutIn('tab', true)).toBe('tab');
-    expect(layoutIn('project', true)).toBe('project');
-    expect(layoutIn('tab', false)).toBe('project');
-    expect(layoutIn('project', false)).toBe('project');
+  it('the layout (ATM-961): the app’s sidebar in the app, the web app’s page in the browser, no choice', () => {
+    expect(layoutIn(true)).toBe('tab');
+    expect(layoutIn(false)).toBe('project');
   });
 });

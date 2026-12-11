@@ -2962,7 +2962,7 @@ test.describe('the diff viewer on a review’s page', () => {
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp({ layout: 'tab' });
+    await tasksServer.asApp();
     const draft = {
       id: 'd1',
       at: '2026-11-19T10:00:00Z',
@@ -3037,15 +3037,14 @@ test.describe('the diff viewer on a review’s page', () => {
 
   // ATM-883 (inbox IN-23): a comment or reply half written was lost when the page was left (another tab, a reload)
   for (const [where, layout] of [
-    ['the browser', null],
-    ['the app, project-focused', 'project'],
-    ['the app, tab-focused', 'tab'],
+    ['the browser', false],
+    ['the app', true],
   ] as const)
     test(
       `a comment and a reply being typed are kept as unfinished drafts: back after leaving and a reload; sent, gone (${where})`,
       WEBKIT_TOO,
       async ({ page, tasksServer }) => {
-        if (layout) await tasksServer.asApp({ layout });
+        if (layout) await tasksServer.asApp();
         await openReviews(page, tasksServer);
         const address = reviewPath(tasksServer, '/CR-2?file=src/a.rs');
         await page.goto(address);
@@ -3098,7 +3097,7 @@ test.describe('the diff viewer on a review’s page', () => {
 
         if (layout) {
           // Another tab shown, and back: both boxes as they were
-          await tasksServer.chooseMenu({ kind: 'new_tab' });
+          await tasksServer.pushLink('/board');
           await expect(page.locator('#review-page')).toHaveCount(0);
           await tasksServer.chooseMenu({ kind: 'previous_tab' });
           await expect(view.getByLabel('Reply to Ana')).toHaveValue('Half a reply');

@@ -56,6 +56,23 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 ### Changed
 
+- **One layout in the app** (ATM-961, docs/ui-simplification-design.md): the sidebar's, with its Projects rows; the
+  project-focused layout, its strip of tabs in the title bar and Settings' _Layout_ choice are gone (`layout` in the
+  page's preferences is no longer read; the page's `data-layout` is `tab` in the app, `project` in the browser).
+  _New Tab_ is gone too: the sidebar's button and its rail icon, the menu's item (`new_tab`, ⌘T), a tab's right-click
+  item and the New Tab page; a page opened from a link, ⌘-click, _Open in New Tab_ or _Duplicate_ is how a tab opens.
+  An address kept at `/new` shows the workspace's first Projects row (All Projects when it lists none), its tab closed.
+  ⌘1 to ⌘9 (Ctrl elsewhere) show the Projects rows in order; the menu's views moved to ⌥⌘1 to ⌥⌘6.
+- **Tabs from before the update become Projects rows** (ATM-961): the first start in a workspace turns each kept tab
+  on a project's own home page into its row, on that page, once per workspace (`rowsUpgraded` in the page's
+  preferences); the rest stay open.
+- **An earlier version's user keeps everything** (ATM-961): the customization's answer, `GET` and `PUT
+  /api/v1/customization` and the app's `customization` and `customize` commands, says whether the user has kept one
+  (`kept`, from atm-lib's `CustomizationSnapshot` and atm-common's `CustomizationRecord::keeps_any`). A user with
+  the page's preferences from before and none kept gets _Show everything_, kept as theirs, so nothing they used
+  disappears, and a card at the window's corner offers _Try the minimal style?_, the two side by side: _Try minimal_
+  switches to the defaults, with _Switch back_ for 30 seconds; _Keep everything_ or × closes it. A new user keeps
+  the defaults, unasked.
 - **Waiting times in their largest unit** (ATM-911): how long something has waited, or how long ago it was, is said in
   one unit, rounded down: minutes under an hour (`12 m`), hours under a day (`5 h`), days after (`3 d`); under a
   minute, _just now_. It was `26 h 13 m`. Cards' and panels' waiting lines (for review, on you, on an agent, blocked),

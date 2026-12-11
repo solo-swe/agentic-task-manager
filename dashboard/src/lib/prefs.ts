@@ -21,7 +21,8 @@ export interface Prefs {
   docStyle: string;
   /** How large a document's text is: a size id (see appearance.ts DOC_SIZES) */
   docSize: string;
-  /** The app's layout: a layout id (see appearance.ts LAYOUTS; ATM-803) */
+  /** The app's layout as an earlier version let it be chosen (ATM-803); read once, by the upgrade (ATM-961), and
+   * forgotten */
   layout: string;
   /** The overview shows only active projects (lib/projects.ts) */
   overviewActiveOnly: boolean;
@@ -57,6 +58,8 @@ export interface Prefs {
   boardHidden: string[];
   /** The frozen tabs' addresses (ATM-890), so a tab that comes back after a restart (a pinned one) is frozen again */
   frozenTabs: string[];
+  /** The workspaces whose tabs from an earlier version became their Projects rows (ATM-961): once each */
+  rowsUpgraded: string[];
 }
 
 /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */

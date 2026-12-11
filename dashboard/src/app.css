@@ -1905,48 +1905,6 @@ li.customize-option {
   color: var(--text);
   font-weight: 600;
 }
-/* The app's layout (ATM-803): two choices, each with a line saying what it is */
-.layout-choices {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-.layout-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--surface);
-  cursor: pointer;
-}
-.layout-choice + .layout-choice {
-  border-top: 1px solid var(--border);
-}
-.layout-choice.active {
-  background: var(--surface2);
-}
-.layout-choice input {
-  margin: var(--space-1) 0 0;
-  accent-color: var(--accent);
-}
-.layout-text {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.layout-name {
-  font-size: var(--text-sm);
-  color: var(--text);
-}
-.layout-choice.active .layout-name {
-  font-weight: 600;
-}
-.layout-note {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
 .theme-picker {
   position: relative;
   display: flex;

@@ -18,6 +18,24 @@ fn a_user_with_none_is_served_the_defaults() {
     let served = atm.runtime().customization();
     assert_eq!(served.customization, Customization::default());
     assert_eq!(served.revision, Revision::of_text(""));
+    assert!(!served.kept);
+}
+
+#[test]
+fn kept_once_the_user_keeps_one_even_the_defaults_or_a_newer_atm_kept_something() {
+    let atm = MemoryRuntime::default();
+    let changed = atm
+        .runtime()
+        .customize(&Customization::default(), None)
+        .unwrap();
+    assert!(changed.kept);
+    assert!(atm.runtime().customization().kept);
+
+    let newer = MemoryRuntime::default().customized(r#"{"layout":"compact"}"#);
+    assert!(newer.runtime().customization().kept);
+    // What isn't a record reads as nothing kept
+    let broken = MemoryRuntime::default().customized("not json");
+    assert!(!broken.runtime().customization().kept);
 }
 
 #[test]

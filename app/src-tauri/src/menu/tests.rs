@@ -97,6 +97,25 @@ fn every_action_has_one_item_and_no_shortcut_is_used_twice() {
     }
 }
 
+/// ⌘1 to ⌘9 (Ctrl elsewhere) are the page's, the sidebar's Projects rows (ATM-961): no item takes one, and no item
+/// opens a New Tab
+#[test]
+fn cmd_and_a_digit_alone_is_left_to_the_page_and_there_is_no_new_tab() {
+    for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
+        for (action, shortcut) in items(platform) {
+            let digit_alone = shortcut
+                .as_deref()
+                .is_some_and(|s| s.starts_with("CmdOrCtrl+Digit"));
+            assert!(!digit_alone, "{platform:?}: {action:?} takes {shortcut:?}");
+            assert_ne!(
+                action.id(),
+                "new_tab",
+                "{platform:?}: New Tab is gone (ATM-961)"
+            );
+        }
+    }
+}
+
 /// Each shortcut is modifiers and one key, by the names Tauri's menus (muda) read: a native menu can only be made
 /// on the main thread, so the app's by-hand check makes the real one
 #[test]

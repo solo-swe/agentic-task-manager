@@ -14,7 +14,13 @@ export const CUSTOMIZATION_URL = '/api/v1/customization';
 export interface CustomizationSnapshot {
   customization: unknown;
   revision: string | null;
+  /** Whether the user has kept one (ATM-961): false only when atm says it keeps none, the defaults standing in, so
+   * the page can tell a new user from one who chose the defaults */
+  kept: boolean;
 }
+
+/** atm's `kept`: only an explicit false says nothing is kept (a missing or malformed one changes nothing) */
+const keptIn = (body: Record<string, unknown>) => body.kept !== false;
 
 /** atm's answer to a change: what it keeps now, or its refusal */
 export type CustomizationAnswer =
@@ -34,13 +40,14 @@ export async function loadCustomization(fetchFn: Fetch = browserFetch): Promise<
       return {
         customization: answer.customization,
         revision: typeof answer.revision === 'string' ? answer.revision : null,
+        kept: keptIn(answer),
       };
     }
     const resp = await fetchFn(CUSTOMIZATION_URL, { cache: 'no-store' });
     if (!resp.ok) return null;
     const body: unknown = await resp.json();
     if (!isObject(body)) return null;
-    return { customization: body.customization, revision: revisionOf(resp.headers.get('ETag')) };
+    return { customization: body.customization, revision: revisionOf(resp.headers.get('ETag')), kept: keptIn(body) };
   } catch {
     return null;
   }
@@ -61,6 +68,7 @@ export async function saveCustomization(
         snapshot: {
           customization: body.customization,
           revision: typeof body.revision === 'string' ? body.revision : null,
+          kept: true,
         },
       };
     } catch (e) {
@@ -89,7 +97,7 @@ export async function saveCustomization(
       return { ok: false, conflict: resp.status === 409, message: String(body.error ?? `HTTP ${resp.status}`) };
     return {
       ok: true,
-      snapshot: { customization: body.customization, revision: revisionOf(resp.headers.get('ETag')) },
+      snapshot: { customization: body.customization, revision: revisionOf(resp.headers.get('ETag')), kept: true },
     };
   } catch (e) {
     return { ok: false, conflict: false, message: (e as Error).message };

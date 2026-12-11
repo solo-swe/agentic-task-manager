@@ -26,8 +26,7 @@ function deps(
   const fake: MenuDeps = {
     tabs: () => tabs,
     go: said('go'),
-    openTab: (address?: string, background?: boolean) =>
-      done.push(`open-tab ${address ?? '(overview)'} ${!!background}`),
+    openTab: (address: string, background?: boolean) => done.push(`open-tab ${address} ${!!background}`),
     closeTab: said('close'),
     openWindow: vi.fn(async (address: string) => (done.push(`window ${address}`), true)),
     copy: vi.fn(async (text: string) => void done.push(`copy ${text}`)),
@@ -94,17 +93,15 @@ describe('the menus', () => {
     expect(await run(link, 'copy-link')).toEqual(['copy link:/projects/a/list?task=ATM-1']);
   });
 
-  it('a tab: New Tab, Duplicate, Move to New Window, Copy Link, Close, Close Other Tabs', async () => {
+  it('a tab: Duplicate, Move to New Window, Copy Link, Close, Close Other Tabs; no New Tab (ATM-961)', async () => {
     const t1: MenuTarget = { kind: 'tab', id: 't1' };
     expect(menuItems(t1, deps().fake).map((i) => i.label)).toEqual([
-      'New Tab',
       'Duplicate',
       'Move to New Window',
       'Copy Link',
       'Close',
       'Close Other Tabs',
     ]);
-    expect(await run(t1, 'new-tab')).toEqual(['open-tab (overview) false']);
     expect(await run(t1, 'duplicate')).toEqual(['open-tab /projects/a/kanban false']);
     // Moved: opened in its own window, then closed here
     expect(await run(t1, 'to-window')).toEqual(['window /projects/a/kanban', 'close t1']);
@@ -113,7 +110,7 @@ describe('the menus', () => {
     expect(await run(t1, 'close-others')).toEqual(['close t2']);
   });
 
-  it('tab-focused, a tab’s menu starts with Pin, or Unpin for a pinned one; each does that (ATM-807)', async () => {
+  it('a tab’s menu starts with Pin, or Unpin for a pinned one; each does that (ATM-807)', async () => {
     const pinnedTab = { ...tab('t2', '/'), pinned: true } as AppTab;
     const d = deps([tab('t1', '/projects/a/kanban'), pinnedTab]);
     d.fake.pinTab = (id, pinned) => void d.done.push(`pin ${id} ${pinned}`);
@@ -147,35 +144,6 @@ describe('the menus', () => {
     expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t3']);
     const alone = deps([tab('t1', '/a'), { ...tab('t2', '/b'), pinned: true } as AppTab]);
     expect(menuItems({ kind: 'tab', id: 't1' }, alone.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
-  });
-
-  // ATM-892 (docs/tab-focused-layout-design.md §4): project-focused keeps roughly one tab per project
-  it('project-focused, a tab’s menu has no Pin, Unpin, Freeze, Unfreeze or Duplicate; Close Other Tabs closes pinned ones too', async () => {
-    const d = deps([
-      tab('t1', '/projects/a/kanban'),
-      { ...tab('t2', '/b'), pinned: true, frozen: true } as AppTab,
-      tab('t3', '/c'),
-    ]);
-    d.fake.pinTab = () => {};
-    d.fake.freezeTab = () => {};
-    d.fake.tabFocused = () => false;
-    for (const id of ['t1', 't2']) {
-      expect(menuItems({ kind: 'tab', id }, d.fake).map((i) => i.label)).toEqual([
-        'New Tab',
-        'Move to New Window',
-        'Copy Link',
-        'Close',
-        'Close Other Tabs',
-      ]);
-    }
-    expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close t2', 'close t3']);
-    // Tab-focused: all of them again
-    d.fake.tabFocused = () => true;
-    expect(
-      menuItems({ kind: 'tab', id: 't2' }, d.fake)
-        .map((i) => i.id)
-        .slice(0, 4),
-    ).toEqual(['unpin', 'unfreeze', 'new-tab', 'duplicate']);
   });
 
   it('a tab that won’t open in a window stays; the only tab has no others to close; a gone tab has no menu', async () => {
@@ -222,7 +190,6 @@ describe('the menus', () => {
   it('a project’s tab: its workspace items as a group of their own before Close; another page’s tab, none', () => {
     const d = withProjectItems();
     expect(menuItems({ kind: 'tab', id: 't1' }, d.fake).map((i) => [i.label, !!i.separated])).toEqual([
-      ['New Tab', false],
       ['Duplicate', false],
       ['Move to New Window', false],
       ['Copy Link', true],

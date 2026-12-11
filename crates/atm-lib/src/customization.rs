@@ -13,6 +13,10 @@ use crate::AtmRuntime;
 pub struct CustomizationSnapshot {
     pub customization: Customization,
     pub revision: Revision,
+    /// Whether the user has kept one (ATM-961): without, `customization` is the defaults, and a page that has the
+    /// user's preferences from before customization starts them with everything shown (docs/ui-simplification-design.md
+    /// §7)
+    pub kept: bool,
 }
 
 impl AtmRuntime {
@@ -23,6 +27,7 @@ impl AtmRuntime {
         CustomizationSnapshot {
             customization: record.customization(),
             revision,
+            kept: record.keeps_any(),
         }
     }
 
@@ -47,6 +52,7 @@ impl AtmRuntime {
         Ok(CustomizationSnapshot {
             customization: answer,
             revision,
+            kept: true,
         })
     }
 }

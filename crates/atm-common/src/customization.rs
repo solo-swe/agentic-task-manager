@@ -297,6 +297,13 @@ pub struct CustomizationRecord {
 json_record!(CustomizationRecord, Serialize);
 
 impl CustomizationRecord {
+    /// Whether it keeps anything: a choice the user made, or a field a newer atm wrote (ATM-961: a page from before
+    /// customization starts the user with everything shown only while nothing is kept).
+    #[must_use]
+    pub fn keeps_any(&self) -> bool {
+        *self != Self::default()
+    }
+
     /// The customization it keeps, each view made from its entries against this atm's tabs: a view not kept, or
     /// showing none of them, is its default. The cards' chips are made from its entries the same way, the defaults'
     /// when it keeps none.

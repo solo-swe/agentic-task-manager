@@ -63,31 +63,15 @@ export function knownDocSize(id: unknown): DocSize {
   return DOC_SIZES.find((s) => s.id === id)?.id ?? DEFAULT_DOC_SIZE;
 }
 
-/** How the app lays out its window (ATM-803, docs/tab-focused-layout-design.md §3): project-focused, the webapp's page
- * with its tabs in the title bar, or tab-focused, the tabs in a sidebar the window's height. The webapp has no choice:
- * it is project-focused */
-export const LAYOUTS = [
-  {
-    id: 'project',
-    name: 'Project-focused',
-    note: 'Tabs in the title bar, each with its project and items, as on the web',
-  },
-  {
-    id: 'tab',
-    name: 'Tab-focused',
-    note: 'Tabs in a sidebar, pinned and open; tasks and documents open as pages',
-  },
-] as const;
-export type Layout = (typeof LAYOUTS)[number]['id'];
+/** How the window is laid out, one per front end (ATM-961, docs/ui-simplification-design.md §3.3: the choice is gone):
+ * the app's sidebar, its Projects rows, pinned and open tabs (`tab`), or the web app's page with its project chooser
+ * (`project`) */
+export type Layout = 'project' | 'tab';
 export const DEFAULT_LAYOUT: Layout = 'project';
 
-export function knownLayout(id: unknown): Layout {
-  return LAYOUTS.find((l) => l.id === id)?.id ?? DEFAULT_LAYOUT;
-}
-
-/** The layout shown: the chosen one in the app, project-focused on the web */
-export function layoutIn(chosen: Layout, app: boolean): Layout {
-  return app ? chosen : DEFAULT_LAYOUT;
+/** The layout of the app (`app`) or the web app */
+export function layoutIn(app: boolean): Layout {
+  return app ? 'tab' : 'project';
 }
 
 export function resolveMode(pref: ModePref, systemPrefersLight: boolean): Mode {

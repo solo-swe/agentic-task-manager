@@ -135,7 +135,7 @@ test.describe('task keys', () => {
     tasksServer.addProject('3f2a9c1e', 'keys-other', 'Learn Forever Blog');
     tasksServer.use('keys');
     await page.goto(`/projects/${tasksServer.projectId}/list?task=ATM-11`);
-    const tabs = page.locator('#app-titlebar [role="tab"]');
+    const tabs = page.locator('#app-sidebar-open [role="tab"]');
     await expect(tabs).toHaveCount(1);
     await page.locator(`#detail-panel a.detail-dep-item.foreign[data-foreign="${FOREIGN}"]`).click();
     await expect(tabs).toHaveCount(2);

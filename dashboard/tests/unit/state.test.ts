@@ -1002,7 +1002,6 @@ describe('preferences', () => {
     ['setTheme', 'nope', 'theme', 'default'],
     ['setDocStyle', 'nope', 'docStyle', 'github'],
     ['setDocSize', 'large', 'docSize', 'large'],
-    ['setLayout', 'tab', 'layout', 'tab'],
     ['setBoardGroupByProject', true, 'boardGroupByProject', true],
     ['setBoardScope', 'all', 'boardScope', 'all'],
     ['setBoardQuery', 'x', 'boardQuery', 'x'],

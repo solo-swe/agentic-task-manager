@@ -7,7 +7,6 @@ import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// The layouts are the app's (ATM-803): in the browser it is always project-focused
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
@@ -23,45 +22,47 @@ function shown() {
   };
 }
 
-describe('the app’s layouts (ATM-804, docs/tab-focused-layout-design.md §4)', () => {
+// ATM-961 (docs/ui-simplification-design.md §3.3): one layout each, no choice: the app's sidebar, the web app's page
+describe('the layouts, the app’s and the web app’s', () => {
   beforeEach(() => {
     mockIPC(() => null);
     loadIntoDashboard(standard);
   });
   afterEach(() => {
     clearMocks();
-    dashboard.layoutChoice = 'project';
+    dashboard.layout = 'tab';
+  });
+
+  it('the app’s is the one it starts with', () => {
+    expect(dashboard.layout).toBe('tab');
   });
 
   it.each<[Layout, boolean]>([
     ['project', false],
     ['tab', true],
-  ])('%s-focused: a sidebar is %s', (layout, sidebar) => {
-    dashboard.layoutChoice = layout;
+  ])('%s: a sidebar is %s', (layout, sidebar) => {
+    dashboard.layout = layout;
     expect(dashboard.withSidebar).toBe(sidebar);
   });
 
-  it('project-focused, each tab has its project with the chevron that changes it', () => {
-    dashboard.layoutChoice = 'project';
+  it('the web app’s page has its project with the chevron that changes it', () => {
+    dashboard.layout = 'project';
     expect(shown()).toEqual({ scope: 'Standard Project', chevron: true });
   });
 
-  it('tab-focused, the sidebar has the scope: the tab has none', () => {
-    dashboard.layoutChoice = 'tab';
+  it('in the app the sidebar has the scope: the tab has none', () => {
+    dashboard.layout = 'tab';
     expect(shown()).toEqual({ scope: null, chevron: false });
   });
 
-  // docs/workspaces-sidebar-design.md §7: the app's title bar has no workspace switcher in either layout (the sidebar's
-  // icons and the Workspaces menu switch)
-  it.each<Layout>(['project', 'tab'])(
-    '%s-focused, with several workspaces, the title bar has no switcher',
-    (layout) => {
-      dashboard.workspaces = [
-        { id: 'default', projects: 1 },
-        { id: 'work', projects: 0 },
-      ];
-      dashboard.layoutChoice = layout;
-      expect(render(Header).container.querySelector('#workspace-selector')).toBeNull();
-    },
-  );
+  // docs/workspaces-sidebar-design.md §7: no workspace switcher in the title bar (the sidebar's icons and the
+  // Workspaces menu switch)
+  it.each<Layout>(['project', 'tab'])('%s, with several workspaces, the title bar has no switcher', (layout) => {
+    dashboard.workspaces = [
+      { id: 'default', projects: 1 },
+      { id: 'work', projects: 0 },
+    ];
+    dashboard.layout = layout;
+    expect(render(Header).container.querySelector('#workspace-selector')).toBeNull();
+  });
 });

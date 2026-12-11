@@ -6,9 +6,9 @@ import type { Task } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
-// ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): tab-focused, a task and a document open their own page in the
-// tab; project-focused, as on the web, the details and the viewer over the page. The layouts are the app's. The
-// dashboard's state, navigation and the app's tabs together, on a real page's history
+// ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): in the app, a task and a document open their own page in the
+// tab; on the web app's page, the details and the viewer over the page. The dashboard's state, navigation and the
+// app's tabs together, on a real page's history
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
@@ -27,13 +27,12 @@ describe('what a task’s and a document’s click opens, by layout (ATM-809)', 
     appTabs.start(BOARD);
   });
   afterEach(() => {
-    dashboard.layoutChoice = 'project';
+    dashboard.layout = 'tab';
     dashboard.detailOpen = false;
     dashboard.docRef = null;
   });
 
-  it('tab-focused, a card opens the task’s page in the tab, and its link names that page; no panel over the board', () => {
-    dashboard.layoutChoice = 'tab';
+  it('in the app, a card opens the task’s page in the tab, and its link names that page; no panel over the board', () => {
     const task = dashboard.findTask('T-001') as Task;
     expect(dashboard.taskAddress(task)).toBe('/projects/fixture/tasks/T-001');
     dashboard.showDetail('T-001');
@@ -41,14 +40,14 @@ describe('what a task’s and a document’s click opens, by layout (ATM-809)', 
     expect(dashboard.detailOpen).toBe(false);
   });
 
-  it('tab-focused, a document opens its page in the tab; no viewer over the page', () => {
-    dashboard.layoutChoice = 'tab';
+  it('in the app, a document opens its page in the tab; no viewer over the page', () => {
     dashboard.openDocument({ path: 'docs/plan.md' });
     expect(currentAddress()).toBe('/projects/fixture/documents/docs/plan.md');
     expect(dashboard.docRef).toBeNull();
   });
 
-  it('project-focused, the details and the viewer over the page, as on the web', () => {
+  it('on the web app’s page, the details and the viewer over the page', () => {
+    dashboard.layout = 'project';
     const task = dashboard.findTask('T-001') as Task;
     expect(dashboard.taskAddress(task)).toMatch(/\?task=T-001$/);
     dashboard.showDetail('T-001');
@@ -58,8 +57,7 @@ describe('what a task’s and a document’s click opens, by layout (ATM-809)', 
     expect(dashboard.docRef).toEqual({ path: 'docs/plan.md' });
   });
 
-  it('tab-focused, a task opened from All projects (peeking) still opens over the page', () => {
-    dashboard.layoutChoice = 'tab';
+  it('in the app, a task opened from All projects (peeking) still opens over the page', () => {
     dashboard.route = { page: 'overview' };
     dashboard.showDetail('T-001');
     expect(currentAddress()).toBe(BOARD);

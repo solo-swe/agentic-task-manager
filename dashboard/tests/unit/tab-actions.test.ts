@@ -1,39 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppTabs } from '../../src/lib/app-tabs.svelte';
-import {
-  ALL_PROJECTS_ADDRESS,
-  NEW_TAB_ADDRESS,
-  inBackground,
-  newTabAddress,
-  tabActions,
-  wantsNewTab,
-  type TabWindow,
-} from '../../src/lib/tab-actions';
+import { inBackground, rowNumberOf, tabActions, wantsNewTab, type TabWindow } from '../../src/lib/tab-actions';
 
 // What the app's tabs do (lib/tab-actions.ts, T-514): each action changes the tab list and goes where it answers. The
-// tab list (app-tabs.svelte.ts), navigation, the app's window commands, the questions a tab leaves open (tab-parked.ts)
-// and the dashboard's layout (state.svelte.ts) are other modules': faked, recording what they were asked
-const fakes = vi.hoisted(() => ({ did: [] as string[], layout: 'tab' }));
+// tab list (app-tabs.svelte.ts), navigation, the app's window commands and the questions a tab leaves open
+// (tab-parked.ts) are other modules': faked, recording what they were asked
+const fakes = vi.hoisted(() => ({ did: [] as string[] }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({
   appTabs: { active: 'default-tabs', select: () => (fakes.did.push('default tabs select'), '/x') },
+  isRow: (tab: { home?: string }) => tab.home !== undefined,
 }));
 vi.mock('../../src/lib/navigation', () => ({
   showTab: () => fakes.did.push('showTab'),
   rememberScroll: () => fakes.did.push('rememberScroll'),
-  navigate: (address: string) => fakes.did.push(`navigate ${address}`),
 }));
 vi.mock('../../src/lib/api/shell', () => ({
   closeWindow: async () => void fakes.did.push('closeWindow'),
   openWindow: async (address: string) => (fakes.did.push(`openWindow ${address}`), true),
 }));
 vi.mock('../../src/lib/tab-parked', () => ({ forgetTab: (id: string) => fakes.did.push(`forgetTab ${id}`) }));
-vi.mock('../../src/lib/state.svelte', () => ({
-  dashboard: {
-    get layout() {
-      return fakes.layout;
-    },
-  },
-}));
 
 /** The tab list, faked: each change records itself and answers the address it was told to (`null`: the last tab
  * closed; `undefined`: nothing to go to) */
@@ -43,21 +28,21 @@ function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = 
     did.push([name, ...args].join(' '));
     return name in answers ? answers[name] : `/${name}`;
   };
-  let home: { id: string } | undefined;
   const tabs = {
     did,
     active: 't1',
     current: { id: 't1', address: '/projects/a' } as { id: string; address: string } | undefined,
     canReopen: true,
-    setHome: (h: { id: string } | undefined) => void (home = h),
-    append: (address: string) => answer('append', address),
+    /** The tabs shown: the Projects rows (with a home) and open tabs, mixed */
+    shown: [{ id: 't1', home: 'a' }, { id: 't5' }, { id: 't2', home: 'b' }, { id: 't3', home: '*' }] as {
+      id: string;
+      home?: string;
+    }[],
     open: (address: string, background?: boolean) => answer('open', address, ...(background ? ['background'] : [])),
     select: (id: string) => answer('select', id),
     close: (id: string) => answer('close', id),
     reopen: () => answer('reopen'),
     step: (step: number) => answer('step', step),
-    visit: (id: string, address: string) => void did.push(`visit ${id} ${address}`),
-    projectTab: (address: string) => (did.push(`projectTab ${address}`), home),
     move: (id: string, to: number) => void did.push(`move ${id} ${to}`),
     place: (id: string, pinned: boolean, at?: number) => void did.push(`place ${id} ${pinned} ${at}`),
     freeze: (id: string, frozen: boolean) => void did.push(`freeze ${id} ${frozen}`),
@@ -66,15 +51,13 @@ function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = 
 }
 
 /** The window, faked: where it went, and the rest it was asked */
-function fakeWindow(layout?: 'tab' | 'project', opened = true) {
+function fakeWindow(opened = true) {
   const did: string[] = [];
   const win: TabWindow = {
     go: (address) => void did.push(`go ${address}`),
     leave: () => void did.push('leave'),
     closeWindow: () => void did.push('closeWindow'),
     openWindow: async (address) => (did.push(`openWindow ${address}`), opened),
-    navigate: (address) => void did.push(`navigate ${address}`),
-    ...(layout ? { layout: () => layout } : {}),
   };
   return { win, did };
 }
@@ -83,14 +66,9 @@ const actionsOn = (tabs: ReturnType<typeof fakeTabs>, win: TabWindow) => tabActi
 
 beforeEach(() => {
   fakes.did = [];
-  fakes.layout = 'tab';
 });
 
-describe('where a new tab opens', () => {
-  it('tab-focused, the chooser; project-focused, All projects (ATM-755, ATM-804)', () => {
-    expect([newTabAddress('tab'), newTabAddress('project')]).toEqual([NEW_TAB_ADDRESS, ALL_PROJECTS_ADDRESS]);
-  });
-
+describe('what asks for a tab', () => {
   it.each([
     [{ metaKey: true }, true],
     [{ ctrlKey: true }, true],
@@ -106,67 +84,30 @@ describe('where a new tab opens', () => {
       false,
     ]);
   });
+
+  // ATM-961 (docs/ui-simplification-design.md §3.3): ⌘1 to ⌘9 are the Projects rows'; the views moved to ⌥⌘1 to ⌥⌘6
+  it.each([
+    [{ metaKey: true, key: '1' }, 1],
+    [{ ctrlKey: true, key: '9' }, 9],
+    [{ metaKey: true, key: '0' }, null],
+    [{ metaKey: true, key: 'a' }, null],
+    [{ metaKey: true, altKey: true, key: '2' }, null],
+    [{ metaKey: true, shiftKey: true, key: '2' }, null],
+    [{ key: '3' }, null],
+  ])('the key %j selects row %s', (key, n) => {
+    expect(rowNumberOf({ metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...key })).toBe(n);
+  });
 });
 
 describe('the actions', () => {
-  it('a new tab: the tab left first, then one at the end of the strip, at where the layout opens one, shown', () => {
-    for (const [layout, address] of [
-      ['tab', '/new'],
-      ['project', '/projects'],
-      [undefined, '/new'],
-    ] as const) {
-      const tabs = fakeTabs();
-      const { win, did } = fakeWindow(layout);
-      actionsOn(tabs, win).open();
-      expect(tabs.did).toEqual([`append ${address}`]);
-      expect(did).toEqual(['leave', 'go /append']);
-    }
-  });
-
   it('a tab at an address: right of this one, shown; in the background, opened only', () => {
     const tabs = fakeTabs();
-    const { win, did } = fakeWindow('tab');
+    const { win, did } = fakeWindow();
     const actions = actionsOn(tabs, win);
     actions.open('/projects/b');
     actions.open('/projects/c', true);
     expect(tabs.did).toEqual(['open /projects/b', 'open /projects/c background']);
     expect(did).toEqual(['leave', 'go /open']);
-  });
-
-  // ATM-892: project-focused, roughly one tab per project
-  describe('project-focused, a project that has a tab opens in it', () => {
-    it('this tab’s project: a step in it, in place, background or not', () => {
-      const tabs = fakeTabs();
-      tabs.setHome({ id: 't1' });
-      const { win, did } = fakeWindow('project');
-      actionsOn(tabs, win).open('/projects/a/list', true);
-      expect(tabs.did).toEqual(['projectTab /projects/a/list']);
-      expect(did).toEqual(['navigate /projects/a/list']);
-    });
-
-    it('another tab’s project: a step in that tab’s history, brought forward unless in the background', () => {
-      const tabs = fakeTabs();
-      tabs.setHome({ id: 't2' });
-      const { win, did } = fakeWindow('project');
-      const actions = actionsOn(tabs, win);
-      actions.open('/projects/b/list', true);
-      expect(tabs.did).toEqual(['projectTab /projects/b/list', 'visit t2 /projects/b/list']);
-      expect(did).toEqual([]);
-      actions.open('/projects/b/inbox');
-      expect(tabs.did.slice(2)).toEqual(['projectTab /projects/b/inbox', 'visit t2 /projects/b/inbox', 'select t2']);
-      expect(did).toEqual(['leave', 'go /select']);
-    });
-
-    it('a project with no tab: a new tab; tab-focused, no tab is looked for', () => {
-      const tabs = fakeTabs();
-      const project = fakeWindow('project');
-      actionsOn(tabs, project.win).open('/projects/c');
-      expect(tabs.did).toEqual(['projectTab /projects/c', 'open /projects/c']);
-      const other = fakeTabs();
-      other.setHome({ id: 't1' });
-      actionsOn(other, fakeWindow('tab').win).open('/projects/a/list');
-      expect(other.did).toEqual(['open /projects/a/list']);
-    });
   });
 
   it('select: another tab is left for it and shown; the one shown, nothing', () => {
@@ -183,6 +124,20 @@ describe('the actions', () => {
     const q = fakeWindow();
     actionsOn(quiet, q.win).select('t2');
     expect(q.did).toEqual(['leave']);
+  });
+
+  it('a row by its number: the rows counted alone, from 1; the one shown or past the last, nothing (ATM-961)', () => {
+    const tabs = fakeTabs();
+    const { win, did } = fakeWindow();
+    const actions = actionsOn(tabs, win);
+    actions.selectRow(2);
+    expect(tabs.did).toEqual(['select t2']);
+    expect(did).toEqual(['leave', 'go /select']);
+    actions.selectRow(1);
+    actions.selectRow(4);
+    expect(tabs.did).toEqual(['select t2']);
+    actions.selectRow(3);
+    expect(tabs.did).toEqual(['select t2', 'select t3']);
   });
 
   it('close: its questions forgotten, then closed, the active one by default; the last one closes the window', () => {
@@ -242,7 +197,7 @@ describe('the actions', () => {
     expect(did).toEqual(['openWindow /projects/a', 'go /close']);
     expect(tabs.did).toEqual(['close t1']);
     const kept = fakeTabs();
-    const refused = fakeWindow(undefined, false);
+    const refused = fakeWindow(false);
     actionsOn(kept, refused.win).toWindow();
     await Promise.resolve();
     expect(kept.did).toEqual([]);
@@ -256,16 +211,9 @@ describe('the actions', () => {
 });
 
 describe('by default, the app’s tabs in this window', () => {
-  it('a switch shows the tab as it was left, its scroll kept first; a step in place is navigation’s', async () => {
-    const actions = tabActions();
-    actions.select('t9');
+  it('a switch shows the tab as it was left, its scroll kept first', () => {
+    tabActions().select('t9');
     expect(fakes.did).toEqual(['rememberScroll', 'default tabs select', 'showTab']);
-    fakes.did = [];
-    fakes.layout = 'project';
-    const tabs = fakeTabs();
-    tabs.setHome({ id: 't1' });
-    tabActions(tabs as unknown as AppTabs).open('/projects/a/list');
-    expect(fakes.did).toEqual(['navigate /projects/a/list']);
   });
 
   it('the window’s commands: closing the last tab closes it; a tab moved out opens one', async () => {

@@ -161,9 +161,6 @@ export function runMenuAction(
     case 'compmd':
       page.open(COMPMD_URL);
       return;
-    case 'new_tab':
-      tabs?.open();
-      return;
     case 'close_tab':
       tabs?.close();
       return;

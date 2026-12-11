@@ -2,12 +2,22 @@
 // page starts; until then, or when atm can't be reached, the page's last copy of it (this browser's storage), else the
 // defaults. A change shows at once and is sent to atm, from the revision read: another window's change since is not
 // overwritten, the page reads atm's again and says so.
+//
+// The upgrade (ATM-961, docs/ui-simplification-design.md §7): someone whose preferences come from an earlier version,
+// with no customization kept yet, starts with Show everything, so nothing they use disappears, and is invited once to
+// try the minimal style.
 import { loadCustomization, saveCustomization } from './api/customization';
-import { readCustomization, type Customization } from './customization';
-import { readStored, writeStored } from './prefs';
+import { defaultCustomization, everything, readCustomization, type Customization } from './customization';
+import { PREFS_KEY, readStored, writeStored } from './prefs';
 
 /** The page's last copy of atm's customization, in this browser's storage */
 export const CUSTOMIZATION_COPY_KEY = 'atm-dashboard:customization';
+
+/** Where the invitation to try the minimal style stands: offered, or tried with its Switch back still there */
+export type MinimalInvitation = 'offered' | 'tried';
+
+/** How long Switch back stays in the corner once the minimal style is tried (it stays in Customization for good) */
+export const SWITCH_BACK_MS = 30_000;
 
 class CustomizationState {
   /** What the page shows */
@@ -16,8 +26,16 @@ class CustomizationState {
   problem = $state<string | null>(null);
   /** Whether the Customization dialog is open */
   dialogOpen = $state(false);
+  /** The invitation to try the minimal style, while it shows */
+  invitation = $state<MinimalInvitation | null>(null);
   /** The revision atm's was at when read: what a change is made from (none until read) */
   #revision: string | null = null;
+  /** Whether this browser had preferences from an earlier atm when the page started: read before anything writes
+   * them */
+  readonly #earlier = Object.keys(readStored(PREFS_KEY)).length > 0;
+  /** What Switch back returns to */
+  #before: Customization | null = null;
+  #switchBackTimer: ReturnType<typeof setTimeout> | undefined;
 
   open() {
     this.dialogOpen = true;
@@ -27,11 +45,39 @@ class CustomizationState {
     this.dialogOpen = false;
   }
 
-  /** atm's, read: the page's from now on, and its copy */
+  /** atm's, read: the page's from now on, and its copy. Nothing kept yet by someone who used an earlier atm: Show
+   * everything, kept, and the invitation to try the minimal style (once: what is kept from then on is theirs) */
   async load(): Promise<void> {
     const snapshot = await loadCustomization();
     if (!snapshot) return;
     this.#take(snapshot.customization, snapshot.revision);
+    if (snapshot.kept !== false || !this.#earlier) return;
+    this.invitation = 'offered';
+    await this.change(everything());
+  }
+
+  /** Try minimal: the defaults at once, Switch back in the corner for a while */
+  tryMinimal() {
+    this.#before = this.value;
+    this.invitation = 'tried';
+    void this.change(defaultCustomization());
+    clearTimeout(this.#switchBackTimer);
+    this.#switchBackTimer = setTimeout(() => {
+      if (this.invitation === 'tried') this.invitation = null;
+    }, SWITCH_BACK_MS);
+  }
+
+  /** Keep everything, or Switch back's corner closed: the invitation put away */
+  dismissInvitation() {
+    clearTimeout(this.#switchBackTimer);
+    this.invitation = null;
+  }
+
+  /** Switch back: what was shown before Try minimal, the invitation put away */
+  switchBack() {
+    const before = this.#before;
+    this.dismissInvitation();
+    if (before) void this.change(before);
   }
 
   /** `next` shown at once and kept by atm; whether it was. Changes are sent one at a time, each from the revision the

@@ -1224,7 +1224,7 @@ test.describe('a document’s page', () => {
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp({ layout: 'tab' });
+    await tasksServer.asApp();
     tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
     tasksServer.use(PROJECT);
     await page.goto('/projects/fixture/documents/docs/design.md');

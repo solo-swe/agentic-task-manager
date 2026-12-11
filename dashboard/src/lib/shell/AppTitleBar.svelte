@@ -1,10 +1,8 @@
 <script lang="ts">
   // The atm app's title bar (T-513, docs/app-desktop-ui-design.md §2): one row, drawn by the page, the same on every
-  // desktop, as a browser's tab strip. Room for macOS's window buttons, or the page's menus and its own buttons on
-  // Windows and Linux, and the tabs: for now the one tab, the page shown, labeled with its project's logo and name
-  // (T-514 adds the others), and a +. Everything else is inside the tab: the page's own header (TitleBar, `inTab`)
-  // with its subtitle, search and Filters, Progress and Activity, and the ⋯ settings. Dragging the bar moves the
-  // window, a double click maximizes it. The browser keeps its own title bar.
+  // desktop. Room for macOS's window buttons, or the page's menus and its own buttons on Windows and Linux; the tab's
+  // title (the tabs are the sidebar's, ATM-961: the one layout) and the tab's own bar (ATM-830); the ⋯ settings.
+  // Dragging the bar moves the window, a double click maximizes it. The browser keeps its own title bar.
   import { onMount, type Snippet } from 'svelte';
   import { reviewOf, workspaceOf } from '../address';
   import { reviewWindow } from '../reviews/window.svelte';
@@ -21,8 +19,6 @@
   import { dashboard } from '../state.svelte';
   import { appTabs, tabProject, type AppTab } from '../app-tabs.svelte';
   import { tabTitle, type ProjectNaming } from '../places';
-  import { tabActions } from '../tab-actions';
-  import TitleBarTabs from '../ui/TitleBarTabs.svelte';
   import AppMenus from './AppMenus.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
@@ -40,9 +36,8 @@
   }
   let { title, end, lead, summary, trail }: Props = $props();
 
-  const tabs = tabActions();
-  // The sidebar beside the bar, open: tab-focused only (ATM-804); project-focused has none, nor its toggle
-  const sidebarOpen = $derived(dashboard.withSidebar && dashboard.sidebarOpen);
+  // The sidebar beside the bar, open
+  const sidebarOpen = $derived(dashboard.sidebarOpen);
 
   // Until the app says, neither the platform's buttons nor the page's: nothing drawn twice
   let shell = $state<AppShell | null>(null);
@@ -56,7 +51,7 @@
   });
 
   /** How a tab of workspace `workspace` names a project: its key, else its name as its page titles it (kept once shown,
-   * T-525); a tab of another workspace (project-focused, the strip has them all) by that workspace's list */
+   * T-525) */
   function naming(workspace: string, id: string): ProjectNaming | undefined {
     const listed = dashboard.projectIn(workspace, id);
     if (!listed) return undefined;
@@ -65,9 +60,10 @@
   }
 
   /** A tab's title and icon, by its own address (ATM-754, docs/sidebar-overhaul-design.md §3: `ATM - Tasks`, `All -
-   * Code Reviews`, `ATM - CR-134`): its label's, and its entry's in the strip's More menu (ATM-685). Every tab, chosen
-   * or not, by its own address, so a label doesn't change when its tab is chosen */
+   * Code Reviews`, `ATM - CR-134`) */
   const titleOf = (tab: AppTab) => tabTitle(tab.address, (id) => naming(workspaceOf(tab.address), id));
+  /** The tab shown's title and icon */
+  const shown = $derived(appTabs.current ? titleOf(appTabs.current) : null);
   /** A review's tab says the review's title on hover (its label names it by its reference) */
   function hoverOf(tab: AppTab): string | undefined {
     const review = reviewOf(tab.address).review;
@@ -87,56 +83,27 @@
   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
        (T-535); first, then Back and Forward (ATM-695; Hakan, ATM-833) -->
-  {#if dashboard.withSidebar && !sidebarOpen}<SidebarToggle />{/if}
+  {#if !sidebarOpen}<SidebarToggle />{/if}
   {#if !sidebarOpen}<HistoryArrows />{/if}
-  {#if dashboard.withSidebar}
-    <!-- Tab-focused (ATM-807, docs/tab-focused-layout-design.md §5.2): the tabs are the sidebar's; the bar over the
-         page shows the tab's title, and drags the window -->
-    {@const shown = appTabs.current ? titleOf(appTabs.current) : null}
-    {#if !titleBar.titleReplaced}
-      <div class="app-titlebar-title" id="app-titlebar-title">
-        {#if shown}
-          <span class="app-tab-icon"><Icon name={shown.icon} size={15} /></span>
-          <h1 id="dashboard-title" title={appTabs.current ? hoverOf(appTabs.current) : undefined}>{shown.title}</h1>
-        {/if}
-      </div>
-    {/if}
-    <!-- The tab's own bar (ATM-830): what its page hands over (its sub-tabs, a review's or a document's title and
-         actions), then its search, summary and pills; the free space between them still drags the window -->
-    <div class="app-titlebar-page" id="app-titlebar-page">
-      <!-- The page's parts, moved here, still its own (title-bar.svelte.ts) -->
-      <div class="app-titlebar-parts" {@attach titleBar.host}></div>
-      {#if lead}<div class="app-titlebar-lead">{@render lead()}</div>{/if}
-      {#if summary}<p class="subtitle app-titlebar-summary" id="subtitle">{@render summary()}</p>{/if}
-      {#if trail}<div class="app-titlebar-trail" id="in-tab-trail">{@render trail()}</div>{/if}
+  <!-- The tabs are the sidebar's (ATM-807, docs/tab-focused-layout-design.md §5.2): the bar over the page shows the
+       tab's title, and drags the window -->
+  {#if !titleBar.titleReplaced}
+    <div class="app-titlebar-title" id="app-titlebar-title">
+      {#if shown}
+        <span class="app-tab-icon"><Icon name={shown.icon} size={15} /></span>
+        <h1 id="dashboard-title" title={appTabs.current ? hoverOf(appTabs.current) : undefined}>{shown.title}</h1>
+      {/if}
     </div>
-  {:else}
-    <!-- The window's tabs (T-514), each an address (lib/app-tabs.svelte.ts), in the reusable strip (ui/TitleBarTabs) -->
-    <TitleBarTabs
-      tabs={appTabs.shown}
-      active={appTabs.active}
-      idPrefix="app-tab-"
-      onselect={tabs.select}
-      onclose={(id) => tabs.close(id)}
-      onnew={() => tabs.open()}
-      onmove={(id, to) => appTabs.moveShown(id, to)}
-      name={(tab) => titleOf(tab).title}
-    >
-      {#snippet label(tab)}
-        {@const shown = titleOf(tab)}
-        <span class="app-tab-icon" title={hoverOf(tab)}><Icon name={shown.icon} size={15} /></span>
-        {#if tab.id === appTabs.active}
-          <!-- The tab shown: its title is the page's heading. No project chooser in the label: project-focused, it is
-             on the tab's line (ATM-804) -->
-          <h1 id="dashboard-title" title={hoverOf(tab)}>{shown.title}</h1>
-        {:else}
-          <span class="app-tab-name" title={hoverOf(tab)}>{shown.title}</span>
-        {/if}
-        <!-- Project-focused has no pinning or freezing (ATM-892, docs/tab-focused-layout-design.md §4, §7): the shared
-             list's pinned and frozen tabs are drawn here as every tab -->
-      {/snippet}
-    </TitleBarTabs>
   {/if}
+  <!-- The tab's own bar (ATM-830): what its page hands over (its sub-tabs, a review's or a document's title and
+       actions), then its search, summary and pills; the free space between them still drags the window -->
+  <div class="app-titlebar-page" id="app-titlebar-page">
+    <!-- The page's parts, moved here, still its own (title-bar.svelte.ts) -->
+    <div class="app-titlebar-parts" {@attach titleBar.host}></div>
+    {#if lead}<div class="app-titlebar-lead">{@render lead()}</div>{/if}
+    {#if summary}<p class="subtitle app-titlebar-summary" id="subtitle">{@render summary()}</p>{/if}
+    {#if trail}<div class="app-titlebar-trail" id="in-tab-trail">{@render trail()}</div>{/if}
+  </div>
   <!-- At the bar's right end, on the tab's line: the workspace picker, the charts, the ⋯ -->
   <div class="app-titlebar-end" id="app-titlebar-end" data-no-drag>{@render end?.()}</div>
   {#if shell && !shell.system_window_buttons}
@@ -173,7 +140,7 @@
     /* Over the page's header pinned under it */
     z-index: 50;
   }
-  /* Tab-focused: the tab's title, where the strip is project-focused; the rest of the bar still drags the window */
+  /* The tab's title; the rest of the bar still drags the window */
   .app-titlebar-title {
     align-items: center;
     display: flex;
@@ -239,13 +206,9 @@
     gap: var(--space-3);
     margin-left: auto;
   }
-  /* With the sidebar open (and no menus of the page's before the tabs), the first tab starts at the sidebar's edge:
-     the sidebar's border is its left line, not a second one beside it */
+  /* With the sidebar open (and no menus of the page's before it), the bar starts at the sidebar's edge */
   .app-titlebar.flush {
     padding-left: 0;
-  }
-  .app-titlebar.flush :global(.title-bar-tab:first-child) {
-    border-left: none;
   }
   /* macOS's traffic lights sit over the window's left end (trafficLightPosition in tauri.conf.json): over this bar
      while the sidebar is closed, over the sidebar's top strip while it is open */
@@ -253,9 +216,8 @@
     --traffic-lights: 88px;
     padding-left: var(--traffic-lights);
   }
-  /* atm's tab label: the name takes the room left (cut short with …), the chooser sits at its right end */
-  h1,
-  .app-tab-name {
+  /* The tab's title takes the room left, cut short with … */
+  h1 {
     flex: 1;
     font-size: var(--text-sm);
     font-weight: 600;

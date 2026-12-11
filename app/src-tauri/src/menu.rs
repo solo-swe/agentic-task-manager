@@ -37,7 +37,6 @@ pub enum MenuAction {
     CheckForUpdates,
     Settings,
     ConnectAgents,
-    NewTab,
     NewWindow,
     CloseTab,
     /// The tab closed last in the window's workspace, opened again (ATM-889)
@@ -79,12 +78,11 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 34] = [
+pub const ACTIONS: [MenuAction; 33] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
     MenuAction::ConnectAgents,
-    MenuAction::NewTab,
     MenuAction::NewWindow,
     MenuAction::CloseTab,
     MenuAction::ReopenClosedTab,
@@ -306,7 +304,6 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         ));
     }
     let mut file = vec![
-        item(A::NewTab, "New Tab", Some("CmdOrCtrl+T")),
         item(A::NewWindow, "New Window", Some("CmdOrCtrl+N")),
         item(A::CloseTab, "Close Tab", Some("CmdOrCtrl+W")),
         item(
@@ -350,36 +347,42 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             item(A::Find, "Find", Some("CmdOrCtrl+F")),
         ],
     ));
+    // The views at ⌥⌘1 to ⌥⌘6: ⌘1 to ⌘9 are the page's, the sidebar's Projects rows (ATM-961)
     let mut view_menu = vec![
         toggle(
             A::ShowGraph,
             "Graph",
-            Some("CmdOrCtrl+Digit1"),
+            Some("Alt+CmdOrCtrl+Digit1"),
             view("graph"),
         ),
         toggle(
             A::ShowKanban,
             "Kanban",
-            Some("CmdOrCtrl+Digit2"),
+            Some("Alt+CmdOrCtrl+Digit2"),
             view("kanban"),
         ),
-        toggle(A::ShowList, "List", Some("CmdOrCtrl+Digit3"), view("list")),
+        toggle(
+            A::ShowList,
+            "List",
+            Some("Alt+CmdOrCtrl+Digit3"),
+            view("list"),
+        ),
         toggle(
             A::ShowAgents,
             "Agents",
-            Some("CmdOrCtrl+Digit4"),
+            Some("Alt+CmdOrCtrl+Digit4"),
             view("agents"),
         ),
         toggle(
             A::ShowProgress,
             "Progress",
-            Some("CmdOrCtrl+Digit5"),
+            Some("Alt+CmdOrCtrl+Digit5"),
             view("progress"),
         ),
         toggle(
             A::ShowProject,
             "Project",
-            Some("CmdOrCtrl+Digit6"),
+            Some("Alt+CmdOrCtrl+Digit6"),
             view("project"),
         ),
         MenuEntry::Separator,

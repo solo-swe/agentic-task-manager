@@ -490,7 +490,7 @@ test.describe('Kanban: a card’s code review link', () => {
     page,
     tasksServer,
   }) => {
-    await tasksServer.asApp({ layout: 'tab' });
+    await tasksServer.asApp();
     tasksServer.use(withReview());
     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
     await page.goto('/');

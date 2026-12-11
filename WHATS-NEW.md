@@ -8,7 +8,8 @@ The short version, for people using atm. The full list of changes, for developer
   chips on task cards, and the header's progress and activity pills.
 - Your choices follow you to the app and every browser, and a link to a tab you don't show still opens it.
 - Print a document, or save it as a PDF, from the document viewer.
-- Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.
+- The app has one layout: your projects at the top of its sidebar, in your order, ⌘1 to ⌘9 to jump to them. Updating
+  keeps all you saw, and offers the minimal look.
 - Check for Updates always answers now, and offers an update even if you said Not now to it before.
 - A review's Final view holds still: long files no longer blink and redraw while the review updates.
 

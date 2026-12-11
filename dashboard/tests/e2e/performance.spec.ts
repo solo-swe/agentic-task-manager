@@ -89,7 +89,7 @@ test.describe('performance in the app: its tabs (T-525)', { tag: '@timed' }, () 
       active: 0,
     };
     await page.goto('/');
-    await expect(page.locator('.title-bar-tab')).toHaveCount(4);
+    await expect(page.locator('#app-sidebar-open [role="tab"]')).toHaveCount(4);
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
   });
 
@@ -104,7 +104,7 @@ test.describe('performance in the app: its tabs (T-525)', { tag: '@timed' }, () 
           const check = new Function(`return (${done})`) as () => boolean;
           const frame = () => new Promise((r) => requestAnimationFrame(r));
           const start = performance.now();
-          (document.querySelectorAll('.title-bar-tab [role="tab"]')[i] as HTMLElement).click();
+          (document.querySelectorAll('#app-sidebar-open [role="tab"]')[i] as HTMLElement).click();
           while (!check()) await frame();
           await frame();
           await frame();

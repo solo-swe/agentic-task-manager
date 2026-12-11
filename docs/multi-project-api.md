@@ -531,8 +531,8 @@ Which tabs the user's pages show, in which order, and which chips task cards sho
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/v1/customization` | — | `200`, `{generated_at, customization}`, its revision as the `ETag`: `304` while it is unchanged |
-| `PUT /api/v1/customization` | the customization | `200`, the one kept, its new revision as the `ETag`; `409` when it changed since `If-Match`'s revision; `400` when it isn't one (below); `413` over 64 KB |
+| `GET /api/v1/customization` | — | `200`, `{generated_at, customization, kept}`, its revision as the `ETag`: `304` while it is unchanged |
+| `PUT /api/v1/customization` | the customization | `200`, the one kept (`kept` true), its new revision as the `ETag`; `409` when it changed since `If-Match`'s revision; `400` when it isn't one (below); `413` over 64 KB |
 
 ```json
 {
@@ -563,7 +563,11 @@ Which tabs the user's pages show, in which order, and which chips task cards sho
   change.
 - **`If-Match`** names the revision a change was made from: another window's change since is a `409`, never written
   over. Without it (or with `*`), the change is kept whatever the revision.
-- The app's commands do the same: `customization` (`{customization, revision}`) and `customize` (with
+- **`kept`** (ATM-961) says whether the user has kept a customization of their own: false while atm answers its
+  defaults, never written. The page offers an earlier version's user the minimal style on it: one who used the
+  dashboard before customization came keeps everything they saw, kept then as their choice, and is offered the
+  defaults once.
+- The app's commands do the same: `customization` (`{customization, revision, kept}`) and `customize` (with
   `customization` and `revision`; a stale revision is a `conflict` error).
 
 ## 3. `GET /api/projects`

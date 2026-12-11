@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 963,
+    "next_number": 965,
     "review": "async"
   },
   "tasks": [
@@ -11583,13 +11583,13 @@
       "description": "As the design says (docs/ui-simplification-design.md §3.1, §3.2, §4). The one layout, + New Tab's going and the upgrade are ATM-961.\n\n**The sidebar's Projects section**\n\nIt sits above Pinned and Open and lists the workspace's projects, in the workspace's own order (its record, read and moved through the WorkspaceStore).\n\n- **A row** is permanent: no ×, no Unpin or Unfreeze, no snowflake.\n- **How a row looks:** the full name with the sidebar open; the project's logo, or its key in its color, on the rail when the sidebar is closed. Its badge counts what waits on you there.\n- **Opening a row:** a project opens with its enabled tabs in the person's order, on the tab it was last on.\n- **A row is frozen:** a link out of its tabs opens a new tab in Open.\n- **All Projects** comes last, set apart (outlined) and not reorderable. It shows only when the workspace has more than one project.\n- **Reordering:** drag, or ⌥↑ and ⌥↓ on the focused row; each move is announced.\n- **Right-click:** Open in New Tab, Copy Link and the workspace items.\n\n**The web app** has no sidebar. Its project chooser, the chevron menu, lists the same rows in the same order, then Configure Workspaces….\n\n## Tests\n\n- Component tests for the section: one project, several, reordering, closed with logos.\n- Unit tests for the rows' tabs: kept apart from Pinned and Open, never closed, frozen.\n- An e2e test for the app's section and the web app's chooser.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:07:10Z",
+      "updated_at": "2026-12-11T22:45:38Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11639,6 +11639,18 @@
           "kind": "review",
           "text": "CR-326: The sidebar’s Projects section and the web chooser’s order (its claim had lapsed: taken back to open this review)",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T22:45:29Z",
+          "kind": "note",
+          "text": "Approved: in CR-326 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T22:45:38Z",
+          "kind": "outcome",
+          "text": "Approved in CR-326: one Projects section in the sidebar, and the web chooser lists the workspace’s projects in order, then All Projects, then Configure Workspaces.",
+          "by": "claude:04883633"
         }
       ],
       "commit": "539da9e4720f3067329dcc509a5138c04e941735",
@@ -11659,7 +11671,15 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:07:10Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-11T15:07:10Z",
+          "to": "2026-12-11T22:45:29Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T22:45:38Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0d70851cec",
@@ -11842,11 +11862,11 @@
       "description": "The atm app 0.46.0, installed with Homebrew, didn't see 0.48.0: restarting didn't help, and the menu's **Check for Updates** did nothing at all, with no message. Only `brew update` then `brew upgrade` (by hand) updated it.\n\n## Do\n- Find why the check missed the release (a likely cause: it reads Homebrew's local formula, which knows a new version only after Homebrew updates itself) and make it see new releases without that step.\n- Check for Updates always answers: up to date, a version available (and how to get it), or the error.\n\n## Tests\nUnit tests of the check with a faked release source: newer, same, older, unreachable, malformed; and of the menu command's answer in each case.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:13:04Z",
+      "updated_at": "2026-12-11T22:37:20Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11871,15 +11891,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:13:04Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T15:13:04Z",
           "kind": "review",
           "text": "CR-327: Check for Updates always answers, and offers a version put off when asked",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T22:37:08Z",
+          "kind": "note",
+          "text": "Approved: in CR-327 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T22:37:20Z",
+          "kind": "outcome",
+          "text": "Approved in CR-327: Check for Updates asks the release source itself, so a release shows without Homebrew updating first, and it always answers: up to date, a version and how to get it, or the error.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T15:13:04Z",
+          "to": "2026-12-11T22:37:08Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T22:37:20Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf1111aa1950",
@@ -11993,14 +12033,14 @@
       "description": "Asked by Hakan: a task's waiting line (\"Waiting on you · 26 h 13 m\") gets hard to read as the wait grows, and the precision doesn't help. Show how long something has waited in **one unit, its largest**:\n- under an hour: minutes only (`12 m`; under a minute, `just now` as today);\n- an hour or more: hours only (`5 h`);\n- a day or more: days only (`3 d`).\n\nRounded down, as `formatAgoOrDate` and the review list's `waitedFor` already do.\n\n## Where\n- `waitText` in `dashboard/src/lib/waiting.ts` (the cards' and panels' waiting lines: waiting for review, on you, on an agent, blocked) uses `formatMinutes` (`dashboard/src/lib/format.ts`), which says `X h Y m`: give it a largest-unit formatter, sharing the rule with `formatAgoOrDate` rather than a third copy.\n- The other *elapsed* times on cards and lists that say `X h Y m` (`formatAgo`: a card's claim and times) the same way.\n- **Not** durations of work and forecasts (the Progress and Analysis views, a sprint's forecast, time per task, the agents' tab): they keep `formatMinutes`, where `1 h 40 m` of agent work is the information. List in the review summary which callers changed and which didn't.\n\n## Tests\nUnit tests in `tests/unit/format.test.ts` and `tests/unit/waiting.test.ts` at each boundary: 0, 59 s, 1 m, 59 m, 60 m, 61 m, 23 h 59 m, 24 h, 47 h, 30 d and beyond; the e2e specs that read a waiting line.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/format.ts",
         "dashboard/src/lib/waiting.ts"
       ],
       "created_at": "2026-12-06T20:21:01Z",
-      "updated_at": "2026-12-11T15:54:48Z",
+      "updated_at": "2026-12-11T15:57:47Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12013,7 +12053,24 @@
       "review": "async",
       "number": 911,
       "started_at": "2026-12-11T15:54:48Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "c83ad3160af594faffbd07f5c5521dec598fb441",
+      "code_reviews": [
+        {
+          "id": "01a265d3-2957-7159-96a5-97697b422e36",
+          "ref": "CR-334"
+        }
+      ],
+      "review_requested_at": "2026-12-11T15:57:47Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T15:57:47Z",
+          "kind": "review",
+          "text": "CR-334: Waiting times and how long ago in their largest unit",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d86-25c8-71d5-956d-52c49baf6eb7",
@@ -15354,13 +15411,13 @@
       "description": "Split from ATM-904. The Projects section came first, in the sidebar; this is the rest of docs/ui-simplification-design.md §3.3 and §7.\n\n- **One layout:** the Project-focused / Tab-focused choice goes, and the app is the sidebar layout.\n  - What goes: Settings ▸ Appearance ▸ Layout, `LAYOUTS` and `layoutChoice`, and the title bar's project-focused tab strip (`TitleBarTabs`).\n  - The code that is only the project-focused layout's goes too: one tab per project, `projectTab`, and the `tabFocused` switches in the tab actions and menus.\n  - The web app stays as it is.\n- **+ New Tab goes:**\n  - the sidebar's button, File ▸ New Tab (⌘T) in the app's menu, `NewTabPage` and the `new` route's page;\n  - `/new` still opens, as the workspace's first project row (§3.3);\n  - ⌘1 to ⌘9 select the Projects rows.\n- **The upgrade (§7):**\n  - The layout choice is dropped.\n  - Open and pinned tabs at one of a project's tabs become that project's row, on that tab (the active one wins).\n  - All Projects' tabs likewise become its row.\n  - A New Tab is closed.\n  - Reviews, documents and task pages stay where they were.\n- **Customization for existing users (§7, CR-279):**\n  - Someone whose preferences come from an earlier version starts with Show everything; a new user starts with the defaults.\n  - A one-time *Try minimal* invitation at the page's corner shows the sample card and header twice, Everything beside Minimal, with Try minimal and Keep everything.\n  - Trying it leaves a Switch back for a while there, and in Customization for good.\n\n## Tests\n\n- The app's e2e suite moves to the one layout.\n- Unit tests for the upgrade of saved tabs, and for the invitation (shown once, each answer).\n- The CLI suite's menu checks without New Tab.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0c3899dccc"
       ],
       "files": [],
       "created_at": "2026-12-11T11:28:13Z",
-      "updated_at": "2026-12-11T11:28:13Z",
+      "updated_at": "2026-12-11T22:45:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15371,7 +15428,9 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
-      "number": 961
+      "number": 961,
+      "started_at": "2026-12-11T22:45:38Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a265a1-fb81-7292-900a-aa196c94c098",
@@ -15408,6 +15467,80 @@
           "by": "claude:04883633"
         }
       ]
+    },
+    {
+      "id": "01a26745-5969-71c6-a46a-1cff3434fc9a",
+      "name": "Approvals only from the person: record how each decision was made, and close the ways an agent can decide as the user",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "security",
+        "reviews"
+      ],
+      "description": "Tasks the user had **not reviewed** ended up **done**, each with an approval recorded under the user's own name. The user expected every finished task to wait in review until they had looked at it. We are building atm for other developers, so on their machines an approval must come only from the person, and it must be possible to see afterwards how each one was made.\n\n## What happened (sprint Simple Multi-user & UI Simplifications, 2026-12-10 to 12-11)\n\n- An agent (Claude Code session `claude:04883633`) did each task and opened a code review (`atm review create`). The tasks' review mode is `async`.\n- Each review was then **approved by \"Hakan Serce\"**: the user's git name, which is what atm records for any decision not made from an agent's session. Examples:\n  - CR-327 (ATM-908), approved at 2026-12-11T22:37:08Z;\n  - CR-322 (ATM-902), approved **7 seconds** after it was opened (09:20:36 → 09:20:43);\n  - CR-325 (ATM-959), CR-282 (ATM-919), CR-300 (ATM-937), CR-309 (ATM-946).\n- The review watcher (`atm review watch`) reported each approval to the agent. As the skills say, the agent then checked that nothing was left and ran `atm task state <id> done`. That is how the tasks reached done. The agent never decided a review: its transcript has no `atm review submit`, no `atm task review …` and no `curl`.\n- The user says they reviewed none of them. **Nothing atm records tells us what made the approvals.** `review.md` keeps `status = \"approved\"` and `updated`, and the task gets the note \"Approved: in CR-N (round 1)\" by Hakan Serce, whichever way the decision came in.\n- Candidates for this run:\n  - **(a) A click on the dashboard or in the app.** Approve is one click with no confirmation. It sits in the review page's top bar and, in the app's title bar, right next to Poke and the \"Other decisions\" ▾ (`dashboard/src/lib/reviews/ReviewPage.svelte`, `#review-approve`, about line 970). CR-327's approval came about a minute before the user's next message, while they were at the machine.\n  - **(b) Another agent session on the same machine.** One was running for 14 h (\"Pull and task handover status\", Claude Code). It could have decided through one of the holes below and been recorded as the user.\n  - **(c) Something else on the machine** with the same access.\n\n## How an agent can decide a review as the user today (the holes)\n\nEach of these leads to \"a person approved it\", which lets a task leave review (I23's exits are guarded on the decision, not on who made it):\n\n1. **The local server's decision route.** `POST /api/v1/projects/<p>/reviews/<CR>/decisions` (`crates/atm-api/src/routes/reviews.rs`, atm-lib `review_requests`) acts as \"the user at the machine (their git name: never an agent's identity, whatever environment started the server)\" (security-architecture I11).\n   - Its checks (Host, `Origin`, the `X-Atm-Session` token from the page's `<meta name=\"atm-session\">`, a JSON body) stop *another site's page*.\n   - They don't stop a *local process*. An agent can `curl` the page, read the token, set `Origin`, and POST a decision.\n   - Browser automation (Claude in Chrome, Playwright) can simply click Approve.\n2. **The CLI without the harness's markers.** atm sees an agent only through environment markers (`crates/atm-lib/src/actor.rs`, `harness_of`: `CLAUDE_CODE_SESSION_ID`, `CLAUDECODE`, `CODEX_THREAD_ID`, …).\n   - `env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE atm review submit CR-7 --decision approve` runs as git's user, a person.\n   - ATM-660 refuses `--agent <person>` *inside* a session, but not a session that hides itself.\n   - What stops it today is only the harness's permission prompt (no skill pre-approves `atm review submit` or `atm task review`), and that depends on how each developer set up their permissions.\n3. **The files themselves.**\n   - A review is plain files in the repository (`.agentic-task-manager/reviews/CR-N-xxxx/review.md` with `status = \"…\"`).\n   - Tasks are in `tasks.json`.\n   - An agent's file tools can write `status = \"approved\"`, or a task's status, with no atm involved.\n4. **A misclick.** One click approves, with no confirmation and no undo, and the button sits beside others in a crowded title bar.\n\n## Do\n\nDesign first, short, in `docs/` (or an ADR replacing what it changes), then the changes. To decide and build:\n\n- **A decision says how it was made.** Record with each decision its source and who (CLI or page; the actor; the process's harness markers if any; the server's session), in the review's history and in the task's note. A reviewer, or a later investigation like this one, can then tell a click from a CLI call. Show it on the review page and in `atm review show`.\n- **An approval from the page is confirmed.** A confirmation (or an undo window) on Approve, and Approve moved away from Poke and the ▾ in the app's title bar.\n- **Close the local server hole.** Options to weigh:\n  - Decisions over HTTP only from the page the user is looking at: a per-page nonce bound to user interaction, or the app's own IPC instead of HTTP in the app.\n  - Refusing a decision request whose caller looks like an agent (only a weak signal).\n  - Requiring the user's confirmation in the app for decisions that come in over HTTP.\n  - Say which threat each option covers (another site, a local process, an agent in the user's browser).\n- **Close the CLI hole as far as atm can.** For example:\n  - a decision needs an interactive terminal (a TTY, and a typed confirmation of the review's ID), refused when stdin/stdout aren't a terminal unless an explicit, documented flag for scripts is given;\n  - say in `docs/security-architecture.md` that a hidden harness is out of atm's reach and the permission settings are the guard.\n  - Check what `--override-rules` and `atm task review` add to this.\n- **Detect file edits that decide.**\n  - `atm db doctor` (and the dashboard's load) flags a review whose status changed without a decision record, or a task done whose review has no recorded approval.\n  - Consider making the decision record append-only in the review's history, and taking the status from it rather than from a free field.\n- **The agent's side.** Should an agent mark a task done after an approval it is told of, or should approval move the task by itself? The skills (`skills/atm-do-task`, `atm-loop-tasks`, `docs/agent/reviews`) say \"approved, check what's left, then done\". Decide whether that stays. The sandbox run is needed if the skills change.\n- **Developers' setups.**\n  - Say in `docs/` and the README what a developer's harness permissions must not pre-approve: `atm review submit`, `atm task review`, `curl` to localhost, writing `.agentic-task-manager/` files.\n  - Consider shipping that as `skills/claude-code.json` deny rules where the harness supports them.\n  - Consider an `atm doctor` check that the installed agents' settings don't allow them.\n\n## Tests\n\n- Unit tests of each refusal, per class:\n  - a decision from the page without the user's confirmation;\n  - one over HTTP from a non-page caller;\n  - one from the CLI without a terminal;\n  - one from a session hiding its markers, where detectable;\n  - the doctor's finding for a review status edited by hand.\n- e2e: Approve asks for confirmation, and the confirmation's cancel approves nothing.\n- `serve.test.mjs`: the decision route refuses a request without the new proof.\n- The decision's recorded source in `atm review show --json` and on the page.\n- `docs/security-architecture.md`: I11 and I23 updated, with their checks.\n\n## Notes\n\n- Today's state for the open reviews CR-326 to CR-334: the user has reviewed none of them. ATM-908 is done after CR-327's unexplained approval; reopen it if the user wants it reviewed.\n- Related: ATM-660 (no person's name inside a session), T-438 (exits from review guarded on the decision), ATM-572 (the review routes over HTTP), ATM-611 / ATM-612 (an agent's identity refused for pokes and drafts).\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "skipped",
+      "dependencies": [],
+      "files": [
+        "crates/atm-api/src/routes/reviews.rs",
+        "crates/atm-lib/src/actor.rs",
+        "dashboard/src/lib/reviews/ReviewPage.svelte",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-11T22:42:07Z",
+      "updated_at": "2026-12-11T22:44:01Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a24d02-b6c2-7629-9492-cf1040a120ec"
+      ],
+      "number": 963,
+      "notes": [
+        {
+          "at": "2026-12-11T22:43:26Z",
+          "kind": "note",
+          "text": "Correction, 2026-12-11: the user later found the tasks were in review all along. A filter on the dashboard hid them, and the approvals listed here were the user’s own. Nothing went wrong in this run. The holes listed (the local server, the CLI without its markers, edits to the review files, one-click Approve) are still real, so this stays as hardening, likely below P0.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T22:44:01Z",
+          "kind": "note",
+          "text": "Skipped: No issue: the tasks were in review, hidden by a dashboard filter, and the approvals were the user’s.",
+          "by": "claude:04883633"
+        }
+      ],
+      "skipped_at": "2026-12-11T22:44:01Z"
+    },
+    {
+      "id": "01a2674e-1f0b-73da-b048-4e160bfcf2eb",
+      "name": "Settings as a full tab, with Look, Notifications, Customization and Features in one laid-out page and the mode switch in a small menu",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "Asked by Hakan (2026-12-11): Settings and Customization become **one full tab**, properly laid out, instead of the ⋯ popup (the web app), the sheet (the app) and the Customization dialog.\n\n## What stays small\n- A small menu keeps the **mode switch** (Dark | Light | System) and a **Settings…** item.\n- Settings… opens the Settings page as a tab: in the app, a tab in Open (or the one already open); on the web, the page at its own address.\n\n## The Settings page\nEverything else, in one screen with **sections**, and tabs inside it where a section needs room:\n- **Look:** theme, mode, the document style and text size.\n- **Notifications:** what needs you, on the app's icon and as notifications (the app).\n- **Customization:** the views and their tabs, task cards' chips, the pills, Show everything and Back to the defaults (today's Customization dialog, ATM-903, ATM-905, ATM-906).\n- **Features:** enabling and disabling features.\n- The rest of today's settings: auto-refresh on the web, About, the version.\n\n## Start with a UI mock\nA wireframe of the page in the design doc (`docs/ui-simplification-design.md`, or a short design doc of its own), with the small menu and the page's sections. It is reviewed with the user before any code.\n\n## Then\n- The page's address (a route, `lib/address.ts`), and how it opens and stays a single tab in the app.\n- The ⋯ menu and the app's Settings… (⌘,) open it.\n- The Customization dialog and the settings sheet go.\n\n## Tests\n- Unit and component tests for the page's sections and the small menu.\n- e2e: Settings… opens the tab, each section changes what it says, and the mode switch stays in the menu.\n- Screenshots regenerated in the release task.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a264dc-5fa5-71c1-9cc8-ee299b4837b6"
+      ],
+      "files": [],
+      "created_at": "2026-12-11T22:51:42Z",
+      "updated_at": "2026-12-11T22:51:42Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T22:51:42Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 964
     }
   ]
 }

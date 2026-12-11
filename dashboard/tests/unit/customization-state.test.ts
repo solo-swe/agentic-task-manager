@@ -10,13 +10,16 @@ const fake = vi.hoisted(() => ({
   save: vi.fn(),
 }));
 vi.mock('../../src/lib/prefs', () => ({
+  PREFS_KEY: 'atm-dashboard',
   readStored: (key: string) => fake.stored[key] ?? {},
   writeStored: (key: string, value: unknown) => fake.written.push([key, value]),
 }));
 vi.mock('../../src/lib/api/customization', () => ({ loadCustomization: fake.load, saveCustomization: fake.save }));
 
 fake.stored['atm-dashboard:customization'] = everything();
-const { CUSTOMIZATION_COPY_KEY, customization } = await import('../../src/lib/customization.svelte');
+// This browser used an earlier atm: it kept preferences
+fake.stored['atm-dashboard'] = { theme: 'nord' };
+const { CUSTOMIZATION_COPY_KEY, SWITCH_BACK_MS, customization } = await import('../../src/lib/customization.svelte');
 
 const minimal = defaultCustomization();
 const flush = () => new Promise((resolve) => setTimeout(resolve));
@@ -26,6 +29,7 @@ beforeEach(() => {
   fake.load.mockReset();
   fake.save.mockReset();
   customization.problem = null;
+  customization.dismissInvitation();
 });
 
 describe('the customization the page holds', () => {
@@ -130,5 +134,62 @@ describe('the customization the page holds', () => {
     expect(customization.dialogOpen).toBe(true);
     customization.close();
     expect(customization.dialogOpen).toBe(false);
+  });
+});
+
+// ATM-961 (docs/ui-simplification-design.md §7)
+describe('the upgrade: Show everything, and the invitation to try the minimal style', () => {
+  const saved = () =>
+    fake.save.mockImplementation(async (c: unknown) => ({ ok: true, snapshot: { customization: c, revision: 'r' } }));
+
+  it('nothing kept by someone who used an earlier atm: everything, kept, and the invitation; something kept, neither', async () => {
+    saved();
+    fake.load.mockResolvedValueOnce({ customization: minimal, revision: 'r1', kept: true });
+    await customization.load();
+    expect([customization.value, customization.invitation, fake.save.mock.calls]).toEqual([minimal, null, []]);
+    fake.load.mockResolvedValueOnce({ customization: minimal, revision: 'r1', kept: false });
+    await customization.load();
+    expect(customization.value).toEqual(everything());
+    expect(customization.invitation).toBe('offered');
+    expect(fake.save).toHaveBeenCalledWith(everything(), 'r1');
+    customization.dismissInvitation();
+    expect(customization.invitation).toBeNull();
+  });
+
+  it('Try minimal: the defaults at once, kept; Switch back for a while, then gone', async () => {
+    vi.useFakeTimers();
+    saved();
+    fake.load.mockResolvedValueOnce({ customization: minimal, revision: 'r1', kept: false });
+    await customization.load();
+    customization.tryMinimal();
+    expect(customization.value).toEqual(minimal);
+    expect(customization.invitation).toBe('tried');
+    await vi.advanceTimersByTimeAsync(SWITCH_BACK_MS - 1);
+    expect(customization.invitation).toBe('tried');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(customization.invitation).toBeNull();
+    expect(fake.save).toHaveBeenLastCalledWith(minimal, 'r');
+    vi.useRealTimers();
+  });
+
+  it('Switch back: what was shown before, the invitation put away; with nothing tried, nothing changes', async () => {
+    saved();
+    fake.load.mockResolvedValueOnce({ customization: minimal, revision: 'r1', kept: false });
+    await customization.load();
+    customization.tryMinimal();
+    customization.switchBack();
+    expect(customization.value).toEqual(everything());
+    expect(customization.invitation).toBeNull();
+    await flush();
+    expect(fake.save).toHaveBeenLastCalledWith(everything(), 'r');
+  });
+
+  it('a new user, with no earlier preferences: the defaults, no invitation', async () => {
+    vi.resetModules();
+    fake.stored = {};
+    const fresh = (await import('../../src/lib/customization.svelte')).customization;
+    fake.load.mockResolvedValueOnce({ customization: minimal, revision: 'r1', kept: false });
+    await fresh.load();
+    expect([fresh.value, fresh.invitation, fake.save.mock.calls]).toEqual([minimal, null, []]);
   });
 });

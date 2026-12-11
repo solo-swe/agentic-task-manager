@@ -11,7 +11,6 @@ export type MenuAction =
         | 'check_for_updates'
         | 'settings'
         | 'connect_agents'
-        | 'new_tab'
         | 'new_window'
         | 'close_tab'
         // ATM-889: the tab closed last, opened again (⇧⌘T)

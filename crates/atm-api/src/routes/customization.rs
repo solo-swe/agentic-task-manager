@@ -3,8 +3,10 @@
 //!
 //! | Method | Resource | Body | Does |
 //! |---|---|---|---|
-//! | GET | `/api/v1/customization` | | `{customization}`, its revision the `ETag` |
-//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip, card_chips}` | it replaced, if still at `If-Match` |
+//! | GET | `/api/v1/customization` | | `{customization, kept}`, its revision the `ETag` |
+//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip, card_chips, pills}` | it replaced, if still at `If-Match` |
+//!
+//! `kept` says whether the user has kept one (ATM-961): without, `customization` is the defaults.
 //!
 //! A PUT is a change behind `serve_request`'s checks (the Host, the server's own Origin, the session token, JSON), its
 //! body at most [`MAX_CUSTOMIZATION_BYTES`]. With `If-Match`, it is kept only if the customization is still at that
@@ -31,6 +33,7 @@ pub const MAX_CUSTOMIZATION_BYTES: usize = 64 * 1024;
 #[derive(Serialize)]
 struct CustomizationAnswer<'a> {
     customization: &'a Customization,
+    kept: bool,
 }
 
 /// A revision as its `ETag`.
@@ -60,6 +63,7 @@ pub(super) fn get_customization(projects: &Projects, request: &HeaderMap) -> Res
             to_json(&stamped(
                 CustomizationAnswer {
                     customization: &snapshot.customization,
+                    kept: snapshot.kept,
                 },
                 now,
             ))
@@ -98,6 +102,7 @@ pub fn serve_customization_change(
             to_json(&stamped(
                 CustomizationAnswer {
                     customization: &snapshot.customization,
+                    kept: snapshot.kept,
                 },
                 runtime.clock().now(),
             ))

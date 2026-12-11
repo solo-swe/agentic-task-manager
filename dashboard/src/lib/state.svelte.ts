@@ -29,11 +29,9 @@ import { getPref, setPref, storageAvailable } from './prefs';
 import { dashboardBuild, dashboardVersion } from './release-notes';
 import {
   DEFAULT_DOC_STYLE,
-  DEFAULT_LAYOUT,
   isModePref,
   knownDocSize,
   knownDocStyle,
-  knownLayout,
   knownTheme,
   layoutIn,
   resolveMode,
@@ -454,13 +452,12 @@ export class DashboardState {
   docStyle = $state<DocStyle>(knownDocStyle(getPref('docStyle', DEFAULT_DOC_STYLE)));
   /** The size of a document's text (ATM-691), per browser like its style */
   docSize = $state<DocSize>(knownDocSize(getPref('docSize', 'medium')));
-  /** The app's layout as chosen in Settings (ATM-803), kept with the app's other settings */
-  layoutChoice = $state<Layout>(knownLayout(getPref('layout', DEFAULT_LAYOUT)));
-  /** The layout shown: the choice in the app, project-focused on the web (docs/tab-focused-layout-design.md §1) */
-  layout = $derived<Layout>(layoutIn(this.layoutChoice, inApp));
-  /** Whether the window has the app's sidebar: tab-focused only (ATM-804); project-focused, as the webapp, has the
-   * page's item tabs and its project chooser instead (docs/tab-focused-layout-design.md §4) */
-  withSidebar = $derived(this.layout === 'tab');
+  /** The layout: the app's sidebar, the web app's page (ATM-961: one each, no choice; a component test sets the app's) */
+  layout: Layout = layoutIn(inApp);
+  /** Whether the window has the app's sidebar: the app's (ATM-961); the web app has its project chooser instead */
+  get withSidebar(): boolean {
+    return this.layout === 'tab';
+  }
   systemPrefersLight = $state(prefersLight());
   mode = $derived<Mode>(resolveMode(this.modePref, this.systemPrefersLight));
 
@@ -1204,12 +1201,6 @@ export class DashboardState {
   setDocSize(id: string) {
     this.docSize = knownDocSize(id);
     setPref('docSize', this.docSize);
-  }
-
-  /** Another layout, applied at once: the tabs, their addresses and the active one stay (ATM-803) */
-  setLayout(id: string) {
-    this.layoutChoice = knownLayout(id);
-    setPref('layout', this.layoutChoice);
   }
 
   setAutoRefreshSeconds(seconds: number) {

@@ -3,6 +3,7 @@
 import { addressParams, itemOf, reviewOf } from './address';
 import { ALL_PROJECTS_ROW, isRow, type AppTab } from './app-tabs.svelte';
 import type { ProjectEntry } from './load';
+import { getPref, setPref } from './prefs';
 import { inboxBadge, inboxQuestions, needsYou, reviewsWaiting } from './projects';
 
 /** The badge on a tab's row, by its page: Inbox, the items waiting there and the questions waiting on you; Code Reviews, the reviews waiting on you (All
@@ -42,6 +43,29 @@ export function tabSections(tabs: readonly AppTab[]): { rows: AppTab[]; pinned: 
 export function rowHomes(projects: readonly ProjectEntry[]): string[] {
   const ids = projects.map((p) => p.id);
   return ids.length > 1 ? [...ids, ALL_PROJECTS_ROW] : ids;
+}
+
+/** Where an old `/new` link goes now New Tab is gone (ATM-961, docs/ui-simplification-design.md §3.3): the workspace's
+ * first Projects row, its first project; All Projects when it has none */
+export function newTabRow(projects: readonly ProjectEntry[]): string {
+  return projects[0]?.id ?? ALL_PROJECTS_ROW;
+}
+
+/** The workspaces whose tabs have become their rows; a malformed list reads as none, a malformed entry as absent */
+function upgradedWorkspaces(): string[] {
+  const kept: unknown = getPref('rowsUpgraded', []);
+  return Array.isArray(kept) ? kept.filter((w): w is string => typeof w === 'string') : [];
+}
+
+/** Whether workspace `workspace`'s tabs from an earlier version have become its Projects rows (ATM-961: once each) */
+export function rowsUpgraded(workspace: string): boolean {
+  return upgradedWorkspaces().includes(workspace);
+}
+
+/** Workspace `workspace`'s tabs have become its rows: not again */
+export function markRowsUpgraded(workspace: string): void {
+  const done = upgradedWorkspaces();
+  if (!done.includes(workspace)) setPref('rowsUpgraded', [...done, workspace]);
 }
 
 /** Where a row moved one place up (−1) or down (1) goes among the projects' rows: before the row it then precedes, or

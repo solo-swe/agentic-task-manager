@@ -59,7 +59,6 @@
     closeTab: (id) => tabs.close(id),
     openWindow,
     // Pinning, freezing and duplicating are tab-focused's only (ATM-892)
-    tabFocused: () => dashboard.layout === 'tab',
     // Pin and Unpin: the tab-focused sidebar's sections (ATM-807)
     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
     // Freeze and Unfreeze (ATM-890)

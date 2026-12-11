@@ -43,7 +43,7 @@ fn a_user_with_none_gets_the_defaults_and_a_tag_that_answers_304() {
     assert_eq!(got.status, StatusCode::OK);
     assert_eq!(
         got.unstamped(),
-        json!({"customization": Customization::default()})
+        json!({"customization": Customization::default(), "kept": false})
     );
     assert_eq!(got.tag(), "\"da39a3ee5e6b4b0d\"");
     assert_eq!(
@@ -60,7 +60,10 @@ fn a_put_from_what_was_read_is_kept_and_answered_with_its_new_tag() {
     let kept = put(&projects, with_list(), Some(&read.tag()));
 
     assert_eq!(kept.status, StatusCode::OK);
-    assert_eq!(kept.unstamped(), json!({"customization": with_list()}));
+    assert_eq!(
+        kept.unstamped(),
+        json!({"customization": with_list(), "kept": true})
+    );
     assert_ne!(kept.tag(), read.tag());
     // The next read is the same, at that tag; the old one no longer answers 304
     let again = get(&projects, &plain());

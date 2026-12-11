@@ -183,8 +183,7 @@ describe('the app’s menu on the page (T-512)', () => {
   it('switches views only on a project’s page; without tabs their items do nothing; Show Sidebar toggles it', () => {
     const t = target(false);
     const p = page();
-    for (const kind of ['show_kanban', 'new_tab', 'close_tab', 'next_tab', 'quit'] as const)
-      runMenuAction({ kind }, t, p);
+    for (const kind of ['show_kanban', 'close_tab', 'next_tab', 'quit'] as const) runMenuAction({ kind }, t, p);
     expect([...t.did, ...p.did]).toEqual([]);
     runMenuAction({ kind: 'toggle_sidebar' }, t, p);
     expect(t.did).toEqual(['sidebar']);
@@ -217,8 +216,9 @@ describe('the app’s menu on the page (T-512)', () => {
   it('the tab items act on the window’s tabs (T-514)', () => {
     const did: string[] = [];
     const tabs = {
-      open: () => did.push('open'),
+      open: () => {},
       select: () => {},
+      selectRow: () => {},
       close: () => did.push('close'),
       reopen: () => did.push('reopen'),
       step: (s: 1 | -1) => did.push(`step ${s}`),
@@ -228,7 +228,6 @@ describe('the app’s menu on the page (T-512)', () => {
       toWindow: () => did.push('window'),
     };
     for (const kind of [
-      'new_tab',
       'close_tab',
       'reopen_closed_tab',
       'next_tab',
@@ -236,7 +235,7 @@ describe('the app’s menu on the page (T-512)', () => {
       'move_tab_to_new_window',
     ] as const)
       runMenuAction({ kind }, target(), page(), tabs);
-    expect(did).toEqual(['open', 'close', 'reopen', 'step 1', 'step -1', 'window']);
+    expect(did).toEqual(['close', 'reopen', 'step 1', 'step -1', 'window']);
   });
 
   it('reports what the menu shows checked', () => {

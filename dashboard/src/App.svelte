@@ -18,6 +18,7 @@
   import Sidebar from './lib/shell/Sidebar.svelte';
   import SettingsSheet from './lib/dialogs/SettingsSheet.svelte';
   import CustomizationDialog from './lib/customize/CustomizationDialog.svelte';
+  import TryMinimal from './lib/customize/TryMinimal.svelte';
   import { inApp } from './lib/api/http';
   import { projectDocuments } from './lib/project-documents';
   import { page } from '$app/state';
@@ -28,7 +29,8 @@
   import { tabActions, wantsNewTab } from './lib/tab-actions';
   import AppTitleBar from './lib/shell/AppTitleBar.svelte';
   import ReviewsTab from './lib/shell/ReviewsTab.svelte';
-  import NewTabPage from './lib/shell/NewTabPage.svelte';
+  import { appTabs, rowAddress } from './lib/app-tabs.svelte';
+  import { newTabRow } from './lib/tab-rows';
   import WorkspacesPage from './lib/workspaces/WorkspacesPage.svelte';
   import { reviewWindow } from './lib/reviews/window.svelte';
   import SettingsMenu from './lib/shell/SettingsMenu.svelte';
@@ -87,6 +89,21 @@
     applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize, dashboard.layout),
   );
 
+  // An old link to New Tab (/new, ATM-961: it is gone) opens the workspace's first Projects row once the workspace's
+  // projects are listed: in the app, that row, shown, and the tab at /new closed; in the browser, its page
+  $effect(() => {
+    if (dashboard.route.page !== 'new' || !dashboard.projectsLoaded) return;
+    const home = newTabRow(dashboard.projects);
+    const row = inApp ? appTabs.row(home) : undefined;
+    if (!row) {
+      navigate(rowAddress(dashboard.workspace, home), { replace: true });
+      return;
+    }
+    const was = appTabs.active;
+    tabs.select(row.id);
+    if (was !== row.id) tabs.close(was);
+  });
+
   // Remember the tab's view of the project (FR-5, ATM-894): every change to filters, panel or board options is kept
   $effect(() => dashboard.saveView());
   // The filters and the search in the address (T-323, ATM-894)
@@ -107,14 +124,10 @@
   <!-- As every page: the status bar under it (ATM-887) -->
   <Footer />
 {:else if dashboard.route.page === 'new'}
-  <!-- The new tab (ATM-755): its chooser of scope and item, under the window's sidebar and title bar -->
+  <!-- An old link to New Tab (ATM-961): nothing of its own while it goes to the first Projects row -->
   {#if dashboard.withSidebar}<Sidebar />{/if}
-  {#if inApp}<AppTitleBar title="New Tab" end={reviewEnd} />{/if}
-  <!-- As every page: the rest of the window, the status bar under it (Hakan, ATM-835: it scrolled, with none) -->
-  <main class="app-main" id="app-main"><NewTabPage /></main>
-  <Footer />
 {:else if dashboard.route.page === 'workspaces'}
-  <!-- The Workspaces screen (ATM-844): every workspace, the same in both layouts and the browser -->
+  <!-- The Workspaces screen (ATM-844): every workspace, the same in the app and the browser -->
   {#if dashboard.withSidebar}<Sidebar />{/if}
   {#if inApp}<AppTitleBar title="Workspaces" end={reviewEnd} />{/if}
   <main class="app-main" id="app-main"><WorkspacesPage address={addressOf(page.url)} /></main>
@@ -127,7 +140,7 @@
     <Footer />
   </div>
 {:else}
-  <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page; tab-focused only (ATM-804) -->
+  <!-- The atm app's sidebar (T-515): the workspace's projects, left of the page -->
   {#if dashboard.withSidebar}<Sidebar />{/if}
   <!-- One layout for every page: the title bar, a main area that takes the rest of the window, the status bar -->
   <Header ownPage={dashboard.route.page === 'project' && (!!taskPage || !!docPage)} />
@@ -178,6 +191,8 @@
 <!-- The app's Settings, a sheet (T-517); the browser's are the ⋯ popup -->
 {#if inApp}<SettingsSheet />{/if}
 <CustomizationDialog />
+<!-- Once, after the update, to someone whose earlier preferences got Show everything (ATM-961) -->
+<TryMinimal />
 
 <style>
   .review-window {

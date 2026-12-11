@@ -1,8 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppTab } from '../../src/lib/app-tabs.svelte';
 import type { ProjectEntry } from '../../src/lib/load';
-import { rowBadge, rowHomes, rowStep, tabBadge, tabSections } from '../../src/lib/tab-rows';
+import {
+  markRowsUpgraded,
+  newTabRow,
+  rowBadge,
+  rowHomes,
+  rowStep,
+  rowsUpgraded,
+  tabBadge,
+  tabSections,
+} from '../../src/lib/tab-rows';
 import { summary } from './summary.helpers';
+
+// The prefs are another module's (prefs.ts): a stand-in keeps them, as they are written
+const prefs = vi.hoisted(() => ({ kept: {} as Record<string, unknown> }));
+vi.mock('../../src/lib/prefs', () => ({
+  getPref: (key: string, fallback: unknown) => (key in prefs.kept ? prefs.kept[key] : fallback),
+  setPref: (key: string, value: unknown) => void (prefs.kept[key] = value),
+}));
+beforeEach(() => {
+  prefs.kept = {};
+});
 
 const project = (id: string, codeReviews: number, inbox: number, waiting: string[] = []): ProjectEntry => ({
   id,
@@ -138,4 +157,33 @@ describe('a row moved a place with ⌥↑ or ⌥↓ (ATM-904)', () => {
     expect(rowStep(['a'], 'a', 1)).toBeNull();
     expect(rowStep(['a'], 'a', -1)).toBeNull();
   });
+});
+
+// ATM-961 (docs/ui-simplification-design.md §3.3, §7)
+describe('New Tab gone', () => {
+  it('an old link to it opens the first project’s row; with none, All Projects', () => {
+    expect(newTabRow([project('b', 0, 0), project('a', 0, 0)])).toBe('b');
+    expect(newTabRow([])).toBe('*');
+  });
+
+  it('each workspace’s tabs become its rows once: marked, not again; another workspace’s still to do', () => {
+    expect(rowsUpgraded('default')).toBe(false);
+    markRowsUpgraded('default');
+    markRowsUpgraded('default');
+    expect(prefs.kept.rowsUpgraded).toEqual(['default']);
+    expect(rowsUpgraded('default')).toBe(true);
+    expect(rowsUpgraded('work')).toBe(false);
+    markRowsUpgraded('work');
+    expect(prefs.kept.rowsUpgraded).toEqual(['default', 'work']);
+  });
+
+  it.each([{ default: true }, 'default', [3, null, 'work']])(
+    'a malformed list (%j) reads as none, its other entries dropped when written',
+    (kept) => {
+      prefs.kept.rowsUpgraded = kept;
+      expect(rowsUpgraded('default')).toBe(false);
+      markRowsUpgraded('default');
+      expect(prefs.kept.rowsUpgraded).toEqual(Array.isArray(kept) ? ['work', 'default'] : ['default']);
+    },
+  );
 });

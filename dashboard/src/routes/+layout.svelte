@@ -53,10 +53,10 @@
     type EntryState,
   } from '../lib/navigation';
   import { leavesFrozen, leavesRow } from '../lib/frozen';
-  import { rowHomes } from '../lib/tab-rows';
+  import { markRowsUpgraded, rowHomes, rowsUpgraded } from '../lib/tab-rows';
   import { newTabAddress } from '../lib/new-tab-clicks';
   import AppContextMenu from '../lib/ui/AppContextMenu.svelte';
-  import { inBackground, tabActions, wantsNewTab } from '../lib/tab-actions';
+  import { inBackground, rowNumberOf, tabActions, wantsNewTab } from '../lib/tab-actions';
 
   const tabs = tabActions();
 
@@ -90,24 +90,25 @@
   // A frozen tab (ATM-890) stays as it is: a step out of it opens in a new tab, shown
   if (inApp)
     useElsewhere((address, from) => {
-      if (dashboard.layout === 'project') {
-        // Roughly one tab per project (ATM-892): a step to another project that has a tab goes to that tab
-        const home = appTabs.projectTab(address);
-        if (!home || home.id === appTabs.active) return false;
-        tabs.open(address);
-        return true;
-      }
       // A Projects row (ATM-904) keeps its project's tabs: a step out of them opens a new tab
       if (appTabs.current?.home !== undefined) {
         if (!leavesRow(from, address)) return false;
         tabs.open(address);
         return true;
       }
-      // Tab-focused only: project-focused has no freezing (ATM-892). Only the page decides (lib/frozen.ts, CR-269)
+      // Only the page decides (lib/frozen.ts, CR-269)
       if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
       tabs.open(address);
       return true;
     });
+
+  /** In the app, ⌘1 to ⌘9 (Ctrl elsewhere) select the sidebar's Projects rows (ATM-961), wherever the focus is */
+  function selectRow(e: KeyboardEvent) {
+    const n = inApp ? rowNumberOf(e) : null;
+    if (n === null) return;
+    e.preventDefault();
+    tabs.selectRow(n);
+  }
 
   /** In the app, the mouse's back and forward buttons walk the active tab's history (the page's own is one entry) */
   function mouseBackForward(e: MouseEvent) {
@@ -151,10 +152,7 @@
       // link the app was started with opens in a new tab of them
       void Promise.all([restoredTabs(), sharedPins()]).then(([restored, pins]) => {
         appTabs.perWorkspace = true;
-        appTabs.tabFocused = dashboard.layout === 'tab';
-        const restoredAt = appTabs.start(addressOf(location), restored, pins);
-        // Project-focused, a tab kept at New Tab (from the tab-focused layout) starts at All projects' Overview (ATM-844)
-        const back = appTabs.leaveNewTabs() ?? restoredAt;
+        const back = appTabs.start(addressOf(location), restored, pins);
         // Pinned tabs are the workspace's, shared by the app's windows (ATM-842): a change here is told to the app, one
         // made in another window comes here
         appTabs.onPins((workspace, addresses) => void sharePins(workspace, addresses));
@@ -187,31 +185,26 @@
     if (inApp) void reportMenuState(menuStateOf(dashboard));
   });
 
-  // In the atm app, the window's tabs are kept for the next start as they change (T-518); tab-focused, the open ones
-  // close when the app quits, the pinned ones come back (ATM-808)
+  // In the atm app, the window's tabs are kept for the next start as they change (T-518): the open ones close when the
+  // app quits, the pinned ones come back (ATM-808)
   $effect(() => {
-    if (inApp && appTabs.tabs.length > 0)
-      void saveTabs({ ...appTabs.kept, open_close_on_quit: dashboard.layout === 'tab' });
-  });
-
-  // The window shows one workspace's tabs at a time, in either layout (ATM-842); a blank tab is the layout's own
-  $effect(() => {
-    if (!inApp) return;
-    appTabs.perWorkspace = true;
-    appTabs.tabFocused = dashboard.layout === 'tab';
-    // Changed to project-focused: a tab at New Tab goes to All projects' Overview, as + opens there (ATM-844)
-    const moved = untrack(() => appTabs.leaveNewTabs());
-    if (moved) navigate(moved, { replace: true });
+    if (inApp && appTabs.tabs.length > 0) void saveTabs({ ...appTabs.kept, open_close_on_quit: true });
   });
 
   // The sidebar's Projects rows (ATM-904): the workspace's projects, in its order, as its list says once it is in (not
-  // the last workspace's, between a switch and the new list); none without the sidebar
+  // the last workspace's, between a switch and the new list). The first time in a workspace, its tabs from an earlier
+  // version become its rows (ATM-961, docs/ui-simplification-design.md §7)
   $effect(() => {
     if (!inApp || !started) return;
     const workspace = dashboard.listedIn;
     if (workspace === null) return;
-    const homes = dashboard.withSidebar ? rowHomes(dashboard.projects) : [];
-    const to = untrack(() => appTabs.syncRows(workspace, homes));
+    const homes = rowHomes(dashboard.projects);
+    const to = untrack(() => {
+      const upgrade = !rowsUpgraded(workspace);
+      const answer = appTabs.syncRows(workspace, homes, upgrade);
+      if (upgrade) markRowsUpgraded(workspace);
+      return answer;
+    });
     if (to) navigate(to, { replace: true });
   });
 
@@ -269,6 +262,7 @@
   onclickcapture={openInNewTab}
   onauxclickcapture={openInNewTab}
   onmouseup={mouseBackForward}
+  onkeydown={selectRow}
 />
 
 {#if drawn}

@@ -11,7 +11,7 @@ use super::inbox::object;
 use super::reviews::ReviewRequest;
 use super::state::{AppError, AppState, Json};
 
-/// `GET api/v1/customization`: `{customization, revision}`.
+/// `GET api/v1/customization`: `{customization, revision, kept}`.
 ///
 /// # Errors
 /// None: with nothing kept, the defaults.
@@ -22,7 +22,7 @@ pub async fn customization(state: State<'_, AppState>) -> Result<Json, AppError>
 }
 
 /// `PUT api/v1/customization`: `customization` kept if what is kept is still at `revision` (whatever it is at without
-/// one); `{customization, revision}` afterwards.
+/// one); `{customization, revision, kept}` afterwards.
 ///
 /// # Errors
 /// A body that isn't a customization or a view that can't be kept (`Invalid`), a revision another window changed
