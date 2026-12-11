@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 done; ATM-948 in review (their sections below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 and ATM-948 done; ATM-949 in review (their sections below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1320,6 +1320,34 @@ git (ATM-955); another project's dependency looked up from a memory project, whi
 labels in the summary, task views, the inbox and lifecycle wait on it); the merge driver's base branch from git
 (`maintenance.rs`, an adapter for ATM-956); `doctor.rs`'s store that never fails (ATM-925); the single lines the close
 sweeps up (ATM-956).
+
+## ATM-949: atm-db's and atm-fs's cases
+
+atm-db from 94.62% to 97.65% unit line coverage (113 lines missed of 4821), atm-fs from 79.25% to 96.24% (11 of 293), atm-lib's floor to the 98.73% it reached (floors raised to them). What was done:
+
+- **One git runner for every store.** atm-fs's `git` module holds `GitCommands` (what git is asked, the seam),
+  `SystemGit` (the adapter, `git/system.rs`, the only place that starts git: I24) and `Git`, the handle the stores
+  are given, with its own remembered `rev-parse` answers (no longer a process-wide cache). atm-vcs's `GitVcs` and
+  atm-db's `Paths` carry a `Git`; atm-db's folder functions (`find_paths`, `project_root`, `main_worktree`, the
+  registry's add and remove, `open_store`) are given the git they run. Unit tests give them a `ScriptedGit` (feature
+  `scripted-git`), whose answers are scripted and whose asked commands are read back, so no process is started:
+  the merge driver's setup, migrate's `git mv` and staging, the project's root in git (its top level, a submodule
+  using its superproject's tasks, the main worktree from the common folder).
+- **The Store trait's defaults made required.** `inbox`, `exists`, `create`, `stamp`, `working_copies`,
+  `copy_tasks` and `copy_store` had default bodies every store overrode: dead code, gone.
+- **The watcher's rules out of its adapter.** `watch.rs` keeps which settled burst is told (`burst_counts`: missed
+  events always, else any change, or the changed paths a filter keeps), unit-tested; `watch/watcher.rs` starts the
+  system's watcher, an adapter on the allowlist.
+- **The lock's system answers out of it.** `lock/system.rs` (this machine's name, whether a process runs, releasing
+  the held locks on SIGTERM) is an adapter; `lock_is_stale` is given the host and a liveness check, unit-tested for a
+  same-machine lock whose process is gone.
+- Cases: migrations' odd phases and sprints there already, each data migration staging its task file (finish times
+  are filled in unstaged and say so), a malformed task shown tolerantly, the registry's adoption while the list is
+  locked and of a folder whose tasks.json has no task list.
+
+Left, each with its task: migrate's stop of an older atm's dashboard server (`whoami`, `terminate`: processes,
+ATM-954); the lock's poll sleeps and Windows' pending delete (waiting on the clock, ATM-953); the store's
+subscription to the real watcher (ATM-953); the single lines the close sweeps up (ATM-956).
 
 ## The stores' contracts
 

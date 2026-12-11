@@ -14270,7 +14270,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T05:11:31Z",
+      "updated_at": "2026-12-11T05:59:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14282,7 +14282,8 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 949,
       "started_at": "2026-12-11T05:11:31Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "296f18d619b075b16c169a4666fa8ba057b3a74d"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d4d4c253a7",

@@ -65,6 +65,42 @@ fn a_malformed_task_stops_every_command() {
     );
 }
 
+/// Read tolerantly, those tasks are shown with what is wrong with each: an ID atm doesn't allow, and dependencies that
+/// aren't a list of IDs, shown with those that can be read (none when they aren't a list at all)
+#[test]
+fn a_malformed_task_is_shown_tolerantly_with_what_is_wrong() {
+    let (file, problems) = tolerant(
+        r#"{"tasks": [
+            {"id": "T 1"},
+            {"id": "T-2", "dependencies": ["T-1", 3]},
+            {"id": "T-3", "dependencies": "T-2"}
+        ]}"#,
+    )
+    .unwrap();
+    let deps: Vec<Value> = file
+        .tasks()
+        .map(|t| json!(t).get("dependencies").cloned().unwrap_or(Value::Null))
+        .collect();
+    assert_eq!(deps, [Value::Null, json!(["T-1"]), json!([])]);
+    let lists = "its dependencies aren't a list of task IDs (shown with the IDs that can be read)";
+    assert_eq!(
+        problems.tasks,
+        [
+            (
+                "T 1".to_owned(),
+                vec![
+                    "the ID 'T 1' has characters atm doesn't allow (letters, digits, '.', '_' and '-')"
+                        .to_owned()
+                ]
+            ),
+            ("T-2".to_owned(), vec![lists.to_owned()]),
+            ("T-3".to_owned(), vec![lists.to_owned()]),
+        ]
+        .into_iter()
+        .collect()
+    );
+}
+
 #[test]
 fn a_newer_format_is_refused_saying_to_upgrade() {
     let message = error(r#"{"meta": {"format": 3}, "tasks": []}"#);

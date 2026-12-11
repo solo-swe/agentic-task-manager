@@ -313,7 +313,24 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
             .map(|e| e.path().to_string())
             .collect()
     };
-    older(&[&kept, &theirs, &gone]);
+    // A folder whose tasks.json holds no list of tasks isn't a project to add
+    let not_tasks = dir.path().join("not-tasks");
+    std::fs::create_dir_all(not_tasks.join(TASK_DIR)).unwrap();
+    std::fs::write(
+        not_tasks.join(TASK_DIR).join(TASKS_FILE),
+        r#"{"tasks": {}}"#,
+    )
+    .unwrap();
+    let not_tasks = not_tasks.shown();
+    older(&[&kept, &theirs, &gone, &not_tasks]);
+    // While another change to the list is under way: left for the next read
+    std::fs::create_dir_all(&home).unwrap();
+    let held = lock(&home, None).unwrap();
+    assert_eq!(
+        adopt_legacy_projects(&legacy, &home).unwrap(),
+        Vec::<String>::new()
+    );
+    drop(held);
     assert_eq!(
         adopt_legacy_projects(&legacy, &home).unwrap(),
         vec![theirs.clone()]

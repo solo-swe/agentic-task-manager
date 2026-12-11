@@ -65,10 +65,7 @@ pub trait Store {
     ///
     /// # Errors
     /// When it exists but can't be read.
-    fn inbox(&self, archived: bool) -> Result<Inbox> {
-        let _ = archived;
-        Ok(Inbox::empty())
-    }
+    fn inbox(&self, archived: bool) -> Result<Inbox>;
 
     /// Run `change` on the task data under the store's isolation, and write what it changed; nothing when it fails.
     /// The store's snapshot is read again afterwards.
@@ -78,17 +75,13 @@ pub trait Store {
     fn change(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()>;
 
     /// Whether the project has task data yet.
-    fn exists(&self) -> bool {
-        true
-    }
+    fn exists(&self) -> bool;
 
     /// Write the project's first task data (`atm db init`).
     ///
     /// # Errors
     /// When it has some already, or it can't be written.
-    fn create(&mut self, _document: &Value) -> Result<()> {
-        Err(Error::failed("the project has task data already"))
-    }
+    fn create(&mut self, document: &Value) -> Result<()>;
 
     /// The task data as stored, unchecked, for `atm doctor` to report on.
     ///
@@ -119,9 +112,7 @@ pub trait Store {
 
     /// What the data is made of now, for the REST API's `ETag`s and the caches: per part, what changes with it. A
     /// store without files has none.
-    fn stamp(&self) -> StoreStamp {
-        StoreStamp::default()
-    }
+    fn stamp(&self) -> StoreStamp;
 
     /// Be told when the project's data changes (its tasks, claims or working copies), until the [`Subscription`] is
     /// dropped. How is the store's own business, and every store must do one or the other: push (the JSON store
@@ -134,23 +125,17 @@ pub trait Store {
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription>;
 
     /// The project's working copies, main first; none for a store without them.
-    fn working_copies(&self) -> Vec<WorkingCopy> {
-        Vec::new()
-    }
+    fn working_copies(&self) -> Vec<WorkingCopy>;
 
     /// The tasks in the working copy at `folder`, as its task file has them (entries that aren't tasks, or have no
     /// ID, left out).
-    fn copy_tasks(&self, _folder: &str) -> Vec<Task> {
-        Vec::new()
-    }
+    fn copy_tasks(&self, folder: &str) -> Vec<Task>;
 
     /// The working copy at `folder` as a store of its own, read tolerantly, for its tasks' derived values.
     ///
     /// # Errors
     /// For a store without working copies, or a copy whose task folder fails its checks.
-    fn copy_store(&self, _folder: &str) -> Result<Box<dyn Store>> {
-        Err(Error::failed("this store has no working copies"))
-    }
+    fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>>;
 }
 
 /// What a tolerant read found wrong ([`Store::problems`]), in `atm doctor`'s words.

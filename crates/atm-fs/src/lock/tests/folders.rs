@@ -54,6 +54,20 @@ fn a_fresh_lock_of_another_machine_is_respected_whatever_its_pid() {
     assert!(planted.exists(), "left in place");
 }
 
+/// An old lock of another machine is broken and taken at once, without waiting
+#[test]
+fn an_abandoned_lock_is_broken_and_taken() {
+    let dir = TestDir::new();
+    let planted = dir.path().join(LOCK_DIR);
+    fs::create_dir(&planted).unwrap();
+    let owner = json!({"host": "elsewhere", "pid": 1, "acquired_at": "2020-01-01T00:00:00Z", "token": "old"});
+    fs::write(planted.join(LOCK_OWNER), owner.to_string()).unwrap();
+    let held = lock(dir.path(), Some(0.0)).unwrap();
+    assert_ne!(owner_of(&planted).unwrap().token.as_deref(), Some("old"));
+    drop(held);
+    assert!(!planted.exists());
+}
+
 #[test]
 fn breaking_a_lock_puts_back_one_that_changed_hands_since_it_was_judged() {
     let dir = TestDir::new();

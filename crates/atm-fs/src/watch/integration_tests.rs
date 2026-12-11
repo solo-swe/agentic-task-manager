@@ -2,6 +2,7 @@
 //! a read that is no change.
 
 use super::*;
+use atm_common::subscription::OnChange;
 use std::sync::{Arc, mpsc};
 
 fn told() -> (OnChange, mpsc::Receiver<()>) {

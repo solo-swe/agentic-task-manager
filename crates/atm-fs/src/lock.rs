@@ -16,6 +16,9 @@ use atm_common::json_text::to_json;
 use atm_common::{Error, Result, lenient};
 use serde::{Deserialize, Serialize};
 
+mod system;
+use system::{host_name, pid_alive, release_on_sigterm};
+
 /// The lock's folder, in the folder it locks.
 pub const LOCK_DIR: &str = ".lock";
 const LOCK_OWNER: &str = "owner.json";
@@ -33,24 +36,6 @@ fn lock_timeout() -> f64 {
         .ok()
         .and_then(|t| t.trim().parse().ok())
         .unwrap_or(LOCK_TIMEOUT)
-}
-
-/// This machine's name, as `owner.json` records it.
-fn host_name() -> String {
-    sysinfo::System::host_name().unwrap_or_default()
-}
-
-/// Whether a process with this ID runs (a zombie, exited but not reaped, doesn't). When the system can't be asked,
-/// it counts as running: a lock is broken only on proof that its owner is gone, or by its age.
-fn pid_alive(pid: u32) -> bool {
-    let pid = sysinfo::Pid::from_u32(pid);
-    let Ok(mut system) = sysinfo::System::new() else {
-        return true;
-    };
-    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-    system
-        .process(pid)
-        .is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie)
 }
 
 /// `owner.json`: who holds the lock. Each field read leniently: one that isn't what it should be is unknown, and the
@@ -104,11 +89,18 @@ fn lock_age(lock: &Path, owner: Option<&LockOwner>) -> Duration {
         .unwrap_or(Duration::ZERO)
 }
 
-fn lock_is_stale(lock: &Path, owner: Option<&LockOwner>) -> bool {
+/// Whether a lock is abandoned: its owner on this machine (`host`) and its process gone (`alive` says which run), or
+/// older than [`LOCK_STALE`].
+fn lock_is_stale(
+    lock: &Path,
+    owner: Option<&LockOwner>,
+    host: &str,
+    alive: impl Fn(u32) -> bool,
+) -> bool {
     if let Some(o) = owner
-        && o.host.as_deref() == Some(host_name().as_str())
+        && o.host.as_deref() == Some(host)
         && let Some(pid) = o.pid
-        && !pid_alive(pid)
+        && !alive(pid)
     {
         return true;
     }
@@ -152,28 +144,6 @@ fn describe_owner(owner: Option<&LockOwner>) -> String {
 
 /// The locks this process holds, removed if it is stopped with SIGTERM.
 static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-
-/// Without SIGTERM (Windows) there is nothing to release on.
-#[cfg(not(unix))]
-fn release_on_sigterm() {}
-
-#[cfg(unix)]
-fn release_on_sigterm() {
-    static ON_SIGTERM: std::sync::Once = std::sync::Once::new();
-    ON_SIGTERM.call_once(|| {
-        if let Ok(mut signals) = signal_hook::iterator::Signals::new([signal_hook::consts::SIGTERM])
-        {
-            std::thread::spawn(move || {
-                if signals.forever().next().is_some() {
-                    for lock in HELD.lock().map(|h| h.clone()).unwrap_or_default() {
-                        let _ = fs::remove_dir_all(lock);
-                    }
-                    std::process::exit(128 + signal_hook::consts::SIGTERM);
-                }
-            });
-        }
-    });
-}
 
 /// The lock of a folder, held until it is dropped.
 #[derive(Debug)]
@@ -273,7 +243,9 @@ pub fn lock(directory: &Path, timeout: Option<f64>) -> Result<Lock> {
             Ok(()) => break,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 let owner = owner_of(&lock);
-                if lock_is_stale(&lock, owner.as_ref()) && break_lock(&lock, owner.as_ref()) {
+                if lock_is_stale(&lock, owner.as_ref(), &host_name(), pid_alive)
+                    && break_lock(&lock, owner.as_ref())
+                {
                     continue;
                 }
                 // Another holder than the last one seen: the queue moves, so the wait starts again

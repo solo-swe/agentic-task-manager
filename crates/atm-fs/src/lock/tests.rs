@@ -117,8 +117,28 @@ fn a_lock_of_another_machine_is_stale_by_its_age_only_and_one_at_an_unreadable_t
         (json!(now + Duration::from_secs(3600)), false),
         (json!("yesterday"), false),
     ] {
-        assert_eq!(lock_is_stale(&lock, Some(&since(&at))), stale, "{at}");
+        assert_eq!(
+            lock_is_stale(&lock, Some(&since(&at)), "here", |_| false),
+            stale,
+            "{at}"
+        );
     }
+}
+
+/// A fresh lock of this machine is stale when its process is gone, and not while it runs or without a pid to ask about
+#[test]
+fn a_fresh_lock_of_this_machine_is_stale_once_its_process_is_gone() {
+    let lock = Path::new("never-read").join(LOCK_DIR);
+    let now = atm_common::Instant::real_now();
+    let here = owner(json!({"host": "here", "pid": 7, "acquired_at": now}));
+    assert!(lock_is_stale(&lock, Some(&here), "here", |_| false));
+    assert!(!lock_is_stale(&lock, Some(&here), "here", |pid| pid == 7));
+    assert!(
+        !lock_is_stale(&lock, Some(&here), "elsewhere", |_| false),
+        "another machine's process can't be asked about"
+    );
+    let no_pid = owner(json!({"host": "here", "acquired_at": now}));
+    assert!(!lock_is_stale(&lock, Some(&no_pid), "here", |_| false));
 }
 
 mod folders;

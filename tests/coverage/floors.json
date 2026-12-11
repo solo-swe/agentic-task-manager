@@ -5,10 +5,10 @@
     "crates/atm-api": 95.83,
     "crates/atm-cli": 78.47,
     "crates/atm-common": 99.68,
-    "crates/atm-db": 94.62,
+    "crates/atm-db": 97.65,
     "crates/atm-docs": 100,
-    "crates/atm-fs": 79.25,
-    "crates/atm-lib": 98.67,
+    "crates/atm-fs": 96.24,
+    "crates/atm-lib": 98.73,
     "crates/atm-review": 100,
     "crates/atm-vcs": 100
   },
@@ -17,6 +17,16 @@
       "file": "crates/atm-fs/src/git/system.rs",
       "why": "starts the git installed on the machine, for every store (ATM-949); what atm asks it and makes of its answers is unit-tested on ScriptedGit",
       "tested_by": "atm-fs's, atm-vcs's and atm-db's integration_tests, on throwaway repositories"
+    },
+    {
+      "file": "crates/atm-fs/src/watch/watcher.rs",
+      "why": "starts the system's file watcher, debounced; which settled burst it tells of is burst_counts in watch.rs, unit-tested (ATM-949)",
+      "tested_by": "atm-fs's watch integration_tests, and the stores' subscriptions in atm-db's and atm-review's, on folders of their own"
+    },
+    {
+      "file": "crates/atm-fs/src/lock/system.rs",
+      "why": "asks the system for this machine's name and whether a process runs, and releases the held locks on SIGTERM; when a lock is stale is lock_is_stale in lock.rs, unit-tested on the answers given (ATM-949)",
+      "tested_by": "atm-fs's lock integration_tests: a dead holder broken, a live one timed out, a holder stopped with SIGTERM releasing its lock"
     }
   ]
 }

@@ -142,6 +142,51 @@ fn the_label_move_ran_when_meta_migrations_says_so() {
     }
 }
 
+/// The odd cases: a file without meta, a phase whose ID isn't a number (left out) and one that isn't whole, a phase
+/// whose sprint exists already (SR-8.5: its tasks join it), an entry that isn't a task, a phase with no sprint to go
+/// to; and nothing at all to convert
+#[test]
+fn odd_phases_and_sprints_there_already_are_converted_as_they_can_be() {
+    let now = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
+    let mut nothing = json!({"tasks": [{"id": "T-1"}]});
+    assert_eq!(
+        phases_to_sprints(&mut nothing, &mut [], &vocabulary(), now),
+        Vec::<Value>::new()
+    );
+    assert_eq!(nothing["meta"], json!({}), "a meta to hold sprints");
+    let mut document = json!({
+        "meta": {
+            "phases": [{"id": "one", "name": "Not a number"}, {"id": 1, "name": "Setup"}],
+            "sprints": [{"id": "setup", "state": "active"}]
+        },
+        "tasks": [
+            {"id": "T-1", "phase": 1, "status": "todo"},
+            {"id": "T-2", "phase": 1.5, "status": "todo"},
+            {"id": "T-3", "phase": "two", "status": "todo"},
+            "not a task"
+        ]
+    });
+    let added = phases_to_sprints(&mut document, &mut [], &vocabulary(), now);
+    let ids: Vec<&Value> = added.iter().map(|s| &s["id"]).collect();
+    assert_eq!(ids, [&json!("Phase 1.5")], "Setup is there already");
+    assert_eq!(
+        document["tasks"][0]["sprint"],
+        json!("setup"),
+        "its ID as written"
+    );
+    assert_eq!(document["tasks"][1]["sprint"], json!("Phase 1.5"));
+    assert!(
+        document["tasks"][2].get("sprint").is_none() && document["tasks"][2].get("phase").is_none(),
+        "a phase that isn't a number goes, to no sprint"
+    );
+    assert_eq!(document["tasks"][3], json!("not a task"));
+    // Leftover phases only (SR-8.5): their tasks moved, no sprint added, said so
+    assert_eq!(
+        describe_sprints_from_phases(&[]),
+        ["Moved the tasks' phases to their sprints (staged, not committed)."]
+    );
+}
+
 #[test]
 fn phases_become_sprints_named_after_them() {
     let mut document = json!({

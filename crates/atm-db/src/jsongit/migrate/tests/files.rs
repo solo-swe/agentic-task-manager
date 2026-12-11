@@ -354,6 +354,154 @@ fn the_keys_migration_rewrites_the_files_once() {
     assert!(migrate_to_keys(&paths).unwrap().is_none());
 }
 
+/// git in a repository: `rev-parse --git-dir` answers, staging and moving succeed, and the files named tracked
+fn repository(tracked: &[&str]) -> std::sync::Arc<atm_fs::git::scripted::ScriptedGit> {
+    let mut git = atm_fs::git::scripted::ScriptedGit::new()
+        .answers(&["rev-parse", "--git-dir"], ".git")
+        .answers_starting(&["add", "--"], "")
+        .answers_starting(&["mv", "--"], "")
+        .answers_starting(&["rm", "--cached"], "");
+    for file in tracked {
+        git = git.answers(&["ls-files", "--error-unmatch", "--", file], file);
+    }
+    std::sync::Arc::new(git)
+}
+
+/// The commands git was asked that change the index (staging, moving, removing), each as one line
+fn index_changes(git: &atm_fs::git::scripted::ScriptedGit) -> Vec<String> {
+    git.asked_args()
+        .into_iter()
+        .filter(|a| ["add", "mv", "rm"].contains(&a[0].as_str()))
+        .map(|a| a.join(" "))
+        .collect()
+}
+
+/// In git, a tracked legacy task file moves with `git mv` and its tracked dashboard copy leaves the index; the folder's
+/// new files are staged
+#[test]
+fn in_git_a_tracked_legacy_task_file_moves_with_git_mv() {
+    let dir = TestDir::new();
+    std::fs::write(dir.path().join("tasks.json"), r#"{"tasks": []}"#).unwrap();
+    std::fs::write(dir.path().join("tasks-dashboard.html"), "old").unwrap();
+    let git = repository(&["tasks.json", "tasks-dashboard.html"]);
+    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
+    // The move is git's (the script moves nothing, so the migration ends there, with no task file to set up)
+    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    assert_eq!(
+        result["moved"],
+        json!({"from": "tasks.json", "to": ".agentic-task-manager/tasks.json", "git": true})
+    );
+    assert_eq!(result["removed_dashboard"], json!("tasks-dashboard.html"));
+    let changes = index_changes(&git);
+    assert_eq!(
+        changes[..2],
+        [
+            "mv -- tasks.json .agentic-task-manager/tasks.json",
+            "rm --cached -q -- tasks-dashboard.html"
+        ]
+    );
+    assert!(!dir.path().join("tasks-dashboard.html").exists());
+}
+
+/// A `git mv` that fails is said, and nothing moves
+#[test]
+fn a_git_mv_that_fails_is_an_error() {
+    let dir = TestDir::new();
+    std::fs::write(dir.path().join("tasks.json"), r#"{"tasks": []}"#).unwrap();
+    let git = std::sync::Arc::new(
+        atm_fs::git::scripted::ScriptedGit::new()
+            .answers(&["rev-parse", "--git-dir"], ".git")
+            .answers(
+                &["ls-files", "--error-unmatch", "--", "tasks.json"],
+                "tasks.json",
+            ),
+    );
+    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
+    let refused = migrate(&paths, atm_common::Instant::now()).unwrap_err();
+    assert_eq!(refused.to_string(), "git mv tasks.json failed");
+    assert!(dir.path().join("tasks.json").is_file());
+}
+
+/// In git, what a migration writes is staged: the folder's `.gitignore` and config (said staged), the task file and
+/// archive a data migration rewrote, the files the keys migration rewrote
+#[test]
+fn in_git_what_a_migration_writes_is_staged() {
+    let dir = TestDir::new();
+    std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
+    std::fs::write(
+        dir.path().join(TASK_DIR).join("tasks.json"),
+        r#"{"meta": {"id": "p1", "project": "P"}, "tasks": [
+            {"id": "T-1", "status": "done", "updated_at": "2026-01-01T00:00:00Z", "labels": ["interactive"]}
+        ]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join(TASK_DIR).join("tasks-archive.json"),
+        r#"{"meta": {}, "tasks": [{"id": "T-0", "status": "done", "completed_at": "2026-01-01T00:00:00Z", "labels": ["interactive"]}]}"#,
+    )
+    .unwrap();
+    let git = repository(&[]);
+    let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    assert_eq!(result["config_created"], json!({"staged": true}));
+    let staged = index_changes(&git);
+    for file in [
+        "add -- .agentic-task-manager/.gitignore",
+        "add -- .agentic-task-manager/config",
+        "add -- .agentic-task-manager/.gitattributes",
+        "add -- .agentic-task-manager/tasks.json .agentic-task-manager/tasks-archive.json",
+    ] {
+        assert!(staged.iter().any(|s| s == file), "{file} in {staged:?}");
+    }
+    let before = index_changes(&git).len();
+    migrate_to_keys(&paths).unwrap().expect("migrated");
+    assert_eq!(
+        index_changes(&git)[before..],
+        ["add -- .agentic-task-manager/tasks.json .agentic-task-manager/tasks-archive.json"]
+    );
+}
+
+/// In git, each data migration that says it stages the task file it rewrote does: phases to sprints, what a merge
+/// renumbered, `key_final`, the `interactive` label to `with: user` (finish times are filled in unstaged, and say so)
+#[test]
+fn in_git_each_data_migration_stages_its_task_file() {
+    let cases = [
+        (
+            "phases",
+            r#"{"meta": {"phases": [{"id": 1, "name": "Setup"}]}, "tasks": [{"id": "T-1", "phase": 1, "status": "todo"}]}"#,
+        ),
+        (
+            "renumbered",
+            r#"{"meta": {"format": 2, "key": "ATM", "renumbered": [{"from": "ATM-5", "to": "ATM-9"}]}, "tasks": [
+                {"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8009", "number": 9, "status": "todo"}]}"#,
+        ),
+        (
+            "key_final",
+            r#"{"meta": {"format": 2, "key": "ATM"}, "tasks": [
+                {"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001", "number": 1, "key_final": true, "status": "todo"}]}"#,
+        ),
+        (
+            "with: user",
+            r#"{"tasks": [{"id": "T-1", "status": "todo", "labels": ["interactive"]}]}"#,
+        ),
+    ];
+    for (migration, tasks) in cases {
+        let dir = TestDir::new();
+        std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
+        std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
+        let git = repository(&[]);
+        let paths = find_paths(dir.path(), &crate::test_support::scripted(&git)).unwrap();
+        migrate(&paths, atm_common::Instant::now()).unwrap();
+        assert!(
+            index_changes(&git)
+                .iter()
+                .any(|c| c == "add -- .agentic-task-manager/tasks.json"),
+            "{migration}: {:?}",
+            index_changes(&git)
+        );
+    }
+}
+
 /// ADR-009 (ATM-636): what a merge renumbered is said once by the next migrate, then forgotten
 #[test]
 fn what_a_merge_renumbered_is_said_once() {
