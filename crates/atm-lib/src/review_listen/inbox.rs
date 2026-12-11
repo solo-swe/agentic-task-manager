@@ -16,22 +16,27 @@ pub(super) fn inbox_file(cursor: &Path) -> PathBuf {
     cursor.with_extension("inbox")
 }
 
-/// How far before a cursor was written its look reads the reviews changed: a file's time and a review's own (to the
-/// second) may disagree a little; what was seen already isn't told again.
+/// How far before a cursor was written its look reads the reviews changed: the time it was written and a review's own
+/// (to the second) may disagree a little; what was seen already isn't told again.
 pub(super) const CHANGED_SLACK: Duration = Duration::from_secs(5);
 
-/// When `file` was last written (to the second, as a review's `updated` is written), less [`CHANGED_SLACK`].
+/// When the cursor in `file` was written, on the runtime's clock as it says (an older atm's, the file's time), less
+/// [`CHANGED_SLACK`].
 pub(super) fn written_at(file: &Path) -> Option<Instant> {
-    let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok()?;
-    Some(Instant::from(modified) - CHANGED_SLACK)
+    let written = match read_cursor(file).and_then(|c| c.written) {
+        Some(written) => written,
+        None => Instant::from(std::fs::metadata(file).and_then(|m| m.modified()).ok()?),
+    };
+    Some(written - CHANGED_SLACK)
 }
 
 /// A cursor, and the time the reviews changed after it are to be read from.
 type Start = (HashSet<String>, HashMap<String, Status>, Option<Instant>);
 
 /// Where the inbox starts: its own cursor; the first time, the watch's (what was told before the inbox existed counts
-/// as read, once), else from now. With the time it was written: only the reviews changed since can hold what is unread.
-pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path) -> Result<Start> {
+/// as read, once), else from `now`. With the time it was written: only the reviews changed since can hold what is
+/// unread.
+pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path, now: Instant) -> Result<Start> {
     let file = inbox_file(cursor);
     if let Some(cursor) = read_cursor(&file) {
         return Ok((
@@ -48,10 +53,10 @@ pub(super) fn inbox_start(store: &dyn ReviewStore, cursor: &Path) -> Result<Star
             written_at(cursor),
         )
     } else {
-        let (seen, statuses) = starting_point(store, &file, None)?;
+        let (seen, statuses) = starting_point(store, &file, None, now)?;
         (seen, statuses, written_at(&file))
     };
-    save_cursor(&file, &mut seen, &mut statuses);
+    save_cursor(&file, &mut seen, &mut statuses, now);
     Ok((seen, statuses, since))
 }
 
@@ -65,7 +70,8 @@ pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEven
     let root = project.root().map(Path::to_path_buf);
     let cursor = cursor_of(project, me);
     let store = reviews::store(project)?;
-    let (mut seen, mut statuses, since) = inbox_start(&*store, &cursor)?;
+    let now = project.now();
+    let (mut seen, mut statuses, since) = inbox_start(&*store, &cursor, now)?;
     // Only the reviews changed since it was last read: cheap on every command while nothing changed
     let news = look(
         project,
@@ -79,7 +85,7 @@ pub fn inbox(project: &Project, me: &Actor, read: bool) -> Result<Vec<ReviewEven
     // Nothing unread: a look only moves past what is passed over for good, so it is kept too, and the next command
     // reads only what changes after this
     if read || news.is_empty() {
-        save_cursor(&inbox_file(&cursor), &mut seen, &mut statuses);
+        save_cursor(&inbox_file(&cursor), &mut seen, &mut statuses, now);
     }
     Ok(news)
 }

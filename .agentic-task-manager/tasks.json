@@ -14464,11 +14464,11 @@
       "description": "Step 7 of the plan to 100% unit coverage. `review create`, `round`, `show`, `diff`, `live` and `list` (`review/read.rs`, `open.rs`, `review.rs`) go through `VersionControl`: unit-test them with `MemoryRuntime::with_vcs` (the mock or `FakeRepository`). Reverses that part of ATM-927's decision; the CLI suite keeps its tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T06:44:37Z",
+      "updated_at": "2026-12-11T06:56:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14485,10 +14485,45 @@
           "kind": "note",
           "text": "From ATM-948: reviews::list_naming and the review page’s other-copies listing reach git directly through atm-review’s list_everywhere (git worktree list), so no unit test reaches them. The project’s version control listing its worktrees is the seam: list_everywhere then takes the copies (list_in), and list_naming, review_pages list.rs 171-173 and page.rs 170 are unit-tested on a mock.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T06:55:36Z",
+          "kind": "review",
+          "text": "CR-315: Unit coverage: the CLI's review commands on a fake repository",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T06:56:27Z",
+          "kind": "note",
+          "text": "Approved: in CR-315 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T06:56:36Z",
+          "kind": "outcome",
+          "text": "Approved in CR-315: the review commands unit-tested on a fake repository, the reviews working copies from the task store, floors raised to 87.41 and 98.96",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-11T06:44:37Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "8d04db2452702c534aee09798ca986ec49d746ea",
+      "code_reviews": [
+        {
+          "id": "01a263e2-c96e-7716-b627-499cf7d6b2e7",
+          "ref": "CR-315"
+        }
+      ],
+      "review_requested_at": "2026-12-11T06:55:36Z",
+      "reviews": [
+        {
+          "from": "2026-12-11T06:55:36Z",
+          "to": "2026-12-11T06:56:27Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T06:56:36Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d71551b2ee",
@@ -14501,11 +14536,11 @@
       "description": "Step 8 of the plan to 100% unit coverage. `review watch`, `review wait` (`review/listen.rs`) and the claim watcher's loop wait through the runtime's clock, so a fixed clock drives them in unit tests with no real time.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:56:21Z",
+      "updated_at": "2026-12-11T06:55:38Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14515,7 +14550,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 953
+      "number": 953,
+      "started_at": "2026-12-11T06:55:38Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d898e17670",

@@ -1,8 +1,10 @@
 //! `atm review wait`: until a reviewer submits on a review, or decides it.
 
+use atm_common::WakeUp;
+
 use super::{
-    Actor, Arc, Chain, Comment, Duration, HashSet, HeardComment, Instant, Project, Receiver,
-    Result, ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
+    Actor, Arc, Chain, Comment, Duration, HashSet, HeardComment, Project, Receiver, Result,
+    ReviewRef, ReviewStore, ReviewSubmission, Status, channel, reviews,
 };
 
 /// What [`wait`] waits for.
@@ -64,16 +66,22 @@ pub fn wait(
     let start = store.get_review(reference)?;
     let seen: HashSet<String> = start.comments().map(|c| c.id.0.clone()).collect();
     let (_subscription, told) = listen(&store)?;
-    let deadline = Instant::now() + timeout;
+    let clock = project.clock();
+    let mut left = timeout;
     // Looked at once, then each time the reviews change (ATM-727): never on a timer
     let mut look = true;
     loop {
         if !look {
-            let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Ok(None);
             }
-            look = told.recv_timeout(left).is_ok();
+            match clock.wait(&told, left) {
+                WakeUp::Told { after } => {
+                    left = left.saturating_sub(after);
+                    look = true;
+                }
+                WakeUp::TimeUp => left = Duration::ZERO,
+            }
             continue;
         }
         while told.try_recv().is_ok() {}

@@ -349,34 +349,39 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
 /// The project is opened once (ATM-823): opening it runs git, several processes a renewal on Windows, where a loaded
 /// machine took longer than an interval for them. A renewal that fails for another reason (the store locked or being
 /// written by someone else, git slow to answer) is tried again at the next interval rather than ending the watch: the
-/// shell's end and `--until` still end it.
-pub fn watch(args: &WatchArgs, cwd: &Path) {
-    #[allow(clippy::cast_precision_loss)] // reason: seconds since 1970 fit an f64 exactly
-    let clock = || {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(Instant::real_now().unix_seconds() as f64, |d| {
-                d.as_secs_f64()
-            })
-    };
+/// shell's end and `--until` still end it. It waits on the runtime's clock (ATM-953).
+pub fn watch(args: &WatchArgs, folder: &WorkingFolder) {
     // atm hold starts the watch with the task's stored ID: one that can't be one has no claim to hold
     let Ok(task_id) = TaskId::parse(&args.task_id) else {
         return;
     };
-    let folder = WorkingFolder::new(cwd);
+    let Ok(runtime) = folder.runtime() else {
+        return;
+    };
+    let clock = runtime.clock();
+    // `--until` is the wall clock's, as `claim hold` set it, whatever time the runtime's clock says (`ATM_NOW`); from
+    // then on, counted down by each pause on the runtime's clock
+    #[allow(clippy::cast_precision_loss)] // reason: seconds since 1970 fit an f64 exactly
+    let wall = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(Instant::real_now().unix_seconds() as f64, |d| {
+            d.as_secs_f64()
+        });
+    let mut left = args.until - wall;
     let mut project: Option<Project> = None;
     loop {
-        let left = args.until - clock();
         if left <= 0.0 {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_secs_f64(args.every.min(left)));
-        if clock() >= args.until || process_started(args.shell) != Some(args.started) {
+        let span = args.every.min(left);
+        clock.pause(std::time::Duration::from_secs_f64(span));
+        left -= span;
+        if left <= 0.0 || process_started(args.shell) != Some(args.started) {
             return;
         }
         if project.is_none() {
             project = folder
-                .open(cwd, false)
+                .open(folder.path(), false)
                 .ok()
                 .map(|p| p.with_actor(Some(args.agent.as_str().into())));
         }

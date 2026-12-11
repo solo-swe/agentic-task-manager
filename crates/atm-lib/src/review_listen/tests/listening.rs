@@ -2,8 +2,10 @@
 //! own (the project's environment names it): its inbox and the line every command says while something is unread,
 //! whether a watch runs and the reminder when none does, a wait for a reviewer, and a watch that ends once it told.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use atm_common::{Clock, FixedClock};
 use serde_json::json;
 
 use super::super::{
@@ -45,13 +47,41 @@ fn comment(body: &str) -> NewComment {
 /// reviews' clock runs ahead of the files' (the system's): a review changes after the cursor a look keeps, as it does
 /// in time
 fn reviewed(state: &TestDir) -> Project {
+    reviewed_on_clock(state).0
+}
+
+/// [`reviewed`], with the runtime's clock, which a wait waits on: a test scripts what happens meanwhile
+fn reviewed_on_clock(state: &TestDir) -> (Project, Arc<FixedClock>) {
     let runtime = MemoryRuntime::default()
         .at_iso("2099-01-01T00:00:00Z")
         .with_state_dir(state.path());
+    let clock = Arc::clone(runtime.clock());
     let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
-    p
+    (p, clock)
 }
+
+/// While the clock waits next, `by` adds a comment on the whole of CR-1, written to the project's review store as
+/// another process would
+fn comments_meanwhile(p: &Project, clock: &FixedClock, by: &str, body: &str) {
+    let given = p.review_store();
+    let header = crate::reviews::store(p)
+        .unwrap()
+        .get_review(&cr1())
+        .unwrap()
+        .header;
+    let (by, body) = (Actor::from(by), body.to_string());
+    clock.meanwhile(move || {
+        given
+            .lock()
+            .unwrap()
+            .add_comment(&header.id, Anchor::default(), &body, &by)
+            .unwrap();
+    });
+}
+
+/// Long enough that only the clock's ending it ends it: a fixed clock passes it at once
+const LONG: Duration = Duration::from_secs(600);
 
 /// Hakan's comment on CR-1, made as Hakan; the agent's turn again
 fn commented(p: Project, body: &str) -> Project {
@@ -193,29 +223,21 @@ fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_t
 #[test]
 fn a_wait_ends_at_once_on_a_decided_review_and_on_its_timeout_with_none() {
     let state = TestDir::new();
-    let p = reviewed(&state);
+    let (p, clock) = reviewed_on_clock(&state);
     assert_eq!(
-        wait(
-            &p,
-            &cr1(),
-            WaitFor::Decision,
-            Duration::from_millis(50),
-            &the_agent()
-        )
-        .unwrap(),
+        wait(&p, &cr1(), WaitFor::Decision, LONG, &the_agent()).unwrap(),
         None
+    );
+    assert_eq!(
+        clock.now(),
+        at("2099-01-01T00:10:00Z"),
+        "its whole time passed"
     );
     let mut hakan = as_actor(p, HAKAN);
     submit(&mut hakan, &cr1(), Verdict::Approve, None, None).unwrap();
-    let decided = wait(
-        &hakan,
-        &cr1(),
-        WaitFor::Decision,
-        Duration::from_secs(5),
-        &the_agent(),
-    )
-    .unwrap()
-    .unwrap();
+    let decided = wait(&hakan, &cr1(), WaitFor::Decision, LONG, &the_agent())
+        .unwrap()
+        .unwrap();
     assert_eq!(decided.review.status, Status::Approved);
     assert!(
         wait(
@@ -232,37 +254,28 @@ fn a_wait_ends_at_once_on_a_decided_review_and_on_its_timeout_with_none() {
 #[test]
 fn a_wait_for_a_submission_ends_on_a_persons_comment_on_the_whole_review() {
     let state = TestDir::new();
-    let p = reviewed(&state);
-    let given = p.review_store();
-    let header = crate::reviews::store(&p)
+    let (p, clock) = reviewed_on_clock(&state);
+    comments_meanwhile(&p, &clock, HAKAN, "Looks fine.");
+    let heard = wait(&p, &cr1(), WaitFor::Submitted, LONG, &the_agent())
         .unwrap()
-        .get_review(&cr1())
-        .unwrap()
-        .header;
-    let writer = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(50));
-        given
-            .lock()
-            .unwrap()
-            .add_comment(
-                &header.id,
-                Anchor::default(),
-                "Looks fine.",
-                &Actor::from(HAKAN),
-            )
-            .unwrap();
-    });
-    let heard = wait(
-        &p,
-        &cr1(),
-        WaitFor::Submitted,
-        Duration::from_secs(5),
-        &the_agent(),
-    )
-    .unwrap()
-    .unwrap();
-    writer.join().unwrap();
+        .unwrap();
     assert_eq!(heard.comments[0].body, "Looks fine.");
+    assert_eq!(clock.now(), at("2099-01-01T00:00:00Z"), "told at once");
+}
+
+/// A change that isn't what it waits for (the agent's own comment, a comment while it waits for a decision): it waits
+/// on with the time it has left
+#[test]
+fn a_wait_woken_by_another_change_waits_on_until_its_time() {
+    let state = TestDir::new();
+    let (p, clock) = reviewed_on_clock(&state);
+    comments_meanwhile(&p, &clock, AGENT, "Mine.");
+    comments_meanwhile(&p, &clock, HAKAN, "Not a decision.");
+    assert_eq!(
+        wait(&p, &cr1(), WaitFor::Decision, LONG, &the_agent()).unwrap(),
+        None
+    );
+    assert_eq!(clock.now(), at("2099-01-01T00:10:00Z"));
 }
 
 #[test]
@@ -278,7 +291,7 @@ fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
     let told = watch(
         &p,
         &the_agent(),
-        Duration::from_millis(50),
+        LONG,
         &options,
         &mut || ready += 1,
         &mut |e| heard.push(e),
@@ -286,14 +299,9 @@ fn a_watch_with_once_ends_after_the_look_that_told_and_marks_it_read() {
     .unwrap();
     assert_eq!((told, ready), (0, 1));
     let p = commented(p, "Why?");
-    let told = watch(
-        &p,
-        &the_agent(),
-        Duration::from_secs(5),
-        &options,
-        &mut || {},
-        &mut |e| heard.push(e),
-    )
+    let told = watch(&p, &the_agent(), LONG, &options, &mut || {}, &mut |e| {
+        heard.push(e);
+    })
     .unwrap();
     assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
     // What a watch with --once told is read
@@ -309,14 +317,9 @@ fn a_watch_since_a_time_tells_what_came_after_it() {
         since: Some(at("2000-01-01T00:00:00Z")),
     };
     let mut heard = Vec::new();
-    watch(
-        &p,
-        &the_agent(),
-        Duration::from_secs(5),
-        &since,
-        &mut || {},
-        &mut |e| heard.push(e),
-    )
+    watch(&p, &the_agent(), LONG, &since, &mut || {}, &mut |e| {
+        heard.push(e);
+    })
     .unwrap();
     assert_eq!(bodies(&heard), ["Why?"]);
     // Since a time after it: nothing to tell
@@ -335,4 +338,71 @@ fn a_watch_since_a_time_tells_what_came_after_it() {
     )
     .unwrap();
     assert_eq!(bodies(&none), Vec::<&str>::new());
+}
+
+/// A watch woken while it waits: a person's comment is told; the agent's own isn't, and the watch waits on
+#[test]
+fn a_watch_tells_a_comment_made_while_it_waits() {
+    let state = TestDir::new();
+    let (p, clock) = reviewed_on_clock(&state);
+    let once = WatchOptions {
+        once: true,
+        since: None,
+    };
+    // Its first look: nothing yet; then the agent's own comment, a recheck, then Hakan's
+    comments_meanwhile(&p, &clock, AGENT, "Mine.");
+    clock.meanwhile(|| {});
+    comments_meanwhile(&p, &clock, HAKAN, "Why?");
+    let mut heard = Vec::new();
+    let told = watch(&p, &the_agent(), LONG, &once, &mut || {}, &mut |e| {
+        heard.push(e);
+    })
+    .unwrap();
+    assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
+    assert_eq!(
+        clock.now(),
+        at("2099-01-01T00:00:05Z"),
+        "one recheck's time"
+    );
+}
+
+/// While a live review is open a watch follows the working copy too; a project with no folder has none to follow, and
+/// the watch goes on without it
+#[test]
+fn a_watch_with_a_live_review_open_goes_on_without_a_working_copy_to_follow() {
+    let state = TestDir::new();
+    let (mut p, clock) = reviewed_on_clock(&state);
+    let mut live = new_review(&["T-1"], Status::Live, Some(AGENT));
+    live.title = "Live".into();
+    create(&mut p, live).unwrap();
+    comments_meanwhile(&p, &clock, HAKAN, "Why?");
+    let once = WatchOptions {
+        once: true,
+        since: None,
+    };
+    let mut heard = Vec::new();
+    let told = watch(&p, &the_agent(), LONG, &once, &mut || {}, &mut |e| {
+        heard.push(e);
+    })
+    .unwrap();
+    assert_eq!((told, bodies(&heard)), (1, vec!["Why?"]));
+}
+
+/// With nothing told, a watch wakes every few seconds only to see whether its time is up, then ends with none told
+#[test]
+fn a_watch_ends_when_its_time_is_up() {
+    let state = TestDir::new();
+    let (p, clock) = reviewed_on_clock(&state);
+    let told = watch(
+        &p,
+        &the_agent(),
+        Duration::from_secs(12),
+        &WatchOptions::default(),
+        &mut || {},
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(told, 0);
+    // 5 s, 5 s, then the 2 s left
+    assert_eq!(clock.now(), at("2099-01-01T00:00:12Z"));
 }

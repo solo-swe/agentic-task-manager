@@ -447,8 +447,7 @@ fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
     assert_eq!(answer(&closed)["status"], json!("closed"));
 }
 
-/// What it holds once something was said is atm-lib's to test, on files of its own: the inbox reads from when its file
-/// was written, the file system's time, which a project at a fixed time can't be after
+/// With nothing said: what it lists once something was is `listen/tests.rs`'s
 #[test]
 fn an_agent_s_inbox_of_the_reviews_with_nothing_new_says_so_or_prints_nothing_as_json() {
     let dir = TestDir::new();

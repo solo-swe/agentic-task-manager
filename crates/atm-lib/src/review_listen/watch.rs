@@ -2,14 +2,15 @@
 
 use std::sync::mpsc::Sender;
 
+use atm_common::WakeUp;
 use atm_db::subscription::{OnChange, PathFilter, Subscription, watch_tree_where};
 
 use super::{
-    Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Instant, Lease, Ownership,
-    Path, PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter,
-    ReviewStore, Status, about_my_work, all_reviews, channel, cursor_of, decided,
-    decision_about_my_work, inbox_file, keyed_now, lease_file, old_seen_key, reviews, save_cursor,
-    seen_key, starting_point, with_parents, work_of,
+    Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Lease, Ownership, Path,
+    PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter, ReviewStore,
+    Status, about_my_work, all_reviews, channel, cursor_of, decided, decision_about_my_work,
+    inbox_file, keyed_now, lease_file, old_seen_key, reviews, save_cursor, seen_key,
+    starting_point, with_parents, work_of,
 };
 
 /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
@@ -117,12 +118,13 @@ pub fn watch(
     let root = project.root().map(Path::to_path_buf);
     let store = reviews::store(project)?;
     let file = cursor_of(project, me);
-    let (mut seen, mut statuses) = starting_point(&*store, &file, options.since)?;
+    let clock = project.clock();
+    let (mut seen, mut statuses) = starting_point(&*store, &file, options.since, clock.now())?;
     let mut sources = Sources::of(&*store, root.as_deref())?;
     // Known to be running while it does (ATM-642): renewed on every wake, removed when it ends
     let lease = Lease::take(lease_file(&file));
     ready();
-    let deadline = Instant::now() + timeout;
+    let mut left = timeout;
     let started_by = parent();
     let mut count = 0;
     // The first look is at once: what came while no watch ran
@@ -130,17 +132,21 @@ pub fn watch(
     loop {
         lease.renew();
         if !first {
-            let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Ok(count);
             }
             // Woken by a change, or by its timer only to see whether its time is up or its shell gone
-            let notified = sources.told.recv_timeout(left.min(RECHECK)).is_ok();
+            let at_most = left.min(RECHECK);
+            let woken = clock.wait(&sources.told, at_most);
+            left = left.saturating_sub(match woken {
+                WakeUp::Told { after } => after,
+                WakeUp::TimeUp => at_most,
+            });
             // Its shell gone (stopped by its harness): no one reads it any more (ATM-727)
             if parent() != started_by {
                 return Ok(count);
             }
-            if !notified {
+            if woken == WakeUp::TimeUp {
                 continue;
             }
         }
@@ -162,11 +168,11 @@ pub fn watch(
             emit(heard);
         }
         count += told_now;
-        save_cursor(&file, &mut seen, &mut statuses);
+        save_cursor(&file, &mut seen, &mut statuses, clock.now());
         if options.once && told_now > 0 {
             // A watch with --once ends to be read: the harness tells the agent when it does (Claude Code tells of a
             // background command only then), so what it told is read, and isn't unread in the inbox (ATM-708)
-            save_cursor(&inbox_file(&file), &mut seen, &mut statuses);
+            save_cursor(&inbox_file(&file), &mut seen, &mut statuses, clock.now());
             return Ok(count);
         }
     }

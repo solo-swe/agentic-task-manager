@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948, ATM-949, ATM-950 and ATM-951 done; ATM-952 in review (their sections below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-952 done; ATM-953 in review (their sections below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1437,6 +1437,37 @@ This reverses ATM-927's decision for these commands: the CLI suite keeps its tes
 
 Left: `review/listen.rs` for ATM-953; a live review's or a range's create refused by the review store, which no
 memory store refuses.
+
+## ATM-953: waiting on the runtime's clock
+
+atm-cli from 87.41% to 88.80% unit line coverage (746 lines missed of 6662; floor raised to it), atm-lib's to 99.00%.
+No unit test waits in real time any more: the review listener's took 50 ms sleeps and a writer thread. What was done:
+
+- **The clock waits.** `Clock` (atm-common) has `wait(told, at_most)`, until a change is told on a channel or the
+  time passes, and says how it ended (`WakeUp::Told { after }` or `WakeUp::TimeUp`), and `pause(span)`. The system's
+  clock waits on the channel and sleeps. A `FixedClock` waits for no time: each wait or pause first runs the next
+  event the test scripted (`FixedClock::meanwhile`, a person commenting say), then ends told if a change was told,
+  else with its whole time passed and the clock moved on by it.
+- **What waits, on it.** `review_listen::wait` and `watch` count the time they have left by what each wait took
+  (the time a told wait took is the system's own, to the sub-second, so a 1 s timeout keeps its meaning); the claim
+  watcher (`claim::watch`) takes the command's `WorkingFolder` and pauses on the runtime's clock. Its deadline
+  stays the wall clock's, as `claim hold` sets it (the CLI suite pins the runtime's time with `ATM_NOW`): the time
+  left is read from it once, then counted down by each pause.
+- **The inbox's time on the clock too.** A watch's and the inbox's cursor record when they were written
+  (`Cursor::written`, the runtime's time, which stamps the reviews too); the inbox reads the reviews changed since
+  then. Before, it compared the cursor file's time (the system's) with the reviews' (the runtime's), so a project on
+  a fixed clock could never have anything unread. A cursor an older atm wrote, without the time, still uses its
+  file's.
+- **Tested:** the clocks' waits (the system's without waiting: a change told before, no time); a wait ended at once
+  on a decided review, told of a comment while it waits, woken by a change that isn't what it waits for and waiting
+  on; a watch told of a comment while it waits (the agent's own passed over), one whose time runs out over its
+  rechecks, one with a live review open on a project with no working copy to follow; the CLI's `review wait`,
+  `watch` and `inbox`, as text and as JSON, with their exit codes; the claim watcher ending when its time is up, on a
+  task ID that can't be one, and after its first pause when its shell is gone.
+
+Left: the claim watcher's renewals while its shell lives and a watch ending when its shell goes, which ask the
+system about processes (ATM-954); the task file's and the working copy's watchers of a project in a folder
+(integration tests); the hook's stdin (ATM-955).
 
 ## The stores' contracts
 

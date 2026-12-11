@@ -6,6 +6,11 @@ use super::*;
 mod integration_tests {
     use super::*;
 
+    /// When the tests' cursors are written, on the runtime's clock
+    fn written() -> atm_common::Instant {
+        atm_common::Instant::parse("2026-11-17T10:00:00Z").unwrap()
+    }
+
     #[test]
     fn a_watch_cursor_is_read_back_as_written_and_a_missing_or_broken_one_is_none() {
         let dir = atm_common::test_dir::TestDir::new();
@@ -13,10 +18,11 @@ mod integration_tests {
         assert!(read_cursor(&file).is_none());
         let mut seen: HashSet<String> = ["r1/c2".to_string(), "r1/c1".to_string()].into();
         let mut statuses: HashMap<String, Status> = [("r1".to_string(), Status::Approved)].into();
-        save_cursor(&file, &mut seen, &mut statuses);
+        save_cursor(&file, &mut seen, &mut statuses, written());
         let back = read_cursor(&file).unwrap();
         assert_eq!(back.seen, ["r1/c1", "r1/c2"]);
         assert_eq!(back.statuses, statuses);
+        assert_eq!(back.written, Some(written()));
         std::fs::write(&file, "{ not json").unwrap();
         assert!(read_cursor(&file).is_none());
     }
@@ -30,7 +36,7 @@ mod integration_tests {
         // The other watch kept r1/c1 told and r2 approved
         let mut other: HashSet<String> = ["r1/c1".to_string()].into();
         let mut its: HashMap<String, Status> = [("r2".to_string(), Status::Approved)].into();
-        save_cursor(&file, &mut other, &mut its);
+        save_cursor(&file, &mut other, &mut its, written());
         // This one told r1/c2 and saw r1 sent back, and r2 still waiting
         let mut seen: HashSet<String> = ["r1/c2".to_string()].into();
         let mut statuses: HashMap<String, Status> = [
@@ -38,7 +44,7 @@ mod integration_tests {
             ("r2".to_string(), Status::Waiting),
         ]
         .into();
-        save_cursor(&file, &mut seen, &mut statuses);
+        save_cursor(&file, &mut seen, &mut statuses, written());
         // Both kept on disk and in memory; for a review both saw, this watch's own status
         let back = read_cursor(&file).unwrap();
         assert_eq!(back.seen, ["r1/c1", "r1/c2"]);

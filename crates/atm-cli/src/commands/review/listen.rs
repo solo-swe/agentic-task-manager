@@ -243,3 +243,6 @@ pub(super) fn duration_of(text: &str) -> Result<std::time::Duration> {
     // A number too large for a Duration (1e20) is refused, never a panic (ATM-666, audit C5)
     std::time::Duration::try_from_secs_f64(seconds).map_err(|_| bad())
 }
+
+#[cfg(test)]
+mod tests;

@@ -210,6 +210,17 @@ pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
     in_dir(dir, reviews_in_memory(list))
 }
 
+/// [`review_folder_in`], with its runtime's clock, which a command waits on (`review wait`, `review watch`): a test
+/// scripts what happens meanwhile (`FixedClock::meanwhile`).
+pub fn review_folder_on_clock(
+    dir: &TestDir,
+    list: Value,
+) -> (WorkingFolder<'_>, Arc<atm_common::FixedClock>) {
+    let runtime = reviews_in_memory(list);
+    let clock = Arc::clone(runtime.clock());
+    (in_dir(dir, runtime), clock)
+}
+
 /// [`review_folder_in`], its version control `repository` (a fake: its files, commits and submodules), which a
 /// review's rounds are made from.
 pub fn review_folder_in_repository<'a>(

@@ -12,6 +12,10 @@ use super::{
 pub(super) struct Cursor {
     pub(super) seen: Vec<String>,
     pub(super) statuses: HashMap<String, Status>,
+    /// When it was written, on the runtime's clock, which stamps the reviews too (ATM-953); none in a cursor an older
+    /// atm wrote, whose file's time stands for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) written: Option<atm_common::Instant>,
 }
 
 /// The cursor's file for `me` watching the project at `root`, in atm's state folder `state`. The watch's other files
@@ -50,12 +54,13 @@ pub(super) fn old_seen_key(review: &ReviewHeader, comment: &Comment) -> String {
 
 /// Keep where the watch is, merged with what the agent's other watches of the project kept meanwhile (ATM-663, R12:
 /// each wrote its own over the others'), under the watches' lock; `seen` and `statuses` become the merged ones, so a
-/// comment another watch told isn't told again. A cursor that can't be written only means the next watch starts from
-/// now.
+/// comment another watch told isn't told again. Written at `now`. A cursor that can't be written only means the next
+/// watch starts from now.
 pub(super) fn save_cursor(
     file: &Path,
     seen: &mut HashSet<String>,
     statuses: &mut HashMap<String, Status>,
+    now: atm_common::Instant,
 ) {
     let Some(dir) = file.parent() else { return };
     let _lock = atm_db::jsongit::lock::lock(dir, Some(2.0));
@@ -70,6 +75,7 @@ pub(super) fn save_cursor(
     let cursor = Cursor {
         seen: listed,
         statuses: statuses.clone(),
+        written: Some(now),
     };
     if let Ok(text) = serde_json::to_string(&cursor) {
         let _ = std::fs::create_dir_all(dir);
@@ -85,11 +91,12 @@ pub(super) fn all_reviews(store: &dyn ReviewStore) -> Result<Vec<Review>> {
 
 /// Where a watch starts: the comments to pass over, and each review's status as last seen (a decision is a change to
 /// a decided one, ATM-600). From the last watch's cursor (ATM-624); from `since`, what came after it is left to tell;
-/// else from now, the cursor written so the next watch starts here.
+/// else from `now`, the cursor written so the next watch starts here.
 pub(super) fn starting_point(
     store: &dyn ReviewStore,
     file: &Path,
     since: Option<atm_common::Instant>,
+    now: atm_common::Instant,
 ) -> Result<(HashSet<String>, HashMap<String, Status>)> {
     if since.is_none()
         && let Some(cursor) = read_cursor(file)
@@ -111,7 +118,7 @@ pub(super) fn starting_point(
         }
     }
     if since.is_none() {
-        save_cursor(file, &mut seen, &mut statuses);
+        save_cursor(file, &mut seen, &mut statuses, now);
     }
     Ok((seen, statuses))
 }

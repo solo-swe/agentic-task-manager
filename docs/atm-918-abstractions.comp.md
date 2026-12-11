@@ -124,8 +124,8 @@ flowchart TB
     DbFull["atm-db and atm-fs: one git runner (Git over GitCommands, SystemGit the adapter, ScriptedGit for unit tests) given to every store, the Store trait's dead defaults gone, the watcher's and the lock's rules out of their adapters (ATM-949)"]:::done
     AppFull["the app: every command called through the IPC on the mock (one app_commands list for both runtimes), the menu's front_menus out of setting the bar, the session restored on given screens, test-only reads gone; the real app's own lines left for ATM-955 (ATM-950)"]:::done
     CliFull["the CLI's ordinary commands: folder projects in a test folder, Claude Code's hook and a key's other users through the runtime, the labeler and color as functions of what they are given (ATM-951)"]:::done
-    ReviewCli["the CLI's review commands on a fake repository, the reviews' working copies from the task store (ATM-952)"]:::doing
-    Waiting["waiting on the runtime's clock: review watch, wait, the claim watcher (ATM-953)"]:::todo
+    ReviewCli["the CLI's review commands on a fake repository, the reviews' working copies from the task store (ATM-952)"]:::done
+    Waiting["waiting on the runtime's clock: Clock::wait and pause (WakeUp), FixedClock's scripted events; review watch, wait, the inbox's cursor time and the claim watcher on it (ATM-953)"]:::doing
     Processes["Processes, a part of the runtime: atm service, claim hold (ATM-954)"]:::todo
     Mains["a thin main over a tested run, the CLI's and the app's (ATM-955)"]:::todo
     Close["the adapters on the allowlist, every floor at 100%, the review (ATM-956)"]:::todo

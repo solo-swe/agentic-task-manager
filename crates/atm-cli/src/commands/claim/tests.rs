@@ -1,6 +1,6 @@
 //! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, what a
-//! hook's call tells and the claims its heartbeat renews, and what `hold` checks before it starts a watcher (the
-//! watcher, a process of its own, and the hook's stdin are the CLI suite's).
+//! hook's call tells and the claims its heartbeat renews, what `hold` checks before it starts a watcher, and the
+//! watcher's time on the runtime's clock (starting it, a process of its own, and the hook's stdin are the CLI suite's).
 
 use std::path::PathBuf;
 
@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use super::super::test_project::{
     AGENT, DRY, JSON, NOW, TEXT, claim, command, folder_with_records, nowhere, printed,
 };
-use super::{ClaimCommand, HookCall, format_duration, renew_due_claims_of, run, watch_goes_on};
+use super::{
+    ClaimCommand, HookCall, WatchArgs, format_duration, renew_due_claims_of, run, watch,
+    watch_goes_on,
+};
 use crate::commands::{Context, WorkingFolder};
 
 fn claims(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
@@ -198,4 +201,42 @@ fn the_watch_ends_on_a_refusal_only() {
     for (renewed, goes_on) in cases {
         assert_eq!(watch_goes_on(&renewed), goes_on, "{renewed:?}");
     }
+}
+
+/// The watcher's deadline is the wall clock's (`claim hold` sets it so, whatever `ATM_NOW` says); it pauses on the
+/// runtime's clock, counting its time down by each pause: it ends at once when its time is up or its task can't be
+/// one, and after its first pause when the shell it follows is gone (no process has the largest pid). Its renewals
+/// while the shell lives wait for the runtime's processes (ATM-954).
+#[test]
+fn the_watcher_ends_when_its_time_is_up_or_its_shell_is_gone() {
+    let f = three();
+    let clock = std::sync::Arc::clone(f.runtime().unwrap().clock());
+    let now = || clock.now().unix_seconds();
+    let wall = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64()
+    };
+    let args = |task: &str, until_in: f64| WatchArgs {
+        task_id: task.into(),
+        shell: u32::MAX,
+        started: atm_common::Instant::EPOCH,
+        until: wall() + until_in,
+        every: 60.0,
+        agent: AGENT.into(),
+    };
+    let start = now();
+    watch(&args("T-1", -1.0), &f);
+    watch(&args("not a task", 600.0), &f);
+    assert_eq!(now(), start, "no time waited");
+    watch(&args("T-1", 600.0), &f);
+    assert_eq!(now(), start + 60, "one pause, then the shell is gone");
+    // Less time left than an interval: it waits only that long (a fixed clock counts whole seconds)
+    watch(&args("T-1", 20.0), &f);
+    assert!(
+        (start + 79..=start + 80).contains(&now()),
+        "{}",
+        now() - start
+    );
 }

@@ -58,7 +58,7 @@ pub mod workspace_record;
 
 pub use access_record::AccessRecord;
 pub use actor::{Actor, AgentId, Harness};
-pub use clock::{Clock, FixedClock, SystemClock};
+pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
 pub use component::Component;
 pub use config::{ConfigFile, ConfigValues};
 pub use coordination::{Claim, CoordinationRecord};

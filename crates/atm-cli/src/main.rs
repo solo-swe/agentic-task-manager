@@ -496,7 +496,7 @@ fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
             .and_then(|m| m.hold_lock_for_test(seconds))
             .map(|()| 0),
         Command::ClaimWatch(args) => {
-            commands::claim::watch(&args, &cwd);
+            commands::claim::watch(&args, folder);
             Ok(0)
         }
     }
