@@ -49,7 +49,9 @@ use updates::check::check_update;
 use updates::install::install_update;
 use updates::restart::restart_app;
 use windows::maximize::toggle_maximize;
-use windows::{close_window, minimize, open_window, set_title, shell, start_dragging};
+use windows::{
+    close_window, minimize, open_window, print_window, set_title, shell, start_dragging,
+};
 
 /// `mutex`, locked: a lock a panicking thread left poisoned is taken as it is, as the app's state is never left half
 /// changed by a panic (ATM-682: the one way the app locks).
@@ -144,6 +146,7 @@ macro_rules! app_commands {
             menu::<$runtime>,
             menu_state::<$runtime>,
             minimize::<$runtime>,
+            print_window::<$runtime>,
             toggle_maximize::<$runtime>,
             close_window::<$runtime>,
             start_dragging::<$runtime>,

@@ -78,6 +78,7 @@ fn main() {
         "menu",
         "menu_state",
         "minimize",
+        "print_window",
         "toggle_maximize",
         "close_window",
         "start_dragging",

@@ -1427,6 +1427,7 @@ fn the_window_commands_act_on_the_calling_window() {
         tauri::generate_handler![
             set_title,
             minimize,
+            print_window,
             toggle_maximize,
             start_dragging,
             close_window
@@ -1439,6 +1440,7 @@ fn the_window_commands_act_on_the_calling_window() {
     for (command, args) in [
         ("set_title", json!({"title": "App\n(2)"})),
         ("minimize", json!({})),
+        ("print_window", json!({})),
         ("toggle_maximize", json!({})),
         ("start_dragging", json!({})),
         ("close_window", json!({})),

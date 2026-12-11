@@ -156,6 +156,55 @@ test.describe('the document viewer', () => {
     expect([Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]).toEqual([0, 0, 600, 700]);
   });
 
+  // ATM-909: the print styles show the document alone, in light mode, as wide as the paper and at its own size; the
+  // dialog itself is the browser's (stubbed here: what the page was when it opened is recorded)
+  test(
+    'Print / Save as PDF: the document alone, light, unzoomed; after printing the page is as it was',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await openWithDocument(page, tasksServer);
+      await page.evaluate(() => {
+        document.documentElement.dataset.mode = 'dark';
+        window.print = () => {
+          (window as unknown as { printedAs: unknown }).printedAs = {
+            mode: document.documentElement.dataset.mode,
+            marked: !!document.querySelector('#doc-viewer[data-print-root]'),
+          };
+        };
+      });
+      await page.locator('#doc-zoom-in').click();
+      await page.getByRole('button', { name: 'Print / Save as PDF' }).click();
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { printedAs: unknown }).printedAs))
+        .toEqual({ mode: 'light', marked: true });
+
+      await page.emulateMedia({ media: 'print' });
+      // The document's text, nothing of the shell, the task list or the viewer's toolbar
+      await expect(viewer(page).locator('.compmd-page h2')).toBeVisible();
+      for (const hidden of ['header.topbar', '#graph-section', '#doc-titlebar, .doc-titlebar', '#doc-grip'])
+        await expect(page.locator(hidden).first(), hidden).toBeHidden();
+      const shown = await page.evaluate(() => {
+        const viewer = document.querySelector<HTMLElement>('#doc-viewer')!;
+        const paper = viewer.querySelector<HTMLElement>('.doc-zoom-paper')!;
+        return {
+          position: getComputedStyle(viewer).position,
+          overflow: getComputedStyle(viewer.querySelector('.doc-body')!).overflowY,
+          transform: getComputedStyle(paper).transform,
+          // Its height its own: not the window's
+          tall:
+            viewer.getBoundingClientRect().height >= viewer.querySelector('.doc-page')!.getBoundingClientRect().height,
+        };
+      });
+      expect(shown).toEqual({ position: 'static', overflow: 'visible', transform: 'none', tall: true });
+
+      // Printed: the page as it was
+      await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+      await expect(viewer(page)).not.toHaveAttribute('data-print-root');
+      expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe('dark');
+      await expect(page.locator('header.topbar')).toBeVisible();
+    },
+  );
+
   test('Copy path copies the path, with the lines from the link', async ({ page, tasksServer, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openWithDocument(page, tasksServer, 'doc=docs/design.md:L3-L5');

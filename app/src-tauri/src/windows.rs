@@ -138,6 +138,18 @@ pub async fn close_window<R: Runtime>(window: WebviewWindow<R>) -> Result<(), Ap
     Ok(window.close()?)
 }
 
+/// Print the calling window's page through the system's print dialog, whose Save as PDF makes a file (the document
+/// viewer's Print / Save as PDF, ATM-909): the page's own `window.print()` does nothing in `WKWebView`, and Tauri's
+/// print is a core permission the page doesn't have (I25). What it prints is the page's to say, by its print styles.
+///
+/// # Errors
+/// When the window can't.
+#[tauri::command]
+#[specta::specta]
+pub async fn print_window<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppError> {
+    Ok(window.print()?)
+}
+
 /// Start dragging the calling window (a mouse-down on its bars outside their controls): the app's own command, as
 /// Tauri's drag region needs a core permission the page doesn't have (I25).
 ///

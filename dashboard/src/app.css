@@ -7471,3 +7471,54 @@ a.project-card-pr {
 .project-card .muted {
   color: var(--text-muted);
 }
+
+/* Print / Save as PDF (ATM-909, documents/print.ts): the document viewer marked data-print-root alone, as CompMD drew
+   it in its page style; everything else, the shell, the panels and the viewer's own toolbar, left out. The viewer and
+   what holds it lose their window: no fixed place, size, scroll or zoom, so the document runs over as many pages as
+   it takes. Diagrams, code, images and table rows aren't cut across pages, nor a heading parted from what follows */
+@media print {
+  :root:has([data-print-root]) body :not(:has([data-print-root]), [data-print-root], [data-print-root] *) {
+    display: none !important;
+  }
+  :root:has([data-print-root]),
+  :root:has([data-print-root]) body,
+  :root:has([data-print-root]) :has([data-print-root]),
+  [data-print-root],
+  [data-print-root] :is(.doc-body, .doc-zoom-frame, .doc-zoom-paper) {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  :root:has([data-print-root]) :has([data-print-root]) {
+    background: none !important;
+  }
+  [data-print-root] :is(.doc-titlebar, .doc-toc, .doc-find, .doc-note, .doc-grip, .doc-line-mark) {
+    display: none !important;
+  }
+  [data-print-root] :is(pre, figure, img, svg, iframe, blockquote, tr) {
+    break-inside: avoid;
+  }
+  [data-print-root] :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+  [data-print-root] thead {
+    display: table-header-group;
+  }
+  [data-print-root] :is(p, li) {
+    orphans: 3;
+    widows: 3;
+  }
+}

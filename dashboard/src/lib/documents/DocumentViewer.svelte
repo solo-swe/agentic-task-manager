@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import type { Validators } from '../api/http';
+  import { inApp, type Validators } from '../api/http';
+  import { printWindow } from '../api/shell';
   import {
     clampGeometry,
     defaultGeometry,
@@ -22,6 +23,7 @@
   import { latest } from '../latest';
   import type { DocumentRefresh, DocumentSource } from './source';
   import DocumentPage from './DocumentPage.svelte';
+  import { printDocument } from './print';
   import Icon from '../ui/Icon.svelte';
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, stepped } from '../find';
@@ -491,6 +493,13 @@
     foundAt = stepped(foundAt, found.length, step);
     showFound();
   }
+  // Print / Save as PDF (ATM-909): this viewer's document alone, as CompMD drew it, through the system's print dialog
+  // (documents/print.ts; in the app its own command, as WKWebView prints nothing for the page)
+  function print() {
+    const viewer = pageEl?.closest<HTMLElement>('.doc-viewer');
+    if (!viewer) return;
+    void printDocument(viewer, { root: document.documentElement, view: window, ...(inApp ? { printWindow } : {}) });
+  }
   function closeFind() {
     finding = false;
     found = [];
@@ -727,6 +736,15 @@
             onclick={() => setFit('page')}><Icon name="scan" size={13} /></button
           >
         </div>
+        {#if doc}
+          <button
+            class="doc-action"
+            id="doc-print"
+            title="Print the document, or save it as a PDF from the print dialog"
+            aria-label="Print / Save as PDF"
+            onclick={print}><Icon name="printer" size={14} />Print</button
+          >
+        {/if}
         <button class="doc-action" id="doc-copy" title="Copy the path" onclick={copyPath}
           ><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy path'}</button
         >

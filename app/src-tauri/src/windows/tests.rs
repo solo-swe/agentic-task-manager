@@ -127,6 +127,7 @@ fn the_pages_window_commands_reach_its_window() {
     let app = app_with(&[MAIN]);
     let window = app.get_webview_window(MAIN).expect("main");
     assert_eq!(block_on(minimize(window.clone())), Ok(()));
+    assert_eq!(block_on(print_window(window.clone())), Ok(()));
     focus(&window);
     assert_eq!(block_on(maximize::toggle_maximize(window.clone())), Ok(()));
     assert_eq!(block_on(start_dragging(window.clone())), Ok(()));

@@ -1003,6 +1003,14 @@ from the menu or the app. The Go menu's names are the workspace's projects' (fro
 and the page draws their buttons and the menus (from `menu`); on macOS the configuration's overlay title bar keeps the
 system's buttons.
 
+**Print / Save as PDF (ATM-909).** One new command, **`print_window`**, on the calling window only and taking nothing
+(I25): it opens the system's print dialog for the window's page (Tauri's `print`, whose core permission the page
+doesn't get; WKWebView prints nothing for the page's own `window.print()`). What is printed is the page as its print
+styles show it (the document viewer's document alone); the file a Save as PDF makes is written by the system's dialog,
+where the user chooses, never by atm or the page. The browser's dashboard prints through the browser's own dialog.
+Checked by `the_window_commands_act_on_the_calling_window` (`app/src-tauri/src/integration_tests.rs`) and the
+capability's test.
+
 **Windows come back, the badge and notifications (T-518, T-520, `app/src-tauri/src/session.rs`, `badge.rs`).**
 Three new commands, each on the calling window only (I25), one new file, the app's own, and one new plugin:
 

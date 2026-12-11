@@ -46,6 +46,13 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   what it is (without _click for details_), opening nothing; _Advanced_, the buttons that open their details, as
   before. A new user's are basic; _Show everything_ makes them advanced. Kept with the rest as `pills`, read
   leniently: a style this atm doesn't name is basic.
+- **Print / Save as PDF from the document viewer** (ATM-909): the viewer's and a document's page's _Print_ opens the
+  system's print dialog, whose Save as PDF makes the file, for the document as CompMD drew it. Its print styles
+  (`@media print`, the viewer marked `data-print-root`, `documents/print.ts`) show the document alone, in its page style,
+  without the shell, the panels or the viewer's toolbar, at its own size whatever the zoom, over as many pages as it
+  takes; diagrams, code, images and table rows aren't cut across pages, nor a heading parted from what follows. The page
+  is in light mode while the dialog is up, so a dark page doesn't print light text, and is put back after. In the app,
+  the new command `print_window` opens the dialog (WKWebView prints nothing for `window.print()`).
 
 ### Changed
 
