@@ -1537,6 +1537,18 @@ Left for the close (ATM-956): `commands.rs`'s and `cli.rs`'s last lines (an acto
 `_claim-watch`), `output.rs`'s `init` (the terminal's colors, which `main` calls), the app's `updates.rs`, and every
 crate's remaining files.
 
+## ATM-957: another project's dependency from a memory project
+
+It doesn't hang at HEAD. `check_decision` on a task back from review whose dependency is another project's runs in
+milliseconds: unlisted, the decision is refused as waiting on it (missing); listed in the atm's workspaces and done
+there, it passes. The case is in `reviews/commands/tests.rs` (`a_decision_reads_another_projects_dependency`), so
+the foreign closure there runs. Neither kind of project can wait on itself there: the decision is checked with no
+write under way, reopening a memory project only copies its data under its lock for a moment
+(`SharedMemoryStore::open`), and a folder project's open reads its files without the task file's lock. The hang
+ATM-948 saw was most likely the registry before ATM-949 and ATM-950, when a memory atm's workspaces still read the
+state folder on disk (not reproduced, so not confirmed). The foreign labels in the summary, the task views, the inbox
+and the lifecycle, left waiting on this task, are the close's (ATM-956).
+
 ## The stores' contracts
 
 Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 958,
+    "next_number": 959,
     "review": "async"
   },
   "tasks": [
@@ -14668,11 +14668,11 @@
       "description": "Step 10 of the plan to 100% unit coverage. The CLI's `main.rs` becomes a thin `main` over `run(args, folder)` returning the exit code, tested by a table of commands; the app's `lib.rs` setup becomes a function tested on the mock app, only `tauri::Builder::run` left.\n\nFrom ATM-950, the app's lines no test can run, for the same decision:\n\n- Each command's `#[tauri::command]` line. The IPC unit test (`tests/ipc.rs`) calls every command of the manifest through the mock's handler (`mock_commands`, the same `app_commands!` list), but llvm-cov counts the real runtime's expansion in `commands()` apart, and only the real app runs it.\n- Native and system code: `menu/bar.rs` (setting the menu bar: the mock has no window menus, a real one is made only on the main thread), `choose_folder`'s dialog, `open_url`'s opener, the badge's notifications, `updates.rs` (the release-only updater, over the network), the workspace commands' refresh on the main thread.\n\nDecide how the gate names code only the real app runs: an allowlist kind checked by hand, or a smoke run of the built app.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T07:36:51Z",
+      "updated_at": "2026-12-11T07:59:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14689,10 +14689,25 @@
           "kind": "note",
           "text": "From ATM-948: atm-lib actor.rs’s public functions (session_identity, harness_identity, agent_identity, check_named, user_identity) read the process’s environment (SystemEnvironment) and run git (main_worktree, git config user.name). Their rules are unit-tested on FakeEnvironment. Give them the runtime’s environment and the project’s version control (its worktree and user name) so the rest is unit-tested, or name what is left as an adapter.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T07:59:49Z",
+          "kind": "review",
+          "text": "CR-318: Thin mains over a tested run, the CLI's and the app's",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-11T07:36:51Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "ddbbc2ce5c76b4a917a542238e29fd42f7cdd422",
+      "code_reviews": [
+        {
+          "id": "01a2641d-9157-75f1-b320-9d8708157bff",
+          "ref": "CR-318"
+        }
+      ],
+      "review_requested_at": "2026-12-11T07:59:49Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2da02fd01b5",
@@ -14734,14 +14749,44 @@
       "description": "Found in ATM-948. reviews::commands::check_decision, with plain(Command::Start), on a review’s task (in review, changes requested) whose dependencies name another project’s task (b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01), on a project of MemoryRuntime::of (test_support::project), never returns. foreign::status reads the registry, whose snapshot opens every listed project, p1 too, while p1 is being read. Find whether the memory store waits on itself there (a test-only hang) or whether a folder project can wait the same way, fix it, and add the case to the commands tests (the foreign closure in check_decision, commands.rs line 233, is left unrun).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T04:58:35Z",
-      "updated_at": "2026-12-11T04:58:35Z",
+      "updated_at": "2026-12-11T07:59:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
-      "number": 957
+      "number": 957,
+      "started_at": "2026-12-11T07:59:54Z",
+      "started_by": "claude:04883633"
+    },
+    {
+      "id": "01a2641e-5051-75a8-acd2-c25b2cd434e4",
+      "name": "Task.files() includes the paths its description and notes mention",
+      "type": "feature",
+      "labels": [
+        "tasks"
+      ],
+      "description": "`Task::files()` (atm-common, `task/reading.rs`) returns only the paths in the task's `files` list. It should also return every file path named in the task's description and notes, all combined and without duplicates.\n\n- **Scanning:** find the file paths written in the description and in each note's text, as `atm docs tasks` says task text links files (in backticks, or as Markdown links to a repository path). Keep only those that read as project paths (`ProjectPath`): no URLs, no absolute paths, no `..`.\n- **Order:** the set `files` first, as they are, then the scanned ones in the order they first appear. Each path once.\n- **Return type:** it now returns an owned list rather than an iterator over the stored ones. Check every caller (component auto-detection, the claim's file checks, `vcs commit`'s `--dir` refusal, the dashboard's views, `task details`) and decide, caller by caller, whether it wants the full list or only the set files. Writing the task must still store only the set files.\n- **Tests:** unit-test the cases: none, only set, only mentioned, both, duplicated, the same path in the description and a note, malformed or outside paths ignored, and a path inside a code block.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-common/src/task/reading.rs"
+      ],
+      "created_at": "2026-12-11T08:00:37Z",
+      "updated_at": "2026-12-11T08:00:37Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T08:00:37Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 958
     }
   ]
 }

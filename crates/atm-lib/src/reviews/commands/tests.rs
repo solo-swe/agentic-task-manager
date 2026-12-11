@@ -464,3 +464,36 @@ fn a_decision_is_checked_on_each_task_in_review_before_any_is_written() {
         "{refused}"
     );
 }
+
+/// ATM-957: a task in review back to work (changes asked for) waits on another project's task, which is looked up
+/// among the listed projects: one that isn't listed anywhere leaves it waiting
+#[test]
+fn a_decision_reads_another_projects_dependency() {
+    let mut task = with_status("T-1", "in_review");
+    task["dependencies"] = json!(["b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01"]);
+    task["review_state"] = json!("changes_requested");
+    let ids = super::super::test_support::tids;
+    let unlisted = project(&tasks(&[task.clone()]), AGENT);
+    let refused = check_decision(&unlisted, &ids(&["T-1"]), &plain(Command::Start)).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .ends_with("waiting on b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01 (missing)"),
+        "{refused}"
+    );
+    // Listed, and done there: it may go back to work
+    let done = json!({"id": "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01", "number": 1, "key_final": true,
+        "name": "the API", "status": "done"});
+    let meta = json!({"id": "b-id", "format": 2, "key": "ATM", "next_number": 2});
+    let b = atm_db::MemoryStore::new(
+        vec![serde_json::from_value(done).unwrap()],
+        Vec::new(),
+        meta.as_object().unwrap(),
+    )
+    .unwrap();
+    let runtime = MemoryRuntime::default()
+        .at_iso(NOW)
+        .listing("default", "atm", b);
+    let listed = project_at(&tasks(&[task]), &json!({}), AGENT, runtime);
+    check_decision(&listed, &ids(&["T-1"]), &plain(Command::Start)).unwrap();
+}
