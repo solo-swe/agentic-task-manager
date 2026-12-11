@@ -165,6 +165,9 @@ export class DashboardState {
   workspaces = $state.raw<WorkspaceEntry[]>([{ id: DEFAULT_WORKSPACE, projects: 0 }]);
   /** The projects the server lists (api/projects) */
   projects = $state.raw<ProjectEntry[]>([]);
+  /** The workspace whose list `projects` is (ATM-904: the sidebar's rows follow it); none between a switch and the new
+   * workspace's list */
+  listedIn = $state<string | null>(null);
   /** True once the project list has loaded */
   projectsLoaded = $state(false);
   /** The page shown: a project, the overview, how to add a project, or an unknown project (lib/routes.ts) */
@@ -591,6 +594,7 @@ export class DashboardState {
       setApiWorkspace(workspace);
       this.#projectsValidators = undefined;
       this.projects = [];
+      this.listedIn = null;
       this.projectSources = [];
       this.projectId = null;
     }
@@ -600,6 +604,7 @@ export class DashboardState {
     if (!result.unchanged) {
       this.#projectsValidators = result.validators;
       this.projects = result.projects;
+      this.listedIn = workspace;
       if (inApp) keepProjects(workspace, result.listed, result.validators);
     }
     return this.showRoute();
@@ -619,6 +624,7 @@ export class DashboardState {
       setApiWorkspace(workspace);
       this.workspace = workspace;
       this.projects = kept.projects;
+      this.listedIn = workspace;
       this.projectSources = [];
       this.projectId = null;
       this.#projectsValidators = kept.validators;
@@ -630,6 +636,7 @@ export class DashboardState {
     if (!kept) return undefined;
     this.workspace = workspace;
     this.projects = kept.projects;
+    this.listedIn = workspace;
     this.#projectsValidators = kept.validators;
     return this.showRoute();
   }

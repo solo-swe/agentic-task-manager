@@ -52,7 +52,8 @@
     useTabHistory,
     type EntryState,
   } from '../lib/navigation';
-  import { leavesFrozen } from '../lib/frozen';
+  import { leavesFrozen, leavesRow } from '../lib/frozen';
+  import { rowHomes } from '../lib/tab-rows';
   import { newTabAddress } from '../lib/new-tab-clicks';
   import AppContextMenu from '../lib/ui/AppContextMenu.svelte';
   import { inBackground, tabActions, wantsNewTab } from '../lib/tab-actions';
@@ -93,6 +94,12 @@
         // Roughly one tab per project (ATM-892): a step to another project that has a tab goes to that tab
         const home = appTabs.projectTab(address);
         if (!home || home.id === appTabs.active) return false;
+        tabs.open(address);
+        return true;
+      }
+      // A Projects row (ATM-904) keeps its project's tabs: a step out of them opens a new tab
+      if (appTabs.current?.home !== undefined) {
+        if (!leavesRow(from, address)) return false;
         tabs.open(address);
         return true;
       }
@@ -195,6 +202,17 @@
     // Changed to project-focused: a tab at New Tab goes to All projects' Overview, as + opens there (ATM-844)
     const moved = untrack(() => appTabs.leaveNewTabs());
     if (moved) navigate(moved, { replace: true });
+  });
+
+  // The sidebar's Projects rows (ATM-904): the workspace's projects, in its order, as its list says once it is in (not
+  // the last workspace's, between a switch and the new list); none without the sidebar
+  $effect(() => {
+    if (!inApp || !started) return;
+    const workspace = dashboard.listedIn;
+    if (workspace === null) return;
+    const homes = dashboard.withSidebar ? rowHomes(dashboard.projects) : [];
+    const to = untrack(() => appTabs.syncRows(workspace, homes));
+    if (to) navigate(to, { replace: true });
   });
 
   // In the atm app, what needs the user: the workspace's count on the app's icon and a notification when it goes up,

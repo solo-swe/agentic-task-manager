@@ -495,12 +495,13 @@ test.describe('Kanban: a card’s code review link', () => {
     tasksServer.link(`/projects/${tasksServer.projectId}/kanban`);
     await page.goto('/');
     await expect(page.locator('#panel-kanban')).toBeVisible();
-    const tabs = page.locator('[role="tab"][id^="app-tab-"]');
+    // The Open section's tabs: the Projects rows are tabs too (ATM-904)
+    const tabs = page.locator('#app-sidebar-open [role="tab"]');
     // A tab's name is its label's (aria-labelledby)
-    const named = (n: number) => page.locator(`#app-tab-t${n}-label`);
+    const named = (n: number) => tabs.nth(n - 1);
     await link(page).click({ modifiers: [modifier] });
     await expect(tabs).toHaveCount(2);
-    await expect(named(2)).toContainText('CR-2');
+    await expect(named(2)).toHaveAccessibleName(/CR-2/);
     await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
     const menu = page.locator('#app-context-menu');
     await link(page).click({ button: 'right' });
@@ -512,7 +513,7 @@ test.describe('Kanban: a card’s code review link', () => {
     ]);
     await menu.locator('[data-item="open-tab"]').click();
     await expect(tabs).toHaveCount(3);
-    await expect(named(3)).toContainText('CR-2');
+    await expect(named(3)).toHaveAccessibleName(/CR-2/);
     await link(page).click({ button: 'right' });
     await menu.locator('[data-item="open"]').click();
     await expect(page).toHaveURL(new RegExp(`/projects/${tasksServer.projectId}/reviews/CR-2$`));

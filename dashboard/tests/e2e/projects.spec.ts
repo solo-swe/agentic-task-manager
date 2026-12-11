@@ -124,7 +124,8 @@ test.describe('projects', () => {
     await expect(page.locator('#task-search')).toHaveValue('nothing matches this');
   });
 
-  test('the selector lists Projects Overview and the projects, with progress; choosing one opens it', async ({
+  // ATM-904 (docs/ui-simplification-design.md §4): the app's Projects rows, as a menu
+  test('the selector lists the projects in the workspace’s order, with progress, then All Projects; choosing one opens it', async ({
     page,
     tasksServer,
   }) => {
@@ -134,10 +135,13 @@ test.describe('projects', () => {
     await page.locator('#project-selector').click();
     await expect(page.locator('#project-filter')).toBeFocused();
     await expect(page.locator('#project-options [role=option]')).toHaveText([
-      'Projects Overview',
       'Standard Project',
       'Second Project',
+      'All Projects',
     ]);
+    await expect(page.locator('#project-option-overview')).toHaveClass(/\ball\b/);
+    // Last, after a line: Configure Workspaces…
+    await expect(page.locator('#project-menu > :last-child')).toHaveText(/Configure Workspaces…/);
     await expect(page.locator('[data-id="second"]')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-id="second"] .project-option-fill')).toHaveAttribute('style', /width: 75%/);
     await page.locator(`.project-option[data-id="${tasksServer.projectId}"]`).click();
@@ -159,14 +163,19 @@ test.describe('projects', () => {
 
     await page.locator('#project-selector').click();
     await expect(page.locator('#project-filter')).toBeFocused();
-    await page.keyboard.press('Home');
+    await page.keyboard.press('End');
     await expect(page.locator('#project-filter')).toHaveAttribute('aria-activedescendant', 'project-option-overview');
+    await page.keyboard.press('Home');
+    await expect(page.locator('#project-filter')).toHaveAttribute(
+      'aria-activedescendant',
+      `project-option-${tasksServer.projectId}`,
+    );
     await page.keyboard.press('Escape');
     await expect(page.locator('#project-menu')).toHaveCount(0);
     await expect(page.locator('#project-selector')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#project-filter')).toBeFocused();
-    await page.keyboard.press('Home');
+    await page.keyboard.press('End');
     await page.keyboard.press('Enter');
     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
   });

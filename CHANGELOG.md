@@ -6,28 +6,46 @@ The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0,
 
 ## [0.49.0] - 2026-12-13
 
-The sprint *Simple Multi-user & UI Simplifications* (in progress: the date is its due date, set again on release).
+The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is its due date, set again on release).
 
 ### Added
-- **Customization** (ATM-903, docs/ui-simplification-design.md §5): Settings' *Customize…* (the ⋯ menu, in the app and
+
+- **Customization** (ATM-903, docs/ui-simplification-design.md §5): Settings' _Customize…_ (the ⋯ menu, in the app and
   the browser) opens a dialog that chooses which tabs projects and All Projects show, and in which order: the Project
-  view, which every project shows, and the All Projects view with Overview's timeline strip. Checked or not, dragged by ⠿ or moved with ⌥↑ and ⌥↓; one tab always stays. *Show everything* and *Back
-  to the defaults* ask first. A new user's defaults: Kanban only, Overview only, no strip.
-- **A link to a tab not shown** visits it: at the row's end, dashed, with *Add to my tabs*, until it is left (§2.3). A
+  view, which every project shows, and the All Projects view with Overview's timeline strip. Checked or not, dragged by ⠿ or moved with ⌥↑ and ⌥↓; one tab always stays. _Show everything_ and _Back
+  to the defaults_ ask first. A new user's defaults: Kanban only, Overview only, no strip.
+- **A link to a tab not shown** visits it: at the row's end, dashed, with _Add to my tabs_, until it is left (§2.3). A
   project without a tab in its address opens on its view's first.
 - **Kept by atm** (§6): `GET` and `PUT /api/v1/customization` (an `ETag` of its revision, `If-Match` on a change, a
   stale one a 409, at most 64 KB) and the app's `customization` and `customize` commands, from atm-lib
   (`AtmRuntime::customization`, `customize`), kept by atm-db's `CustomizationStore` (a file backend and a memory one).
   Read leniently: a tab this atm doesn't know is left out, what a newer atm keeps stays through a change. The page
   keeps a copy for when atm can't be reached; its changes go to atm one at a time.
+- **The sidebar's Projects section** (ATM-904, §3.1, §3.2, the app's sidebar): above New Tab, Pinned and Open, a row
+  for each of the workspace's projects in its order, then All Projects (outlined) when it has more than one. A row is
+  a tab that is always there: no ×, Pin or Freeze; its name with the project's key, its logo or monogram (alone on the
+  rail), and a badge of what waits on you there (its _N need you_ and the inbox's questions). It keeps its project's
+  tabs, on the one it was last on; a task's, document's or review's page, or another project, opens a new tab in
+  Open. Dragged, or ⌥↑ and ⌥↓, a row moves its project in the workspace's order, said aloud; right-click: _Open in New
+  Tab_, _Copy Link_, the workspace items.
+- **A project's place in its workspace's order** (ATM-904): `PATCH /api/v2/workspaces/<w>/projects/<p>` with
+  `{"before": <project> | null}` (last), as JSON from atm's own page with its token, and the app's
+  `move_workspace_project` command, from atm-lib's `Workspaces::move_listed_project`; a project before itself is a
+  400, one the workspace doesn't list a 404. It answers the workspace's order.
+
+### Changed
+
+- **The web app's project chooser** (ATM-904, §4): the workspace's projects in its order, then All Projects (only with
+  more than one project), then _Configure Workspaces…_; Projects Overview is no longer first.
 
 ## [0.48.0] - 2026-12-04
 
-The sprint *UX Improvements*: comments kept as drafts as you type, Lucide workspace icons and their right-click menu,
+The sprint _UX Improvements_: comments kept as drafts as you type, Lucide workspace icons and their right-click menu,
 the review page's footer, Reopen Closed Tab, frozen tabs, project-focused's one tab per project, a hidden sidebar that
 moves no row, a one-line update notice, and filters and search that are each tab's own, in its address.
 
 ### Added
+
 - **Comments are never lost** (ATM-883): a comment, a reply or a review's summary being written is kept as a draft as
   you type (`unfinished: true`, after 800 ms), and comes back in its box when the review is opened again, in any tab.
   An unfinished draft is never sent with a decision or counted among the pending comments; `atm review show` marks it
@@ -44,6 +62,7 @@ moves no row, a one-line update notice, and filters and search that are each tab
   are addresses (`/kanban?sprint=all&status=…`), so ⌘-click opens them with their filter.
 
 ### Changed
+
 - **Workspace icons** (ATM-885): 100 Lucide icons (`crates/atm-common/schema/workspace-icons.json`), drawn in the
   workspace's color, picked from a grid on the Workspaces screen; an emoji or another name is refused. The sidebar's
   switcher dims the other workspaces' marks.
@@ -55,14 +74,15 @@ moves no row, a one-line update notice, and filters and search that are each tab
 - **The hidden sidebar** (ATM-893, tab-focused) is the sidebar itself with its labels hidden, row for row: New Tab as
   +, Pinned and Open as P and O, each tab's icon on its row's line, so showing or hiding it moves no row; the sidebar
   shown over it opens scrolled as it is.
-- **The update notice** (ATM-891) is one line at the window's bottom in the theme's colors: *atm 0.48.0 is ready* (the
+- **The update notice** (ATM-891) is one line at the window's bottom in the theme's colors: _atm 0.48.0 is ready_ (the
   version from the server's whoami), an Update pill (reload, or install and restart; Restart now; Try again), What's
   new (the app update's notes, or the release page) and ×; the install's step, progress and errors on the line.
 - **Each tab's view is the tab's, for the session** (ATM-894): its filters, search and every page's options are kept per
   tab and project in the window's session (over a reload, not a restart). The per-project view kept across restarts in
-  the browser's storage is given up, on trial, and removed; Settings ▸ *Reset view* is gone.
+  the browser's storage is given up, on trial, and removed; Settings ▸ _Reset view_ is gone.
 
 ### Fixed
+
 - **The review's Submit popup** (ATM-886, tab-focused) opens again after comments were drafted and Approve turned into
   Submit review.
 - **The review page has the footer and status bar** (ATM-887) every page has, in the browser and both app layouts.
@@ -72,12 +92,13 @@ moves no row, a one-line update notice, and filters and search that are each tab
 
 ## [0.47.0] - 2026-12-02
 
-The sprint *Workspaces and Designs*: workspaces in the app (each with its icon, color, order and its own tabs, the
+The sprint _Workspaces and Designs_: workspaces in the app (each with its icon, color, order and its own tabs, the
 sidebar's switcher, the Workspaces screen and menu, a project's workspace items), `atm task delete`, another project's
 dependencies in `atm task deps`, zoom on document pages, two review fixes, the Dependabot fixes, the Help on
 workspaces and layouts, and the designs for workspaces, a remote bridge, remote projects and multi-user workflows.
 
 ### Added
+
 - **A workspace's look and order** (ATM-839): optional `icon` (one emoji) and `color` (one of the project colors) in
   the workspace file, and the workspaces' order. `atm workspace edit <w> [--name] [--icon] [--tint]` (an empty value
   clears one) and `atm workspace move <w> [--before <other>]`.
@@ -86,8 +107,8 @@ workspaces and layouts, and the designs for workspaces, a remote bridge, remote 
   work in a folder, after the page's confirmation), `remove_workspace_project` and `prune_workspace`, each the atm-lib
   call `atm workspace` makes; `choose_folder`, the system's folder dialog (`tauri-plugin-dialog`, from Rust only).
 - **The server's workspace write routes** (ATM-841): `POST /api/v2/workspaces`, `PATCH` and `DELETE
-  /api/v2/workspaces/<w>`, `POST /api/v2/workspaces/<w>/projects` (a known project, never a path) and `DELETE
-  …/projects/<p>`, behind the review routes' checks.
+/api/v2/workspaces/<w>`, `POST /api/v2/workspaces/<w>/projects` (a known project, never a path) and `DELETE
+…/projects/<p>`, behind the review routes' checks.
 - **Tabs per workspace** (ATM-842; both layouts since CR-255): switching shows the other workspace's tabs as the window
   left them, closing nothing. Pinned tabs belong to the workspace, shared by the app's windows; open tabs to the
   window. A workspace with no tabs opens New Tab (tab-focused) or All projects (project-focused).
@@ -103,9 +124,9 @@ workspaces and layouts, and the designs for workspaces, a remote bridge, remote 
 - **The Workspaces menu** (ATM-846) in the app's menu bar, in both layouts: Select Workspace ▸ (the one shown
   checked), Next and Previous Workspace, and Configure Workspaces… (the Workspaces screen); the webapp's switcher shows
   each workspace's mark.
-- **Workspace entry points** (ATM-845): *Configure Workspaces…* at the end of the project chooser; *Add project…* at
+- **Workspace entry points** (ATM-845): _Configure Workspaces…_ at the end of the project chooser; _Add project…_ at
   the end of New Tab's list; a project's right-click in the app (New Tab's rows, All projects' cards and chips, a
-  project tab): *Add to workspace ▸*, *Move to workspace ▸*, *Remove from <workspace>…*. A tab of a project the
+  project tab): _Add to workspace ▸_, _Move to workspace ▸_, _Remove from <workspace>…_. A tab of a project the
   workspace doesn't list shows the project's mark and offers to add it. A refused change says why in the status bar.
 - **`atm task delete <id>… [--force] [--dry-run]`** (ATM-862): removes tasks for good, from `tasks.json` or the
   archive, each leaving a tombstone in `meta.deleted` that the merge driver applies on both sides, so a merge never
@@ -115,41 +136,45 @@ workspaces and layouts, and the designs for workspaces, a remote bridge, remote 
 - **Zoom on document pages** (ATM-864): ⌘+ / ⌘− / ⌘0 and the toolbar's − / percentage / +, 50% to 200%. The page zooms
   as a whole, as a print layout, without reflow; Fit width and Fit page; a page larger than the viewer pans. Kept per
   viewer.
-- **The Help** (ATM-879): a Workspaces section, and *Layouts and tabs in the app* (both layouts) in place of *The
-  sidebar and tabs*.
+- **The Help** (ATM-879): a Workspaces section, and _Layouts and tabs in the app_ (both layouts) in place of _The
+  sidebar and tabs_.
 - **Designs:** workspaces in the sidebar (ATM-792, `docs/workspaces-sidebar-design.md`), a library crate for a remote
   bridge over SSH (ATM-821, `docs/remote-bridge-design.md`; the crate itself moved to `solo-swe/corridor`), remote
   projects in the app (ATM-822, `docs/remote-projects-design.md`) and multi-user workflows (ATM-838,
   `docs/multi-user-design.md`, still in review).
 
 ### Changed
+
 - **The app's title bar has no workspace switcher** (CR-255): tab-focused, the sidebar's icons switch; project-focused,
   the Workspaces menu. The webapp keeps its switcher next to the project chooser.
 - **A project set up from the app joins only the workspace it was added to** (CR-255), not `default` too; `atm db
-  init` on the command line still adds to `default`.
+init` on the command line still adds to `default`.
 
 ### Fixed
+
 - **`atm task deps`** (ATM-861) names another project's dependency by its key and status (`COR-5 (todo)`), as `task
-  details` does; it said `missing`.
+details` does; it said `missing`.
 - **The review page's Submit and Poke forms** (ATM-863) stay open in the tab-focused layout: they are popovers drawn
   out of the title bar, and a press below the bar no longer drags the window. A refresh no longer empties the Submit
   summary.
 - **A reply arriving on a document's review** (ATM-866) no longer moves the document or loses a comment being written.
 - **Switching workspaces in the project-focused layout** (CR-255): the page no longer carries into a workspace that
-  doesn't list its project, tabs never show a project's ID for its name, and the page doesn't flash *no projects*.
+  doesn't list its project, tabs never show a project's ID for its name, and the page doesn't flash _no projects_.
 
 ### Security
+
 - **Dependabot alerts** (ATM-837): `cross-spawn` 7.1.0 and `minimatch` 11.0.8 pinned as pnpm overrides. glib 0.18's
   advisory stays until Tauri's GTK stack moves to 0.19.
 - **`pin-project-lite` 0.2.19** (ATM-880): 0.2.17, a transitive dependency, was yanked; `cargo deny` refused it.
 
 ## [0.46.0] - 2026-12-01
 
-The sprint *Tab Focused Layout*: the app's layout setting and its tab-focused layout, the task's and the document's own
+The sprint _Tab Focused Layout_: the app's layout setting and its tab-focused layout, the task's and the document's own
 pages, replies on inbox items, a timeline, inbox items named with their project's key, `claim hold` on Windows,
 American English throughout, and the Apache License 2.0.
 
 ### Added
+
 - **The layout setting** (ATM-803): Settings ▸ Appearance ▸ Layout in the app, Project-focused or Tab-focused, kept
   and applied at once. The browser stays project-focused.
 - **The project-focused layout** (ATM-804): each tab shows the web page's header and item tabs, + on All projects.
@@ -160,7 +185,7 @@ American English throughout, and the Apache License 2.0.
   - **Pinned tabs are kept on quit** (ATM-808); the open ones close, and a window without pinned tabs opens on New Tab.
   - **Clicks open pages in the tab** (ATM-809): a card opens the task's page, a document link the document's page.
   - **Each tab's bar is in the app's title bar** (ATM-830): its search, summary, sub-tabs, a review's title and
-    decisions, a document's title (*Doc:*) and actions, a task's header. The tab's content starts right under it, the
+    decisions, a document's title (_Doc:_) and actions, a task's header. The tab's content starts right under it, the
     same room on every tab (`--tab-content-top`). The sidebar's toggle comes before Back and Forward (ATM-833).
   - A tab is titled by what it shows: a task's key, a document's file name.
 - **The task's page** (ATM-805) at `/projects/<id>/tasks/<key>`, and **the document's page** (ATM-806) at
@@ -169,8 +194,8 @@ American English throughout, and the Apache License 2.0.
   - `atm inbox reply`, `atm inbox inject --note`; `atm inbox show` and `list` show the thread and open questions, and
     `atm project status` the questions in both projects.
   - `POST …/inbox/<IN>/replies` and the app's `reply_inbox_item`.
-  - On the Inbox page: the thread, the reply box, *Question for you*, the Waiting on you filter and the badge.
-  - *Asked of you*: the questions other projects ask about items this project left there.
+  - On the Inbox page: the thread, the reply box, _Question for you_, the Waiting on you filter and the badge.
+  - _Asked of you_: the questions other projects ask about items this project left there.
   - `/atm-triage-inbox` asks the requester with a question instead of guessing, and records its decisions as notes.
 - **The Timeline** (ATM-815 to ATM-819, ATM-827 to ATM-829):
   - `atm_lib::timeline`: a window's events (sprints, releases, tasks started and done, reviews, the inbox), by day or
@@ -179,13 +204,14 @@ American English throughout, and the Apache License 2.0.
   - A Timeline tab of its own, a project's and All projects': lanes, zoom, pan and a line for now; All projects' a lane
     per project in its color with the burndown on top and the project filter.
   - The last two weeks as a strip on a project's Overview and on All projects' Overview (a row per project, with a
-    legend), and an *Open the Timeline* link.
+    legend), and an _Open the Timeline_ link.
 - **Inbox items named with their project's key** (ATM-831): `ATM-IN-15`. The CLI and the routes take it beside
   `IN-15`; the stored ID is unchanged.
 - **All projects' in-review cards link their code review** (ATM-833): the summary's review cards carry `review`
   (`{id, ref, status}`).
 
 ### Changed
+
 - **atm is under the Apache License 2.0** (ATM-834), from this release on; earlier releases stay under the MIT License.
   `LICENSE`, `Cargo.toml`'s `license` (`Apache-2.0`), the Homebrew formula's, the README, and the footer and About
   (`© 2026 Hakan Serce · Apache License 2.0`). The themes' palettes and CompMD keep their own MIT licenses.
@@ -195,6 +221,7 @@ American English throughout, and the Apache License 2.0.
 - **Document line numbers** (ATM-830) are left out where they would overlap the one above (frontmatter, blank lines).
 
 ### Fixed
+
 - **`atm claim hold` on Windows** (ATM-823): the watcher opens the shell's process once and retries, and the tests wait
   for the events they check rather than a fixed time.
 - **Analysis' Agents sub-tab** shows the Agents (it showed Progress), a project's and All projects'; the Agents tab no
@@ -207,11 +234,12 @@ American English throughout, and the Apache License 2.0.
 
 ## [0.45.0] - 2026-11-30
 
-The sprint *Fixes, packs and the next designs*: the review page's fixes, three more bundled CompMD packs, find in
+The sprint _Fixes, packs and the next designs_: the review page's fixes, three more bundled CompMD packs, find in
 page, the Omniboard's project colors and filter, the inbox filtered by what became of its items, CompMD 0.14.0, and
 the designs of what comes next (the tab-focused layout, replies on inbox items, a timeline; ADR-010).
 
 ### Added
+
 - **Wireframe, card and columns packs** (ATM-791): `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
   `@comp-markdown/columns` 0.1.0 are bundled and ambient beside Mermaid, strict, in task text, comments and documents.
   `docs/agent/` and the CompMD guide tell agents they may use them.
@@ -231,6 +259,7 @@ the designs of what comes next (the tab-focused layout, replies on inbox items, 
   (`docs/viewer-on-devtools-spike.md`, ATM-800) is recorded, its follow-up in the backlog.
 
 ### Changed
+
 - **CompMD 0.14.0** (ATM-791 to 0.12.0, ATM-802 to 0.14.0): the `@compmd/*` packages, `tauri-plugin-compmd` and
   `compmd-host`; the agents' CompMD guide; measurements in `docs/review-performance.md`.
 - **+ opens a new tab at the end of the tab strip** (ATM-785), selected; a link's new tab still opens beside its own.
@@ -238,6 +267,7 @@ the designs of what comes next (the tab-focused layout, replies on inbox items, 
   (GHSA-wrw7-89jp-8q8g, Linux's GTK 3 stack under Tauri, `VariantStrIter` never reached) is ignored with its reason.
 
 ### Fixed
+
 - **A review's later rounds** (ATM-786) diff only the review's own commits, not other work committed meanwhile on the
   branch.
 - **Approving a review** (ATM-784) leaves one Back step to where you came from.
@@ -250,12 +280,13 @@ the designs of what comes next (the tab-focused layout, replies on inbox items, 
 
 ## [0.44.0] - 2026-11-24
 
-The sprint *Sidebar overhaul*: the app's sidebar becomes a scope selector (All, or a project) with six items, each
+The sprint _Sidebar overhaul_: the app's sidebar becomes a scope selector (All, or a project) with six items, each
 opening its own tab (Overview, Inbox, Tasks, Code Reviews, Documents, Analysis); the webapp shows the same items as its
 tabs. Two new pages, the Inbox and Documents; the review page's fixes; the app's memory growth found and its reloads
 made small; a faster start; CompMD 0.10.0.
 
 ### Added
+
 - **The app's sidebar by scope and item** (ATM-728, ATM-751, ATM-753; `docs/sidebar-overhaul-design.md`): a scope
   selector (All, then the workspace's projects with logo, progress and needs-you badge) and the scope's items, with
   Inbox's open count and Code Reviews' waiting-on-you count. An item always opens a new tab beside the active one
@@ -263,7 +294,7 @@ made small; a faster start; CompMD 0.10.0.
   keeps the chooser.
 - **The page by item** (ATM-752, ATM-778): the webapp's tabs are the items (six for a project, four for All); Tasks has
   Board · List · Dependencies, Analysis has Progress · Agents, as sub-tabs. All gains a List over every project's tasks.
-  In the app only the sub-tabs show. Kanban is now *Board* and Graph *Dependencies*; their addresses are unchanged.
+  In the app only the sub-tabs show. Kanban is now _Board_ and Graph _Dependencies_; their addresses are unchanged.
   `/projects/<id>` opens the project's Overview, no longer the Board.
 - **The hidden sidebar is a rail of icons** (ATM-771): the scope and the items with their badges; a hover or the
   keyboard's focus shows the whole sidebar over the page.
@@ -286,7 +317,7 @@ made small; a faster start; CompMD 0.10.0.
     through `/atm-create-tasks` and injects or discards the item.
   - `atm inbox add --project <key or ID>`: an agent leaves an item in another registered project's inbox, recorded as
     `from_project`; an agent can't add to its own. `atm inbox list --project … [--mine]` and `atm inbox show IN-3
-    --project …` (or `KEY:IN-3`) read it back, with `task_states`, the injected tasks' statuses.
+--project …` (or `KEY:IN-3`) read it back, with `task_states`, the injected tasks' statuses.
 - **Documents** (ATM-764 to ATM-766; `docs/documents-design.md`): the project's Markdown files that git lists (tracked
   or new, submodules too, never ignored ones), in a tree or by last change, searched in the header line, each opening in
   the viewer over the page. `GET …/projects/<id>/documents` without `path` lists them (at most 500, `?q=`, an `ETag`);
@@ -302,12 +333,13 @@ made small; a faster start; CompMD 0.10.0.
   back link (the title bar's Back is there).
 
 ### Changed
+
 - **An agent's review is a code review** (ATM-770): an agent's `atm task state <id> in_review` is refused without a
   review open on the task, naming `atm review create` or `atm review round`; `atm doctor` warns of a task in review that
   no review waits on. A person's moves and decisions are unchanged.
 - **The app's reloads carry only what changed** (ATM-734, ATM-767 to ATM-769; `docs/memory-growth-analysis.md`): the
   page grew with every reload in WebKit. Now a lease renewal reloads nothing, a change reloads only its part (tasks,
-  claims, reviews), an unchanged answer comes back as *unchanged* with no body (as a `304`), and an answer is parsed
+  claims, reviews), an unchanged answer comes back as _unchanged_ with no body (as a `304`), and an answer is parsed
   once, not turned back into text.
 - **The app's start** (ATM-776, ATM-777): nothing is drawn before the page is known, from the projects kept at the last
   start; only the active tab loads; the project's data comes before the project list; projects are listed side by side
@@ -321,6 +353,7 @@ made small; a faster start; CompMD 0.10.0.
   present; it now fails if anything compiles.
 
 ### Fixed
+
 - **The Code Reviews list** reads each working copy's reviews once, not the whole folder per review (ATM-775): for
   this repo's 166 reviews, 166 reads instead of about 27,000.
 - **A code review's tabs keep the diff's position** (ATM-730), and **an unsent comment or reply survives** an agent's
@@ -333,6 +366,7 @@ made small; a faster start; CompMD 0.10.0.
 - A refresh tick skipped while a load is out is done once the load is over (ATM-781).
 
 ### Developer
+
 - Flaky e2e tests fixed (ATM-742, ATM-781): the graph's keys once it takes them, the long review's nodes counted once
   settled, no fixed dates, tests waiting for CompMD's drawing; the whole suite passes on one worker.
 - `cargo build`'s dependencies are optimized in the dev profile (`opt-level = 2`); atm-lib's `par_map` lists projects in
@@ -342,12 +376,13 @@ made small; a faster start; CompMD 0.10.0.
 
 ## [0.43.0] - 2026-11-23
 
-The sprint *Audit and tabs*: the codebase audit's findings fixed (security, the review store, the CLI, the server,
+The sprint _Audit and tabs_: the codebase audit's findings fixed (security, the review store, the CLI, the server,
 the app), one state machine for tasks and their reviews, the dashboard's own copies of atm's rules moved behind
 atm's API, and the app's tabs as browsers have them (each tab its own history, an address for everything it shows,
 clicks and right-click menus as in a browser). Review watches idle while they wait.
 
 ### Added
+
 - **A tab's own history** (ATM-694, ATM-695, ATM-696): in the app each title-bar tab has its own Back and Forward
   (⌘[ ⌘], the Go menu, the mouse, a swipe, and ‹ › arrows left of the sidebar toggle, with a list on a long press);
   switching tabs adds to no history. A page's back button is Back, labeled with where it goes; closing a place over a
@@ -369,11 +404,12 @@ clicks and right-click menus as in a browser). Review watches idle while they wa
 - **The review page's controls from atm** (ATM-723): `can` for every action, and `editable` on each comment.
 - **Review rounds as increments** (ATM-725): round N is its own diff; "since round M" and "whole" are built from them.
 - `task list --started-by` (the filter that `--agent` was, still read as it, ATM-679); `--json` for `service
-  start/stop/refresh`, `db init --meta-file` and `vcs commit --record`.
+start/stop/refresh`, `db init --meta-file` and `vcs commit --record`.
 - **The agent docs' state tables** (ATM-715): `atm docs states` and `atm docs reviews` list every move, each checked
   against atm's own rules by a test.
 
 ### Changed
+
 - **One state machine for tasks and their reviews** (ATM-633, ATM-712, ATM-713): every entry point goes through it;
   its table test found and fixed three bugs. `atm loop next` hands a task back from review to its agent once
   approved or sent back (ATM-657).
@@ -394,7 +430,7 @@ clicks and right-click menus as in a browser). Review watches idle while they wa
   and a harness naming itself in `AI_AGENT` (`agent:`) get identities of their own, as Claude Code's sessions do, so
   a review mode holds for them too; inside any of them, `--agent` or `ATM_AGENT` naming a person is refused.
 - **Release signing kept from compiling** (ATM-661): the release workflow compiles the app (`tauri build
-  --no-bundle`) and the CLI before any step has a signing secret; the jobs that read a secret are in a `release`
+--no-bundle`) and the CLI before any step has a signing secret; the jobs that read a secret are in a `release`
   environment, for `v*` tags only, which Homebrew's and Skills' hand runs name as their ref; every release runner is
   pinned by version. Set up the environment, its secrets and a `v*` tag ruleset on GitHub before releasing
   (`packaging/README.md`).
@@ -408,6 +444,7 @@ clicks and right-click menus as in a browser). Review watches idle while they wa
 - Tag a release with plain git; the Release workflow checks the tag is `main`'s (ATM-705).
 
 ### Fixed
+
 - **Security** (the audit): a comment's body or path can't forge another comment (ATM-658); revisions from a review's
   files are checked before git sees them (ATM-659); `--*-file` options never read a key or environment file
   (ATM-662); vocabulary IDs and sprint names are shell-safe (ATM-665); `ATM_NOW` only in test builds, leases and
@@ -427,6 +464,7 @@ clicks and right-click menus as in a browser). Review watches idle while they wa
   every layer (ATM-699).
 
 ### Developer
+
 - The large Rust files split as the Rust guide says (ATM-711); atm-lib's helpers shared (`Project::change`, one task
   lookup, one expiry step, `in_both`, `Status` groups; ATM-681).
 - Unit tests wait for CompMD's settling before jsdom goes (ATM-709).
@@ -443,6 +481,7 @@ CompMD 0.8.0, then 0.9.0. The task and review state machine this sprint was name
 its design is under review.
 
 ### Added
+
 - **Comment on rendered Markdown as on code** (ATM-650): on a review's rendered side, the + of the block under the
   pointer (or its line number), pressed, dragged over more blocks or Shift-pressed, picks their source lines; text
   selected picks the lines under it. The comment box opens beside them.
@@ -456,14 +495,15 @@ its design is under review.
 - **Image files in a review** (ATM-689): a review's image files show their images, before and after, not only
   "binary". `GET /api/v1/projects/<id>/file?path=…&at=<rev>` and the app's `file` command take `at`, a full object
   ID a review keeps (security invariant I11).
-- **Text size for documents** (ATM-691): Settings' *Text size* (Tiny, Small, Medium, Large, Huge) scales a Markdown
+- **Text size for documents** (ATM-691): Settings' _Text size_ (Tiny, Small, Medium, Large, Huge) scales a Markdown
   document's text in the document viewer and on a review's rendered sides, in every document style, its line numbers
   with it; kept per browser (`docSize`).
-- **More ⌄ in the app's title bar** (ATM-685): when the tabs don't all fit, a *More* menu lists the rest to choose
+- **More ⌄ in the app's title bar** (ATM-685): when the tabs don't all fit, a _More_ menu lists the rest to choose
   from.
-- **The ⋯ settings on a review's tab** in the app (ATM-691), and a tooltip on *Rendered* saying where its look is set.
+- **The ⋯ settings on a review's tab** in the app (ATM-691), and a tooltip on _Rendered_ saying where its look is set.
 
 ### Changed
+
 - **A review's back arrow goes back where the review was opened from** (ATM-686): task details, the Kanban board, a
   reviews list, the Omniboard, labeled with it; a review opened on its own goes up to its reviews. Pages are
   addresses with Back and Forward; a review link opens in place (⌘-click a tab of its own).
@@ -480,6 +520,7 @@ its design is under review.
   CompMD's guide at v0.9.0. Measured before and after in `docs/review-performance.md`.
 
 ### Fixed
+
 - **No line between two lines of a review's source view** (ATM-690): wrapped rows overlapped by a pixel at blank lines
   and new blocks, and the tints doubled there; each row now ends where the next begins, and a run of tinted lines is
   one box.
@@ -492,10 +533,11 @@ its design is under review.
 - **The project chooser's chevron in a tab** opens the project list again (ATM-684).
 
 ### Developer
+
 - The timed e2e tests run one at a time, in a `timed` project after the rest (ATM-654); several flaky waits in the
   review specs now wait for the layout to settle.
 - Research and designs: rendered Markdown's look (`docs/rendered-document-research.md`, ATM-649) and tabs, pop-ups,
-  Back and Forward (`docs/tabs-and-navigation-design.md`, ATM-653), whose tasks are the sprint *Tabs & navigation*.
+  Back and Forward (`docs/tabs-and-navigation-design.md`, ATM-653), whose tasks are the sprint _Tabs & navigation_.
 
 ## [0.41.0] - 2026-11-19
 
@@ -505,39 +547,40 @@ from creation (ADR-009): a number clash at a merge moves one task to the next fr
 review watch catches up on what it missed, and atm knows whether it runs.
 
 ### Added
+
 - **Every project's reviews, and the ones waiting for you** (ATM-575, ATM-606): the overview has a **Reviews** tab
   (`/reviews`) listing every project's reviews, each row naming its project, with a project picker; a project's own
   Reviews tab is the same list with the picker set to it. Every project summary counts the reviews waiting on the user
   (`needs_you.code_reviews`, and `needs_you_reviews`: `{id, reference, title, why}`, `why` `review` or `answered`, the
   longest waiting first): their decision or round is the user's, or someone wrote after the user did in one they take
-  part in. The count shows on the Reviews tab, the project switcher, the app's dock badge and the *N need you* chip,
+  part in. The count shows on the Reviews tab, the project switcher, the app's dock badge and the _N need you_ chip,
   whose menu lists the reviews after the tasks, on a project's title bar and the overview's cards. A task waiting
   through one of its code reviews is counted and listed once, as the review (ATM-640).
-- **The reviews list in groups** (ATM-610): with no filter or search, under headings with counts: *waiting for your
-  review* (the longest waiting on top, saying how long), *with open comments*, *sent back*, *waiting on others*,
-  *recently decided* (5 days) and *older* (folded, the fold remembered). Each list entry has `waiting_since`, its
-  latest round's time; *Next review needing you* follows the order shown. The list opens with its last filter, kept
-  per project in the browser; *Clear* forgets it (ATM-604).
+- **The reviews list in groups** (ATM-610): with no filter or search, under headings with counts: _waiting for your
+  review_ (the longest waiting on top, saying how long), _with open comments_, _sent back_, _waiting on others_,
+  _recently decided_ (5 days) and _older_ (folded, the fold remembered). Each list entry has `waiting_since`, its
+  latest round's time; _Next review needing you_ follows the order shown. The list opens with its last filter, kept
+  per project in the browser; _Clear_ forgets it (ATM-604).
 - **Draft comments** (ATM-612): a reviewer's comments and replies kept as drafts, sent together with their decision.
   `atm review draft add|list|edit|remove`, `GET`/`POST reviews/<CR>/drafts`, `PATCH` and `DELETE
-  reviews/<CR>/drafts/<d>`, and the app's draft commands (`list_review_drafts`, `add_review_draft`, …). Drafts live in
+reviews/<CR>/drafts/<d>`, and the app's draft commands (`list_review_drafts`, `add_review_draft`, …). Drafts live in
   the user's atm state folder, never in the repository, and are a person's, never an agent's; agents hear nothing of
-  them until they are sent. On the page, every comment box has *Add to my review* beside *Comment now*; drafts are
-  placed as comments are, marked, with Edit and Remove, and counted on *Submit review*. A decision sends them first,
+  them until they are sent. On the page, every comment box has _Add to my review_ beside _Comment now_; drafts are
+  placed as comments are, marked, with Edit and Remove, and counted on _Submit review_. A decision sends them first,
   every check made before (an approval is refused while a drafted comment would be open); `submit --comment` with no
-  body only publishes them (*Publish comments*).
+  body only publishes them (_Publish comments_).
 - **Poke a review** (ATM-611): a person's nudge on the whole review, which its agent hears and answers. `atm review
-  poke CR-7 [--body '…']`, `POST reviews/<CR>/pokes` `{body?}`, the app's `poke_review`; refused for an agent and on an
+poke CR-7 [--body '…']`, `POST reviews/<CR>/pokes` `{body?}`, the app's `poke_review`; refused for an agent and on an
   ended review. `atm review watch` reports it with `kind: "poke"` (every other comment is `kind: "comment"`); the
   skills answer it with where the review stands. A poke is never open and never stands in the way of an approval:
-  the dashboard counts a chain open only by its unticked box, as atm does, so a poke is listed under *All* only
-  (ATM-643). *Poke* on a review's row and in its page's top bar; pokes are marked in the conversation.
-- **Edit your own comment or reply** on a review's page (ATM-638): *Edit* on each one you wrote (not others', not a
+  the dashboard counts a chain open only by its unticked box, as atm does, so a poke is listed under _All_ only
+  (ATM-643). _Poke_ on a review's row and in its page's top bar; pokes are marked in the conversation.
+- **Edit your own comment or reply** on a review's page (ATM-638): _Edit_ on each one you wrote (not others', not a
   poke, not on an ended review), the text in a box in place, Save or Cancel (Escape, ⌘ Enter), a refusal kept with
   why; through the comment's `PATCH` route or the app's `update_review_comment`.
 - **Live reviews in the app and the browser** (ATM-576, ATM-607): a live review's page follows the working copy (an
   unstored `view.now` after the checkpoints); a comment or an approval keeps a checkpoint of what the reviewer saw;
-  *New live review* on the list and *Close review* on the page. In the app, a watch on the project folder
+  _New live review_ on the list and _Close review_ on the page. In the app, a watch on the project folder
   (`subscribe_working_copy`: a file of the work changed, not `.git/`, the task folder or one git ignores, checked in
   one git run per burst) tells the page when to ask again; in the browser, a poll that a `304` answers while the
   working copy is the same (the live page's `ETag`: the reviews, the working state, who asks).
@@ -552,7 +595,7 @@ review watch catches up on what it missed, and atm knows whether it runs.
   views atm serves carry each of its reviews' status in `derived.review_statuses` (by review ID; `unreadable` for one
   atm can't read), read once for all the views, so the badge is right from the first load and follows a decision on
   the next refresh.
-- **The diff viewer** (ATM-588, ATM-595): *Wrap* for long lines, in Unified (Split waits for CompMD's line elements,
+- **The diff viewer** (ATM-588, ATM-595): _Wrap_ for long lines, in Unified (Split waits for CompMD's line elements,
   CMD-250). The Diffs tab's file tree folds its folders, one by a click or the arrow keys, or all at once; a folded
   folder sums its files; kept for the session per review; going to a file opens its folders.
 - **Reviews of submodules** (ATM-583, ATM-599): atm run inside a submodule finds its project; a round of a
@@ -560,26 +603,27 @@ review watch catches up on what it missed, and atm knows whether it runs.
   new commits, commented on as a whole, and one moved to another commit shows the files changed inside it, under its
   entry. A submodule whose folder moved with its commit unchanged shows as the submodule at that commit, saying its
   folder moved and where from. Not here: `atm vcs commit` of files in a submodule (git refuses it from the project).
-- A review's Comments tab shows its open comments beside the total, *Comments 7 (2 open)*, named for screen readers
+- A review's Comments tab shows its open comments beside the total, _Comments 7 (2 open)_, named for screen readers
   (ATM-614).
 - `atm review round --summary-file` replaces the review's summary with the round's (ATM-587).
 
 ### Changed
+
 - **Task keys plain from creation** (ATM-634, ATM-635, ATM-637, [ADR-009](docs/adr/ADR-009-task-keys-plain-from-creation.md),
   replacing ADR-007 §3 and §4's rule on which number moves): no provisional keys. `key_final` and `finalize_keys` are
   gone (the model, the schemas, `--json`, `atm vcs pushed`, `atm db migrate`); keys print plain everywhere, and a
   leading `~` (old notes, commits, review files) is still taken and ignored by every reference. `atm db migrate` drops
   `key_final` from `tasks.json` and the archive once, saying so (this repo: 638 tasks). `atm vcs pushed` without
   `--pr` records nothing. The dashboard drops the draft mark and its tooltip (cards, list, graph, details, overview,
-  All projects board); a task a merge moved says the key it had in its details (*was ATM-9*, from its aliases), and
+  All projects board); a task a merge moved says the key it had in its details (_was ATM-9_, from its aliases), and
   an address with an old key or a `~` still opens it.
 - **A number clash at a merge never stops it** (ATM-636): of two different tasks with the same number, the one not on
   the base branch (`origin/<base>`, read from git by the merge driver) takes the next free number, its old key an
   alias; when both or neither are on it, the newer (UUIDv7) moves. What moved is kept in `meta.renumbered`, which the
   next `atm db migrate` reports once.
-- **Open means not yet decided** (ATM-613): the status waiting on reviewers is shown as `waiting` (*Waiting for
-  review*); `review.md` still writes `open` for it, so an older atm (the 0.40.0 app) still reads the review, and reads
-  `waiting` too. *Open* is a filter of its own in the list, every review not decided (draft, waiting, live, changes
+- **Open means not yet decided** (ATM-613): the status waiting on reviewers is shown as `waiting` (_Waiting for
+  review_); `review.md` still writes `open` for it, so an older atm (the 0.40.0 app) still reads the review, and reads
+  `waiting` too. _Open_ is a filter of its own in the list, every review not decided (draft, waiting, live, changes
   requested); `atm review list --status open` and the REST `status=open` mean that group.
 - **The review watch** (ATM-600, ATM-624, ATM-642): `atm review watch` also prints each decision (`approved`,
   `changes_requested`, `closed`) on a review of the agent's work, once, with `review`, `task`, `at` and `title`. It
@@ -591,8 +635,8 @@ review watch catches up on what it missed, and atm knows whether it runs.
   most every ten minutes and at once when a review changed. The skills start the watch when `running` is false, as a
   plain background command, and restart it whenever it ends; `atm-do-task` and `atm-loop-tasks` need atm 0.41.0. The
   skills changed: the written skill review (`docs/security-architecture.md`, 0.41.0) covers them.
-- **A review sent back** (ATM-597, ATM-609): takes comments, replies and *Publish comments*, and isn't sent back again;
-  it can be approved once its comments are resolved. *Approve* is disabled while comments are open, its reason beside
+- **A review sent back** (ATM-597, ATM-609): takes comments, replies and _Publish comments_, and isn't sent back again;
+  it can be approved once its comments are resolved. _Approve_ is disabled while comments are open, its reason beside
   it and on hover (ATM-601).
 - **Opening a review moves its task into review, or refuses** (ATM-631): `atm review create --task` takes a task whose
   own claim lapsed back into review (its note says so); one claimed by another agent, not started by it, blocked, done,
@@ -600,7 +644,7 @@ review watch catches up on what it missed, and atm knows whether it runs.
 - **Hidden files in reviews** (ATM-598): one path rule for every read: hidden files (`.github/`, `.gitignore`) are shown
   at their revision; `.git`, atm's folder, environment and key files stay refused (`docs/security-architecture.md`).
 - **The rendered Markdown view** (ATM-591, ATM-645): folds whole blocks as the source view folds lines (the blocks
-  near a change shown, the rest behind *Show n unchanged lines*), and is the document viewer's page itself
+  near a change shown, the rest behind _Show n unchanged lines_), and is the document viewer's page itself
   (`DocumentPage`, one component for both): the same paper, width and margins, as tall as its document and as wide as
   the viewer's.
 - The diffs follow the file tree's order (folders before the files beside them, each level by name), and so do the
@@ -613,6 +657,7 @@ review watch catches up on what it missed, and atm knows whether it runs.
 - The dashboard's page budget is 1.5 MiB (was 1 MiB), for drafts and what came after them (ATM-612).
 
 ### Fixed
+
 - **A review finds its task by the key it was written with** (ATM-594, ATM-630): reviews store and print the plain
   key; a decision that can't reach its tasks is refused, and a round checks its tasks first, as a decision does;
   `atm doctor` names a decided review whose task never got the decision, with the command to record it. A task whose
@@ -620,8 +665,8 @@ review watch catches up on what it missed, and atm knows whether it runs.
   filter, the approved live review that covers it, decisions, rounds, task removal and the review watch, which names
   it by its current key. A key a merge gave to another task is told apart by `tasks.json` at the review's own commit
   (its first round's, else the one that added its `review.md`); nothing is rewritten.
-- **Later rounds show what changed** (ATM-622): a later files round keeps the files the last one reviewed, and *since
-  an earlier round* never shows a file as deleted only because a files round didn't name it; `atm docs reviews` says
+- **Later rounds show what changed** (ATM-622): a later files round keeps the files the last one reviewed, and _since
+  an earlier round_ never shows a file as deleted only because a files round didn't name it; `atm docs reviews` says
   a round is the whole change as it now is.
 - A review atm can't read is listed as such, saying why, in `atm review list` (on stderr with `--json`, whose array is
   unchanged), the REST list (`unreadable: [{folder, reference, problem}]`), the Reviews tab and the task's details
@@ -635,12 +680,13 @@ review watch catches up on what it missed, and atm knows whether it runs.
   the page (ATM-605), and keep their room after tabs closed while scrolled (WebKit; ATM-639); another project chosen
   from a review's tab (the sidebar, the chooser) opens that project's page in the same tab, at its Reviews list
   (ATM-581).
-- A long *N need you* list scrolls in a small popup, without a scroll bar (*▲ N more* / *▼ N more*), every row still
+- A long _N need you_ list scrolls in a small popup, without a scroll bar (_▲ N more_ / _▼ N more_), every row still
   reached by the arrows (ATM-640).
 - A link to the task already open, written another way, puts its key in the address in place, keeping the history
   entry's state (ATM-641).
 
 ### Performance
+
 - **Large reviews** (ATM-587, `docs/review-performance.md`): highlighting takes turns, sides four at a time; far cards
   give back their content, long files are drawn in chunks at their height, and a revision is kept by the browser. On
   CompMD's CR-1 in WebKit, opening blocked 1.4 s (was 2-3.6 s), the last file drawn at 1.4-3.0 s (was 4.9 s).
@@ -655,6 +701,7 @@ review watch catches up on what it missed, and atm knows whether it runs.
   long review restyles only for the CompMD pages it shows (28 style reads, all CompMD's own, from 96).
 
 ### CI and development
+
 - **Testing every case** (ATM-580): the repository's tests scanned against AGENTS.md's model: Rust 432 to 837 tests,
   the CLI suite 663 to 814, dashboard unit tests 1,567 to 1,635; the claim rules tested in atm-lib, the layer that owns
   them. Ten known bugs are `todo` tests. The code review CLI tests are in `tests/scripts/reviews/` (the lifecycle,
@@ -677,6 +724,7 @@ Code reviews recorded in the project: agents open, wait for and answer reviews w
 in the dashboard and the app, with a diff viewer built on the document viewer. The skills use it instead of Crit.
 
 ### Added
+
 - **Code reviews in the task folder** (ATM-561 to ATM-563, `docs/code-review-design.md`): a review is a folder
   `.agentic-task-manager/reviews/CR-<n>-<4 hex>/` with `review.md` (a TOML header between `+++` lines, then the
   summary), `comments.md` (a `##` heading per chain, its quote, the comments as a nested list, `[ ]` / `[x]` on
@@ -704,23 +752,24 @@ in the dashboard and the app, with a diff viewer built on the document viewer. T
   `review.md` (field by field, the later `updated` when both changed), git's `%P` naming which; `atm doctor` reports
   unreadable reviews, stray lines, shared numbers and tasks linked to missing reviews.
 - **The reviews in the dashboard and the app** (ATM-573, ATM-574): a project's **Reviews** tab (search over titles,
-  summaries and comments; status, author, reviewer, task and branch filters; *Next review needing you*), and a
+  summaries and comments; status, author, reviewer, task and branch filters; _Next review needing you_), and a
   review's page at `/projects/<id>/reviews/CR-7` (`?round=`, `&against=`, `&file=`): a page of its own (in the app, a
   tab of its own), titled by the project's key, the reference and the title. **Overview** (the facts, the
   description, the rounds, the conversation), **Diffs** (the files as a tree beside a splitter, each file a card that
   folds once viewed, the round picker, Split or Unified, Source or Rendered, previous and next change and comment) and
   **Comments** (all, open, resolved). The diff viewer: a hover **+** on a line, dragged for several, the comment
   written under the lines; a selected comment marks its lines; resolve, reopen and reply in place; Markdown rendered
-  on the document viewer's page with its line numbers; keys `n` `p` `c` `C` `]` `[` `v`. *Submit review* (approve,
-  request changes, comment) becomes *Approve* once nothing is open.
+  on the document viewer's page with its line numbers; keys `n` `p` `c` `C` `]` `[` `v`. _Submit review_ (approve,
+  request changes, comment) becomes _Approve_ once nothing is open.
 - **Writes from the app and the browser** (ATM-572): the app's review commands and REST routes under
   `api/v2/workspaces/<w>/projects/<p>/reviews/…` (`POST reviews`, `PATCH` a review, `PUT` its tasks, `POST
-  decisions`, `POST comments`, `PATCH` a comment, `POST replies`), as the user; the browser's need the server's own
+decisions`, `POST comments`, `PATCH` a comment, `POST replies`), as the user; the browser's need the server's own
   `Origin`, this start's session token (the page's `atm-session` meta tag, an `X-Atm-Session` header) and a JSON
   body. Reads: `GET …/reviews`, `GET …/reviews/<CR>?round=&against=`, and `documents?path=&at=<revision>` (a file as a
   commit or tree has it); the app's `project_reviews`, `project_review`, and `document` with `at`.
 
 ### Changed
+
 - **The skills review with atm instead of Crit** (ATM-569): `atm-do-task` and `atm-loop-tasks` keep one background
   `atm review watch` a session, open a review for a `blocker` or `async` task, wait with `atm review wait`, and answer
   each comment (a reply, a fix, a new round); they never resolve a reviewer's comment or decide a review. Claude Code's
@@ -729,15 +778,17 @@ in the dashboard and the app, with a diff viewer built on the document viewer. T
   and a file at a revision), and the dashboard's `lib/documents` on a document source, kept apart from the task model
   (`boundaries.test.ts`). The file system helpers (git, lock, watcher) moved into the `atm-fs` crate.
 - The dashboard's page budget is 1 MiB (was 900 KiB), for the review pages.
-- A provisional key (`~ATM-12`) shows in italics with a small ⓘ whose tooltip says why, instead of a *draft* badge;
+- A provisional key (`~ATM-12`) shows in italics with a small ⓘ whose tooltip says why, instead of a _draft_ badge;
   in the dependency graph, in italics with the same tooltip.
 
 ### Fixed
+
 - A diff's revisions reach git only as resolved commits, never as a name git could read as an option, from the CLI
   too (ATM-572).
 
 ### CI and development
-- **Testing every case** (AGENTS.md *Testing conventions*): a unit's tests cover each case it has; unit tests isolate
+
+- **Testing every case** (AGENTS.md _Testing conventions_): a unit's tests cover each case it has; unit tests isolate
   their unit with hand-written fakes behind a trait (the REST routes on a fake atm-lib), integration tests go through
   the layers. The scan of the repo's tests is ATM-580, in the backlog.
 - The dev server (`pnpm run dev`) hands its page the API's session token (`/__dev/atm-session`), so changes work from
@@ -751,8 +802,9 @@ Keys follow-ups and housekeeping: keys in every line atm prints, a current Help,
 CI that runs on every push and caches its build, and the design of atm's own code reviews.
 
 ### Changed
+
 - **Tasks named by key everywhere atm prints for people** (ATM-557): `atm doctor`'s errors and warnings, `atm sprint
-  backlog`, the task a status change or `atm loop next` returns (also in `--json`, which has `key` beside `id`), and
+backlog`, the task a status change or `atm loop next` returns (also in `--json`, which has `key` beside `id`), and
   every line `output::for_people` prints: a UUID of one of the project's tasks shows as its key (a provisional one as
   `~ATM-12`).
 - **The Help and the dashboard's hints** (ATM-558): sprints instead of phases, workspaces, how atm updates, live
@@ -771,6 +823,7 @@ CI that runs on every push and caches its build, and the design of atm's own cod
   (Windows) instead of waiting 5 seconds first.
 
 ### Fixed
+
 - **`atm claim hold` on Windows** (ATM-482): the watcher followed pid 0 and outlived its shell; it finds the shell
   that ran atm (past Git Bash's forked copy of itself), and ends with it.
 - **The app's page could be embedded half-written** (ATM-559): two compiles of the app at once (`cargo test`,
@@ -778,6 +831,7 @@ CI that runs on every push and caches its build, and the design of atm's own cod
   as a build dependency pinned to tauri-macros' version (a test fails while `Cargo.lock` has two).
 
 ### CI and development
+
 - **The suite runs on Windows too** (ATM-482): the CLI's suite passes on CI's Windows runner and runs there on every
   run; the stress test isn't skipped there. The tests' Unix assumptions (file modes, paths in a shell line, an old
   server contacted) are guarded, and the dev-api test gives Vite 60 s to start on Windows.
@@ -790,6 +844,7 @@ CI that runs on every push and caches its build, and the design of atm's own cod
 - The lock's queue is tested on made-up times (a `Queue` type in `lock.rs`), not threads racing the clock.
 
 ### Docs
+
 - **Code reviews in atm** (ATM-337, `docs/code-review-design.md`, approved): reviews recorded in the project, live
   reviews, rounds, the diff viewer, agents listening; its follow-ups are in the backlog.
 - Dependabot alert #5 (`glib` < 0.20, ATM-560): analyzed in `docs/security-architecture.md` §5; only through Tauri's
@@ -805,6 +860,7 @@ format 2: atm 0.37.0 and older don't check the format, read it as valid and woul
 require 0.38.0.
 
 ### Added
+
 - **Task keys** (T-534, [ADR-007](docs/adr/ADR-007-task-keys-uuids-and-dependencies-across-projects.md)): every task
   has a UUID (v7, its `id`, the `uuid` crate) and a number, shown with the project's key as `ATM-123`.
   - The format (T-538): `meta.format` 2, `meta.key` (3 to 6 letters and digits), `key_history`, `next_number`;
@@ -834,6 +890,7 @@ require 0.38.0.
   skills twice. The support table is in `docs/better-way-to-distribute-atm.md` §5.
 
 ### Changed
+
 - **The CLI's output** (T-488, `docs/cli-output-design.md`): aligned columns, grouped sections, and styles on a
   terminal (`--color auto|always|never`, `NO_COLOR`); lines cut to the terminal's width there; a pipe and `--json`
   get plain text as before. `atm project status --all` shows every section.
@@ -845,6 +902,7 @@ require 0.38.0.
 - The dashboard's `package.json` pins pnpm 12.14.0 and Node 24 with `devEngines` (T-436).
 
 ### Fixed
+
 - **Task text can't drive the terminal** (T-556, found in this release's security review): the CLI drops control
   characters from what it prints for people, so an escape sequence in a task's name, note or description (a
   clipboard write, a window title, a screen clear) prints as plain text. `--json` is unchanged.
@@ -858,6 +916,7 @@ Updates and renames: the app's update shows its progress and restarts by itself,
 chapter recommends, the app called Agentic Task Manager, its sidebar and tabs reworked, and renames in the CLI.
 
 ### Added
+
 - **Renames** (T-496 to T-500), each in atm-lib, every reference following in `tasks.json` and the archive:
   - `atm sprint rename <old> <new>` (any state; tasks' `sprint` and `sprint_history`, other sprints' `report.to`);
   - `atm release rename <old> <new>` (tasks' and sprints' `release`; its name, state and dates stay);
@@ -866,8 +925,8 @@ chapter recommends, the app called Agentic Task Manager, its sidebar and tabs re
     one);
   - `atm project vocab rename status|type|priority <old> [<new>] [--label L]` (an entry's ID and/or label; tasks'
     status, type or priority and `meta.default_priority` follow; a project on the defaults gets the list written).
-  Each refuses an ID in use, one that isn't valid and an unknown one. The plan-sprint skill mentions
-  `atm sprint rename`.
+    Each refuses an ID in use, one that isn't valid and an unknown one. The plan-sprint skill mentions
+    `atm sprint rename`.
 - **Mark a release released by hand** (T-527): `atm release edit <id> --released [YYYY-MM-DD]` (today without a date)
   and `--planned`, for a release holding a task with no commit (a check done with the user). It names the tasks done
   but not merged, and refuses while one is open unless `--force`. `packaging/README.md`'s step 5 says when.
@@ -876,6 +935,7 @@ chapter recommends, the app called Agentic Task Manager, its sidebar and tabs re
   with an arrow moves the focused tab.
 
 ### Changed
+
 - **CompMD 0.7.0** (T-524, [ADR-006](docs/adr/ADR-006-compmd-0-7-bundle-one-build-for-both-hosts.md), replacing
   ADR-005), as its Tauri chapter recommends: one build (`vite.compmd.config.ts`, `out` and `source`) writes
   `compmd.js` and CompMD's bundle (manifest, frames, packs); the app embeds the bundle for `tauri-plugin-compmd` 0.7.0
@@ -897,6 +957,7 @@ chapter recommends, the app called Agentic Task Manager, its sidebar and tabs re
   is unchanged.
 
 ### Fixed
+
 - **The app's update** (T-526): `install_update` sends its progress on a channel (bytes every 256 KB, then
   installing), and the notice shows Downloading… X of Y MB with a bar, Installing…, Restarting…. The restart is its own
   command, `restart_app` (Tauri's `request_restart`), and a page still there after 10 s offers Restart now.
@@ -913,6 +974,7 @@ as they were, and what needs you on the app's icon and as notifications. The bro
 gets the faster project switches and the fixes.
 
 ### Added
+
 - **The app's windows come back as they were** (T-518, step 8, §7): each window's frame (place, size, maximized) and
   its tabs (addresses, order, the active one) are kept in `windows.json` in the app's data folder as they change, and
   opened again at the start; a link the app was started with opens in a new tab of the first window. A window closed
@@ -927,7 +989,7 @@ gets the faster project switches and the fixes.
   Project: 2 tasks need you"), not at the start nor while an app window is in front; off with Settings ▸ What needs
   you ▸ As notifications. Sent by the app from Rust with `tauri-plugin-notification` 2.8.0 (new dependency,
   approved); the page gets none of the plugin's permissions. One command for both, `needs_you(workspace, badge,
-  notify)` (`badge.rs`): the page says only which workspace it shows, the app reads the counts and the names itself.
+notify)` (`badge.rs`): the page says only which workspace it shows, the app reads the counts and the names itself.
 - **The app's Settings sheet** (T-517, step 7, §6): the menu's Settings… (⌘,; File ▸ Settings… on Windows and Linux)
   and the title bar's ⋯ open a sheet over the window (a Bits UI dialog, `dialogs/SettingsSheet.svelte`) with the
   mode, theme, document style and Reset this project's view, and a new switch, App icon ▸ Show what needs you (the
@@ -984,6 +1046,7 @@ gets the faster project switches and the fixes.
   checked on those platforms by T-519.
 
 ### Changed
+
 - **Switching to a project shown before is instant, and a tab keeps its name** (Hakan: the tab's title changed three
   times on a switch, settling where it started). A switch of project made the page fetch the workspace's list, then
   empty every view (the title "Task Dashboard"), then load the project from scratch, even one shown seconds before;
@@ -1003,7 +1066,7 @@ gets the faster project switches and the fixes.
   among the browser's tab switches.
 - **The app's windows** (T-511, step 1 of `docs/app-desktop-ui-design.md`): the groundwork for several windows and
   the page's own shell. The app's windows are `main` and `window-<n>`, both in the capability (`"windows": ["main",
-  "window-*"]`). Subscriptions belong to the window whose page made them: a page loading again or a window closing
+"window-*"]`). Subscriptions belong to the window whose page made them: a page loading again or a window closing
   ends only its own (`AppState::unwatch_window`, replacing `unwatch_all`), and `unsubscribe` ends only the calling
   window's. Links go to each window's page (`Links` by window); deep links and a second instance go to the window in
   front (the last focused), or a new one when none is open. Three new commands, each acting on the calling window:
@@ -1012,11 +1075,13 @@ gets the faster project switches and the fixes.
   dashboard's pages, checked as a deep link is.
 
 ### Fixed
+
 - **The overview's "N need you" list showed under the next card** when it ran past its own card (a long list, or a
   narrow window): a hovered card's lift (a transform) kept the list in the card's own layer. The card is now over the
   others while its list is open; `projects.spec.ts` checks the whole list is on top, with motion on.
 
 ### Development
+
 - **`cargo tauri dev` follows the dashboard's sources:** its `beforeDevCommand` starts `pnpm run watch:page`
   (`dashboard/build/watch-page.ts`), which builds the page again a few seconds after a change; the Tauri CLI's server
   reloads the window. A page change no longer needs a build and a restart.
@@ -1028,11 +1093,12 @@ as they happen instead of polling. The design for the app's desktop UI is accept
 (`docs/app-desktop-ui-design.md`, T-510); its steps are the next sprint.
 
 ### Added
+
 - **The app updates itself** (T-483): Tauri's updater (`tauri-plugin-updater` 2.14.1, approved, on the system's TLS,
   `native-tls`, so `deny.toml` needs no new license) reads `latest.json`
   from the latest published release, and the app offers a newer version in a bar (its What's new folded in it):
-  *Install and restart* downloads it, checks its signature against the public key built into the app, installs it and
-  restarts; *Not now* doesn't offer that version again. The page has two commands for it, `check_update` and
+  _Install and restart_ downloads it, checks its signature against the public key built into the app, installs it and
+  restarts; _Not now_ doesn't offer that version again. The page has two commands for it, `check_update` and
   `install_update`, not the plugin's API; it checks on start and at most every six hours. The release workflow signs
   the app's update archive with the updater key (`TAURI_SIGNING_PRIVATE_KEY` and its password, new secrets;
   `createUpdaterArtifacts` in `tauri.release.conf.json`) and writes `latest.json` (`packaging/updater-manifest.mjs`).
@@ -1040,6 +1106,7 @@ as they happen instead of polling. The design for the app's desktop UI is accept
   first version that can update itself, so the install is first checked end to end on the release after it.
 
 ### Changed
+
 - **The app reacts to changes instead of polling** (T-506): in the atm app the page subscribes to its workspace and
   the open project (`subscribe_workspace`, `subscribe_project`, T-456; `lib/api/changes.ts`) and reloads when the app
   says something in them changed, ending the subscriptions when it moves to another workspace or project. It also
@@ -1052,6 +1119,7 @@ as they happen instead of polling. The design for the app's desktop UI is accept
 - **CompMD 0.6.0** (`@compmd/processor`, `render`, `sandbox`, `vite`).
 
 ### Fixed
+
 - **Mermaid diagrams draw in the app** (T-503, ADR-005, replacing ADR-004): the sandbox's frames now come from
   CompMD's own Tauri plugin, `tauri-plugin-compmd` 0.6.0 (crates.io, pinned to the packages' version), whose frames
   name their scheme in their policy (WebKit reads a sandboxed frame's `'self'` on a custom scheme as matching nothing,
@@ -1072,7 +1140,7 @@ as they happen instead of polling. The design for the app's desktop UI is accept
   `the_app_starts_with_its_plugins`).
 - **The app's Homebrew cask installs** (T-509): 0.34.0's first `Casks/atm-app.rb` had `conflicts_with formula:`,
   which Homebrew refuses (a cask declares conflicts only with casks, the Cask Cookbook), so `brew install --cask
-  atm-app` failed. Its caveats now say to uninstall the `atm` formula first, and `depends_on :macos` replaces the
+atm-app` failed. Its caveats now say to uninstall the `atm` formula first, and `depends_on :macos` replaces the
   deprecated `depends_on macos: ">= :big_sur"` (Big Sur is older than any macOS Homebrew runs on). The tap's cask is
   written again for 0.34.0 by running the Homebrew workflow by hand.
 
@@ -1082,6 +1150,7 @@ The first atm app (macOS, a notarized DMG and a Homebrew cask), workspaces, and 
 data folder. Diagrams in the app wait for CompMD 0.6.0 (0.35.0, T-503).
 
 ### Changed
+
 - **atm's state moves to the platform's app data folder** (T-490, [ADR-003](docs/adr/ADR-003-workspaces.md) §2):
   `~/Library/Application Support/com.solo-swe.atm/` on macOS, `~/.local/share/com.solo-swe.atm/` (`$XDG_DATA_HOME`)
   on Linux, `%APPDATA%\com.solo-swe.atm\` on Windows, the folder the app's Tauri APIs name too; `ATM_STATE_DIR` puts
@@ -1107,6 +1176,7 @@ data folder. Diagrams in the app wait for CompMD 0.6.0 (0.35.0, T-503).
   AGENTS.md describe the layers without boot. Nothing users see changes.
 
 ### Added
+
 - **The app's security review** (T-461): `docs/security-architecture.md` gains boundary B7 (the app's window and its
   `atm://` links) and invariants I25–I29 (the capability is exactly the app's commands, the window's strict CSP, the
   commands are atm serve's reads, a deep link is only an address, the shipped app is the reviewed build with one
@@ -1119,7 +1189,7 @@ data folder. Diagrams in the app wait for CompMD 0.6.0 (0.35.0, T-503).
   the dashboard's pages (no other scheme, path, `..`, fragment or character an address doesn't hold) and sends its
   address on the page's channel (`subscribe_links`; the link that started the app waits for it). The page goes there
   only if it is one of its own pages (`lib/api/links.ts`): an address for its router, never fetched or run.
-- **The app's "Connect your agents" button** (T-458): in the atm app, the footer's *Connect your agents* opens a
+- **The app's "Connect your agents" button** (T-458): in the atm app, the footer's _Connect your agents_ opens a
   dialog (`?agents`) with each harness atm knows (Claude Code), whether it is found and connected, and a button that
   runs the same atm-lib code as `atm agents install` for it (the new `connect_agents` command, with `agents_status`),
   then lists every path it wrote and what it left alone. Opening the dialog only reads the status; nothing is written
@@ -1145,7 +1215,7 @@ data folder. Diagrams in the app wait for CompMD 0.6.0 (0.35.0, T-503).
   A project can be in several workspaces. **`atm project list|add|remove|prune` are removed**: use
   `atm workspace projects|add-project|remove-project|prune`. The `atm-serve` skill names the new commands, and its
   Claude Code pre-approvals narrow to the two reads (`atm workspace list`, `atm workspace projects`); `atm docs
-  commands` lists them. The dev server adds its projects with `atm workspace add-project`.
+commands` lists them. The dev server adds its projects with `atm workspace add-project`.
 - **Workspaces in the dashboard** (T-457, ADR-003 §5): addresses `/w/<w>/…` (`/w/<w>/projects/<id>/<tab>`,
   `/w/<w>/board`, …; without `/w/<w>`, `default`'s, so every link so far still opens), and `/` opens the workspace
   opened last. A workspace switcher sits next to the project selector when there is more than one. The dashboard reads
@@ -1175,6 +1245,7 @@ data folder. Diagrams in the app wait for CompMD 0.6.0 (0.35.0, T-503).
   `zvariant_derive`; no vulnerability), each with its reason (approved).
 
 ### Fixed
+
 - **A sprint whose name holds a comma can be chosen** (T-494): the Sprint filter in the address was a comma-separated
   list (`?sprint=a,b`), so "Library, gallery and blog" read back as two unknown sprints and the filter fell back to
   All tasks. It is now one `sprint=` per value (`?sprint=Foundations&sprint=backlog`), as HTML forms send a list;
@@ -1235,6 +1306,7 @@ a release's archives), with the dashboard and the skills embedded. 0.32.0 was th
 move as its entry and the README's "Moving from the plugin" say (T-484, the release).
 
 ### Removed
+
 - **The Claude Code plugin and the Python atm** (T-454): `plugin/` (the `/atm:*` skills' generated copies, the
   launcher and `atm.py`, its hooks, `plugin/CLAUDE.md`), `.claude-plugin/marketplace.json`, `atm-cli/` (its modules,
   `build.py`, `uv.lock`) and the dashboard's `build/python-copy.ts` and `pnpm run build:cli`. atm is the Rust binary
@@ -1243,8 +1315,9 @@ move as its entry and the README's "Moving from the plugin" say (T-484, the rele
   `prepare` script's `core.hooksPath`: run `git config --unset core.hooksPath` in an existing clone.
 
 ### Changed
+
 - **The skills are `/atm-…` everywhere** (T-454): atm's hints and messages (`Run /atm-create-tasks first`, `plan one
-  with /atm-plan-sprint`, `/atm-close-sprint`, `/atm-push`, `/atm-serve`), the dashboard's hints and Help, and the
+with /atm-plan-sprint`, `/atm-close-sprint`, `/atm-push`, `/atm-serve`), the dashboard's hints and Help, and the
   skills' own links; the skills no longer say that exit code 127 means Python is missing. `atm version`'s help says
   "atm's version".
 - **The checks follow the code** (T-454): `security-invariants.test.ts` scans the Rust sources (I5: no shell);
@@ -1277,6 +1350,7 @@ move as its entry and the README's "Moving from the plugin" say (T-484, the rele
   and the benchmark runs against the binary. The suite on Windows is T-480's (40 failures on CI's first run there).
 
 ### Fixed
+
 - **atm on Windows** (T-480): paths in atm's output and files use `/` and the real, long form of each folder (never an
   8.3 short name), so a file under the project is never "outside the repository" (atm-common's `pathtext`: `Shown`,
   `real`, `canonical`); `HOME` is the home folder when set, as on Unix; text files are LF in every checkout (a root
@@ -1286,6 +1360,7 @@ move as its entry and the README's "Moving from the plugin" say (T-484, the rele
   handful; it stays off there until T-482 (the `claim hold` watcher, serve, the dev server) and T-481 (stress).
 
 ### Added
+
 - **The public skills repo, `solo-swe/skills`** (T-453, [ADR-002](docs/adr/ADR-002-atm-public-skills-repo.md)):
   publishing a release runs `.github/workflows/skills.yml`, which puts the release's `skills/atm-*` (the portable core)
   and a README section into `solo-swe/skills`, the repo our apps share, and tags it `atm-v<version>`, so
@@ -1294,7 +1369,7 @@ move as its entry and the README's "Moving from the plugin" say (T-484, the rele
 
 ## [0.32.0] - 2026-11-06
 
-The sprint *Rust and distribution*: the groundwork for atm as an app that installs its own skills
+The sprint _Rust and distribution_: the groundwork for atm as an app that installs its own skills
 (`docs/better-way-to-distribute-atm.md`) and for the Rust port (`docs/porting-to-rust.md`).
 
 **The plugin's last release** (T-479). 0.33.0 is the Rust `atm` CLI on its own (`brew install solo-swe/tap/atm`, or
@@ -1305,12 +1380,14 @@ as `atm-do-task`, `atm-loop-tasks`, … in `~/.claude/skills/`, no longer `/atm:
 Task files, commands and options are unchanged. The README's "Moving to the atm CLI" has the steps.
 
 ### Changed
+
 - **Claims last without the plugin's hooks** (T-439): every atm command an agent runs renews its live claims once
   their last renewal is ten minutes old (as `claim heartbeat --auto` does; a command with `--agent` renews nobody's),
   and the default lease is two hours instead of 30 minutes (`meta.lease_minutes` still sets a project's own). A task
   back from review stays its agent's for that long too.
 
 ### Added
+
 - **`atm docs [<topic>]`** (T-440): reference for agents that matches the installed atm: `rules`, `commands`,
   `states`, `claims`, `tasks`. Written in `docs/agent/*.md`, built into `atm.py` (`atm-cli/atm/cli/agent_docs.py`,
   generated by `build.py`); `atm docs` lists the topics, `--json` gives them as data, an unknown topic exits 2.
@@ -1325,6 +1402,7 @@ Task files, commands and options are unchanged. The README's "Moving to the atm 
   `lib/agents.py`, so others (T-413) are an entry each. Opt-in only: nothing installs on its own.
 
 ### Development
+
 - **Release machinery for the atm CLI** (T-452, `packaging/README.md`): a `v*` tag runs
   `.github/workflows/release.yml`, which builds atm for macOS (arm64, x86_64; signed with the Developer ID and
   notarized), Linux (x86_64, arm64) and Windows and drafts a GitHub release with the archives and `SHA256SUMS`;
@@ -1344,7 +1422,7 @@ Task files, commands and options are unchanged. The README's "Moving to the atm 
   `rust-toolchain.toml` at 1.99.0, `deny.toml`) with a crate per layer under `crates/`, and `atm version` from the
   binary. CI's new `rust` job builds, lints and tests it on Linux, macOS and Windows, checks its dependencies with
   cargo-deny, and runs the CLI suite against the binary (`node tests/scripts/run.mjs --rust`; `pnpm run
-  test:scripts:rust`) with the tests it doesn't pass yet listed in `tests/scripts/rust-expected-failures.json`.
+test:scripts:rust`) with the tests it doesn't pass yet listed in `tests/scripts/rust-expected-failures.json`.
 - **The Rust atm reads a project** (T-444): the model and the vocabularies' checks (`atm-common`), reading
   `tasks.json` and the archive strictly with the task folder's symlink checks (`atm-db`, behind a store interface,
   with an in-memory store for tests), `task details` as text and `--json` (`atm-lib`, `atm-cli`), and the CLI's
@@ -1385,7 +1463,7 @@ Task files, commands and options are unchanged. The README's "Moving to the atm 
   highest, `meta.next_id` advanced) and followed in dependencies and `related`; the whole file refused, nothing
   written, for an unknown type, priority or sprint, a closed sprint, a bad label, review or `with`, a missing
   dependency (an archived one is fine) or a cycle; `created_by`, timestamps, the sprint's history, `--components
-  auto` and the components a task's files suggest (`atm-common` `components.rs`, globs matched as Python's
+auto` and the components a task's files suggest (`atm-common` `components.rs`, globs matched as Python's
   `fnmatchcase`). A note on a task in any status, at most 500 characters. Twenty-three more tests left the
   expected-failures list.
 - **`atm task review approve|request-changes|reject` in the Rust atm** (T-466): a review's decisions on the state
@@ -1453,7 +1531,7 @@ Task files, commands and options are unchanged. The README's "Moving to the atm 
   (`atm-lib` `check.rs`). The store gained `exists`, `create` and `raw`. Eighty-nine more tests left the
   expected-failures list; the one that checks the merge driver points at Python's launcher stays until the switch.
 - **`atm service` and its server in the Rust atm** (T-449): `atm service start|stop|status [--open] [--all] [--port]
-  [--dir] [--refresh]` (`atm-cli` `commands/maintenance.rs`, with `doctor`) starts the binary itself, detached, as
+[--dir] [--refresh]` (`atm-cli` `commands/maintenance.rs`, with `doctor`) starts the binary itself, detached, as
   `atm _serve <home> <port>`: one server per `ATM_HOME`, its record in `server.json`, the server lock so two starts
   start one, a stale record removed, `stop` ending only a server whose whoami confirms it (SIGTERM, then SIGKILL) and
   this folder's unrecorded ones, `--refresh` and every other command restarting an older dashboard on the same port
@@ -1488,7 +1566,7 @@ Task files, commands and options are unchanged. The README's "Moving to the atm 
   (the new dependency), with atm's values: task IDs with their names, sprints, releases, components, statuses, types,
   priorities, `task state`'s targets, docs topics and harnesses; `atm completion <shell>` prints the line that turns
   it on. Help texts lost the backticks a lint had put into them. `atm vcs pushed` and `atm component edit
-  --from-label` no longer write `"meta": null` into a task file without a meta. Scenarios hold the Rust text as
+--from-label` no longer write `"meta": null` into a task file without a meta. Scenarios hold the Rust text as
   `expectRust` until the switch. All but one test (the merge driver's path, at the switch) left the
   expected-failures list.
 - **The skills' one source is `skills/atm-*/SKILL.md`** (T-441), portable to any agent harness: frontmatter `name`
@@ -1501,9 +1579,10 @@ Task files, commands and options are unchanged. The README's "Moving to the atm 
 
 ## [0.31.0] - 2026-11-06
 
-The sprint *CLI ergonomics* (release 0.31.0).
+The sprint _CLI ergonomics_ (release 0.31.0).
 
 ### Changed
+
 - **atm's commands are a tree of groups** (T-412–T-425, `docs/improving-atm-cli-ergonomics.md`), built with Typer
   on Click (`atm-cli/atm/cli/main.py`): `task` (`list`, `details`, `deps`, `add`, `edit`, `note`, `state`,
   `review`), `loop` (`next`), `claim` (`list`, `heartbeat`, `hold`), `vcs` (`commit`, `pr`, `pushed`, `repository`),
@@ -1518,7 +1597,7 @@ The sprint *CLI ergonomics* (release 0.31.0).
   `lib/status.py`). It refuses options that aren't for the change (`--commit: not for in_progress (start)`) and asks
   for the ones it needs. The agent comes from `--agent`, `ATM_AGENT` or the session, as before.
 - **A review's decisions are `atm task review approve <id> [--note]`, `request-changes <id> --reason` and `reject
-  <id> --reason`** (T-425, T-438): the decision first, so a permission rule tells them apart. No skill pre-approves
+<id> --reason`** (T-425, T-438): the decision first, so a permission rule tells them apart. No skill pre-approves
   them (I23). Each leaves the task in review with its `review_state` (`approved`, `changes_requested`, `rejected`)
   and opens one way out, which atm guards for agents and people alike: approved, `done` (or `in_progress` for what
   is left); changes requested, `in_progress`; rejected, `todo` (its work dropped; atm-lib `drop_task`) or
@@ -1591,14 +1670,16 @@ The sprint *CLI ergonomics* (release 0.31.0).
   the hooks on pnpm 12.14.0.
 
 ### Added
+
 - **`atm claim hold <id> [--max MINUTES] [--every SECONDS]`** (T-437): keeps a claim alive while the shell that ran it
   lives (`atm claim hold T-1 && npm test`), and runs nothing. It renews the claim (refused when it isn't yours), leaves
   a detached watcher and returns; the watcher renews three times per lease (at least once a minute) and stops when
   the shell ends (checked by its pid and start time), a renewal fails (the claim was released, finished or taken
   over), or `--max` is up (240 minutes by default, at most 720). `--json`: `{task, claim, watcher, watching,
-  until}`. The skills pre-approve it and use it before long commands.
+until}`. The skills pre-approve it and use it before long commands.
 
 ### Removed
+
 - **The old flat commands** (`atm start`, `done`, `review`, `block`, `show`, `list`, `sprints`, `commit`, `serve`,
   `check`, …): "No such command". No aliases.
 - **`atm loop run <id> -- <command>`** (formerly `atm run`, T-437): atm runs no command it is given (I24,
@@ -1606,14 +1687,16 @@ The sprint *CLI ergonomics* (release 0.31.0).
 - **`atm2`** and its launcher: the tree is `atm`.
 
 ### Docs
+
 - **ADR-001**: filtering and search stay in the dashboard (T-435). The coding guides (`docs/guides/`) are linked from
   `AGENTS.md`.
 
 ## [0.30.0] - 2026-11-04
 
-The sprint *Viewer fixes* (release 0.30.0).
+The sprint _Viewer fixes_ (release 0.30.0).
 
 ### Added
+
 - **`atm commit <id> --dir FOLDER`** (T-405, repeatable, beside `--file`): every change git lists under the folder
   (modified, new, deleted, renamed), for a generated folder the task rebuilt, such as CompMD's runtime after an
   upgrade (T-398 named 230 files one by one). Refused for the repository's root or above, a path outside it, the task
@@ -1623,6 +1706,7 @@ The sprint *Viewer fixes* (release 0.30.0).
   `/atm:do-task`, `/atm:loop-tasks` and `plugin/CLAUDE.md` say when to use it.
 
 ### Changed
+
 - **CompMD 0.5.0** (T-406): `@compmd/processor`, `render`, `sandbox` and `vite` at 0.5.0, the runtime in
   `plugin/assets/compmd/0.5.0/` (0.4.0's removed). Its frames speak frame protocol version 4, so page and frames ship
   together; Shiki and Temml ship once, beside the frames (`highlight.js`, `math.js`), not also beside `compmd.js`.
@@ -1636,6 +1720,7 @@ The sprint *Viewer fixes* (release 0.30.0).
   `onblocks`.
 
 ### Fixed
+
 - **The document viewer's contents stay readable with many headings**: the list's entries were squeezed to fit its
   height (a flex column whose entries' `overflow: hidden` let them shrink); now each keeps its height and the list
   scrolls.
@@ -1658,10 +1743,11 @@ The sprint *Viewer fixes* (release 0.30.0).
 
 ## [0.29.0] - 2026-11-03
 
-The sprint *Document Viewer* (release 0.29.0): open the documents and files a task refers to inside the dashboard
+The sprint _Document Viewer_ (release 0.29.0): open the documents and files a task refers to inside the dashboard
 (`docs/compmd-viewer-design.md`).
 
 ### Added
+
 - **A project's files for the document viewer** (T-392): `atm serve` answers
   `api/v1/projects/<id>/documents?path=` (what the file is, and the CompMD document atm wraps it in: Markdown as it
   is, code in a fence of its language, an image as a Markdown image) and `…/files?path=` (an image's bytes). Read-only
@@ -1734,6 +1820,7 @@ The sprint *Document Viewer* (release 0.29.0): open the documents and files a ta
   opens in a new tab, without access to the page.
 
 ### Changed
+
 - **CompMD 0.4.0** (T-398): `@compmd/processor`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` 0.4.0 (the
   Mermaid pack stays 0.1.1); the runtime is `plugin/assets/compmd/0.4.0/`. **Math typesets** (Temml, as MathML) in
   task text, Help, What's new and documents, which 0.28.0 showed as TeX; **code blocks are highlighted** by CompMD
@@ -1745,11 +1832,12 @@ The sprint *Document Viewer* (release 0.29.0): open the documents and files a ta
 
 ## [0.28.0] - 2026-11-03
 
-The sprint *Rich Markdown* (T-284 to T-397): task text renders with CompMD (`docs/compmd-rendering-design.md`). Also
+The sprint _Rich Markdown_ (T-284 to T-397): task text renders with CompMD (`docs/compmd-rendering-design.md`). Also
 designed in it: opening referenced documents in a viewer (T-336, `docs/compmd-viewer-design.md`; built by the backlog
 tasks T-391 to T-396).
 
 ### Added
+
 - **Task text renders with CompMD** (T-284): the details panel renders a task's description, notes, the review note
   and a blocked task's questions with CompMD (Markdown with components) instead of the dashboard's own Markdown subset:
   GFM tables, task lists, strikethrough, footnotes, nested lists, alerts, and CompMD's layout and control components.
@@ -1765,6 +1853,7 @@ tasks T-391 to T-396).
   text renders.
 
 ### Changed
+
 - **`atm serve` serves the plugin's assets at `/assets/`** (T-284, T-285): the CompMD runtime
   (`plugin/assets/compmd/<version>/`: `compmd.js` and the processor's WebAssembly), the sandbox's frame documents and
   the Mermaid pack's module, built by `@compmd/vite` from `dashboard/compmd.config.json`. GET and HEAD only; `.js`,
@@ -1778,7 +1867,7 @@ tasks T-391 to T-396).
 - **One Markdown renderer:** Help (`docs/help.md`) and What's new (`plugin/WHATS-NEW.md`) render with CompMD too,
   loaded the first time one of them opens; the dashboard's own Markdown parser (`src/lib/markdown.ts`,
   `Markdown.svelte`) is gone. Tooltips and card excerpts show text without its marks (`src/lib/plain-text.ts`). The
-  single file is 9 kB smaller. About names what renders Markdown (*Rendering*: CompMD, with its version, license and
+  single file is 9 kB smaller. About names what renders Markdown (_Rendering_: CompMD, with its version, license and
   site, read from the installed package at build time), and Help links CompMD's and Mermaid's sites where it
   describes task text, and draws its diagram example.
 - **Help and What's new are one kind of dialog** (`Dialog.svelte`'s `scrollItem`): the title stays, with a hairline
@@ -1798,7 +1887,8 @@ tasks T-391 to T-396).
   fixed release yet; neither ships with the plugin.
 
 ### Fixed
-- **An ⓘ explanation near a popup's right edge was cut off** (Activity's *Where the time went*): the popover now moves
+
+- **An ⓘ explanation near a popup's right edge was cut off** (Activity's _Where the time went_): the popover now moves
   left to fit inside what clips it (`InfoTip.svelte`).
 - **`atm serve` lost track of running servers** (T-390): `stop` removed the server's record after five seconds even
   when the server was still running, and two `atm serve` at once (two sessions' hooks) could each start one, the
@@ -1809,19 +1899,21 @@ tasks T-391 to T-396).
   the folder's path): `status` reports it (`unrecorded` in `--json`), `stop` stops it.
 
 ### Known
+
 - Math shows as its TeX source: `@compmd/sandbox`'s host mode doesn't typeset it yet (a CompMD fix to come).
 
 ## [0.27.0] - 2026-11-03
 
-The sprint *Layered Architecture* (T-360 to T-388): atm-cli rebuilt in layers (`docs/layered-architecture.md`).
+The sprint _Layered Architecture_ (T-360 to T-388): atm-cli rebuilt in layers (`docs/layered-architecture.md`).
 Commands, their output, exit codes and files are unchanged unless listed below; the atm-cli suite checked that at
 every step.
 
 ### Added
+
 - **A malformed task file no longer blanks the dashboard** (T-377): the dashboard reads the project leniently and
   shows what atm finds wrong in a footer notice, with the details in a list. Entries that aren't tasks are left out,
   tasks with bad IDs stay, a dependency list that isn't a list shows as the IDs it can read, and unusable vocabulary
-  lists fall back to the defaults. A task with a problem is never *ready* (`derived.problems`, and `problems` on the
+  lists fall back to the defaults. A task with a problem is never _ready_ (`derived.problems`, and `problems` on the
   response). Commands still refuse such a file. `atm list --derived [--tolerant]` prints the same views as JSON.
 - **`GET api/v1/projects/<id>/tasks`** (T-364, T-365, T-372): a project's tasks as views `{task, derived}`, where
   `derived` holds atm's own kind, readiness, `waiting_for`, effective review mode and release, stage and problems.
@@ -1840,6 +1932,7 @@ every step.
   and the `atm status` report.
 
 ### Changed
+
 - **atm-cli is built in layers** (T-361 to T-376, T-378 to T-381, T-385): common, host, db, vcs, atm-lib, boot, cli
   and api, each in its own folder. The build refuses any import the layer rule forbids. Every command and the REST
   API go through atm-lib, and only `host/` runs git.
@@ -1854,11 +1947,12 @@ every step.
 
   Worktree copies (`worktrees.json`) now give their tasks as `{task, derived}` views, computed in their own
   worktree. Every request the dashboard makes goes through `src/lib/api/http.ts` (T-365).
+
 - **One meaning of "the branch"** (T-385): with a detached HEAD, the short commit ID is used wherever a branch is
   shown: claims, the project summary's `git.branch`, `working` and the worktree list. A repository with no commit
   yet reports its branch (e.g. `main`) instead of none.
 - **Status changes are conditional writes** (T-368): when two agents start the same task at once, one gets it and
-  the other gets *claimed*. `tasks.json` is written only when its data changed (T-369), so a read-only `atm next`
+  the other gets _claimed_. `tasks.json` is written only when its data changed (T-369), so a read-only `atm next`
   doesn't make open dashboards reload.
 - **The server checks the task folder's symlinks on every request** (T-374), not once at start: a file linked after
   the server started is refused too, and a task folder with a linked file is refused whole.
@@ -1867,10 +1961,12 @@ every step.
   server's Content-Security-Policy plus what Vite needs.
 
 ### Removed
+
 - **The raw routes `p/<id>/tasks.json` and `p/<id>/tasks-archive.json`** (T-374): they answer 404. A 0.26.0 page left
   open across the update keeps its board and offers the reload (checked in T-388).
 
 ### Fixed
+
 - **`atm serve` could judge a project by another project's archive** (T-378): the archive lookup was global. Each
   project now uses its own.
 - **The dashboard showed a task as waiting on an archived dependency** (T-366): an archived task counts as done, as
@@ -1880,20 +1976,21 @@ every step.
 ## [0.26.0] - 2026-11-02
 
 ### Added
+
 - **`atm archive` says what stays, and why** (T-352, found in T-277): after what moves (or would, with `--dry-run`),
   a line on the finished tasks kept in `tasks.json`, grouped by reason: in an open PR, finished in the last
   `keep_days` days, finished on or after `--before`, not in the `--sprint` chosen (`kept: [{id, reason}]` in
   `--json`).
 - **`atm unarchive` says when the next archive moves a task back, and what a wrong ID is** (T-357, found in T-277):
   a task brought back that is still finished and old gets a line saying the next `atm archive` moves it back unless
-  reopened (`moves_back` in `--json`); an ID it can't bring back is named as *already in tasks.json* or *no such
-  task*, instead of one list for both.
-- **`atm deps` lists archived dependents** (T-358, found in T-277): *is waited on by* also names the archived tasks
-  that depended on the task, marked `(done, archived)` as the *waits for* side already marks them (also in `--json`).
+  reopened (`moves_back` in `--json`); an ID it can't bring back is named as _already in tasks.json_ or _no such
+  task_, instead of one list for both.
+- **`atm deps` lists archived dependents** (T-358, found in T-277): _is waited on by_ also names the archived tasks
+  that depended on the task, marked `(done, archived)` as the _waits for_ side already marks them (also in `--json`).
 - **`atm --dir PATH <command>`** (T-351, or `--dir=PATH`): runs any command on the project at PATH, as if started
   there (relative paths in the command count from PATH), without changing directory first; a missing folder is an
   error. `atm serve --dir` keeps its own meaning.
-- **Graph auto-fit** (T-341): *Auto* (`#graph-auto-fit`, on by default, saved as `graphAutoFit`) refits the graph
+- **Graph auto-fit** (T-341): _Auto_ (`#graph-auto-fit`, on by default, saved as `graphAutoFit`) refits the graph
   when the filters, data, Hide/Dim or panel size change; panning or zooming turns it off.
 - **Fit All or Matches** (T-341): `#graph-fit-all` (F) and `#graph-fit-matches` (Shift+F, without the grayed-out
   tasks; disabled when the same). The last one pressed is what auto-fit fits (`graphFitTarget`). `fitBox`, `nodesBox`.
@@ -1908,13 +2005,13 @@ every step.
   `/atm:plan-sprint` mentions it, for when the user asks.
 - **Open tasks left in closed sprints** (T-330): `atm status` warns about them (`open_in_closed_sprints` in
   `--json`), `atm check` warns about each, and `atm reopen` of a task in a closed sprint suggests `atm move <id> --to
-  backlog` or `--to active` (`hint` in `--json`), moving nothing. `/atm:plan-sprint` shows them first as candidates.
+backlog` or `--to active` (`hint` in `--json`), moving nothing. `/atm:plan-sprint` shows them first as candidates.
 - **An Agents tab on the Projects Overview** (T-333, `#overview&view=agents`, remembered as `overviewTab`): every shown
   project's agents on one timeline, a lane per agent or person across projects naming the projects it worked in, a
   bar opening its task in its project. It reads each project's `tasks.json` and `claims.json` while shown
   (`lib/overview-agents.ts`; conditional on refresh), with its own zoom and Live. `AgentsTab` takes a timeline, view
   state and click handler. A project's own `#view=agents` no longer changes the overview's remembered tab.
-  The overview's *Active only* is now *Hide inactive projects (N)*, the same setting, shown only when a project would
+  The overview's _Active only_ is now _Hide inactive projects (N)_, the same setting, shown only when a project would
   be hidden; the separate "N inactive projects hidden" note is gone.
 - **Activity on the Projects Overview** (T-328): the title bar's Activity chart and popup for every shown project
   together (statuses read by kind, task IDs as "Project: T-1"), its own period, and a task opening in its project.
@@ -1931,17 +2028,18 @@ every step.
   in `lib/overview-data.ts`. The shipped file's size guardrail goes from 525 to 550 KiB (T-342 trims).
 
 ### Changed
+
 - **Archive tests** (T-359, after T-277): scenarios for archiving a second time (the archive grows, `meta.archived`
   counts all), archiving with nothing to move, bringing back several tasks at once and `list --archived --json`;
-  component tests for the subtitle's archived toggle and the List's *N archived tasks hidden* (new
+  component tests for the subtitle's archived toggle and the List's _N archived tasks hidden_ (new
   `TaskGrid.component.test.ts`).
 - **The Omniboard shows the active sprints by default** (T-340): each project's active sprint's tasks, with their own
-  counts and *+ N more*, from the new `board_active_sprint` in `api/projects` summaries (`null` without an active
-  sprint; `atm summary` too). *All tasks* (`#board-scope`, remembered as `boardScope`) shows every task, as before; a
+  counts and _+ N more_, from the new `board_active_sprint` in `api/projects` summaries (`null` without an active
+  sprint; `atm summary` too). _All tasks_ (`#board-scope`, remembered as `boardScope`) shows every task, as before; a
   note names the projects without an active sprint. An older server's summary falls back to the whole board.
 - **Graph toolbar** (T-341, `.graph-toolbar`): grouped, with segmented switches and a compact zoom; under 920 px the
   hint hides and the toolbar wraps. e2e runs with `reducedMotion: 'reduce'`; `openDashboard(…, { graphAutoFit:
-  false })` opens a project without auto-fit. The shipped file's size guardrail goes from 500 to 525 KiB (T-342 looks
+false })` opens a project without auto-fit. The shipped file's size guardrail goes from 500 to 525 KiB (T-342 looks
   for what makes the file grow).
 - **The tabs sit right under the title bar** (T-334), 12 px below the subtitle instead of 38 px (`.topbar`'s bottom
   padding and margin), on the overview and on a project's page alike; `.landing` lost its 24 px top padding.
@@ -1953,12 +2051,13 @@ every step.
   someone else) finished it, when it was done, started or created, and its work time. One column under 760 px.
 - **A new project card on the overview** (T-335, `ProjectCard`): some depth (a soft shadow, a light top edge, a lift on
   hover); a title band with the name on one line, a hairline under it and the 14-day sparkline at its right; what needs
-  you as a badge on the card's top-right corner; the active sprint's ring marked; quiet labels (*Sprint*, *Now*,
-  *Next*) and the last finished task led by its time; the stats line as a caption under the sprint line. The task at
+  you as a badge on the card's top-right corner; the active sprint's ring marked; quiet labels (_Sprint_, _Now_,
+  _Next_) and the last finished task led by its time; the stats line as a caption under the sprint line. The task at
   work (or next up) is a mini task card on a stack of tilted cards, one per other task in progress or ready (at most
-  three, from the summary's board counts), with *+ N more*. A card with nothing to show centers its note.
+  three, from the summary's board counts), with _+ N more_. A card with nothing to show centers its note.
 
 ### Fixed
+
 - **A dependency on an archived task** (T-356, found in T-277): `atm add` (`--dep`, or `dependencies` in
   `--json-file`) and `atm edit --add-dep` accept an archived task, as `atm check` does (it counts as done); before,
   they said it didn't exist. An ID in neither file is still refused.
@@ -1967,8 +2066,8 @@ every step.
 - **The Projects Overview counts each project's archive** (T-355, found in T-277): its Activity, Progress and Agents
   load each project's `tasks-archive.json` with its `tasks.json` (conditionally; a missing one is empty) and count the
   history as the project's own pages do (`withArchive`: a task in both files is the live one).
-- **The archive one click away** (T-354, found in T-277): the subtitle's *N archived* is a toggle for Include archived
-  (*showing N archived* while on, `aria-pressed`), and the List ends with *N archived tasks hidden · show*; before,
+- **The archive one click away** (T-354, found in T-277): the subtitle's _N archived_ is a toggle for Include archived
+  (_showing N archived_ while on, `aria-pressed`), and the List ends with _N archived tasks hidden · show_; before,
   only the checkbox at the foot of the Filters popup showed them.
 - **The Activity popup's periods and hover** (T-350): a period still running (Today, This week, This month) spans
   all of it on the charts' time axis, what's to come empty (`rangeAxis`): on a Monday, This week was one bar across
@@ -1984,11 +2083,11 @@ every step.
 - **Projects Overview has an icon in the project selector** (T-348): a grid (`layout-grid`), where each project shows
   its logo.
 - **The Omniboard's Active sprints shows the sprints' tasks, no more, no less** (T-349): its To Do column was the
-  loop's list, missing the tasks done with you and those waiting on dependencies (and, in *All tasks*, every other
+  loop's list, missing the tasks done with you and those waiting on dependencies (and, in _All tasks_, every other
   sprint's), and Done held only the last 24 hours. Now To Do has every to-do task (`todo_order`: the ready ones in the
-  loop's order first, then with you, then waiting; a card says *With you* or *Waits on T-…*, from `with_user` and
-  `waiting_for`), and the active sprints' Done every finished task of them. *All tasks* keeps the last 24 hours'
-  Done. The column is *To Do*, not *To Do · ready*.
+  loop's order first, then with you, then waiting; a card says _With you_ or _Waits on T-…_, from `with_user` and
+  `waiting_for`), and the active sprints' Done every finished task of them. _All tasks_ keeps the last 24 hours'
+  Done. The column is _To Do_, not _To Do · ready_.
 - **“Needs you” counts only what you can take up now** (T-347): a to-do task to do with you (`with: user`) counts only
   when it is in the active sprint (any, without one) and its dependencies are done; before, every such task did, also
   in planned sprints and the backlog. Reviews and questions for you count as before. The same in `atm summary`
@@ -1999,29 +2098,32 @@ every step.
 ## [0.25.0] - 2026-11-01
 
 ### Fixed
+
 - **The sprint table lists the active sprint first** (T-323): the open sprints follow the loop's order (the active
   one, the planned ones, the backlog), as the table says, not the order they were added in; a sprint started after
   others were planned was listed after them. The Progress panel's sprint rings follow the same order.
 
 ### Added
+
 - **`atm components`** (T-324): lists the project's components (`meta.components`) with their label, globs, review
   mode and how many tasks have them, archived ones too. **`atm components add <id> [--label T] [--path GLOB]...
-  [--review MODE] [--from-label L] [--assign]`** defines one in a single locked write: `--from-label` turns a label
+[--review MODE] [--from-label L] [--assign]`** defines one in a single locked write: `--from-label` turns a label
   into the component on every task, in `tasks.json` and `tasks-archive.json`, and drops it from `meta.labels` (its
   text becomes the component's label); `--assign` also gives it to every task whose files its globs match. For
   projects that marked their parts with labels before components existed. It refuses a component already there, a
-  bad ID or glob, and a label no task has (a typo), writing nothing. `plugin/CLAUDE.md` lists it among the *Define*
+  bad ID or glob, and a label no task has (a typo), writing nothing. `plugin/CLAUDE.md` lists it among the _Define_
   commands.
 - **`atm components edit <id> [--label T] [--add-path GLOB]... [--review MODE] [--from-label L] [--assign]`**
   (T-326): changes an existing component the same way, so a second label can move onto it (`--label` and `--review`
   empty remove them); it refuses an unknown component, naming them.
 
 ### Changed
+
 - **The scope bar replaces the sprint header** (T-323, SR-7.2): the Kanban, List and Graph open on the active sprint,
   and the bar above them (`#scope-bar`) says which tasks they show, kept in step with the Sprint filter. Its menu
   (`#scope-trigger`) picks one: the active sprint, a planned one, the backlog, all tasks, or one of the last five
-  closed; several, picked in the filters, show as *Filtered: N selected*. It carries the one progress figure for its
-  tasks, and *showing N, filtered* (with ✕ to clear the other filters and the search) when they narrow the board
+  closed; several, picked in the filters, show as _Filtered: N selected_. It carries the one progress figure for its
+  tasks, and _showing N, filtered_ (with ✕ to clear the other filters and the search) when they narrow the board
   further. Hints name the skill to run next: close the sprint (`/atm:close-sprint`) once its work is done, with its
   release ready to ship and the backlog to pull from; settle what's in review or blocked first; start a planned
   sprint, or one at all when none is active (`/atm:plan-sprint`). A project without sprints has no bar. The Sprint
@@ -2037,11 +2139,11 @@ every step.
   in order, the backlog (with how to plan it, `/atm:plan-sprint`), then the closed ones folded into one row
   (`#list-closed-toggle`; open while a search or filter narrows the list, and in a project not migrated yet, whose
   finished phases are read as closed sprints). Each section's header has its tasks, how
-  many are done and the sprint's goal. *Group* (`#list-group`) also groups by label or by component, as
+  many are done and the sprint's goal. _Group_ (`#list-group`) also groups by label or by component, as
   `/atm:plan-sprint` groups the backlog, or not at all; it is part of the saved view (`listGroupBy`,
   `listShowClosed`). Group and Order sit at the scope bar's end, like the Kanban's options.
 - **The Progress tab opens the burndown on the active sprint** (T-323): its tasks, since it started, its due date
-  marked; *Show all sprints* and the range buttons still widen it, and with no active sprint it shows them all. The
+  marked; _Show all sprints_ and the range buttons still widen it, and with no active sprint it shows them all. The
   focus is `:active` in the saved view (`progressSprint`), so it follows the next sprint; views saved before this
   version without a focus take it too.
 - **Velocity** (T-323, `#velocity`): under the sprint table, a bar per closed sprint, the last ten in order, with the
@@ -2057,19 +2159,19 @@ every step.
   with the charts; the button's badge (`#filters-badge`) counts the groups that narrow the board. It opens a popup
   (`#filter-panel`): how many tasks match (`#match-count`) and what is selected (`.filter-chip`), one line per group
   with its most used values first and the rest behind "+N" (Labels with a find box once there are more than ten), and
-  *Clear filters* at its top (`#clear-filters`: the other filters and the search; the sprint stays, it is the scope
-  bar's), and Include archived at its foot. *Reset view* (`#reset-view`), which forgets the whole saved view (filters,
-  tab, each tab's options and zoom), moved to the settings menu as *Reset this project's view*. Values are quiet text
+  _Clear filters_ at its top (`#clear-filters`: the other filters and the search; the sprint stays, it is the scope
+  bar's), and Include archived at its foot. _Reset view_ (`#reset-view`), which forgets the whole saved view (filters,
+  tab, each tab's options and zoom), moved to the settings menu as _Reset this project's view_. Values are quiet text
   chips with a muted count, a selected one tinted; there
-  is no "All" chip any more: nothing selected is all, and a group with a selection has *clear* by its name. The search
+  is no "All" chip any more: nothing selected is all, and a group with a selection has _clear_ by its name. The search
   is a magnifier until used. Escape or a click outside closes it. The scope bar's note names what narrows
   the board: "showing 12, filtered: Type Feature · Labels ux ✕".
 - **A ⋮ settings menu** (T-323, `#settings-btn`, `#settings-menu`) at the title bar's right end holds auto-refresh
-  (on/off, the interval, when it last loaded), mode, theme and, on a project's page, *Reset this project's view*. The
+  (on/off, the interval, when it last loaded), mode, theme and, on a project's page, _Reset this project's view_. The
   reload button stays beside it, showing the auto-refresh state; the separate refresh and appearance menus are gone.
 - **The Kanban's toolbar row is gone**: its completion ring of the tasks shown repeated the scope bar's progress, and
-  its options (*Group by sprint*, only when the board shows more than one sprint, and *Show skipped*) moved to the
-  scope bar's end. A project without sprints keeps *Show skipped* above the board.
+  its options (_Group by sprint_, only when the board shows more than one sprint, and _Show skipped_) moved to the
+  scope bar's end. A project without sprints keeps _Show skipped_ above the board.
 - **The sprint is in the URL** (T-323): `#sprint=active`, `#sprint=Foundations,backlog` or `#sprint=all` opens the
   board on those sprints (names in any case; unknown ones, like a renamed sprint in an old link, are dropped). Picking
   a sprint in the scope bar or the filters writes it, so the address shares what is shown and Back returns to the
@@ -2079,8 +2181,8 @@ every step.
   has a **By component** table (`#component-table`) for the focused sprint, or all: done, progress and what is left
   per component, tasks in none last; a row filters by its component. The Project tab lists the components with their
   task counts and globs.
-- **The Project tab shows sprints, not phases**: its Vocabulary has *Sprints* (the active one ▶, the planned ones,
-  the backlog, the closed ones folded) and its Stats *N sprints · M closed*.
+- **The Project tab shows sprints, not phases**: its Vocabulary has _Sprints_ (the active one ▶, the planned ones,
+  the backlog, the closed ones folded) and its Stats _N sprints · M closed_.
 - **Planned and closed sprints** (T-323): a planned sprint's hint says it starts once the active one is closed
   (`/atm:close-sprint`, then `/atm:plan-sprint`); a closed sprint's board folds its empty columns into slim strips so
   Done gets the width, its cards in a grid, and its release reads "released" once shipped.
@@ -2098,6 +2200,7 @@ into sprints, and atm 0.23 or older reads a migrated `tasks.json` as tasks witho
 priority alone, `--phase` would select nothing; nothing is lost or rewritten).
 
 ### Changed
+
 - **The skills end tasks by their review mode** (T-315, SR-5.4, SR-4.4): `/atm:do-task` and `/atm:loop-tasks` run
   `atm done` and follow the mode instead of reading "a review is asked for" from descriptions: `none` and `batch`
   are done (a `batch` note is what the end-of-sprint review checks); `blocker` and `async` go to review, `blocker`
@@ -2110,14 +2213,14 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
   go in with `"sprint"` (or none, the backlog). It pre-approves `atm sprints` and `atm backlog` instead of
   `atm phases`. `atm add` no longer needs a phase.
 - **Sprints in the detail panel, the header and the overview** (T-298, SR-7.6, SR-7.7, SR-4.5): the detail panel's
-  phase badge is the task's sprint (or *Backlog*, `#detail-sprint`), with its effective release
-  (`#detail-release`), and a *Sprint history* when it was in more than one, flagged once carried twice. The header
+  phase badge is the task's sprint (or _Backlog_, `#detail-sprint`), with its effective release
+  (`#detail-release`), and a _Sprint history_ when it was in more than one, flagged once carried twice. The header
   counts sprints and the backlog ("12 tasks across 3 sprints · 2 in the backlog"). `atm serve`'s project summary adds
   `active_sprint` (with progress, due date and goal) and `recent_sprints` (up to four: the open ones, then the latest
   closed), and its `next` follows the loop's default selection (the active sprint); a project card with sprints
   shows rings for them and the active sprint's line ("Ada Lovelace — 1 / 3 · due in 3 days", or "No active
   sprint"). Projects without sprints lost their phase rings with T-320 (Removed, below).
-- **Kanban: Group by sprint** (T-296, SR-7.3) replaces *Group by phase* (`#kanban-group-by-sprint`): one lane per
+- **Kanban: Group by sprint** (T-296, SR-7.3) replaces _Group by phase_ (`#kanban-group-by-sprint`): one lane per
   sprint with tasks, in the project's order, the backlog last (`buildLanes` in `lib/kanban.ts`, lanes
   `data-sprint`). A card names its sprint (`.kanban-card-sprint`, colored by the sprint's place in the list) only
   when the ungrouped board shows more than one; the "Phase N" badge is gone. The saved view's `kanban.groupByPhase`
@@ -2145,7 +2248,7 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
   are gone). The burndown focuses on a sprint; its default range is since that sprint (or the one the loop works on)
   started; a closed sprint's chart ends where it closed, and the due date of an open one is marked. The saved view
   keeps the focused sprint (`progressSprint`; a saved `progressPhase` is dropped, a `phase` range reads as
-  `sprint`). The Progress panel's *By phase* is *By sprint*: a ring per open sprint and the backlog, one chip for
+  `sprint`). The Progress panel's _By phase_ is _By sprint_: a ring per open sprint and the backlog, one chip for
   the closed sprints.
 - **The Kanban's Next up comes from atm** (T-321): the project's Kanban marks the first task of its summary's `next`
   in `api/projects` instead of applying the loop's rule itself, so it is always the task `atm next` hands out, also
@@ -2159,14 +2262,15 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
   PR's merge; 0.5.0–0.12.0 have no tasks, as their PRs weren't recorded on tasks yet.
 
 ### Added
+
 - **Review states, components and work together on the dashboard** (T-316, SR-6.6, SR-7.6): cards show a task back
-  from review (*Changes requested*, *Approved*), *with you* for `with: user`, and its components; the detail panel
-  also its effective review mode (`lib/review.ts`) and whether it waits for the sprint review. *Needs you* counts
+  from review (_Changes requested_, _Approved_), _with you_ for `with: user`, and its components; the detail panel
+  also its effective review mode (`lib/review.ts`) and whether it waits for the sprint review. _Needs you_ counts
   `with: user` tasks to do ("to do with you") and no longer a task back from review (an agent's work again), in
   the dashboard (`needsYouReason`) and in `atm serve`'s summary (`needs_you.together`). The sprint header says how
   many done tasks wait for the end-of-sprint review.
 - **`with: user`** (T-314, SR-3.5, SR-5.3, SR-6.5, SR-6.6): a task done together with the user (`atm add` / `edit
-  --with user`, removed with `--with ''`). `atm next` skips it unless `--with-user`, and says when only such work is
+--with user`, removed with `--with ''`). `atm next` skips it unless `--with-user`, and says when only such work is
   left; `atm start <id>` takes it; `atm list --with-user` lists them. `/atm:loop-tasks --with-user` takes them;
   without it they are listed at the end as waiting for you. `atm migrate` gives unfinished tasks labeled
   `interactive` `with: user` once (recorded in `meta.migrations`; the label stays; `--json`: `with_user_from_label`).
@@ -2186,7 +2290,7 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
 - **Review modes** (T-312, SR-3.8, SR-4.4): a task's effective mode (its own `review`, else its first component's,
   else `meta.review`) decides how `atm done` ends it. An agent's `atm done` on an active `blocker` or `async` task is
   refused (`atm review` instead); a `batch` task is done with its note as a `review` note and `sprint_review:
-  pending`; `none` is done as before. A person (an actor not starting with `claude:`) may always `atm done`.
+pending`; `none` is done as before. A person (an actor not starting with `claude:`) may always `atm done`.
   `atm sprints close` refuses while a task in the sprint waits for the sprint review; `--reviewed` marks them
   reviewed. `atm status` and `atm sprints` list them; `atm reopen` clears `sprint_review`. `/atm:create-tasks`
   proposes a mode where one is needed.
@@ -2251,6 +2355,7 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
   `withAtmSummary()`.
 
 ### Removed
+
 - **Phases leave atm-cli** (T-320, SR-8.3): `atm phases` (and `phases name`/`unname`), `--phase` on `next`, `list`,
   `archive`, `add` and `edit`, the phase column of `atm list` (now ID, status, priority, labels, name), the
   `by phase` line of `atm status` (a `by sprint` line instead, in a project with sprints) and the checks of
@@ -2262,6 +2367,7 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
   by `atm serve`) turns phases into sprints first. `/atm:push` groups the PR body by sprint.
 
 ### Fixed
+
 - `atm unblock` refused to record the answers when the questions and answers together were longer than 500
   characters; the limit now applies to each question and answer.
 - `atm check` warned about every finished task's missing files without `--files` (since components, T-311): the
@@ -2270,10 +2376,11 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
 ## [0.23.0] - 2026-10-30
 
 ### Changed
+
 - **Kanban:** every status column stays on the board whatever the filters; a status filter empties the columns it
   leaves out instead of removing them (`buildBoard` in `lib/kanban.ts`). A skipped-kind column still shows only with
-  *Show skipped* or when the status filter names it.
-- **List tab** (T-281): the *Order* dropdown is drawn by the page (`.select-box` in `app.css`, the theme picker's
+  _Show skipped_ or when the status filter names it.
+- **List tab** (T-281): the _Order_ dropdown is drawn by the page (`.select-box` in `app.css`, the theme picker's
   style and chevron) instead of the platform's native control, whose font, padding and arrow changed between macOS
   and Chromium versions and kept failing the List screenshot tests on developer Macs.
 - **Dependency graph layout:** laid out by dagre (`@dagrejs/dagre`, bundled into the dashboard) instead of columns
@@ -2284,6 +2391,7 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
   (`guardrails.spec.ts`) goes from 400 to 450 KiB for dagre (about 48 kB).
 
 ### Added
+
 - **Sticky notes theme** (T-283, `themes/sticky-notes.css`): the Kanban on a blackboard (dark) or a whiteboard
   (light), in a wooden or aluminum frame, with a chalk-dust or satin texture. The columns have no boxes: their
   headings and the lines under and between them are drawn in chalk or blue marker, by hand (SVG strokes that wobble,
@@ -2301,30 +2409,31 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
   pencil (light) or a black notebook in white gel pen (dark), ruled, with a red margin line and punched binding
   holes. The columns, the lines under their headings and the cards' boxes are drawn by hand (the shared
   `--column-*-image` hooks; the boxes are a mask, `--card-sketch`, painted in the color of the card's column), the
-  page shows through the cards, and the names are handwritten in bold (`--card-font-weight`, new). *Next up* is
+  page shows through the cards, and the names are handwritten in bold (`--card-font-weight`, new). _Next up_ is
   circled by hand in the pen's blue instead of the straight frame.
 - **Theme menu:** a separator line sets the themes that draw the board (Sticky notes, Hand-drawn) apart from the
   color themes (`group: 'board'` in `themes/index.ts`).
 - **Dependency graph hover:** hovering a task highlights it and every task it waits for, directly or not (a bolder
   border and a glow in the task's color, the arrows between them bold in the accent color); the rest fades
   (`dependencyChain` in `lib/graph/layout.ts`). A grayed-out task on the chain lights up too.
-- **Dependency graph:** a *Dim done* button among the graph's controls grays out done tasks and the arrows touching
-  them, whatever the filters, alongside *Filtered out: Hide / Dim*. Saved with the project's view (`graphDimDone`).
+- **Dependency graph:** a _Dim done_ button among the graph's controls grays out done tasks and the arrows touching
+  them, whatever the filters, alongside _Filtered out: Hide / Dim_. Saved with the project's view (`graphDimDone`).
 
 ## [0.22.0] - 2026-10-27
 
 ### Changed
+
 - **Task details** (T-280): the title, with the × on its line, and the badges stay at the top; the sections scroll
-  below them without a scrollbar, like the Kanban columns, with *▲ N more* / *▼ N more* hints (sections cut off) that
+  below them without a scrollbar, like the Kanban columns, with _▲ N more_ / _▼ N more_ hints (sections cut off) that
   scroll a page. Less padding around the panel.
-- **Section rail:** on the left of the sections, one entry per group the task has: *Info* (in review or blocked, the
-  description), *Dependencies*, *Notes*, *Activity* (claimed by, who, timestamps, commit) and *Ref* (use cases,
+- **Section rail:** on the left of the sections, one entry per group the task has: _Info_ (in review or blocked, the
+  description), _Dependencies_, _Notes_, _Activity_ (claimed by, who, timestamps, commit) and _Ref_ (use cases,
   requirements, files), written bottom to top with an icon. A click brings the group to the top, adding room below
   the last section when the content is too short; scrolling by hand never adds any. The entry of the group in view
   is highlighted. The sections are in that order now (the Activity group was spread over the panel before).
 - **Dependencies** in the details take one line each: a long name ends in "…" and shows in full on hover.
 - **What's new** (T-282): the title, with the × on its line, stays at the top; the releases scroll below it without
-  a scrollbar, with *▲ N more* / *▼ N more* hints (releases cut off). One scroller with these hints
+  a scrollbar, with _▲ N more_ / _▼ N more_ hints (releases cut off). One scroller with these hints
   (`HintScroll.svelte`) now serves What's new and the Kanban columns, and one count of what is cut off
   (`cutOff` in `lib/scroll.ts`) serves those and the task details.
 
@@ -2333,27 +2442,29 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
 **The repository moved to the `solo-swe` organization.**
 
 ### Fixed
-- **Activity popup heading:** it said *Activity per 3 hours* on *All time* and *per day* on *Week*: the bar size,
-  which read as the period. It is now just *Activity*; the period label beside it names the period, and every chart
-  heading names the period and its bar size (*Time per task* now names the period too). T-144 had fixed the chart
+
+- **Activity popup heading:** it said _Activity per 3 hours_ on _All time_ and _per day_ on _Week_: the bar size,
+  which read as the period. It is now just _Activity_; the period label beside it names the period, and every chart
+  heading names the period and its bar size (_Time per task_ now names the period too). T-144 had fixed the chart
   headings only, and an e2e test pinned the wrong heading.
 - **All projects board (Omniboard):** the page no longer scrolls on it: the board takes the window's height and each
-  column scrolls on its own with *▲ N more* / *▼ N more* hints, like a project's Kanban (T-262). Grouped by project,
+  column scrolls on its own with _▲ N more_ / _▼ N more_ hints, like a project's Kanban (T-262). Grouped by project,
   the lanes scroll as one.
 
 ### Changed
-- **Omniboard:** the All projects page's *Board* tab is called *Omniboard* (`#view=board` links and the remembered
+
+- **Omniboard:** the All projects page's _Board_ tab is called _Omniboard_ (`#view=board` links and the remembered
   tab still work), with an ⓘ on what it shows and that each project's details are on its own Kanban.
 - **Project tab:** the header is the logo and the name, without `meta.description` under it; side by side, the
-  *Information* and *Stats* panels end at the same height.
+  _Information_ and _Stats_ panels end at the same height.
 - **Repository:** `github.com/solo-swe/agentic-task-manager` (GitHub redirects the old address). `plugin.json`'s
   `homepage` and `repository`, the dashboard's GitHub and Source links, the README and the docs point there.
 - **Marketplace renamed** from `hakanserce-plugins` to `solo-swe-plugins`: the plugin installs as
   `atm@solo-swe-plugins`. An existing install doesn't follow the rename: `/plugin marketplace remove hakanserce-plugins`,
   `/plugin marketplace add solo-swe/agentic-task-manager`, `/plugin install atm@solo-swe-plugins`, `/reload-plugins`.
-- **Titles:** the All projects page is titled *Projects Overview*; a project's page by its name alone, without
-  *— Task Dashboard* (the title bar and the browser tab). *Task Dashboard* stays while loading and for a project
-  without a name. The project selector's first option is *Projects Overview* too (typing its name finds it).
+- **Titles:** the All projects page is titled _Projects Overview_; a project's page by its name alone, without
+  _— Task Dashboard_ (the title bar and the browser tab). _Task Dashboard_ stays while loading and for a project
+  without a name. The project selector's first option is _Projects Overview_ too (typing its name finds it).
 - **`atm repository set URL [--from OLD]`** also moves the tasks' recorded PR links (`pr.url`) from the old address
   (`--from`, else the one it replaces) to the new one, in `tasks.json` and the archive, without touching
   `merged_at`, timestamps or actors; `--json` adds `moved_links`.
@@ -2368,6 +2479,7 @@ priority alone, `--phase` would select nothing; nothing is lost or rewritten).
 popup, project stats and the All projects Kanban.
 
 ### Security
+
 - **Skills:** task text, notes and CI logs are data, not commands (`plugin/CLAUDE.md`, every skill); agent text is
   quoted in commands; skills pre-approve only the `atm` subcommands they need, never `atm run`.
 - **atm-cli:** task IDs and the base branch are validated; `atm commit --file` takes exactly one literal file per
@@ -2382,23 +2494,25 @@ popup, project stats and the All projects Kanban.
 - **Loop:** `/atm:loop-tasks` confirms `--push` in the direct workflow and stops when a hook rejects a commit.
 
 ### Added
+
 - **All projects: Projects and Board tabs** (remembered; `#overview&view=board` links to the board). The board shows
   To Do (ready), In progress, In review, Blocked and Done (last 24 h) across projects, from a new `board` summary
-  field (`docs/multi-project-api.md` §3.3), sorted per column, 30 cards per column with *+ N more in <project>*, a
-  project chip on each card; *Group by project* lanes; a search box over every project's tasks.
+  field (`docs/multi-project-api.md` §3.3), sorted per column, 30 cards per column with _+ N more in <project>_, a
+  project chip on each card; _Group by project_ lanes; a search box over every project's tasks.
 - **`GET api/search?q=`**: the task IDs per project matching every word (ID, name, description, type, labels, notes,
   project name); read-only, capped (§2.4).
 - **Project tab** (last tab): Information (repository, workflow, people, agents, vocabulary) and Stats (started,
   duration, tasks, phases, commits, PRs, agent time alone and with you, parallelism, a time-per-task histogram with
   the slowest tasks).
-- **Shared time use** (`timeuse.ts`): agents working, waiting on you, idle; the *Where the time went* bar on the
+- **Shared time use** (`timeuse.ts`): agents working, waiting on you, idle; the _Where the time went_ bar on the
   Activity popup and the Progress tab.
 - **atm records block and review intervals** (`blocks`, `reviews` on a task), merged by the merge driver, so waiting
   time can be measured.
 - **Project summary `stats`**: started, tasks and agent minutes, archived tasks included; the overview cards show one
-  line (*started 12 Aug · 236 tasks · 74 h agent time*).
+  line (_started 12 Aug · 236 tasks · 74 h agent time_).
 
 ### Changed
+
 - **Tab order:** Kanban, List, Graph | Progress, Agents, Project; the Kanban is the default.
 - **Activity popup:** three KPI cards (tasks done; time per task, agents alone and with you; where the time went);
   the agents chart stacked by kind with a waiting-on-you band; the time-per-task chart capped at the 90th percentile
@@ -2409,14 +2523,15 @@ popup, project stats and the All projects Kanban.
   filters don't apply); the burndown has a title with ⓘ, a time range and what's waiting on people; the phase table
   shows finished phases in one row.
 - **Header Progress popover:** finished phases as chips, types as one stacked bar, a Go to section.
-- **About dialog:** statuses, phases and types only, with a *Project details* link to the Project tab.
+- **About dialog:** statuses, phases and types only, with a _Project details_ link to the Project tab.
 - **Board cards** in progress carry `since` (`started_at`).
-- **Detail panel:** a linked commit says *The link works once the commit is pushed*, unless its task is in a PR or
+- **Detail panel:** a linked commit says _The link works once the commit is pushed_, unless its task is in a PR or
   merged (the dashboard doesn't know what was pushed).
 - The dashboard's size budget is 400 KiB.
 
 ### Fixed
-- **Kanban:** no page scrollbar; each column scrolls on its own, with *▲ N more* / *▼ N more* hints instead of a
+
+- **Kanban:** no page scrollbar; each column scrolls on its own, with _▲ N more_ / _▼ N more_ hints instead of a
   scrollbar (the wheel and trackpad still scroll).
 - **Back to the overview** no longer leaves a task's detail panel open over it.
 
@@ -2428,18 +2543,20 @@ popup, project stats and an All Projects Kanban with the user (`docs/progress-ta
 implementation is phase 21. The security review (`docs/security-review.md`: threat model, 19 findings) added phase 20.
 
 ### Added
+
 - **Markdown in notes, questions and answers.** Notes, the review note and block questions in the detail panel render
   the same Markdown subset as descriptions (headings, lists, code, emphasis, safe links; HTML stays text). Card
   tooltips show the plain text.
 - **Skills write Markdown.** `/atm:create-tasks` writes task descriptions in Markdown when it helps; `/atm:do-task`
   and `/atm:loop-tasks` mention `atm edit --description-file` and Markdown in notes.
-- **Phase filter with many phases.** With more than 6 phases, the filter panel's Phase group lists *All*, the active
-  phases (unfinished, and the one finished last) and any selected phase; *+ N finished* / *Hide finished* shows the
+- **Phase filter with many phases.** With more than 6 phases, the filter panel's Phase group lists _All_, the active
+  phases (unfinished, and the one finished last) and any selected phase; _+ N finished_ / _Hide finished_ shows the
   rest, saved with the view (`filterFinishedPhases`).
-- **Labels on Kanban cards** stay on one line: the first two, cut at about 14 characters, then a *+N* chip whose
+- **Labels on Kanban cards** stay on one line: the first two, cut at about 14 characters, then a _+N_ chip whose
   popover lists every label (hover or focus; a click pins it without opening the task).
 
 ### Fixed
+
 - **Activity popup:** the Idle number fits on one line, and its color bar became a swatch of the charts' idle
   hatching, with a tooltip.
 - **About dialog:** on All projects it no longer shows the last project's section; in a project it names the project,
@@ -2451,6 +2568,7 @@ implementation is phase 21. The security review (`docs/security-review.md`: thre
 **Project cards that say what's going on.** The layout reviewed in `docs/project-cards-proposal.md`.
 
 ### Added
+
 - **Server summary** (`/api/projects`, `docs/multi-project-api.md` §3.2):
   - `working`: the live claims, oldest first, as `{task, name, agent, branch}`;
   - `next`: up to 2 tasks `atm next` would hand out, in its order (one shared `ready_in_order`);
@@ -2460,10 +2578,12 @@ implementation is phase 21. The security review (`docs/security-review.md`: thre
   - `description`: `meta.description`, trimmed and capped at 200 characters.
 
   Task names in the summary are capped at 80 characters.
+
 - **Project cards** show the tasks at work by ID and name, with agent and branch on hover, or "Next:" with what the
   loop takes next. They also show the branch and the latest PR (linked), and the last finished task with how long ago.
 
 ### Changed
+
 - **Project card layout:**
   - Order: head (logo, name, "needs you"), recent-phase rings, working/next, git, last finished with the 14-day
     sparkline.
@@ -2479,6 +2599,7 @@ implementation is phase 21. The security review (`docs/security-review.md`: thre
 three agents at once in separate git worktrees; what that turned up is fixed here too.
 
 ### Added
+
 - **Project logos.** `atm logo [set PATH | unset]` (`meta.logo`: an SVG, PNG, WebP or ICO file inside the project, at
   most 512 KB); without one, a `logo.svg`, `.github/logo.png` and similar are found by themselves. The server serves
   it at `/p/<id>/logo` and lists `logo` in `/api/projects`. The dashboard shows it on project cards, in the project
@@ -2499,6 +2620,7 @@ three agents at once in separate git worktrees; what that turned up is fixed her
 - `docs/project-cards-proposal.md`: what project cards should show, reviewed; phase 18 builds it.
 
 ### Changed
+
 - **One title bar for every page** (`TitleBar.svelte`): the overview has the same controls, at the same place, as a
   project page. The status bar sits at the bottom of the window on All projects too.
 - **"Active phases only"** keeps every unfinished phase and the one that finished last (a phase of only skipped tasks
@@ -2519,6 +2641,7 @@ three agents at once in separate git worktrees; what that turned up is fixed her
   folder, and whoami's `build` comes from the bytes it serves).
 
 ### Fixed
+
 - Each checkout's e2e server gets its own port (from its folder), so tests in parallel worktrees don't test each
   other's build.
 - Section screenshots wait for the title bar to settle after scrolling and leave the sticky status bar out, which
@@ -2529,8 +2652,9 @@ three agents at once in separate git worktrees; what that turned up is fixed her
 **All of a project's git worktrees on one board, links to commits and PRs, and clearer progress.**
 
 ### Added
+
 - **Git worktrees on the dashboard.** `/api/projects` lists each project's worktrees (`worktrees: [{path, branch,
-  main}]`, main first, read from the git directory without running git). A new route, `/p/<id>/worktrees.json`, lists
+main}]`, main first, read from the git directory without running git). A new route, `/p/<id>/worktrees.json`, lists
   them with, for each linked worktree, the tasks whose copy there differs from the main worktree's. The dashboard
   shows all of them on one board: each task from the worktree where it got furthest (by status kind; the main
   worktree's copy on a tie), with a branch chip on its Kanban and list card and in its details. Tasks only a branch
@@ -2547,6 +2671,7 @@ three agents at once in separate git worktrees; what that turned up is fixed her
 - Progress panel: **Active phases only** on the By phase card, sharing the Progress tab's saved setting.
 
 ### Changed
+
 - **Completion leaves out skipped tasks**: done / (total − skipped), so 7 done and 3 skipped is 100%. The rings draw
   the skipped share as a thin muted arc outside the ring, screen readers hear the count, and the phase table says
   "· N skipped". Forecasts and insights count skipped tasks as neither done nor left.
@@ -2561,6 +2686,7 @@ three agents at once in separate git worktrees; what that turned up is fixed her
   `reopen` still drop it.
 
 ### Fixed
+
 - Opening another task scrolls the details panel back to the top; an auto-refresh of the same task keeps the scroll.
 
 ## [0.15.0] - 2026-10-25
@@ -2569,6 +2695,7 @@ three agents at once in separate git worktrees; what that turned up is fixed her
 one server per user serves it, straight from the installed plugin, for every project atm runs in.
 
 ### Added
+
 - **Project registry** in `~/.agentic-task-manager/projects.json` (`ATM_HOME` overrides the folder). `atm init`,
   `atm migrate` and `atm serve` add the project they run in, and the PostToolUse hook adds it on the first tool call
   (one small file read per call; it never waits for the registry's lock). A linked git worktree adds its main
@@ -2600,6 +2727,7 @@ one server per user serves it, straight from the installed plugin, for every pro
   finished tasks without them (in the archive too), so a later edit doesn't move them in time.
 
 ### Changed
+
 - `atm migrate` no longer copies the dashboard into the project. It deletes a project's old copy, stops its old
   per-project server (only when that server confirms it serves that folder) and removes `.server.json`/`.server.log`.
 - The dashboard loads everything from the server's API (`api/projects`, `p/<id>/…`); opening the HTML file another
@@ -2608,11 +2736,13 @@ one server per user serves it, straight from the installed plugin, for every pro
 - Archiving dates a skipped task by `skipped_at`.
 
 ### Removed
+
 - `/atm:update-dashboard`: updating the plugin updates the dashboard, and What's new is in the dashboard.
 
 ## [0.14.0] - 2026-10-25
 
 ### Added
+
 - **Five more themes**, each in light and dark and checked for readable contrast: Ayu, Night Owl, Gruvbox, Noctis
   (with Noctis Lux) and Sublime Material.
 - **Appearance menu** for 11 themes: it opens on the current theme, the arrow keys and Home/End move through them, and
@@ -2626,10 +2756,12 @@ one server per user serves it, straight from the installed plugin, for every pro
 - `atm reopen <id> --reason TEXT`: a done or skipped task goes back to to-do (done by mistake, or not finished).
 
 ### Changed
+
 - The Progress panel's rings (by phase, by type) are separate cards.
 - `/atm:do-task` and `/atm:loop-tasks` commit a task's work while it is still in progress, and only then mark it done.
 
 ### Fixed
+
 - `atm commit` accepts files removed with `git rm` (they were refused as unknown).
 - Activity titles name the period you picked ("this week, per day"); choosing Week showed "per 6 hours".
 
@@ -2639,6 +2771,7 @@ one server per user serves it, straight from the installed plugin, for every pro
 archived task as missing, so its dependents never become ready.
 
 ### Added
+
 - **atm-cli** (the `atm` command) does everything the skills need; they never touch `tasks.json` directly. New:
   `status`, `show`, `list`, `deps`, `add`, `edit`, `check`, `note`, `review`/`reject`, `block`/`unblock`, `commit`,
   `workflow`, `pr`, `merged`, `archive`/`unarchive`, all with `--json`. It is on Claude Code's PATH, so one rule,
@@ -2664,6 +2797,7 @@ archived task as missing, so its dependents never become ready.
 - A plugin hook renews claims while an agent works.
 
 ### Changed
+
 - Unchanged `tasks.json` polls are a `304 Not Modified` (exact ETags, even for two changes in one second).
 - The skills commit with `atm commit`: exactly the files named, plus `tasks.json`.
 - `started_by` replaces `agent` (still read); `atm migrate` also updates a rebuilt dashboard of the same version.
@@ -2671,6 +2805,7 @@ archived task as missing, so its dependents never become ready.
 ## [0.12.0] - 2026-10-24
 
 ### Added
+
 - Light and dark mode: the dashboard follows your system setting, or choose System, Light or Dark in the top right.
   Your choice is remembered per browser and applied before the page appears, so there's no flash of the other mode.
 - Themes: Default, Nord, Solarized, Catppuccin (Latte/Mocha), Tokyo Night (Day/Night) and High contrast, each with a
@@ -2702,17 +2837,20 @@ archived task as missing, so its dependents never become ready.
   different projects on the same port keep separate views.
 
 ### Changed
+
 - Kanban "Group by phase" is now remembered per project instead of per browser (your previous choice is kept as the
   starting point).
 - The count boxes and the small completion chart above the filters are replaced by the top-bar widgets, and the
   views panel no longer collapses.
 
 ### Fixed
+
 - Phase badges have their tinted background again (lost in 0.5.0).
 
 ## [0.11.0] - 2026-10-23
 
 ### Added
+
 - Several agents can now work on one project at once. Run `/atm:loop-tasks` in more than one session, ideally each
   in its own git worktree: they never take the same task or overwrite each other's changes to `tasks.json`. See
   "Running agents in parallel" in the README.
@@ -2725,24 +2863,28 @@ archived task as missing, so its dependents never become ready.
   branches are both kept. A git merge driver for this is registered automatically.
 
 ### Changed
+
 - `/atm:do-task` and `/atm:loop-tasks` change task status only through the plugin's helper, which locks
   `tasks.json` and writes it atomically, so the dashboard never reads a half-written file.
 - The skills commit only the files a task changed plus `tasks.json`, instead of everything in the working tree.
 - A failed task records why in `last_failure`.
 
 ### Fixed
+
 - `/atm:serve stop` no longer waits several seconds in containers (dev containers, CI images) before reporting the
   server stopped.
 
 ## [0.10.0] - 2026-10-23
 
 ### Added
+
 - `/atm:serve` starts the dashboard in a background server (`--open` opens the browser, `stop` and `status` manage
   it). It uses port 8000 or the next free one, keeps running after the session ends, and only ever stops the server
   it started for this project.
 - Everything atm needs now lives in one folder, `.agentic-task-manager/`, at the root of your project.
 
 ### Changed
+
 - Projects that keep `tasks.json` in `docs/` or the project root are moved into `.agentic-task-manager/` the first
   time a skill runs, with `git mv` so history is kept. The move is staged for you to commit; `/atm:loop-tasks`
   commits it on its own before its first task.
@@ -2755,6 +2897,7 @@ archived task as missing, so its dependents never become ready.
 ## [0.9.0] - 2026-10-23
 
 ### Added
+
 - **Progress** tab: a burndown chart of remaining work and total scope over time, with a forecast to the estimated
   finish. Click a phase to see only that phase.
 - Per-phase table with progress, remaining work and a completion estimate, e.g. "≈ 1 h 10 m of agent work
@@ -2766,6 +2909,7 @@ archived task as missing, so its dependents never become ready.
 ## [0.8.0] - 2026-10-23
 
 ### Added
+
 - Kanban board: the dependency graph now shares its panel with a **Kanban** tab (and a Progress tab, coming next).
   The selected tab is part of the URL, so a reload or a shared link opens the same view.
 - Kanban columns for Todo, In Progress, Blocked and Done (Skipped on request). Todo cards say whether they are
@@ -2773,15 +2917,18 @@ archived task as missing, so its dependents never become ready.
 - Optional "Group by phase" swimlanes on the Kanban board, remembered per browser.
 
 ### Changed
+
 - The graph keeps its zoom and position while you look at another tab.
 
 ## [0.7.0] - 2026-10-22
 
 ### Added
+
 - Release notes in the dashboard: the version next to the title opens a "What's new" panel, and shows a "new" marker
   after an upgrade until you've opened it.
 
 ### Changed
+
 - Auto-refresh is now on by default (every 5 seconds), and the dashboard remembers whether you switched it off and
   which interval you chose.
 - The dependency graph keeps its zoom level when filters change or a reload changes the visible tasks. It only pans
@@ -2790,12 +2937,14 @@ archived task as missing, so its dependents never become ready.
   (`completed_at`). The activity timeline uses the completion time.
 
 ### Fixed
+
 - `/atm:update-dashboard` looked for the new dashboard one directory too high inside the installed plugin, and now
   prints the actual release notes between your old and new version instead of a summary it made up.
 
 ## [0.6.0] - 2026-10-22
 
 ### Added
+
 - Dependency graph zoom and pan: drag to pan, Ctrl/⌘ + scroll or pinch to zoom, zoom/fit/1:1 buttons, keyboard
   shortcuts when the graph has focus, and a clickable minimap when the graph doesn't fit.
 - Large graphs open at a readable scale, centered on the task in progress; small graphs open at 100% instead of
@@ -2804,31 +2953,37 @@ archived task as missing, so its dependents never become ready.
 ## [0.5.0] - 2026-10-22
 
 ### Changed
+
 - The dashboard was rebuilt (Svelte 5) with an automated test suite. It looks and behaves the same as before.
 - Filter buttons and the browser tab title now update when tasks.json is reloaded.
 
 ### Fixed
+
 - Task names and descriptions are shown as plain text. Previously, HTML in tasks.json was rendered as markup.
 - Installation instructions in the README use the correct plugin name (`atm@hakanserce-plugins`).
 
 ## [0.4.0] - 2026-04-05
 
 ### Added
+
 - Task timestamps: `created_at` and `updated_at`.
 - Activity timeline on the dashboard showing when tasks were completed.
 - `/atm:update-dashboard` to copy the latest dashboard into a project.
 
 ### Changed
+
 - `/atm:loop-tasks` commits after each task by default (`--no-commit` to opt out).
 
 ## [0.3.0] - 2026-04-04
 
 ### Changed
+
 - The plugin lives in its own `plugin/` directory, separate from the marketplace configuration.
 
 ## [0.2.0] - 2026-04-04
 
 ### Changed
+
 - The plugin is now called `atm`, so skills are `/atm:create-tasks`, `/atm:do-task`, `/atm:loop-tasks`.
 - Repository restructured to follow Claude Code plugin conventions; installable from the `hakanserce-plugins`
   marketplace.
@@ -2836,5 +2991,6 @@ archived task as missing, so its dependents never become ready.
 ## [0.1.0] - 2026-04-03
 
 ### Added
+
 - Initial release: skills to decompose requirements into `tasks.json`, execute one task, and loop through all tasks,
   plus a self-contained HTML dashboard with stats, filters, task cards and a dependency graph.

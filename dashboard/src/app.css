@@ -1756,6 +1756,12 @@ li.customize-option {
   color: var(--text-muted);
   cursor: default;
 }
+/* All Projects, set apart under the projects (ATM-904, CR-279), as the app's sidebar row is */
+.project-option.all {
+  margin-top: var(--space-1);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
 .project-option-name {
   flex: 1;
   min-width: 0;

@@ -234,6 +234,29 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't2' }, d.fake).some((i) => i.id === 'add-to')).toBe(false);
   });
 
+  // ATM-904 (docs/ui-simplification-design.md §3.1): a row is always there
+  it('a Projects row: Open in New Tab, Copy Link, its project’s workspace items; no Close, Pin, Freeze or New Tab', async () => {
+    const row = { ...tab('r1', '/projects/a/kanban'), home: 'a' } as AppTab;
+    const all = { ...tab('r2', '/projects'), home: '*' } as AppTab;
+    const d = withProjectItems(deps([row, all, tab('t1', '/x')]));
+    d.fake.pinTab = () => {};
+    d.fake.freezeTab = () => {};
+    expect(menuItems({ kind: 'tab', id: 'r1' }, d.fake).map((i) => [i.label, !!i.separated])).toEqual([
+      ['Open in New Tab', false],
+      ['Copy Link', false],
+      ['Add a to', true],
+      ['Remove a', false],
+    ]);
+    expect(menuItems({ kind: 'tab', id: 'r2' }, d.fake).map((i) => i.label)).toEqual(['Open in New Tab', 'Copy Link']);
+    expect(await run({ kind: 'tab', id: 'r1' }, 'open-tab', d)).toEqual(['open-tab /projects/a/kanban false']);
+    expect(await run({ kind: 'tab', id: 'r2' }, 'copy-link', d)).toEqual([
+      'open-tab /projects/a/kanban false',
+      'copy link:/projects',
+    ]);
+    // An open tab's Close Other Tabs closes no row: here, nothing
+    expect(menuItems({ kind: 'tab', id: 't1' }, d.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
+  });
+
   it('elsewhere: Back, Forward, Reload, each disabled at its history’s end', async () => {
     const items = menuItems({ kind: 'page' }, deps().fake);
     expect(items.map((i) => [i.label, !!i.disabled])).toEqual([

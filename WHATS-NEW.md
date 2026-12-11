@@ -7,6 +7,7 @@ The short version, for people using atm. The full list of changes, for developer
 - Choose the tabs you see: Customize… in the ⋯ menu picks which tabs projects and All Projects show, and their order.
 - A link to a tab you don't show still opens it, with Add to my tabs beside it.
 - Your choice follows you: the same in the app and every browser.
+- Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.
 
 ## [0.48.0] - 2026-12-04
 

@@ -1797,6 +1797,7 @@ fn the_workspace_commands_write_what_atm_workspace_writes() {
             edit_workspace,
             delete_workspace,
             add_workspace_project,
+            move_workspace_project,
             remove_workspace_project,
             prune_workspace
         ],
@@ -1904,6 +1905,16 @@ fn cli_steps<'a>(cli: &'a atm_lib::Workspaces, project: &'a Path, gone: &'a Path
             Box::new(move || {
                 cli.add_folder(&workspace_named("home"), gone)
                     .expect("added");
+            }),
+        ),
+        (
+            "move_workspace_project",
+            json!({"workspace": "home", "project": "gone0000", "before": "abcd1234"}),
+            Box::new(|| {
+                cli.get(&workspace_named("home"))
+                    .expect("home")
+                    .move_project(&project_named("gone0000"), Some(&project_named("abcd1234")))
+                    .expect("moved");
             }),
         ),
         (

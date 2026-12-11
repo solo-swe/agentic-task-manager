@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 961,
+    "next_number": 963,
     "review": "async"
   },
   "tasks": [
@@ -11580,16 +11580,16 @@
         "ux",
         "ui-simplification"
       ],
-      "description": "As the design says:\n- The sidebar gets a **Projects** section above Pinned and Open: the workspace's projects, reorderable, permanent (no unpin, no unfreeze, no snowflake), the full name with the sidebar open and the project's logo when it's closed. A project opens with its enabled tabs in the person's order. **All Projects** shows last, only when the workspace has more than one project.\n- **+ New Tab** goes; CRs, documents and task details opened from links still land in Pinned and Open as new tabs.\n- The **Project-focused / Tab-focused** layout option goes: one layout.\n- The **web app** has no sidebar: its project chooser is in the chevron menu, and it follows the same customizations.\n\n## Tests\nComponent tests for the section (one project, several, reordering, collapsed with logos), e2e for the app shell and the web app; the upgrade from a saved layout choice and open tabs.",
+      "description": "As the design says (docs/ui-simplification-design.md §3.1, §3.2, §4). The one layout, + New Tab's going and the upgrade are ATM-961.\n\n**The sidebar's Projects section**\n\nIt sits above Pinned and Open and lists the workspace's projects, in the workspace's own order (its record, read and moved through the WorkspaceStore).\n\n- **A row** is permanent: no ×, no Unpin or Unfreeze, no snowflake.\n- **How a row looks:** the full name with the sidebar open; the project's logo, or its key in its color, on the rail when the sidebar is closed. Its badge counts what waits on you there.\n- **Opening a row:** a project opens with its enabled tabs in the person's order, on the tab it was last on.\n- **A row is frozen:** a link out of its tabs opens a new tab in Open.\n- **All Projects** comes last, set apart (outlined) and not reorderable. It shows only when the workspace has more than one project.\n- **Reordering:** drag, or ⌥↑ and ⌥↓ on the focused row; each move is announced.\n- **Right-click:** Open in New Tab, Copy Link and the workspace items.\n\n**The web app** has no sidebar. Its project chooser, the chevron menu, lists the same rows in the same order, then Configure Workspaces….\n\n## Tests\n\n- Component tests for the section: one project, several, reordering, closed with logos.\n- Unit tests for the rows' tabs: kept apart from Pinned and Open, never closed, frozen.\n- An e2e test for the app's section and the web app's chooser.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "todo",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T11:21:02Z",
+      "updated_at": "2026-12-11T15:05:09Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11628,10 +11628,22 @@
           "kind": "note",
           "text": "CR-324 changed ATM-903: no per-project views for now, one Project view for every project. So the project row Customize ATM view… from my earlier note is out. The dialog opens with customization.open() and has no project section.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T15:05:09Z",
+          "kind": "failure",
+          "text": "lease expired (claude:04883633)"
         }
       ],
-      "started_at": "2026-12-11T11:21:02Z",
-      "started_by": "claude:04883633"
+      "commit": "f5f7a17ddc6583e52afcd71bc5ce25c49f90fec7",
+      "attempts": [
+        {
+          "from": "2026-12-11T11:21:02Z",
+          "to": "2026-12-11T11:28:20Z",
+          "outcome": "lapsed",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0d70851cec",
@@ -15086,7 +15098,7 @@
       "description": "What atm keeps per user is read and written by naming paths in the state folder directly, above atm-db, the same design leak the customization had (ATM-903): only a store's file backend should know where things go, as the `WorkspaceStore` does.\n\nWhere it happens today:\n- `crates/atm-lib/src/project/folder.rs`: builds `FileWorkspaceStore::at(state_dir)` itself instead of using the runtime's `WorkspaceStore`, so a memory runtime's project still reaches the files.\n- `crates/atm-lib/src/review_drafts.rs`: a reviewer's drafts at `state_dir/drafts`.\n- `crates/atm-lib/src/review_listen/cursor.rs` and `review_listen/work.rs`: the review watch's cursor and its known commit files, by path.\n- `crates/atm-lib/src/agents.rs`: the harness installs' state path.\n- `Project::state_dir()` (`crates/atm-lib/src/project.rs`) and `ProjectRuntime::state_dir()`, which hand the path out; and in atm-api `server.rs` (the server record) and `lib.rs` (the home id).\n\n## Do\n- Give each of these a store in atm-db that names what it keeps (drafts, the review watch's cursor, the server record, …), with a file backend and a memory one, as parts of the runtime; atm-lib and the front ends use the stores.\n- Remove `state_dir()` from `Project` and narrow it on `ProjectRuntime`; keep it only where the configuration itself needs the folder (the file backends, the lock, the home id if it can't be a store's).\n- `docs/layered-architecture.md` and ADR-013 §5 say the rule: nothing above atm-db names a path in the state folder.\n\n## Tests\nEach store's backends unit-tested (the file one in a `TestDir`), the moved callers' tests on `MemoryRuntime` with no folder, and a check (a test or a clippy-style grep in `tests/checks/`) that atm-lib, atm-api, atm-cli and the app don't call `state_dir()` outside the allowed places. Coverage stays at 100%.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/project/folder.rs",
@@ -15097,7 +15109,7 @@
         "crates/atm-api/src/server.rs"
       ],
       "created_at": "2026-12-11T10:04:27Z",
-      "updated_at": "2026-12-11T11:21:00Z",
+      "updated_at": "2026-12-11T15:05:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15121,15 +15133,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T11:21:00Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T11:21:00Z",
           "kind": "review",
           "text": "CR-325: What atm keeps for its user in atm-db stores, parts of the runtime",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T15:05:09Z",
+          "kind": "note",
+          "text": "Approved: in CR-325 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T15:05:57Z",
+          "kind": "outcome",
+          "text": "Approved in CR-325: the stores are in atm-db, parts of the runtime, and nothing above atm-db names a path in the state folder",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T11:21:00Z",
+          "to": "2026-12-11T15:05:09Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T15:05:57Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a264b0-0b4b-7741-b6a3-e5b834cb7d80",
@@ -15160,6 +15192,64 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 960
+    },
+    {
+      "id": "01a264dc-5fa5-71c1-9cc8-ee299b4837b6",
+      "name": "One layout: the layout setting and New Tab go, the upgrade of saved tabs and the Try minimal invitation",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "Split from ATM-904. The Projects section came first, in the sidebar; this is the rest of docs/ui-simplification-design.md §3.3 and §7.\n\n- **One layout:** the Project-focused / Tab-focused choice goes, and the app is the sidebar layout.\n  - What goes: Settings ▸ Appearance ▸ Layout, `LAYOUTS` and `layoutChoice`, and the title bar's project-focused tab strip (`TitleBarTabs`).\n  - The code that is only the project-focused layout's goes too: one tab per project, `projectTab`, and the `tabFocused` switches in the tab actions and menus.\n  - The web app stays as it is.\n- **+ New Tab goes:**\n  - the sidebar's button, File ▸ New Tab (⌘T) in the app's menu, `NewTabPage` and the `new` route's page;\n  - `/new` still opens, as the workspace's first project row (§3.3);\n  - ⌘1 to ⌘9 select the Projects rows.\n- **The upgrade (§7):**\n  - The layout choice is dropped.\n  - Open and pinned tabs at one of a project's tabs become that project's row, on that tab (the active one wins).\n  - All Projects' tabs likewise become its row.\n  - A New Tab is closed.\n  - Reviews, documents and task pages stay where they were.\n- **Customization for existing users (§7, CR-279):**\n  - Someone whose preferences come from an earlier version starts with Show everything; a new user starts with the defaults.\n  - A one-time *Try minimal* invitation at the page's corner shows the sample card and header twice, Everything beside Minimal, with Try minimal and Keep everything.\n  - Trying it leaves a Switch back for a while there, and in Customization for good.\n\n## Tests\n\n- The app's e2e suite moves to the one layout.\n- Unit tests for the upgrade of saved tabs, and for the invitation (shown once, each answer).\n- The CLI suite's menu checks without New Tab.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a24d02-b6c2-7629-9492-cf0c3899dccc"
+      ],
+      "files": [],
+      "created_at": "2026-12-11T11:28:13Z",
+      "updated_at": "2026-12-11T11:28:13Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T11:28:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "review": "async",
+      "number": 961
+    },
+    {
+      "id": "01a265a1-fb81-7292-900a-aa196c94c098",
+      "name": "The Timeline shows sprint IDs where its e2e specs expect names",
+      "type": "bugfix",
+      "priority": "P1",
+      "description": "Five specs of `dashboard/tests/e2e/timeline.spec.ts` fail on this branch: where they expect a sprint's name (`First`, `Second`, `Pages`), the Timeline, its strip and All Projects' timeline show its ID (`S1`, `S2`, `L1`).\n\n- The fixture's sprints have an `id` and a `name` (`{ id: 'S1', name: 'First', … }`). The page shows atm's answer, `atm project timeline --json`, through the fixture's `asTimeline`.\n- `crates/atm-lib/src/timeline.rs` `sprints_in` serves `name: s.id()`, as it has since ATM-817. The schema (`meta.schema.json`) says a sprint's `id` is its name, and has no `name`.\n- So what changed is how a sprint entry is read (ATM-935's serde records, ATM-934's `SprintDetails`?) or the fixture.\n\nFind which commit broke the five specs, then decide:\n- whether a sprint has a display name apart from its ID (then the schema, `Sprint` and the timeline serve it);\n- or the fixture's `name` goes and the specs expect the ID.\n\nSeen while running the whole e2e suite for ATM-904.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/timeline.rs",
+        "dashboard/tests/e2e/timeline.spec.ts"
+      ],
+      "created_at": "2026-12-11T15:04:04Z",
+      "updated_at": "2026-12-11T15:04:04Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T15:04:04Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 962
     }
   ]
 }

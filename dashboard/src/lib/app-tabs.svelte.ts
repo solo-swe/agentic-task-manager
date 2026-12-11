@@ -11,6 +11,7 @@ import { addressParams, namesNewTab, withWorkspace, workspaceOf } from './addres
 import type { KeptTabs } from './api/shell';
 import type { HistoryEntry, TabHistory } from './navigation';
 import { getPref, setPref } from './prefs';
+import { withProject } from './routes';
 
 /** The workspace an address without `/w/<w>` is in */
 const DEFAULT_WORKSPACE = 'default';
@@ -34,7 +35,25 @@ export interface AppTab {
   pinned?: boolean;
   /** Frozen (ATM-890, lib/frozen.ts): it stays as it is; a link followed in it opens in a new tab */
   frozen?: boolean;
+  /** A Projects row (ATM-904, docs/ui-simplification-design.md §3.1): the project it is the row of, or `ALL_PROJECTS_ROW`.
+   * A row is its workspace's: always there, before the pinned tabs, never closed, pinned or frozen by hand, in the
+   * workspace's order (`syncRows`); it keeps the project's own tabs, and a step out of them opens a new tab
+   * (lib/frozen.ts `leavesRow`) */
+  home?: string;
 }
+
+/** The All Projects row's `home` (no project ID has a `*`) */
+export const ALL_PROJECTS_ROW = '*';
+
+/** Where row `home` of workspace `workspace` starts: the project with no tab named, so it opens on the first one shown
+ * (ATM-903), or All Projects */
+export function rowAddress(workspace: string, home: string): string {
+  const all = withWorkspace(ALL_PROJECTS, workspace);
+  return home === ALL_PROJECTS_ROW ? all : withProject(all, home);
+}
+
+/** Whether `tab` is a Projects row */
+export const isRow = (tab: AppTab): boolean => tab.home !== undefined;
 
 /** Where the frozen tabs' addresses are kept across restarts (ATM-890): the app's prefs; in tests, a stand-in */
 export interface FrozenStore {
@@ -58,14 +77,20 @@ function withHistory(tab: Partial<AppTab> & { id: string; address: string }): Ap
     id: tab.id,
     address: tab.address,
     history: usable ? history : historyAt(tab.address),
-    ...(tab.pinned ? { pinned: true } : {}),
-    ...(tab.frozen ? { frozen: true } : {}),
+    ...(typeof tab.home === 'string'
+      ? { home: tab.home }
+      : { ...(tab.pinned ? { pinned: true } : {}), ...(tab.frozen ? { frozen: true } : {}) }),
   };
 }
 
-/** The list with its pinned tabs first, each section in its own order (a list kept by an older page may mix them) */
-function pinnedFirst(tabs: AppTab[]): AppTab[] {
-  return [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)];
+/** The list in its sections, each in its own order: the rows, the pinned tabs, the open ones (a list kept by an older
+ * page may mix them) */
+function inSections(tabs: AppTab[]): AppTab[] {
+  return [
+    ...tabs.filter(isRow),
+    ...tabs.filter((t) => !isRow(t) && t.pinned),
+    ...tabs.filter((t) => !isRow(t) && !t.pinned),
+  ];
 }
 
 /** How many entries a tab's history keeps: the oldest go first */
@@ -125,7 +150,8 @@ export class AppTabs implements TabHistory {
   /** Freeze tab `id` (ATM-890: it stays as it is; its links open in new tabs), or unfreeze it */
   freeze(id: string, frozen: boolean) {
     const tab = this.tabs.find((t) => t.id === id);
-    if (!tab || !!tab.frozen === frozen) return;
+    // A row is always as frozen as it can be (ATM-904)
+    if (!tab || isRow(tab) || !!tab.frozen === frozen) return;
     if (frozen) tab.frozen = true;
     else delete tab.frozen;
     this.#keepFrozen();
@@ -163,7 +189,7 @@ export class AppTabs implements TabHistory {
       });
       const shared = Object.entries(pins ?? {}).flatMap(([, addresses]) => addresses.map((a) => tab(a, true)));
       const kept = restored.addresses.map((a, at) => tab(a, at < (restored.pinned ?? 0)));
-      this.tabs = pinnedFirst([...shared, ...kept]);
+      this.tabs = inSections([...shared, ...kept]);
       this.#refreeze();
       this.workspace = restored.workspace ?? workspaceOf(kept[restored.active]?.address ?? address);
       const pinnedHere = shared.filter((t) => tabWorkspace(t) === this.workspace);
@@ -190,7 +216,7 @@ export class AppTabs implements TabHistory {
         closed?: ClosedTab[];
       } | null;
       if (kept && kept.tabs.length > 0 && kept.tabs.some((t) => t.id === kept.active)) {
-        this.tabs = pinnedFirst(kept.tabs.map(withHistory));
+        this.tabs = inSections(kept.tabs.map(withHistory));
         this.active = kept.active;
         this.workspace = kept.workspace ?? workspaceOf(this.current?.address ?? address);
         this.closed = Array.isArray(kept.closed)
@@ -223,7 +249,7 @@ export class AppTabs implements TabHistory {
    * place among them; or, when a pinned tab is active, its place among its workspace's pinned (ATM-842: the pinned are
    * the app's, kept apart); and the workspace shown */
   get kept(): KeptTabs {
-    const open = this.tabs.filter((t) => !t.pinned);
+    const open = this.tabs.filter((t) => !t.pinned && !isRow(t));
     const current = this.current;
     const pinnedThere = current?.pinned
       ? this.tabs.filter((t) => t.pinned && tabWorkspace(t) === tabWorkspace(current))
@@ -338,8 +364,9 @@ export class AppTabs implements TabHistory {
   open(address: string, background = false): string | undefined {
     const tab: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address) };
     const at = this.tabs.findIndex((t) => t.id === this.active);
-    // Beside its opener; an opener that is pinned opens it first among the open tabs (a new tab is never pinned)
-    this.tabs.splice(at < 0 ? this.tabs.length : Math.max(at + 1, this.pinnedCount), 0, tab);
+    // Beside its opener; an opener that is a row or pinned opens it first among the open tabs (a new tab is never
+    // pinned)
+    this.tabs.splice(at < 0 ? this.tabs.length : Math.max(at + 1, this.#openStart), 0, tab);
     if (background && at >= 0) {
       this.#save();
       return undefined;
@@ -397,7 +424,7 @@ export class AppTabs implements TabHistory {
    * when nothing else changes */
   close(id: string): string | null | undefined {
     const tab = this.tabs.find((t) => t.id === id);
-    if (!tab) return undefined;
+    if (!tab || isRow(tab)) return undefined;
     const shownBefore = this.shown;
     const at = shownBefore.findIndex((t) => t.id === id);
     const place = this.tabs.indexOf(tab);
@@ -434,10 +461,10 @@ export class AppTabs implements TabHistory {
     const tab: AppTab = { ...was, id: `t${this.#next++}` };
     for (const c of this.closed) if (c.before === was.id) c.before = tab.id;
     const next = before ? this.tabs.findIndex((t) => t.id === before) : -1;
-    const count = this.pinnedCount;
+    const [rows, count] = [this.rowCount, this.#openStart];
     const end = tab.pinned ? count : this.tabs.length;
     // Within its own section: a pinned one among the pinned, an open one among the open
-    const place = next < 0 ? end : tab.pinned ? Math.min(next, count) : Math.max(next, count);
+    const place = next < 0 ? end : tab.pinned ? Math.max(rows, Math.min(next, count)) : Math.max(next, count);
     this.tabs.splice(place, 0, tab);
     this.#show(tab);
     if (tab.pinned) this.#reportPins();
@@ -467,10 +494,10 @@ export class AppTabs implements TabHistory {
    * an open one among the open */
   move(id: string, to: number) {
     const at = this.tabs.findIndex((t) => t.id === id);
-    if (at < 0) return;
+    if (at < 0 || isRow(this.tabs[at])) return;
     const [tab] = this.tabs.splice(at, 1);
-    const pinned = this.pinnedCount;
-    const [low, high] = tab.pinned ? [0, pinned] : [pinned, this.tabs.length];
+    const [rows, pinned] = [this.rowCount, this.#openStart];
+    const [low, high] = tab.pinned ? [rows, pinned] : [pinned, this.tabs.length];
     this.tabs.splice(Math.max(low, Math.min(to, high)), 0, tab);
     this.#reportPins();
     this.#save();
@@ -481,7 +508,7 @@ export class AppTabs implements TabHistory {
   moveShown(id: string, to: number) {
     const shown = this.shown;
     const from = shown.findIndex((t) => t.id === id);
-    if (from < 0 || shown.length === 0) return;
+    if (from < 0 || shown.length === 0 || isRow(shown[from])) return;
     const target = shown[Math.max(0, Math.min(to, shown.length - 1))];
     if (target.id === id) return;
     const at = this.tabs.findIndex((t) => t.id === id);
@@ -492,9 +519,19 @@ export class AppTabs implements TabHistory {
     this.move(id, to > from ? there + 1 : there);
   }
 
-  /** How many tabs are pinned: they are the first ones */
+  /** How many tabs are pinned: they are the first ones after the rows */
   get pinnedCount(): number {
-    return this.tabs.filter((t) => t.pinned).length;
+    return this.tabs.filter((t) => t.pinned && !isRow(t)).length;
+  }
+
+  /** How many tabs are rows (ATM-904): they are the first ones */
+  get rowCount(): number {
+    return this.tabs.filter(isRow).length;
+  }
+
+  /** Where the open tabs start: after the rows and the pinned */
+  get #openStart(): number {
+    return this.rowCount + this.pinnedCount;
   }
 
   /** Tab `id` into the Pinned section (`pinned`) or the Open one, at place `at` in it as the window shows it (ATM-807:
@@ -502,14 +539,14 @@ export class AppTabs implements TabHistory {
    * unpinned at the start of the open ones, next to where it was */
   place(id: string, pinned: boolean, at?: number) {
     const from = this.tabs.findIndex((t) => t.id === id);
-    if (from < 0) return;
+    if (from < 0 || isRow(this.tabs[from])) return;
     const [tab] = this.tabs.splice(from, 1);
     if (pinned) tab.pinned = true;
     else delete tab.pinned;
     // The section as shown (tab-focused, the workspace's own), then where its `at`th is in the whole list
-    const section = this.shown.filter((t) => !!t.pinned === pinned);
+    const section = this.shown.filter((t) => !isRow(t) && !!t.pinned === pinned);
     const within = Math.max(0, Math.min(at ?? (pinned ? section.length : 0), section.length));
-    const count = this.pinnedCount;
+    const [rows, count] = [this.rowCount, this.#openStart];
     const before = section[within];
     const after = section[within - 1];
     const to = before
@@ -518,10 +555,46 @@ export class AppTabs implements TabHistory {
         ? this.tabs.indexOf(after) + 1
         : pinned
           ? count
-          : count + (this.tabs.length - count);
-    this.tabs.splice(pinned ? Math.min(to, count) : Math.max(to, count), 0, tab);
+          : this.tabs.length;
+    this.tabs.splice(pinned ? Math.max(rows, Math.min(to, count)) : Math.max(to, count), 0, tab);
     this.#reportPins();
     this.#save();
+  }
+
+  /** Workspace `workspace`'s Projects rows (ATM-904): one for each of `homes` (a project's ID, or
+   * `ALL_PROJECTS_ROW`), in that order. A row already there keeps its tab (where it is, its history); a new one starts
+   * at `rowAddress`; one no longer listed goes (its project removed from the workspace, the sidebar's layout left).
+   * When the row shown went, the tab taking its place is shown: its address is the answer, to go to; else none */
+  syncRows(workspace: string, homes: readonly string[]): string | null {
+    const theirs = (t: AppTab) => isRow(t) && tabWorkspace(t) === workspace;
+    const here = this.tabs.filter(theirs);
+    const rows = homes.map(
+      (home): AppTab =>
+        here.find((t) => t.home === home) ?? {
+          id: `t${this.#next++}`,
+          address: rowAddress(workspace, home),
+          history: historyAt(rowAddress(workspace, home)),
+          home,
+        },
+    );
+    const same = rows.length === here.length && rows.every((t, at) => t === here[at]);
+    if (same) return null;
+    const shownGone = here.some((t) => t.id === this.active) && !rows.some((t) => t.id === this.active);
+    const at = this.shown.findIndex((t) => t.id === this.active);
+    const others = this.tabs.filter((t) => !theirs(t));
+    this.tabs = inSections([...others.filter(isRow), ...rows, ...others.filter((t) => !isRow(t))]);
+    if (!shownGone) {
+      this.#save();
+      return null;
+    }
+    const shown = this.shown;
+    if (shown.length === 0) return this.append(withWorkspace(this.#blank, workspace));
+    return this.select(shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
+  }
+
+  /** Row `home` of the workspace shown (ATM-904), if it has one */
+  row(home: string): AppTab | undefined {
+    return this.tabs.find((t) => t.home === home && tabWorkspace(t) === this.workspace);
   }
 
   /** Workspace `id`'s pinned tabs as another window has them (the app shares them, ATM-842): those here become the
@@ -548,12 +621,19 @@ export class AppTabs implements TabHistory {
       return { id: `t${this.#next++}`, address, history: historyAt(address), pinned: true };
     });
     const gone = unused;
-    const others = this.tabs.filter((t) => !here.includes(t));
+    const rows = this.tabs.filter(isRow);
+    const others = this.tabs.filter((t) => !here.includes(t) && !isRow(t));
     const shownGone = gone.find((t) => t.id === this.active);
     if (shownGone) delete shownGone.pinned;
     // The pinned first, the workspace's in their shared order where its first ones were
     const pinnedOthers = others.filter((t) => t.pinned);
-    this.tabs = [...pinnedOthers, ...kept, ...(shownGone ? [shownGone] : []), ...others.filter((t) => !t.pinned)];
+    this.tabs = [
+      ...rows,
+      ...pinnedOthers,
+      ...kept,
+      ...(shownGone ? [shownGone] : []),
+      ...others.filter((t) => !t.pinned),
+    ];
     this.#reported[id] = JSON.stringify(addresses);
     this.#save();
   }

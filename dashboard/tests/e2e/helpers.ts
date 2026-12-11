@@ -707,8 +707,21 @@ export class TasksServer {
     return this;
   }
 
-  /** The project list api/projects answers with (summaries are null until a test needs them) */
+  /** The default workspace's order of its projects, once one was moved (ATM-904); until then, as they were added */
+  private projectOrder: string[] | null = null;
+
+  /** The project list api/projects answers with (summaries are null until a test needs them), in the workspace's
+   * order */
   projectList() {
+    const listed = this.addedList();
+    const order = this.projectOrder;
+    if (!order) return listed;
+    const at = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+    return [...listed].sort((a, b) => at(a.id) - at(b.id));
+  }
+
+  /** The projects as they were added */
+  private addedList() {
     if (!this.listed) return [];
     const project = (id: string, name: string, summary: Record<string, unknown> | null = null) => ({
       id,
@@ -822,6 +835,25 @@ export class TasksServer {
       if (listed.some((m) => m.path === from.path)) return [200, { result: 'unchanged', project: from }] as const;
       this.workspaceMembers.set(w, [...listed, from]);
       return [201, { result: 'added', project: from }] as const;
+    }
+    if (method === 'PATCH' && p !== undefined) {
+      // A project's place in the workspace's order (ATM-904): before another, or last
+      const ids = w === 'default' ? this.projectList().map((m) => m.id) : this.membersOf(w).map((m) => m.id);
+      const before = (body.before ?? null) as string | null;
+      if (!ids.includes(p)) return [404, { error: `no project ${p} here` }] as const;
+      if (before === p) return [400, { error: 'a project can’t go before itself' }] as const;
+      if (before !== null && !ids.includes(before)) return [404, { error: `no project ${before} here` }] as const;
+      const rest = ids.filter((id) => id !== p);
+      rest.splice(before === null ? rest.length : rest.indexOf(before), 0, p);
+      if (w === 'default') this.projectOrder = rest;
+      else {
+        const members = this.membersOf(w);
+        this.workspaceMembers.set(
+          w,
+          rest.map((id) => members.find((m) => m.id === id)!),
+        );
+      }
+      return [200, { workspace: w, projects: rest }] as const;
     }
     if (method === 'DELETE' && p !== undefined) {
       const listed = this.membersOf(w);
@@ -1810,6 +1842,21 @@ export class TasksServer {
         return status < 300
           ? { ok: answer }
           : { error: { kind: 'not_found', message: 'error' in answer ? answer.error : 'refused' } };
+      }
+      // A project moved in a workspace's order (ATM-904: the sidebar's Projects rows), as its route is
+      case 'move_workspace_project': {
+        const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];
+        const body = { before: args.before ?? null };
+        this.workspaceChanges.push({ method: command, path: `${w}/${p}`, body, session: undefined });
+        const [status, answer] = this.changeWorkspaces('PATCH', w, p, body);
+        return status < 300
+          ? { ok: answer }
+          : {
+              error: {
+                kind: status === 400 ? 'invalid' : 'not_found',
+                message: 'error' in answer ? answer.error : 'refused',
+              },
+            };
       }
       case 'remove_workspace_project': {
         const [w, p] = [String(args.workspace ?? ''), String(args.project ?? '')];

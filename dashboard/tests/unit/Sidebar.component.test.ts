@@ -14,6 +14,18 @@ vi.mock('../../src/lib/api/http', async (original) => ({
   inApp: true,
 }));
 dashboard.layoutChoice = 'tab';
+// A move of a project in the workspace's order is atm's (api/workspace-changes.ts): a stand-in answers it
+const changes = vi.hoisted(() => ({
+  moves: [] as [string, string, string | null][],
+  answer: { ok: true, body: {} } as { ok: true; body: Record<string, unknown> } | { ok: false; message: string },
+}));
+vi.mock('../../src/lib/api/workspace-changes', async (original) => ({
+  ...(await original<typeof import('../../src/lib/api/workspace-changes')>()),
+  moveProject: async (id: string, project: string, before: string | null) => {
+    changes.moves.push([id, project, before]);
+    return changes.answer;
+  },
+}));
 
 const summary = (codeReviews = 0, inbox = 0): ProjectSummary => ({
   ...fullSummary({
@@ -323,5 +335,176 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
     expect(rail(container)).toBeNull();
     expect(container.querySelector('#app-sidebar')).not.toHaveClass('peeking');
     expect(document.documentElement.style.getPropertyValue('--sidebar-rail')).toBe('0px');
+  });
+});
+
+// The sidebar's Projects section (ATM-904, docs/ui-simplification-design.md §3.1): the workspace's projects, then All
+// Projects, each a tab that is always there
+describe('the Projects section (ATM-904)', () => {
+  const projectRows = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>('#app-sidebar-projects .app-sidebar-row')].map((r) => ({
+      name: r.querySelector('.app-sidebar-name')?.textContent,
+      badge: r.querySelector('.app-sidebar-badge')?.textContent ?? null,
+    }));
+  const rowOf = (container: HTMLElement, home: string) =>
+    container.querySelector<HTMLElement>(`#app-sidebar-projects [data-row="${home}"]`)!;
+  const select = (container: HTMLElement, home: string) =>
+    rowOf(container, home).querySelector<HTMLElement>('.app-sidebar-tab-select')!;
+  let reload: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    changes.moves = [];
+    changes.answer = { ok: true, body: {} };
+    dashboard.workspaceNotice = null;
+    dashboard.projects = [
+      project('a', 'Alpha', summary(2, 3)),
+      project('b', 'Beta', null),
+      project('c', 'Gamma', null),
+    ];
+    dashboard.projectsLoaded = true;
+    dashboard.sidebarOpen = true;
+    appTabs.start('/projects/a/inbox');
+    appTabs.syncRows('default', ['a', 'b', 'c', '*']);
+    reload = vi.spyOn(dashboard, 'reload').mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    reload.mockRestore();
+    dashboard.sidebarOpen = true;
+    history.replaceState(null, '', '/');
+  });
+
+  it('above New Tab and Pinned: each project, named with its key, its badge what waits on you there; All Projects last, set apart', () => {
+    const { container } = render(Sidebar);
+    expect(container.querySelector('#app-sidebar-projects-heading')).toHaveTextContent('Projects');
+    expect(projectRows(container)).toEqual([
+      { name: 'ALP · Alpha', badge: '2' },
+      { name: 'Beta', badge: null },
+      { name: 'Gamma', badge: null },
+      { name: 'All Projects', badge: '2' },
+    ]);
+    const order = [...container.querySelectorAll('#app-sidebar-projects, #app-sidebar-new, #app-sidebar-pinned')];
+    expect(order.map((el) => el.id)).toEqual(['app-sidebar-projects', 'app-sidebar-new', 'app-sidebar-pinned']);
+    expect(rowOf(container, '*')).toHaveClass('all');
+    expect(rowOf(container, 'a')).not.toHaveClass('all');
+    // A project's logo, or its monogram; All Projects' grid
+    expect(rowOf(container, 'a').querySelector('.project-logo')).not.toBeNull();
+    expect(rowOf(container, '*').querySelector('.project-logo')).toBeNull();
+    // Always there: no ×, no snowflake; not among Pinned or Open
+    expect(rowOf(container, 'a').querySelector('.app-sidebar-tab-close, .app-sidebar-tab-freeze')).toBeNull();
+    expect(rows(container, 'open')).toEqual(['ALP - Inbox']);
+  });
+
+  it('a row is a tab: a click shows it, selected, named by its name, found by the right-click menu', async () => {
+    const { container } = render(Sidebar);
+    const tab = select(container, 'b');
+    expect(tab).toHaveAttribute('role', 'tab');
+    expect(tab).toHaveAttribute('aria-selected', 'false');
+    expect(tab.id).toBe(`app-tab-${appTabs.row('b')!.id}`);
+    expect(document.getElementById(tab.getAttribute('aria-labelledby')!)).toHaveTextContent('Beta');
+    await fireEvent.click(tab);
+    expect(appTabs.current?.home).toBe('b');
+    expect(rowOf(container, 'b')).toHaveClass('current');
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+    expect(tab).toHaveAttribute('tabindex', '0');
+  });
+
+  it('no section without rows (the workspace has no projects)', () => {
+    appTabs.syncRows('default', []);
+    const { container } = render(Sidebar);
+    expect(container.querySelector('#app-sidebar-projects')).toBeNull();
+    expect(container.querySelector('#app-sidebar-projects-heading')).toBeNull();
+  });
+
+  it('⌥↓ and ⌥↑ move a project a place in the workspace’s order, said aloud; never past the ends or All Projects', async () => {
+    const { container } = render(Sidebar);
+    await fireEvent.keyDown(select(container, 'a'), { key: 'ArrowDown', altKey: true });
+    expect(changes.moves).toEqual([['default', 'a', 'c']]);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(container.querySelector('#app-sidebar-projects-moved')).toHaveTextContent('ALP · Alpha moved before Gamma');
+    await fireEvent.keyDown(select(container, 'b'), { key: 'ArrowDown', altKey: true });
+    // One down from the middle: past the last, so last
+    expect(changes.moves.at(-1)).toEqual(['default', 'b', null]);
+    await fireEvent.keyDown(select(container, 'c'), { key: 'ArrowUp', altKey: true });
+    expect(changes.moves.at(-1)).toEqual(['default', 'c', 'b']);
+    await vi.waitFor(() =>
+      expect(container.querySelector('#app-sidebar-projects-moved')).toHaveTextContent('Gamma moved before Beta'),
+    );
+    const made = changes.moves.length;
+    // The first up, the last down, All Projects, an arrow without ⌥, another key with it: no move
+    await fireEvent.keyDown(select(container, 'a'), { key: 'ArrowUp', altKey: true });
+    await fireEvent.keyDown(select(container, 'c'), { key: 'ArrowDown', altKey: true });
+    await fireEvent.keyDown(select(container, '*'), { key: 'ArrowUp', altKey: true });
+    await fireEvent.keyDown(select(container, 'b'), { key: 'ArrowDown' });
+    await fireEvent.keyDown(select(container, 'b'), { key: 'Enter', altKey: true });
+    expect(changes.moves).toHaveLength(made);
+  });
+
+  it('a move to the last place says so; one atm refuses says why and reloads nothing', async () => {
+    const { container } = render(Sidebar);
+    await fireEvent.keyDown(select(container, 'b'), { key: 'ArrowDown', altKey: true });
+    await vi.waitFor(() =>
+      expect(container.querySelector('#app-sidebar-projects-moved')).toHaveTextContent('Beta moved to the end'),
+    );
+    reload.mockClear();
+    changes.answer = { ok: false, message: 'no project b here' };
+    await fireEvent.keyDown(select(container, 'b'), { key: 'ArrowUp', altKey: true });
+    await vi.waitFor(() => expect(dashboard.workspaceNotice).toBe('no project b here'));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('dragged, a project’s row moves among the projects’ rows only; All Projects stays; nothing else goes there', async () => {
+    appTabs.open('/projects/b/kanban');
+    const { container } = render(Sidebar);
+    const drag = async (from: HTMLElement, to: HTMLElement) => {
+      const button = from.querySelector<HTMLElement>('.app-sidebar-tab-select')!;
+      const pointAt = document.elementFromPoint;
+      document.elementFromPoint = () =>
+        to.classList.contains('app-sidebar-tab') ? to.querySelector('.app-sidebar-tab-select') : to;
+      await fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientY: 0 });
+      await fireEvent.pointerMove(button, { pointerId: 1, clientY: -10 });
+      await fireEvent.pointerUp(button, { pointerId: 1, clientY: -10 });
+      document.elementFromPoint = pointAt;
+    };
+    // Gamma dropped on Alpha's upper half: before it
+    await drag(rowOf(container, 'c'), rowOf(container, 'a'));
+    expect(changes.moves).toEqual([['default', 'c', 'a']]);
+    // Alpha on the section's free space: last
+    await drag(rowOf(container, 'a'), container.querySelector('#app-sidebar-projects')!);
+    expect(changes.moves.at(-1)).toEqual(['default', 'a', null]);
+    // Alpha on All Projects: last too (All Projects isn't a place among the projects)
+    await drag(rowOf(container, 'a'), rowOf(container, '*'));
+    expect(changes.moves.at(-1)).toEqual(['default', 'a', null]);
+    const made = changes.moves.length;
+    // Alpha on Beta's upper half, the place it is in: no move
+    await drag(rowOf(container, 'a'), rowOf(container, 'b'));
+    // All Projects isn't dragged; a row dropped in Pinned or an open tab in Projects goes nowhere
+    await drag(rowOf(container, '*'), rowOf(container, 'a'));
+    await drag(rowOf(container, 'b'), container.querySelector('#app-sidebar-pinned')!);
+    await drag(row(container, '/projects/b/kanban'), rowOf(container, 'a'));
+    expect(changes.moves).toHaveLength(made);
+    expect(appTabs.tabs.filter((t) => t.pinned)).toEqual([]);
+    expect(appTabs.rowCount).toBe(4);
+  });
+
+  it('hidden, the rail shows each row’s mark on its line, its badge as a dot; a click shows it', async () => {
+    dashboard.sidebarOpen = false;
+    const { container } = render(Sidebar);
+    const rail = container.querySelector<HTMLElement>('#app-sidebar-rail')!;
+    const items = [...rail.querySelectorAll<HTMLElement>('[data-rail-section="projects"] .app-sidebar-row')];
+    expect(items.map((i) => i.getAttribute('aria-label'))).toEqual([
+      'ALP · Alpha (2 waiting for you)',
+      'Beta',
+      'Gamma',
+      'All Projects (2 waiting for you)',
+    ]);
+    expect(items[0].querySelector('.project-logo')).not.toBeNull();
+    // Its heading's line kept, as the sidebar's, unseen: before New Tab's +
+    const parts = [...rail.querySelectorAll('.app-sidebar-heading, .app-sidebar-new')].map((el) => el.className);
+    expect(parts[0]).toContain('app-sidebar-heading');
+    expect(parts[1]).toContain('app-sidebar-new');
+    await fireEvent.click(items[2]);
+    expect(appTabs.current?.home).toBe('c');
   });
 });

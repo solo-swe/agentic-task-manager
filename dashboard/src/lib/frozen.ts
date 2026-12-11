@@ -39,3 +39,13 @@ export function leavesFrozen(from: string, to: string): boolean {
   const [a, b] = [addressParams(from), addressParams(to)];
   return scopeOf(a) !== scopeOf(b) || sidebarItemOf(from) !== sidebarItemOf(to) || itemPageOf(a) !== itemPageOf(b);
 }
+
+/** Whether going from `from` to `to` leaves a Projects row (ATM-904, docs/ui-simplification-design.md §3.2), and so
+ * opens in a new tab: another scope, or an item's own page (a review, a document, a task's page). Unlike a frozen tab,
+ * a step between the row's own tabs (its Kanban to its Code Reviews) stays in it, and so does Back from a page it
+ * opened before it was a row */
+export function leavesRow(from: string, to: string): boolean {
+  const [a, b] = [addressParams(from), addressParams(to)];
+  const page = itemPageOf(b);
+  return scopeOf(a) !== scopeOf(b) || (page !== null && page !== itemPageOf(a));
+}
