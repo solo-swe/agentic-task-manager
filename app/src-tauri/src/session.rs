@@ -745,6 +745,7 @@ pub async fn reload_window<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use atm_common::test_dir::TestDir;
 
     fn tabs(addresses: &[&str], active: u32) -> Tabs {
         Tabs {
@@ -1374,68 +1375,63 @@ mod tests {
         }
     }
 
-    /// The session's file, written for real
-    mod integration_tests {
-        use super::*;
+    /// The session's file, in a folder of the test's own: its folder is its seam
+    #[test]
+    fn a_file_that_cant_be_written_is_an_error() {
+        let dir = TestDir::new();
+        // The file's place is a folder
+        std::fs::create_dir_all(dir.path().join(FILE)).expect("a folder in the file's place");
+        let session = Session::default();
+        session.show("main", tabs(&["/board"], 0));
+        session.keep_in(dir.path().join(FILE));
+        assert!(session.write().is_err());
+    }
 
-        #[test]
-        fn a_file_that_cant_be_written_is_an_error() {
-            let folder =
-                std::env::temp_dir().join(format!("atm-app-session-dir-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&folder);
-            // The file's place is a folder
-            std::fs::create_dir_all(folder.join(FILE)).expect("a folder in the file's place");
-            let session = Session::default();
-            session.show("main", tabs(&["/board"], 0));
-            session.keep_in(folder.join(FILE));
-            assert!(session.write().is_err());
-            std::fs::remove_dir_all(&folder).expect("clean up");
-        }
+    #[test]
+    fn the_file_is_written_where_the_app_keeps_it() {
+        let dir = TestDir::new();
+        let folder = dir.path().join("data");
+        let session = Session::default();
+        session.show("main", tabs(&["/board"], 0));
+        session.write().expect("nowhere yet: nothing written");
+        assert!(!folder.exists());
+        session.keep_in(folder.join(FILE));
+        session.write().expect("written");
+        let text = std::fs::read_to_string(folder.join(FILE)).expect("the file");
+        assert_eq!(parse(&text), session.saved());
+        assert_eq!(
+            std::fs::read_dir(&folder).expect("the folder").count(),
+            1,
+            "no partial file is left"
+        );
+    }
 
-        #[test]
-        fn the_file_is_written_where_the_app_keeps_it() {
-            let folder =
-                std::env::temp_dir().join(format!("atm-app-session-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&folder);
-            let session = Session::default();
-            session.show("main", tabs(&["/board"], 0));
-            session.write().expect("nowhere yet: nothing written");
-            session.keep_in(folder.join(FILE));
-            session.write().expect("written");
-            let text = std::fs::read_to_string(folder.join(FILE)).expect("the file");
-            assert_eq!(parse(&text), session.saved());
-            assert_eq!(
-                std::fs::read_dir(&folder).expect("the folder").count(),
-                1,
-                "no partial file is left"
-            );
-            std::fs::remove_dir_all(&folder).expect("clean up");
-        }
-
-        /// ATM-677, audit A3: writes from several threads at once (windows moving, a page saying its tabs) each succeed,
-        /// and the file is whole, the windows as they are now
-        #[test]
-        fn writes_at_once_each_succeed_and_leave_the_file_whole() {
-            let folder =
-                std::env::temp_dir().join(format!("atm-app-session-race-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&folder);
-            let session = Session::default();
-            session.keep_in(folder.join(FILE));
-            std::thread::scope(|scope| {
-                for n in 0..8 {
-                    let session = &session;
-                    scope.spawn(move || {
-                        for _ in 0..10 {
-                            session.show(&format!("w{n}"), tabs(&["/board"], 0));
-                            session.write().expect("written");
-                        }
-                    });
-                }
-            });
-            let text = std::fs::read_to_string(folder.join(FILE)).expect("the file");
-            assert_eq!(parse(&text), session.saved());
-            assert_eq!(std::fs::read_dir(&folder).expect("the folder").count(), 1);
-            std::fs::remove_dir_all(&folder).expect("clean up");
-        }
+    /// ATM-677, audit A3: writes from several threads at once (windows moving, a page saying its tabs) each succeed,
+    /// and the file is whole, the windows as they are now
+    #[test]
+    fn writes_at_once_each_succeed_and_leave_the_file_whole() {
+        let dir = TestDir::new();
+        let session = Session::default();
+        session.keep_in(dir.path().join(FILE));
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let session = &session;
+                scope.spawn(move || {
+                    for _ in 0..10 {
+                        session.show(&format!("w{n}"), tabs(&["/board"], 0));
+                        session.write().expect("written");
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(dir.path().join(FILE)).expect("the file");
+        assert_eq!(parse(&text), session.saved());
+        assert_eq!(
+            std::fs::read_dir(dir.path()).expect("the folder").count(),
+            1
+        );
     }
 }
+
+#[cfg(test)]
+mod command_tests;

@@ -1340,3 +1340,6 @@ mod tests {
         assert_eq!(menus.state("main"), MenuState::default());
     }
 }
+
+#[cfg(test)]
+mod command_tests;
