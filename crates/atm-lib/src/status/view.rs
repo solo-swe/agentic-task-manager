@@ -74,7 +74,7 @@ pub struct DependentTask {
 /// record has it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OtherCopy {
-    pub branch: Option<String>,
+    pub branch: Option<atm_common::BranchName>,
 }
 
 /// A blocked task: here, or in another worktree.

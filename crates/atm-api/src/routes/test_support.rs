@@ -64,7 +64,8 @@ pub(super) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str
     .expect("a claim");
     atm.open("p1")
         .change(|work| {
-            work.coordination.set_claim(task, &claim);
+            work.coordination
+                .set_claim(&atm_common::TaskId::parse(task).unwrap(), &claim);
             Ok(())
         })
         .expect("claimed");

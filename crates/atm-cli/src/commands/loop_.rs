@@ -114,8 +114,12 @@ fn next(args: NextArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> 
     for claim in &result.expired {
         eprintln!(
             "atm: lease of {} by {} expired; it is available again",
-            claim.task().unwrap_or("None"),
-            claim.agent().unwrap_or("None")
+            claim
+                .task()
+                .map_or_else(|| "None".to_string(), ToString::to_string),
+            claim
+                .agent()
+                .map_or_else(|| "None".to_string(), ToString::to_string)
         );
     }
     if ctx.json {

@@ -39,8 +39,7 @@ pub fn next_task_for(
     status: Option<&str>,
 ) -> Result<NextTask> {
     let actor = project.actor().cloned();
-    let name = actor.as_ref().map(ToString::to_string);
-    let agent = name.as_deref();
+    let agent = actor.as_ref();
     let now = project.now();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
@@ -58,7 +57,7 @@ pub fn next_task_for(
             &work.record,
             &refs,
             &work.coordination,
-            here.worktree.as_deref(),
+            here.worktree.as_ref(),
             sel,
             agent,
             with_user,

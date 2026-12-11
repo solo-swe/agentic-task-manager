@@ -2,7 +2,7 @@
 //! commit template and trailer rule.
 
 use atm_common::project_info::{TrailerRule, Workflow, WorkflowType};
-use atm_common::{Error, Result};
+use atm_common::{BranchName, Error, Result};
 use atm_db::working::ChangeData;
 
 use crate::project::Project;
@@ -19,7 +19,7 @@ pub fn get_workflow(project: &Project) -> Result<Option<Workflow>> {
 #[derive(Debug, Clone, Default)]
 pub struct WorkflowChange {
     /// The branch PRs target, or that direct pushes go to.
-    pub base: Option<String>,
+    pub base: Option<BranchName>,
     /// Run the project's verify before pushing.
     pub verify: Option<bool>,
     /// CI fix rounds before `/atm-push` stops.

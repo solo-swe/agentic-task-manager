@@ -88,7 +88,10 @@ fn claims_are_listed_by_task_and_entries_without_a_task_are_left_out() {
             .with_claims(store.as_object().unwrap()),
     );
     let claims = list_claims(&p);
-    let tasks: Vec<Option<&str>> = claims.iter().map(Claim::task).collect();
+    let tasks: Vec<Option<&str>> = claims
+        .iter()
+        .map(|c| c.task().map(TaskId::as_str))
+        .collect();
     // A task that isn't text is no task
     assert_eq!(tasks, [Some("T-1"), Some("T-2")]);
     let empty = project(json!([]));

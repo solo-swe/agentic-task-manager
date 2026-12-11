@@ -172,7 +172,8 @@ fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
 #[test]
 fn the_default_base_is_the_one_the_version_control_names_and_main_without_one() {
     let mut git = atm_vcs::MockVersionControl::new();
-    git.expect_default_base().return_const("trunk".to_string());
+    git.expect_default_base()
+        .return_const(atm_common::BranchName::parse("trunk").unwrap());
     let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
     let with_git = MemoryRuntime::of(store)
         .with_vcs("p1", atm_vcs::Vcs::new(std::sync::Arc::new(git)))

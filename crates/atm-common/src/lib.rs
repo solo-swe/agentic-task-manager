@@ -67,9 +67,10 @@ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use field_change::FieldChange;
 pub use ids::{
-    CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId, PriorityId,
-    ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId, SprintId, StatusId,
-    TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
+    BranchName, CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId,
+    PriorityId, ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId,
+    SprintId, StatusId, TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
+    WorktreePath,
 };
 pub use instant::{Instant, InvalidInstant};
 pub use json_record::MalformedField;

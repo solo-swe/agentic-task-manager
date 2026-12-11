@@ -31,7 +31,8 @@ fn claim(atm: &MemoryRuntime, agent: &str, until: &str) {
     .expect("a claim");
     atm.open("p1")
         .change(|work| {
-            work.coordination.set_claim("T-1", &claim);
+            work.coordination
+                .set_claim(&atm_common::TaskId::parse("T-1").unwrap(), &claim);
             Ok(())
         })
         .unwrap();

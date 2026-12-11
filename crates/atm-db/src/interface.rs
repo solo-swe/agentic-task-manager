@@ -113,7 +113,7 @@ pub trait Store {
     }
 
     /// The branch checked out in the working copy (a detached `HEAD`'s short SHA), for a store that has one.
-    fn branch(&self) -> Option<String> {
+    fn branch(&self) -> Option<atm_common::BranchName> {
         None
     }
 

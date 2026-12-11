@@ -920,7 +920,7 @@ fn worked_on(
     kind == Some(Kind::Active)
         || task
             .id()
-            .and_then(|id| coordination.claim(id.as_str()))
+            .and_then(|id| coordination.claim(id))
             .is_some_and(|claim| claim.holder(now).is_some())
 }
 

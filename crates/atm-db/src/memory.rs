@@ -51,7 +51,7 @@ struct PartWrites {
 #[derive(Debug, Clone)]
 struct LinkedCopy {
     folder: String,
-    branch: Option<String>,
+    branch: Option<atm_common::BranchName>,
     store: MemoryStore,
 }
 
@@ -159,12 +159,13 @@ impl MemoryStore {
     }
 
     /// The same store, as the working copy in this folder, on this branch: so a test can play one worktree of a clone
-    /// whose claims store (`with_claims`) another worktree wrote (T-202). Without it, the store is in no working copy.
+    /// whose claims store (`with_claims`) another worktree wrote (T-202). Without it, the store is in no working copy;
+    /// a folder or a branch that isn't one is none.
     #[must_use]
     pub fn with_here(mut self, worktree: &str, branch: &str) -> Self {
         self.here = WorkLocation {
-            worktree: Some(worktree.into()),
-            branch: Some(branch.into()),
+            worktree: atm_common::WorktreePath::parse(worktree).ok(),
+            branch: atm_common::BranchName::parse(branch).ok(),
         };
         self
     }
@@ -175,7 +176,7 @@ impl MemoryStore {
     pub fn with_copy(mut self, folder: &str, branch: Option<&str>, store: MemoryStore) -> Self {
         self.copies.push(LinkedCopy {
             folder: folder.into(),
-            branch: branch.map(Into::into),
+            branch: branch.and_then(|b| atm_common::BranchName::parse(b).ok()),
             store,
         });
         self
@@ -183,7 +184,12 @@ impl MemoryStore {
 
     /// The store of the working copy in `folder`: this one's, or another copy's.
     fn copy_at(&self, folder: &str) -> Option<&Self> {
-        if self.here.worktree.as_deref() == Some(folder) {
+        if self
+            .here
+            .worktree
+            .as_ref()
+            .is_some_and(|here| here.as_str() == folder)
+        {
             return Some(self);
         }
         self.copies
@@ -219,7 +225,10 @@ impl Store for MemoryStore {
     }
 
     fn working_copy(&self) -> Option<&std::path::Path> {
-        self.here.worktree.as_deref().map(std::path::Path::new)
+        self.here
+            .worktree
+            .as_ref()
+            .map(|here| std::path::Path::new(here.as_str()))
     }
 
     fn exists(&self) -> bool {
@@ -264,7 +273,12 @@ impl Store for MemoryStore {
             return Vec::new();
         }
         let main = WorkingCopy {
-            path: self.here.worktree.clone().unwrap_or_default(),
+            path: self
+                .here
+                .worktree
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
             branch: self.here.branch.clone(),
             main: true,
         };
@@ -414,8 +428,10 @@ mod tests {
         );
         store
             .change(&mut |work| {
-                work.coordination
-                    .set_claim("T-1", &atm_common::Claim::default());
+                work.coordination.set_claim(
+                    &atm_common::TaskId::parse("T-1").unwrap(),
+                    &atm_common::Claim::default(),
+                );
                 Ok(())
             })
             .unwrap();
@@ -495,8 +511,8 @@ mod tests {
         assert_eq!(
             here(&mut linked),
             WorkLocation {
-                worktree: Some("/wt/agent-2".into()),
-                branch: Some("agent-2".into())
+                worktree: Some(atm_common::WorktreePath::parse("/wt/agent-2").unwrap()),
+                branch: Some(atm_common::BranchName::parse("agent-2").unwrap())
             }
         );
     }

@@ -43,7 +43,7 @@ fn what_is_given_is_set_and_the_rest_kept() {
         json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}"})
     );
     let based = WorkflowChange {
-        base: Some("dev".into()),
+        base: Some(atm_common::BranchName::parse("dev").unwrap()),
         ..WorkflowChange::default()
     };
     set_workflow(&mut p, Some("pull-request"), &based).unwrap();

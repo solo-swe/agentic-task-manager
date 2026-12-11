@@ -4,7 +4,7 @@
 use atm_common::coordination::{Resolution, WaitingEntry};
 use atm_common::rules::{ArchivedTask, ForeignDependency};
 use atm_common::{
-    Actor, CoordinationRecord, ForeignReference, Instant, Kind, Task, TaskId, Vocabulary,
+    CoordinationRecord, ForeignReference, Instant, Kind, Task, Vocabulary, WorktreePath,
 };
 use atm_db::working::ChangeData;
 
@@ -63,14 +63,10 @@ pub(super) fn apply_resolutions(
     let here = work.here().worktree.clone();
     for (task_id, record) in work.coordination.resolutions() {
         // An entry with nothing in it (one that isn't an object) decides nothing: left as it is
-        if record == Resolution::default() || record.worktree() != here.as_deref() {
+        if record == Resolution::default() || record.worktree() != here.as_ref() {
             continue;
         }
         work.coordination.take_resolution(&task_id);
-        // A resolution of an ID no task can have decides nothing
-        let Ok(task_id) = TaskId::parse(&task_id) else {
-            continue;
-        };
         let (tasks, Some(at)) = snapshot(&work.record, &task_id) else {
             continue;
         };
@@ -83,7 +79,7 @@ pub(super) fn apply_resolutions(
         };
         let mut task = tasks[at].clone();
         let others: Vec<&Task> = tasks.iter().collect();
-        let by = record.by().map(Actor::named);
+        let by = record.by().cloned();
         if change_status(
             &mut task,
             &change,
@@ -105,7 +101,7 @@ pub(super) fn apply_resolutions(
 /// The working copy a task waits in, where a decision made elsewhere is applied: its folder, none outside git.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct WaitingCopy {
-    pub worktree: Option<String>,
+    pub worktree: Option<WorktreePath>,
 }
 
 /// When the task waits in another worktree (blocked or in review there) but not here, and `command` decides it:
@@ -114,11 +110,11 @@ pub(super) fn adopt_waiting(
     task: &mut Task,
     vocab: &Vocabulary,
     store: &CoordinationRecord,
-    here: Option<&str>,
+    here: Option<&WorktreePath>,
     command: Command,
 ) -> Option<WaitingCopy> {
     let kinds = remote_kinds(command)?;
-    let record = store.waiting(task.id()?.as_str())?;
+    let record = store.waiting(task.id()?)?;
     if record == WaitingEntry::default() || record.worktree() == here {
         return None;
     }
@@ -135,7 +131,7 @@ pub(super) fn adopt_waiting(
     }
     task.wait_as(&record);
     Some(WaitingCopy {
-        worktree: record.worktree().map(String::from),
+        worktree: record.worktree().cloned(),
     })
 }
 

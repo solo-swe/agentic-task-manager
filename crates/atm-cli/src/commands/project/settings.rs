@@ -75,9 +75,9 @@ fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
     let Some(w) = workflow else {
         return "No workflow set: /atm-push asks for one, or run `atm project workflow set direct|pull-request`.".into();
     };
-    let base = w.base().filter(|b| !b.is_empty()).map_or_else(
+    let base = w.base().map_or_else(
         || format!("{} (the remote's default branch)", default_base(project)),
-        String::from,
+        ToString::to_string,
     );
     let trailers = match w.trailers() {
         Some(TrailerRule::Forbid) => "none (Co-Authored-By lines are removed)".to_string(),
@@ -135,7 +135,15 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
             return Ok(());
         }
         let change = WorkflowChange {
-            base: args.base,
+            // Refused as doctor refuses one in the file, which is what it would be
+            base: args
+                .base
+                .as_deref()
+                .map(|base| {
+                    atm_common::BranchName::parse(base)
+                        .map_err(|_| atm_common::project_info::base_refusal())
+                })
+                .transpose()?,
             verify: args.verify.as_deref().map(|v| v == "true"),
             max_rounds: args.max_rounds,
             commit_template: args.commit_template,

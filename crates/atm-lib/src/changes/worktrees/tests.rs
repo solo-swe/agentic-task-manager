@@ -28,7 +28,13 @@ fn adopted(store: &Map<String, Value>, status: &str, command: Command) -> (Value
         serde_json::from_value(json!({"id": "T-1", "status": status})).unwrap();
     let vocab = Vocabulary::of_stored(&json!({})).unwrap();
     let store: CoordinationRecord = serde_json::from_value(Value::Object(store.clone())).unwrap();
-    let waits_in = adopt_waiting(&mut task, &vocab, &store, Some("/wt/here"), command);
+    let waits_in = adopt_waiting(
+        &mut task,
+        &vocab,
+        &store,
+        Some(&atm_common::WorktreePath::parse("/wt/here").unwrap()),
+        command,
+    );
     (json!(task), waits_in.map(|copy| json!(copy.worktree)))
 }
 

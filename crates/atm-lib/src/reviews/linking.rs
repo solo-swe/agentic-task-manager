@@ -31,9 +31,9 @@ pub(super) fn agent_at_work(project: &Project) -> Option<Actor> {
     crate::query::list_claims(project)
         .into_iter()
         .find_map(|claim| {
-            let worktree = claim.worktree()?;
+            let worktree = std::path::Path::new(claim.worktree()?.as_str());
             let there = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.into());
-            let agent = Actor::from(claim.agent()?);
+            let agent = claim.agent()?.clone();
             (there == here && agent.is_agent()).then_some(agent)
         })
 }
@@ -165,7 +165,7 @@ pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<Re
 /// A task another agent holds, one blocked, done or skipped, one in to do that the author didn't start, or one
 /// another review already waits on: each says what to do instead.
 pub(crate) fn openings(project: &Project, ids: &[TaskId]) -> Result<Vec<Opening>> {
-    let me = project.actor().map(ToString::to_string);
+    let me = project.actor();
     let now = project.now();
     let claims = crate::query::list_claims(project);
     let vocab: &Vocabulary = project.store().vocabulary()?;
@@ -175,19 +175,17 @@ pub(crate) fn openings(project: &Project, ids: &[TaskId]) -> Result<Vec<Opening>
             return Err(Error::NotFound(format!("no task {id}")));
         };
         let key = project.task_key(task);
-        let claim = claims.iter().find(|c| c.task() == Some(id.as_str()));
+        let claim = claims.iter().find(|c| c.task() == Some(id));
         let held_by = claim.and_then(|c| c.holder(now));
-        if let Some(other) = held_by.filter(|agent| Some(*agent) != me.as_deref()) {
+        if let Some(other) = held_by.filter(|agent| Some(*agent) != me) {
             return Err(Error::Conflict(format!(
                 "can't open a review of {key}: it is claimed by {other}, who opens its review"
             )));
         }
         // The author's own claim, run out but not yet dropped: the task is about to go back to to do
-        let own_lapsed = claim.is_some_and(|c| held_by.is_none() && c.agent() == me.as_deref());
+        let own_lapsed = claim.is_some_and(|c| held_by.is_none() && c.agent() == me);
         // Its lapse cleared `started_by`: the lapse's note says whose it was (ATM-712)
-        let started_by_me = me
-            .as_deref()
-            .is_some_and(|me| crate::lifecycle::lapsed_for(task, &atm_common::Actor::named(me)));
+        let started_by_me = me.is_some_and(|me| crate::lifecycle::lapsed_for(task, me));
         let kind = task.kind(vocab).unwrap_or(Kind::Todo);
         planned.push(match kind {
             Kind::Active if own_lapsed => Opening::TakeBack,

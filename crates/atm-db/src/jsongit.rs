@@ -175,7 +175,7 @@ impl JsonGitStore {
         let size = std::fs::metadata(&self.paths.tasks).map_or(0, |m| m.len());
         let root = self.paths.root.clone();
         let here = WorkLocation {
-            worktree: Some(root.shown()),
+            worktree: atm_common::WorktreePath::of(&root).ok(),
             branch: checked_out_branch(&root),
         };
         let paths = self.paths.clone();
@@ -322,7 +322,7 @@ impl Store for JsonGitStore {
         self.read().map(|(_, problems)| problems.clone())
     }
 
-    fn branch(&self) -> Option<String> {
+    fn branch(&self) -> Option<atm_common::BranchName> {
         checked_out_branch(&self.paths.root)
     }
 

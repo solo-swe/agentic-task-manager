@@ -1,7 +1,7 @@
 //! What `atm task state <id> todo` means for a task: the command that takes it back to to do from where it is.
 
 use atm_common::coordination::WaitingEntry;
-use atm_common::{Error, Kind, PathText, Result, TaskId};
+use atm_common::{Error, Kind, Result, TaskId, WorktreePath};
 
 use crate::project::Project;
 use crate::query::{Filters, task_views};
@@ -28,12 +28,15 @@ pub fn todo_command(project: &Project, task_id: &TaskId, failing: bool) -> Resul
         // project's status IDs aren't the default ones
         let store = project.store().read_coordination().live(project.now());
         let record = store
-            .waiting(task_id.as_str())
+            .waiting(task_id)
             .filter(|r| *r != WaitingEntry::default());
-        let here = project.store().working_copy().map(PathText::shown);
-        if store.claim(task_id.as_str()).is_some() {
+        let here = project
+            .store()
+            .working_copy()
+            .and_then(|folder| WorktreePath::of(folder).ok());
+        if store.claim(task_id).is_some() {
             kind = Some(Kind::Active); // the claim's holder check says whose it is
-        } else if let Some(record) = record.filter(|r| r.worktree() != here.as_deref()) {
+        } else if let Some(record) = record.filter(|r| r.worktree() != here.as_ref()) {
             let vocab = project.store().vocabulary()?;
             kind = record.status().and_then(|s| vocab.kind_of_status(s));
         }

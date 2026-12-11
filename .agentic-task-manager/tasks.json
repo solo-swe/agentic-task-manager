@@ -13646,13 +13646,13 @@
       "description": "Follow-up of ATM-925 (CR-299): a code review's ID and reference are still text across atm-common, atm-review and atm-lib.\n\n## Do\n- A task's code review links (`code_reviews`: `CodeReviewLink`'s `id` and `ref`), typed in atm-common, so atm-review's `ReviewId` and the task's link are one type or convert at one place.\n- `CodeReviewStatuses`: keyed by the review's ID, with a status that is an enum (atm-review's statuses and `unreadable`), served as it is now.\n- The review store's task keys (`task_reference`, `set_tasks`, `TaskNames`), a draft's ID (`review_drafts::remove_draft(.., id: &str)`).\n\n## Done\nNo review ID, reference or status kept as text in atm-lib's API; the REST and `--json` output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:42Z",
-      "updated_at": "2026-12-11T00:50:25Z",
+      "updated_at": "2026-12-11T01:13:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13664,7 +13664,44 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 940,
       "started_at": "2026-12-11T00:50:25Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "967289c3f7feed6002150a4336e2ac7c96cc80d5",
+      "code_reviews": [
+        {
+          "id": "01a262a2-f152-7460-89e7-15a3183660be",
+          "ref": "CR-304"
+        }
+      ],
+      "review_requested_at": "2026-12-11T01:06:15Z",
+      "notes": [
+        {
+          "at": "2026-12-11T01:06:15Z",
+          "kind": "review",
+          "text": "CR-304: ATM-940: code reviews typed",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T01:13:31Z",
+          "kind": "note",
+          "text": "Approved: in CR-304 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T01:13:44Z",
+          "kind": "outcome",
+          "text": "Code reviews typed (CR-304 approved)",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T01:06:15Z",
+          "to": "2026-12-11T01:13:31Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T01:13:44Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26261-7132-709d-b0c5-c5ac781270d8",
@@ -13677,13 +13714,13 @@
       "description": "Follow-up of ATM-925 (CR-299): the coordination record (claims and leases, shared by a clone's worktrees) is still text.\n\n## Do\n- A claim's entry (`coordination/entry.rs`): its task (`TaskId`), agent (`Actor`), branch and worktree.\n- A branch name type (atm-common's `valid_branch` is its rule), for `AgentAtWork.branch`, `default_base` and `meta.workflow.base`.\n- `leases`' agent.\n- Read as the task file is: a stored value that isn't its type reads as absent, doctor names it.\n\n## Done\nNo ID, branch or path in the coordination record kept as text; the output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:42Z",
-      "updated_at": "2026-12-10T23:54:42Z",
+      "updated_at": "2026-12-11T01:06:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13693,7 +13730,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 941
+      "number": 941,
+      "started_at": "2026-12-11T01:06:21Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a26261-71c7-7170-860f-6ae65aacf177",

@@ -130,11 +130,11 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
 fn copies(project: &Project) -> Vec<WorktreeCopy> {
     let store = project.store();
     // A decision still to be applied where its task waits: that copy's task is stale until it is
-    let stale: Vec<(Option<String>, String)> = store
+    let stale: Vec<(Option<atm_common::WorktreePath>, TaskId)> = store
         .read_coordination()
         .resolutions()
         .into_iter()
-        .map(|(id, r)| (r.worktree().map(String::from), id))
+        .map(|(id, r)| (r.worktree().cloned(), id))
         .collect();
     let mut listed = Vec::new();
     let mut main: HashMap<TaskId, Task> = HashMap::new();
@@ -155,7 +155,7 @@ fn copies(project: &Project) -> Vec<WorktreeCopy> {
                 let id = t.id();
                 id.and_then(|id| main.get(id)) != Some(t)
                     && !stale.iter().any(|(w, s)| {
-                        id.is_some_and(|id| id == s) && w.as_deref() == Some(copy.path.as_str())
+                        id == Some(s) && w.as_ref().is_some_and(|w| w.as_str() == copy.path)
                     })
             })
             .collect();

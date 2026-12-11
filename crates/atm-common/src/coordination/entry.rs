@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::json_record::{Layout, json_record, lenient, lenient_elements};
 use crate::task::{Answer, BlockedOn, NoteText, Question, ReviewState};
-use crate::{Instant, StatusId, TaskId};
+use crate::{Actor, BranchName, Instant, StatusId, TaskId, WorktreePath};
 
 /// An agent's claim on a task, from one working copy, until its lease runs out.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -19,15 +19,15 @@ pub struct Claim {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    task: Option<String>,
+    task: Option<TaskId>,
     /// Who holds it; none for a claim taken without an actor.
     #[serde(default, deserialize_with = "lenient")]
-    agent: Option<String>,
+    agent: Option<Actor>,
     #[serde(default, deserialize_with = "lenient")]
-    branch: Option<String>,
+    branch: Option<BranchName>,
     /// The working copy's folder it was taken from, as atm writes a path.
     #[serde(default, deserialize_with = "lenient")]
-    worktree: Option<String>,
+    worktree: Option<WorktreePath>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -57,17 +57,17 @@ impl Claim {
     /// with each of its fields, null for what it lacks.
     #[must_use]
     pub fn new(
-        task: &str,
-        agent: Option<&str>,
-        (worktree, branch): (Option<&str>, Option<&str>),
+        task: &TaskId,
+        agent: Option<&Actor>,
+        (worktree, branch): (Option<&WorktreePath>, Option<&BranchName>),
         claimed_at: Instant,
         lease_expires_at: Instant,
     ) -> Self {
         Self {
-            task: Some(task.to_string()),
-            agent: agent.map(String::from),
-            branch: branch.map(String::from),
-            worktree: worktree.map(String::from),
+            task: Some(task.clone()),
+            agent: agent.cloned(),
+            branch: branch.cloned(),
+            worktree: worktree.cloned(),
             claimed_at: Some(claimed_at),
             lease_expires_at: Some(lease_expires_at),
             renewed_at: None,
@@ -76,25 +76,25 @@ impl Claim {
     }
 
     #[must_use]
-    pub fn task(&self) -> Option<&str> {
-        self.task.as_deref()
+    pub fn task(&self) -> Option<&TaskId> {
+        self.task.as_ref()
     }
 
     /// Who holds it; none for a claim taken without an actor.
     #[must_use]
-    pub fn agent(&self) -> Option<&str> {
-        self.agent.as_deref()
+    pub fn agent(&self) -> Option<&Actor> {
+        self.agent.as_ref()
     }
 
     #[must_use]
-    pub fn branch(&self) -> Option<&str> {
-        self.branch.as_deref()
+    pub fn branch(&self) -> Option<&BranchName> {
+        self.branch.as_ref()
     }
 
     /// The working copy's folder it was taken from.
     #[must_use]
-    pub fn worktree(&self) -> Option<&str> {
-        self.worktree.as_deref()
+    pub fn worktree(&self) -> Option<&WorktreePath> {
+        self.worktree.as_ref()
     }
 
     /// When it was taken; none when its stamp is missing or isn't a time.
@@ -123,7 +123,7 @@ impl Claim {
 
     /// Its agent while its lease runs at `now`; none once it has run out, or for a claim without an agent.
     #[must_use]
-    pub fn holder(&self, now: Instant) -> Option<&str> {
+    pub fn holder(&self, now: Instant) -> Option<&Actor> {
         if self.runs_at(now) {
             self.agent()
         } else {
@@ -157,13 +157,13 @@ pub struct Completion {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    task: Option<String>,
+    task: Option<TaskId>,
     #[serde(default, deserialize_with = "lenient")]
-    agent: Option<String>,
+    agent: Option<Actor>,
     #[serde(default, deserialize_with = "lenient")]
-    branch: Option<String>,
+    branch: Option<BranchName>,
     #[serde(default, deserialize_with = "lenient")]
-    worktree: Option<String>,
+    worktree: Option<WorktreePath>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -181,16 +181,16 @@ impl Completion {
     /// null for what it lacks.
     #[must_use]
     pub fn new(
-        task: &str,
-        agent: Option<&str>,
-        (worktree, branch): (Option<&str>, Option<&str>),
+        task: &TaskId,
+        agent: Option<&Actor>,
+        (worktree, branch): (Option<&WorktreePath>, Option<&BranchName>),
         completed_at: Instant,
     ) -> Self {
         Self {
-            task: Some(task.to_string()),
-            agent: agent.map(String::from),
-            branch: branch.map(String::from),
-            worktree: worktree.map(String::from),
+            task: Some(task.clone()),
+            agent: agent.cloned(),
+            branch: branch.cloned(),
+            worktree: worktree.cloned(),
             completed_at: Some(completed_at),
             layout: Layout::default(),
         }
@@ -224,9 +224,9 @@ pub struct WaitingEntry {
     #[serde(default, deserialize_with = "lenient")]
     review_state: Option<ReviewState>,
     #[serde(default, deserialize_with = "lenient")]
-    worktree: Option<String>,
+    worktree: Option<WorktreePath>,
     #[serde(default, deserialize_with = "lenient")]
-    branch: Option<String>,
+    branch: Option<BranchName>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -243,15 +243,19 @@ impl WaitingEntry {
     /// The task waiting as `wait` says, since `at`, in the working copy at `worktree` on `branch`: stored with each of
     /// its fields, null for what it lacks.
     #[must_use]
-    pub fn new(wait: &Wait, (worktree, branch): (Option<&str>, Option<&str>), at: Instant) -> Self {
+    pub fn new(
+        wait: &Wait,
+        (worktree, branch): (Option<&WorktreePath>, Option<&BranchName>),
+        at: Instant,
+    ) -> Self {
         Self {
             task: wait.task.cloned(),
             status: wait.status.cloned(),
             waiting_on: wait.waiting_on,
             questions: wait.questions.to_vec(),
             review_state: wait.review_state,
-            worktree: worktree.map(String::from),
-            branch: branch.map(String::from),
+            worktree: worktree.cloned(),
+            branch: branch.cloned(),
             at: Some(at),
             layout: Layout::default(),
         }
@@ -286,13 +290,13 @@ impl WaitingEntry {
 
     /// The working copy's folder it waits in.
     #[must_use]
-    pub fn worktree(&self) -> Option<&str> {
-        self.worktree.as_deref()
+    pub fn worktree(&self) -> Option<&WorktreePath> {
+        self.worktree.as_ref()
     }
 
     #[must_use]
-    pub fn branch(&self) -> Option<&str> {
-        self.branch.as_deref()
+    pub fn branch(&self) -> Option<&BranchName> {
+        self.branch.as_ref()
     }
 
     /// Since when it waits; none when its stamp is missing or isn't a time.
@@ -311,7 +315,7 @@ pub struct Resolution {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    task: Option<String>,
+    task: Option<TaskId>,
     /// The command that decided it (`approve`, `unblock`, …).
     #[serde(
         default,
@@ -325,7 +329,7 @@ pub struct Resolution {
     #[serde(default, deserialize_with = "lenient")]
     reason: Option<NoteText>,
     #[serde(default, deserialize_with = "lenient")]
-    by: Option<String>,
+    by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -334,7 +338,7 @@ pub struct Resolution {
     at: Option<Instant>,
     /// The working copy's folder the task waits in, where it is applied.
     #[serde(default, deserialize_with = "lenient")]
-    worktree: Option<String>,
+    worktree: Option<WorktreePath>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -344,27 +348,27 @@ json_record!(Resolution, Serialize);
 /// What was decided on a waiting task, and by whom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Decision<'a> {
-    pub task: &'a str,
+    pub task: &'a TaskId,
     /// The command that decided it (`approve`, `unblock`, …).
     pub command: &'a str,
     pub answers: &'a [Answer],
     pub reason: Option<&'a NoteText>,
-    pub by: Option<&'a str>,
+    pub by: Option<&'a Actor>,
 }
 
 impl Resolution {
     /// `decision`, made at `at`, for the working copy at `worktree` the task waits in: stored with each of its fields,
     /// null for what it lacks.
     #[must_use]
-    pub fn new(decision: &Decision, at: Instant, worktree: Option<&str>) -> Self {
+    pub fn new(decision: &Decision, at: Instant, worktree: Option<&WorktreePath>) -> Self {
         Self {
-            task: Some(decision.task.to_string()),
+            task: Some(decision.task.clone()),
             command: Some(decision.command.to_string()),
             answers: decision.answers.to_vec(),
             reason: decision.reason.cloned(),
-            by: decision.by.map(String::from),
+            by: decision.by.cloned(),
             at: Some(at),
-            worktree: worktree.map(String::from),
+            worktree: worktree.cloned(),
             layout: Layout::default(),
         }
     }
@@ -387,14 +391,14 @@ impl Resolution {
     }
 
     #[must_use]
-    pub fn by(&self) -> Option<&str> {
-        self.by.as_deref()
+    pub fn by(&self) -> Option<&Actor> {
+        self.by.as_ref()
     }
 
     /// The working copy's folder the task waits in, where it is applied.
     #[must_use]
-    pub fn worktree(&self) -> Option<&str> {
-        self.worktree.as_deref()
+    pub fn worktree(&self) -> Option<&WorktreePath> {
+        self.worktree.as_ref()
     }
 }
 

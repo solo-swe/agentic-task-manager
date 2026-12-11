@@ -75,7 +75,7 @@ fn claimed(store: &dyn Store) -> Vec<String> {
     store
         .read_coordination()
         .claimed()
-        .map(String::from)
+        .map(|id| id.to_string())
         .collect()
 }
 
@@ -165,7 +165,10 @@ fn a_change_is_kept_and_read_back(store: &mut dyn Store) {
     store
         .change(&mut |work| {
             work.tasks().push(task("T-3"));
-            work.coordination.set_claim("T-3", &Claim::default());
+            work.coordination.set_claim(
+                &atm_common::TaskId::parse("T-3").unwrap(),
+                &Claim::default(),
+            );
             Ok(())
         })
         .unwrap();
@@ -180,7 +183,10 @@ fn a_failed_change_keeps_nothing(store: &mut dyn Store) {
     let error = store
         .change(&mut |work| {
             work.tasks().push(task("T-3"));
-            work.coordination.set_claim("T-3", &Claim::default());
+            work.coordination.set_claim(
+                &atm_common::TaskId::parse("T-3").unwrap(),
+                &Claim::default(),
+            );
             work.inbox()?.add(discarded(1));
             Err(Error::failed("no"))
         })
@@ -218,7 +224,10 @@ fn each_parts_revision_moves_with_its_own_writes_only(store: &mut dyn Store) {
     assert!(first.has_tasks());
     store
         .change(&mut |work| {
-            work.coordination.set_claim("T-2", &Claim::default());
+            work.coordination.set_claim(
+                &atm_common::TaskId::parse("T-2").unwrap(),
+                &Claim::default(),
+            );
             Ok(())
         })
         .unwrap();

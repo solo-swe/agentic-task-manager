@@ -21,7 +21,8 @@ pub use entries::{
     Tombstone,
 };
 pub use workflow::{
-    DEFAULT_COMMIT_TEMPLATE, TrailerRequirement, TrailerRule, Workflow, WorkflowType,
+    BASE_BRANCH_RULE, DEFAULT_COMMIT_TEMPLATE, TrailerRequirement, TrailerRule, Workflow,
+    WorkflowType, base_refusal,
 };
 
 /// The project's settings, as the task file's `meta` has them.

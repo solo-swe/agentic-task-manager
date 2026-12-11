@@ -139,7 +139,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 for f in &found {
                     let branch = f
                         .branch
-                        .as_deref()
+                        .as_ref()
                         .map_or_else(String::new, |b| format!(" · {b}"));
                     println!("{}{branch}", summary_line(&f.header));
                 }

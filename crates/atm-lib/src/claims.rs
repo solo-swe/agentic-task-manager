@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use atm_common::{
-    Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, TaskId, Vocabulary,
+    Actor, Claim, CoordinationRecord, Error, Instant, ProjectRecord, Result, TaskId, Vocabulary,
 };
 use atm_db::working::ChangeData;
 
@@ -26,7 +26,7 @@ pub struct ClaimRenewal {
     pub expired: Vec<Claim>,
 }
 
-fn no_live_claim(task_id: &str, gone: bool) -> Error {
+fn no_live_claim(task_id: &TaskId, gone: bool) -> Error {
     let why = if gone { " (its lease expired)" } else { "" };
     Error::Conflict(format!("{task_id} has no live claim{why}"))
 }
@@ -34,7 +34,7 @@ fn no_live_claim(task_id: &str, gone: bool) -> Error {
 /// The claim on `task_id` renewed in the store at `now`, as the project's lease length says.
 fn renew(
     store: &mut CoordinationRecord,
-    task_id: &str,
+    task_id: &TaskId,
     record: &ProjectRecord,
     now: Instant,
 ) -> Option<Claim> {
@@ -51,10 +51,9 @@ fn renew(
 /// Exit code 4 when the task has no live claim (its lease expired: the agent's own says how to go on) or another agent
 /// holds it; a store error.
 pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<ClaimRenewal> {
-    // The coordination record keys its claims by the task's stored ID, as text
-    let task_id = id.as_str();
-    let agent = project.actor().map(ToString::to_string);
-    let agent = agent.as_deref();
+    let task_id = id;
+    let agent = project.actor().cloned();
+    let agent = agent.as_ref();
     let now = project.now();
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
@@ -97,7 +96,7 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
 }
 
 /// The actor's live claims whose last renewal (else their start) is ten minutes old or more at `now`, by task.
-fn due(store: &CoordinationRecord, agent: Option<&str>, now: Instant) -> Vec<String> {
+fn due(store: &CoordinationRecord, agent: Option<&Actor>, now: Instant) -> Vec<TaskId> {
     store
         .claimed()
         .filter(|task| {
@@ -112,7 +111,6 @@ fn due(store: &CoordinationRecord, agent: Option<&str>, now: Instant) -> Vec<Str
                         })
             })
         })
-        .map(String::from)
         .collect()
 }
 
@@ -122,8 +120,8 @@ fn due(store: &CoordinationRecord, agent: Option<&str>, now: Instant) -> Vec<Str
 /// # Errors
 /// A store error.
 pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
-    let agent = project.actor().map(ToString::to_string);
-    let agent = agent.as_deref();
+    let agent = project.actor().cloned();
+    let agent = agent.as_ref();
     let now = project.now();
     if due(&project.store().read_coordination(), agent, now).is_empty() {
         return Ok(Vec::new());

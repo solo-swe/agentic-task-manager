@@ -34,8 +34,12 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
         &records(&p, "claims")["T-1"]
     );
     assert_eq!(
-        (claim.agent(), claim.branch(), claim.worktree()),
-        (Some("alice"), Some("main"), Some("/wt/main"))
+        [
+            claim.agent().map(ToString::to_string),
+            claim.branch().map(ToString::to_string),
+            claim.worktree().map(ToString::to_string)
+        ],
+        ["alice", "main", "/wt/main"].map(|text| Some(text.to_string()))
     );
     // Claimed now, the default lease two hours
     assert_eq!(
@@ -128,7 +132,10 @@ fn a_released_task_is_free_again_and_another_agent_may_claim_it() {
     assert_eq!(released.task.status(), Some(&sid("todo")));
     let mut bob = alice.with_actor(Some("bob".into()));
     let started = change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
-    assert_eq!(started.claim.unwrap().agent(), Some("bob"));
+    assert_eq!(
+        started.claim.unwrap().agent(),
+        Some(&atm_common::Actor::named("bob"))
+    );
 }
 
 #[test]
@@ -138,8 +145,14 @@ fn an_expired_lease_is_taken_over_by_the_next_agent() {
     let mut bob = project_in(&tasks, "bob", "main", &claims);
     let started = change_task_status(&mut bob, &plain(Command::Start), &tid("T-1"), None).unwrap();
     assert_eq!(started.expired.len(), 1);
-    assert_eq!(started.expired[0].agent(), Some("alice"));
-    assert_eq!(started.claim.unwrap().agent(), Some("bob"));
+    assert_eq!(
+        started.expired[0].agent(),
+        Some(&atm_common::Actor::named("alice"))
+    );
+    assert_eq!(
+        started.claim.unwrap().agent(),
+        Some(&atm_common::Actor::named("bob"))
+    );
 }
 
 #[test]

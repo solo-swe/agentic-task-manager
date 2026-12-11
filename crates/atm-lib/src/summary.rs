@@ -10,8 +10,8 @@ use atm_common::keys::{key_of, keys_format, label_of, number_of, with_key};
 use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
 use atm_common::task::{CodeReviewLink, Note};
 use atm_common::{
-    Actor, BlockedOn, Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint,
-    SprintState, Task, TaskId, TaskKey, TaskReference, Vocabulary,
+    BlockedOn, Claim, ForeignReference, Instant, Kind, ProjectRecord, Result, Sprint, SprintState,
+    Task, TaskId, TaskKey, TaskReference, Vocabulary,
 };
 
 use crate::loop_rules::{Selection, loop_order};
@@ -349,10 +349,10 @@ fn board(
     let claimed_by = |t: &Task| {
         live.iter()
             .rev()
-            .find(|c| t.id().is_some_and(|id| c.task() == Some(id.as_str())))
+            .find(|c| t.id().is_some_and(|id| c.task() == Some(id)))
             .and_then(Claim::agent)
-            .filter(|a| !a.is_empty())
-            .map(Actor::named)
+            .filter(|a| **a != "")
+            .cloned()
     };
     // Oldest first, one without a time first
     let mut active = of_kind(Kind::Active);
@@ -562,14 +562,12 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let working: Vec<AgentAtWork> = live
         .iter()
         .map(|c| {
-            // A claim's task as the coordination record keeps it: one atm can't read as an ID names none
-            let id = c.task().and_then(|t| TaskId::parse(t).ok());
-            let task = by_id(id.as_ref());
+            let task = by_id(c.task());
             AgentAtWork {
-                task: id,
+                task: c.task().cloned(),
                 name: capped(task.and_then(Task::name)),
-                agent: c.agent().map(Actor::named),
-                branch: c.branch().map(String::from),
+                agent: c.agent().cloned(),
+                branch: c.branch().cloned(),
                 key: key(record, task),
             }
         })
@@ -609,7 +607,9 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         review: &review,
     };
     // What the loop takes next with its default selection, by the very rule `atm loop next` follows
-    let here = store.working_copy().map(atm_common::PathText::shown);
+    let here = store
+        .working_copy()
+        .and_then(|folder| atm_common::WorktreePath::of(folder).ok());
     // Live claims only, as `atm loop next` reads them (ATM-667)
     let live_claims = claims.live(current);
     let order = loop_order(
@@ -617,7 +617,7 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
         record,
         &tasks,
         &live_claims,
-        here.as_deref(),
+        here.as_ref(),
         &Selection::default(),
         None,
         false,

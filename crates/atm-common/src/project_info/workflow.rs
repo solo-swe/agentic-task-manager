@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::BranchName;
 use crate::json_record::{Layout, json_record, lenient};
 
 /// How the project's work reaches its base branch.
@@ -111,6 +112,15 @@ const DEFAULT_VERIFY: bool = true;
 const DEFAULT_MAX_ROUNDS: u64 = 3;
 /// The commit message a workflow has without a template.
 pub const DEFAULT_COMMIT_TEMPLATE: &str = "feat({id}): {name}";
+/// What a workflow's base must be ([`crate::ids::valid_branch`]), as atm's refusals say it.
+pub const BASE_BRANCH_RULE: &str =
+    "a branch name (letters, digits, `.`, `_`, `/`, `-`; not starting with `-`)";
+
+/// The refusal of a base that isn't one ([`BASE_BRANCH_RULE`]): doctor's, and `atm project workflow set`'s.
+#[must_use]
+pub fn base_refusal() -> crate::Error {
+    crate::Error::failed(format!("meta.workflow.base must be {BASE_BRANCH_RULE}"))
+}
 
 /// The project's workflow as the task file has it; [`Workflow::with_defaults`] fills in what it leaves out.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -128,7 +138,7 @@ pub struct Workflow {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    base: Option<String>,
+    base: Option<BranchName>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -168,8 +178,8 @@ impl Workflow {
 
     /// The branch PRs target, or that direct pushes go to.
     #[must_use]
-    pub fn base(&self) -> Option<&str> {
-        self.base.as_deref()
+    pub fn base(&self) -> Option<&BranchName> {
+        self.base.as_ref()
     }
 
     /// Whether the project's verify runs before pushing.
@@ -204,10 +214,10 @@ impl Workflow {
     }
 
     /// Its base is `base`.
-    pub fn set_base(&mut self, base: &str) {
+    pub fn set_base(&mut self, base: &BranchName) {
         self.layout.forget("base");
         self.layout.place("base");
-        self.base = Some(base.to_string());
+        self.base = Some(base.clone());
     }
 
     /// Whether verify runs is `verify`.

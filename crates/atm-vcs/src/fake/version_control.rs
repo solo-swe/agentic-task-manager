@@ -326,8 +326,8 @@ impl VersionControl for FakeGit {
     fn remote_url(&self) -> Option<String> {
         self.repo().remote.clone()
     }
-    fn default_base(&self) -> String {
-        "main".into()
+    fn default_base(&self) -> atm_common::BranchName {
+        atm_common::BranchName::main()
     }
     fn head(&self) -> Option<String> {
         self.repo().head.clone()

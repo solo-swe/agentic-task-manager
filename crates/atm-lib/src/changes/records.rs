@@ -2,7 +2,7 @@
 //! branches merge), those waiting (blocked or in review), and the decisions still to be applied where a task waits.
 
 use atm_common::coordination::{Decision, Resolution};
-use atm_common::{Claim, CoordinationRecord, Instant, ProjectRecord, Task, TaskId};
+use atm_common::{Actor, Claim, CoordinationRecord, Instant, ProjectRecord, Task, TaskId};
 use atm_db::working::WorkLocation;
 
 use super::worktrees::WaitingCopy;
@@ -25,11 +25,10 @@ pub(super) fn record_start(
     here: &WorkLocation,
     record: &ProjectRecord,
     task_id: &TaskId,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     now: Instant,
 ) -> Claim {
     let claim = claim_record(here, record, task_id, agent, now);
-    let task_id = task_id.as_str();
     store.set_claim(task_id, &claim);
     store.remove_completion(task_id); // starting a task again on purpose
     store.remove_waiting(task_id);
@@ -47,17 +46,17 @@ pub(super) fn record_change(
     change: &StatusCommand,
     task: &Task,
     waits_in: Option<WaitingCopy>,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     now: Instant,
 ) {
     let command = change.command();
-    let id = task.id();
-    let task_id = id.map_or("", TaskId::as_str);
+    // A task without an ID is in no record
+    let Some(task_id) = task.id() else {
+        return;
+    };
     match command {
         Command::Start => {
-            if let Some(id) = id {
-                record_start(store, here, record, id, agent, now);
-            }
+            record_start(store, here, record, task_id, agent, now);
         }
         Command::Reopen => {
             store.remove_claim(task_id);
@@ -67,10 +66,8 @@ pub(super) fn record_change(
             store.remove_claim(task_id);
         }
     }
-    if command == Command::Done
-        && let Some(id) = id
-    {
-        store.set_completion(task_id, &completion_record(here, id, agent, now));
+    if command == Command::Done {
+        store.set_completion(task_id, &completion_record(here, task_id, agent, now));
     }
     if WAITING_COMMANDS.contains(&command) {
         store.set_waiting(task_id, &waiting_entry(here, task, now));
@@ -89,10 +86,9 @@ pub(super) fn record_change(
         };
         store.set_resolution(
             task_id,
-            &Resolution::new(&decision, now, waits_in.worktree.as_deref()),
+            &Resolution::new(&decision, now, waits_in.worktree.as_ref()),
         );
-    } else if let Some(resolution) = resolution.filter(|r| r.worktree() != here.worktree.as_deref())
-    {
+    } else if let Some(resolution) = resolution.filter(|r| r.worktree() != here.worktree.as_ref()) {
         // Still to be applied where it waits
         store.set_resolution(task_id, &resolution);
     }

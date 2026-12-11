@@ -29,7 +29,7 @@ fn a_store_without_data_has_no_task_data() {
 fn a_store_stamp_is_served_by_part_each_copy_as_a_pair() {
     let main = WorkingCopy {
         path: "/p".into(),
-        branch: Some("main".into()),
+        branch: Some(atm_common::BranchName::parse("main").unwrap()),
         main: true,
     };
     let stamp = StoreStamp {

@@ -14,7 +14,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::json_record::{from_object, lenient_fields};
-use crate::{Instant, MalformedField};
+use crate::{Instant, MalformedField, TaskId};
 
 /// The record, each section in this order whatever the file's, every one written; what else the file holds is dropped.
 /// Read from any object (a section that isn't one is empty) and nothing else; its reader takes anything else as an
@@ -126,8 +126,8 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Section<T> {
 impl CoordinationRecord {
     /// The claim on `task`, any of its entries read as one.
     #[must_use]
-    pub fn claim(&self, task: &str) -> Option<Claim> {
-        self.claims.get(task).cloned()
+    pub fn claim(&self, task: &TaskId) -> Option<Claim> {
+        self.claims.get(task.as_str()).cloned()
     }
 
     /// Every claim, in the order they were taken.
@@ -140,28 +140,31 @@ impl CoordinationRecord {
             .collect()
     }
 
-    /// The tasks claimed, whatever their entries hold.
-    pub fn claimed(&self) -> impl Iterator<Item = &str> {
-        self.claims.keys()
+    /// The tasks claimed, whatever their entries hold: each kept under a task's ID.
+    pub fn claimed(&self) -> impl Iterator<Item = TaskId> {
+        task_ids(self.claims.keys())
     }
 
-    pub fn set_claim(&mut self, task: &str, claim: &Claim) {
-        self.claims.insert(task, claim.clone());
+    pub fn set_claim(&mut self, task: &TaskId, claim: &Claim) {
+        self.claims.insert(task.as_str(), claim.clone());
     }
 
     /// The claim on `task` taken away, if there was one.
-    pub fn remove_claim(&mut self, task: &str) -> Option<Claim> {
-        self.claims.remove(task)
+    pub fn remove_claim(&mut self, task: &TaskId) -> Option<Claim> {
+        self.claims.remove(task.as_str())
     }
 
-    /// The claims whose lease ran out by `now` taken away, each with the task it was kept under, in the order they
-    /// were taken.
-    pub fn take_expired(&mut self, now: Instant) -> Vec<(String, Claim)> {
-        let (kept, expired) = std::mem::take(&mut self.claims.0)
+    /// The claims whose lease ran out by `now` taken away, each with the task it was kept under (none for a key that
+    /// is no task's ID), in the order they were taken.
+    pub fn take_expired(&mut self, now: Instant) -> Vec<(Option<TaskId>, Claim)> {
+        let (kept, expired): (Vec<_>, Vec<_>) = std::mem::take(&mut self.claims.0)
             .into_iter()
             .partition(|(_, claim)| claim.runs_at(now));
         self.claims.0 = kept;
         expired
+            .into_iter()
+            .map(|(key, claim)| (TaskId::parse(&key).ok(), claim))
+            .collect()
     }
 
     /// The record as the loop's rule reads it: only its claims held at `now` (a lease running, an agent holding it).
@@ -186,57 +189,59 @@ impl CoordinationRecord {
 
     /// Whether `task` was finished in some working copy.
     #[must_use]
-    pub fn is_completed(&self, task: &str) -> bool {
-        self.completed.contains_key(task)
+    pub fn is_completed(&self, task: &TaskId) -> bool {
+        self.completed.contains_key(task.as_str())
     }
 
-    /// The tasks finished in some working copy.
-    pub fn completed(&self) -> impl Iterator<Item = &str> {
-        self.completed.keys()
+    /// The tasks finished in some working copy: each kept under a task's ID.
+    pub fn completed(&self) -> impl Iterator<Item = TaskId> {
+        task_ids(self.completed.keys())
     }
 
-    pub fn set_completion(&mut self, task: &str, completion: &Completion) {
-        self.completed.insert(task, completion.clone());
+    pub fn set_completion(&mut self, task: &TaskId, completion: &Completion) {
+        self.completed.insert(task.as_str(), completion.clone());
     }
 
-    pub fn remove_completion(&mut self, task: &str) {
-        self.completed.remove(task);
+    pub fn remove_completion(&mut self, task: &TaskId) {
+        self.completed.remove(task.as_str());
     }
 
     /// Where `task` waits, if it waits in some working copy.
     #[must_use]
-    pub fn waiting(&self, task: &str) -> Option<WaitingEntry> {
-        self.waiting.get(task).cloned()
+    pub fn waiting(&self, task: &TaskId) -> Option<WaitingEntry> {
+        self.waiting.get(task.as_str()).cloned()
     }
 
-    /// Every waiting task by its key, in the order they began to wait.
+    /// Every waiting task by its ID, in the order they began to wait; one kept under a key that is no task's ID left
+    /// out.
     #[must_use]
-    pub fn waiting_entries(&self) -> Vec<(String, WaitingEntry)> {
-        self.waiting.0.clone()
+    pub fn waiting_entries(&self) -> Vec<(TaskId, WaitingEntry)> {
+        by_task_id(&self.waiting)
     }
 
-    pub fn set_waiting(&mut self, task: &str, entry: &WaitingEntry) {
-        self.waiting.insert(task, entry.clone());
+    pub fn set_waiting(&mut self, task: &TaskId, entry: &WaitingEntry) {
+        self.waiting.insert(task.as_str(), entry.clone());
     }
 
-    pub fn remove_waiting(&mut self, task: &str) {
-        self.waiting.remove(task);
+    pub fn remove_waiting(&mut self, task: &TaskId) {
+        self.waiting.remove(task.as_str());
     }
 
-    /// Every decision waiting to be applied, by task, in the order they were made.
+    /// Every decision waiting to be applied, by task, in the order they were made; one kept under a key that is no
+    /// task's ID left out.
     #[must_use]
-    pub fn resolutions(&self) -> Vec<(String, Resolution)> {
-        self.resolved.0.clone()
+    pub fn resolutions(&self) -> Vec<(TaskId, Resolution)> {
+        by_task_id(&self.resolved)
     }
 
     /// The decision on `task` taken away, if there was one.
-    pub fn take_resolution(&mut self, task: &str) -> Option<Resolution> {
-        self.resolved.remove(task)
+    pub fn take_resolution(&mut self, task: &TaskId) -> Option<Resolution> {
+        self.resolved.remove(task.as_str())
     }
 
     /// `resolution` for `task`, after any made before.
-    pub fn set_resolution(&mut self, task: &str, resolution: &Resolution) {
-        self.resolved.insert(task, resolution.clone());
+    pub fn set_resolution(&mut self, task: &TaskId, resolution: &Resolution) {
+        self.resolved.insert(task.as_str(), resolution.clone());
     }
 
     /// The fields its entries have but couldn't read ([`MalformedField`]), each with the section its entry is in, as the
@@ -276,6 +281,20 @@ impl CoordinationRecord {
     pub fn set_hint(&mut self, name: &str, shown: &str) {
         self.hints.insert(name, shown.to_string());
     }
+}
+
+/// The keys among `keys` that are tasks' IDs.
+fn task_ids<'k>(keys: impl Iterator<Item = &'k str>) -> impl Iterator<Item = TaskId> {
+    keys.filter_map(|key| TaskId::parse(key).ok())
+}
+
+/// `section`'s entries kept under a task's ID, in their order.
+fn by_task_id<T: Clone>(section: &Section<T>) -> Vec<(TaskId, T)> {
+    section
+        .0
+        .iter()
+        .filter_map(|(key, entry)| Some((TaskId::parse(key).ok()?, entry.clone())))
+        .collect()
 }
 
 /// The malformed fields of `section`'s entries (named `name`), as `fields` gives each entry's, added to `found`.

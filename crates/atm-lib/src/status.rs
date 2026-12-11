@@ -1,12 +1,11 @@
 //! `atm project status`: the overview: the active sprint, the counts,
 //! what is in progress, in review, blocked or waiting, the next task by the loop's rule, the files' sizes and hints.
 
-use atm_common::PathText;
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
 use atm_common::coordination::WaitingEntry;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{
-    Actor, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
+    Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary, WorktreePath,
 };
 
 use crate::loop_rules::{Selection, next_task};
@@ -121,12 +120,12 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .iter()
         .filter(|t| kind(t) == Some(Kind::Active))
         .map(|t| {
-            let claim = t.id().and_then(|id| claims.claim(id.as_str()));
+            let claim = t.id().and_then(|id| claims.claim(id));
             let by = claim
                 .as_ref()
                 .and_then(Claim::agent)
-                .filter(|a| !a.is_empty())
-                .map(Actor::named)
+                .filter(|a| **a != "")
+                .cloned()
                 .or_else(|| t.worker().cloned());
             WorkInProgress {
                 id: id(t),
@@ -174,14 +173,16 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .map(|b| b.id.clone())
         .chain(in_review.iter().map(|r| r.id.clone()))
         .collect();
-    let here = store.working_copy().map(PathText::shown);
+    let here = store
+        .working_copy()
+        .and_then(|folder| WorktreePath::of(folder).ok());
     for (_, r) in claims.waiting_entries() {
         // An entry that isn't an object says nothing of a task
         if r == WaitingEntry::default() {
             continue;
         }
         let task = r.task().cloned();
-        if r.worktree() == here.as_deref() || listed.contains(&task) {
+        if r.worktree() == here.as_ref() || listed.contains(&task) {
             continue;
         }
         let name = task
@@ -190,7 +191,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             .map(|t| name_of(t))
             .unwrap_or_default();
         let elsewhere = Some(OtherCopy {
-            branch: r.branch().map(String::from),
+            branch: r.branch().cloned(),
         });
         if r.status().and_then(|s| vocab.kind_of_status(s)) == Some(Kind::Review) {
             in_review.push(TaskInReview {
@@ -218,7 +219,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         record,
         &all,
         &live,
-        here.as_deref(),
+        here.as_ref(),
         &Selection::default(),
         None,
         false,

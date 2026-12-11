@@ -136,13 +136,16 @@ fn list(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
             .lease_expires_at()
             .and_then(|until| until.duration_since(current))
             .unwrap_or_default();
-        let branch = c.branch().filter(|b| !b.is_empty()).unwrap_or("-");
+        let branch = c.branch().map_or("-", atm_common::BranchName::as_str);
         println!(
             "{}  {}  {branch}  {} left  ({})",
-            c.task().unwrap_or("None"),
-            c.agent().unwrap_or("None"),
+            c.task()
+                .map_or_else(|| "None".to_string(), ToString::to_string),
+            c.agent()
+                .map_or_else(|| "None".to_string(), ToString::to_string),
             format_duration(left),
-            c.worktree().unwrap_or("None")
+            c.worktree()
+                .map_or_else(|| "None".to_string(), ToString::to_string)
         );
     }
     Ok(())

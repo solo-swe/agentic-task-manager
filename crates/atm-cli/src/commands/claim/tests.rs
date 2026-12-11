@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use atm_common::{Error, Result};
+use atm_common::{Error, Result, TaskId};
 use serde_json::{Value, json};
 
 use super::super::test_project::{
@@ -166,7 +166,7 @@ fn the_hook_renews_only_its_agents_due_claims() {
             .unwrap()
             .store()
             .read_coordination()
-            .claim(task)
+            .claim(&TaskId::parse(task).unwrap())
             .and_then(|c| c.renewed_at().map(|at| at.to_string()))
     };
     let mut f = three();

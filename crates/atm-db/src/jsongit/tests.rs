@@ -52,7 +52,7 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
         .change(&mut |work| {
             work.tasks().push(task(json!({"id": "T-2"})));
             work.coordination.set_claim(
-                "T-2",
+                &atm_common::TaskId::parse("T-2").unwrap(),
                 &serde_json::from_value(json!({"task": "T-2"})).unwrap(),
             );
             Ok(())
@@ -66,9 +66,9 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     );
     assert_eq!(
         claims::read_store(store.paths())
-            .claim("T-2")
-            .and_then(|c| c.task().map(String::from)),
-        Some("T-2".into())
+            .claim(&atm_common::TaskId::parse("T-2").unwrap())
+            .and_then(|c| c.task().map(ToString::to_string)),
+        Some("T-2".to_string())
     );
     assert!(
         !store.paths().dir.join(".lock").exists(),

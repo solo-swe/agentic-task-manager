@@ -90,7 +90,7 @@ pub struct ReviewPage {
     pub review: ReviewHeader,
     pub summary: String,
     /// The branch it was found on.
-    pub branch: Option<String>,
+    pub branch: Option<atm_common::BranchName>,
     /// The stored rounds only: a live review's working copy now isn't one.
     pub rounds: Vec<Round>,
     pub chains: Vec<ShownChain>,

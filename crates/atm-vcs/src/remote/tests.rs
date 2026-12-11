@@ -28,19 +28,34 @@ fn a_file_on_the_remote_branch_is_read_as_it_is_there_and_odd_names_never_asked(
     );
     let vcs = vcs(&git);
     assert_eq!(
-        vcs.file_on_remote_branch("main", "tasks.json").as_deref(),
+        vcs.file_on_remote_branch(
+            &atm_common::BranchName::parse("main").unwrap(),
+            "tasks.json"
+        )
+        .as_deref(),
         Some("{\"tasks\": []}\n")
     );
-    assert_eq!(vcs.file_on_remote_branch("main", "gone.json"), None);
     assert_eq!(
-        vcs.file_on_remote_branch("main", "unscripted.json"),
+        vcs.file_on_remote_branch(&atm_common::BranchName::parse("main").unwrap(), "gone.json"),
+        None
+    );
+    assert_eq!(
+        vcs.file_on_remote_branch(
+            &atm_common::BranchName::parse("main").unwrap(),
+            "unscripted.json"
+        ),
         None,
         "git couldn't answer"
     );
-    // A branch name git could misread, or a path that is an option: never asked
+    // A branch atm's rule doesn't take (one git could misread, "--all", is no branch's name), or a path that is an
+    // option: never asked
     let asked = git.asked_args().len();
-    assert_eq!(vcs.file_on_remote_branch("--all", "tasks.json"), None);
-    assert_eq!(vcs.file_on_remote_branch("main", "-p"), None);
+    let branch = |name| atm_common::BranchName::parse(name).unwrap();
+    assert_eq!(
+        vcs.file_on_remote_branch(&branch("a#b"), "tasks.json"),
+        None
+    );
+    assert_eq!(vcs.file_on_remote_branch(&branch("main"), "-p"), None);
     assert_eq!(git.asked_args().len(), asked);
 }
 

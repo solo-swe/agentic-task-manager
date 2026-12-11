@@ -3,16 +3,18 @@
 //! still takes the whole project record has moved, the copy is the whole record.
 
 use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, Error, ProjectRecord, Result, Task};
+use atm_common::{
+    BranchName, CoordinationRecord, Error, ProjectRecord, Result, Task, WorktreePath,
+};
 use serde_json::Value;
 
 /// Where a change runs: its working copy and the branch checked out there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkLocation {
     /// The working copy's folder, for a store that has them.
-    pub worktree: Option<String>,
+    pub worktree: Option<WorktreePath>,
     /// The branch checked out there (a detached `HEAD`'s short SHA), outside git none.
-    pub branch: Option<String>,
+    pub branch: Option<BranchName>,
 }
 
 /// One of a clone's working copies (a git worktree, for the JSON-in-git store), served as `{path, branch, main}`.
@@ -21,7 +23,7 @@ pub struct WorkingCopy {
     /// Its folder.
     pub path: String,
     /// The branch checked out there (a detached `HEAD`'s short SHA); none when git's `HEAD` can't be read.
-    pub branch: Option<String>,
+    pub branch: Option<BranchName>,
     /// Whether it is the clone's main working copy, whose task file is the project's.
     pub main: bool,
 }
@@ -265,8 +267,10 @@ mod tests {
         assert!(w.coordination_changed());
         w.coordination = CoordinationRecord::default();
         assert!(!w.coordination_changed(), "changed back");
-        w.coordination
-            .set_claim("T-1", &atm_common::Claim::default());
+        w.coordination.set_claim(
+            &atm_common::TaskId::parse("T-1").unwrap(),
+            &atm_common::Claim::default(),
+        );
         assert!(w.coordination_changed());
     }
 

@@ -209,7 +209,7 @@ fn a_command_renews_its_callers_due_claims() {
     let claims = folder.project().unwrap().store().read_coordination();
     let renewed = |task: &str| {
         claims
-            .claim(task)
+            .claim(&atm_common::TaskId::parse(task).unwrap())
             .and_then(|c| c.renewed_at().map(|at| at.to_string()))
     };
     assert_eq!(renewed("T-1").as_deref(), Some(NOW));

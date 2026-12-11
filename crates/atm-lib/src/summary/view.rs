@@ -41,7 +41,7 @@ pub struct AgentAtWork {
     pub name: String,
     pub agent: Option<Actor>,
     /// The git branch the claim was made on, as git names it.
-    pub branch: Option<String>,
+    pub branch: Option<atm_common::BranchName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<TaskKey>,
 }
@@ -132,7 +132,7 @@ pub enum PullRequestState {
 /// The project card's git line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GitLine {
-    pub branch: Option<String>,
+    pub branch: Option<atm_common::BranchName>,
     /// The latest pull request (the highest number).
     pub pr: Option<PullRequestLine>,
 }

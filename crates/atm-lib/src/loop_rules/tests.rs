@@ -12,7 +12,9 @@ fn ids(ids: &[&str]) -> Vec<TaskId> {
 }
 
 /// The worktree the loop runs in, in these tests.
-const HERE: Option<&str> = Some("/work/here");
+fn here() -> WorktreePath {
+    WorktreePath::parse("/work/here").unwrap()
+}
 
 /// The time the loop decides at, in these tests: 2026-05-01T08:00:00Z
 const NOW: Instant = Instant::from_unix_seconds(1_777_622_400);
@@ -62,7 +64,7 @@ impl Fixture {
             &self.record,
             &tasks,
             &store,
-            HERE,
+            Some(&here()),
             sel,
             None,
             false,
@@ -87,7 +89,7 @@ impl Fixture {
             &self.record,
             &tasks,
             &store,
-            HERE,
+            Some(&here()),
             sel,
             None,
             false,
@@ -117,9 +119,9 @@ impl Fixture {
             &self.record,
             &tasks,
             &store,
-            HERE,
+            Some(&here()),
             sel,
-            agent,
+            agent.map(Actor::named).as_ref(),
             with_user,
             &archived,
             &|_| None,
@@ -327,7 +329,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
     let vocab = Vocabulary::of_record(&f.record).unwrap();
     let tasks: Vec<&Task> = f.tasks.iter().collect();
     let store: CoordinationRecord = serde_json::from_value(store.clone()).unwrap();
-    let ready = |here: Option<&str>| -> Vec<String> {
+    let ready = |here: Option<&WorktreePath>| -> Vec<String> {
         loop_order(
             &vocab,
             &f.record,
@@ -348,7 +350,7 @@ fn a_wait_recorded_in_this_worktree_doesnt_hold_a_task_back_one_in_another_does(
         .collect()
     };
     // Here: its own waits don't count; a record without a worktree (made outside git) is from somewhere else
-    assert_eq!(ready(HERE), ["T-1", "T-2"]);
+    assert_eq!(ready(Some(&here())), ["T-1", "T-2"]);
     // Outside git: only the record without a worktree is its own
     assert_eq!(ready(None), ["T-4"]);
     // Nothing ready elsewhere names only the tasks waiting in another worktree
@@ -464,7 +466,7 @@ fn an_archived_dependency_is_done() {
         &f.record,
         &tasks,
         &store,
-        HERE,
+        Some(&here()),
         &Selection::default(),
         None,
         false,
@@ -490,7 +492,7 @@ fn an_archive_that_cant_be_read_is_an_error() {
         &f.record,
         &tasks,
         &store,
-        HERE,
+        Some(&here()),
         &Selection::default(),
         None,
         false,
@@ -664,7 +666,7 @@ fn listed_tasks_go_in_their_order_and_unknown_ones_are_refused() {
         &f.record,
         &tasks,
         &store,
-        HERE,
+        Some(&here()),
         &bad,
         None,
         false,

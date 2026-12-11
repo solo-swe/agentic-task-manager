@@ -128,8 +128,7 @@ pub(crate) fn move_task_status(
 ) -> Result<StatusChange> {
     let command = change.command();
     let actor = project.actor().cloned();
-    let name = actor.as_ref().map(ToString::to_string);
-    let agent = name.as_deref();
+    let agent = actor.as_ref();
     let now = project.now();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
@@ -169,7 +168,7 @@ pub(crate) fn move_task_status(
             &mut task,
             &vocab,
             &work.coordination,
-            here.worktree.as_deref(),
+            here.worktree.as_ref(),
             command,
         );
         let others: Vec<&Task> = tasks.iter().collect();
@@ -211,7 +210,7 @@ pub(crate) fn move_task_status(
             Ok(archive.iter().rev().find(|t| t.id() == Some(id)).cloned())
         };
         let view = view_task(&all[at], false, &all_refs, &lookup, &foreign, &vocab)?;
-        let claim = work.coordination.claim(task_id.as_str());
+        let claim = work.coordination.claim(task_id);
         // The task as it is shown: its key with it (ATM-557), never stored
         let task = atm_common::keys::with_key(&work.record, &task);
         Ok(Some(StatusChange {

@@ -97,7 +97,7 @@ fn its_defaults_are_filled_in_first_and_what_it_sets_kept() {
 fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
     let mut read =
         workflow(json!({"base": "main", "type": "direct", "trailers": "forbid", "own": 1}));
-    read.set_base("dev");
+    read.set_base(&crate::BranchName::parse("dev").unwrap());
     read.set_kind(WorkflowType::PullRequest);
     read.set_verify(false);
     read.set_max_rounds(4);

@@ -104,7 +104,8 @@ flowchart TB
     NoPython["the port's py module retired (ATM-943): json_text (to_json, as_text) and quote (quoted, quoted_value, invisible_format) in atm-common, Python's helpers replaced by Rust's own and by the check each caller means, no comment naming the Python atm"]:::done
     TypedInbox["the inbox model typed (ATM-939): an item's ItemId, Actors, ProjectReference and TaskHandles (a task's key, or its ID without keys), a reply's ReplyIds, Actor and ProjectReference, a task state's StatusId, Kind and SprintId, ItemId::numbered and ReplyId::numbered for the merge driver"]:::done
     TypedReviews["code reviews typed (ATM-940): a task's code review links' ReviewId and ReviewRef, CodeReviewStatuses keyed by ReviewId with a CodeReviewStanding (a review's Status, or unreadable), a review's tasks TaskHandles (its header, NewReview, ReviewFilter, set_tasks, TaskNames, task_reference, the listener's work), what a watch tells (ReviewRef, ChainId, CommentId, TaskHandle), a draft's DraftId and a reply's CommentId; a person's text parsed once at the edge (reviews::task_handle)"]:::done
-    TypedLeft["typed strings left, each a task: the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
+    TypedCoordination["the coordination record typed (ATM-941): each claim's, completion's, wait's and decision's TaskId, Actor, BranchName (git's rule for a branch; atm's narrower valid_branch stays the base's) and WorktreePath, read leniently; the record keyed by TaskId; branches typed where they come from (HEAD, the working copy, the remote's default, meta.workflow.base); the change code on the project's Actor"]:::done
+    TypedLeft["typed strings left, each a task: version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
   end
 
   subgraph finish["closing ATM-918"]

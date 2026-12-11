@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use atm_common::coordination::{Completion, Wait, WaitingEntry};
 use atm_common::{
-    Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result, Task, TaskId,
-    Vocabulary,
+    Actor, BranchName, Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result,
+    Task, TaskId, Vocabulary, WorktreePath,
 };
 use atm_db::working::{ChangeData, WorkLocation};
 
@@ -22,11 +22,11 @@ fn minutes_text(minutes: f64) -> String {
     minutes.to_string()
 }
 
-fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut Task> {
+fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &TaskId) -> Option<&'a mut Task> {
     record
         .tasks_mut()
         .iter_mut()
-        .find(|t| t.id().is_some_and(|id| id == task_id))
+        .find(|t| t.id() == Some(task_id))
 }
 
 /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
@@ -48,7 +48,7 @@ pub fn drop_expired_claims(
         .into_iter()
         .map(|(task_id, claim)| {
             // The lapse's transition is the machine's (ATM-712, docs/task-review-state-machine.md §3.3)
-            if let Some(task) = task_at(record, &task_id)
+            if let Some(task) = task_id.as_ref().and_then(|id| task_at(record, id))
                 && task.kind(vocab) == Some(Kind::Active)
             {
                 crate::lifecycle::lapse(task, vocab, &claim, now);
@@ -66,15 +66,17 @@ pub fn drop_expired_claims(
 pub fn check_holder(
     store: &CoordinationRecord,
     task_id: &TaskId,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     command: &str,
 ) -> Result<()> {
-    if let Some(claim) = store.claim(task_id.as_str())
+    if let Some(claim) = store.claim(task_id)
         && claim.agent() != agent
     {
         return Err(Error::Conflict(format!(
             "can't {command} {task_id}: it is claimed by {} until {}",
-            claim.agent().unwrap_or("None"),
+            claim
+                .agent()
+                .map_or_else(|| "None".to_string(), ToString::to_string),
             claim
                 .lease_expires_at()
                 .map_or_else(|| "None".to_string(), |until| until.to_string())
@@ -91,12 +93,12 @@ pub fn own_lease_expired(
     record: &ProjectRecord,
     vocab: &Vocabulary,
     task_id: &TaskId,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     then: Option<&str>,
 ) -> Option<Error> {
     let claim = expired
         .iter()
-        .find(|c| c.task() == Some(task_id.as_str()) && c.agent() == agent)?;
+        .find(|c| c.task() == Some(task_id) && c.agent() == agent)?;
     let task = record.task(task_id)?;
     if task.kind(vocab) != Some(Kind::Todo) {
         return None;
@@ -126,21 +128,15 @@ pub fn claim_record(
     here: &WorkLocation,
     record: &ProjectRecord,
     task_id: &TaskId,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     now: Instant,
 ) -> Claim {
-    Claim::new(
-        task_id.as_str(),
-        agent,
-        place(here),
-        now,
-        lease_until(record, now),
-    )
+    Claim::new(task_id, agent, place(here), now, lease_until(record, now))
 }
 
 /// The working copy's folder and branch, as the coordination record's entries record them.
-fn place(here: &WorkLocation) -> (Option<&str>, Option<&str>) {
-    (here.worktree.as_deref(), here.branch.as_deref())
+fn place(here: &WorkLocation) -> (Option<&WorktreePath>, Option<&BranchName>) {
+    (here.worktree.as_ref(), here.branch.as_ref())
 }
 
 /// Done in this working copy at `now`: so `loop next` doesn't hand the task out again in another before the branches
@@ -149,10 +145,10 @@ fn place(here: &WorkLocation) -> (Option<&str>, Option<&str>) {
 pub fn completion_record(
     here: &WorkLocation,
     task_id: &TaskId,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     now: Instant,
 ) -> Completion {
-    Completion::new(task_id.as_str(), agent, place(here), now)
+    Completion::new(task_id, agent, place(here), now)
 }
 
 /// The shared record of a task blocked or sent for review in this working copy at `now` (T-204).
@@ -216,7 +212,10 @@ mod tests {
         }));
         let expired = drop_expired_claims(&mut record, &mut store, &vocab, NOW);
         assert_eq!(
-            expired.iter().map(Claim::task).collect::<Vec<_>>(),
+            expired
+                .iter()
+                .map(|c| c.task().map(TaskId::as_str))
+                .collect::<Vec<_>>(),
             [Some("T-1"), Some("T-3")]
         );
         let expired = vec![expired[0].clone()];
@@ -231,7 +230,7 @@ mod tests {
             &record,
             &vocab,
             &t1(),
-            Some("a"),
+            Some(&atm_common::Actor::named("a")),
             Some("atm task state T-1 done"),
         )
         .unwrap();
@@ -239,19 +238,36 @@ mod tests {
             own.to_string(),
             "T-1: your lease expired at 07:30 UTC (no heartbeat for 120 min), so it went back to todo. Your commit is kept. Run `atm task state T-1 in_progress`, then `atm task state T-1 done` again."
         );
-        assert!(own_lease_expired(&expired, &record, &vocab, &t1(), Some("b"), None).is_none());
+        assert!(
+            own_lease_expired(
+                &expired,
+                &record,
+                &vocab,
+                &t1(),
+                Some(&atm_common::Actor::named("b")),
+                None
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn another_agents_claim_is_refused_with_exit_code_4() {
         let store =
             claims(&json!({"T-1": {"agent": "a", "lease_expires_at": "2026-05-01T08:30:00Z"}}));
-        assert!(check_holder(&store, &t1(), Some("a"), "done").is_ok());
+        assert!(check_holder(&store, &t1(), Some(&atm_common::Actor::named("a")), "done").is_ok());
         assert!(
-            check_holder(&store, &TaskId::parse("T-2").unwrap(), Some("b"), "done").is_ok(),
+            check_holder(
+                &store,
+                &TaskId::parse("T-2").unwrap(),
+                Some(&atm_common::Actor::named("b")),
+                "done"
+            )
+            .is_ok(),
             "unclaimed"
         );
-        let error = check_holder(&store, &t1(), Some("b"), "done").unwrap_err();
+        let error =
+            check_holder(&store, &t1(), Some(&atm_common::Actor::named("b")), "done").unwrap_err();
         assert_eq!(
             (error.to_string(), error.code()),
             (
@@ -264,9 +280,14 @@ mod tests {
         let anonymous = claims(&json!({"T-1": {"lease_expires_at": "x"}}));
         assert!(check_holder(&anonymous, &t1(), None, "done").is_ok());
         assert_eq!(
-            check_holder(&anonymous, &t1(), Some("b"), "done")
-                .unwrap_err()
-                .to_string(),
+            check_holder(
+                &anonymous,
+                &t1(),
+                Some(&atm_common::Actor::named("b")),
+                "done"
+            )
+            .unwrap_err()
+            .to_string(),
             "can't done T-1: it is claimed by None until None"
         );
     }
@@ -274,8 +295,8 @@ mod tests {
     #[test]
     fn a_lease_taken_now_runs_the_projects_minutes_and_the_records_are_stamped_now() {
         let here = WorkLocation {
-            branch: Some("dev".into()),
-            worktree: Some("/w".into()),
+            branch: Some(atm_common::BranchName::parse("dev").unwrap()),
+            worktree: Some(atm_common::WorktreePath::parse("/w").unwrap()),
         };
         let record = serde_json::from_value::<ProjectRecord>(
             json!({"meta": {"lease_minutes": 30}, "tasks": []}),
@@ -286,7 +307,13 @@ mod tests {
             "2026-05-01T08:30:00Z"
         );
         assert_eq!(
-            json!(claim_record(&here, &record, &t1(), Some("a"), NOW)),
+            json!(claim_record(
+                &here,
+                &record,
+                &t1(),
+                Some(&atm_common::Actor::named("a")),
+                NOW
+            )),
             json!({
                 "task": "T-1", "agent": "a", "branch": "dev", "worktree": "/w",
                 "claimed_at": "2026-05-01T08:00:00Z", "lease_expires_at": "2026-05-01T08:30:00Z"

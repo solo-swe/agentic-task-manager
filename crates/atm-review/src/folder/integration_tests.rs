@@ -62,7 +62,12 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
     let found = list_everywhere(&main, &ReviewFilter::default()).unwrap();
     let listed: Vec<(u32, Option<&str>)> = found
         .iter()
-        .map(|f| (f.header.number, f.branch.as_deref()))
+        .map(|f| {
+            (
+                f.header.number,
+                f.branch.as_ref().map(atm_common::BranchName::as_str),
+            )
+        })
         .collect();
     assert!(
         listed.contains(&(3, Some("main"))) && listed.contains(&(1, Some("main"))),
@@ -86,7 +91,10 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
     // The worktree has the same review, committed
     let found = list_everywhere(&main, &ReviewFilter::default()).unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].branch.as_deref(), Some("main"));
+    assert_eq!(
+        found[0].branch.as_ref().map(atm_common::BranchName::as_str),
+        Some("main")
+    );
     // A filter is the stores'
     let none = list_everywhere(
         &main,

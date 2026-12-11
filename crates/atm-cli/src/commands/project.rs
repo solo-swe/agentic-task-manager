@@ -515,9 +515,8 @@ fn elsewhere(copy: Option<&OtherCopy>) -> String {
         Some(copy) => format!(
             " [in another worktree, {}]",
             copy.branch
-                .as_deref()
-                .filter(|b| !b.is_empty())
-                .unwrap_or("detached")
+                .as_ref()
+                .map_or("detached", atm_common::BranchName::as_str)
         ),
     }
 }

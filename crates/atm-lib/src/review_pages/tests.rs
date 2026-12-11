@@ -196,7 +196,8 @@ fn a_review_fits_the_author_reviewer_and_branch_asked_for() {
             true,
         ),
     ] {
-        assert_eq!(fits(&h, on, &q), expected, "{q:?} on {on:?}");
+        let branch = on.map(|name| atm_common::BranchName::parse(name).unwrap());
+        assert_eq!(fits(&h, branch.as_ref(), &q), expected, "{q:?} on {on:?}");
     }
     // No author yet: only a query naming none fits
     let unknown = header(Status::Waiting, None, &[]);

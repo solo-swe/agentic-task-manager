@@ -3,7 +3,7 @@
 
 use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
 use atm_common::{
-    Actor, Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
+    Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
 };
 use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
@@ -90,19 +90,14 @@ pub fn folder_changes(
 ) -> Result<Vec<String>> {
     let changed = needs_git(vcs)?.changes_under(folders, Some(cwd))?;
     for claim in project.store().read_coordination().claims() {
-        let owner_task = claim.task().unwrap_or_default();
-        // An entry with nothing in it (one that isn't an object) is nobody's claim
-        if claim == Claim::default()
-            || owner_task == task_id.as_str()
-            || claim.agent().map(Actor::from).as_ref() == project.actor()
-        {
-            continue;
-        }
-        // A claim on a task no ID can name lists no files
-        let Ok(owner_id) = TaskId::parse(owner_task) else {
+        // An entry with nothing in it (one that isn't an object), or on a task no ID can name, is nobody's claim
+        let Some(owner_task) = claim.task() else {
             continue;
         };
-        let other = project.store().get_task(&owner_id)?;
+        if claim == Claim::default() || owner_task == task_id || claim.agent() == project.actor() {
+            continue;
+        }
+        let other = project.store().get_task(owner_task)?;
         let listed: Vec<&str> = other
             .into_iter()
             .flat_map(Task::files)
@@ -116,7 +111,9 @@ pub fn folder_changes(
             if let Some(owner) = owner {
                 return Err(Error::failed(format!(
                     "--dir would commit {path}, which {owner_task} lists ({owner}), claimed by {}: name your own files with --file",
-                    claim.agent().unwrap_or("None")
+                    claim
+                        .agent()
+                        .map_or_else(|| "None".to_string(), ToString::to_string)
                 )));
             }
         }

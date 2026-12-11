@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use atm_common::BranchName;
 use atm_review::folder::UnreadableFolder;
 use serde::Serialize;
 
@@ -47,7 +48,11 @@ pub(super) fn status_named(name: &str) -> Result<Vec<Status>> {
 
 /// Whether a review found on `branch` fits the query's author, reviewer and branch (the store has done its statuses
 /// and task).
-pub(super) fn fits(header: &ReviewHeader, branch: Option<&str>, query: &ReviewQuery) -> bool {
+pub(super) fn fits(
+    header: &ReviewHeader,
+    branch: Option<&BranchName>,
+    query: &ReviewQuery,
+) -> bool {
     let named = |wanted: &Option<String>, actual: Option<&str>| {
         wanted
             .as_deref()
@@ -59,7 +64,7 @@ pub(super) fn fits(header: &ReviewHeader, branch: Option<&str>, query: &ReviewQu
             .reviewer
             .as_deref()
             .is_none_or(|r| r.is_empty() || header.reviewers.iter().any(|x| *x == *r))
-        && named(&query.branch, branch)
+        && named(&query.branch, branch.map(BranchName::as_str))
 }
 
 /// The query's words, in lower case.
@@ -113,7 +118,7 @@ impl Wholes {
 pub struct ListedReview {
     pub review: ReviewHeader,
     /// The branch it was found on; none in the project's own working copy.
-    pub branch: Option<String>,
+    pub branch: Option<atm_common::BranchName>,
     /// How many comment chains it has.
     pub chains: usize,
     /// How many comments are open.
@@ -183,7 +188,7 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
     let (me, words) = (me(project), words(&query.q));
     let mut listed: Vec<ListedReview> = Vec::new();
     for found in found {
-        if no_task || !fits(&found.header, found.branch.as_deref(), query) {
+        if no_task || !fits(&found.header, found.branch.as_ref(), query) {
             continue;
         }
         let review = match &mut wholes {

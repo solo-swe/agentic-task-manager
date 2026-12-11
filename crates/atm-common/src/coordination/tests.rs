@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::{Claim, Completion, CoordinationRecord, Decision, Resolution, Wait, WaitingEntry};
-use crate::Instant;
+use crate::{Actor, BranchName, Instant, TaskId, WorktreePath};
 
 const AT: &str = "2026-05-01T10:00:00Z";
 const UNTIL: &str = "2026-05-01T12:00:00Z";
@@ -22,6 +22,22 @@ fn stored(store: &CoordinationRecord) -> Value {
 
 fn now(at: &str) -> Instant {
     Instant::parse(at).unwrap()
+}
+
+fn task_id(id: &str) -> TaskId {
+    TaskId::parse(id).unwrap()
+}
+
+fn actor(name: &str) -> Actor {
+    Actor::named(name)
+}
+
+fn worktree(path: &str) -> WorktreePath {
+    WorktreePath::parse(path).unwrap()
+}
+
+fn branch(name: &str) -> BranchName {
+    BranchName::parse(name).unwrap()
 }
 
 fn claim(task: &str, agent: &str, until: &str) -> Value {
@@ -87,27 +103,42 @@ fn stores_with_the_same_entries_in_another_order_are_equal() {
 #[test]
 fn claims_are_read_set_and_removed_by_task_in_the_order_taken() {
     let mut s = store(&json!({"claims": {"T-2": claim("T-2", "b", UNTIL), "d": "not a claim"}}));
-    let new = Claim::new("T-1", Some("a"), (None, None), now(AT), now(UNTIL));
-    s.set_claim("T-1", &new);
+    let new = Claim::new(
+        &task_id("T-1"),
+        Some(&actor("a")),
+        (None, None),
+        now(AT),
+        now(UNTIL),
+    );
+    s.set_claim(&task_id("T-1"), &new);
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d", "T-1"]);
-    assert_eq!(s.claim("T-1"), Some(new.clone()));
-    assert_eq!(s.claim("T-9"), None);
+    assert_eq!(s.claim(&task_id("T-1")), Some(new.clone()));
+    assert_eq!(s.claim(&task_id("T-9")), None);
     // An entry that isn't a claim object reads as one with no fields
-    assert_eq!(s.claim("d"), Some(Claim::default()));
+    assert_eq!(s.claim(&task_id("d")), Some(Claim::default()));
     assert_eq!(
-        s.claims().iter().map(Claim::task).collect::<Vec<_>>(),
+        s.claims()
+            .iter()
+            .map(|c| c.task().map(TaskId::as_str))
+            .collect::<Vec<_>>(),
         [Some("T-2"), None, Some("T-1")]
     );
-    assert_eq!(s.remove_claim("T-1"), Some(new));
-    assert_eq!(s.remove_claim("T-1"), None);
+    assert_eq!(s.remove_claim(&task_id("T-1")), Some(new));
+    assert_eq!(s.remove_claim(&task_id("T-1")), None);
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d"]);
     // Set again on a task claimed: replaced where it was
     s.set_claim(
-        "T-2",
-        &Claim::new("T-2", Some("c"), (None, None), now(AT), now(LATER)),
+        &task_id("T-2"),
+        &Claim::new(
+            &task_id("T-2"),
+            Some(&actor("c")),
+            (None, None),
+            now(AT),
+            now(LATER),
+        ),
     );
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2", "d"]);
-    assert_eq!(s.claim("T-2").unwrap().agent(), Some("c"));
+    assert_eq!(s.claim(&task_id("T-2")).unwrap().agent(), Some(&actor("c")));
 }
 
 #[test]
@@ -123,13 +154,18 @@ fn the_expired_claims_are_taken_in_the_order_taken_and_the_rest_kept() {
     assert_eq!(
         expired
             .iter()
-            .map(|(key, claim)| (key.as_str(), claim.task()))
+            .map(|(key, claim)| {
+                (
+                    key.as_ref().map(TaskId::as_str),
+                    claim.task().map(TaskId::as_str),
+                )
+            })
             .collect::<Vec<_>>(),
         [
-            ("T-1", Some("T-1")),
-            ("T-3", Some("T-3")),
-            ("T-4", None),
-            ("T-5", Some("T-5"))
+            (Some("T-1"), Some("T-1")),
+            (Some("T-3"), Some("T-3")),
+            (Some("T-4"), None),
+            (Some("T-5"), Some("T-5"))
         ]
     );
     assert_eq!(s.claimed().collect::<Vec<_>>(), ["T-2"]);
@@ -153,7 +189,7 @@ fn the_live_store_keeps_only_the_claims_held_and_the_rest_whole() {
     }));
     let live = s.live(now(UNTIL));
     assert_eq!(live.claimed().collect::<Vec<_>>(), ["T-1"]);
-    assert_eq!(live.waiting("T-4"), s.waiting("T-4"));
+    assert_eq!(live.waiting(&task_id("T-4")), s.waiting(&task_id("T-4")));
     assert_eq!(live.hint("archive"), Some("x"));
     // The store itself is unchanged
     assert_eq!(s.claimed().count(), 3);
@@ -161,18 +197,24 @@ fn the_live_store_keeps_only_the_claims_held_and_the_rest_whole() {
 
 #[test]
 fn the_shown_store_has_no_lease_ends_nor_renewals() {
-    let mut renewed = Claim::new("T-1", Some("a"), (None, None), now(AT), now(UNTIL));
+    let mut renewed = Claim::new(
+        &task_id("T-1"),
+        Some(&actor("a")),
+        (None, None),
+        now(AT),
+        now(UNTIL),
+    );
     renewed.renew(now(LATER), now(AT));
     let mut s = CoordinationRecord::default();
-    s.set_claim("T-1", &renewed);
+    s.set_claim(&task_id("T-1"), &renewed);
     let mut other = renewed.clone();
     other.renew(now("2026-05-02T00:00:00Z"), now(UNTIL));
     let mut later = CoordinationRecord::default();
-    later.set_claim("T-1", &other);
+    later.set_claim(&task_id("T-1"), &other);
     assert_ne!(s, later);
     assert_eq!(s.without_leases(), later.without_leases());
     assert_eq!(
-        s.without_leases().claim("T-1"),
+        s.without_leases().claim(&task_id("T-1")),
         Some(renewed.without_lease())
     );
     // An entry that isn't a claim is left as it is, and so is every other section
@@ -186,27 +228,24 @@ fn the_shown_store_has_no_lease_ends_nor_renewals() {
 #[test]
 fn completions_are_set_checked_and_removed_by_task() {
     let mut s = CoordinationRecord::default();
-    assert!(!s.is_completed("T-1"));
+    assert!(!s.is_completed(&task_id("T-1")));
     s.set_completion(
-        "T-1",
-        &Completion::new("T-1", Some("a"), (None, None), now(AT)),
+        &task_id("T-1"),
+        &Completion::new(&task_id("T-1"), Some(&actor("a")), (None, None), now(AT)),
     );
-    s.set_completion("T-2", &Completion::default());
-    assert!(s.is_completed("T-1"));
+    s.set_completion(&task_id("T-2"), &Completion::default());
+    assert!(s.is_completed(&task_id("T-1")));
     assert_eq!(s.completed().collect::<Vec<_>>(), ["T-1", "T-2"]);
-    s.remove_completion("T-1");
-    s.remove_completion("T-9");
+    s.remove_completion(&task_id("T-1"));
+    s.remove_completion(&task_id("T-9"));
     assert_eq!(s.completed().collect::<Vec<_>>(), ["T-2"]);
-    assert!(store(&json!({"completed": {"T-3": "odd"}})).is_completed("T-3"));
+    assert!(store(&json!({"completed": {"T-3": "odd"}})).is_completed(&task_id("T-3")));
 }
 
 #[test]
 fn waiting_entries_are_set_read_and_removed_by_task_in_order() {
     let mut s = store(&json!({"waiting": {"T-2": "odd"}}));
-    let (task, status) = (
-        crate::TaskId::parse("T-1").unwrap(),
-        crate::StatusId::parse("in_review").unwrap(),
-    );
+    let (task, status) = (task_id("T-1"), crate::StatusId::parse("in_review").unwrap());
     let entry = WaitingEntry::new(
         &Wait {
             task: Some(&task),
@@ -215,27 +254,28 @@ fn waiting_entries_are_set_read_and_removed_by_task_in_order() {
             questions: &[],
             review_state: Some(crate::ReviewState::Waiting),
         },
-        (Some("/w"), None),
+        (Some(&worktree("/w")), None),
         now(AT),
     );
-    s.set_waiting("T-1", &entry);
-    assert_eq!(s.waiting("T-1"), Some(entry.clone()));
-    assert_eq!(s.waiting("T-2"), Some(WaitingEntry::default()));
-    assert_eq!(s.waiting("T-9"), None);
+    s.set_waiting(&task_id("T-1"), &entry);
+    assert_eq!(s.waiting(&task_id("T-1")), Some(entry.clone()));
+    assert_eq!(s.waiting(&task_id("T-2")), Some(WaitingEntry::default()));
+    assert_eq!(s.waiting(&task_id("T-9")), None);
     assert_eq!(
         s.waiting_entries(),
         [
-            ("T-2".to_string(), WaitingEntry::default()),
-            ("T-1".to_string(), entry)
+            (TaskId::parse("T-2").unwrap(), WaitingEntry::default()),
+            (TaskId::parse("T-1").unwrap(), entry)
         ]
     );
-    s.remove_waiting("T-2");
+    s.remove_waiting(&task_id("T-2"));
     assert_eq!(s.waiting_entries().len(), 1);
 }
 
 #[test]
 fn a_resolution_taken_and_set_again_goes_last() {
-    let decision = |task: &'static str| Decision {
+    let (t1, t2) = (TaskId::parse("T-1").unwrap(), TaskId::parse("T-2").unwrap());
+    let decision = |task| Decision {
         task,
         command: "approve",
         answers: &[],
@@ -244,12 +284,12 @@ fn a_resolution_taken_and_set_again_goes_last() {
     };
     let mut s = CoordinationRecord::default();
     s.set_resolution(
-        "T-1",
-        &Resolution::new(&decision("T-1"), now(AT), Some("/a")),
+        &task_id("T-1"),
+        &Resolution::new(&decision(&t1), now(AT), Some(&worktree("/a"))),
     );
     s.set_resolution(
-        "T-2",
-        &Resolution::new(&decision("T-2"), now(AT), Some("/b")),
+        &task_id("T-2"),
+        &Resolution::new(&decision(&t2), now(AT), Some(&worktree("/b"))),
     );
     let tasks = |s: &CoordinationRecord| {
         s.resolutions()
@@ -258,10 +298,10 @@ fn a_resolution_taken_and_set_again_goes_last() {
             .collect::<Vec<_>>()
     };
     assert_eq!(tasks(&s), ["T-1", "T-2"]);
-    let kept = s.take_resolution("T-1").unwrap();
-    assert_eq!(kept.worktree(), Some("/a"));
-    assert_eq!(s.take_resolution("T-1"), None);
-    s.set_resolution("T-1", &kept);
+    let kept = s.take_resolution(&task_id("T-1")).unwrap();
+    assert_eq!(kept.worktree(), Some(&worktree("/a")));
+    assert_eq!(s.take_resolution(&task_id("T-1")), None);
+    s.set_resolution(&task_id("T-1"), &kept);
     assert_eq!(tasks(&s), ["T-2", "T-1"]);
 }
 
@@ -291,12 +331,18 @@ fn an_entry_that_isnt_an_object_is_written_as_one_with_no_fields() {
 fn a_record_atm_wrote_is_written_back_byte_for_byte() {
     let mut s = CoordinationRecord::default();
     s.set_claim(
-        "T-1",
-        &Claim::new("T-1", Some("a"), (Some("/w"), None), now(AT), now(UNTIL)),
+        &task_id("T-1"),
+        &Claim::new(
+            &task_id("T-1"),
+            Some(&actor("a")),
+            (Some(&worktree("/w")), None),
+            now(AT),
+            now(UNTIL),
+        ),
     );
     s.set_completion(
-        "T-2",
-        &Completion::new("T-2", None, (None, Some("dev")), now(AT)),
+        &task_id("T-2"),
+        &Completion::new(&task_id("T-2"), None, (None, Some(&branch("dev"))), now(AT)),
     );
     s.set_hint("archive", "2026-05-01");
     let text = serde_json::to_string(&s).unwrap();

@@ -334,7 +334,12 @@ pub fn lapse(
         .unwrap_or(now);
     task.end_attempt(last, Some(atm_common::Outcome::Lapsed));
     task.back_to_todo(vocab, None, now, true);
-    let text = format!("lease expired ({})", claim.agent().unwrap_or("None"));
+    let text = format!(
+        "lease expired ({})",
+        claim
+            .agent()
+            .map_or_else(|| "None".to_string(), ToString::to_string)
+    );
     // A note built by atm, short by construction: an agent's name past a note's length goes without one
     if let Ok(text) = NoteText::try_from(text) {
         task.add_note(NoteKind::Failure, &text, None, now);

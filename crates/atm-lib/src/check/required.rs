@@ -63,7 +63,7 @@ pub(super) fn check_coordination(record: &CoordinationRecord, errors: &mut Vec<S
         if lacks(decision.command(), "command", &decision.malformed_fields()) {
             errors.push(format!(
                 "{}: needs a 'command' (a non-empty string)",
-                coordination_entry("resolved", &task)
+                coordination_entry("resolved", task.as_str())
             ));
         }
     }

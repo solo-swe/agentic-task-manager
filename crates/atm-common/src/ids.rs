@@ -810,6 +810,86 @@ pub fn valid_branch(value: &str) -> bool {
         && !value.contains("..")
 }
 
+/// A git branch: the one a working copy has checked out (a claim's, a completion's, a waiting task's; a detached
+/// `HEAD`'s short SHA), the remote's default branch, or the project's base (`meta.workflow.base`, which doctor also
+/// holds to atm's narrower [`valid_branch`]). Any name git takes as a branch's (`git check-ref-format --branch`), so a
+/// branch checked out is never lost.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BranchName(String);
+
+impl BranchName {
+    /// `name` as a branch's.
+    ///
+    /// # Errors
+    /// `Invalid`: a name git refuses for a branch.
+    pub fn parse(name: &str) -> crate::Result<Self> {
+        let refused_byte = |b: u8| {
+            b < 0x20
+                || b == 0x7f
+                || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
+        };
+        // Git's own rule, which tells `a.LOCK` from `a.lock`
+        let parts_fit = name.split('/').all(|part| {
+            !part.is_empty() && !part.starts_with('.') && !part.as_bytes().ends_with(b".lock")
+        });
+        if name.is_empty()
+            || name == "@"
+            || name.starts_with('-')
+            || name.ends_with('.')
+            || name.bytes().any(refused_byte)
+            || name.contains("..")
+            || name.contains("@{")
+            || !parts_fit
+        {
+            Err(crate::Error::Invalid(format!(
+                "{}: not a branch's name",
+                crate::quote::quoted(name)
+            )))
+        } else {
+            Ok(Self(name.to_string()))
+        }
+    }
+
+    /// `main`: the base when nothing names another (no remote's default branch, no `meta.workflow.base`).
+    #[must_use]
+    pub fn main() -> Self {
+        Self("main".to_string())
+    }
+}
+
+/// A working copy's folder as atm records it in the coordination record (where a task was claimed, finished, waits or
+/// is decided for): its path as atm writes one, compared as written.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WorktreePath(String);
+
+impl WorktreePath {
+    /// `path` as a working copy's folder.
+    ///
+    /// # Errors
+    /// `Invalid`: empty, or with a NUL or a line break.
+    pub fn parse(path: &str) -> crate::Result<Self> {
+        if path.is_empty() || path.contains(['\0', '\n', '\r']) {
+            Err(crate::Error::Invalid(format!(
+                "{}: not a working copy's folder",
+                crate::quote::quoted(path)
+            )))
+        } else {
+            Ok(Self(path.to_string()))
+        }
+    }
+
+    /// The folder `path` names, as atm writes a path ([`crate::PathText`]).
+    ///
+    /// # Errors
+    /// As [`WorktreePath::parse`].
+    pub fn of(path: &std::path::Path) -> crate::Result<Self> {
+        Self::parse(&crate::PathText::shown(path))
+    }
+}
+
+text_id!(BranchName);
+text_id!(WorktreePath);
+
 /// Whether `text` is a git object's full ID: SHA-1's 40 hexadecimal digits, or SHA-256's 64. Anything shorter could
 /// name another object later, and a name (`HEAD`, a branch) moves.
 #[must_use]
@@ -908,6 +988,48 @@ mod document_path_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Any name git takes for a branch, wider than atm's own rule for the base; each that git refuses is no branch's
+    #[test]
+    fn a_branch_is_any_name_git_takes_for_one() {
+        for name in [
+            "main",
+            "dev/v4",
+            "feature/ATM-941",
+            "0123456",
+            "a#b",
+            "ünï",
+            "a.LOCK",
+            "x@y",
+        ] {
+            assert_eq!(BranchName::parse(name).unwrap().as_str(), name, "{name}");
+        }
+        assert!(!valid_branch("a#b"), "wider than atm's rule for the base");
+        for name in [
+            "", "@", "-x", "a.", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a\tb", "a\u{7f}",
+            "a..b", "a@{1}", "/a", "a/", "a//b", ".a", "a/.b", "a.lock", "a.lock/b",
+        ] {
+            let error = BranchName::parse(name).unwrap_err();
+            assert!(error.to_string().ends_with("not a branch's name"), "{name:?}: {error}");
+        }
+        assert_eq!(BranchName::main().as_str(), "main");
+    }
+
+    /// A working copy's folder as atm writes it: any path but an empty one or one a line can't hold
+    #[test]
+    fn a_worktrees_folder_is_any_path_on_one_line() {
+        for path in ["/w", "C:\\work\\atm", "relative/wt", "/a folder/with spaces"] {
+            assert_eq!(WorktreePath::parse(path).unwrap().as_str(), path, "{path}");
+        }
+        for path in ["", "/a\nb", "/a\rb", "/a\0b"] {
+            assert!(WorktreePath::parse(path).is_err(), "{path:?}");
+        }
+        let folder = std::path::Path::new("/work/here");
+        assert_eq!(
+            WorktreePath::of(folder).unwrap().as_str(),
+            crate::PathText::shown(folder)
+        );
+    }
 
     #[test]
     fn a_project_reference_is_a_key_when_it_can_be_one_else_a_projects_id() {

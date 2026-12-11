@@ -675,7 +675,7 @@ pub struct ReviewLocation {
     /// Its header.
     pub header: ReviewHeader,
     /// The working copy's branch, none outside git or on a detached HEAD's copy that has none.
-    pub branch: Option<String>,
+    pub branch: Option<atm_common::BranchName>,
     /// The working copy's folder.
     pub working_copy: PathBuf,
 }

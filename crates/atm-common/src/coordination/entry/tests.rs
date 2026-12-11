@@ -7,10 +7,22 @@ use serde_json::{Value, json};
 
 use super::{Claim, Completion, Decision, Resolution, Wait, WaitingEntry};
 use crate::task::{Answer, NoteText, Question};
-use crate::{BlockedOn, Instant, StatusId, TaskId};
+use crate::{Actor, BlockedOn, BranchName, Instant, StatusId, TaskId, WorktreePath};
 
 fn task_id(id: &str) -> TaskId {
     TaskId::parse(id).unwrap()
+}
+
+fn actor(name: &str) -> Actor {
+    Actor::named(name)
+}
+
+fn worktree(path: &str) -> WorktreePath {
+    WorktreePath::parse(path).unwrap()
+}
+
+fn branch(name: &str) -> BranchName {
+    BranchName::parse(name).unwrap()
 }
 
 fn status_id(id: &str) -> StatusId {
@@ -42,9 +54,9 @@ fn written(entry: &impl Serialize) -> Value {
 #[test]
 fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
     let claim = Claim::new(
-        "T-1",
-        Some("claude:1"),
-        (Some("/w"), Some("main")),
+        &task_id("T-1"),
+        Some(&actor("claude:1")),
+        (Some(&worktree("/w")), Some(&branch("main"))),
         now(AT),
         now(UNTIL),
     );
@@ -53,13 +65,13 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
         r#"{"task":"T-1","agent":"claude:1","branch":"main","worktree":"/w","claimed_at":"2026-05-01T10:00:00Z","lease_expires_at":"2026-05-01T12:00:00Z"}"#
     );
     assert_eq!(
-        (
-            claim.task(),
-            claim.agent(),
-            claim.branch(),
-            claim.worktree()
-        ),
-        (Some("T-1"), Some("claude:1"), Some("main"), Some("/w"))
+        [
+            claim.task().map(ToString::to_string),
+            claim.agent().map(ToString::to_string),
+            claim.branch().map(ToString::to_string),
+            claim.worktree().map(ToString::to_string)
+        ],
+        ["T-1", "claude:1", "main", "/w"].map(|text| Some(text.to_string()))
     );
     assert_eq!(
         (
@@ -69,7 +81,7 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
         ),
         (Some(now(AT)), Some(now(UNTIL)), None)
     );
-    let bare = Claim::new("T-2", None, (None, None), now(AT), now(UNTIL));
+    let bare = Claim::new(&task_id("T-2"), None, (None, None), now(AT), now(UNTIL));
     assert_eq!(
         written(&bare),
         json!({"task": "T-2", "agent": null, "branch": null, "worktree": null, "claimed_at": AT, "lease_expires_at": UNTIL})
@@ -82,16 +94,22 @@ fn a_new_claim_is_stored_in_its_fields_order_with_nulls_for_what_it_lacks() {
 
 #[test]
 fn a_claim_is_held_while_its_lease_runs_by_its_agent() {
-    let claim = Claim::new("T-1", Some("claude:1"), (None, None), now(AT), now(UNTIL));
+    let claim = Claim::new(
+        &task_id("T-1"),
+        Some(&actor("claude:1")),
+        (None, None),
+        now(AT),
+        now(UNTIL),
+    );
     assert!(claim.runs_at(now(AT)));
-    assert_eq!(claim.holder(now(AT)), Some("claude:1"));
+    assert_eq!(claim.holder(now(AT)), Some(&actor("claude:1")));
     // At its end and past it: run out
     for at in [UNTIL, "2026-05-02T00:00:00Z"] {
         assert!(!claim.runs_at(now(at)), "{at}");
         assert_eq!(claim.holder(now(at)), None, "{at}");
     }
     // A lease running without an agent: held by nobody
-    let anonymous = Claim::new("T-1", None, (None, None), now(AT), now(UNTIL));
+    let anonymous = Claim::new(&task_id("T-1"), None, (None, None), now(AT), now(UNTIL));
     assert!(anonymous.runs_at(now(AT)));
     assert_eq!(anonymous.holder(now(AT)), None);
 }
@@ -139,12 +157,12 @@ fn a_field_of_another_type_reads_as_absent_and_is_kept() {
     let claim: Claim = read(&stored);
     assert_eq!(
         [
-            claim.task(),
-            claim.agent(),
-            claim.branch(),
-            claim.worktree(),
+            claim.task().map(ToString::to_string),
+            claim.agent().map(ToString::to_string),
+            claim.branch().map(ToString::to_string),
+            claim.worktree().map(ToString::to_string),
         ],
-        [None; 4]
+        [None, None, None, None]
     );
     assert_eq!(
         [
@@ -160,11 +178,34 @@ fn a_field_of_another_type_reads_as_absent_and_is_kept() {
     let claim: Claim = read(&odd);
     assert_eq!((claim.claimed_at(), claim.renewed_at()), (None, None));
     assert_eq!(written(&claim), odd);
+    // So does a text that is no task's ID, no branch's name or no working copy's folder, and doctor names each
+    let odd = json!({"task": "-x", "agent": "claude:a", "branch": "a..b", "worktree": ""});
+    let claim: Claim = read(&odd);
+    assert_eq!(
+        (claim.task(), claim.branch(), claim.worktree()),
+        (None, None, None)
+    );
+    assert_eq!(claim.agent(), Some(&actor("claude:a")));
+    assert_eq!(written(&claim), odd);
+    assert_eq!(
+        crate::json_record::held_by_name(&claim.malformed_fields()),
+        [
+            ("task", "'-x'".to_string()),
+            ("branch", "'a..b'".into()),
+            ("worktree", "''".into())
+        ]
+    );
 }
 
 #[test]
 fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
-    let claim = Claim::new("T-1", Some("a"), (None, Some("main")), now(AT), now(UNTIL));
+    let claim = Claim::new(
+        &task_id("T-1"),
+        Some(&actor("a")),
+        (None, Some(&branch("main"))),
+        now(AT),
+        now(UNTIL),
+    );
     let text = serde_json::to_string(&claim).unwrap();
     assert_eq!(
         serde_json::to_string(&serde_json::from_str::<Claim>(&text).unwrap()).unwrap(),
@@ -178,7 +219,7 @@ fn an_entry_atm_wrote_is_written_back_byte_for_byte() {
         questions: &[Question::try_from("why?").unwrap()],
         review_state: None,
     };
-    let entry = WaitingEntry::new(&wait, (Some("/w"), None), now(AT));
+    let entry = WaitingEntry::new(&wait, (Some(&worktree("/w")), None), now(AT));
     let text = serde_json::to_string(&entry).unwrap();
     assert_eq!(
         serde_json::to_string(&serde_json::from_str::<WaitingEntry>(&text).unwrap()).unwrap(),
@@ -233,7 +274,13 @@ fn a_renewal_moves_the_lease_and_records_when_keeping_the_rest() {
 
 #[test]
 fn a_claim_shown_has_no_lease_end_nor_renewal() {
-    let mut claim = Claim::new("T-1", Some("a"), (None, Some("main")), now(AT), now(UNTIL));
+    let mut claim = Claim::new(
+        &task_id("T-1"),
+        Some(&actor("a")),
+        (None, Some(&branch("main"))),
+        now(AT),
+        now(UNTIL),
+    );
     claim.renew(now("2026-05-01T14:00:00Z"), now(AT));
     assert_eq!(
         written(&claim.without_lease()),
@@ -244,7 +291,12 @@ fn a_claim_shown_has_no_lease_end_nor_renewal() {
 
 #[test]
 fn a_completion_is_stored_in_its_fields_order() {
-    let done = Completion::new("T-1", Some("a"), (Some("/w"), None), now(AT));
+    let done = Completion::new(
+        &task_id("T-1"),
+        Some(&actor("a")),
+        (Some(&worktree("/w")), None),
+        now(AT),
+    );
     assert_eq!(
         serde_json::to_string(&done).unwrap(),
         r#"{"task":"T-1","agent":"a","branch":null,"worktree":"/w","completed_at":"2026-05-01T10:00:00Z"}"#
@@ -266,7 +318,7 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
             questions: &questions,
             review_state: None,
         },
-        (Some("/w"), Some("dev")),
+        (Some(&worktree("/w")), Some(&branch("dev"))),
         now(AT),
     );
     assert_eq!(
@@ -284,7 +336,11 @@ fn a_waiting_entry_is_stored_in_its_fields_order_and_read_by_field() {
     );
     assert_eq!(texts(entry.questions()), ["Which board?", "When?"]);
     assert_eq!(
-        (entry.worktree(), entry.branch(), entry.at()),
+        (
+            entry.worktree().map(WorktreePath::as_str),
+            entry.branch().map(BranchName::as_str),
+            entry.at()
+        ),
         (Some("/w"), Some("dev"), Some(now(AT)))
     );
     // Only the questions that are texts a question may be; none when it has no list
@@ -305,14 +361,14 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
     let answers = vec![Answer::try_from("yes").unwrap()];
     let decided = Resolution::new(
         &Decision {
-            task: "T-1",
+            task: &task_id("T-1"),
             command: "unblock",
             answers: &answers,
             reason: None,
-            by: Some("ada"),
+            by: Some(&actor("ada")),
         },
         now(AT),
-        Some("/w"),
+        Some(&worktree("/w")),
     );
     assert_eq!(
         serde_json::to_string(&decided).unwrap(),
@@ -322,10 +378,10 @@ fn a_resolution_is_stored_in_its_fields_order_and_read_by_field() {
         (
             decided.command(),
             decided.reason(),
-            decided.by(),
-            decided.worktree()
+            decided.by().map(ToString::to_string),
+            decided.worktree().map(WorktreePath::as_str)
         ),
-        (Some("unblock"), None, Some("ada"), Some("/w"))
+        (Some("unblock"), None, Some("ada".to_string()), Some("/w"))
     );
     assert_eq!(texts(decided.answers()), ["yes"]);
     let odd: Resolution = read(&json!({"answers": [1, "b"], "reason": "r", "worktree": null}));

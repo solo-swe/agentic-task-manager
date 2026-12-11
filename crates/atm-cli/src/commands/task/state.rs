@@ -223,8 +223,12 @@ fn report_expired(expired: &[atm_common::Claim]) {
     for claim in expired {
         eprintln!(
             "atm: lease of {} by {} expired; it is available again",
-            claim.task().unwrap_or("None"),
-            claim.agent().unwrap_or("None")
+            claim
+                .task()
+                .map_or_else(|| "None".to_string(), ToString::to_string),
+            claim
+                .agent()
+                .map_or_else(|| "None".to_string(), ToString::to_string)
         );
     }
 }

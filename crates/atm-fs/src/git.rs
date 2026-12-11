@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use atm_common::BranchName;
+
 /// Run git in `cwd`: its output, trimmed, or None when git fails or isn't installed (a question, not a step).
 #[must_use]
 pub fn git(args: &[&str], cwd: &Path) -> Option<String> {
@@ -48,28 +50,24 @@ pub fn where_in_git(query: &'static str, cwd: &Path) -> Option<String> {
     answer
 }
 
-/// The branch checked out per a git folder's `HEAD`; a detached `HEAD` gives its short SHA, no file None.
+/// The branch checked out per a git folder's `HEAD`; a detached `HEAD` gives its short SHA, no file (or a `HEAD` that
+/// names no branch) None.
 #[must_use]
-pub fn head_branch(git_dir: &Path) -> Option<String> {
+pub fn head_branch(git_dir: &Path) -> Option<BranchName> {
     let text = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
     let head = text.split('\n').next().unwrap_or_default().trim();
     if let Some(reference) = head.strip_prefix("ref: ") {
-        return Some(
-            reference
-                .strip_prefix("refs/heads/")
-                .unwrap_or(reference)
-                .to_string(),
-        );
+        return BranchName::parse(reference.strip_prefix("refs/heads/").unwrap_or(reference)).ok();
     }
     let short: String = head.chars().take(7).collect();
-    (!short.is_empty()).then_some(short)
+    BranchName::parse(&short).ok()
 }
 
 /// What "the branch" means everywhere in atm (a claim's, a project card's): the branch the working copy at
 /// `worktree` has checked out, read from its `HEAD` without running git; a detached one gives its short SHA; None
 /// outside git. A linked worktree's `.git` is a file naming its git folder.
 #[must_use]
-pub fn checked_out_branch(worktree: &Path) -> Option<String> {
+pub fn checked_out_branch(worktree: &Path) -> Option<BranchName> {
     let dot_git = worktree.join(".git");
     if dot_git.is_file() {
         let text = std::fs::read_to_string(&dot_git).ok()?;

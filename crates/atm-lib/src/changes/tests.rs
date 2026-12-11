@@ -25,7 +25,10 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
     );
     let started = change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap();
     assert_eq!(started.previous, Some(sid("todo")));
-    assert_eq!(started.claim.unwrap().agent(), Some("claude:a"));
+    assert_eq!(
+        started.claim.unwrap().agent(),
+        Some(&atm_common::Actor::named("claude:a"))
+    );
     assert_eq!(
         started.task.started_by(),
         Some(&atm_common::Actor::named("claude:a"))

@@ -257,7 +257,8 @@ fn tasks_on_base_branch(ours: &Path) -> Vec<String> {
         .as_ref()
         .and_then(|d| d.pointer("/meta/workflow/base"))
         .and_then(serde_json::Value::as_str)
-        .map_or_else(|| vcs.default_base(), String::from);
+        .and_then(|base| atm_common::BranchName::parse(base).ok())
+        .unwrap_or_else(|| vcs.default_base());
     let mut ids = Vec::new();
     for file in ["tasks.json", "tasks-archive.json"] {
         let relative = format!("{}/{file}", atm_common::TASK_DIR);

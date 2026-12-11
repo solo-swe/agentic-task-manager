@@ -1008,8 +1008,8 @@ was looked at; what names something got its type, the existing ones reused, and 
   path that isn't one is refused, never a 304).
 - Left, each a task of its own (the same kind of change, each as big as `Task`'s was): the inbox model's `by`,
   `created_by` and `from_project`, `AskedItem.project_name` (ATM-939, done: its section below); a code review's ID, reference and status
-  (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940); the coordination
-  record's task, agent, branch and worktree, and branch names (ATM-941); version control's revisions and paths
+  (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940, done); the
+  coordination record's task, agent, branch and worktree, and branch names (ATM-941, done); version control's revisions and paths
   (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942); the port's `atm_common::py` helpers,
   every one of them (ATM-943).
 - CR-299 round 3 (the app's commands, CR-299 c8, c9): every app command takes `workspace: WorkspaceId` and
@@ -1127,6 +1127,36 @@ No review ID, reference or status kept as text in atm-lib's API.
   `ReviewRef`s; `awaited_reviews` and `waiting_review` give `ReviewRef`s.
 - A reviewer's draft has a `DraftId` (`review_drafts`: `update_draft`, `remove_draft`, the REST route's segment, the
   app's commands), and a draft reply's `reply_to` and `Place::Reply.to` are `CommentId`s.
+
+## ATM-941: the coordination record and branch names typed
+
+No ID, branch or path in the coordination record kept as text.
+- Two types in atm-common's `ids.rs`: `BranchName`, any name git takes for a branch (`git check-ref-format
+  --branch`'s rule: no `..`, `@{`, space or `~^:?*[\`, no part empty, starting with `.` or ending in `.lock`, not
+  `@`, not starting with `-`), and `WorktreePath`, a working copy's folder as atm writes it (`WorktreePath::of`, a
+  path's `PathText::shown`; not empty, on one line). The task said atm-common's `valid_branch` is the branch's rule;
+  it is narrower (letters, digits, `._/-`), and a branch a working copy has checked out (`a#b`, `ünï`) must never be
+  lost or refused, so `BranchName` is git's rule and `valid_branch` stays what doctor and `atm project workflow set`
+  hold `meta.workflow.base` to, and what `file_on_remote_branch` asks git with.
+- Each entry (`Claim`, `Completion`, `WaitingEntry`, `Resolution`) keeps its task as a `TaskId`, its agent (a
+  decision's `by`) as an `Actor`, its branch as a `BranchName` and its worktree as a `WorktreePath`, read leniently
+  as every record is: a stored value that isn't one (a number, or text that is no ID, branch or folder) reads as
+  absent, is written back as it was, and doctor names it. A decision's `command` stays text (the command's name).
+- `CoordinationRecord`'s lookups and setters take a `&TaskId`; `claimed()` and `completed()` give the `TaskId`s its
+  keys are (a key that isn't one is left out; its entry is still kept and written back), `waiting_entries()` and
+  `resolutions()` pairs of a `TaskId` and the entry, `take_expired` the key as an `Option<TaskId>`.
+- Where a branch or a worktree comes from is typed at its source: atm-fs's `head_branch` and `checked_out_branch`
+  (a `HEAD` naming no branch reads as none), atm-db's `WorkLocation` and `WorkingCopy.branch`, `Store::branch`,
+  atm-vcs's `default_base` (`BranchName::main()` without a remote's), `meta.workflow.base` (`Workflow::base`,
+  `set_base`, `WorkflowChange.base`, parsed at the CLI's edge), and what is served beside it (`AgentAtWork.branch`,
+  `OtherCopy.branch`, a review's location's and page's branch).
+- atm-lib's change code takes the project's `Actor`, no longer its name: `check_holder`, `own_lease_expired`,
+  `claim_record`, `completion_record`, `record_start`, `record_change`, `loop_order` and `next_task` (with the worktree
+  as a `WorktreePath`). A claim's agent is compared as an `Actor`.
+- Behavior: files, REST and `--json` output are unchanged (each type serializes as its text). A claim's task, branch
+  or worktree that isn't one is shown as `None` (or `-` for the branch) where its text was echoed; the loop, the
+  board and `atm claim list` read such a claim as one on no task. `atm project workflow set --base` refuses a name
+  that is no branch's at its edge with doctor's refusal (`project_info::base_refusal`, exit 1), as before.
 
 ## The stores' contracts
 

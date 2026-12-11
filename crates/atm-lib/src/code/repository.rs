@@ -98,10 +98,10 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Opt
 /// The project's remote's default branch, as its version control names it (`origin/HEAD`), else `main`: the base of a
 /// workflow that names none.
 #[must_use]
-pub fn default_base(project: &Project) -> String {
+pub fn default_base(project: &Project) -> atm_common::BranchName {
     project
         .vcs()
-        .map_or_else(|| "main".into(), |vcs| vcs.default_base())
+        .map_or_else(atm_common::BranchName::main, |vcs| vcs.default_base())
 }
 
 #[cfg(test)]

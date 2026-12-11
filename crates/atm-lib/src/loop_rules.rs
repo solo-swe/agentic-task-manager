@@ -8,8 +8,8 @@ use atm_common::keys::task_order;
 use atm_common::quote::quoted;
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::{
-    CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, ReviewState,
-    Sprint, SprintId, SprintState, Task, TaskId, TypeId, Vocabulary,
+    Actor, CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result,
+    ReviewState, Sprint, SprintId, SprintState, Task, TaskId, TypeId, Vocabulary, WorktreePath,
 };
 
 pub use atm_common::project_record::{DEFAULT_LEASE_MINUTES, MAX_LEASE_MINUTES};
@@ -181,11 +181,11 @@ fn select<'t>(
 
 /// Whether a task back from review may go to `agent` at `now`: always to the agent that worked on it; to others once
 /// one lease length has passed since the review ended (SR-3.9).
-fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&str>, now: Instant) -> bool {
-    let Some(agent) = agent.filter(|a| !a.is_empty()) else {
+fn offered_to(record: &ProjectRecord, task: &Task, agent: Option<&Actor>, now: Instant) -> bool {
+    let Some(agent) = agent.filter(|a| **a != "") else {
         return true;
     };
-    if task.started_by().is_some_and(|by| *by == agent) {
+    if task.started_by() == Some(agent) {
         return true;
     }
     let Some(reviewed) = task.reviewed_at() else {
@@ -215,7 +215,7 @@ pub struct LoopOrder<'t> {
 /// The tasks blocked or in review in another worktree than `here` (T-204): this worktree's copy doesn't say so until
 /// the branches merge. A wait recorded here is the task's own status here, which the loop reads from the task itself
 /// (ATM-657: a review decided here left a record that kept the task from its agent).
-fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&str>) -> HashSet<String> {
+fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&WorktreePath>) -> HashSet<TaskId> {
     store
         .waiting_entries()
         .into_iter()
@@ -236,9 +236,9 @@ pub fn loop_order<'t>(
     record: &ProjectRecord,
     tasks: &[&'t Task],
     store: &CoordinationRecord,
-    here: Option<&str>,
+    here: Option<&WorktreePath>,
     sel: &Selection,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
@@ -282,10 +282,10 @@ pub fn loop_order<'t>(
         candidates.retain(|c| !is_together(c.0));
     }
     let mut taken = waiting_elsewhere(store, here);
-    taken.extend(store.claimed().chain(store.completed()).map(String::from));
+    taken.extend(store.claimed().chain(store.completed()));
     let mut ready = Vec::new();
     for c in &candidates {
-        if c.0.id().is_some_and(|id| taken.contains(id.as_str()))
+        if c.0.id().is_some_and(|id| taken.contains(id))
             || !unfinished_dependencies(vocab, tasks, c.0, archived, foreign)?.is_empty()
         {
             continue;
@@ -321,9 +321,9 @@ pub fn next_task<'t>(
     record: &ProjectRecord,
     tasks: &[&'t Task],
     store: &CoordinationRecord,
-    here: Option<&str>,
+    here: Option<&WorktreePath>,
     sel: &Selection,
-    agent: Option<&str>,
+    agent: Option<&Actor>,
     with_user: bool,
     archived: &atm_common::rules::ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
@@ -403,16 +403,16 @@ pub fn next_task<'t>(
         }
         return Ok((None, Some("nothing left to do".into())));
     }
-    let pick = |held: &dyn Fn(&str) -> bool| {
+    let pick = |held: &dyn Fn(&TaskId) -> bool| {
         order
             .candidates
             .iter()
-            .filter(|t| t.id().is_some_and(|id| held(id.as_str())))
+            .filter(|t| t.id().is_some_and(held))
             .copied()
             .collect::<Vec<_>>()
     };
     let elsewhere = waiting_elsewhere(store, here);
-    let claimed = pick(&|id| store.claimed().any(|c| c == id));
+    let claimed = pick(&|id| store.claimed().any(|c| c == *id));
     let done_elsewhere = pick(&|id| store.is_completed(id));
     let waiting_elsewhere = pick(&|id| elsewhere.contains(id));
     let mut parts = vec![format!(

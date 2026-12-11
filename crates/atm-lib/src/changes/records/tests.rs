@@ -13,8 +13,8 @@ use crate::state::{Command, StatusCommand};
 
 fn here() -> WorkLocation {
     WorkLocation {
-        worktree: Some("/wt/main".into()),
-        branch: Some("main".into()),
+        worktree: Some(atm_common::WorktreePath::parse("/wt/main").unwrap()),
+        branch: Some(atm_common::BranchName::parse("main").unwrap()),
     }
 }
 
@@ -43,7 +43,7 @@ fn after_change(
     let record = serde_json::from_value::<ProjectRecord>(json!({"tasks": [task]})).unwrap();
     let mut store = coordination(stored);
     let waits_in = waits_in.map(|worktree| WaitingCopy {
-        worktree: Some(worktree.into()),
+        worktree: Some(atm_common::WorktreePath::parse(worktree).unwrap()),
     });
     record_change(
         &mut store,
@@ -52,7 +52,7 @@ fn after_change(
         change,
         &task,
         waits_in,
-        Some("claude:a"),
+        Some(&atm_common::Actor::named("claude:a")),
         NOW,
     );
     stored_map(&store)
@@ -83,13 +83,22 @@ fn a_start_claims_the_task_here_and_it_is_no_longer_done_or_waiting_anywhere() {
         &here(),
         &serde_json::from_value::<ProjectRecord>(json!({"tasks": [{"id": "T-1"}]})).unwrap(),
         &atm_common::TaskId::parse("T-1").unwrap(),
-        Some("claude:a"),
+        Some(&atm_common::Actor::named("claude:a")),
         NOW,
     );
-    assert_eq!(store.claim("T-1").as_ref(), Some(&claim));
     assert_eq!(
-        (claim.agent(), claim.worktree(), claim.branch()),
-        (Some("claude:a"), Some("/wt/main"), Some("main"))
+        store
+            .claim(&atm_common::TaskId::parse("T-1").unwrap())
+            .as_ref(),
+        Some(&claim)
+    );
+    assert_eq!(
+        [
+            claim.agent().map(ToString::to_string),
+            claim.worktree().map(ToString::to_string),
+            claim.branch().map(ToString::to_string)
+        ],
+        ["claude:a", "/wt/main", "main"].map(|text| Some(text.to_string()))
     );
     let stored = stored_map(&store);
     assert!(!has(&stored, "completed") && !has(&stored, "waiting"));

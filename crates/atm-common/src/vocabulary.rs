@@ -568,8 +568,10 @@ fn workflow_checked(info: &ProjectInfo, reading: &mut Reading) -> Result<()> {
     let checks = [
         (
             "base",
-            workflow.base().is_none_or(valid_branch),
-            "a branch name (letters, digits, `.`, `_`, `/`, `-`; not starting with `-`)",
+            workflow
+                .base()
+                .is_none_or(|base| valid_branch(base.as_str())),
+            crate::project_info::BASE_BRANCH_RULE,
         ),
         ("verify", true, "true or false"),
         (

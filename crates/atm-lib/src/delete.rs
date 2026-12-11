@@ -183,7 +183,7 @@ fn refused_or_gone(
         if !in_archive && task.kind(&vocabulary) == Some(Kind::Active) {
             refusals.push(format!("{key} is in progress"));
         }
-        if let Some(claim) = work.coordination.claim(id.as_str())
+        if let Some(claim) = work.coordination.claim(id)
             && let Some(agent) = claim.holder(now)
         {
             refusals.push(format!("{key} is claimed by {agent}"));
