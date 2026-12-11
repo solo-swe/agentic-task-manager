@@ -117,7 +117,21 @@ flowchart TB
     CodeReview["the code review of ATM-918"]:::doing
   end
 
-  common --> db --> lib --> fronts --> redesign --> finish
+  subgraph full["to 100% unit coverage (option A: the adapters on an allowlist)"]
+    Gate["the gate (ATM-946): a floor per crate in tests/coverage/floors.json that only goes up, the files with lines missed, the adapters' allowlist, coverage-combined"]:::done
+    Pure["atm-common, atm-vcs, atm-review, atm-api, atm-docs at 100% (ATM-947)"]:::todo
+    LibFull["atm-lib at 100% (ATM-948)"]:::todo
+    DbFull["atm-db and atm-fs, the watcher's rules out of its adapter (ATM-949)"]:::todo
+    AppFull["the app, the menu's what-to-show out of refresh (ATM-950)"]:::todo
+    CliFull["the CLI's ordinary commands (ATM-951)"]:::todo
+    ReviewCli["the CLI's review commands on mocked version control (ATM-952)"]:::todo
+    Waiting["waiting on the runtime's clock: review watch, wait, the claim watcher (ATM-953)"]:::todo
+    Processes["Processes, a part of the runtime: atm service, claim hold (ATM-954)"]:::todo
+    Mains["a thin main over a tested run, the CLI's and the app's (ATM-955)"]:::todo
+    Close["the adapters on the allowlist, every floor at 100%, the review (ATM-956)"]:::todo
+  end
+
+  common --> db --> lib --> fronts --> redesign --> finish --> full
 ```
 
 ## Where the work is

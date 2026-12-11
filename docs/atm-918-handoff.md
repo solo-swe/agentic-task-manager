@@ -40,6 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1249,6 +1250,21 @@ edit, lifecycle) and atm-common's vocabulary. Seen while testing, not changed: `
 **Timing:** the 2,228 unit tests run in 0.9 s under coverage; the workspace's 2,426 tests (unit and integration) in
 5.6 s with nextest; the CLI suite's 959 in 34 s (`cargo make integration-cli`, 0 failing); the dashboard's checks
 (`pnpm run check`, 838 tests) pass. Clippy is clean.
+
+## ATM-946: the coverage gate
+
+`cargo make coverage-rust` now ends with `node tests/coverage/report.mjs unit`, on cargo-llvm-cov's JSON summary:
+each crate's unit line coverage against its floor in `tests/coverage/floors.json` (fails under it, or for a crate
+with no floor), every crate's together, the files with lines missed (most first, 40 of them; `ATM_COVERAGE_FILES`
+for more), and the floors a crate is now above, to raise. The floors are each crate's coverage at `9f5544c`, in
+hundredths of a percent cut down, so the gate passes today; each task of the plan raises its crates'.
+
+The allowlist (`adapters` there, empty for now) is for option A's adapters: a file of its own, at most 40 lines of
+code, with no rule in it, its entry naming why and the integration tests that run it. They are left out of the unit
+coverage and its floors; `cargo make coverage-combined` (in `ci`, after `integration-rust` on the same instrumented
+build) checks that the unit and integration tests together run every line of each. Each later task puts its adapters
+there as it splits them out (the watcher's in ATM-949, the system `Processes` in ATM-954, …). The gate runs in
+`cargo make dev` and `ci`; GitHub's CI runs `cargo test`, not coverage, so it doesn't run there yet.
 
 ## The stores' contracts
 

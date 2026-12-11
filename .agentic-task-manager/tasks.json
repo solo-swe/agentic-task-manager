@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 946,
+    "next_number": 957,
     "review": "async"
   },
   "tasks": [
@@ -11936,13 +11936,13 @@
       "description": "Improve atm's unit tests, together with the user, in a live session: what to improve and in what order is decided as it goes.\n\n## Measure\nThe testing conventions in `AGENTS.md`: every case a unit promises, not a coverage number; a unit test tests its unit alone, with hand-written fakes behind a trait (in TypeScript, a stub of the module or the API).\n\n## Scope\nThe dashboard's Vitest tests (`dashboard/tests/unit/`) and the Rust crates' unit tests (`crates/`, `app/src-tauri/`), as the session picks.\n\n## Done\nWhat the session agreed is in, the checks pass, and the change is reviewed.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-08T22:23:09Z",
-      "updated_at": "2026-12-11T03:15:55Z",
+      "updated_at": "2026-12-11T03:17:59Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12002,11 +12002,25 @@
           "at": "2026-12-10T15:02:00Z",
           "kind": "failure",
           "text": "lease expired (claude:04883633)"
+        },
+        {
+          "at": "2026-12-11T03:17:59Z",
+          "kind": "review",
+          "text": "CR-308: ATM-918 closing: unit coverage, the front ends' commands tested alone, the report",
+          "by": "claude:04883633"
         }
       ],
-      "commit": "22c47da6f626937200d3c49529c27ca97a3ca073",
+      "commit": "9f5544c9800904696485243235aa2ccf47dd2b81",
       "started_at": "2026-12-11T02:56:55Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "code_reviews": [
+        {
+          "id": "01a2631b-8ace-7749-bf4e-b9961c38a628",
+          "ref": "CR-308"
+        }
+      ],
+      "review_requested_at": "2026-12-11T03:17:59Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a25f46-62ca-7571-bfe6-146aaded1779",
@@ -14019,6 +14033,310 @@
         "01a2627e-f1ab-7032-822c-b0bc3ae9f282"
       ],
       "number": 945
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d0ca0df3e4",
+      "name": "Coverage gate: a rising floor per crate, the missed-lines report, the adapter allowlist",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 1 of the plan to 100% unit coverage (docs/atm-918-handoff.md, \"ATM-918: unit coverage and timing\"; the user chose option A). Every rule and orchestrator is unit-tested to 100%; the thin adapters to the OS (a few lines each, no logic) are on an allowlist a check keeps short, and a measurement over the unit and integration tests together covers them.\n\n- `cargo make coverage-rust` fails under a floor per crate that only goes up (raised after each task of the plan).\n- The per-file missed-lines report moves into the repository as a script `cargo make` runs.\n- The allowlist: its file and its check (each entry a function of few lines, with why).\n- AGENTS.md says how coverage is measured and what may be on the allowlist.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "Makefile.toml",
+        "AGENTS.md"
+      ],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:24Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 946,
+      "started_at": "2026-12-11T03:56:24Z",
+      "started_by": "claude:04883633"
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d1bb1390b1",
+      "name": "Unit coverage 100%: atm-common, atm-vcs, atm-review, atm-api, atm-docs",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 2 of the plan to 100% unit coverage. The pure crates: every case of atm-common (vocabulary, dashboard, pathtext, rules, the records), atm-vcs (`files.rs`, the fake), atm-review (folder, rounds), atm-api's routes and assets, atm-docs. A branch no input can reach is removed or made a type, never marked off. Their floors go to 100%.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 947
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d2ff23fc9f",
+      "name": "Unit coverage 100%: atm-lib",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 3 of the plan to 100% unit coverage. atm-lib's every case: the review pages (a moved submodule, a comment whose round can't be read), the review listener's watch, work and lease on the fixed clock, summary, edit, lifecycle, review naming, live reviews, check, tasks, actor, maintenance and the rest. Its floor goes to 100%.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 948
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d312ab16c0",
+      "name": "Unit coverage 100%: atm-db and atm-fs, apart from git and the watcher",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 4 of the plan to 100% unit coverage. atm-db's migrate, paths, `interface.rs`'s default methods, the JSON store's files and claims, the merge driver's last cases; atm-fs's lock. Only the git config line of `setup.rs` and the real watcher stay adapters (on the allowlist).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 949
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d4d4c253a7",
+      "name": "Unit coverage 100%: the app, apart from its start",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 5 of the plan to 100% unit coverage. The menu's what-to-show taken out of `refresh` into a function and tested (only `set_menu` stays an adapter), the session's restore against the mock's screens, `external.rs`, `state.rs`, the rest of reads, workspaces and reviews.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 950
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d5ba6c0d54",
+      "name": "Unit coverage 100%: the CLI's ordinary commands",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 6 of the plan to 100% unit coverage. `db init` and `db migrate` on a folder project in a test folder outside git, `project key set` on an old project, `output.rs`, `commands.rs`, `vcs.rs`, the settings, `task state`, review talk, completion and the rest.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:21Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 951
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d66778df7f",
+      "name": "The CLI's git-bound review commands unit-tested on mocked version control",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 7 of the plan to 100% unit coverage. `review create`, `round`, `show`, `diff`, `live` and `list` (`review/read.rs`, `open.rs`, `review.rs`) go through `VersionControl`: unit-test them with `MemoryRuntime::with_vcs` (the mock or `FakeRepository`). Reverses that part of ATM-927's decision; the CLI suite keeps its tests.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:21Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 952
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d71551b2ee",
+      "name": "Waiting on the runtime's clock: review watch, review wait, the claim watcher",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 8 of the plan to 100% unit coverage. `review watch`, `review wait` (`review/listen.rs`) and the claim watcher's loop wait through the runtime's clock, so a fixed clock drives them in unit tests with no real time.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:21Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 953
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d898e17670",
+      "name": "The OS processes a part of the runtime: atm service, claim hold, process.rs unit-tested",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 9 of the plan to 100% unit coverage. A `Processes` part of the runtime beside `Clock` and `Environment` (start one detached, whether it is alive, stop it, ask a local server who it is). The system implementation is the thin adapter on the allowlist; a fake in tests. Then `atm service` start, stop, status and refresh (`maintenance.rs`), `process.rs`, `claim hold` and its heartbeat, the old dashboard's cleanup in migrate and atm-api's `port_in_use` are unit-tested.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:21Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 954
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2d9ad8545fd",
+      "name": "The binary's and the app's start: a thin main over a tested run",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Step 10 of the plan to 100% unit coverage. The CLI's `main.rs` becomes a thin `main` over `run(args, folder)` returning the exit code, tested by a table of commands; the app's `lib.rs` setup becomes a function tested on the mock app, only `tauri::Builder::run` left.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:21Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 955
+    },
+    {
+      "id": "01a2633e-8bde-703e-a31f-e2da02fd01b5",
+      "name": "Coverage close: the adapters on the allowlist, every crate at 100%, the report and the review",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "Steps 11 and 12 of the plan to 100% unit coverage. What is left are the adapters (the system `Processes`, the file watcher, the git command runner, `axum::serve`, the updater plugin, the merge driver's line in git's config): on the allowlist, each checked short and covered by the integration tests. Every crate's floor at 100%, the report and the diagram updated, all checks, the code review.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2633e-8bde-703e-a31f-e2d9ad8545fd"
+      ],
+      "files": [],
+      "created_at": "2026-12-11T03:56:13Z",
+      "updated_at": "2026-12-11T03:56:13Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T03:56:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 956
     }
   ]
 }

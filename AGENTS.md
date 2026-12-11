@@ -152,6 +152,16 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, then the unit tests with
   their coverage), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
   rest, `cargo make ci` for every check CI runs. `cargo make dashboard` builds the dashboard atm embeds.
+- **Rust coverage's gate (ATM-946).** `cargo make coverage-rust` fails when a crate's unit line coverage is under its
+  floor in `tests/coverage/floors.json` (`tests/coverage/report.mjs`), and lists the files with lines missed, most
+  first. A floor only goes up: raise it when the report says a crate is above it, in the commit that got it there.
+  The goal is 100%. Left out of it are only the **adapters** on that file's allowlist: the thin code that talks to the
+  operating system (starts a process, watches a folder, serves a port, runs git) that no unit test can run without the
+  real thing. An adapter is a file of its own, of at most `adapter_max_lines` lines of code, with no rule in it (a
+  decision it would make is a function elsewhere, unit-tested), and its entry says why and which integration tests
+  run it; `cargo make coverage-combined` checks that the unit and integration tests together run every line of every
+  adapter. A file with logic is never an adapter: give it a seam (a part of the runtime, a trait that names something
+  real) instead.
 - **What to test: every case, not a coverage number.** A unit's tests cover each case it has, judged from what it
   promises, not from which lines ran: the happy paths, each failure mode and refusal, each class of input (empty,
   one, many; missing, malformed, too large; at and past each limit), each state it can be in (a task free, claimed by

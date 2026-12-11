@@ -1,0 +1,16 @@
+{
+  "adapter_max_lines": 40,
+  "floors": {
+    "app/src-tauri": 89.53,
+    "crates/atm-api": 93.35,
+    "crates/atm-cli": 77.95,
+    "crates/atm-common": 98.0,
+    "crates/atm-db": 93.67,
+    "crates/atm-docs": 99.0,
+    "crates/atm-fs": 71.76,
+    "crates/atm-lib": 96.05,
+    "crates/atm-review": 98.34,
+    "crates/atm-vcs": 95.59
+  },
+  "adapters": []
+}
