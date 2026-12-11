@@ -116,6 +116,18 @@ fn a_task_in_a_copy_that_cant_be_read_as_a_project_is_listed_with_nothing_derive
     );
 }
 
+/// A task without an ID in a copy: listed with nothing derived (no view is its), and shown from nowhere
+#[test]
+fn a_task_without_an_id_in_a_copy_is_listed_with_nothing_derived() {
+    let main = store(&json!([task("T-1", "todo")])).with_here("/repo", "main");
+    let copy = store(&json!([task("T-1", "in_progress"), {"name": "no id"}]));
+    let listed = worktree_copies(&in_memory(main.with_copy("/wt/a", Some("a"), copy)));
+    let listed = board(&listed[1]);
+    let derived: Vec<bool> = listed.tasks.iter().map(|t| t.derived.is_some()).collect();
+    assert_eq!(derived, [true, false]);
+    assert_eq!(listed.shown, [atm_common::TaskId::parse("T-1").unwrap()]);
+}
+
 #[test]
 fn a_copy_the_same_as_the_main_one_lists_nothing() {
     let main = json!([task("T-1", "todo")]);

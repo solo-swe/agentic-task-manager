@@ -4,6 +4,56 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::runtime::MemoryRuntime;
 
+/// ATM-621: a task's code reviews stand as the project's reviews say, read once: its status, or unreadable (ATM-617);
+/// a link without an ID, or to a review this copy doesn't have, isn't one
+#[test]
+fn a_tasks_code_reviews_stand_as_the_reviews_say() {
+    use crate::reviews::test_support::{AGENT, in_progress, project_keeping, tasks};
+    use crate::reviews::{ReviewFilter, Status};
+    let mut reviews = atm_review::MockReviewStore::new();
+    let header = |id: &str, reference: &str| crate::reviews::ReviewHeader {
+        id: ReviewId(id.into()),
+        reference: crate::reviews::ReviewRef(reference.into()),
+        number: 1,
+        title: "T".into(),
+        status: Status::Waiting,
+        tasks: Vec::new(),
+        author: None,
+        reviewers: Vec::new(),
+        created: atm_common::Instant::EPOCH,
+        updated: atm_common::Instant::EPOCH,
+    };
+    let listed = vec![header("r1", "CR-1")];
+    reviews
+        .expect_list_reviews()
+        .returning(move |_: &ReviewFilter| Ok(listed.clone()));
+    reviews.expect_unreadable().returning(|| {
+        Ok(vec![atm_review::folder::UnreadableFolder {
+            folder: "CR-2-ab12".into(),
+            reference: "CR-2".into(),
+            problem: "no review.md".into(),
+        }])
+    });
+    let mut linked = in_progress("T-1");
+    linked["code_reviews"] = json!([
+        {"id": "r1", "ref": "CR-1"},
+        {"id": "r2", "ref": "CR-2"},
+        {"id": "r3", "ref": "CR-3"},
+        {"ref": "CR-4"}
+    ]);
+    let p = project_keeping(
+        &tasks(&[linked.clone()]),
+        AGENT,
+        std::sync::Arc::new(std::sync::Mutex::new(reviews)),
+    );
+    let task: Task = serde_json::from_value(linked).unwrap();
+    let standing = ReviewStatuses::of(&p).of_task(&task);
+    assert_eq!(
+        json!(standing),
+        json!({"r1": "waiting", "r2": "unreadable"})
+    );
+}
+
 fn task(value: Value) -> Task {
     serde_json::from_value::<Task>(value).expect("a task is an object")
 }

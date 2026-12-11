@@ -69,6 +69,30 @@ fn a_store_or_version_control_atm_doesnt_know_is_refused_on_open() {
     assert!(open(&dir, dir.path(), false).is_err());
 }
 
+/// A project in a folder joins `default` in its state folder, by its own ID when it has one, listed; joining again,
+/// or the hook's way in, keeps it once
+#[test]
+fn a_project_in_a_folder_joins_the_default_workspace_once() {
+    let dir = project_folder();
+    std::fs::write(
+        dir.path().join(TASK_DIR).join("tasks.json"),
+        r#"{"meta": {"id": "app-id", "project": "App"}, "tasks": []}"#,
+    )
+    .unwrap();
+    let project = open(&dir, dir.path(), false).unwrap();
+    assert_eq!(
+        project.join_default_workspace().unwrap(),
+        ("app-id".to_owned(), true)
+    );
+    project.join_default_workspace_if_needed();
+    assert_eq!(
+        project.join_default_workspace().unwrap(),
+        ("app-id".to_owned(), true)
+    );
+    let workspaces = crate::Workspaces::at(&project.state_dir());
+    assert_eq!(workspaces.default_workspace().entries().len(), 1);
+}
+
 #[test]
 fn a_project_without_a_folder_joins_no_workspace() {
     let project = MemoryRuntime::of(atm_db::MemoryStore::without_data()).open("p1");

@@ -14134,11 +14134,11 @@
       "description": "Step 2 of the plan to 100% unit coverage. The pure crates: every case of atm-common (vocabulary, dashboard, pathtext, rules, the records), atm-vcs (`files.rs`, the fake), atm-review (folder, rounds), atm-api's routes and assets, atm-docs. A branch no input can reach is removed or made a type, never marked off. Their floors go to 100%.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T04:22:03Z",
+      "updated_at": "2026-12-11T05:05:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14159,15 +14159,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T04:22:03Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T04:22:03Z",
           "kind": "review",
           "text": "CR-310: Unit coverage of atm-common, atm-vcs, atm-review, atm-api and atm-docs, case by case",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T05:05:25Z",
+          "kind": "note",
+          "text": "Approved: in CR-310 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T05:05:32Z",
+          "kind": "outcome",
+          "text": "Approved in CR-310: atm-common, atm-vcs, atm-review, atm-api and atm-docs unit-tested case by case, system git the first adapter on the allowlist.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T04:22:03Z",
+          "to": "2026-12-11T05:05:25Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T05:05:32Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d2ff23fc9f",
@@ -14184,7 +14204,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T04:22:05Z",
+      "updated_at": "2026-12-11T05:05:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14196,7 +14216,8 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 948,
       "started_at": "2026-12-11T04:22:05Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "0340109713de3d660cfeaa94b03fb8f944889522"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d312ab16c0",

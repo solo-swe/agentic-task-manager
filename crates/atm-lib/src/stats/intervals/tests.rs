@@ -34,7 +34,11 @@ fn one_less_another_leaves_what_no_cut_covers() {
             spans(&[(5, 10)]),
         ),
         // A cut in the middle: two pieces
-        (spans(&[(0, 10)]), spans(&[(3, 5)]), spans(&[(0, 3), (5, 10)])),
+        (
+            spans(&[(0, 10)]),
+            spans(&[(3, 5)]),
+            spans(&[(0, 3), (5, 10)]),
+        ),
         // Cuts at each end and between
         (
             spans(&[(0, 10)]),

@@ -429,6 +429,23 @@ fn a_project_s_timeline_reads_its_store_the_archive_included() {
     );
 }
 
+/// The project's reviews, from its review store, with their rounds' times
+#[test]
+fn a_project_s_timeline_has_the_reviews_of_its_store() {
+    use crate::reviews::test_support::{AGENT, in_progress, new_review, project_at, tasks};
+    let runtime = crate::runtime::MemoryRuntime::default().at_iso("2026-11-05T09:00:00Z");
+    let mut p = project_at(&tasks(&[in_progress("T-1")]), &json!({}), AGENT, runtime);
+    crate::reviews::create(
+        &mut p,
+        new_review(&["T-1"], crate::reviews::Status::Waiting, Some(AGENT)),
+    )
+    .unwrap();
+    let timeline = timeline(&p, november(), None, t(NOW)).unwrap();
+    let reviews = json!(timeline.reviews);
+    assert_eq!(reviews[0]["reference"], "CR-1");
+    assert_eq!(reviews[0]["rounds"], json!(["2026-11-05T09:00:00Z"]));
+}
+
 // ATM-816: what the routes, the app's commands and `atm project timeline` take and give
 
 #[test]

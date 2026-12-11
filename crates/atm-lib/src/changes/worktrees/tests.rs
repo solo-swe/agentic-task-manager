@@ -172,6 +172,30 @@ fn a_decision_kept_for_this_worktree_is_the_command_it_records() {
         assert_eq!(decided(refused, &unexplained), None, "{refused:?}");
     }
     assert_eq!(decided(Command::Block, &why), None);
+    // Every other command is recorded as itself, with the reason kept where it takes one
+    let reason = note("why");
+    for (command, expected) in [
+        (Command::Start, StatusCommand::Start),
+        (Command::Review, StatusCommand::Review { note: None }),
+        (
+            Command::Done,
+            StatusCommand::Done {
+                note: None,
+                commit: None,
+            },
+        ),
+        (
+            Command::Fail,
+            StatusCommand::Fail {
+                reason: reason.clone(),
+            },
+        ),
+        (Command::Release, StatusCommand::Release { handoff: None }),
+        (Command::Drop, StatusCommand::Drop { handoff: None }),
+        (Command::Reopen, StatusCommand::Reopen { reason }),
+    ] {
+        assert_eq!(decided(command, &why), Some(expected), "{command:?}");
+    }
 }
 
 #[test]

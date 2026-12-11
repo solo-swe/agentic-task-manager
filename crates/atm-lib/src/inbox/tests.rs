@@ -606,6 +606,12 @@ fn an_injection_names_working_tasks_that_exist_and_at_least_one() {
     );
     let archived = inject(&mut p, "IN-1", &["T-0".into()], None).unwrap_err();
     assert!(archived.to_string().contains("archive"), "{archived}");
+    // Given IDs already, as the app gives them: checked again
+    let item = item_reference("IN-1").unwrap();
+    let unknown = super::inject(&mut p, &item, &[tid("T-9")], None).unwrap_err();
+    assert!(matches!(unknown, Error::NotFound(_)), "{unknown}");
+    let archived = super::inject(&mut p, &item, &[tid("T-0")], None).unwrap_err();
+    assert!(archived.to_string().contains("archive"), "{archived}");
     // Nothing changed by the refusals
     assert_eq!(show(&p, "IN-1").unwrap()["state"], "created");
     assert!(
@@ -1376,6 +1382,22 @@ fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
     let alone = crate::runtime::MemoryRuntime::of(keyed("LFB", &[]));
     assert_eq!(
         asked_of(&alone.member("p1").project().unwrap())
+            .unwrap()
+            .len(),
+        0
+    );
+}
+
+/// Another project without an ID isn't asked from: an answer there couldn't name it
+#[test]
+fn a_project_without_an_id_asks_nothing_of_this_one() {
+    let unnamed = MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new())
+        .unwrap()
+        .with_inbox(read(inbox(&[asking("IN-1", "LFB")])), read(empty_inbox()));
+    let fixture =
+        crate::runtime::MemoryRuntime::of(keyed("LFB", &[])).listing("default", "p2", unnamed);
+    assert_eq!(
+        asked_of(&fixture.member("p1").project().unwrap())
             .unwrap()
             .len(),
         0

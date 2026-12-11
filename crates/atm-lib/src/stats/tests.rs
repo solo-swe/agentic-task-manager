@@ -449,6 +449,40 @@ fn time_is_split_into_working_waiting_on_you_and_idle_and_parallel_agents_add_up
     );
 }
 
+/// Waiting on you: a past block on the user (not one on an agent), and a review waiting on its reviewer until now; a
+/// period before any work, or one the work doesn't reach, has none
+#[test]
+fn time_waiting_on_you_counts_blocks_on_the_user_and_a_review_waiting_now() {
+    let tasks = vec![
+        json!({"id": "B-1", "name": "b", "type": "feature", "status": "done", "started_by": "claude:a",
+               "started_at": at(0), "completed_at": at(10),
+               "blocks": [{"from": at(10), "to": at(20), "on": "user"}, {"from": at(20), "to": at(30), "on": "agent"}]}),
+        json!({"id": "R-1", "name": "r", "type": "feature", "status": "in_review", "started_by": "claude:a",
+               "started_at": at(30), "review_requested_at": at(40)}),
+    ];
+    let p = project(&json!({}), &tasks, &[]);
+    let u = &stats(&p, &StatsQuery::default(), 60)["time_use"];
+    // Work 0–10 and 30–40; waiting on you 10–20 and 40–60
+    assert_eq!(u["working_ms"], json!(20 * 60_000));
+    assert_eq!(u["waiting_ms"], json!(30 * 60_000));
+    assert_eq!(u["idle_ms"], json!(10 * 60_000));
+    let period = |from: i64, to: i64| StatsQuery {
+        from: Some(T0 + from * 60_000),
+        to: Some(T0 + to * 60_000),
+        ..StatsQuery::default()
+    };
+    assert_eq!(
+        stats(&p, &period(-30, -10), 60)["time_use"],
+        Value::Null,
+        "over before the work began"
+    );
+    assert_eq!(
+        stats(&p, &period(12, 18), 60)["time_use"],
+        Value::Null,
+        "no work in it"
+    );
+}
+
 #[test]
 fn the_projects_numbers_people_and_agents_and_the_time_per_task() {
     let mut with_you = done("D-2", 200, 90, "claude:b");

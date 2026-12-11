@@ -318,4 +318,16 @@ fn drafts_that_cant_be_read_are_said_so() {
         error.starts_with("the drafts in ") && error.contains("can't be read"),
         "{error}"
     );
+    // One that isn't a file at all
+    for entry in std::fs::read_dir(dir.path()).unwrap().flatten() {
+        if entry.path().extension().is_some_and(|e| e == "json") {
+            std::fs::remove_file(entry.path()).unwrap();
+            std::fs::create_dir(entry.path()).unwrap();
+        }
+    }
+    let error = list_drafts_in(&p, &cr1(), &drafts).unwrap_err().to_string();
+    assert!(
+        error.starts_with("the drafts in ") && error.contains("can't be read"),
+        "{error}"
+    );
 }

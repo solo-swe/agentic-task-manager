@@ -120,7 +120,7 @@ flowchart TB
   subgraph full["to 100% unit coverage (option A: the adapters on an allowlist)"]
     Gate["the gate (ATM-946): a floor per crate in tests/coverage/floors.json that only goes up, the files with lines missed, the adapters' allowlist, coverage-combined"]:::done
     Pure["atm-common, atm-vcs, atm-review, atm-api, atm-docs: their cases tested, dead branches gone, system git the first adapter (ATM-947)"]:::done
-    LibFull["atm-lib at 100% (ATM-948)"]:::todo
+    LibFull["atm-lib's cases tested, 98.67%, folder projects in unit tests, migrate joining the project's state folder; the rest with ATM-952, 953, 955, 957 and the close (ATM-948)"]:::doing
     DbFull["atm-db and atm-fs, the watcher's rules out of its adapter (ATM-949)"]:::todo
     AppFull["the app, the menu's what-to-show out of refresh (ATM-950)"]:::todo
     CliFull["the CLI's ordinary commands (ATM-951)"]:::todo

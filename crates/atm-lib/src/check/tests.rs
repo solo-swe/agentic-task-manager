@@ -18,6 +18,26 @@ fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
     None
 }
 
+/// With `files`, a finished task's files that aren't in the working copy are named; an unfinished task's aren't
+/// looked for, nor any without `files`
+#[test]
+fn a_finished_tasks_files_that_dont_exist_are_warned_about_when_asked() {
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file("src/here.rs", "");
+    let tasks = json!([
+        task(
+            "T-1",
+            &json!({"status": "done", "files": ["src/here.rs", "src/gone.rs"]})
+        ),
+        task("T-2", &json!({"files": ["src/gone.rs"]}))
+    ]);
+    let data = record(&json!({}), &tasks);
+    let (_, warnings) = check_data(&data, Some(dir.path()), true, &[], &no_other);
+    assert_eq!(warnings, ["T-1: the file src/gone.rs doesn't exist"]);
+    let (_, unasked) = check_data(&data, Some(dir.path()), false, &[], &no_other);
+    assert_eq!(unasked, Vec::<String>::new());
+}
+
 #[test]
 fn a_good_file_has_nothing_to_say() {
     let tasks = json!([

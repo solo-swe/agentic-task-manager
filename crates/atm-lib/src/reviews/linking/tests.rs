@@ -17,6 +17,51 @@ fn ids(list: &[&str]) -> Vec<atm_common::TaskId> {
     super::super::test_support::tids(list)
 }
 
+/// §3.5: the agent at work in a project's folder is the one whose claim names that folder as its worktree; a person's
+/// claim there, or an agent's elsewhere, is none
+#[test]
+fn the_agent_at_work_is_the_one_whose_claim_is_in_this_folder() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let task_dir = dir.path().join(atm_common::TASK_DIR);
+    std::fs::create_dir_all(&task_dir).unwrap();
+    std::fs::write(
+        task_dir.join("tasks.json"),
+        json!({"meta": {}, "tasks": [in_progress("T-1"), in_progress("T-2")]}).to_string(),
+    )
+    .unwrap();
+    let here = dir.path().display().to_string();
+    let held = |task: &str, agent: &str, worktree: &str| {
+        let mut held = claim(task, agent, LATER);
+        held["worktree"] = json!(worktree);
+        held
+    };
+    let open = |claims: serde_json::Value| {
+        std::fs::write(
+            task_dir.join("claims-store.json"),
+            json!({"claims": claims}).to_string(),
+        )
+        .unwrap();
+        MemoryRuntime::default()
+            .at_iso(NOW)
+            .with_state_dir(dir.path())
+            .runtime()
+            .open_project(&atm_common::ProjectAddress::of_folder(dir.path()), false)
+            .unwrap()
+    };
+    let p = open(json!({
+        "T-1": held("T-1", "claude:elsewhere", "/some/other/copy"),
+        "T-2": held("T-2", AGENT, &here)
+    }));
+    assert_eq!(
+        super::agent_at_work(&p).map(|a| a.to_string()).as_deref(),
+        Some(AGENT)
+    );
+    let p = open(json!({"T-1": held("T-1", HAKAN, &here)}));
+    assert_eq!(super::agent_at_work(&p), None);
+    // A project in memory has no folder to be at work in
+    assert_eq!(super::agent_at_work(&project(&tasks(&[]), HAKAN)), None);
+}
+
 fn opening_of(p: &Project, id: &str) -> atm_common::Result<Opening> {
     openings(p, &ids(&[id])).map(|o| o[0])
 }

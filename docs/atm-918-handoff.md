@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 in review (its section below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 done; ATM-948 in review (their sections below); the rest to do |
 
 ## What exists now (atm-common)
 
@@ -1295,6 +1295,31 @@ Left, each with its task: atm-api's `serve`, `listen` and signals, and atm-commo
 document listing's arm for a project that can't be opened (ATM-948, atm-lib's opening); `ATM_NOW` and a missing home
 folder (ATM-949's environment); `pathtext`'s Windows-only branches (run on Windows CI only); one `tolerant` fallback
 no setting reaches.
+
+## ATM-948: atm-lib's cases
+
+atm-lib from 96.69% to 98.67% unit line coverage (192 lines missed of 14476; floor raised to it), atm-common 99.68% and
+atm-vcs 100% on the way. What was done:
+
+- Tests of each case left: the review pages (a moved submodule with its inner diff, binary files added, deleted and
+  renamed, a placement that drifted, a live stamp with no working state), the review listener (the work it watches,
+  its lease, its inbox cursor, another agent's work), live approval, the review commands (a round recorded as its
+  increment, a lapsed task taken back, a decision's dependency in the archive), doctor and check (a shared key, a
+  finished task's missing files, a task with no ID in a closed sprint), edits, the summary, task details and views,
+  lifecycle, time spans and time use (blocks on the user, a review waiting now, periods with no work), the drafts
+  that can't be read, decisions made in another worktree, copies with tasks with no ID, an injection given IDs, the
+  inbox asked of a project with no ID, code reviews' standing per task, the timeline's reviews.
+- Folder projects opened in unit tests (`MemoryRuntime` with a state folder in a `TestDir`): joining the default
+  workspace, the agent at work in a folder (its claims store outside git).
+- Seams: the working copy's reviewable paths a function of their own (`reviews::live::reviewable`); `migrate` takes
+  the state folder whose default workspace it joins (the project's), no longer the user's own from the environment.
+
+Left, each with its task: `reviews/naming.rs`'s listing in every working copy and the review list's other copies
+(git worktree list, ATM-952); the review watcher's real file watcher (ATM-953); `actor.rs`'s system environment and
+git (ATM-955); another project's dependency looked up from a memory project, which hangs (ATM-957: the foreign
+labels in the summary, task views, the inbox and lifecycle wait on it); the merge driver's base branch from git
+(`maintenance.rs`, an adapter for ATM-956); `doctor.rs`'s store that never fails (ATM-925); the single lines the close
+sweeps up (ATM-956).
 
 ## The stores' contracts
 

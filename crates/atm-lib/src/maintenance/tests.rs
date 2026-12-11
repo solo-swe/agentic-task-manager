@@ -88,17 +88,38 @@ fn a_migration_moves_a_legacy_task_file_into_the_task_folder() {
     let dir = TestDir::new();
     let store = project(&dir);
     // Nothing to bring up to date
-    let nothing = store.migrate(false).unwrap();
+    let nothing = store.migrate(None).unwrap();
     assert!(!nothing.tasks_exists);
     // A task file an older atm left in docs/
     write_json(
         &dir.path().join("docs/tasks.json"),
         &json!({"meta": {}, "tasks": []}),
     );
-    let moved = store.migrate(false).unwrap();
+    let moved = store.migrate(None).unwrap();
     assert!(moved.tasks_exists);
     assert!(tasks_file(&dir).is_file() && !dir.path().join("docs/tasks.json").exists());
     assert_ne!(moved.lines, Vec::<String>::new(), "it says what it did");
+}
+
+/// Given a state folder, a project with a task file joins its default workspace; one without stays out of it
+#[test]
+fn a_migration_given_a_state_folder_joins_its_default_workspace() {
+    let (dir, state) = (TestDir::new(), TestDir::new());
+    let store = project(&dir);
+    store.migrate(Some(state.path())).unwrap();
+    let listed = || {
+        crate::Workspaces::at(state.path())
+            .default_workspace()
+            .entries()
+            .len()
+    };
+    assert_eq!(listed(), 0, "no task file: nothing to list");
+    write_json(
+        &tasks_file(&dir),
+        &json!({"meta": {"id": "p1"}, "tasks": []}),
+    );
+    store.migrate(Some(state.path())).unwrap();
+    assert_eq!(listed(), 1);
 }
 
 #[test]
