@@ -321,7 +321,7 @@ struct ListOf<'a> {
 /// or another registered one; `mine`, those the one asking added (from this project, to another's)
 fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
     let listing = inbox::listing_of(of.state)?;
-    let who = folder.actor(of.agent);
+    let who = folder.actor(of.agent)?;
     let here = folder.project()?;
     let from = match of.project {
         Some(_) => Some(inbox::project_name(here)?),
@@ -438,7 +438,7 @@ struct ReplyTo {
 }
 
 fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
-    let actor = folder.actor(to.agent.as_deref());
+    let actor = folder.actor(to.agent.as_deref())?;
     let here_key = inbox::key_of(folder.project()?)?;
     let (id, reference, project) =
         item_and_project(&to.item, to.project.as_deref(), here_key.as_ref())?;
@@ -510,7 +510,7 @@ fn add_elsewhere(
     agent: Option<&str>,
 ) -> Result<()> {
     let text = text_of(text, folder.path())?;
-    let actor = folder.actor(agent);
+    let actor = folder.actor(agent)?;
     let here = folder.project()?;
     let from = inbox::project_name(here)?;
     let mut there = other_project(here, &ProjectReference::parse(name)?)?.with_actor(Some(actor));

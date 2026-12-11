@@ -131,7 +131,7 @@ fn candidates_carry_their_help_and_a_failure_is_nothing() {
 /// `help` subcommands
 #[test]
 fn the_tree_is_settled_with_its_completers() {
-    let tree = crate::cli_command();
+    let tree = crate::cli::cli_command();
     let state = tree
         .find_subcommand("task")
         .and_then(|t| t.find_subcommand("state"))

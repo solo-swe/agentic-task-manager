@@ -1,6 +1,6 @@
 //! An atm of memory parts (ADR-013 §5), what a front end's unit tests run on: its workspaces in memory, listing
 //! projects in memory (`memory:` addresses) or in a test's own folders, on a fixed clock, in an empty environment,
-//! among fake processes (none running unless a test gives them),
+//! among fake processes (none running unless a test gives them), asking a scripted git who runs atm,
 //! its state folder one that exists only when a test gives it.
 
 use std::path::{Path, PathBuf};
@@ -11,6 +11,8 @@ use atm_common::{
     WorkspaceId,
 };
 use atm_db::{MemoryStore, MemoryWorkspaceStore};
+use atm_fs::git::Git;
+use atm_fs::git::scripted::ScriptedGit;
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
@@ -47,6 +49,8 @@ pub struct MemoryRuntime {
     clock: Arc<FixedClock>,
     environment: FakeEnvironment,
     processes: Arc<FakeProcesses>,
+    /// The git it asks who runs atm: answering nothing unless a test scripts it
+    git: Arc<ScriptedGit>,
 }
 
 impl Default for MemoryRuntime {
@@ -58,6 +62,7 @@ impl Default for MemoryRuntime {
             clock: Arc::new(FixedClock::at(Self::NOW)),
             environment: FakeEnvironment::default(),
             processes: Arc::default(),
+            git: Arc::default(),
         }
     }
 }
@@ -123,6 +128,13 @@ impl MemoryRuntime {
     #[must_use]
     pub fn processes(&self) -> &Arc<FakeProcesses> {
         &self.processes
+    }
+
+    /// The same, asking `git` who runs atm (its user's name) and in which worktree.
+    #[must_use]
+    pub fn asking(mut self, git: ScriptedGit) -> Self {
+        self.git = Arc::new(git);
+        self
     }
 
     /// The same, its environment `environment` (an empty one unless a test gives it one).
@@ -255,6 +267,9 @@ impl MemoryRuntime {
             .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)
             .with_environment(Arc::new(self.environment.clone()))
             .with_processes(Arc::clone(&self.processes) as Arc<dyn atm_common::Processes>)
+            .with_git(Git::of(
+                Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>
+            ))
             .with_scheme(Arc::new(scheme))
     }
 

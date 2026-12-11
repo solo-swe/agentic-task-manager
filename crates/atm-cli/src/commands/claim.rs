@@ -1,7 +1,6 @@
 //! `atm claim`: claims' lifecycle: list, heartbeat (with `--auto`, the
 //! plugin's hook), and hold (T-437), whose watcher is this binary started detached (`atm _claim-watch`).
 
-use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
 use atm_common::{Actor, CommandLine, Error, Instant, Processes, Result, TaskId};
@@ -159,16 +158,6 @@ struct HookCall {
 }
 
 impl HookCall {
-    /// The call this hook's stdin tells of
-    fn on_stdin() -> Self {
-        let mut stdin = std::io::stdin();
-        let mut text = String::new();
-        if stdin.is_terminal() || stdin.read_to_string(&mut text).is_err() {
-            return Self::default();
-        }
-        Self::read(&text)
-    }
-
     /// The call `text` tells of
     fn read(text: &str) -> Self {
         let input = atm_lib::agent_hooks::HookInput::parse(text);
@@ -181,18 +170,25 @@ impl HookCall {
 
 /// `heartbeat --auto`, for a harness's hook after every tool call (CLI-6.2; the plugin's, before 0.33.0): renew this agent's live claims once
 /// their last renewal is ten minutes old. It never prints and never fails, so a tool call is never disturbed.
-fn auto_heartbeat(agent: Option<&str>, cwd: &Path) {
-    let call = HookCall::on_stdin();
-    let folder = call.folder.as_deref().filter(|p| p.is_dir()).unwrap_or(cwd);
-    let env_agent = std::env::var("ATM_AGENT").is_ok_and(|a| !a.is_empty());
+fn auto_heartbeat(agent: Option<&str>, here: &WorkingFolder) {
+    let call = HookCall::read(here.input());
+    let folder = call
+        .folder
+        .as_deref()
+        .filter(|p| p.is_dir())
+        .unwrap_or(here.path());
+    let Ok(runtime) = here.runtime() else {
+        return;
+    };
+    let env_agent = runtime.environment().var("ATM_AGENT").is_some();
     let actor = match call.session {
         // The same identity atm commands get in that folder: a subagent in a linked worktree renews its own claims
         Some(session) if agent.is_none_or(str::is_empty) && !env_agent => {
-            session_identity(&session, folder)
+            session_identity(runtime, &session, folder)
         }
-        _ => agent_identity(agent, cwd),
+        _ => agent_identity(runtime, agent, here.path()),
     };
-    renew_due_claims_of(&actor, &mut WorkingFolder::new(folder));
+    renew_due_claims_of(&actor, &mut here.elsewhere(folder));
 }
 
 /// Renew `actor`'s claims due for it in `folder`'s project, which joins the default workspace if it hasn't. A folder
@@ -225,7 +221,7 @@ fn heartbeat(
         return Ok(());
     }
     if auto {
-        auto_heartbeat(agent, folder.path());
+        auto_heartbeat(agent, folder);
         return Ok(());
     }
     let Some(task_id) = task_id else {
@@ -276,7 +272,7 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
         );
         return Ok(());
     }
-    let actor = folder.actor(args.agent.as_deref());
+    let actor = folder.actor(args.agent.as_deref())?;
     // Renewed now, refused before anything else when it isn't the actor's
     let renewed = renew_lease(folder.project_as(args.agent.as_deref())?, task_id, true)?;
     let interval = args

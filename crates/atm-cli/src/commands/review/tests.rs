@@ -6,11 +6,10 @@
 use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
-use super::super::test_project::{DRY, JSON, TEXT, command, printed, review_folder_in};
+use super::super::test_project::{
+    AGENT, DRY, JSON, PERSON, TEXT, command, folder_with_review, printed,
+};
 use super::*;
-
-const PERSON: &str = "Hakan Serce";
-const AGENT: &str = super::super::test_project::AGENT;
 
 fn review(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
     run(command::<ReviewCommand>(words), ctx, f)?;
@@ -24,44 +23,10 @@ fn as_who(f: &mut WorkingFolder, words: &[&str], who: &str, ctx: Context) -> Res
     review(f, &line, ctx)
 }
 
-/// A review of T-1 by the agent, waiting on the person: CR-1
-fn with_review(dir: &TestDir) -> WorkingFolder<'_> {
-    let mut f = review_folder_in(
-        dir,
-        serde_json::json!([
-            {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT},
-            {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
-        ]),
-    );
-    let project = f.project().unwrap();
-    reviews::store(project)
-        .unwrap()
-        .create_review(NewReview {
-            title: "The change".into(),
-            summary: "What it does.".into(),
-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
-            author: Some(Actor::from(AGENT)),
-            reviewers: vec![Actor::from(PERSON)],
-            status: Status::Waiting,
-            first: NewRound {
-                kind: RoundKind::Range {
-                    base: "a".repeat(40),
-                    head: "b".repeat(40),
-                },
-                submodule: None,
-                files: Vec::new(),
-                patch: reviews::Patch(String::new()),
-                by: Actor::from(AGENT),
-            },
-        })
-        .unwrap();
-    f
-}
-
 #[test]
 fn a_review_shows_its_header_summary_rounds_and_chains() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     assert_eq!(
         review(&mut f, &["show", "CR-1"], TEXT).unwrap(),
         format!(
@@ -87,7 +52,7 @@ fn a_review_shows_its_header_summary_rounds_and_chains() {
 #[test]
 fn a_comment_is_replied_to_edited_resolved_and_reopened() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     let said = as_who(
         &mut f,
         &["comment", "CR-1", "--body", "Why this?"],
@@ -145,7 +110,7 @@ fn a_comment_is_replied_to_edited_resolved_and_reopened() {
 #[test]
 fn each_move_in_a_review_finds_it_first_so_a_dry_run_refuses_an_unknown_one() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     for (words, would) in [
         (vec!["comment", "CR-1", "--body", "x"], "comment on CR-1"),
         (vec!["poke", "CR-1"], "poke CR-1"),
@@ -185,7 +150,7 @@ fn each_move_in_a_review_finds_it_first_so_a_dry_run_refuses_an_unknown_one() {
 #[test]
 fn a_person_s_poke_is_said_with_its_id_and_an_agent_s_refused() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     let poked = as_who(
         &mut f,
         &["poke", "CR-1", "--body", "Still there?"],
@@ -203,7 +168,7 @@ fn a_person_s_poke_is_said_with_its_id_and_an_agent_s_refused() {
 #[test]
 fn a_review_names_more_tasks_or_fewer() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     assert_eq!(
         review(&mut f, &["tasks", "CR-1", "--add", "T-2"], TEXT).unwrap(),
         "CR-1: T-1, T-2\n"
@@ -228,7 +193,7 @@ fn answer(text: &str) -> Value {
 #[test]
 fn each_move_in_a_review_answers_as_json() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     let commented = as_who(&mut f, &["comment", "CR-1", "--body", "Why?"], PERSON, JSON);
     let commented = answer(&commented.unwrap());
     let id = commented["comment"].as_str().unwrap().to_string();
@@ -254,7 +219,7 @@ fn each_move_in_a_review_answers_as_json() {
 #[test]
 fn a_draft_is_said_by_where_it_goes_and_answers_as_json() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     let commented = as_who(&mut f, &["comment", "CR-1", "--body", "Why?"], AGENT, TEXT).unwrap();
     let comment = commented
         .trim_end()
@@ -297,7 +262,7 @@ fn a_draft_is_said_by_where_it_goes_and_answers_as_json() {
 #[test]
 fn a_person_s_drafts_are_added_listed_changed_and_removed() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     assert_eq!(
         as_who(&mut f, &["draft", "list", "CR-1"], PERSON, TEXT).unwrap(),
         "CR-1: no drafts\n"
@@ -381,7 +346,7 @@ fn a_person_s_drafts_are_added_listed_changed_and_removed() {
 #[test]
 fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     assert_eq!(
         review(&mut f, &["submit", "CR-1"], TEXT)
             .unwrap_err()
@@ -417,7 +382,7 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
 #[test]
 fn a_review_closed_with_a_reason_says_so() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     assert_eq!(
         as_who(
             &mut f,
@@ -437,7 +402,7 @@ fn a_review_closed_with_a_reason_says_so() {
 #[test]
 fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     let sent = ["submit", "CR-1", "--comment", "--body", "A look so far."];
     assert_eq!(
         as_who(&mut f, &sent, PERSON, TEXT).unwrap(),
@@ -451,7 +416,7 @@ fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
 #[test]
 fn an_agent_s_inbox_of_the_reviews_with_nothing_new_says_so_or_prints_nothing_as_json() {
     let dir = TestDir::new();
-    let mut f = with_review(&dir);
+    let mut f = folder_with_review(&dir);
     assert_eq!(
         review(&mut f, &["inbox", "--peek"], TEXT).unwrap(),
         "Nothing unread about your work.\n"

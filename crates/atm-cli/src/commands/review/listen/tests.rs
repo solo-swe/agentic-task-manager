@@ -189,3 +189,43 @@ fn the_inbox_lists_what_is_unread_until_it_is_read() {
     assert_eq!(line["body"], json!("Why?"));
     assert_eq!(listen(&mut f, &["inbox"], JSON).1, "", "read");
 }
+
+/// Claude Code's hook: what is unread for the session its input names is its answer, once, as context for the agent;
+/// an input that isn't a hook's, or an event the hook isn't for, gets no answer, with exit code 0 always
+#[test]
+fn the_hook_answers_what_is_unread_for_its_session() {
+    let dir = TestDir::new();
+    let (f, clock) = reviewed(&dir);
+    let input = json!({"session_id": "a", "hook_event_name": "PostToolUse"}).to_string();
+    let mut f = f.given_input(&input);
+    assert_eq!(
+        listen(&mut f, &["inbox"], TEXT).1,
+        "Nothing unread about your work.\n"
+    );
+    person_comments_meanwhile(&mut f, &clock, "Why?");
+    clock.pause(std::time::Duration::ZERO);
+    let (code, answer) = listen(&mut f, &["inbox", "--hook"], TEXT);
+    let answer: Value = serde_json::from_str(answer.trim_end()).unwrap();
+    let context = answer["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(code == 0 && context.contains("Why?"), "{answer}");
+    assert_eq!(
+        listen(&mut f, &["inbox", "--hook"], TEXT),
+        (0, String::new()),
+        "read"
+    );
+    for input in [
+        "",
+        "not JSON",
+        r#"{"session_id": "a", "hook_event_name": "SessionStart"}"#,
+    ] {
+        let (f, _) = reviewed(&dir);
+        let mut f = f.given_input(input);
+        assert_eq!(
+            listen(&mut f, &["inbox", "--hook"], TEXT),
+            (0, String::new()),
+            "{input}"
+        );
+    }
+}

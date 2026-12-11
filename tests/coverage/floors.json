@@ -1,14 +1,14 @@
 {
   "adapter_max_lines": 40,
   "floors": {
-    "app/src-tauri": 91.54,
+    "app/src-tauri": 96.99,
     "crates/atm-api": 99.94,
-    "crates/atm-cli": 95.82,
+    "crates/atm-cli": 98.39,
     "crates/atm-common": 99.8,
     "crates/atm-db": 98.12,
     "crates/atm-docs": 100,
     "crates/atm-fs": 96.24,
-    "crates/atm-lib": 99.01,
+    "crates/atm-lib": 99.12,
     "crates/atm-review": 100,
     "crates/atm-vcs": 100
   },
@@ -73,6 +73,48 @@
       "why": "Windows only: atm's standard handles kept from a process it starts detached (T-480)",
       "tested_by": "atm-fs's processes integration_tests on Windows CI, and the CLI suite's claim hold there (ATM-482)",
       "only_on": "win32"
+    },
+    {
+      "file": "crates/atm-cli/src/main.rs",
+      "why": "atm's start: the process's arguments, folder and stack handed to cli::run, unit-tested on a WorkingFolder (ATM-955)",
+      "tested_by": "the CLI suite (tests/scripts), which runs every command through the built atm",
+      "run_by": "program"
+    },
+    {
+      "file": "crates/atm-cli/src/standard_input.rs",
+      "why": "reads the process's standard input, which an agent hook's call arrives on; the commands read it from their WorkingFolder (ATM-955)",
+      "tested_by": "the CLI suite's hook tests, which pipe a hook's JSON into the built atm",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/start.rs",
+      "why": "the app's start on the system's windows: Tauri's real runtime, which no test can build, handing its events to functions tested on the mock runtime (ATM-955)",
+      "tested_by": "the app started by hand (cargo tauri dev): its window, its menus, a second instance focusing it",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/start/events.rs",
+      "why": "what the system's windows tell the real app (focus, close, move, quit, macOS's links), handed to functions tested on the mock runtime (ATM-955)",
+      "tested_by": "the app started by hand (cargo tauri dev): its windows focused, moved, closed, and kept as it quits",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/main.rs",
+      "why": "the app's program: calls atm_app::run (ATM-955)",
+      "tested_by": "the app started by hand (cargo tauri dev)",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/unreadable.rs",
+      "why": "the system's message box when atm's configuration can't be read, on Tauri's real runtime (ATM-955)",
+      "tested_by": "the app started by hand on an unreadable configuration",
+      "run_by": "program"
+    },
+    {
+      "file": "app/src-tauri/src/menu/bar.rs",
+      "why": "sets the native menu bar, which Tauri's mock runtime hasn't; the menus it sets are front_menus', unit-tested (ATM-955)",
+      "tested_by": "the app started by hand: its menu bar on macOS, hidden on Linux and Windows",
+      "run_by": "program"
     }
   ]
 }

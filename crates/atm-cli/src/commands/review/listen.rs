@@ -3,7 +3,7 @@
 use clap::Subcommand;
 
 use super::WaitTimeout;
-use super::{Context, Error, Path, Result, WorkingFolder, print_json, reference, summary_line};
+use super::{Context, Error, Result, WorkingFolder, print_json, reference, summary_line};
 
 /// The commands that listen to the reviews (in `atm review`'s list, ATM-711).
 #[derive(Debug, Subcommand)]
@@ -137,7 +137,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
             peek: _,
             hook: true,
             agent,
-        } => Ok(hook_inbox(folder.path(), agent.as_deref())),
+        } => Ok(hook_inbox(folder, agent.as_deref())),
         ListenCommand::Inbox {
             peek,
             hook: false,
@@ -163,24 +163,12 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
     }
 }
 
-/// The most of Claude Code's hook input read from stdin.
-pub(super) const HOOK_INPUT_BYTES: u64 = 1024 * 1024;
-
 /// `atm review inbox --hook` (ATM-708): Claude Code's hook. Its input on stdin names the session, its folder and the
 /// event; the session's unread review events are its answer on stdout, read from then on: context for the agent
 /// (`UserPromptSubmit`, `PostToolUse`), or its reply held (`Stop`). Always exit code 0 and nothing printed when there
 /// is nothing to say, the input isn't Claude Code's, or the folder holds no project: a hook never stands in the way.
-pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
-    use std::io::Read;
-    let mut text = String::new();
-    if std::io::stdin()
-        .take(HOOK_INPUT_BYTES)
-        .read_to_string(&mut text)
-        .is_err()
-    {
-        return 0;
-    }
-    let input = atm_lib::agent_hooks::HookInput::parse(&text);
+pub(super) fn hook_inbox(here: &WorkingFolder, agent: Option<&str>) -> u8 {
+    let input = atm_lib::agent_hooks::HookInput::parse(here.input());
     let Some(event) = input.hook_event_name.as_deref() else {
         return 0;
     };
@@ -190,19 +178,20 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
     let folder = input
         .cwd
         .as_deref()
-        .map_or_else(|| cwd.to_path_buf(), std::path::PathBuf::from);
-    let Ok(project) = crate::commands::WorkingFolder::new(&folder).open(&folder, false) else {
+        .map_or_else(|| here.path().to_path_buf(), std::path::PathBuf::from);
+    let mut there = here.elsewhere(&folder);
+    let (Ok(runtime), Ok(project)) = (here.runtime(), there.project()) else {
         return 0;
     };
     // The session's identity, as its own commands have it: from the input, as a hook's environment may not name it
     let me = match (agent, input.session_id.as_deref()) {
         (Some(agent), _) if !agent.is_empty() => atm_lib::reviews::Actor::from(agent),
-        (_, Some(session)) if std::env::var("ATM_AGENT").map_or(true, |a| a.is_empty()) => {
-            atm_lib::actor::session_identity(session, &folder)
+        (_, Some(session)) if runtime.environment().var("ATM_AGENT").is_none() => {
+            atm_lib::actor::session_identity(runtime, session, &folder)
         }
-        _ => atm_lib::actor::agent_identity(None, &folder),
+        _ => atm_lib::actor::agent_identity(runtime, None, &folder),
     };
-    let Ok(unread) = atm_lib::review_listen::inbox(&project, &me, true) else {
+    let Ok(unread) = atm_lib::review_listen::inbox(project, &me, true) else {
         return 0;
     };
     if let Some(answer) = atm_lib::agent_hooks::hook_answer(event, &unread) {

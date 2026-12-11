@@ -13,7 +13,10 @@
 //
 // A `#[derive(…)]` line is not counted: what a derive generates is the macro's code, not atm's. Derived code mostly
 // has no coverage regions at all, but serde's `remote = "Self"` derive (the records of `json_record!`) leaves one on
-// the derive line that llvm-cov reports as never run, though every record written runs it (ATM-947).
+// the derive line that llvm-cov reports as never run, though every record written runs it (ATM-947). Nor is a
+// `#[tauri::command]` line, for the same reason (ATM-955): the attribute generates the command's handler once per
+// runtime, the app's IPC test calls every command through the mock runtime's, and llvm-cov counts the real runtime's
+// apart, on the attribute's line, which only the real app runs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +46,9 @@ for (const entry of config.adapters) {
   if (!entry.file || !entry.why || !entry.tested_by) {
     problems.push(`adapter ${JSON.stringify(entry)}: needs "file", "why" and "tested_by"`);
     continue;
+  }
+  if (entry.run_by !== undefined && entry.run_by !== 'program') {
+    problems.push(`adapter ${entry.file}: "run_by" is "program" or left out`);
   }
   const file = path.join(root, entry.file);
   if (!fs.existsSync(file)) {
@@ -74,7 +80,8 @@ function readReport(text) {
       };
     } else if (line.startsWith('DA:') && current) {
       const [number, hits] = line.slice(3).split(',').map(Number);
-      if ((current.source[number - 1] ?? '').trim().startsWith('#[derive(')) continue;
+      const source = (current.source[number - 1] ?? '').trim();
+      if (source.startsWith('#[derive(') || source.startsWith('#[tauri::command')) continue;
       current.count += 1;
       if (hits === 0) current.missedLines.push(number);
     } else if (line === 'end_of_record' && current) {
@@ -160,6 +167,12 @@ if (mode === 'unit') {
     const f = files.find((f) => f.name === name);
     // An adapter built only on one platform (`only_on`, as Node names it: win32) is run by that platform's CI
     if (!f && entry.only_on && entry.only_on !== process.platform) continue;
+    // A program's own start (`run_by: "program"`, ATM-955) is run only by the built program, which no test here
+    // instruments: atm's by the CLI suite, the app's by its start by hand; listed, with what runs it
+    if (entry.run_by === 'program') {
+      console.log(`     -   ${name}  (the program: ${entry.tested_by})`);
+      continue;
+    }
     if (!f) {
       problems.push(`adapter ${name}: not in the report`);
       continue;

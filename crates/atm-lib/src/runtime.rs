@@ -11,6 +11,7 @@ use atm_common::{
     SystemEnvironment,
 };
 use atm_db::{FileWorkspaceStore, WorkspaceStore};
+use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
 
 use crate::foreign::ForeignProjectCache;
@@ -33,6 +34,8 @@ pub struct AtmRuntime {
     clock: Arc<dyn Clock>,
     environment: Arc<dyn Environment>,
     processes: Arc<dyn Processes>,
+    /// The machine's git, as atm asks it who runs atm and in which worktree (ATM-955)
+    git: Git,
     foreign: Arc<ForeignProjectCache>,
 }
 
@@ -79,8 +82,16 @@ impl AtmRuntime {
             clock: Arc::new(SystemClock),
             environment: Arc::new(SystemEnvironment),
             processes: Arc::new(SystemProcesses),
+            git: Git::system(),
             foreign: Arc::default(),
         }
+    }
+
+    /// The same, asking `git` who runs atm.
+    #[must_use]
+    pub fn with_git(mut self, git: Git) -> Self {
+        self.git = git;
+        self
     }
 
     /// The same, among `processes`.
@@ -175,6 +186,10 @@ impl ProjectRuntime for AtmRuntime {
 
     fn processes(&self) -> &Arc<dyn Processes> {
         &self.processes
+    }
+
+    fn git(&self) -> &Git {
+        &self.git
     }
 
     fn state_dir(&self) -> &Path {

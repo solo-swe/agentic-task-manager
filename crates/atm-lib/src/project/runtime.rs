@@ -35,6 +35,9 @@ pub trait ProjectRuntime: Send + Sync {
     /// The machine's processes (ATM-954).
     fn processes(&self) -> &Arc<dyn Processes>;
 
+    /// The machine's git, as atm asks it who runs atm (its user's name) and in which worktree (ATM-955).
+    fn git(&self) -> &atm_fs::git::Git;
+
     /// atm's state folder.
     fn state_dir(&self) -> &Path;
 

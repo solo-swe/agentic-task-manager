@@ -141,7 +141,8 @@ flowchart TD
 - atm-lib depends on the db and vcs **interfaces**, never on an implementation; the implementation is chosen once,
   when a project is opened, by the factories (`atm_db::open_store`, `atm_vcs::open`, `atm_review::open::open`) that
   `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
-  runtime is built of by default (its processes, `SystemProcesses`; ATM-954), each a trait of atm-common's;
+  runtime is built of by default (its processes, `SystemProcesses`, ATM-954; the git who runs atm is asked of,
+  `Git::system()`, ATM-955), each a trait of atm-common's or atm-fs's;
 - the db and vcs implementations depend on their interfaces;
 - every Python layer may use common.
 

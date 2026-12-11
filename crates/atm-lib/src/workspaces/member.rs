@@ -60,7 +60,7 @@ impl Member {
     pub fn project_as_user(&self) -> Result<Project> {
         let project = self.project()?;
         let user = match project.root() {
-            Some(root) => crate::actor::user_identity(root),
+            Some(root) => crate::actor::user_identity(project.runtime(), root),
             None => crate::actor::machine_user(project.environment().as_ref()),
         };
         Ok(project.with_actor(Some(user)))

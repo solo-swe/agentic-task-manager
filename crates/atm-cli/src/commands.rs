@@ -54,11 +54,18 @@ pub struct WorkingFolder<'a> {
     path: &'a std::path::Path,
     /// The atm it runs in, as its configuration has it, loaded when first needed; a unit test's
     runtime: std::cell::OnceCell<atm_lib::AtmRuntime>,
+    /// Where its project is, as its runtime opens it: the folder's, but a unit test's project in memory
+    address: atm_common::ProjectAddress,
     project: Option<atm_lib::Project>,
     /// Who runs atm here, once asked: `ATM_AGENT`, the agent harness's session, git's user
     /// ([`atm_lib::actor::agent_identity`]); in a unit test, its project's actor
     runner: Option<atm_common::Actor>,
+    /// What the command was given on its standard input, once asked
+    input: std::cell::OnceCell<String>,
 }
+
+/// The most of a command's standard input read (a harness's hook's JSON; ATM-708).
+pub const INPUT_BYTES: u64 = 1024 * 1024;
 
 impl<'a> WorkingFolder<'a> {
     /// The folder at `path`, its runtime not loaded and its project not opened yet.
@@ -67,8 +74,10 @@ impl<'a> WorkingFolder<'a> {
         Self {
             path,
             runtime: std::cell::OnceCell::new(),
+            address: atm_common::ProjectAddress::of_folder(path),
             project: None,
             runner: None,
+            input: std::cell::OnceCell::new(),
         }
     }
 
@@ -82,8 +91,12 @@ impl<'a> WorkingFolder<'a> {
         Self {
             path,
             runtime: std::cell::OnceCell::from(runtime),
+            address: project
+                .address()
+                .unwrap_or_else(|| atm_common::ProjectAddress::of_folder(path)),
             runner: project.actor().cloned(),
             project: Some(project),
+            input: std::cell::OnceCell::new(),
         }
     }
 
@@ -97,8 +110,10 @@ impl<'a> WorkingFolder<'a> {
         Self {
             path,
             runtime: std::cell::OnceCell::from(runtime),
+            address: atm_common::ProjectAddress::of_folder(path),
             project: None,
             runner: Some(runner),
+            input: std::cell::OnceCell::new(),
         }
     }
 
@@ -141,7 +156,7 @@ impl<'a> WorkingFolder<'a> {
     pub fn project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
         let project = match self.project.take() {
             Some(project) => project,
-            None => self.open(self.path, false)?,
+            None => self.runtime()?.open_project(&self.address, false)?,
         };
         Ok(self.project.insert(project))
     }
@@ -154,7 +169,7 @@ impl<'a> WorkingFolder<'a> {
     pub fn tolerant_project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
         let project = match self.project.take() {
             Some(project) => project,
-            None => self.open(self.path, true)?,
+            None => self.runtime()?.open_project(&self.address, true)?,
         };
         Ok(self.project.insert(project))
     }
@@ -167,14 +182,57 @@ impl<'a> WorkingFolder<'a> {
         Ok(self.runtime()?.workspaces())
     }
 
-    /// Who a command run here works as: `agent` when it names one (`--agent`), else whoever runs atm here.
-    pub fn actor(&mut self, agent: Option<&str>) -> atm_common::Actor {
+    /// Who a command run here works as: `agent` when it names one (`--agent`), else whoever runs atm here, as its
+    /// runtime's environment and git say.
+    ///
+    /// # Errors
+    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
+    pub fn actor(&mut self, agent: Option<&str>) -> atm_common::Result<atm_common::Actor> {
         if let Some(agent) = agent.filter(|a| !a.is_empty()) {
-            return agent.into();
+            return Ok(agent.into());
         }
-        self.runner
-            .get_or_insert_with(|| atm_lib::actor::agent_identity(None, self.path))
-            .clone()
+        if let Some(runner) = &self.runner {
+            return Ok(runner.clone());
+        }
+        let runner = atm_lib::actor::agent_identity(self.runtime()?, None, self.path);
+        Ok(self.runner.insert(runner).clone())
+    }
+
+    /// The folder at `path`, in the same atm, given the same input, its project not opened yet: what a command does in
+    /// another folder, or in this one afresh. Its project and who runs atm there are this folder's when it is this
+    /// one, else asked again.
+    #[must_use]
+    pub fn elsewhere<'b>(&self, path: &'b std::path::Path) -> WorkingFolder<'b> {
+        let here = path == self.path;
+        WorkingFolder {
+            path,
+            runtime: self.runtime.clone(),
+            address: if here {
+                self.address.clone()
+            } else {
+                atm_common::ProjectAddress::of_folder(path)
+            },
+            project: None,
+            runner: self.runner.clone().filter(|_| here),
+            input: self.input.clone(),
+        }
+    }
+
+    /// What the command was given on its standard input (a harness's hook's JSON), read the first time it is asked
+    /// for: at most [`INPUT_BYTES`], none from a terminal.
+    pub fn input(&self) -> &str {
+        self.input
+            .get_or_init(|| crate::standard_input::read(INPUT_BYTES))
+    }
+
+    /// The same, given `text` on its standard input.
+    #[cfg(test)]
+    #[must_use]
+    pub fn given_input(self, text: &str) -> Self {
+        Self {
+            input: std::cell::OnceCell::from(text.to_string()),
+            ..self
+        }
     }
 
     /// Its project, opened now if it wasn't yet, worked on by [`Self::actor`].
@@ -184,9 +242,9 @@ impl<'a> WorkingFolder<'a> {
     pub fn project_as(&mut self, agent: Option<&str>) -> atm_common::Result<&mut atm_lib::Project> {
         let project = match self.project.take() {
             Some(project) => project,
-            None => self.open(self.path, false)?,
+            None => self.runtime()?.open_project(&self.address, false)?,
         };
-        let actor = self.actor(agent);
+        let actor = self.actor(agent)?;
         Ok(self.project.insert(project.with_actor(Some(actor))))
     }
 

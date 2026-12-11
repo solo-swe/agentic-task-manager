@@ -1,6 +1,6 @@
 //! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, what a
 //! hook's call tells and the claims its heartbeat renews, what `hold` checks before it starts a watcher, and the
-//! watcher's time on the runtime's clock (starting it, a process of its own, and the hook's stdin are the CLI suite's).
+//! watcher's time on the runtime's clock, the hook's input given to the folder (its stdin is the CLI suite's).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -325,6 +325,40 @@ fn the_hook_renews_only_its_agents_due_claims() {
     );
     renew_due_claims_of(&AGENT.into(), &mut nowhere());
     assert_eq!(printed(), "");
+}
+
+/// `heartbeat --auto` renews the claims of the session its hook's input names, of the agent `--agent` names before it,
+/// in the folder the input names; a folder there without a project renews nothing, and nothing is said
+#[test]
+fn the_hooks_heartbeat_renews_for_the_session_its_input_names() {
+    // Read afresh, as the heartbeat renewed them through a project of its own
+    let renewed = |f: &mut WorkingFolder, task: &str| {
+        f.elsewhere(f.path())
+            .project()
+            .unwrap()
+            .store()
+            .read_coordination()
+            .claim(&TaskId::parse(task).unwrap())
+            .is_some_and(|c| c.renewed_at().is_some())
+    };
+    let session = r#"{"session_id": "a", "hook_event_name": "PostToolUse"}"#;
+    let mut f = three().given_input(session);
+    claims(&mut f, &["heartbeat", "--auto"], TEXT).unwrap();
+    assert!(
+        renewed(&mut f, "T-1") && !renewed(&mut f, "T-2"),
+        "claude:a's"
+    );
+    let mut f = three().given_input(session);
+    claims(&mut f, &["heartbeat", "--auto", "--agent", "codex:b"], TEXT).unwrap();
+    assert!(
+        !renewed(&mut f, "T-1") && renewed(&mut f, "T-2"),
+        "codex:b's"
+    );
+    let elsewhere = atm_common::test_dir::TestDir::new();
+    let input = json!({"session_id": "a", "cwd": elsewhere.path()}).to_string();
+    let mut f = three().given_input(&input);
+    assert_eq!(claims(&mut f, &["heartbeat", "--auto"], TEXT).unwrap(), "");
+    assert!(!renewed(&mut f, "T-1"), "no project where the call ran");
 }
 
 /// ATM-823: a refused renewal ends the watch; one that failed for another reason (the store busy, git slow) is

@@ -245,6 +245,44 @@ pub fn review_folder_in_repository<'a>(
     )
 }
 
+/// Who reviews a test project's reviews.
+pub const PERSON: &str = "Hakan Serce";
+
+/// [`review_folder_in`], its project's T-1 in review by [`AGENT`] (CR-1, waiting on [`PERSON`]) and T-2 in progress.
+pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
+    use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
+    let mut f = review_folder_in(
+        dir,
+        json!([
+            {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT},
+            {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
+        ]),
+    );
+    let project = f.project().expect("the project");
+    reviews::store(project)
+        .expect("its reviews")
+        .create_review(NewReview {
+            title: "The change".into(),
+            summary: "What it does.".into(),
+            tasks: vec![atm_common::TaskHandle::parse("T-1").expect("a task")],
+            author: Some(Actor::from(AGENT)),
+            reviewers: vec![Actor::from(PERSON)],
+            status: Status::Waiting,
+            first: NewRound {
+                kind: RoundKind::Range {
+                    base: "a".repeat(40),
+                    head: "b".repeat(40),
+                },
+                submodule: None,
+                files: Vec::new(),
+                patch: reviews::Patch(String::new()),
+                by: Actor::from(AGENT),
+            },
+        })
+        .expect("CR-1");
+    f
+}
+
 /// An atm whose project `p1` holds `list` and keeps its reviews in memory on the test's clock.
 fn reviews_in_memory(list: Value) -> MemoryRuntime {
     let reviews =

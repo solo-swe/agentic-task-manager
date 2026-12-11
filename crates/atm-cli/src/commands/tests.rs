@@ -212,13 +212,13 @@ fn a_reference_resolves_to_its_tasks_id() {
 #[test]
 fn a_named_agent_works_on_it_and_otherwise_whoever_runs_atm_here() {
     let mut f = folder(json!([]), json!([]), json!({}));
-    assert_eq!(f.actor(None).to_string(), AGENT);
+    assert_eq!(f.actor(None).unwrap().to_string(), AGENT);
     assert_eq!(
-        f.actor(Some("")).to_string(),
+        f.actor(Some("")).unwrap().to_string(),
         AGENT,
         "an empty name names nobody"
     );
-    assert_eq!(f.actor(Some("codex:b")).to_string(), "codex:b");
+    assert_eq!(f.actor(Some("codex:b")).unwrap().to_string(), "codex:b");
     let as_named = f.project_as(Some("codex:b")).unwrap();
     assert_eq!(
         as_named.actor().map(ToString::to_string),

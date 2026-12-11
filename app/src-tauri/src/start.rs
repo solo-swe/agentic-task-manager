@@ -1,0 +1,44 @@
+//! The real app's start: Tauri on the system's windows, one instance, what its windows and menus tell it handed to the
+//! app's functions (`super::app`, `started`, `page_started`, …, each tested on Tauri's mock runtime; its events in
+//! `events`). Only the real app runs this.
+
+use tauri::Manager;
+
+use super::{app, commands, context, menu, page_started, session, started, unreadable, windows};
+
+mod events;
+
+/// Start the app: one instance (opening it again focuses the window in front), the user's workspaces in its state, the
+/// `atm://` links it is opened with sent to the page of the window in front (T-459, T-511). When atm's configuration
+/// can't be read, it says why instead, and stops.
+///
+/// # Panics
+/// When Tauri can't start (no window system, a broken build).
+pub fn run() {
+    let workspaces = match atm_lib::Workspaces::open() {
+        Ok(workspaces) => workspaces,
+        Err(error) => return unreadable::say(&error),
+    };
+    // The single instance first, so a second instance stops before it sets anything up
+    let one = tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        windows::front_or_new(app).inspect(windows::focus);
+    });
+    let commands = commands();
+    let built = app(tauri::Builder::default().plugin(one), workspaces, &commands)
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                page_started(webview.app_handle(), webview.label());
+            }
+        })
+        .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()))
+        .setup(move |app| {
+            commands.mount_events(app);
+            menu::refresh(app.handle());
+            let monitors = app.available_monitors().unwrap_or_default();
+            let screens: Vec<session::Screen> = monitors.iter().map(events::screen).collect();
+            started(app.handle(), app.path().app_data_dir().ok(), &screens);
+            Ok(())
+        })
+        .build(context());
+    built.expect("the atm app").run(events::on_event);
+}

@@ -14536,11 +14536,11 @@
       "description": "Step 8 of the plan to 100% unit coverage. `review watch`, `review wait` (`review/listen.rs`) and the claim watcher's loop wait through the runtime's clock, so a fixed clock drives them in unit tests with no real time.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T07:08:21Z",
+      "updated_at": "2026-12-11T07:38:53Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14561,15 +14561,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T07:08:21Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T07:08:21Z",
           "kind": "review",
           "text": "CR-316: Unit coverage: waiting on the runtime's clock",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T07:38:48Z",
+          "kind": "note",
+          "text": "Approved: in CR-316 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T07:38:53Z",
+          "kind": "outcome",
+          "text": "Reviewed in CR-316 and approved: review wait, review watch and the claim watcher wait on the runtime clock, no unit test waits in real time.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T07:08:21Z",
+          "to": "2026-12-11T07:38:48Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T07:38:53Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d898e17670",
@@ -14582,11 +14602,11 @@
       "description": "Step 9 of the plan to 100% unit coverage. A `Processes` part of the runtime beside `Clock` and `Environment` (start one detached, whether it is alive, stop it, ask a local server who it is). The system implementation is the thin adapter on the allowlist; a fake in tests. Then `atm service` start, stop, status and refresh (`maintenance.rs`), `process.rs`, `claim hold` and its heartbeat, the old dashboard's cleanup in migrate and atm-api's `port_in_use` are unit-tested.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T07:08:21Z",
+      "updated_at": "2026-12-11T07:39:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14598,7 +14618,44 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 954,
       "started_at": "2026-12-11T07:08:21Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "96e9f71562358d71644980c1a4f17ed22416a070",
+      "code_reviews": [
+        {
+          "id": "01a26408-8193-7726-8b0a-a4ae97185309",
+          "ref": "CR-317"
+        }
+      ],
+      "review_requested_at": "2026-12-11T07:36:48Z",
+      "notes": [
+        {
+          "at": "2026-12-11T07:36:48Z",
+          "kind": "review",
+          "text": "CR-317: Unit coverage: the processes a part of the runtime",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T07:39:10Z",
+          "kind": "note",
+          "text": "Approved: in CR-317 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T07:39:27Z",
+          "kind": "outcome",
+          "text": "Reviewed in CR-317 and approved: the machine processes a part of the runtime, atm service, claim hold and the old dashboard cleanup unit-tested on fake processes.",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T07:36:48Z",
+          "to": "2026-12-11T07:39:10Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T07:39:27Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d9ad8545fd",
@@ -14611,11 +14668,11 @@
       "description": "Step 10 of the plan to 100% unit coverage. The CLI's `main.rs` becomes a thin `main` over `run(args, folder)` returning the exit code, tested by a table of commands; the app's `lib.rs` setup becomes a function tested on the mock app, only `tauri::Builder::run` left.\n\nFrom ATM-950, the app's lines no test can run, for the same decision:\n\n- Each command's `#[tauri::command]` line. The IPC unit test (`tests/ipc.rs`) calls every command of the manifest through the mock's handler (`mock_commands`, the same `app_commands!` list), but llvm-cov counts the real runtime's expansion in `commands()` apart, and only the real app runs it.\n- Native and system code: `menu/bar.rs` (setting the menu bar: the mock has no window menus, a real one is made only on the main thread), `choose_folder`'s dialog, `open_url`'s opener, the badge's notifications, `updates.rs` (the release-only updater, over the network), the workspace commands' refresh on the main thread.\n\nDecide how the gate names code only the real app runs: an allowlist kind checked by hand, or a smoke run of the built app.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T06:20:10Z",
+      "updated_at": "2026-12-11T07:36:51Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14633,7 +14690,9 @@
           "text": "From ATM-948: atm-lib actor.rs’s public functions (session_identity, harness_identity, agent_identity, check_named, user_identity) read the process’s environment (SystemEnvironment) and run git (main_worktree, git config user.name). Their rules are unit-tested on FakeEnvironment. Give them the runtime’s environment and the project’s version control (its worktree and user name) so the rest is unit-tested, or name what is left as an adapter.",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-11T07:36:51Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2da02fd01b5",

@@ -64,7 +64,7 @@ pub fn waiting_reviews(project: &Project) -> Vec<(ReviewHeader, &'static str)> {
         return Vec::new();
     };
     // The user at the machine, whatever environment the summary is made in (an agent's shell started the server, say)
-    let me = crate::actor::user_identity(root);
+    let me = crate::actor::user_identity(project.runtime(), root);
     let mut waiting: Vec<(ReviewHeader, &'static str)> = store
         .reviews()
         .unwrap_or_default()

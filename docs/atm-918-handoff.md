@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
 | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
 | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
 | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-952 done; ATM-953 and ATM-954 in review (their sections below); the rest to do |
+| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-954 done; ATM-955 in review (its section below); ATM-956 to do |
 
 ## What exists now (atm-common)
 
@@ -1502,6 +1502,40 @@ to 99.01% (floors raised to them); atm-fs stays at 96.24% with its new adapters 
 
 Left: the CLI's remaining lines (`maintenance.rs`'s and `claim.rs`'s edges, `review/listen.rs`, `output.rs`) for the
 close (ATM-956); the hook's stdin and the mains (ATM-955).
+
+## ATM-955: thin mains
+
+Unit line coverage: atm-cli from 95.82% to 98.39%, the app from 91.54% to 96.99%, atm-lib to 99.12% (floors raised to
+them). What was done:
+
+- **The CLI's `main.rs` is thin:** it reads the process's arguments and folder (`--dir`, refused when it can't be
+  entered) and hands them to `cli.rs` (moved from `main.rs`), whose `run(cli, args, folder)` returns the exit code:
+  the server refreshed, `--agent` checked, own claims renewed, the command dispatched, an error labeled, the review
+  reminder given. `cli::working_folder` and `cli::parse` are the two decisions before a folder exists, unit-tested; a
+  table runs a line of every command group through `run` on a project in memory (`serve` and `_claim-watch`, which
+  run until stopped, are the CLI suite's). The print macros moved to `macros.rs`.
+- **Who runs atm, from the runtime:** `actor.rs`'s functions take a `ProjectRuntime` (its environment and its git):
+  `AtmRuntime` has a `git` part (`with_git`; `MemoryRuntime::asking(ScriptedGit)`), so a session in a linked
+  worktree, git's user and the machine's account are unit-tested. `WorkingFolder::actor` and `elsewhere` (the same
+  atm and input for another folder) replace the CLI's own lookups.
+- **The hooks' standard input** is read once, by the adapter `standard_input.rs`, and kept in the `WorkingFolder`
+  (`input()`); the heartbeat hook and the inbox hook read it there, unit-tested with `given_input`.
+- **The app's `lib.rs`** builds the app in `app(base, workspaces, commands)` and hands what its windows tell it to
+  `page_started`, `started` (the main window dressed, the session restored from a data folder on given screens),
+  `window_focused` (whether the menu bar changes), `window_destroyed`, `window_framed`, `opened_with` and
+  `served_asset`, each tested on the mock runtime (`tests/lifecycle.rs`), with the real and mock command lists'
+  TypeScript compared. The real start (`start.rs`, `start/events.rs`), the unreadable configuration's message box
+  (`unreadable.rs`) and the native menu bar (`menu/bar.rs`) are only the real app's.
+- **The gate names code only the real program runs** (the decision the task asked for): an allowlist entry with
+  `"run_by": "program"`, held to the adapter's line limit and listed by `coverage-combined` with what runs it (the
+  CLI suite for atm's, the app started by hand for the app's) rather than required covered, as no test instruments
+  the built program. A smoke run of the built app was left out: it needs a display and a signed bundle on macOS.
+  `report.mjs` no longer counts a `#[tauri::command]` line, which llvm-cov counts for the real runtime's handler the
+  IPC test can't call (as it doesn't a `#[derive(` line).
+
+Left for the close (ATM-956): `commands.rs`'s and `cli.rs`'s last lines (an actor that can't be found, `serve`,
+`_claim-watch`), `output.rs`'s `init` (the terminal's colors, which `main` calls), the app's `updates.rs`, and every
+crate's remaining files.
 
 ## The stores' contracts
 
