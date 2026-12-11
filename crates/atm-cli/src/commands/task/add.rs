@@ -82,7 +82,7 @@ pub struct AddArgs {
 /// as a line with the command that sets them; none when there are none (or the project has no components).
 pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
     let has = |c: &ComponentId| task.components().any(|own| own == c);
-    let missing: Vec<ComponentId> = suggest_components(vocab, task.files())
+    let missing: Vec<ComponentId> = suggest_components(vocab, &task.files())
         .into_iter()
         .filter(|c| !has(c))
         .collect();

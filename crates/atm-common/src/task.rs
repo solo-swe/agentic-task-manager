@@ -8,6 +8,7 @@
 mod code_review_link;
 mod editing;
 mod history_entry;
+mod mentions;
 mod notes;
 mod reading;
 mod values;

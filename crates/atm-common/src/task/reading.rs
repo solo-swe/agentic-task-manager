@@ -1,6 +1,7 @@
 //! What atm reads of a task, field by field: each as its own type, absent when the task doesn't have it or holds
 //! something else there (`atm doctor` says so). The rules read a task through these.
 
+use super::mentions::mentioned_paths;
 use super::{
     BlockedOn, CodeReviewLink, Collaborator, HistoryEntry, Note, Question, ReviewMode, ReviewState,
     SprintReviewState, Task, TaskResolution,
@@ -195,9 +196,27 @@ impl Task {
         entries(self.components.as_ref())
     }
 
-    /// The files its work touches.
-    pub fn files(&self) -> std::slice::Iter<'_, ProjectPath> {
+    /// The files listed on it (its `files`), as written: what editing it changes and `atm doctor` checks.
+    pub fn listed_files(&self) -> std::slice::Iter<'_, ProjectPath> {
         entries(self.files.as_ref())
+    }
+
+    /// The files its work touches: those listed on it, then the paths of the project its description and its notes
+    /// mention (in inline code or as a link's target, `atm docs tasks`) in the order they first appear; each once.
+    #[must_use]
+    pub fn files(&self) -> Vec<ProjectPath> {
+        let texts = self
+            .description()
+            .into_iter()
+            .chain(self.notes().filter_map(Note::text));
+        let mentioned = texts.flat_map(mentioned_paths);
+        let mut files: Vec<ProjectPath> = Vec::new();
+        for path in self.listed_files().cloned().chain(mentioned) {
+            if !files.contains(&path) {
+                files.push(path);
+            }
+        }
+        files
     }
 
     /// The keys and IDs it had before (a number that moved at a merge, an ID from before task keys).

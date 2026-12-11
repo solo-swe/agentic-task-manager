@@ -1037,6 +1037,32 @@ fn a_sprint_starts_its_history_and_auto_components_come_from_the_files() {
 }
 
 #[test]
+fn auto_components_come_from_the_files_its_text_mentions_too_which_arent_written_as_its_files() {
+    let meta = json!({"components": [{"id": "ui", "paths": ["dashboard/**"]}, {"id": "cli", "paths": ["crates/**"]}]});
+    let mut p = project(json!([]), meta);
+    let added = add_new_tasks(
+        &mut p,
+        &[entry(json!({
+            "name": "a", "type": "feature", "files": ["crates/a.rs"], "components": "auto",
+            "description": "As [the page](dashboard/x.ts) does."
+        }))],
+    )
+    .unwrap();
+    let t = &json!(added.tasks[0]);
+    assert_eq!(t["components"], json!(["ui", "cli"]));
+    assert_eq!(t["files"], json!(["crates/a.rs"]));
+    // And on an edit
+    let mut q = project(
+        json!([{"id": "T-1", "name": "a", "status": "todo", "description": "See `dashboard/y.ts`."}]),
+        json!({"components": [{"id": "ui", "paths": ["dashboard/**"]}]}),
+    );
+    let edited =
+        edit_existing_task(&mut q, &tid("T-1"), &edit_of(|e| e.components_auto = true)).unwrap();
+    assert_eq!(json!(edited.task)["components"], json!(["ui"]));
+    assert!(json!(edited.task).get("files").is_none());
+}
+
+#[test]
 fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
     let mut p = project(
         json!([

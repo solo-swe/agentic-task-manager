@@ -76,9 +76,10 @@ pub(super) fn check_task(
             "{task_id}: \"sprint_history\" must be a list of {{\"sprint\", \"from\", \"to\"}}"
         ));
     }
+    // Of the files listed on it, as the message says: a path its text only mentions may be anywhere
     if !vocab.components.is_empty()
-        && task.files().next().is_some()
-        && suggest_components(vocab, task.files()).is_empty()
+        && task.listed_files().next().is_some()
+        && suggest_components(vocab, task.listed_files()).is_empty()
     {
         warnings.push(format!(
             "{task_id}: its files match no component (meta.components' paths)"
@@ -108,7 +109,8 @@ pub(super) fn check_task(
         && task.kind(vocab) == Some(Kind::Done)
         && let Some(root) = root
     {
-        for f in task.files() {
+        // The listed ones: a path its text mentions may name a file the task removed or only wrote about
+        for f in task.listed_files() {
             if !root.join(f.as_str()).exists() {
                 warnings.push(format!("{task_id}: the file {f} doesn't exist"));
             }

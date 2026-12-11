@@ -27,7 +27,7 @@ fn move_one(
 ) -> (bool, bool) {
     let moved = label.filter(|l| task.labels().any(|x| x == *l));
     let held = task.components().any(|c| component.id() == c);
-    let matched = assign && !held && task.files().any(|f| component.holds(f));
+    let matched = assign && !held && task.files().iter().any(|f| component.holds(f));
     if moved.is_none() && !matched {
         return (false, false);
     }

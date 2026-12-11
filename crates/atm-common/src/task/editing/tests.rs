@@ -245,7 +245,7 @@ fn a_list_field_is_read_and_set_whole() {
         (
             "files",
             |t| t.set_files(vec![path("a")]),
-            |t| t.files().map(ToString::to_string).collect(),
+            |t| t.listed_files().map(ToString::to_string).collect(),
         ),
         (
             "labels",

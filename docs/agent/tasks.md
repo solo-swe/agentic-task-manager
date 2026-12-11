@@ -34,4 +34,6 @@ diagrams, ` ```wireframe ` screen sketches, cards and columns (`atm docs packs`)
 own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
 with a relative link from its root (`docs/x.md#routes`, `src/app.ts#L40`), and a requirement or a place in a document
 with a text fragment (`docs/x.md#:~:text=SR%2D2.1`, with `-`, `,` and `&` in the text as `%2D`, `%2C`, `%26`); the
-dashboard opens them in its document viewer.
+dashboard opens them in its document viewer. A path of the project written in inline code or as a link's target (not in
+a fenced code block) counts among the task's files: `atm task details` lists it after its `files`, and atm suggests
+components and tells whose a file is in a review by it; `--json`'s `files` stays the list as written.

@@ -53,10 +53,11 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
     let list = tasks(&[
         serde_json::json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_progress",
             "started_by": AGENT, "commit": c1, "files": ["src/a.rs"]}),
-        // A commit git doesn't have: its declared files only
+        // A commit git doesn't have: its declared files only, those its text mentions among them
         serde_json::json!({"id": "T-2", "name": "b", "type": "feature", "status": "done",
-            "completed_by": AGENT, "commit": "abc1234"}),
-        serde_json::json!({"id": "T-3", "name": "c", "type": "feature", "status": "todo", "files": ["docs/"]}),
+            "completed_by": AGENT, "commit": "abc1234", "description": "Change `src/e.rs`."}),
+        serde_json::json!({"id": "T-3", "name": "c", "type": "feature", "status": "todo", "files": ["docs/"],
+            "notes": [{"kind": "note", "text": "And [this](ui/f.ts)."}]}),
         // One without an ID: no review can name it
         serde_json::json!({"name": "d", "type": "feature", "status": "todo", "files": ["d/"]}),
     ]);
@@ -77,10 +78,13 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
         named(&work.tasks),
         [
             ("T-1".into(), files(&["src/a.rs", "src/b.rs"])),
-            ("T-2".into(), Vec::new())
+            ("T-2".into(), files(&["src/e.rs"]))
         ]
     );
-    assert_eq!(named(&work.others), [("T-3".into(), files(&["docs/"]))]);
+    assert_eq!(
+        named(&work.others),
+        [("T-3".into(), files(&["docs/", "ui/f.ts"]))]
+    );
     assert!(
         work.uncommitted.contains(&"src/dirty.rs".to_owned()),
         "{:?}",

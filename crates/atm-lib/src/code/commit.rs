@@ -98,9 +98,10 @@ pub fn folder_changes(
             continue;
         }
         let other = project.store().get_task(owner_task)?;
+        // Only the files it lists: a path its text only mentions (a document it reads) doesn't stop a commit
         let listed: Vec<&str> = other
             .into_iter()
-            .flat_map(Task::files)
+            .flat_map(Task::listed_files)
             .map(ProjectPath::as_str)
             .collect();
         for path in &changed {

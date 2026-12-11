@@ -433,7 +433,10 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
     for (title, items) in [
         ("requirements", listed(task.requirements().collect())),
         ("use cases", listed(task.use_cases().collect())),
-        ("files", task.files().map(ToString::to_string).collect()),
+        (
+            "files",
+            task.files().iter().map(ToString::to_string).collect(),
+        ),
     ] {
         if !items.is_empty() {
             fields.push((title, items));

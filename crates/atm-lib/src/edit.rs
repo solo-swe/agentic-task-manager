@@ -196,7 +196,7 @@ fn new_task(
     }
     // Auto (--components auto): the components its files are in (SR-2.7)
     let components: Vec<ComponentId> = match &given.components {
-        ComponentChoice::Auto => suggest_components(vocab, task.files()),
+        ComponentChoice::Auto => suggest_components(vocab, &task.files()),
         ComponentChoice::Listed(ids) => {
             check_components(vocab, ids)?;
             ids.clone()
@@ -674,7 +674,7 @@ fn edit_task(
         FieldChange::Keep => {}
     }
     if edit.components_auto {
-        let suggested = suggest_components(&vocab, task.files());
+        let suggested = suggest_components(&vocab, &task.files());
         note("components", task.edit_components(&suggested, &[]));
     }
     check_components(&vocab, &edit.add_components)?;

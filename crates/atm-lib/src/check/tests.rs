@@ -29,7 +29,12 @@ fn a_finished_tasks_files_that_dont_exist_are_warned_about_when_asked() {
             "T-1",
             &json!({"status": "done", "files": ["src/here.rs", "src/gone.rs"]})
         ),
-        task("T-2", &json!({"files": ["src/gone.rs"]}))
+        task("T-2", &json!({"files": ["src/gone.rs"]})),
+        // A path its text only mentions is not looked for: it may name a file the task removed
+        task(
+            "T-3",
+            &json!({"status": "done", "description": "Removed `src/old.rs`."})
+        )
     ]);
     let data = record(&json!({}), &tasks);
     let (_, warnings) = check_data(&data, Some(dir.path()), true, &[], &no_other);

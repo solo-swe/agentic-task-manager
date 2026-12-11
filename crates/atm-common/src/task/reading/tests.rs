@@ -235,7 +235,7 @@ fn list_fields_give_the_entries_of_their_type_and_nothing_for_anything_else() {
     assert_eq!(texts(t.dependencies()), ["T-1", "T-3"]);
     assert_eq!(t.labels().collect::<Vec<_>>(), ["ux"]);
     assert_eq!(t.components().collect::<Vec<_>>(), ["cli"]);
-    assert_eq!(t.files().collect::<Vec<_>>(), ["a.rs"]);
+    assert_eq!(t.listed_files().collect::<Vec<_>>(), ["a.rs"]);
     assert_eq!(t.aliases().collect::<Vec<_>>(), ["T-9"]);
     assert_eq!(texts(t.related()), ["T-4"]);
     assert_eq!(
@@ -246,7 +246,75 @@ fn list_fields_give_the_entries_of_their_type_and_nothing_for_anything_else() {
     assert_eq!(odd.dependencies().count(), 0);
     assert_eq!(odd.labels().count(), 0);
     assert_eq!(odd.components().count(), 0);
-    assert_eq!(Task::new().files().count(), 0);
+    assert_eq!(Task::new().listed_files().count(), 0);
+}
+
+/// Its files, as text.
+fn files_of(stored: Value) -> Vec<String> {
+    task(stored)
+        .files()
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn its_files_are_those_listed_then_those_its_text_mentions_each_once() {
+    let none = Vec::<String>::new();
+    for (case, stored, expected) in [
+        (
+            "none",
+            json!({"description": "Nothing named."}),
+            none.clone(),
+        ),
+        ("without any text", json!({}), none.clone()),
+        (
+            "only listed",
+            json!({"files": ["b.rs", "a.rs"]}),
+            vec!["b.rs", "a.rs"].into_iter().map(String::from).collect(),
+        ),
+        (
+            "only mentioned",
+            json!({"description": "Change `src/a.rs`."}),
+            vec!["src/a.rs".to_string()],
+        ),
+        (
+            "both, the listed first",
+            json!({"files": ["z.rs"], "description": "Change [it](src/a.rs)."}),
+            vec!["z.rs".to_string(), "src/a.rs".to_string()],
+        ),
+        (
+            "listed and mentioned once",
+            json!({"files": ["src/a.rs", "src/a.rs"], "description": "`src/a.rs`, `b.rs`, `b.rs`"}),
+            vec!["src/a.rs".to_string(), "b.rs".to_string()],
+        ),
+        (
+            "the description, then each note in order",
+            json!({
+                "description": "`d.rs`",
+                "notes": [
+                    {"kind": "handoff", "text": "`n1.rs` and `d.rs`"}, {"kind": "note"}, {"kind": "note", "text": "`n2.rs`"}
+                ]
+            }),
+            vec!["d.rs", "n1.rs", "n2.rs"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        ),
+        (
+            "outside paths and code blocks left out",
+            json!({"description": "`/etc/passwd`, `../x.rs`, [u](https://a.example/b.rs)\n```\n`c.rs`\n```"}),
+            none.clone(),
+        ),
+    ] {
+        assert_eq!(files_of(stored), expected, "{case}");
+    }
+}
+
+#[test]
+fn its_listed_files_are_only_those_written_on_it() {
+    let t = task(json!({"files": ["a.rs"], "description": "`b.rs`"}));
+    assert_eq!(t.listed_files().collect::<Vec<_>>(), ["a.rs"]);
 }
 
 #[test]

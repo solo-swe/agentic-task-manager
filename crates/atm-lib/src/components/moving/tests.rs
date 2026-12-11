@@ -117,7 +117,9 @@ fn assign_gives_the_component_to_the_tasks_whose_files_its_globs_match() {
             {"id": "T-1", "files": ["dashboard/a.ts", "README.md"]},
             {"id": "T-2", "files": ["crates/x.rs"]},
             {"id": "T-3"},
-            {"id": "T-4", "files": ["dashboard/b.ts"], "components": ["ui"]}
+            {"id": "T-4", "files": ["dashboard/b.ts"], "components": ["ui"]},
+            // A file its text mentions is one of its files too
+            {"id": "T-5", "notes": [{"kind": "handoff", "text": "Left: `dashboard/c.ts`."}]}
         ]),
         &json!([{"id": "T-0", "files": ["dashboard/old.ts"]}]),
         &json!({}),
@@ -132,7 +134,11 @@ fn assign_gives_the_component_to_the_tasks_whose_files_its_globs_match() {
         true,
     )
     .unwrap();
-    assert_eq!(moved.by_files, ids(&["T-1", "T-0"]), "T-4 has it already");
+    assert_eq!(
+        moved.by_files,
+        ids(&["T-1", "T-5", "T-0"]),
+        "T-4 has it already"
+    );
     let doc = document(&p);
     assert_eq!(doc["tasks"][0]["components"], json!(["ui"]));
     assert_eq!(doc["tasks"][1].get("components"), None);

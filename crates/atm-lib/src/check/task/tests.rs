@@ -193,6 +193,8 @@ fn files_matching_no_component_are_warned_about_only_in_a_project_with_component
         json!({"files": ["cli/a.rs"]}),
         json!({}),
         json!({"files": []}),
+        // Only the listed files are checked: a path its text mentions may be anywhere
+        json!({"description": "Read `docs/x.md`."}),
     ] {
         assert_eq!(warnings(&components, &fine), Vec::<String>::new(), "{fine}");
     }

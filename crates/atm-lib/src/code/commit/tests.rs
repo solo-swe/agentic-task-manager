@@ -39,7 +39,10 @@ fn with(meta: Value, claims: Value, actor: &str) -> Project {
         meta,
         json!([
             {"id": "T-1", "name": "Fix it", "type": "bugfix", "status": "in_progress"},
-            {"id": "T-2", "name": "Other", "status": "in_progress", "files": ["src/shared/"]}
+            {
+                "id": "T-2", "name": "Other", "status": "in_progress", "files": ["src/shared/"],
+                "description": "Like `src/mine.rs`."
+            }
         ]),
         json!([{"id": "T-0", "status": "done"}]),
         claims,
@@ -276,6 +279,9 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
     assert!(changes(&p, &vcs, "T-2").is_ok());
     let elsewhere = FakeRepository::with_files(&[("src/shared.rs", "s")]);
     assert_eq!(changes(&p, &elsewhere, "T-1").unwrap(), ["src/shared.rs"]);
+    // A file its text only mentions is not its: taken
+    let mentioned = FakeRepository::with_files(&[("src/mine.rs", "m")]);
+    assert_eq!(changes(&p, &mentioned, "T-1").unwrap(), ["src/mine.rs"]);
     // Without git, nothing is looked at
     assert_eq!(
         folder_changes(&p, None, &tid("T-1"), &[], std::path::Path::new("."))

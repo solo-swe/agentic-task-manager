@@ -20,7 +20,10 @@ pub(super) struct Work {
 
 pub(super) fn declared_files(task: &atm_common::Task) -> Vec<String> {
     // Compared with git's paths, and with a review's: text, as those are
-    task.files().map(|f| f.as_str().to_string()).collect()
+    task.files()
+        .iter()
+        .map(|f| f.as_str().to_string())
+        .collect()
 }
 
 /// The files each commit changed, as git said once (ATM-708): a commit never changes, and asking git again for every

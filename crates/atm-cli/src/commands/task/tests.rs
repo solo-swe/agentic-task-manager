@@ -226,16 +226,17 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
         "id": "T-1", "name": "One", "type": "feature", "status": "done", "labels": ["api"],
         "description": "First line.\nSecond line.", "started_at": "2026-05-01T08:00:00Z",
         "completed_at": "2026-05-01T08:30:00Z", "completed_by": "alice", "commit": "abc1234", "files": ["src/a.ts"],
-        "notes": [{"at": "2026-05-01T08:30:00Z", "by": "alice", "kind": "outcome", "text": "Shipped"}]
+        "notes": [{"at": "2026-05-01T08:30:00Z", "by": "alice", "kind": "outcome", "text": "Shipped `src/b.ts`"}]
     }));
     v.priority = priority("P1");
     v.started_by = Some("alice".into());
+    // Its files: those listed, then those its text mentions
     assert_eq!(
         render(&v),
-        "T-1  One\n  done · backlog · feature · P1\n\n  labels     api\n  files      src/a.ts\n  started    \
-         2026-05-01T08:00:00Z by alice\n  completed  2026-05-01T08:30:00Z by alice\n  commit     abc1234\n\n  \
+        "T-1  One\n  done · backlog · feature · P1\n\n  labels     api\n  files      src/a.ts\n             src/b.ts\n  \
+         started    2026-05-01T08:00:00Z by alice\n  completed  2026-05-01T08:30:00Z by alice\n  commit     abc1234\n\n  \
          description\n    First line.\n    Second line.\n\n  notes\n    2026-05-01T08:30:00Z  outcome  alice\n      \
-         Shipped"
+         Shipped `src/b.ts`"
     );
 }
 
