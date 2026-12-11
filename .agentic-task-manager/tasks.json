@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 945,
+    "next_number": 946,
     "review": "async"
   },
   "tasks": [
@@ -13884,7 +13884,7 @@
       ],
       "files": [],
       "created_at": "2026-12-11T00:26:56Z",
-      "updated_at": "2026-12-11T01:35:46Z",
+      "updated_at": "2026-12-11T02:53:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13895,8 +13895,54 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 944,
-      "started_at": "2026-12-11T01:35:46Z",
+      "commit": "c4067796bb972935e6954153a417982427e17c63",
+      "blocks": [
+        {
+          "from": "2026-12-11T02:23:15Z",
+          "to": "2026-12-11T02:53:24Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-11T01:35:46Z",
+          "to": "2026-12-11T02:23:15Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-11T02:53:24Z",
+          "kind": "answer",
+          "text": "The task records, merge drivers and migrations (json_record layout, jsongit merge, inbox_merge, migrate): Value is the generic JSON tree there on purpose (unknown fields kept in order, merges and migrations work on any field). Replace it with RawValue plus a canonicalizer of our own, or keep Value there as the one sanctioned use? → Keep Value there for now. A backlog task reconsiders it.; The app commands (app/src-tauri): typed answers need specta::Type on the atm-lib views, which reaches the task record layout across the crates. Do that cascade, or keep the app on Value for now? → Keep the app on Value for now. The same backlog task reconsiders it.",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-11T02:53:37Z",
       "started_by": "claude:04883633"
+    },
+    {
+      "id": "01a26305-22f6-7226-96fb-077b314cf5f0",
+      "name": "Reconsider Value in the records, merge drivers, migrations and the app",
+      "type": "refactor",
+      "priority": "P3",
+      "labels": [
+        "tests"
+      ],
+      "description": "ATM-944 took `serde_json::Value` out of the REST answers, the CLI's `--json` output and the small records. Two places keep it on purpose, as the user decided (2026-12-11). This task reconsiders both.\n\n1. **The task records, the merge drivers and the migrations** (`atm-common`'s `json_record` layout, `atm-db`'s `jsongit/merge.rs`, `inbox_merge.rs`, `migrate*`, `files.rs`; `atm db init --meta-file`'s keys, a new task's entry in `atm task add`, a migration's result). `Value` is the generic JSON tree there: a record keeps the fields atm doesn't know, in their order, and a merge or a migration works on any field. The alternative is `RawValue` plus a canonicalizer of atm's own.\n2. **The app's commands** (`app/src-tauri/src/commands/*`). Typed answers there need `specta::Type` on atm-lib's views, which reach the task record's layout: a cascade across the crates.\n\nDecide for each whether the change is worth it, and do it or record why not (an ADR if it is kept). The handoff's ATM-944 section (`docs/atm-918-handoff.md`) has the details.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-11T02:53:30Z",
+      "updated_at": "2026-12-11T02:53:30Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a2627e-f1ab-7032-822c-b0bc3ae9f282"
+      ],
+      "number": 945
     }
   ]
 }

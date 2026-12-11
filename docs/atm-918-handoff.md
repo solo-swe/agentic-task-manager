@@ -1181,7 +1181,7 @@ No object ID or path in the project kept as text in `VersionControl`'s answers o
   (each type serializes as its text). A recorded round whose head or base isn't a full ID is no longer a commit the
   review keys look in.
 
-## ATM-944: no `serde_json::Value` in production code (in part, blocked on two questions)
+## ATM-944: no `serde_json::Value` in production code where atm knows the shape
 
 What atm writes and reads as a shape it knows is a type of its own, not a JSON tree:
 - **REST (atm-api):** a request body is a `RequestBody` (its bytes, checked to be JSON once), read as the request it
@@ -1202,7 +1202,7 @@ What atm writes and reads as a shape it knows is a type of its own, not a JSON t
   owner), the review counter (`ReviewCounter`), each read with `atm_common::lenient` (now public);
   `atm_fs::read_json<T>` is generic over what it reads.
 
-Left, and why (the task is blocked on the user with these two questions):
+Kept, by the user's decision (2026-12-11), and reconsidered in the backlog task ATM-945:
 1. **The records, the merge drivers and the migrations** (`json_record`'s layout, atm-db's `jsongit/merge.rs`,
    `inbox_merge.rs`, `migrate*`, `files.rs`; `atm db init --meta-file`'s keys, a new task's entry in `task add`, a
    migration's result): `Value` is the generic JSON tree there on purpose (a record keeps the fields atm doesn't
