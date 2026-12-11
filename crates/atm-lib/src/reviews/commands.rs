@@ -1,6 +1,6 @@
 //! The review commands: open, round, summary, submit, close, the tasks named.
 
-use atm_common::TaskId;
+use atm_common::{TaskHandle, TaskId};
 
 use crate::lifecycle::Event;
 
@@ -115,36 +115,36 @@ pub fn add_round(
 }
 
 /// The names a review's commits are told apart by (ATM-786): its tasks (as it lists them, and by their IDs) and every
-/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them: text, as
-/// `atm-review` reads commit messages.
+/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them.
 ///
 /// # Errors
 /// Task data that can't be read.
-fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds::TaskNames> {
+fn task_names(project: &Project, tasks: &[TaskHandle]) -> Result<atm_review::rounds::TaskNames> {
     let mut own = tasks.to_vec();
     own.extend(
         tasks
             .iter()
-            .filter_map(|t| project.resolve_task(t).ok())
-            .map(|id| id.to_string()),
+            .filter_map(|t| project.resolve_task(&t.to_string()).ok())
+            .map(TaskHandle::Id),
     );
-    own.sort();
+    let by_text = |a: &TaskHandle, b: &TaskHandle| a.to_string().cmp(&b.to_string());
+    own.sort_by(by_text);
     own.dedup();
     let store = project.store();
     let record = store.record()?;
-    let mut others: Vec<String> = store
+    let mut others: Vec<TaskHandle> = store
         .list_tasks()?
         .into_iter()
         .chain(store.list_archived()?)
         .flat_map(|task| {
-            let id = task.id().map(ToString::to_string);
-            let key = atm_common::keys::key_of(record, task).map(|key| key.to_string());
+            let id = task.id().cloned().map(TaskHandle::Id);
+            let key = atm_common::keys::key_of(record, task).map(TaskHandle::Key);
             [key, id]
         })
         .flatten()
         .filter(|name| !own.contains(name))
         .collect();
-    others.sort();
+    others.sort_by(by_text);
     others.dedup();
     Ok(atm_review::rounds::TaskNames { own, others })
 }
@@ -281,8 +281,8 @@ pub fn close(
 pub fn set_tasks(
     project: &mut Project,
     reference: &ReviewRef,
-    add: &[String],
-    remove: &[String],
+    add: &[TaskHandle],
+    remove: &[TaskHandle],
 ) -> Result<ReviewHeader> {
     let by = project.review_actor();
     let mut reviews = store(project)?;
@@ -293,7 +293,7 @@ pub fn set_tasks(
     // (ATM-631), so it is never named beside a task that can't follow it
     let taken_back = crate::lifecycle::check_set_tasks(project, &before, &added, &by)?;
     // A key stays unless the task the review meant by it is removed (ATM-630: an old key may mean the task that moved)
-    let mut tasks: Vec<String> = header
+    let mut tasks: Vec<TaskHandle> = header
         .tasks
         .iter()
         .filter(|t| {

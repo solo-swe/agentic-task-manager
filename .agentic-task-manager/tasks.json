@@ -13578,13 +13578,13 @@
       "description": "Follow-up of ATM-925 (CR-299): the audit typed `Task` and atm-lib's API; the inbox's own model is still text.\n\n## Do\n- `InboxItem` and its replies: `created_by` and a reply's `by` (an `Actor`), `from_project` (a `ProjectReference`), as `Task`'s fields were typed (`atm-common`'s `inbox/item.rs`, `inbox/view.rs`).\n- `NewReply.by` and `from_project`; `AskedItem.project_name` (a `ProjectReference`, `Serialize` as its text).\n- Parsed where they are read (a stored value that isn't its type reads as absent, doctor names it) and at the front ends' edges.\n\n## Done\nNo ID or reference in the inbox model kept as text; the REST and `--json` output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:42Z",
-      "updated_at": "2026-12-11T00:39:37Z",
+      "updated_at": "2026-12-11T00:56:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13596,7 +13596,44 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 939,
       "started_at": "2026-12-11T00:39:37Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "d839d3c00e4798ee1bedee7c16ea38a32d149e1e",
+      "code_reviews": [
+        {
+          "id": "01a26294-53c5-703d-81e5-7b296683b420",
+          "ref": "CR-303"
+        }
+      ],
+      "review_requested_at": "2026-12-11T00:50:17Z",
+      "notes": [
+        {
+          "at": "2026-12-11T00:50:17Z",
+          "kind": "review",
+          "text": "CR-303: ATM-939: the inbox model typed",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T00:55:55Z",
+          "kind": "note",
+          "text": "Approved: in CR-303 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T00:56:03Z",
+          "kind": "outcome",
+          "text": "CR-303 approved: the inbox model typed (ItemId, Actor, ProjectReference, TaskHandle, ReplyId), REST and --json output unchanged",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T00:50:17Z",
+          "to": "2026-12-11T00:55:55Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T00:56:03Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26261-7088-76a3-8be4-65d9940f0e17",
@@ -13609,13 +13646,13 @@
       "description": "Follow-up of ATM-925 (CR-299): a code review's ID and reference are still text across atm-common, atm-review and atm-lib.\n\n## Do\n- A task's code review links (`code_reviews`: `CodeReviewLink`'s `id` and `ref`), typed in atm-common, so atm-review's `ReviewId` and the task's link are one type or convert at one place.\n- `CodeReviewStatuses`: keyed by the review's ID, with a status that is an enum (atm-review's statuses and `unreadable`), served as it is now.\n- The review store's task keys (`task_reference`, `set_tasks`, `TaskNames`), a draft's ID (`review_drafts::remove_draft(.., id: &str)`).\n\n## Done\nNo review ID, reference or status kept as text in atm-lib's API; the REST and `--json` output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:42Z",
-      "updated_at": "2026-12-10T23:54:42Z",
+      "updated_at": "2026-12-11T00:50:25Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13625,7 +13662,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 940
+      "number": 940,
+      "started_at": "2026-12-11T00:50:25Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a26261-7132-709d-b0c5-c5ac781270d8",

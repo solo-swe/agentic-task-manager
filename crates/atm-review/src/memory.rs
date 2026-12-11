@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Clock, Error, Result, SystemClock};
+use atm_common::{Clock, Error, Result, SystemClock, TaskHandle};
 
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
@@ -172,7 +172,7 @@ impl ReviewStore for MemoryStore {
         })
     }
 
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()> {
+    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
         self.edit(id, |review| {
             review.header.tasks = tasks;
             Ok(())

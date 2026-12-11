@@ -6,7 +6,8 @@ use super::*;
 fn a_decision_is_told_by_the_review_its_task_and_the_status_it_has_now() {
     let mut header = review(Status::ChangesRequested, &["ATM-1"]).header;
     header.updated = at("2026-11-18T10:00:00Z");
-    let heard = HeardDecision::of(&header, Some("ATM-1"));
+    let atm1 = atm_common::TaskHandle::parse("ATM-1").unwrap();
+    let heard = HeardDecision::of(&header, Some(&atm1));
     // Served in this order
     assert_eq!(
         json!(ReviewEvent::Decision(heard.clone())).to_string(),
@@ -71,13 +72,14 @@ fn every_comment_comes_with_the_one_it_answers_depth_first() {
 #[test]
 fn a_comment_heard_names_its_review_chain_place_and_text() {
     let r = review(Status::Waiting, &["ATM-1"]);
+    let atm1 = atm_common::TaskHandle::parse("ATM-1").unwrap();
     let parent = comment("c1", "claude:me", "Done", Vec::new());
     let reply = comment("c2", "Hakan", "Why?", Vec::new());
     let c = chain(Some("src/a.rs"), Vec::new());
     let heard = |chain: &Chain, comment: &Comment, parent, task| {
         HeardComment::of(&r.header, chain, comment, parent, task)
     };
-    let on_lines = heard(&c, &reply, Some(&parent), Some("ATM-1"));
+    let on_lines = heard(&c, &reply, Some(&parent), Some(&atm1));
     // Served in this order
     assert_eq!(
         json!(ReviewEvent::Comment(on_lines.clone())).to_string(),
@@ -91,7 +93,7 @@ fn a_comment_heard_names_its_review_chain_place_and_text() {
     // ATM-611: a poke is heard as one
     let mut poke = comment("c3", "Hakan", "Where are we?", Vec::new());
     poke.poke = true;
-    let poked = heard(&whole_review(), &poke, None, Some("ATM-1"));
+    let poked = heard(&whole_review(), &poke, None, Some(&atm1));
     assert_eq!(poked.kind, CommentKind::Poke);
     assert_eq!(json!(poked.kind), "poke");
     let whole = chain(None, Vec::new());
@@ -110,11 +112,12 @@ fn a_comment_heard_names_its_review_chain_place_and_text() {
 #[test]
 fn a_comment_heard_says_in_words_where_it_was_made_on_one_line() {
     let r = review(Status::Waiting, &["ATM-1"]);
+    let atm1 = atm_common::TaskHandle::parse("ATM-1").unwrap();
     let said = comment("c2", "Hakan", "Why\nthis?", Vec::new());
     let heard =
         |path, task| HeardComment::of(&r.header, &chain(path, Vec::new()), &said, None, task);
     // On a file's lines (the fixture's chains are on 3-4), and a task the watch knows of
-    let on_lines = heard(Some("src/a.rs"), Some("ATM-1"));
+    let on_lines = heard(Some("src/a.rs"), Some(&atm1));
     assert_eq!(on_lines.place(), " on src/a.rs:3-4");
     assert_eq!(
         on_lines.line(),

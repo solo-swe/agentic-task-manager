@@ -59,7 +59,7 @@ fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
         .create_review(NewReview {
             title: "Files".into(),
             summary: String::new(),
-            tasks: vec!["ATM-12".into()],
+            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
             author: Some(Actor::from("claude:a")),
             reviewers: Vec::new(),
             status: Status::Waiting,
@@ -90,8 +90,11 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
     let never_committed = review_of_files(&mut store);
     let project = opened(root);
-    let of =
-        |header: &ReviewHeader, key: &str| task_of(&project, Some(&store), header, key).unwrap();
+    // A key as a review names it: an old review's mark dropped as its file is read
+    let of = |header: &ReviewHeader, key: &str| {
+        let key = crate::reviews::task_handle(key).unwrap();
+        task_of(&project, Some(&store), header, &key).unwrap()
+    };
     assert_eq!(of(&committed, "ATM-12"), A, "the task that held 12 then");
     assert_eq!(of(&committed, "atm-12"), A, "any case");
     assert_eq!(of(&committed, "~ATM-12"), A, "an old review's mark");
@@ -101,11 +104,28 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
         "nothing to read: the holder now"
     );
     // Without the review's folder, as every command resolves it
-    assert_eq!(task_of(&project, None, &committed, "ATM-12").unwrap(), B);
+    assert_eq!(
+        task_of(
+            &project,
+            None,
+            &committed,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        B
+    );
     // Not ambiguous: no git read needed, the same answer either way
     assert_eq!(of(&committed, "ATM-13"), A);
     assert_eq!(of(&committed, B), B);
-    assert!(task_of(&project, Some(&store), &committed, "ATM-99").is_err());
+    assert!(
+        task_of(
+            &project,
+            Some(&store),
+            &committed,
+            &atm_common::TaskHandle::parse("ATM-99").unwrap()
+        )
+        .is_err()
+    );
     assert_eq!(
         store.list_reviews(&ReviewFilter::default()).unwrap().len(),
         2,
@@ -135,7 +155,13 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
             },
         );
         assert_eq!(
-            task_of(&project, Some(&store), &header, "ATM-12").unwrap(),
+            task_of(
+                &project,
+                Some(&store),
+                &header,
+                &atm_common::TaskHandle::parse("ATM-12").unwrap()
+            )
+            .unwrap(),
             B,
             "{head}"
         );
@@ -150,7 +176,13 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
         },
     );
     assert_eq!(
-        task_of(&project, Some(&store), &header, "ATM-12").unwrap(),
+        task_of(
+            &project,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
         A
     );
 }
@@ -171,7 +203,13 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
     let project = opened(root);
     assert_eq!(
-        task_of(&project, Some(&store), &header, "ATM-12").unwrap(),
+        task_of(
+            &project,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
         B
     );
 }

@@ -61,7 +61,7 @@ impl Repo {
             .create(NewReview {
                 title: "ATM-1".into(),
                 summary: String::new(),
-                tasks: vec!["ATM-1".into()],
+                tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
                 author: Some(Actor::from("claude:1")),
                 reviewers: Vec::new(),
                 status: Status::Waiting,
@@ -75,7 +75,11 @@ impl Repo {
     /// review's own task names and the project's others (ATM-2 and ATM-10), then stored. What it said
     fn add(&self, store: &mut MemoryStore, range: (usize, usize), own: &[&str]) -> Option<String> {
         let review = current(store);
-        let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let names = |list: &[&str]| {
+            list.iter()
+                .map(|name| atm_common::TaskHandle::parse(name).unwrap())
+                .collect::<Vec<_>>()
+        };
         let tasks = TaskNames {
             own: names(own),
             others: names(&["ATM-2", "ATM-10"]),

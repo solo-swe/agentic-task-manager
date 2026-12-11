@@ -682,10 +682,8 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     // The code reviews waiting on the user (ATM-606): a task in review whose review is one of them is waited on through
     // it, so it isn't counted again
     let waiting_reviews = crate::review_pages::waiting_reviews(project);
-    let waiting_ids: std::collections::HashSet<&str> = waiting_reviews
-        .iter()
-        .map(|(h, _)| h.id.0.as_str())
-        .collect();
+    let waiting_ids: std::collections::HashSet<&atm_common::review::ReviewId> =
+        waiting_reviews.iter().map(|(h, _)| &h.id).collect();
     let through_review = |t: &Task| {
         t.code_reviews()
             .filter_map(CodeReviewLink::id)

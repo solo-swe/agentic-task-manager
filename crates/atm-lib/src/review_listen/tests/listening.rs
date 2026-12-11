@@ -89,8 +89,12 @@ fn a_persons_comment_on_the_agents_work_is_unread_until_its_inbox_is_read() {
         panic!("{unread:?}")
     };
     assert_eq!(
-        (heard.review.as_str(), heard.task.as_deref(), &heard.author),
-        ("CR-1", Some("T-1"), &Actor::from(HAKAN))
+        (
+            heard.review.0.as_str(),
+            heard.task.as_ref().map(ToString::to_string),
+            &heard.author
+        ),
+        ("CR-1", Some("T-1".to_string()), &Actor::from(HAKAN))
     );
     assert_eq!(
         unread_line(&p, &the_agent()).as_deref(),
@@ -147,7 +151,7 @@ fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_t
     let now = watch_state(&p, &the_agent()).unwrap();
     assert_eq!(
         (now.running, now.open.clone()),
-        (false, vec!["CR-1".to_string()])
+        (false, vec![ReviewRef("CR-1".to_string())])
     );
     let first = reminder(&p, &the_agent()).unwrap();
     assert!(

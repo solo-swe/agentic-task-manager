@@ -64,13 +64,16 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
         } => {
             let project = folder.project_as(None)?;
             let me = project.review_actor();
+            let wanted = task.map(|t| reviews::task_reference(project, &t));
+            // Text that can't name a task fits no review
+            let no_task = matches!(wanted, Some(None));
             let filter = ReviewFilter {
                 statuses: statuses
                     .iter()
                     .map(|s| status_of(s))
                     .collect::<Result<Vec<_>>>()?
                     .concat(),
-                task: task.map(|t| reviews::task_reference(project, &t)),
+                task: wanted.flatten(),
             };
             let root = project
                 .root()
@@ -84,9 +87,10 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 .collect();
             let mut found = Vec::new();
             for f in reviews::list_naming(project, root, &filter)? {
-                if mine
-                    && f.header.author.as_ref() != Some(&me)
-                    && !f.header.reviewers.contains(&me)
+                if no_task
+                    || mine
+                        && f.header.author.as_ref() != Some(&me)
+                        && !f.header.reviewers.contains(&me)
                 {
                     continue;
                 }

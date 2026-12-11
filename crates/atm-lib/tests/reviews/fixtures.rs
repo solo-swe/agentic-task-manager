@@ -181,7 +181,10 @@ pub fn waiting(
         NewReview {
             title: "The change".into(),
             summary: String::new(),
-            tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
+            tasks: tasks
+                .iter()
+                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
+                .collect(),
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: Status::Waiting,
@@ -207,7 +210,10 @@ pub fn open_review(project: &mut Project, tasks: &[&str]) -> atm_lib::reviews::R
         NewReview {
             title: "Both".into(),
             summary: String::new(),
-            tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
+            tasks: tasks
+                .iter()
+                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
+                .collect(),
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: Status::Waiting,
@@ -234,7 +240,7 @@ pub fn live(dir: &Path) -> (Project, ReviewRef) {
         NewReview {
             title: "Live".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("Hakan".into()),
             reviewers: Vec::new(),
             status: Status::Live,

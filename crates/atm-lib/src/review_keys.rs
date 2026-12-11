@@ -6,14 +6,14 @@
 //! which task held that number then. Nothing is rewritten, and a key that isn't ambiguous costs no git read.
 
 use atm_common::keys::{self, MatchKind};
-use atm_common::{Result, TASK_DIR, Task, TaskId};
+use atm_common::{Result, TASK_DIR, Task, TaskHandle, TaskId};
 use atm_review::{ReviewHeader, ReviewStore, RoundKind};
 use atm_vcs::Vcs;
 
 use crate::project::Project;
 
-/// The task (its ID) the review `header` means by `key` (text, as the review store names its tasks), read from `reviews` (the store of the working copy it was
-/// found in; none to resolve the key as every command does).
+/// The task (its ID) the review `header` means by `key`, read from `reviews` (the store of the working copy it was found
+/// in; none to resolve the key as every command does).
 ///
 /// # Errors
 /// The project has no task by that key, or its tasks can't be read.
@@ -21,8 +21,9 @@ pub fn task_of(
     project: &Project,
     reviews: Option<&dyn ReviewStore>,
     header: &ReviewHeader,
-    key: &str,
+    key: &TaskHandle,
 ) -> Result<TaskId> {
+    let key = &key.to_string();
     let id = project.resolve_task(key)?;
     let Some(reviews) = reviews else {
         return Ok(id);

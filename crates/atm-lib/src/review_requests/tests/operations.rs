@@ -346,7 +346,10 @@ fn a_page_closes_a_review_and_names_its_tasks_as_a_whole() {
         },
     )
     .unwrap();
-    assert_eq!(tasks_now.tasks, ["T-2"]);
+    assert_eq!(
+        tasks_now.tasks,
+        ["T-2"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     let closing = ReviewClosing {
         status: Status::Closed,
         reason: "Not needed.".into(),

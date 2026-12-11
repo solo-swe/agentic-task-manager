@@ -38,7 +38,7 @@ fn with_review(dir: &TestDir) -> WorkingFolder<'_> {
         .create_review(NewReview {
             title: "The change".into(),
             summary: "What it does.".into(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some(Actor::from(AGENT)),
             reviewers: vec![Actor::from(PERSON)],
             status: Status::Waiting,

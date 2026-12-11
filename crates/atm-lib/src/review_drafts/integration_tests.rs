@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::{DraftUpdate, Drafts, NewDraft, Place};
+use super::{DraftId, DraftUpdate, Drafts, NewDraft, Place};
 use crate::project::Project;
 use crate::review_requests::{Decision, DecisionKind, submit_decision_with};
 use crate::reviews::{
@@ -76,7 +76,7 @@ fn setup(status: Status) -> Setup {
         NewReview {
             title: "One".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: if status == Status::Draft {
@@ -123,7 +123,7 @@ fn on_lines(body: &str) -> NewDraft {
 }
 fn reply(to: &str, body: &str) -> NewDraft {
     NewDraft {
-        reply_to: Some(to.into()),
+        reply_to: Some(CommentId(to.to_string())),
         body: body.into(),
         ..NewDraft::default()
     }
@@ -171,7 +171,7 @@ fn a_draft_is_kept_outside_the_review_numbered_and_listed_in_order() {
     let c1 = comment(&s, "claude:1");
     let first = super::add_draft_in(&hakan, &cr(), on_lines("Rename this."), &s.drafts).unwrap();
     let second = super::add_draft_in(&hakan, &cr(), reply(&c1.0, "Because."), &s.drafts).unwrap();
-    assert_eq!((first.id.as_str(), second.id.as_str()), ("d1", "d2"));
+    assert_eq!((first.id.0.as_str(), second.id.0.as_str()), ("d1", "d2"));
     // Anchored on the round it was written on, the latest when none is named
     assert_eq!(
         first.place,
@@ -183,7 +183,7 @@ fn a_draft_is_kept_outside_the_review_numbered_and_listed_in_order() {
             round: Some(1),
         }
     );
-    assert_eq!(second.place, Place::Reply { to: c1.0.clone() });
+    assert_eq!(second.place, Place::Reply { to: c1.clone() });
     let listed = super::list_drafts_in(&hakan, &cr(), &s.drafts).unwrap();
     assert_eq!(listed, vec![first, second]);
     // Nothing in the review: no comment, no file in its folder
@@ -213,7 +213,7 @@ fn drafts_added_at_once_are_all_kept() {
         }
     });
     let listed = super::list_drafts_in(&open(&s.repo, "Hakan"), &cr(), &s.drafts).unwrap();
-    let mut ids: Vec<&str> = listed.iter().map(|d| d.id.as_str()).collect();
+    let mut ids: Vec<&str> = listed.iter().map(|d| d.id.0.as_str()).collect();
     ids.sort_unstable();
     ids.dedup();
     assert_eq!((listed.len(), ids.len()), (8, 8), "{listed:?}");
@@ -263,7 +263,7 @@ fn a_draft_refuses_what_a_comment_would_and_a_reply_with_a_place_of_its_own() {
     assert_eq!(add(reply("c9", "x")), "CR-1 has no comment c9");
     assert_eq!(
         add(NewDraft {
-            reply_to: Some("c1".into()),
+            reply_to: Some(atm_common::review::CommentId("c1".to_string())),
             ..on_lines("x")
         }),
         "a reply is placed by the comment it answers: give no file, lines, quote or round"
@@ -311,7 +311,7 @@ fn a_draft_is_edited_and_removed_and_its_number_never_given_again() {
     let s = setup(Status::Waiting);
     let hakan = open(&s.repo, "Hakan");
     let d1 = super::add_draft_in(&hakan, &cr(), on_lines("One."), &s.drafts).unwrap();
-    let edit = |id: &str, body: &str| {
+    let edit = |id: &DraftId, body: &str| {
         super::update_draft_in(
             &hakan,
             &cr(),
@@ -326,7 +326,7 @@ fn a_draft_is_edited_and_removed_and_its_number_never_given_again() {
         "the draft is empty"
     );
     assert_eq!(
-        edit("d7", "x").unwrap_err().to_string(),
+        edit(&DraftId("d7".into()), "x").unwrap_err().to_string(),
         "you have no draft d7 on CR-1"
     );
     super::remove_draft_in(&hakan, &cr(), &d1.id, &s.drafts).unwrap();
@@ -338,7 +338,7 @@ fn a_draft_is_edited_and_removed_and_its_number_never_given_again() {
     );
     // None left, the next is still d2
     let next = super::add_draft_in(&hakan, &cr(), on_lines("Two."), &s.drafts).unwrap();
-    assert_eq!(next.id, "d2");
+    assert_eq!(next.id.0, "d2");
 }
 
 #[test]

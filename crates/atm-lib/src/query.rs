@@ -14,7 +14,8 @@ use serde::Serialize;
 
 use crate::foreign::{ForeignTask, ForeignTasks};
 use crate::project::Project;
-use crate::waiting::CodeReviewStatuses;
+use crate::waiting::{CodeReviewStanding, CodeReviewStatuses};
+use atm_common::review::{ReviewId, Status};
 
 mod view;
 
@@ -267,7 +268,7 @@ fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> ForeignTas
 /// ID, and the references of those atm can't read (ATM-617). None in a project without reviews.
 #[derive(Default)]
 pub(crate) struct ReviewStatuses {
-    by_id: std::collections::HashMap<String, &'static str>,
+    by_id: std::collections::HashMap<ReviewId, Status>,
     unreadable: HashSet<String>,
 }
 
@@ -281,7 +282,7 @@ impl ReviewStatuses {
             .list_reviews(&crate::reviews::ReviewFilter::default())
             .unwrap_or_default()
             .into_iter()
-            .map(|h| (h.id.0, h.status.name()))
+            .map(|h| (h.id, h.status))
             .collect();
         let unreadable = store
             .unreadable()
@@ -300,11 +301,13 @@ impl ReviewStatuses {
             let Some(id) = link.id() else {
                 continue;
             };
-            let reference = link.reference().unwrap_or_default();
             if let Some(status) = self.by_id.get(id) {
-                out.insert(id, status);
-            } else if self.unreadable.contains(reference) {
-                out.insert(id, "unreadable");
+                out.insert(id, CodeReviewStanding::Review(*status));
+            } else if link
+                .reference()
+                .is_some_and(|r| self.unreadable.contains(r.0.as_str()))
+            {
+                out.insert(id, CodeReviewStanding::Unreadable);
             }
         }
         out

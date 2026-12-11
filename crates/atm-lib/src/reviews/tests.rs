@@ -9,6 +9,7 @@ use super::{
     Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status,
     awaited_reviews, store,
 };
+use crate::reviews::ReviewRef;
 use crate::reviews::test_support::tid;
 use crate::runtime::MemoryRuntime;
 
@@ -29,7 +30,10 @@ fn review_of(tasks: &[&str], status: Status) -> NewReview {
     NewReview {
         title: "T".into(),
         summary: String::new(),
-        tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
+        tasks: tasks
+            .iter()
+            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+            .collect(),
         author: Some(Actor::from("claude:a")),
         reviewers: Vec::new(),
         status,
@@ -74,7 +78,7 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
     let project = atm.open("p1");
     assert_eq!(
         awaited_reviews(&project, &tid("T-1")).unwrap(),
-        Vec::<String>::new()
+        Vec::<ReviewRef>::new()
     );
     let header = store(&project)
         .unwrap()
@@ -105,7 +109,7 @@ fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it(
     let project = MemoryRuntime::of(tasks()).open("p1");
     assert_eq!(
         awaited_reviews(&project, &tid("T-1")).unwrap(),
-        Vec::<String>::new()
+        Vec::<ReviewRef>::new()
     );
     let mut reviews = store(&project).unwrap();
     for status in [
@@ -123,6 +127,6 @@ fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it(
         .unwrap();
     assert_eq!(
         awaited_reviews(&project, &tid("T-1")).unwrap(),
-        ["CR-3", "CR-2", "CR-1"]
+        ["CR-3", "CR-2", "CR-1"].map(|r| ReviewRef(r.to_string()))
     );
 }

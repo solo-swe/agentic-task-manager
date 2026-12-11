@@ -70,7 +70,7 @@ fn unread_text(unread: &[ReviewEvent]) -> String {
                 let body: String = c.body.chars().take(BODY_CHARS).collect();
                 let task = c
                     .task
-                    .as_deref()
+                    .as_ref()
                     .map(|t| format!(" ({t})"))
                     .unwrap_or_default();
                 format!(

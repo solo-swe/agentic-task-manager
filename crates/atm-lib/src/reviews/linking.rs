@@ -5,7 +5,7 @@ use super::{
     StatusCommand, Task, Value, Vocabulary, change_task_status, review_keys, store,
 };
 use atm_common::task::{CodeReviewLink, NoteText};
-use atm_common::{ReviewState, TaskId};
+use atm_common::{ReviewState, TaskHandle, TaskId};
 
 pub(super) fn id_of(task: &Value) -> Option<&str> {
     task.get("id").and_then(Value::as_str)
@@ -56,7 +56,7 @@ pub(super) fn link(
     if ids.is_empty() {
         return Ok(());
     }
-    let entry = CodeReviewLink::new(&header.id.0, &header.reference.0);
+    let entry = CodeReviewLink::new(&header.id, &header.reference);
     project.change(|work| {
         for task in work.tasks().iter_mut() {
             if !task.id().is_some_and(|id| ids.contains(id)) {
@@ -69,8 +69,27 @@ pub(super) fn link(
 }
 
 /// The task IDs of `keys` (keys, old IDs or UUIDs, as a review names its tasks).
-pub(super) fn resolve(project: &Project, keys: &[String]) -> Result<Vec<TaskId>> {
-    keys.iter().map(|k| project.resolve_task(k)).collect()
+pub(super) fn resolve(project: &Project, keys: &[TaskHandle]) -> Result<Vec<TaskId>> {
+    keys.iter()
+        .map(|k| project.resolve_task(&k.to_string()))
+        .collect()
+}
+
+/// A task as a person names it for a review (`--task`, the page's task list): its key, with or without the `~` an
+/// older atm printed before a provisional key, an older ID or the UUID. Resolved when the review is changed.
+///
+/// # Errors
+/// `Invalid`: text that can't name a task.
+pub fn task_handle(reference: &str) -> Result<TaskHandle> {
+    TaskHandle::parse(atm_common::keys::without_draft_mark(reference))
+}
+
+/// Each of the tasks a person named, as [`task_handle`] reads it.
+///
+/// # Errors
+/// `Invalid`: the first that can't name a task.
+pub fn task_handles(references: &[String]) -> Result<Vec<TaskHandle>> {
+    references.iter().map(|t| task_handle(t)).collect()
 }
 
 /// The task IDs a review in `reviews` names: each key as the review meant it (ATM-630, [`review_keys::task_of`]), so
@@ -123,17 +142,17 @@ pub(crate) enum Opening {
 }
 
 /// The open review, other than a draft or a live one, that already carries `task`'s review, if one does.
-pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<String>> {
+pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<ReviewRef>> {
     let reviews = store(project)?;
     for reference in task.code_reviews().filter_map(CodeReviewLink::reference) {
-        let Ok(found) = reviews.get_review(&ReviewRef(reference.to_string())) else {
+        let Ok(found) = reviews.get_review(reference) else {
             continue;
         };
         if matches!(
             found.header.status,
             Status::Waiting | Status::ChangesRequested
         ) {
-            return Ok(Some(reference.to_string()));
+            return Ok(Some(reference.clone()));
         }
     }
     Ok(None)

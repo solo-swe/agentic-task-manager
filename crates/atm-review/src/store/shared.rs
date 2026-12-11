@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use atm_common::Result;
 use atm_common::subscription::{OnChange, Subscription};
+use atm_common::{Result, TaskHandle};
 
 use super::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
 use crate::folder::UnreadableFolder;
@@ -45,7 +45,7 @@ macro_rules! held_store {
                 let $this = self;
                 $get_mut.edit_summary(id, title, summary)
             }
-            fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()> {
+            fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
                 let $this = self;
                 $get_mut.set_tasks(id, tasks)
             }

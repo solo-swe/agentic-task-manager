@@ -4,8 +4,8 @@
 use atm_common::Error;
 
 use super::{
-    Draft, DraftUpdate, Drafts, NewDraft, Place, add_draft_in, list_drafts_in, remove_draft_in,
-    send_drafts_in, update_draft_in,
+    Draft, DraftId, DraftUpdate, Drafts, NewDraft, Place, add_draft_in, list_drafts_in,
+    remove_draft_in, send_drafts_in, update_draft_in,
 };
 use crate::project::Project;
 use crate::review_requests::{NewComment, add_comment};
@@ -62,7 +62,7 @@ fn a_draft_comment_is_placed_on_the_latest_round_unless_one_is_named() {
     assert_eq!(
         first,
         Draft {
-            id: "d1".into(),
+            id: DraftId("d1".to_string()),
             at: atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap(),
             body: "On it.".into(),
             place: Place::Comment {
@@ -80,7 +80,7 @@ fn a_draft_comment_is_placed_on_the_latest_round_unless_one_is_named() {
         round: Some(1),
         ..draft("Round one.")
     };
-    assert_eq!(add_draft_in(&p, &cr1(), named, &drafts).unwrap().id, "d2");
+    assert_eq!(add_draft_in(&p, &cr1(), named, &drafts).unwrap().id.0, "d2");
     let missing = NewDraft {
         round: Some(5),
         ..draft("x")
@@ -111,14 +111,19 @@ fn a_draft_reply_is_placed_by_the_comment_it_answers() {
     let (dir, p) = (TestDir::new(), reviewed());
     let drafts = Drafts::at(dir.path());
     let reply = NewDraft {
-        reply_to: Some("c1".into()),
+        reply_to: Some(atm_common::review::CommentId("c1".to_string())),
         ..draft("Because.")
     };
     let added = add_draft_in(&p, &cr1(), reply, &drafts).unwrap();
-    assert_eq!(added.place, Place::Reply { to: "c1".into() });
+    assert_eq!(
+        added.place,
+        Place::Reply {
+            to: atm_common::review::CommentId("c1".to_string())
+        }
+    );
     assert!(!added.is_top_level(), "a reply opens no chain");
     let placed = NewDraft {
-        reply_to: Some("c1".into()),
+        reply_to: Some(atm_common::review::CommentId("c1".to_string())),
         path: Some("a.rs".into()),
         ..draft("x")
     };
@@ -129,7 +134,7 @@ fn a_draft_reply_is_placed_by_the_comment_it_answers() {
         "a reply is placed by the comment it answers: give no file, lines, quote or round"
     );
     let to_none = NewDraft {
-        reply_to: Some("c9".into()),
+        reply_to: Some(atm_common::review::CommentId("c9".to_string())),
         ..draft("x")
     };
     assert_eq!(
@@ -183,7 +188,7 @@ fn drafts_are_each_persons_own_and_listed_oldest_first() {
     let ids: Vec<String> = list_drafts_in(&p, &cr1(), &drafts)
         .unwrap()
         .into_iter()
-        .map(|d| d.id)
+        .map(|d| d.id.0)
         .collect();
     assert_eq!(ids, ["d1", "d2"]);
     let ebru = as_actor(p, "Ebru");
@@ -198,7 +203,7 @@ fn a_drafts_text_is_changed_and_a_draft_thrown_away_never_gives_its_number_again
     let changed = update_draft_in(
         &p,
         &cr1(),
-        "d1",
+        &DraftId("d1".into()),
         &DraftUpdate {
             body: "Uno.".into(),
         },
@@ -207,26 +212,36 @@ fn a_drafts_text_is_changed_and_a_draft_thrown_away_never_gives_its_number_again
     .unwrap();
     assert_eq!(changed.body, "Uno.");
     assert_eq!(list_drafts_in(&p, &cr1(), &drafts).unwrap()[0].body, "Uno.");
-    remove_draft_in(&p, &cr1(), "d1", &drafts).unwrap();
+    remove_draft_in(&p, &cr1(), &DraftId("d1".into()), &drafts).unwrap();
     assert_eq!(list_drafts_in(&p, &cr1(), &drafts).unwrap(), Vec::new());
     assert_eq!(
-        add_draft_in(&p, &cr1(), draft("Two."), &drafts).unwrap().id,
+        add_draft_in(&p, &cr1(), draft("Two."), &drafts)
+            .unwrap()
+            .id
+            .0,
         "d2"
     );
     let none = Error::NotFound("you have no draft d9 on CR-1".into());
     assert_eq!(
-        update_draft_in(&p, &cr1(), "d9", &DraftUpdate { body: "x".into() }, &drafts).unwrap_err(),
+        update_draft_in(
+            &p,
+            &cr1(),
+            &DraftId("d9".into()),
+            &DraftUpdate { body: "x".into() },
+            &drafts
+        )
+        .unwrap_err(),
         none
     );
     assert_eq!(
-        remove_draft_in(&p, &cr1(), "d9", &drafts).unwrap_err(),
+        remove_draft_in(&p, &cr1(), &DraftId("d9".into()), &drafts).unwrap_err(),
         none
     );
     assert_eq!(
         update_draft_in(
             &p,
             &cr1(),
-            "d2",
+            &DraftId("d2".into()),
             &DraftUpdate {
                 body: String::new()
             },
@@ -244,7 +259,7 @@ fn drafts_are_sent_in_the_order_written_each_as_its_comment_or_reply_and_unfinis
     let drafts = Drafts::at(dir.path());
     add_draft_in(&p, &cr1(), draft("On it."), &drafts).unwrap();
     let reply = NewDraft {
-        reply_to: Some("c1".into()),
+        reply_to: Some(atm_common::review::CommentId("c1".to_string())),
         ..draft("Because.")
     };
     add_draft_in(&p, &cr1(), reply, &drafts).unwrap();
@@ -257,7 +272,7 @@ fn drafts_are_sent_in_the_order_written_each_as_its_comment_or_reply_and_unfinis
     assert_eq!(sent.len(), 2);
     let left = list_drafts_in(&p, &cr1(), &drafts).unwrap();
     assert_eq!(
-        (left.len(), left[0].id.as_str(), left[0].unfinished),
+        (left.len(), left[0].id.0.as_str(), left[0].unfinished),
         (1, "d3", true)
     );
     let sent_review = review(&p, "CR-1");
@@ -283,7 +298,7 @@ fn a_draft_that_cant_be_sent_is_kept_with_those_after_it_and_named() {
     let left: Vec<String> = list_drafts_in(&hakan, &cr1(), &drafts)
         .unwrap()
         .into_iter()
-        .map(|d| d.id)
+        .map(|d| d.id.0)
         .collect();
     assert_eq!(left, ["d1", "d2"]);
 }

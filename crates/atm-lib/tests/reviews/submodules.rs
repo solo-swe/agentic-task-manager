@@ -48,7 +48,7 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
         NewReview {
             title: "Moved on".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: None,
             reviewers: Vec::new(),
             status: Status::Waiting,
@@ -127,7 +127,7 @@ fn a_submodule_only_moved_shows_as_the_submodule_at_its_commit() {
         NewReview {
             title: "Moved".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: None,
             reviewers: Vec::new(),
             status: Status::Waiting,

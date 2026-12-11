@@ -46,6 +46,7 @@ pub struct ReviewOpening {
     pub title: String,
     #[serde(default)]
     pub summary: String,
+    /// Each as a person names it ([`crate::reviews::task_handle`])
     #[serde(default)]
     pub tasks: Vec<String>,
     #[serde(default)]
@@ -144,6 +145,7 @@ pub struct ReviewClosing {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewTasks {
+    /// Each as a person names it ([`crate::reviews::task_handle`])
     pub tasks: Vec<String>,
 }
 

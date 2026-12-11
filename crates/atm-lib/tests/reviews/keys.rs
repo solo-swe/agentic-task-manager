@@ -11,7 +11,10 @@ fn a_review_names_a_provisional_task_by_its_key_and_its_decision_reaches_it() {
     let mut project = keyed(&dir.0, "claude:1");
     // Named as atm prints it, with the mark: the key itself
     let header = open_review(&mut project, &["~ATM-12", "ATM-11"]);
-    assert_eq!(header.tasks, ["ATM-12", "ATM-11"]);
+    assert_eq!(
+        header.tasks,
+        ["ATM-12", "ATM-11"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     let text = std::fs::read_to_string(
         std::fs::read_dir(dir.0.join(".agentic-task-manager/reviews"))
             .unwrap()
@@ -41,7 +44,12 @@ fn a_decision_that_cant_reach_a_named_task_isnt_recorded_and_says_why() {
     let header = open_review(&mut project, &["ATM-12"]);
     // The task is gone from the project (a hand edit, a branch that dropped it)
     let mut store = atm_lib::reviews::store(&project).unwrap();
-    store.set_tasks(&header.id, vec!["ATM-99".into()]).unwrap();
+    store
+        .set_tasks(
+            &header.id,
+            vec![atm_common::TaskHandle::parse("ATM-99").unwrap()],
+        )
+        .unwrap();
     let mut hakan = reopen(&dir.0, "Hakan");
     let error =
         atm_lib::reviews::submit(&mut hakan, &header.reference, Verdict::Approve, None, None)
@@ -103,7 +111,11 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark() 
         number: 1,
         title: "T".into(),
         status: Status::Waiting,
-        tasks: keys.iter().map(|k| (*k).to_string()).collect(),
+        // As review.md is read: an old mark dropped
+        tasks: keys
+            .iter()
+            .map(|k| atm_lib::reviews::task_handle(k).unwrap())
+            .collect(),
         author: None,
         reviewers: Vec::new(),
         created: atm_common::Instant::EPOCH,
@@ -111,7 +123,12 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark() 
     };
     // Without its review's folder to read (review_keys' tests read one), a key resolves as every command's does
     let names = |keys: &[&str], wanted: &str| {
-        atm_lib::reviews::names_task(&project, None, &header(keys), wanted)
+        atm_lib::reviews::names_task(
+            &project,
+            None,
+            &header(keys),
+            &atm_common::TaskHandle::parse(wanted).unwrap(),
+        )
     };
     // Its key then, an alias now: the task, by its key now; with an old review's mark too
     assert!(names(&["ATM-9"], "ATM-14"));
@@ -124,10 +141,12 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark() 
     assert!(!names(&["ATM-99"], "ATM-14"));
     assert_eq!(
         atm_lib::reviews::task_reference(&project, "ATM-99"),
-        "ATM-99"
+        Some(atm_common::TaskHandle::parse("ATM-99").unwrap())
     );
     assert_eq!(
         atm_lib::reviews::task_reference(&project, "~ATM-9"),
-        "ATM-14"
+        Some(atm_common::TaskHandle::parse("ATM-14").unwrap())
     );
+    // Text that can't name a task names none
+    assert_eq!(atm_lib::reviews::task_reference(&project, "no task"), None);
 }

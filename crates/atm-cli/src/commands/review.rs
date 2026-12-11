@@ -148,11 +148,19 @@ fn reference(review: &str) -> ReviewRef {
     ReviewRef(review.to_string())
 }
 
+/// A review's tasks as a line lists them: `ATM-1, ATM-2`
+fn task_list(tasks: &[atm_common::TaskHandle]) -> String {
+    tasks
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 fn summary_line(header: &ReviewHeader) -> String {
     let tasks = if header.tasks.is_empty() {
         String::new()
     } else {
-        format!(" · {}", header.tasks.join(", "))
+        format!(" · {}", task_list(&header.tasks))
     };
     format!(
         "{} · {} · {}{tasks}",

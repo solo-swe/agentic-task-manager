@@ -1,7 +1,8 @@
 //! What the listeners tell (§3.9): a comment heard, a decision, and what a wait ends with. Printed one object a line
 //! with `--json` (I30), and in words for people and for the agent's hook.
 
-use atm_common::Instant;
+use atm_common::review::{ChainId, CommentId, ReviewRef};
+use atm_common::{Instant, TaskHandle};
 use serde::Serialize;
 
 use super::{Chain, Comment, ReviewHeader, Status};
@@ -30,14 +31,14 @@ impl CommentKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HeardComment {
     /// The review's reference, `CR-12`.
-    pub review: String,
+    pub review: ReviewRef,
     /// The task of the agent's it is about, when a watch knows it.
-    pub task: Option<String>,
-    pub chain: String,
-    pub comment: String,
+    pub task: Option<TaskHandle>,
+    pub chain: ChainId,
+    pub comment: CommentId,
     pub kind: CommentKind,
     /// The comment it answers; none for one that starts its chain.
-    pub reply_to: Option<String>,
+    pub reply_to: Option<CommentId>,
     pub author: Actor,
     pub at: Instant,
     pub path: Option<String>,
@@ -51,19 +52,19 @@ impl HeardComment {
         chain: &Chain,
         comment: &Comment,
         reply_to: Option<&Comment>,
-        task: Option<&str>,
+        task: Option<&TaskHandle>,
     ) -> Self {
         Self {
-            review: review.reference.0.clone(),
-            task: task.map(str::to_owned),
-            chain: chain.id.0.clone(),
-            comment: comment.id.0.clone(),
+            review: review.reference.clone(),
+            task: task.cloned(),
+            chain: chain.id.clone(),
+            comment: comment.id.clone(),
             kind: if comment.poke {
                 CommentKind::Poke
             } else {
                 CommentKind::Comment
             },
-            reply_to: reply_to.map(|c| c.id.0.clone()),
+            reply_to: reply_to.map(|c| c.id.clone()),
             author: comment.author.clone(),
             at: comment.at,
             path: chain.anchor.path.clone(),
@@ -75,7 +76,7 @@ impl HeardComment {
     /// ` (T-1)`, or nothing.
     fn task_part(&self) -> String {
         self.task
-            .as_deref()
+            .as_ref()
             .map(|t| format!(" ({t})"))
             .unwrap_or_default()
     }
@@ -108,8 +109,8 @@ impl HeardComment {
 /// A decision heard: the review's new status; its words, if it had some, came as a comment just before.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HeardDecision {
-    pub review: String,
-    pub task: Option<String>,
+    pub review: ReviewRef,
+    pub task: Option<TaskHandle>,
     /// `approved`, `changes_requested` or `closed`.
     pub decision: Status,
     pub at: Instant,
@@ -117,10 +118,10 @@ pub struct HeardDecision {
 }
 
 impl HeardDecision {
-    pub(super) fn of(review: &ReviewHeader, task: Option<&str>) -> Self {
+    pub(super) fn of(review: &ReviewHeader, task: Option<&TaskHandle>) -> Self {
         Self {
-            review: review.reference.0.clone(),
-            task: task.map(str::to_owned),
+            review: review.reference.clone(),
+            task: task.cloned(),
             decision: review.status,
             at: review.updated,
             title: review.title.clone(),
@@ -162,7 +163,7 @@ impl ReviewEvent {
                 "{}{}: {}",
                 d.review,
                 d.task
-                    .as_deref()
+                    .as_ref()
                     .map(|t| format!(" ({t})"))
                     .unwrap_or_default(),
                 d.said()

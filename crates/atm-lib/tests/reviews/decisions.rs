@@ -14,7 +14,10 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
         NewReview {
             title: "Both".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into(), "T-2".into()],
+            tasks: vec![
+                atm_common::TaskHandle::parse("T-1").unwrap(),
+                atm_common::TaskHandle::parse("T-2").unwrap(),
+            ],
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: Status::Waiting,
@@ -100,7 +103,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
         NewReview {
             title: "One".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: Status::Waiting,

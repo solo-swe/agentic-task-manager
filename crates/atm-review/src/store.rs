@@ -2,8 +2,8 @@
 //! them, with one method per thing a review does, so a store on another system can map each to its own calls. The
 //! rules (who may, and when) are [`crate::rules`]', above every store; a store only keeps what it is given.
 
-use atm_common::Result;
 use atm_common::subscription::{OnChange, Subscription};
+use atm_common::{Result, TaskHandle};
 
 use crate::folder::UnreadableFolder;
 
@@ -52,7 +52,7 @@ pub trait ReviewStore {
     ///
     /// # Errors
     /// No such review, or it can't be written.
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()>;
+    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()>;
 
     /// Name whose change it is (a review whose author wasn't known when it was opened).
     ///

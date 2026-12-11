@@ -4,7 +4,7 @@ use clap::Subcommand;
 
 use super::{
     Actor, Change, Context, NewReview, Result, ReviewStore, Status, Value, WorkingFolder, json,
-    new_round, print_json, reference, reviews, summary_line,
+    new_round, print_json, reference, reviews, summary_line, task_list,
 };
 
 /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
@@ -116,7 +116,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 NewReview {
                     title,
                     summary,
-                    tasks,
+                    tasks: reviews::task_handles(&tasks)?,
                     author: Some(author),
                     reviewers: reviewers.into_iter().map(Actor::from).collect(),
                     status: if draft {
@@ -157,7 +157,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 NewReview {
                     title,
                     summary: String::new(),
-                    tasks,
+                    tasks: reviews::task_handles(&tasks)?,
                     // A person opening it reviews an agent's work: atm-lib names the author (§3.5)
                     author: Some(author),
                     reviewers: reviewers.into_iter().map(Actor::from).collect(),
@@ -229,6 +229,10 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                 println!("[dry-run] would change {review}'s tasks");
                 return Ok(0);
             }
+            let (add, remove) = (
+                reviews::task_handles(&add)?,
+                reviews::task_handles(&remove)?,
+            );
             let header = reviews::set_tasks(project, &reference(&review), &add, &remove)?;
             if ctx.json {
                 print_json(&as_json!(&header));
@@ -239,7 +243,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
                     if header.tasks.is_empty() {
                         "no tasks".into()
                     } else {
-                        header.tasks.join(", ")
+                        task_list(&header.tasks)
                     }
                 );
             }

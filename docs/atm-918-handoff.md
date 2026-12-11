@@ -1105,6 +1105,29 @@ From ATM-925's audit: no ID or reference in the inbox model kept as text.
 - The CLI prints an absent actor or status blank, as it did an empty one (`or_blank`); REST and `--json` output are
   unchanged (each type serializes as its text).
 
+## ATM-940: code reviews typed
+
+No review ID, reference or status kept as text in atm-lib's API.
+- A task's `CodeReviewLink` (atm-common) keeps its `id` as a `ReviewId` and its `ref` as a `ReviewRef`, read leniently
+  as every record is (a value that isn't text reads as absent); `CodeReviewLink::new` takes both typed.
+- atm-lib's `CodeReviewStatuses` (the `review_statuses` a task's view serves) is keyed by `ReviewId`, its status a
+  `CodeReviewStanding`: a review's `Status`, or `Unreadable` for a review atm can't read. A `ReviewLink`'s status is
+  one too. Both serialize as the names they had, so REST and `--json` are unchanged.
+- A review's tasks are `TaskHandle`s (ATM-939's): `ReviewHeader.tasks`, `NewReview.tasks`, `ReviewFilter.task`, the
+  store's `set_tasks`, `TaskNames` (a round's own and others' tasks), `reviews::set_tasks`, `task_reference` (now an
+  `Option`: none for text that can't name a task, and a list filtered by such text lists no review), `key_now`,
+  `names_task`, `review_keys::task_of`, the listener's `Work` and its watch state's sets. review.md's tasks are read
+  as handles, an older atm's `~` dropped; a task that is neither a key nor an ID can't be read (`files.rs`).
+- A person's text is parsed once at the edge: `reviews::task_handle` (and `task_handles`) drops the mark and parses;
+  the CLI's `--task`, `--add` and `--remove`, the page's `ReviewOpening` and `ReviewTasks` (kept as the page's text,
+  so an old `~KEY` still reads) go through it. `reviews::handle_of` names a task as a review does (its key, else its
+  ID).
+- What a watch tells (`HeardComment`, `HeardDecision`) keeps its review as a `ReviewRef`, its chain a `ChainId`, its
+  comments `CommentId`s and its task a `TaskHandle`; `WatchState`'s open and changed reviews and the reminder's are
+  `ReviewRef`s; `awaited_reviews` and `waiting_review` give `ReviewRef`s.
+- A reviewer's draft has a `DraftId` (`review_drafts`: `update_draft`, `remove_draft`, the REST route's segment, the
+  app's commands), and a draft reply's `reply_to` and `Place::Reply.to` are `CommentId`s.
+
 ## The stores' contracts
 
 Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

@@ -72,11 +72,18 @@ fn its_tasks_are_changed_by_its_author_or_a_reviewer() {
             .is_err()
     );
     reviews
-        .set_tasks(&cr(1), vec!["ATM-482".into(), "ATM-483".into()], &hakan())
+        .set_tasks(
+            &cr(1),
+            vec![
+                atm_common::TaskHandle::parse("ATM-482").unwrap(),
+                atm_common::TaskHandle::parse("ATM-483").unwrap(),
+            ],
+            &hakan(),
+        )
         .unwrap();
     assert_eq!(
         reviews.store().get_review(&cr(1)).unwrap().header.tasks,
-        ["ATM-482", "ATM-483"]
+        ["ATM-482", "ATM-483"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
     );
 }
 
@@ -292,11 +299,11 @@ fn its_tasks_are_changed_by_its_author_too_even_to_none() {
     reviews.set_tasks(&cr(1), Vec::new(), &agent()).unwrap();
     assert_eq!(
         reviews.store().get_review(&cr(1)).unwrap().header.tasks,
-        Vec::<String>::new()
+        Vec::<atm_common::TaskHandle>::new()
     );
     assert!(is_refused(&reviews.set_tasks(
         &cr(1),
-        vec!["ATM-1".into()],
+        vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
         &someone()
     )));
 }

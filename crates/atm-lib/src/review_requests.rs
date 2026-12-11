@@ -14,7 +14,7 @@ pub use bodies::{
     ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, RulesOverride, request_from,
 };
 
-use atm_common::{Error, Result};
+use atm_common::{Error, Result, TaskHandle};
 
 use crate::project::Project;
 use crate::reviews::{
@@ -65,7 +65,7 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
         NewReview {
             title: checked_text("the title", &opening.title)?.to_string(),
             summary: opening.summary,
-            tasks: opening.tasks,
+            tasks: reviews::task_handles(&opening.tasks)?,
             author: Some(by),
             reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
             status: match opening.start {
@@ -286,16 +286,16 @@ pub fn set_review_tasks(
     review: &ReviewRef,
     wanted: &ReviewTasks,
 ) -> Result<ReviewHeader> {
+    let wanted = reviews::task_handles(&wanted.tasks)?;
     let now = reviews::store(project)?.get_review(review)?.header.tasks;
-    let add: Vec<String> = wanted
-        .tasks
+    let add: Vec<TaskHandle> = wanted
         .iter()
         .filter(|t| !now.contains(t))
         .cloned()
         .collect();
-    let remove: Vec<String> = now
+    let remove: Vec<TaskHandle> = now
         .iter()
-        .filter(|t| !wanted.tasks.contains(t))
+        .filter(|t| !wanted.contains(t))
         .cloned()
         .collect();
     reviews::set_tasks(project, review, &add, &remove)

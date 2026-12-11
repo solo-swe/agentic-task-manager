@@ -7,7 +7,7 @@
 //! moves to a later round through the change between the two: the lines around it move it; inside a changed part its
 //! quote finds it again; else it has **drifted**, shown at its last place, with the round and lines it was made on.
 
-use atm_common::{Error, Instant, Result, TASK_DIR};
+use atm_common::{Error, Instant, Result, TASK_DIR, TaskHandle};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
 use crate::model::{
@@ -495,17 +495,17 @@ fn own_commits_applied<S: RoundDiffs + ?Sized>(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskNames {
     /// The review's tasks.
-    pub own: Vec<String>,
+    pub own: Vec<TaskHandle>,
     /// Every other task of the project.
-    pub others: Vec<String>,
+    pub others: Vec<TaskHandle>,
 }
 
 impl TaskNames {
     /// Whether a commit with this message is other work: it names another task and none of the review's.
     #[must_use]
     pub fn other_work(&self, message: &str) -> bool {
-        !self.own.iter().any(|name| mentions(message, name))
-            && self.others.iter().any(|name| mentions(message, name))
+        let named = |tasks: &[TaskHandle]| tasks.iter().any(|t| mentions(message, &t.to_string()));
+        !named(&self.own) && named(&self.others)
     }
 }
 

@@ -2,6 +2,7 @@
 //! or chains to list.
 
 use super::{Actor, FileChange, Patch, RoundKind, Status};
+use crate::TaskHandle;
 
 /// A new review (§3.2): its header's fields, and its first round.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,8 +11,8 @@ pub struct NewReview {
     pub title: String,
     /// The author's summary, in Markdown.
     pub summary: String,
-    /// The keys of the tasks it reviews.
-    pub tasks: Vec<String>,
+    /// The tasks it reviews, each by its key (its ID in a project without keys).
+    pub tasks: Vec<TaskHandle>,
     /// Whose change it is; none when not known yet (see `ReviewHeader::author`).
     pub author: Option<Actor>,
     /// Who decides it; empty: anyone but the author.
@@ -43,7 +44,7 @@ pub struct ReviewFilter {
     /// Only these statuses (none: any).
     pub statuses: Vec<Status>,
     /// Only reviews of this task (its key).
-    pub task: Option<String>,
+    pub task: Option<TaskHandle>,
 }
 
 /// Which chains to list; the default lists them all.

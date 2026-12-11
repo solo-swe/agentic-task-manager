@@ -331,7 +331,8 @@ pub(super) fn run_draft(
     ctx: Context,
     folder: &mut WorkingFolder,
 ) -> Result<u8> {
-    use atm_lib::review_drafts::{self as drafts, DraftUpdate, NewDraft};
+    use atm_lib::review_drafts::{self as drafts, DraftId, DraftUpdate, NewDraft};
+    use atm_lib::reviews::CommentId;
     let cwd = folder.path();
     match command {
         DraftCommand::Add {
@@ -347,7 +348,7 @@ pub(super) fn run_draft(
         } => {
             let project = folder.project_as(agent.as_deref())?;
             let new = NewDraft {
-                reply_to,
+                reply_to: reply_to.map(CommentId),
                 path: file,
                 lines: lines.as_deref().map(parse_lines).transpose()?,
                 side: if old { Side::Old } else { Side::New },
@@ -392,7 +393,8 @@ pub(super) fn run_draft(
             if ctx.dry(&format!("change {draft} on {review}")) {
                 return Ok(0);
             }
-            let changed = drafts::update_draft(project, &reference(&review), &draft, &update)?;
+            let changed =
+                drafts::update_draft(project, &reference(&review), &DraftId(draft), &update)?;
             if ctx.json {
                 print_json(&as_json!(&changed));
             } else {
@@ -408,7 +410,7 @@ pub(super) fn run_draft(
             if ctx.dry(&format!("remove {draft} from {review}")) {
                 return Ok(0);
             }
-            drafts::remove_draft(project, &reference(&review), &draft)?;
+            drafts::remove_draft(project, &reference(&review), &DraftId(draft.clone()))?;
             if ctx.json {
                 print_json(&json!({ "review": review, "draft": draft, "removed": true }));
             } else {

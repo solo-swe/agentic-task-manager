@@ -197,7 +197,7 @@ fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
             atm_lib::reviews::NewReview {
                 title: "The change".into(),
                 summary: String::new(),
-                tasks: vec!["T-1".into()],
+                tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
                 author: Some("claude:1".into()),
                 reviewers: vec!["Hakan".into()],
                 status: Status::Draft,

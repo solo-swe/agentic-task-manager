@@ -404,7 +404,7 @@ mod tests {
             number: 7,
             title: title.into(),
             status,
-            tasks: vec!["ATM-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
             author: Some(Actor::from("claude:A")),
             reviewers: Vec::new(),
             created: at_time(T1),
@@ -711,13 +711,19 @@ mod tests {
         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
         // Ours changed the tasks and the summary (earlier); theirs changed the reviewers and the title (later)
         let mut our_header = header(Status::Waiting, "Title", T2);
-        our_header.tasks = vec!["ATM-1".into(), "ATM-2".into()];
+        our_header.tasks = vec![
+            atm_common::TaskHandle::parse("ATM-1").unwrap(),
+            atm_common::TaskHandle::parse("ATM-2").unwrap(),
+        ];
         let ours = review_md::write(&our_header, "Summary, ours.").unwrap();
         let mut their_header = header(Status::Waiting, "Retitled", T3);
         their_header.reviewers = vec![Actor::from("Ana")];
         let theirs = review_md::write(&their_header, "Summary.").unwrap();
         let (h, s) = merged(&base, &ours, &theirs);
-        assert_eq!(h.tasks, ["ATM-1", "ATM-2"]);
+        assert_eq!(
+            h.tasks,
+            ["ATM-1", "ATM-2"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+        );
         assert_eq!(h.reviewers, [Actor::from("Ana")]);
         assert_eq!(h.title, "Retitled");
         assert_eq!(s, "Summary, ours.");

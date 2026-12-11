@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use atm_common::Instant;
+use atm_common::review::ReviewRef;
+use atm_common::{Instant, TaskHandle};
 
 use super::{
     Actor, HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore,
@@ -92,19 +93,19 @@ pub struct WatchState {
     pub running: bool,
     /// Without one: the reviews of its work not decided yet (its own, or naming a task it worked), what a watch would
     /// tell it about, by number.
-    pub open: Vec<String>,
+    pub open: Vec<ReviewRef>,
     /// Of those, the ones changed since its last watch stopped: a comment or a decision it hasn't been told. None
     /// before its first watch (that one starts from then).
-    pub since_last_watch: Vec<String>,
+    pub since_last_watch: Vec<ReviewRef>,
 }
 
 /// The open reviews of `me`'s work among `headers`, and those of them changed after `last_watch`.
 pub(super) fn open_and_changed(
     headers: &[ReviewHeader],
-    mine: &HashSet<String>,
+    mine: &HashSet<TaskHandle>,
     me: &Actor,
     last_watch: Option<Instant>,
-) -> (Vec<String>, Vec<String>) {
+) -> (Vec<ReviewRef>, Vec<ReviewRef>) {
     let mut open: Vec<&ReviewHeader> = headers
         .iter()
         .filter(|h| h.status.in_play())
@@ -116,12 +117,9 @@ pub(super) fn open_and_changed(
     let changed = open
         .iter()
         .filter(|h| last_watch.is_some_and(|at| h.updated > at))
-        .map(|h| h.reference.0.clone())
+        .map(|h| h.reference.clone())
         .collect();
-    (
-        open.iter().map(|h| h.reference.0.clone()).collect(),
-        changed,
-    )
+    (open.iter().map(|h| h.reference.clone()).collect(), changed)
 }
 
 /// Whether `me`'s reviews are watched now, and if not, what is open and what changed since its last watch. Cheap
@@ -142,12 +140,12 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     for header in &mut headers {
         keyed_now(project, &store, header);
     }
-    let mine: HashSet<String> = project
+    let mine: HashSet<TaskHandle> = project
         .store()
         .list_tasks()?
         .iter()
         .filter(|t| t.started_by() == Some(&*me) || t.completed_by() == Some(&*me))
-        .map(|t| project.task_key(t))
+        .filter_map(|t| reviews::handle_of(project, t))
         .collect();
     // The last watch stopped when it last wrote its cursor
     let last_watch = std::fs::metadata(&cursor)
@@ -167,11 +165,11 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Reminder {
     at: i64,
-    pub(super) changed: Vec<String>,
+    pub(super) changed: Vec<ReviewRef>,
 }
 
 impl Reminder {
-    pub(super) fn new(at: Instant, changed: Vec<String>) -> Self {
+    pub(super) fn new(at: Instant, changed: Vec<ReviewRef>) -> Self {
         Self {
             at: at.unix_seconds(),
             changed,
@@ -206,18 +204,24 @@ pub(super) fn reminder_for(
     {
         return None;
     }
+    let listed = |refs: &[ReviewRef]| {
+        refs.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let n = state.open.len();
     let open = if n <= 3 {
-        state.open.join(", ")
+        listed(&state.open)
     } else {
-        format!("{}, … {}", state.open[..2].join(", "), state.open[n - 1])
+        format!("{}, … {}", listed(&state.open[..2]), state.open[n - 1])
     };
     let changed = if state.since_last_watch.is_empty() {
         String::new()
     } else {
         format!(
             "; changed since your last watch: {}",
-            state.since_last_watch.join(", ")
+            listed(&state.since_last_watch)
         )
     };
     Some(format!(

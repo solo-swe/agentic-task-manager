@@ -949,7 +949,11 @@ mod tests {
             TaskHandle::Key(TaskKey::parse("ATM-7").unwrap())
         );
         for id in ["T-1", "atm-007", "0193-a"] {
-            assert_eq!(handle(id), TaskHandle::Id(TaskId::parse(id).unwrap()), "{id}");
+            assert_eq!(
+                handle(id),
+                TaskHandle::Id(TaskId::parse(id).unwrap()),
+                "{id}"
+            );
         }
         for text in ["ATM-7", "atm-7", "T-1"] {
             assert_eq!(handle(text).to_string(), text);

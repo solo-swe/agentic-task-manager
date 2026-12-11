@@ -2,9 +2,14 @@
 
 use std::time::Duration;
 
-use atm_common::Instant;
+use atm_common::{Instant, TaskHandle};
 
 use super::*;
+
+/// Reviews as a watch names them
+fn refs(names: &[&str]) -> Vec<ReviewRef> {
+    names.iter().map(|r| ReviewRef((*r).to_string())).collect()
+}
 
 #[test]
 fn a_watch_lease_holds_until_its_time_and_a_missing_or_broken_one_never() {
@@ -80,21 +85,21 @@ fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_chang
         header(7, Status::Closed, "claude:me", &[], "2026-11-19T06:00:00Z"),
         header(8, Status::Draft, "claude:me", &[], "2026-11-19T06:00:00Z"),
     ];
-    let mine: HashSet<String> = ["ATM-1".to_string()].into();
+    let mine: HashSet<TaskHandle> = [TaskHandle::parse("ATM-1").unwrap()].into();
     let (open, changed) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), Some(at));
-    assert_eq!(open, ["CR-2", "CR-3", "CR-4"]);
+    assert_eq!(open, refs(&["CR-2", "CR-3", "CR-4"]));
     // Changed after the last watch only: CR-3 at that very time was told
-    assert_eq!(changed, ["CR-4"]);
+    assert_eq!(changed, refs(&["CR-4"]));
     // Before any watch, nothing counts as changed since one
     let (_, none) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), None);
-    assert_eq!(none, Vec::<String>::new());
+    assert_eq!(none, Vec::<ReviewRef>::new());
     let (theirs, _) = open_and_changed(
         &headers,
         &HashSet::new(),
         &Actor::from("claude:other"),
         Some(at),
     );
-    assert_eq!(theirs, ["CR-5"]);
+    assert_eq!(theirs, refs(&["CR-5"]));
 }
 
 #[test]
@@ -102,12 +107,10 @@ fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_t
  {
     let state = |running: bool, open: &[&str], changed: &[&str]| WatchState {
         running,
-        open: open.iter().map(|r| (*r).to_string()).collect(),
-        since_last_watch: changed.iter().map(|r| (*r).to_string()).collect(),
+        open: refs(open),
+        since_last_watch: refs(changed),
     };
-    let at = |at: Instant, changed: &[&str]| {
-        Reminder::new(at, changed.iter().map(|r| (*r).to_string()).collect())
-    };
+    let at = |at: Instant, changed: &[&str]| Reminder::new(at, refs(changed));
     let now = Instant::from_unix_seconds(10_000);
     let minute = Duration::from_secs(60);
     // A watch runs, or nothing of its is open: nothing said

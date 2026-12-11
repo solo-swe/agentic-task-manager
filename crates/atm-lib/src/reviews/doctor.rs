@@ -1,10 +1,10 @@
 //! `atm doctor`'s checks of the reviews and the tasks they name, and what a task's move to review asks of them.
 
-use atm_common::{ReviewState, TaskId, Vocabulary};
+use atm_common::{ReviewState, TaskHandle, TaskId, Vocabulary};
 
 use super::{
-    Kind, Project, ReviewFilter, ReviewHeader, ReviewStore, Status, Value, id_of, key_of_id,
-    kind_of, names_task, store, task_reference,
+    Kind, Project, ReviewFilter, ReviewHeader, ReviewRef, ReviewStore, Status, Value, id_of,
+    key_of_id, kind_of, names_task, store, task_reference,
 };
 
 /// The states of a review a task waits on (ATM-770): waiting, live, or sent back (a draft puts no task in review)
@@ -15,14 +15,14 @@ const AWAITED: [Status; 3] = [Status::Waiting, Status::Live, Status::ChangesRequ
 ///
 /// # Errors
 /// The reviews can't be read.
-pub fn awaited_reviews(project: &Project, id: &TaskId) -> atm_common::Result<Vec<String>> {
+pub fn awaited_reviews(project: &Project, id: &TaskId) -> atm_common::Result<Vec<ReviewRef>> {
     let reviews = store(project)?;
     let key = key_of_id(project, id);
     Ok(reviews
         .list_reviews(&ReviewFilter::default())?
         .into_iter()
         .filter(|h| AWAITED.contains(&h.status) && names_task(project, Some(&*reviews), h, &key))
-        .map(|h| h.reference.0)
+        .map(|h| h.reference)
         .collect())
 }
 
@@ -54,7 +54,9 @@ fn stranded(
         {
             continue;
         }
-        let key = task_reference(project, id);
+        let Some(key) = task_reference(project, id) else {
+            continue;
+        };
         let awaited = headers
             .iter()
             .any(|h| AWAITED.contains(&h.status) && names_task(project, Some(reviews), h, &key));
@@ -116,7 +118,7 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
     // The tasks warned of here: the stranded-task warning below doesn't name them again
     let mut warned = std::collections::HashSet::new();
     for header in &headers {
-        let latest: Vec<&String> = header
+        let latest: Vec<&TaskHandle> = header
             .tasks
             .iter()
             .filter(|k| followed.insert((*k).clone()))
@@ -127,7 +129,7 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
             _ => continue,
         };
         for key in latest {
-            let Ok(id) = project.resolve_task(key) else {
+            let Ok(id) = project.resolve_task(&key.to_string()) else {
                 warnings.push(format!(
                     "review {}: it names {key}, which isn't one of the project's tasks",
                     header.reference

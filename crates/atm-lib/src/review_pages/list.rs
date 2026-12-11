@@ -152,13 +152,13 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
         .collect::<Result<Vec<_>>>()?
         .concat();
     let store = reviews::store(project)?;
+    let task = query.task.as_deref().filter(|t| !t.is_empty());
+    let wanted = task.map(|t| reviews::task_reference(project, t));
+    // Text that can't name a task fits no review
+    let no_task = matches!(wanted, Some(None));
     let filter = ReviewFilter {
         statuses,
-        task: query
-            .task
-            .as_deref()
-            .filter(|t| !t.is_empty())
-            .map(|t| reviews::task_reference(project, t)),
+        task: wanted.flatten(),
     };
     // A project in a folder has its reviews in each of its working copies; one without (a project in memory) has its
     // store's only, on no branch
@@ -183,7 +183,7 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
     let (me, words) = (me(project), words(&query.q));
     let mut listed: Vec<ListedReview> = Vec::new();
     for found in found {
-        if !fits(&found.header, found.branch.as_deref(), query) {
+        if no_task || !fits(&found.header, found.branch.as_deref(), query) {
             continue;
         }
         let review = match &mut wholes {

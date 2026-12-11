@@ -24,7 +24,7 @@ fn new_review(title: &str) -> NewReview {
     NewReview {
         title: title.into(),
         summary: "Why and what.".into(),
-        tasks: vec!["ATM-482".into()],
+        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(agent()),
         reviewers: vec![hakan()],
         status: Status::Waiting,

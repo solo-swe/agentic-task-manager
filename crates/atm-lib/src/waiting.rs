@@ -2,6 +2,7 @@
 //! `derived` (`waiting`, `needs_you`, `agent_work`, `review`) and the project summary's needs-you count, so no front end
 //! works it out from the task's fields.
 
+use atm_common::review::{ReviewId, Status};
 use atm_common::task::{CodeReviewLink, Question};
 use atm_common::{BlockedOn, Instant, Kind, ReviewState, Task, TaskReference, Vocabulary};
 use serde::Serialize;
@@ -152,23 +153,54 @@ pub fn in_active_scope(vocab: &Vocabulary, task: &Task) -> bool {
     active.is_none_or(|a| vocab.sprint_of(task).is_some_and(|s| s.id() == a.id()))
 }
 
-/// Where each of a task's code reviews stands, by review ID, in the order the task links them: the review's status
-/// (`draft`, `waiting`, `live`, `changes_requested`, `approved`, `closed`) or `unreadable`. A review this working copy
-/// doesn't have (another branch's) isn't listed. Served as an object.
+/// Where a task's code review stands here: its status, or `unreadable` when this working copy has its folder but can't
+/// read it. Served as the status's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeReviewStanding {
+    Review(Status),
+    Unreadable,
+}
+
+impl CodeReviewStanding {
+    /// Its name as served: the status's (`draft`, `waiting`, `live`, `changes_requested`, `approved`, `closed`), or
+    /// `unreadable`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Review(status) => status.name(),
+            Self::Unreadable => "unreadable",
+        }
+    }
+
+    /// Not decided yet: a draft, waiting, live or sent back.
+    #[must_use]
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Review(status) if Status::OPEN.contains(&status))
+    }
+}
+
+impl Serialize for CodeReviewStanding {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
+/// Where each of a task's code reviews stands, by review ID, in the order the task links them. A review this working
+/// copy doesn't have (another branch's) isn't listed. Served as an object.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CodeReviewStatuses(Vec<(String, &'static str)>);
+pub struct CodeReviewStatuses(Vec<(ReviewId, CodeReviewStanding)>);
 
 impl CodeReviewStatuses {
-    /// Review `id` stands at `status`; a review given again keeps its place.
-    pub fn insert(&mut self, id: &str, status: &'static str) {
+    /// Review `id` stands at `standing`; a review given again keeps its place.
+    pub fn insert(&mut self, id: &ReviewId, standing: CodeReviewStanding) {
         match self.0.iter_mut().find(|(known, _)| known == id) {
-            Some(entry) => entry.1 = status,
-            None => self.0.push((id.to_string(), status)),
+            Some(entry) => entry.1 = standing,
+            None => self.0.push((id.clone(), standing)),
         }
     }
 
     #[must_use]
-    pub fn get(&self, id: &str) -> Option<&'static str> {
+    pub fn get(&self, id: &ReviewId) -> Option<CodeReviewStanding> {
         self.0.iter().find(|(known, _)| known == id).map(|e| e.1)
     }
 
@@ -180,7 +212,7 @@ impl CodeReviewStatuses {
 
 impl Serialize for CodeReviewStatuses {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(self.0.iter().map(|(id, status)| (id, status)))
+        serializer.collect_map(self.0.iter().map(|(id, standing)| (id, standing)))
     }
 }
 
@@ -192,7 +224,7 @@ pub struct ReviewLink {
     #[serde(flatten)]
     pub link: Box<CodeReviewLink>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<&'static str>,
+    pub status: Option<CodeReviewStanding>,
 }
 
 /// The code review `task` waits on: of its linked reviews (`code_reviews`, oldest first), the latest one still open
@@ -211,12 +243,10 @@ pub fn review_of(task: &Task, statuses: &CodeReviewStatuses) -> Option<ReviewLin
             })
         })
         .collect();
-    let open =
-        |s: Option<&str>| matches!(s, Some("draft" | "waiting" | "live" | "changes_requested"));
     links
         .iter()
         .rev()
-        .find(|l| open(l.status))
+        .find(|l| l.status.is_some_and(CodeReviewStanding::is_open))
         .or_else(|| links.last())
         .cloned()
 }

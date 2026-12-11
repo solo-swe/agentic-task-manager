@@ -120,18 +120,30 @@ fn tasks_added_to_a_waiting_review_are_checked_first_and_a_refusal_writes_nothin
     let refused = atm_lib::reviews::set_tasks(
         &mut agent,
         &header.reference,
-        &["T-2".into(), "T-3".into()],
+        &[
+            atm_common::TaskHandle::parse("T-2").unwrap(),
+            atm_common::TaskHandle::parse("T-3").unwrap(),
+        ],
         &[],
     )
     .unwrap_err();
     assert!(refused.to_string().contains("it is blocked"), "{refused}");
     let agent = reopen(&dir.0, "claude:1");
-    assert_eq!(review_of(&agent, &header.reference).header.tasks, ["T-1"]);
+    assert_eq!(
+        review_of(&agent, &header.reference).header.tasks,
+        ["T-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     assert_eq!(task(&agent, "T-2")["status"], "in_progress");
     assert!(task(&agent, "T-2").get("code_reviews").is_none());
     // T-2 alone: added, in review
     let mut agent = reopen(&dir.0, "claude:1");
-    atm_lib::reviews::set_tasks(&mut agent, &header.reference, &["T-2".into()], &[]).unwrap();
+    atm_lib::reviews::set_tasks(
+        &mut agent,
+        &header.reference,
+        &[atm_common::TaskHandle::parse("T-2").unwrap()],
+        &[],
+    )
+    .unwrap();
     let t = task(&reopen(&dir.0, "claude:1"), "T-2");
     assert_eq!(t["status"], "in_review");
 }

@@ -5,7 +5,7 @@
 
 /// `review.md`: the header between `+++` lines, then the author's summary.
 pub mod review_md {
-    use atm_common::{Error, Instant, Result};
+    use atm_common::{Error, Instant, Result, TaskHandle};
     use serde::{Deserialize, Serialize};
     use toml::value::Datetime;
 
@@ -55,6 +55,16 @@ pub mod review_md {
             })
     }
 
+    /// A task the header names: by its key, or its ID in a project without keys; one an earlier atm wrote as people
+    /// read a provisional key (`~CMD-36`, ATM-594) is the same key
+    fn task_of(name: &str) -> Result<TaskHandle> {
+        TaskHandle::parse(name.strip_prefix('~').unwrap_or(name)).map_err(|_| {
+            Error::Invalid(format!(
+                "review.md's header can't be read: its task {name:?} is no task's key or ID"
+            ))
+        })
+    }
+
     fn date(at: Instant, what: &str) -> Result<Datetime> {
         at.to_string()
             .parse()
@@ -81,7 +91,7 @@ pub mod review_md {
             number: header.number,
             title: header.title.clone(),
             status: stored(header.status).to_string(),
-            tasks: header.tasks.clone(),
+            tasks: header.tasks.iter().map(ToString::to_string).collect(),
             author: header.author.as_ref().map(ToString::to_string),
             reviewers: header.reviewers.iter().map(ToString::to_string).collect(),
             created: date(header.created, "creation time")?,
@@ -133,9 +143,9 @@ pub mod review_md {
                 // is the same key
                 tasks: header
                     .tasks
-                    .into_iter()
-                    .map(|t| t.strip_prefix('~').map(str::to_string).unwrap_or(t))
-                    .collect(),
+                    .iter()
+                    .map(|t| task_of(t))
+                    .collect::<Result<_>>()?,
                 author: header.author.map(Actor::from),
                 reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
                 created: instant(&header.created, "creation time")?,

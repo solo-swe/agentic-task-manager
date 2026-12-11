@@ -234,7 +234,7 @@ pub(super) fn look(
                     news.push((
                         comment.at,
                         ordinal,
-                        HeardComment::of(&review.header, chain, comment, parent, task.as_deref()),
+                        HeardComment::of(&review.header, chain, comment, parent, task.as_ref()),
                     ));
                 }
             }
@@ -262,7 +262,7 @@ pub(super) fn look(
             statuses.insert(id, status);
             told.push(ReviewEvent::Decision(HeardDecision::of(
                 &header,
-                task.as_deref(),
+                task.as_ref(),
             )));
         }
     }

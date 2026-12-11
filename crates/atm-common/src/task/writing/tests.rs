@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::coordination::WaitingEntry;
+use crate::review::{ReviewId, ReviewRef};
 use crate::task::{CodeReviewLink, MAX_NOTE, Question};
 use crate::{
     Actor, BlockedOn, CommitSha, Instant, ItemId, Outcome, ReviewState, Task, TaskReference,
@@ -184,7 +185,9 @@ fn a_pull_request_recorded_is_open_until_its_merge_is() {
 
 #[test]
 fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
-    let link = |id: &str, reference: &str| CodeReviewLink::new(id, reference);
+    let link = |id: &str, reference: &str| {
+        CodeReviewLink::new(&ReviewId(id.into()), &ReviewRef(reference.into()))
+    };
     let (first, second) = (link("r1", "CR-1"), link("r2", "CR-2"));
     let stored = |link: &CodeReviewLink| serde_json::to_value(link).unwrap();
     let mut t = task(json!({"id": "T-1"}));
@@ -206,7 +209,10 @@ fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
         t.code_reviews()
             .map(|l| (l.id(), l.reference()))
             .collect::<Vec<_>>(),
-        [(Some("r2"), Some("CR-2"))]
+        [(
+            Some(&ReviewId("r2".into())),
+            Some(&ReviewRef("CR-2".into()))
+        )]
     );
     t.link_code_review(&second, false);
     assert_eq!(json!(t), json!({"id": "T-1"}));

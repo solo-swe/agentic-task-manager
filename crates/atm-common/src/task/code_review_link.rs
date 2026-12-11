@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::json_record::{Layout, json_record, lenient};
+use crate::review::{ReviewId, ReviewRef};
 
 /// A link to a code review, as the task file has it, each field read leniently.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,7 +16,7 @@ pub struct CodeReviewLink {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    id: Option<String>,
+    id: Option<ReviewId>,
     /// What people read: `CR-7` (or `CR-8.1`).
     #[serde(
         rename = "ref",
@@ -23,7 +24,7 @@ pub struct CodeReviewLink {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    reference: Option<String>,
+    reference: Option<ReviewRef>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -33,23 +34,23 @@ json_record!(CodeReviewLink, Serialize);
 impl CodeReviewLink {
     /// The link to the review `id`, read as `reference`.
     #[must_use]
-    pub fn new(id: &str, reference: &str) -> Self {
+    pub fn new(id: &ReviewId, reference: &ReviewRef) -> Self {
         Self {
-            id: Some(id.to_string()),
-            reference: Some(reference.to_string()),
+            id: Some(id.clone()),
+            reference: Some(reference.clone()),
             layout: Layout::default(),
         }
     }
 
     /// The review's UUID.
     #[must_use]
-    pub fn id(&self) -> Option<&str> {
-        self.id.as_deref()
+    pub fn id(&self) -> Option<&ReviewId> {
+        self.id.as_ref()
     }
 
     /// The review as people read it: `CR-7`.
     #[must_use]
-    pub fn reference(&self) -> Option<&str> {
-        self.reference.as_deref()
+    pub fn reference(&self) -> Option<&ReviewRef> {
+        self.reference.as_ref()
     }
 }

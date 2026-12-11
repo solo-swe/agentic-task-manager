@@ -22,7 +22,7 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
         NewReview {
             title: "One".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: Status::Waiting,
@@ -116,7 +116,7 @@ fn the_list_reads_each_review_whole_from_its_own_working_copy() {
         NewReview {
             title: "Elsewhere".into(),
             summary: "A walrus in the worktree.".into(),
-            tasks: vec!["T-2".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-2").unwrap()],
             author: Some("claude:1".into()),
             reviewers: vec!["Hakan".into()],
             status: Status::Waiting,

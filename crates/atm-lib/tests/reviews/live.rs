@@ -274,7 +274,7 @@ fn an_approved_live_review_covers_a_task_until_its_change_moves() {
         NewReview {
             title: "Live".into(),
             summary: String::new(),
-            tasks: vec!["T-1".into()],
+            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
             author: Some("Hakan".into()),
             reviewers: Vec::new(),
             status: Status::Live,

@@ -23,7 +23,7 @@ use crate::reviews::{self, CommentId, ReviewRef, ReviewStore, Side, Status};
 pub struct NewDraft {
     /// The comment it answers: a reply, then, and nothing of a place
     #[serde(default)]
-    pub reply_to: Option<String>,
+    pub reply_to: Option<CommentId>,
     #[serde(default)]
     pub path: Option<String>,
     #[serde(default)]
@@ -62,13 +62,24 @@ pub enum Place {
         round: Option<u32>,
     },
     /// A reply to a comment.
-    Reply { to: String },
+    Reply { to: CommentId },
 }
 
-/// A draft: `d1`, `d2`, … in its review, never reused there.
+/// A draft's ID among a person's drafts on a review: `d1`, `d2`, …, never reused there.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DraftId(pub String);
+
+impl std::fmt::Display for DraftId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A draft, as a person wrote it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
-    pub id: String,
+    pub id: DraftId,
     /// When it was written, or last changed
     pub at: Instant,
     pub body: String,
@@ -245,7 +256,7 @@ pub fn add_draft_in(
                     .into(),
             ));
         }
-        if !found.comments().any(|c| c.id.0 == to) {
+        if !found.comments().any(|c| c.id == to) {
             return Err(Error::NotFound(format!(
                 "{} has no comment {to}",
                 found.header.reference
@@ -280,7 +291,7 @@ pub fn add_draft_in(
     Drafts::changing(&file, |kept| {
         kept.next += 1;
         let draft = Draft {
-            id: format!("d{}", kept.next),
+            id: DraftId(format!("d{}", kept.next)),
             at: project.now(),
             body,
             place,
@@ -307,7 +318,7 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
 pub fn update_draft_in(
     project: &Project,
     review: &ReviewRef,
-    id: &str,
+    id: &DraftId,
     update: &DraftUpdate,
     drafts: &Drafts,
 ) -> Result<Draft> {
@@ -317,7 +328,7 @@ pub fn update_draft_in(
         let draft = kept
             .drafts
             .iter_mut()
-            .find(|d| d.id == id)
+            .find(|d| d.id == *id)
             .ok_or_else(|| no_draft(&found, id))?;
         draft.body = body;
         draft.at = project.now();
@@ -334,7 +345,7 @@ pub fn update_draft_in(
 pub fn update_draft(
     project: &Project,
     review: &ReviewRef,
-    id: &str,
+    id: &DraftId,
     update: &DraftUpdate,
 ) -> Result<Draft> {
     update_draft_in(project, review, id, update, &Drafts::of_user(project))
@@ -347,13 +358,13 @@ pub fn update_draft(
 pub fn remove_draft_in(
     project: &Project,
     review: &ReviewRef,
-    id: &str,
+    id: &DraftId,
     drafts: &Drafts,
 ) -> Result<()> {
     let (found, file) = opened(project, review, drafts)?;
     Drafts::changing(&file, |kept| {
         let before = kept.drafts.len();
-        kept.drafts.retain(|d| d.id != id);
+        kept.drafts.retain(|d| d.id != *id);
         if kept.drafts.len() == before {
             return Err(no_draft(&found, id));
         }
@@ -365,11 +376,11 @@ pub fn remove_draft_in(
 ///
 /// # Errors
 /// As [`remove_draft_in`].
-pub fn remove_draft(project: &Project, review: &ReviewRef, id: &str) -> Result<()> {
+pub fn remove_draft(project: &Project, review: &ReviewRef, id: &DraftId) -> Result<()> {
     remove_draft_in(project, review, id, &Drafts::of_user(project))
 }
 
-fn no_draft(review: &reviews::Review, id: &str) -> Error {
+fn no_draft(review: &reviews::Review, id: &DraftId) -> Error {
     Error::NotFound(format!(
         "you have no draft {id} on {}",
         review.header.reference
@@ -424,7 +435,7 @@ fn send_kept(
             Place::Reply { to } => review_requests::reply_to_comment(
                 project,
                 review,
-                &CommentId(to),
+                &to,
                 &NewReply { body: draft.body },
             ),
         };

@@ -478,8 +478,8 @@ fn after_round_one(commits: &[(&str, &str, &str)]) -> (Vcs, Review, TaskNames) {
         repo.commit_on_head(name, message, &[("a.rs", Some(a.as_bytes()))]);
     }
     let tasks = TaskNames {
-        own: vec!["ATM-1".into()],
-        others: vec!["ATM-2".into()],
+        own: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
+        others: vec![atm_common::TaskHandle::parse("ATM-2").unwrap()],
     };
     (
         repo.handle(),

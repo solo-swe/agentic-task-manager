@@ -277,6 +277,18 @@ fn a_blocked_tasks_questions_come_with_it() {
     assert_eq!(json!(waiting)["questions"], json!(["One?", "Two?"]));
 }
 
+fn review_id(id: &str) -> atm_common::review::ReviewId {
+    atm_common::review::ReviewId(id.to_string())
+}
+
+/// A review's standing by the name it is served with
+fn standing(name: &str) -> CodeReviewStanding {
+    atm_common::review::Status::EVERY
+        .into_iter()
+        .find(|s| s.name() == name)
+        .map_or(CodeReviewStanding::Unreadable, CodeReviewStanding::Review)
+}
+
 #[test]
 fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
     let links = json!({"code_reviews": [
@@ -286,7 +298,7 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
     let statuses = |pairs: &[(&str, &'static str)]| -> CodeReviewStatuses {
         let mut known = CodeReviewStatuses::default();
         for (id, status) in pairs {
-            known.insert(id, status);
+            known.insert(&review_id(id), standing(status));
         }
         known
     };
@@ -335,13 +347,13 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
 fn a_tasks_review_statuses_keep_the_order_its_links_give_and_are_served_as_an_object() {
     let mut statuses = CodeReviewStatuses::default();
     assert!(statuses.is_empty());
-    statuses.insert("b", "waiting");
-    statuses.insert("a", "unreadable");
+    statuses.insert(&review_id("b"), standing("waiting"));
+    statuses.insert(&review_id("a"), standing("unreadable"));
     // Given again: its place kept, its status the latest
-    statuses.insert("b", "approved");
+    statuses.insert(&review_id("b"), standing("approved"));
     assert_eq!(
-        (statuses.get("b"), statuses.get("z")),
-        (Some("approved"), None)
+        (statuses.get(&review_id("b")), statuses.get(&review_id("z"))),
+        (Some(standing("approved")), None)
     );
     assert_eq!(
         serde_json::to_string(&statuses).unwrap(),

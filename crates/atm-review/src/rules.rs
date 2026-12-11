@@ -422,7 +422,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
     pub fn set_tasks(
         &mut self,
         reference: &ReviewRef,
-        tasks: Vec<String>,
+        tasks: Vec<atm_common::TaskHandle>,
         by: &Actor,
     ) -> Result<()> {
         let review = self.open(reference)?;

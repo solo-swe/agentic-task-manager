@@ -4,15 +4,16 @@ use super::{
     Actor, Chain, Comment, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader,
     ReviewStore, Status, reviews,
 };
+use atm_common::TaskHandle;
 
 /// What the agent works on, as atm's records have it now.
 pub(super) struct Work {
     /// The task it holds now, its key.
-    pub(super) held: Option<String>,
+    pub(super) held: Option<TaskHandle>,
     /// Each task it has held (started or finished), its key and the files it touched (declared, its commit's).
-    pub(super) tasks: Vec<(String, Vec<String>)>,
+    pub(super) tasks: Vec<(TaskHandle, Vec<String>)>,
     /// Every other task's declared files, by key: a batch review's file another task names is that task's.
-    pub(super) others: Vec<(String, Vec<String>)>,
+    pub(super) others: Vec<(TaskHandle, Vec<String>)>,
     /// The working copy's uncommitted files.
     pub(super) uncommitted: Vec<String>,
 }
@@ -51,7 +52,9 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
     for task in project.store().list_tasks().unwrap_or_default() {
         let started = task.started_by() == Some(me);
         // As a review names it: its key, never with the `~` people read (ATM-594)
-        let key = project.task_key(task);
+        let Some(key) = reviews::handle_of(project, task) else {
+            continue;
+        };
         if !(started || task.completed_by() == Some(me)) {
             work.others.push((key, declared_files(task)));
             continue;
@@ -105,7 +108,7 @@ pub(super) enum Ownership {
     /// Not the agent's.
     No,
     /// The agent's, about this task, or (none) about no task of its.
-    About(Option<String>),
+    About(Option<TaskHandle>),
 }
 
 /// Whether a comment in `chain` of `review` is about the agent's `work`, and the task it is about (§3.9's table).
@@ -126,7 +129,7 @@ pub(super) fn about_my_work(
                 .map(|(key, _)| key.clone())
         })
     };
-    let mine: Vec<&String> = work
+    let mine: Vec<&TaskHandle> = work
         .tasks
         .iter()
         .map(|(key, _)| key)
@@ -161,7 +164,10 @@ pub(super) fn about_my_work(
     if !anothers && path.is_some_and(|p| work.uncommitted.iter().any(|u| u == p)) {
         return About(work.held.clone());
     }
-    if let Some(task) = mine.iter().find(|key| comment.body.contains(key.as_str())) {
+    if let Some(task) = mine
+        .iter()
+        .find(|key| comment.body.contains(&key.to_string()))
+    {
         return About(Some((*task).clone()));
     }
     let wrote_in = chain

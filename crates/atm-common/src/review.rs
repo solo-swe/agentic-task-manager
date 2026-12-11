@@ -154,8 +154,9 @@ pub struct ReviewHeader {
     pub title: String,
     /// Where it stands.
     pub status: Status,
-    /// The keys of the tasks it reviews (`ATM-482`), none for a review of no task (§3.2).
-    pub tasks: Vec<String>,
+    /// The tasks it reviews, each by its key (`ATM-482`; its ID in a project without keys), none for a review of no
+    /// task (§3.2).
+    pub tasks: Vec<crate::TaskHandle>,
     /// Whose change it is: who asked for it, or, for a live review a person opened on an agent's working copy, the
     /// agent at work there; none until it is known (a task linked, or the first round of the change, names it).
     pub author: Option<Actor>,

@@ -34,7 +34,10 @@ fn an_agents_open_review_links_its_tasks_and_puts_them_in_review() {
     let header = review(&p, "CR-1").header;
     assert_eq!(
         (header.tasks, header.status),
-        (vec!["T-1".into()], Status::Waiting)
+        (
+            vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+            Status::Waiting
+        )
     );
     let t = task(&p, "T-1");
     assert_eq!(
@@ -300,8 +303,17 @@ fn closing_moves_no_task_unless_it_rejects_them() {
 #[test]
 fn tasks_are_named_or_unnamed_linked_unlinked_and_noted() {
     let mut agent = opened();
-    let header = set_tasks(&mut agent, &cr1(), &["T-2".into()], &["T-1".into()]).unwrap();
-    assert_eq!(header.tasks, ["T-2"]);
+    let header = set_tasks(
+        &mut agent,
+        &cr1(),
+        &[atm_common::TaskHandle::parse("T-2").unwrap()],
+        &[atm_common::TaskHandle::parse("T-1").unwrap()],
+    )
+    .unwrap();
+    assert_eq!(
+        header.tasks,
+        ["T-2"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     let t2 = task(&agent, "T-2");
     assert_eq!(
         (t2["status"].as_str(), &t2["code_reviews"][0]["ref"]),
@@ -318,9 +330,18 @@ fn a_task_added_that_cant_follow_the_review_refuses_the_change_and_writes_nothin
         AGENT,
     );
     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
-    let refused = set_tasks(&mut p, &cr1(), &["T-3".into()], &[]).unwrap_err();
+    let refused = set_tasks(
+        &mut p,
+        &cr1(),
+        &[atm_common::TaskHandle::parse("T-3").unwrap()],
+        &[],
+    )
+    .unwrap_err();
     assert!(refused.to_string().contains("it is blocked"), "{refused}");
-    assert_eq!(review(&p, "CR-1").header.tasks, ["T-1"]);
+    assert_eq!(
+        review(&p, "CR-1").header.tasks,
+        ["T-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     assert_eq!(task(&p, "T-3").get("code_reviews"), None);
 }
 
@@ -328,7 +349,13 @@ fn a_task_added_that_cant_follow_the_review_refuses_the_change_and_writes_nothin
 fn a_review_of_nobodys_change_yet_becomes_the_agents_whose_task_it_names() {
     let mut hakan = project(&tasks(&[in_progress("T-1")]), HAKAN);
     create(&mut hakan, new_review(&[], Status::Draft, None)).unwrap();
-    let header = set_tasks(&mut hakan, &cr1(), &["T-1".into()], &[]).unwrap();
+    let header = set_tasks(
+        &mut hakan,
+        &cr1(),
+        &[atm_common::TaskHandle::parse("T-1").unwrap()],
+        &[],
+    )
+    .unwrap();
     assert_eq!(header.author.unwrap(), AGENT);
 }
 

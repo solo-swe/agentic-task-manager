@@ -68,7 +68,7 @@ fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewHeader) {
         .create_review(NewReview {
             title: "T".into(),
             summary: String::new(),
-            tasks: vec!["ATM-12".into()],
+            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
             author: Some(Actor::from("claude:1")),
             reviewers: Vec::new(),
             status: Status::Waiting,
@@ -95,7 +95,13 @@ fn range() -> RoundKind {
 fn without_a_review_store_a_key_means_what_it_means_to_every_command() {
     let (_, header) = reviews(range());
     assert_eq!(
-        task_of(&keyed_project(), None, &header, "ATM-12").unwrap(),
+        task_of(
+            &keyed_project(),
+            None,
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
         KEPT
     );
 }
@@ -104,16 +110,43 @@ fn without_a_review_store_a_key_means_what_it_means_to_every_command() {
 fn an_ambiguous_key_means_the_task_that_held_it_when_the_review_was_made() {
     let (store, header) = reviews(range());
     let p = keyed_on(history(MOVED));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        MOVED
+    );
     let p = keyed_on(history(KEPT));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        KEPT
+    );
 }
 
 #[test]
 fn a_working_rounds_base_is_its_commit_too() {
     let (store, header) = reviews(RoundKind::Working { base: HEAD.into() });
     let p = keyed_on(history(MOVED));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        MOVED
+    );
 }
 
 #[test]
@@ -121,16 +154,40 @@ fn with_no_history_to_read_the_key_means_what_it_means_now() {
     // Files reviewed whole have no commit, and a store in memory no file git added
     let (store, header) = reviews(RoundKind::Files);
     let p = keyed_on(history(MOVED));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        KEPT
+    );
     // No version control
     let (store, header) = reviews(range());
     assert_eq!(
-        task_of(&keyed_project(), Some(&store), &header, "ATM-12").unwrap(),
+        task_of(
+            &keyed_project(),
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
         KEPT
     );
     // History naming a task that is neither
     let p = keyed_on(history("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8099"));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        KEPT
+    );
 }
 
 #[test]
@@ -138,13 +195,36 @@ fn a_key_no_other_task_answers_to_reads_no_history() {
     let (store, header) = reviews(range());
     // A mock with nothing expected: reading git would panic
     let p = keyed_on(Vcs::new(Arc::new(MockVersionControl::new())));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-13").unwrap(), MOVED);
     assert_eq!(
-        task_of(&p, Some(&store), &header, MOVED).unwrap(),
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-13").unwrap()
+        )
+        .unwrap(),
+        MOVED
+    );
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse(MOVED).unwrap()
+        )
+        .unwrap(),
         MOVED,
         "a UUID names one task"
     );
-    assert!(task_of(&p, Some(&store), &header, "ATM-99").is_err());
+    assert!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-99").unwrap()
+        )
+        .is_err()
+    );
 }
 
 /// A review store whose first round is `round` and whose review.md is at `file`, in no working copy of its own
@@ -191,10 +271,28 @@ fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file() 
         Some("reviews/CR-1/review.md"),
     );
     let p = keyed_on(history_adding_review(MOVED));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        MOVED
+    );
     // Its file never added: the holder now
     let store = mock_reviews(None, Some("reviews/CR-9/review.md"));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        KEPT
+    );
 }
 
 #[test]
@@ -207,10 +305,28 @@ fn a_commits_round_is_read_at_its_head_and_a_submodules_round_not_at_all() {
     };
     let p = keyed_on(history(MOVED));
     let store = mock_reviews(Some(round(commits.clone(), None)), None);
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        MOVED
+    );
     // The submodule's commits have no tasks.json of the project's
     let store = mock_reviews(Some(round(commits, Some("lib"))), None);
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        KEPT
+    );
 }
 
 #[test]
@@ -223,12 +339,30 @@ fn a_tasks_file_at_the_commit_that_isnt_task_data_tells_nothing() {
         git.expect_blob_bytes()
             .returning(move |_| Ok(bytes.clone()));
         let p = keyed_on(Vcs::new(Arc::new(git)));
-        assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+        assert_eq!(
+            task_of(
+                &p,
+                Some(&store),
+                &header,
+                &atm_common::TaskHandle::parse("ATM-12").unwrap()
+            )
+            .unwrap(),
+            KEPT
+        );
     }
     // A blob that isn't named by a full SHA is never read
     let mut git = MockVersionControl::new();
     git.expect_blob_in()
         .returning(|_, _| Some((1, "HEAD:tasks.json".to_owned())));
     let p = keyed_on(Vcs::new(Arc::new(git)));
-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
+    assert_eq!(
+        task_of(
+            &p,
+            Some(&store),
+            &header,
+            &atm_common::TaskHandle::parse("ATM-12").unwrap()
+        )
+        .unwrap(),
+        KEPT
+    );
 }

@@ -314,6 +314,12 @@ fn a_project_in_memory_lists_its_stores_reviews() {
         ..ReviewQuery::default()
     };
     assert_eq!(listed(of_t2), ["CR-2"]);
+    // Text that can't name a task fits no review, rather than every one (ATM-940)
+    let of_no_task = ReviewQuery {
+        task: Some("two words".into()),
+        ..ReviewQuery::default()
+    };
+    assert_eq!(listed(of_no_task), Vec::<String>::new());
     let none = ReviewQuery {
         q: "nothing like it".into(),
         ..ReviewQuery::default()

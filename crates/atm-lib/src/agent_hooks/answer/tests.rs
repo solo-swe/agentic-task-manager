@@ -16,10 +16,10 @@ fn at(text: &str) -> Instant {
 /// Ana's comment `c3` on CR-7, on the whole review
 fn comment(body: &str) -> HeardComment {
     HeardComment {
-        review: "CR-7".into(),
+        review: atm_common::review::ReviewRef("CR-7".to_string()),
         task: None,
-        chain: "t1".into(),
-        comment: "c3".into(),
+        chain: atm_common::review::ChainId("t1".to_string()),
+        comment: atm_common::review::CommentId("c3".to_string()),
         kind: CommentKind::Comment,
         reply_to: None,
         author: "Ana".into(),
@@ -32,8 +32,8 @@ fn comment(body: &str) -> HeardComment {
 
 fn decided(review: &str, task: Option<&str>, decision: Status) -> ReviewEvent {
     ReviewEvent::Decision(HeardDecision {
-        review: review.into(),
-        task: task.map(str::to_owned),
+        review: atm_common::review::ReviewRef(review.to_string()),
+        task: task.map(|t| atm_common::TaskHandle::parse(t).unwrap()),
         decision,
         at: at("2026-12-01T11:00:00Z"),
         title: "Look".into(),
@@ -50,7 +50,7 @@ fn context(unread: &[ReviewEvent]) -> String {
 #[test]
 fn the_hook_adds_unread_events_to_the_context_or_holds_the_reply_and_says_nothing_without_any() {
     let on_lines = HeardComment {
-        task: Some("ATM-1".into()),
+        task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
         path: Some("src/a.rs".into()),
         lines: Some((3, 4)),
         ..comment("Why\nupper case?")

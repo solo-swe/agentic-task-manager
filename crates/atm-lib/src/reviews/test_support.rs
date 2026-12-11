@@ -167,7 +167,10 @@ pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -
     NewReview {
         title: "The change".into(),
         summary: String::new(),
-        tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
+        tasks: tasks
+            .iter()
+            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+            .collect(),
         author: author.map(Actor::from),
         reviewers: vec![Actor::from(HAKAN)],
         status,

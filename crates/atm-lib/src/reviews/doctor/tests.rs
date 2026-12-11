@@ -25,7 +25,10 @@ fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> Revie
         number,
         title: "T".into(),
         status,
-        tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
+        tasks: tasks
+            .iter()
+            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
+            .collect(),
         author: None,
         reviewers: Vec::new(),
         created: atm_common::Instant::EPOCH,

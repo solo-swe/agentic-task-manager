@@ -5,8 +5,10 @@ use serde_json::json;
 use crate::foreign::{ForeignTask, ForeignTaskState, ForeignTasks};
 
 use super::*;
-use crate::waiting::WaitParty;
+use crate::waiting::{CodeReviewStanding, WaitParty};
 use crate::work::Span;
+use atm_common::review::{ReviewId, ReviewRef, Status};
+use atm_common::task::CodeReviewLink;
 
 fn id(text: &str) -> atm_common::TaskId {
     atm_common::TaskId::parse(text).unwrap()
@@ -56,10 +58,8 @@ fn what_doesnt_apply_is_left_out_and_what_always_does_is_there() {
     );
 }
 
-#[test]
-fn every_fact_is_served_in_its_order() {
-    let mut statuses = CodeReviewStatuses::default();
-    statuses.insert("r1", "waiting");
+/// Another project's task, its project not registered here
+fn one_foreign() -> ForeignTasks {
     let mut foreign = ForeignTasks::default();
     let p = atm_common::ProjectUid::parse("p").unwrap();
     foreign.insert(
@@ -69,6 +69,17 @@ fn every_fact_is_served_in_its_order() {
             state: ForeignTaskState::Unregistered,
         },
     );
+    foreign
+}
+
+#[test]
+fn every_fact_is_served_in_its_order() {
+    let (r1, waiting) = (
+        ReviewId("r1".into()),
+        CodeReviewStanding::Review(Status::Waiting),
+    );
+    let mut statuses = CodeReviewStatuses::default();
+    statuses.insert(&r1, waiting);
     let facts = DerivedFacts {
         kind: Some(Kind::Review),
         work: Some(Work {
@@ -95,7 +106,7 @@ fn every_fact_is_served_in_its_order() {
         effective_release: Some(atm_common::ReleaseId::parse("1.0").unwrap()),
         stage: Some("review"),
         archived: true,
-        foreign,
+        foreign: one_foreign(),
         waiting: Some(WaitState {
             on: WaitParty::Reviewer,
             since: None,
@@ -104,8 +115,8 @@ fn every_fact_is_served_in_its_order() {
         needs_you: Some(UserNeed::Review),
         agent_work: false,
         review: Some(ReviewLink {
-            link: Box::new(atm_common::task::CodeReviewLink::new("r1", "CR-1")),
-            status: Some("waiting"),
+            link: Box::new(CodeReviewLink::new(&r1, &ReviewRef("CR-1".into()))),
+            status: Some(waiting),
         }),
         review_statuses: statuses,
     };

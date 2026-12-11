@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 
 use atm_common::home::write_text_atomic;
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Error, PathText, Result};
+use atm_common::{Error, PathText, Result, TaskHandle};
 use serde_json::json;
 
 use crate::files::comments_md::{self, CommentsFile};
@@ -581,7 +581,7 @@ impl ReviewStore for FileStore {
         })
     }
 
-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()> {
+    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
         self.change(id, |review| {
             review.header.tasks = tasks;
             Ok(())

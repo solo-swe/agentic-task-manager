@@ -148,7 +148,7 @@ fn header() -> ReviewHeader {
         number: 7,
         title: "Claim hold on Windows".into(),
         status: Status::ChangesRequested,
-        tasks: vec!["ATM-482".into()],
+        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
         author: Some(Actor::from("claude:0f56a916")),
         reviewers: vec![Actor::from("Hakan Serce")],
         created: at("2026-11-17T03:20:00Z"),
@@ -168,12 +168,30 @@ fn a_task_written_with_a_provisional_keys_mark_reads_as_its_key() {
         "tasks = [\"~CMD-36\", \"ATM-482\", \"T-1\"]",
     );
     let (read, _) = review_md::read(&text).unwrap();
-    assert_eq!(read.tasks, ["CMD-36", "ATM-482", "T-1"]);
+    assert_eq!(
+        read.tasks,
+        ["CMD-36", "ATM-482", "T-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+    );
     let again = review_md::write(&read, "").unwrap();
     assert!(
         again.contains("tasks = [\"CMD-36\", \"ATM-482\", \"T-1\"]"),
         "{again}"
     );
+}
+
+/// ATM-940: a review names its tasks by key or ID; one written by hand that can be neither is no task
+#[test]
+fn a_task_that_is_no_tasks_key_or_id_cant_be_read() {
+    for name in ["", "~", "two words"] {
+        let text = review_md::write(&header(), "")
+            .unwrap()
+            .replace("tasks = [\"ATM-482\"]", &format!("tasks = [{name:?}]"));
+        assert_eq!(
+            review_md::read(&text).unwrap_err().to_string(),
+            format!("review.md's header can't be read: its task {name:?} is no task's key or ID"),
+            "{name:?}"
+        );
+    }
 }
 
 #[test]
