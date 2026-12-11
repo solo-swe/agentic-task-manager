@@ -76,6 +76,10 @@ pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
 
 /// A canonical path as atm writes it: on Windows, [`windows_form`]'s.
 #[cfg(windows)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the same signature as Unix's, which returns the path it is given"
+)]
 fn native(canonical: PathBuf) -> PathBuf {
     PathBuf::from(windows_form(&canonical.display().to_string()))
 }

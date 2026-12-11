@@ -80,7 +80,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn an_empty_state_folder_has_only_default_with_no_projects() {
     let home = scratch("empty");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     assert_eq!(
         workspaces_of(&workspaces),
         json!({"workspaces": [{"id": "default", "projects": 0}], "recent": "default"})
@@ -107,15 +107,22 @@ const PIXEL: [u8; 67] = [
 /// The app's state on the state folder `home`, the agents' skills read and installed in a home folder inside it, so a
 /// test never touches the user's.
 fn state_in(home: &Path) -> AppState {
+    AppState::new(workspaces_in(home))
+}
+
+/// The workspaces of the state folder `home` on the environment the app's state runs on (`state_in`), so what a
+/// test expects is read as the app reads it: the same home folder, and no `USER` (who "you" are, where git has no
+/// name for the user, as on CI)
+fn workspaces_in(home: &Path) -> atm_lib::Workspaces {
     let user_home = home.join("user-home");
     let environment = atm_common::environment::FakeEnvironment::of(&[(
         "HOME",
         user_home.to_str().expect("a test folder's path is text"),
     )]);
-    AppState::new(atm_lib::Workspaces::of(
+    atm_lib::Workspaces::of(
         atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(home.to_path_buf()))
             .with_environment(std::sync::Arc::new(environment)),
-    ))
+    )
 }
 
 /// A state folder whose `default` and `work` workspaces list one project (a git repository with a task, a
@@ -206,7 +213,7 @@ fn rest(home: &Path, path: &str, query: &str) -> (u16, Value, Vec<u8>) {
 #[test]
 fn a_reload_with_nothing_new_carries_no_body() {
     let home = a_state_with_a_project("fresh");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     let (work, app) = work_and_app();
     let todo = || TaskFilters {
         status: vec!["todo".into()],
@@ -293,7 +300,7 @@ fn a_reload_with_nothing_new_carries_no_body() {
 #[test]
 fn the_documents_listing_answers_what_its_rest_route_does() {
     let home = a_state_with_a_project("listing");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     let (work, app) = work_and_app();
     let p = "/api/v2/workspaces/work/projects/abcd1234/documents";
     for query in ["", "q=read", "q=nothing"] {
@@ -321,7 +328,7 @@ fn the_documents_listing_answers_what_its_rest_route_does() {
 #[test]
 fn each_command_answers_what_its_rest_route_does() {
     let home = a_state_with_a_project("agree");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     let (work, app) = work_and_app();
     let v2 = "/api/v2/workspaces/work";
     let p = "/api/v2/workspaces/work/projects/abcd1234";
@@ -403,7 +410,7 @@ fn each_command_answers_what_its_rest_route_does() {
 #[test]
 fn each_command_refuses_what_its_rest_route_refuses() {
     let home = a_state_with_a_project("refuse");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     let (work, app) = work_and_app();
     let v2 = "/api/v2/workspaces/work";
     let p = "/api/v2/workspaces/work/projects/abcd1234";
@@ -632,7 +639,7 @@ fn a_call_from_compmds_frames_is_refused_though_the_capability_covers_it() {
 )]
 fn the_main_windows_capability_lets_it_call_the_commands() {
     let home = a_state_with_a_project("ipc");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     let (_app, window) = app_with_the_reads(&home);
     let request = ipc_request;
     // Each command reaches its atm-lib call: it answers what the plain function does. `work` is opened first, as
@@ -1345,7 +1352,7 @@ fn needs_you_reads_the_workspace_and_remembers_what_it_saw() {
 #[test]
 fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
     let home = a_state_with_a_project("places");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     let (work, app) = work_and_app();
     let ids = vec![
         (WorkspaceId::default_workspace(), "default".to_owned()),
@@ -1377,7 +1384,7 @@ fn the_go_menus_places_are_the_workspaces_and_the_shown_ones_projects() {
 )]
 fn each_windows_menu_shows_what_its_page_reports() {
     let home = a_state_with_a_project("menus");
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = workspaces_in(&home);
     let (_app, windows) = mock_app(
         &home,
         tauri::generate_handler![menu, menu_state],
@@ -1827,10 +1834,7 @@ fn the_workspace_commands_write_what_atm_workspace_writes() {
             "step {i}, {command}: {answer}"
         );
     }
-    assert_eq!(
-        workspaces_of(&atm_lib::Workspaces::at(&home)),
-        workspaces_of(&cli)
-    );
+    assert_eq!(workspaces_of(&workspaces_in(&home)), workspaces_of(&cli));
     std::fs::remove_dir_all(&home).expect("clean up");
     std::fs::remove_dir_all(&twin).expect("clean up");
 }
@@ -2214,16 +2218,8 @@ fn the_workspace_commands_answer_and_only_from_the_apps_page() {
             );
         }
     }
-    assert!(
-        atm_lib::Workspaces::at(&home)
-            .get(&workspace_named("home"))
-            .is_some()
-    );
-    assert!(
-        atm_lib::Workspaces::at(&home)
-            .get(&workspace_named("x"))
-            .is_none()
-    );
+    assert!(workspaces_in(&home).get(&workspace_named("home")).is_some());
+    assert!(workspaces_in(&home).get(&workspace_named("x")).is_none());
     std::fs::remove_dir_all(&home).expect("clean up");
 }
 

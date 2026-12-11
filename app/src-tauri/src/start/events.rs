@@ -40,10 +40,10 @@ pub fn on_event(app: &AppHandle<Wry>, event: RunEvent) {
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
             let links: Vec<&str> = urls.iter().map(tauri::Url::as_str).collect();
-            if let Some(window) = crate::windows::front_or_new(app) {
-                if crate::opened_with(app, window.label(), &links) {
-                    crate::windows::focus(&window);
-                }
+            if let Some(window) = crate::windows::front_or_new(app)
+                && crate::opened_with(app, window.label(), &links)
+            {
+                crate::windows::focus(&window);
             }
         }
         _ => {}
