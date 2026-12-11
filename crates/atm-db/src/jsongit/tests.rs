@@ -44,6 +44,66 @@ fn the_store_reads_tasks_and_the_archive_on_first_use() {
     assert_eq!(store.paths().tasks, folder.join("tasks.json"));
 }
 
+/// Another working copy's tasks are read from its own task file: each task with an ID, none when it has no file or
+/// no list of tasks; its store is opened, tolerant, on its folder
+#[test]
+fn another_working_copys_tasks_and_store_are_its_own() {
+    let (_dir, store) = project_with(r#"{"tasks": [{"id": "T-1"}]}"#);
+    let (other, _) = project_with(
+        r#"{"tasks": [{"id": "T-7"}, {"name": "no ID"}, "not a task", {"id": "T-8"}]}"#,
+    );
+    let folder = other.path().to_str().expect("a folder");
+    let ids: Vec<String> = store
+        .copy_tasks(folder)
+        .iter()
+        .filter_map(|t| t.id().map(ToString::to_string))
+        .collect();
+    assert_eq!(ids, ["T-7", "T-8"]);
+    let opened = store.copy_store(folder).expect("its store");
+    assert!(opened.get_task(&tid("T-7")).unwrap().is_some());
+    assert!(opened.get_task(&tid("T-1")).unwrap().is_none());
+    let empty = TestDir::new();
+    let nowhere = empty.path().to_str().expect("a folder");
+    assert_eq!(store.copy_tasks(nowhere).len(), 0, "no task file");
+    std::fs::write(other.path().join(TASK_DIR).join("tasks.json"), "{}").unwrap();
+    assert_eq!(store.copy_tasks(folder).len(), 0, "no list of tasks");
+}
+
+/// The stored data as it is: no task file is refused; a document that isn't task data reads as none; an archive that
+/// can't be read is said, its tasks none
+#[test]
+fn the_stored_data_is_read_as_it_is() {
+    let (dir, store) = project_with("[]");
+    let raw = store.raw().expect("read");
+    assert_eq!(raw.document, None);
+    assert_eq!((raw.archive.len(), raw.archive_error), (0, None));
+    std::fs::write(dir.path().join(TASK_DIR).join("tasks-archive.json"), "{").unwrap();
+    std::fs::write(&store.paths().tasks, r#"{"tasks": []}"#).unwrap();
+    let raw = store.raw().expect("read");
+    assert_eq!(raw.document, Some(json!({"tasks": []})));
+    assert!(raw.archive_error.is_some());
+    std::fs::remove_file(&store.paths().tasks).unwrap();
+    assert!(
+        store
+            .raw()
+            .unwrap_err()
+            .to_string()
+            .contains("Run /atm-create-tasks first")
+    );
+}
+
+/// The folders watched: the task folder and the claims store's, each once and only when it is there
+#[test]
+fn the_folders_watched_are_the_task_folders_there() {
+    let (_dir, store) = project_with(r#"{"tasks": []}"#);
+    let folders = store.watched_folders();
+    assert!(folders.contains(&store.paths().dir), "{folders:?}");
+    assert!(folders.iter().all(|f| f.is_dir()), "{folders:?}");
+    let mut deduped = folders.clone();
+    deduped.dedup();
+    assert_eq!(deduped, folders);
+}
+
 #[test]
 fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");

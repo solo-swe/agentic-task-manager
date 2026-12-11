@@ -96,7 +96,17 @@ pub(crate) fn project_keeping(
 
 /// [`project`], on version control `vcs`
 pub(crate) fn project_on(tasks: &Value, actor: &str, vcs: Vcs) -> Project {
-    listing_project(tasks, &json!({}), MemoryRuntime::default().at_iso(NOW))
+    project_on_in(tasks, actor, vcs, MemoryRuntime::default().at_iso(NOW))
+}
+
+/// [`project_on`], opened in `runtime` (its clock, environment and state folder the test's)
+pub(crate) fn project_on_in(
+    tasks: &Value,
+    actor: &str,
+    vcs: Vcs,
+    runtime: MemoryRuntime,
+) -> Project {
+    listing_project(tasks, &json!({}), runtime)
         .with_vcs("p1", vcs)
         .open("p1")
         .with_actor(Some(actor.into()))

@@ -340,6 +340,93 @@ mod tests {
         }
     }
 
+    /// Only scripts, `WebAssembly` and frame documents are served, each as its type
+    #[test]
+    fn an_assets_type_is_its_extension() {
+        use super::content_type;
+        for (name, kind) in [
+            ("a.js", Some("text/javascript; charset=utf-8")),
+            ("a.wasm", Some("application/wasm")),
+            ("a.html", Some("text/html; charset=utf-8")),
+            ("a.css", None),
+            ("js", None),
+        ] {
+            assert_eq!(content_type(name), kind, "{name}");
+        }
+    }
+
+    /// Every embedded asset is served as its type, asked again each time, a frame document sandboxed, a 304 while
+    /// its `ETag` holds, with the assets' policy; a path that isn't one is a 404 with it too
+    #[test]
+    fn each_asset_is_served_with_its_type_and_the_policy() {
+        use axum::http::{HeaderMap, Method, StatusCode};
+        for (path, _) in super::ASSETS {
+            let answer = super::serve(path, &Method::GET, &HeaderMap::new());
+            assert_eq!(answer.status(), StatusCode::OK, "{path}");
+            let headers = answer.headers();
+            let kind = super::content_type(path).expect("a type");
+            assert_eq!(headers["content-type"], kind, "{path}");
+            assert_eq!(headers["cache-control"], "no-cache", "{path}");
+            assert_eq!(headers["x-content-type-options"], "nosniff", "{path}");
+            assert_eq!(
+                headers.get("content-security-policy").is_some(),
+                kind.starts_with("text/html"),
+                "{path}"
+            );
+            let mut asked = HeaderMap::new();
+            asked.insert("if-none-match", headers["etag"].clone());
+            assert_eq!(
+                super::serve(path, &Method::GET, &asked).status(),
+                StatusCode::NOT_MODIFIED,
+                "{path}"
+            );
+        }
+        let missing = super::serve("compmd/missing.js", &Method::GET, &HeaderMap::new());
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.headers()["access-control-allow-origin"], "*");
+    }
+
+    /// A bundle path is answered by `CompMD`'s contract: a frame it hasn't is refused, the same for `HEAD` as for
+    /// `GET`, with the assets' policy; a path that can't be a request's is not found
+    #[test]
+    fn the_bundles_paths_are_answered_by_its_contract() {
+        use axum::http::{HeaderMap, Method, StatusCode};
+        let version = super::COMPMD_VERSION;
+        let frame = format!("compmd/{version}/compmd/frames/none/index.html");
+        let get = super::serve(&frame, &Method::GET, &HeaderMap::new());
+        let head = super::serve(&frame, &Method::HEAD, &HeaderMap::new());
+        assert_ne!(get.status(), StatusCode::OK);
+        assert_eq!(head.status(), get.status());
+        assert_eq!(
+            get.headers()["cross-origin-resource-policy"],
+            "cross-origin"
+        );
+        let bad = super::serve(
+            &format!("compmd/{version}/compmd/a b"),
+            &Method::GET,
+            &HeaderMap::new(),
+        );
+        assert_eq!(bad.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// The bundle is embedded, and its registry proxy is there exactly when its configuration fetches through the
+    /// host from a registry: a write is refused either way, never sent on
+    #[test]
+    fn the_registry_proxy_is_the_bundles_configuration() {
+        use axum::http::{Method, StatusCode};
+        let manifest = super::bundle().expect("the bundle").manifest();
+        let fetched_here =
+            manifest.fetch == compmd_host::FetchedBy::Host && !manifest.registries.is_empty();
+        assert_eq!(super::proxy().is_some(), fetched_here);
+        let answer = super::serve_registry("@kit%2fbadge", "localhost:1", &Method::POST);
+        let refused = if fetched_here {
+            StatusCode::METHOD_NOT_ALLOWED
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(answer.status(), refused);
+    }
+
     #[test]
     fn only_plain_paths_to_embedded_files_are_served() {
         let (served, _) = super::ASSETS

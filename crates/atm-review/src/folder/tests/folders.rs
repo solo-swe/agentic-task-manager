@@ -266,6 +266,85 @@ fn fresh() -> (TestDir, FileStore) {
     (dir, store)
 }
 
+/// The folder's stamp moves with each file a change writes, without reading a review; an empty folder's is nothing
+#[test]
+fn the_stamp_moves_when_a_review_changes() {
+    let (_dir, mut store) = fresh();
+    assert_eq!(store.stamp(), (0, 0));
+    let header = store.create_review(new_review("Stamped")).unwrap();
+    let created = store.stamp();
+    assert!(created.0 > 0 && created.1 > 0, "{created:?}");
+    store
+        .add_poke(&header.id, Anchor::default(), "Any news?", &hakan())
+        .unwrap();
+    assert_ne!(store.stamp(), created);
+}
+
+/// A poke is kept on the review as a comment of its own
+#[test]
+fn a_poke_is_kept_on_the_review() {
+    let (_dir, mut store) = fresh();
+    let header = store.create_review(new_review("Poked")).unwrap();
+    let poke = store
+        .add_poke(&header.id, Anchor::default(), "Any news?", &hakan())
+        .unwrap();
+    let comment = store.get_comment(&header.id, &poke).unwrap();
+    assert_eq!(comment.body, "Any news?");
+}
+
+/// The first round as its folder has it; none when it can't be read, or the review has no folder
+#[test]
+fn the_first_round_is_read_from_its_folder() {
+    let (_dir, mut store) = fresh();
+    let header = store.create_review(new_review("First")).unwrap();
+    let store: &dyn ReviewStore = &store;
+    let round = store.first_round(&header).expect("its first round");
+    assert_eq!(round.number, 1);
+    let mut elsewhere = header.clone();
+    elsewhere.id = ReviewId::new();
+    assert_eq!(store.first_round(&elsewhere), None);
+}
+
+/// A round file that isn't a first round's is none
+#[test]
+fn a_first_round_that_cant_be_read_is_none() {
+    let (_dir, mut store) = fresh();
+    let header = store.create_review(new_review("Broken")).unwrap();
+    let file = store.folder_of(&header).join("rounds").join("1.json");
+    std::fs::write(&file, "{").unwrap();
+    assert_eq!(store.first_round(&header), None);
+}
+
+/// The working copy is the folder the task folder is in, and a review's file named from it, as git has it
+#[test]
+fn the_working_copy_and_a_reviews_file_are_named_from_the_folders() {
+    let (dir, mut store) = fresh();
+    let header = store.create_review(new_review("Named")).unwrap();
+    let store: &dyn ReviewStore = &store;
+    assert_eq!(store.working_copy(), Some(dir.path().to_path_buf()));
+    assert_eq!(
+        store.file_of(&header),
+        Some(format!(
+            ".agentic-task-manager/reviews/{}/review.md",
+            folder_name(header.number, &header.id)
+        ))
+    );
+}
+
+#[test]
+fn a_store_shows_its_folder() {
+    let (dir, store) = fresh();
+    let shown = format!("{store:?}");
+    assert!(shown.starts_with("FileStore"), "{shown}");
+    assert!(
+        shown.contains(&format!(
+            "{:?}",
+            dir.path().join(".agentic-task-manager").join("reviews")
+        )),
+        "{shown}"
+    );
+}
+
 /// Every store's promises (`store_contract`), kept by the folder's
 mod contract {
     use super::fresh;

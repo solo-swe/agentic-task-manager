@@ -191,6 +191,168 @@ fn key_final_is_dropped_from_the_tasks_and_the_archive_once() {
     assert_eq!(describe_migration(&again, &paths), ["Nothing to migrate."]);
 }
 
+/// Phases become sprints in the task file and the archive, which loses its phases, once
+#[test]
+fn phases_become_sprints_in_the_files_once() {
+    let (_dir, paths) = project(
+        r#"{"meta": {"phases": [{"id": 1, "name": "Setup"}]}, "tasks": [
+            {"id": "T-2", "phase": 1, "status": "todo", "created_at": "2026-01-01T00:00:00Z"}
+        ]}"#,
+    );
+    std::fs::write(
+        paths.archive(),
+        r#"{"meta": {"phases": [{"id": 1, "name": "Setup"}]}, "tasks": [
+            {"id": "T-1", "phase": 1, "status": "done", "completed_at": "2026-01-02T00:00:00Z"}
+        ]}"#,
+    )
+    .unwrap();
+    let now = atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap();
+    let result = migrate(&paths, now).unwrap();
+    assert_eq!(result["sprints_from_phases"][0]["id"], json!("Setup"));
+    assert!(
+        describe_migration(&result, &paths)
+            .iter()
+            .any(|line| line.starts_with("Phases are now sprints"))
+    );
+    let document = read_json(&paths.tasks).unwrap();
+    assert_eq!(document["tasks"][0]["sprint"], json!("Setup"));
+    assert_eq!(document["meta"].get("phases"), None);
+    let archived = read_json(&paths.archive()).unwrap();
+    assert_eq!(archived["tasks"][0]["sprint"], json!("Setup"));
+    assert_eq!(archived["meta"].get("phases"), None);
+    assert_eq!(
+        migrate(&paths, now).unwrap()["sprints_from_phases"],
+        Value::Null
+    );
+}
+
+/// A finished archived task without a finish time gets one too, counted with the task file's
+#[test]
+fn finish_times_are_filled_in_the_archive_too() {
+    let (_dir, paths) = project(
+        r#"{"tasks": [{"id": "T-2", "status": "skipped", "updated_at": "2026-01-03T00:00:00Z"}]}"#,
+    );
+    std::fs::write(
+        paths.archive(),
+        r#"{"tasks": [{"id": "T-1", "status": "done", "updated_at": "2026-01-02T00:00:00Z"}]}"#,
+    )
+    .unwrap();
+    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    assert_eq!(result["finish_times_filled"], json!(2));
+    assert!(describe_migration(&result, &paths).contains(
+        &"Filled in the finish time of 2 finished tasks that had none, from the last update (completed_at/skipped_at)."
+            .to_string()
+    ));
+    assert_eq!(
+        read_json(&paths.tasks).unwrap()["tasks"][0]["skipped_at"],
+        json!("2026-01-03T00:00:00Z")
+    );
+    assert_eq!(
+        read_json(&paths.archive()).unwrap()["tasks"][0]["completed_at"],
+        json!("2026-01-02T00:00:00Z")
+    );
+}
+
+/// A per-project dashboard's leftovers (its copy, its server's record and log) are removed and said so; a record
+/// that isn't one asks no server anything
+#[test]
+fn an_old_dashboards_files_are_removed() {
+    let (_dir, paths) = project(r#"{"tasks": []}"#);
+    for name in [DASHBOARD_FILE, OLD_SERVER_RECORD, OLD_SERVER_LOG] {
+        std::fs::write(paths.dir.join(name), "old").unwrap();
+    }
+    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    assert_eq!(
+        result["cleaned_up"],
+        json!({"dashboard": true, "server": null})
+    );
+    for name in [DASHBOARD_FILE, OLD_SERVER_RECORD, OLD_SERVER_LOG] {
+        assert!(!paths.dir.join(name).exists(), "{name}");
+    }
+    assert!(describe_migration(&result, &paths).contains(
+        &"Removed this project's old dashboard files: one dashboard for all your projects now comes with atm \
+          (/atm-serve)."
+            .to_string()
+    ));
+    // A server stopped is said with its pid
+    let stopped = json!({"cleaned_up": {"dashboard": false, "server": 42}});
+    assert!(
+        describe_migration(stopped.as_object().unwrap(), &paths)[0]
+            .contains("stopped its old dashboard server (pid 42)")
+    );
+    assert_eq!(
+        migrate(&paths, atm_common::Instant::now()).unwrap()["cleaned_up"],
+        Value::Null
+    );
+}
+
+/// An old task file beside the new one is left where it is, with a warning, the new one used
+#[test]
+fn an_old_task_file_beside_the_new_one_is_a_warning() {
+    let (dir, paths) = project(r#"{"tasks": []}"#);
+    std::fs::create_dir(dir.path().join("docs")).unwrap();
+    std::fs::write(dir.path().join("docs/tasks.json"), r#"{"tasks": []}"#).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    assert_eq!(result["moved"], Value::Null);
+    assert_eq!(
+        describe_migration(&result, &paths)[0],
+        "warning: both docs/tasks.json and .agentic-task-manager/tasks.json exist; using \
+         .agentic-task-manager/tasks.json. Remove the old file when you no longer need it."
+    );
+    assert!(dir.path().join("docs/tasks.json").is_file());
+}
+
+/// A move tracked by git, and no task file at all, as the migration says them
+#[test]
+fn a_move_with_git_and_no_task_file_are_said() {
+    let (dir, paths) = project(r#"{"tasks": []}"#);
+    let moved = json!({"moved": {"from": "tasks.json", "to": ".agentic-task-manager/tasks.json", "git": true}});
+    assert_eq!(
+        describe_migration(moved.as_object().unwrap(), &paths)[0],
+        "Moved tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed)."
+    );
+    std::fs::remove_file(&paths.tasks).unwrap();
+    let result = migrate(&paths, atm_common::Instant::now()).unwrap();
+    assert_eq!(
+        describe_migration(&result, &paths),
+        ["No tasks.json found. Run /atm-create-tasks to create one."]
+    );
+    assert!(dir.path().join(TASK_DIR).is_dir());
+}
+
+/// The task-keys migration rewrites the task file and the archive in the keys format and says what it renumbered;
+/// a file in it already is left alone
+#[test]
+fn the_keys_migration_rewrites_the_files_once() {
+    let (_dir, paths) = project(
+        r#"{"meta": {"id": "3f2a9c1e", "project": "Agentic Task Manager", "next_id": 14}, "tasks": [
+            {"id": "T-012", "name": "twelve", "status": "todo"},
+            {"id": "T-P1-03", "name": "odd", "status": "todo"}
+        ]}"#,
+    );
+    std::fs::write(
+        paths.archive(),
+        r#"{"meta": {}, "tasks": [{"id": "T-001", "name": "one", "status": "done"}]}"#,
+    )
+    .unwrap();
+    let report = migrate_to_keys(&paths).unwrap().expect("migrated");
+    assert_eq!((report.tasks, report.archived), (3, 1));
+    assert_eq!(
+        describe_keys_migration(&report),
+        [
+            "Task keys: 3 tasks (1 archived) are stored by UUID now and shown as ATM-<number>, keeping their \
+             numbers; T-<number> still finds each (staged, not committed).",
+            "  T-P1-03 is ATM-14 (its old ID still finds it)"
+        ]
+    );
+    assert_eq!(read_json(&paths.tasks).unwrap()["meta"]["format"], json!(2));
+    assert_eq!(
+        read_json(&paths.archive()).unwrap()["tasks"][0]["number"],
+        json!(1)
+    );
+    assert!(migrate_to_keys(&paths).unwrap().is_none());
+}
+
 /// ADR-009 (ATM-636): what a merge renumbered is said once by the next migrate, then forgotten
 #[test]
 fn what_a_merge_renumbered_is_said_once() {

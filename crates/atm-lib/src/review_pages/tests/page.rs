@@ -22,9 +22,10 @@ fn review_page(
 }
 use crate::review_requests::{NewComment, add_comment};
 use crate::reviews::test_support::{
-    AGENT, HAKAN, as_actor, in_progress, new_review, project, project_on, tasks,
+    AGENT, HAKAN, NOW, as_actor, in_progress, new_review, project, project_on, project_on_in, tasks,
 };
 use crate::reviews::{ReviewRef, RoundKind, Side, Status, create};
+use crate::runtime::MemoryRuntime;
 
 const BASE: &str = "1111111111111111111111111111111111111111";
 const TREE: &str = "4444444444444444444444444444444444444444";
@@ -71,7 +72,15 @@ fn cr1() -> ReviewRef {
 /// CR-1, the agent's range review of T-1, open; Hakan reading it
 fn opened() -> Project {
     let working = Arc::new(Mutex::new(String::new()));
-    let mut p = project_on(&tasks(&[in_progress("T-1")]), AGENT, repository(&working));
+    opened_in(project_on(
+        &tasks(&[in_progress("T-1")]),
+        AGENT,
+        repository(&working),
+    ))
+}
+
+/// [`opened`], in the agent's project `p`
+fn opened_in(mut p: Project) -> Project {
     let mut range = new_review(&["T-1"], Status::Waiting, Some(AGENT));
     range.first.kind = RoundKind::Range {
         base: BASE.into(),
@@ -172,6 +181,51 @@ fn the_chains_are_placed_in_the_view_and_each_says_whether_the_reader_may_edit_i
         page["chains"][0]["comments"][0]["editable"], false,
         "another's comment"
     );
+}
+
+/// The reader's drafts come with the page: a draft comment placed where its anchor shows (on the newest round when it
+/// names none), a draft reply not placed
+#[test]
+fn the_readers_drafts_are_placed_in_the_view() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let working = Arc::new(Mutex::new(String::new()));
+    let runtime = MemoryRuntime::default()
+        .at_iso(NOW)
+        .with_state_dir(dir.path());
+    let hakan = opened_in(project_on_in(
+        &tasks(&[in_progress("T-1")]),
+        AGENT,
+        repository(&working),
+        runtime,
+    ));
+    let comment = crate::review_drafts::NewDraft {
+        path: Some("a.rs".into()),
+        lines: Some((1, 1)),
+        body: "This line?".into(),
+        ..Default::default()
+    };
+    crate::review_drafts::add_draft(&hakan, &cr1(), comment).unwrap();
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall fine.".into(),
+    };
+    let made = add_comment(&hakan, &cr1(), whole).unwrap();
+    let reply = crate::review_drafts::NewDraft {
+        reply_to: Some(made),
+        body: "And?".into(),
+        ..Default::default()
+    };
+    crate::review_drafts::add_draft(&hakan, &cr1(), reply).unwrap();
+    let page = review_page(&hakan, &cr1(), None, None).unwrap();
+    let drafts = page["drafts"].as_array().unwrap();
+    assert_eq!(drafts.len(), 2, "{drafts:?}");
+    assert_eq!(drafts[0]["in_view"], true, "{:?}", drafts[0]);
+    assert_eq!(drafts[0]["drifted"], Value::Null);
+    assert_eq!(drafts[1]["in_view"], Value::Null, "a reply: no placement");
 }
 
 #[test]
