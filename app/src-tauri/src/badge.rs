@@ -407,6 +407,61 @@ mod tests {
         );
     }
 
+    /// A page showing a workspace: its projects' needs are read from the app's own listing and seen, so the next
+    /// change notifies only what went up, and the badge shown; a workspace that isn't there is refused. The
+    /// notification itself is the system's (the plugin's): the integration tests'
+    #[test]
+    fn a_page_showing_a_workspace_reads_what_needs_the_user() {
+        use tauri::async_runtime::block_on;
+        let task = serde_json::from_value(serde_json::json!(
+            {"id": "APP-1", "name": "One", "status": "in_review"}
+        ))
+        .expect("a task");
+        let meta = serde_json::json!({"project": "App", "key": "APP"});
+        let store =
+            atm_lib::MemoryStore::new(vec![task], Vec::new(), meta.as_object().expect("settings"))
+                .expect("task data");
+        let app = tauri::test::mock_builder()
+            .manage(AppState::new(
+                atm_lib::runtime::MemoryRuntime::of(store).workspaces(),
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("the mock app");
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+            .build()
+            .expect("a window");
+        let default = WorkspaceId::default_workspace();
+        for badge in [true, false] {
+            assert_eq!(
+                block_on(needs_you(
+                    window.clone(),
+                    app.state(),
+                    default.clone(),
+                    badge,
+                    false
+                )),
+                Ok(())
+            );
+        }
+        // Seen: one more is news at once (a workspace seen the first time would only be noted)
+        let needs = app.state::<AppState>().inner().needs_you();
+        assert_eq!(
+            needs.update(&default, &[waiting("p1", 2)]).len(),
+            1,
+            "a notice for p1"
+        );
+        assert!(matches!(
+            block_on(needs_you(
+                window,
+                app.state(),
+                workspace("gone"),
+                true,
+                false
+            )),
+            Err(AppError::NotFound(_))
+        ));
+    }
+
     #[test]
     fn nothing_waiting_is_no_badge() {
         assert_eq!(badge_count(None), None);

@@ -323,6 +323,21 @@ mod tests {
         assert_eq!(state.new_window_label(), "window-2");
     }
 
+    /// The page's window buttons and title each reach its window; the shell is the platform's
+    #[test]
+    fn the_pages_window_commands_reach_its_window() {
+        use tauri::async_runtime::block_on;
+        let app = app_with(&[MAIN]);
+        let window = app.get_webview_window(MAIN).expect("main");
+        assert_eq!(block_on(minimize(window.clone())), Ok(()));
+        focus(&window);
+        assert_eq!(block_on(toggle_maximize(window.clone())), Ok(()));
+        assert_eq!(block_on(start_dragging(window.clone())), Ok(()));
+        assert_eq!(block_on(set_title(window.clone(), "a\nb".into())), Ok(()));
+        assert_eq!(shell(), shell_of());
+        assert_eq!(block_on(close_window(window)), Ok(()));
+    }
+
     #[test]
     fn a_window_opens_only_at_one_of_the_dashboards_pages() {
         for (address, page) in [

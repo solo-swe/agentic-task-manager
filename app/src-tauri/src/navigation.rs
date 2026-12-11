@@ -150,6 +150,51 @@ mod tests {
         }
     }
 
+    #[tauri::command]
+    fn ping() -> &'static str {
+        "pong"
+    }
+
+    /// The guarded handler answers a call from the app's page (or one without an origin) and refuses one from any
+    /// other origin, saying so, without calling the command
+    #[test]
+    fn only_the_apps_page_reaches_a_command() {
+        let app = tauri::test::mock_builder()
+            .invoke_handler(guarded(tauri::generate_handler![ping]))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("the mock app");
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+            .build()
+            .expect("a window");
+        let call = |origin: Option<&str>| {
+            let mut headers = tauri::http::HeaderMap::new();
+            if let Some(origin) = origin {
+                headers.insert("origin", origin.parse().expect("a header"));
+            }
+            tauri::test::get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: "ping".into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: url("tauri://localhost"),
+                    body: tauri::ipc::InvokeBody::default(),
+                    headers,
+                    invoke_key: tauri::test::INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|body| body.deserialize::<String>().expect("text"))
+        };
+        assert_eq!(call(None), Ok("pong".to_string()));
+        assert_eq!(call(Some("tauri://localhost")), Ok("pong".to_string()));
+        assert_eq!(
+            call(Some("https://example.com")),
+            Err(serde_json::json!(
+                "only the app's page calls the app's commands"
+            ))
+        );
+    }
+
     /// A development build's page comes from the dev server; a release build's never does
     #[test]
     fn the_dev_server_is_the_page_only_in_a_development_build() {
