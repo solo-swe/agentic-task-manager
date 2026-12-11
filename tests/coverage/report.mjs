@@ -1,8 +1,8 @@
-// The Rust line coverage's report and gate (ATM-946), from `cargo llvm-cov report --json --summary-only`.
+// The Rust line coverage's report and gate (ATM-946), from `cargo llvm-cov report --lcov`.
 //
-//   node tests/coverage/report.mjs unit <report.json>      the unit tests' coverage: per crate, the files with lines
-//                                                           missed, and each crate held at its floor
-//   node tests/coverage/report.mjs combined <report.json>  the unit and integration tests together: each adapter on
+//   node tests/coverage/report.mjs unit <report.lcov>      the unit tests' coverage: per crate, the files with lines
+//                                                           missed (which), and each crate held at its floor
+//   node tests/coverage/report.mjs combined <report.lcov>  the unit and integration tests together: each adapter on
 //                                                           the allowlist covered whole
 //
 // `floors.json` beside it holds each crate's floor (a percentage of its lines, the adapters left out; it only goes up)
@@ -10,6 +10,10 @@
 // serves a port) and that no unit test can run without the real thing. An adapter is a file of its own, of at most
 // `adapter_max_lines` lines of code, with no rule in it: the rules it would hold are functions elsewhere, unit-tested.
 // Both modes check the allowlist and exit 1 on what is wrong, naming it.
+//
+// A `#[derive(…)]` line is not counted: what a derive generates is the macro's code, not atm's. Derived code mostly
+// has no coverage regions at all, but serde's `remote = "Self"` derive (the records of `json_record!`) leaves one on
+// the derive line that llvm-cov reports as never run, though every record written runs it (ATM-947).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +24,7 @@ const config = JSON.parse(fs.readFileSync(path.join(here, 'floors.json'), 'utf8'
 
 const [mode, reportPath] = process.argv.slice(2);
 if (!['unit', 'combined'].includes(mode) || !reportPath) {
-  console.error('usage: report.mjs unit|combined <cargo llvm-cov report --json --summary-only>');
+  console.error('usage: report.mjs unit|combined <cargo llvm-cov report --lcov>');
   process.exit(2);
 }
 
@@ -54,16 +58,51 @@ for (const entry of config.adapters) {
   adapters.set(entry.file, entry);
 }
 
-const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
-const files = report.data[0].files.map((f) => {
-  const name = path.relative(root, f.filename).split(path.sep).join('/');
-  const { count, covered } = f.summary.lines;
-  return { name, count, missed: count - covered };
-});
+/** Each file's counted lines and those no test ran, from the LCOV report's `SF:` and `DA:` records. */
+function readReport(text) {
+  const files = [];
+  let current = null;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('SF:')) {
+      const absolute = line.slice(3);
+      const source = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8').split('\n') : [];
+      current = {
+        name: path.relative(root, absolute).split(path.sep).join('/'),
+        source,
+        count: 0,
+        missedLines: [],
+      };
+    } else if (line.startsWith('DA:') && current) {
+      const [number, hits] = line.slice(3).split(',').map(Number);
+      if ((current.source[number - 1] ?? '').trim().startsWith('#[derive(')) continue;
+      current.count += 1;
+      if (hits === 0) current.missedLines.push(number);
+    } else if (line === 'end_of_record' && current) {
+      files.push({ name: current.name, count: current.count, missed: current.missedLines.length, lines: current.missedLines });
+      current = null;
+    }
+  }
+  return files;
+}
+
+/** Line numbers as ranges: `3, 7-9`. */
+function ranges(numbers) {
+  const out = [];
+  for (const n of numbers) {
+    const last = out.at(-1);
+    if (last && last[1] === n - 1) last[1] = n;
+    else out.push([n, n]);
+  }
+  return out.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ');
+}
+
+const files = readReport(fs.readFileSync(reportPath, 'utf8'));
 
 /** The crate a file is in: its first two folders (`crates/atm-lib`, `app/src-tauri`). */
 const crateOf = (name) => name.split('/').slice(0, 2).join('/');
 const percent = (missed, count) => (count === 0 ? 100 : 100 - (100 * missed) / count);
+// Floors are in hundredths of a percent, cut down: so is what a crate reached
+const cut = (p) => Math.floor(p * 100 + 1e-6) / 100;
 const shown = (p) => `${p.toFixed(2).padStart(6)}%`;
 
 if (mode === 'unit') {
@@ -78,11 +117,19 @@ if (mode === 'unit') {
     count: 0,
     missed: 0,
   });
+  const missing = files.filter((f) => f.missed > 0 && !adapters.has(f.name)).sort((a, b) => b.missed - a.missed);
+  if (missing.length > 0) {
+    console.log(`Files with lines no unit test ran (${missing.length}), most first:`);
+    for (const f of missing.slice(0, Number(process.env.ATM_COVERAGE_FILES ?? 40))) {
+      console.log(`${String(f.missed).padStart(5)} of ${String(f.count).padStart(5)}  ${f.name}: ${ranges(f.lines)}`);
+    }
+    console.log();
+  }
+
   const raise = [];
   console.log('Unit line coverage by crate (the adapters left out), against its floor:');
   for (const [name, c] of [...crates].sort((a, b) => a[0].localeCompare(b[0]))) {
-    // Floors are in hundredths of a percent, cut down: so is what a crate reached
-    const reached = Math.floor(percent(c.missed, c.count) * 100 + 1e-6) / 100;
+    const reached = cut(percent(c.missed, c.count));
     const floor = config.floors[name];
     let note = '';
     if (floor === undefined) {
@@ -97,17 +144,11 @@ if (mode === 'unit') {
     }
     console.log(`${shown(reached)}  ${String(c.missed).padStart(5)} of ${String(c.count).padStart(6)} missed  ${name}  (${note})`);
   }
-  console.log(`${shown(percent(total.missed, total.count))}  ${String(total.missed).padStart(5)} of ${String(total.count).padStart(6)} missed  every crate`);
+  console.log(
+    `${shown(cut(percent(total.missed, total.count)))}  ${String(total.missed).padStart(5)} of ${String(total.count).padStart(6)} missed  every crate`,
+  );
   for (const name of Object.keys(config.floors)) {
     if (!crates.has(name)) problems.push(`${name}: a floor, but no such crate in the report`);
-  }
-
-  const missing = files.filter((f) => f.missed > 0 && !adapters.has(f.name)).sort((a, b) => b.missed - a.missed);
-  if (missing.length > 0) {
-    console.log(`\nFiles with lines missed (${missing.length}), most first:`);
-    for (const f of missing.slice(0, Number(process.env.ATM_COVERAGE_FILES ?? 40))) {
-      console.log(`${String(f.missed).padStart(5)} of ${String(f.count).padStart(5)}  ${f.name}`);
-    }
   }
   if (raise.length > 0) {
     console.log('\nAbove their floors: raise them in tests/coverage/floors.json (a floor only goes up):');
@@ -122,7 +163,7 @@ if (mode === 'unit') {
       continue;
     }
     console.log(`${shown(percent(f.missed, f.count))}  ${name}  (${entry.tested_by})`);
-    if (f.missed > 0) problems.push(`adapter ${name}: ${f.missed} lines no test ran (${entry.tested_by})`);
+    if (f.missed > 0) problems.push(`adapter ${name}: lines ${ranges(f.lines)} no test ran (${entry.tested_by})`);
   }
 }
 

@@ -91,9 +91,9 @@ clear = true
 # instruments the workspace's crates. `clean --workspace` removes the workspace's own builds first, every time: on CI,
 # whose cache may hold artifacts built without the instrumentation, and locally, where a test binary from before a
 # dependency or a feature changed is still in the folder and the report would count its old code too (ATM-918).
-# Dependencies stay built. Then the gate (ATM-946, `tests/coverage/report.mjs`): each crate at its floor in
-# `tests/coverage/floors.json`, which only goes up, the adapters on its allowlist left out; it lists the files with
-# lines missed, most first, and the floors to raise.
+# Dependencies stay built. Then the gate (ATM-946, `tests/coverage/report.mjs`), on the report's lines (LCOV): each
+# crate at its floor in `tests/coverage/floors.json`, which only goes up, the adapters on its allowlist left out; it
+# lists the files with lines missed, most first, with which, and the floors to raise.
 script = '''
 set -e
 export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
@@ -103,9 +103,8 @@ cargo llvm-cov clean --workspace
 ATM_STATE_DIR=/dev/null/atm-unit-tests cargo nextest run --locked --workspace -E "$UNIT_TESTS"
 # atm's code, all of it, and nothing else: not the tests' own code and helpers (the unit tests' `tests` files and their
 # `test_support`, the integration tests', which a unit run never runs, and the test folders)
-cargo llvm-cov report --show-missing-lines --ignore-filename-regex "$TEST_CODE"
-cargo llvm-cov report --json --summary-only --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/unit-coverage.json"
-node tests/coverage/report.mjs unit "$CARGO_TARGET_DIR/unit-coverage.json"
+cargo llvm-cov report --lcov --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/unit-coverage.lcov"
+node tests/coverage/report.mjs unit "$CARGO_TARGET_DIR/unit-coverage.lcov"
 '''
 
 [tasks.coverage-combined]
@@ -118,8 +117,8 @@ script = '''
 set -e
 export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
 eval "$(cargo llvm-cov show-env --sh)"
-cargo llvm-cov report --json --summary-only --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/combined-coverage.json"
-node tests/coverage/report.mjs combined "$CARGO_TARGET_DIR/combined-coverage.json"
+cargo llvm-cov report --lcov --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/combined-coverage.lcov"
+node tests/coverage/report.mjs combined "$CARGO_TARGET_DIR/combined-coverage.lcov"
 '''
 
 [tasks.coverage-dashboard]

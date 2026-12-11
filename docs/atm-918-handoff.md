@@ -1253,11 +1253,16 @@ edit, lifecycle) and atm-common's vocabulary. Seen while testing, not changed: `
 
 ## ATM-946: the coverage gate
 
-`cargo make coverage-rust` now ends with `node tests/coverage/report.mjs unit`, on cargo-llvm-cov's JSON summary:
+`cargo make coverage-rust` now ends with `node tests/coverage/report.mjs unit`, on cargo-llvm-cov's LCOV report:
 each crate's unit line coverage against its floor in `tests/coverage/floors.json` (fails under it, or for a crate
-with no floor), every crate's together, the files with lines missed (most first, 40 of them; `ATM_COVERAGE_FILES`
-for more), and the floors a crate is now above, to raise. The floors are each crate's coverage at `9f5544c`, in
-hundredths of a percent cut down, so the gate passes today; each task of the plan raises its crates'.
+with no floor), every crate's together, the files with lines missed and which (most first, 40 of them;
+`ATM_COVERAGE_FILES` for more), and the floors a crate is now above, to raise. The floors are each crate's coverage at
+`9f5544c`, in hundredths of a percent cut down, so the gate passes today; each task of the plan raises its crates'.
+
+A `#[derive(…)]` line isn't counted. Derived code mostly has no coverage regions, but serde's `remote = "Self"` derive
+on the 28 records of `json_record!` leaves one on the derive line, which llvm-cov reports as never run though every
+record written runs it (its executed instantiation isn't in the report at all; found in ATM-947). LCOV counts a few
+lines differently from the summary table (45,682 lines in all rather than 49,101): 93.38% on it at `9f5544c`.
 
 The allowlist (`adapters` there, empty for now) is for option A's adapters: a file of its own, at most 40 lines of
 code, with no rule in it, its entry naming why and the integration tests that run it. They are left out of the unit
