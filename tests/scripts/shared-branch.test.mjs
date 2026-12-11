@@ -106,7 +106,10 @@ test('two loops on one shared branch never start one task twice; a done task, wi
     assert.match(details.stdout, /completed +\S+ by claude:aaaaaaaa \(Ana Lima\)/);
     assert.doesNotMatch(details.stdout, /ana@example\.com/, 'the email only in --json');
     const ready = atm(bob, 7, ['task', 'list', '--ready', '--json']);
-    assert.ok(JSON.parse(ready.stdout).some((row) => row.id === 'T-3'), ready.stdout);
+    assert.ok(
+      JSON.parse(ready.stdout).some((row) => row.id === 'T-3'),
+      ready.stdout,
+    );
   } finally {
     cleanup(t);
   }

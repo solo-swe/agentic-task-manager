@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 959,
+    "next_number": 961,
     "review": "async"
   },
   "tasks": [
@@ -11238,7 +11238,7 @@
       "description": "A first, simple way for a few people, each with their own agents, to work on one project and one sprint. No people roster, pods, ownership or assignment: those are the later, advanced design ([ADR-011](docs/adr/ADR-011-supported-multi-user-workflows.md), [ADR-012](docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md), ATM-838, sprint *Advanced Multi-user*).\n\n## The workflow\n- The team works on one shared feature branch for the sprint, named outside CI's `dev/**` (for example `team/<sprint>`), so a push runs no CI.\n- Each person's loop pulls before starting a task and pushes after finishing it, so conflicts are small and resolved locally as they come (`tasks.json` by atm's merge driver, which every clone registers with `atm db init`).\n- At the end, one person pulls once more and merges the branch into the release branch (pull-request workflow: push, PR, CI, merge) or into main locally (direct workflow), resolves conflicts and pushes.\n\n## Who did it: the person, recorded at start and at done\nFrom now on (no backfill), a task records the **person** whose agent (or who, in a terminal) started it and finished it: their version-control user, **name and email**, beside the agent session atm records today. The dashboard shows the name only; the email is what identities match on later (ADR-012).\n- **At start** (`atm task state … in_progress`, `atm loop next --claim`): on a shared branch, others see after a pull whose task is in progress. It is the first step towards assignment: ADR-011's W4.1, starting a task makes it yours, and ADR-012's `assignee` starts from it.\n- **At done**: who did the task, for reports and the dashboard.\n- **From the `Vcs` abstraction**, not git directly (CR-241 c7): `atm-vcs` gives the working copy's user (name and email); `user_identity` in `crates/atm-lib/src/actor.rs` asks it instead of running `git config` itself. Without a configured user, nothing is recorded (the agent still is).\n- The fields go into the data model's schema (`crates/atm-common/schema/`), the generated TypeScript, `atm task details` and its `--json`, and the task details panel.\n\n## Design doc first\nWrite `docs/adr/ADR-013-simple-multi-user.md` (status, context, decision, consequences), short, covering the workflow above, the person recorded at start and done, and the problems it has to solve:\n1. **Two loops starting the same task.** `atm loop next` picks deterministically, and a start lives only in the local `tasks.json` until the next push. Proposed: the loop pulls before taking a task and pushes the start at once; a rejected push means pull, and if the task was taken meanwhile, release it and take the next.\n2. **Done is pushed a task late.** The done status goes in with the next commit; the loop commits `tasks.json` once more before each push, so others' dependents become ready.\n3. **Code reviews of a range on a shared branch** include others' commits: say what review modes work (`batch`, `none`, or a task's change as its own commits) and what atm would need for more.\n4. **Claims on another clone:** check in the code what atm does with a task in progress whose claim is another clone's (it must never send it back to to do), and fix it if it does.\n5. Smaller points: archiving by one person only, `blocked --on user` meaning anyone, shared files (changelog, version) written once in the release task.\n\nIt links ADR-011 and ADR-012 as the advanced design for later, and says which of their parts this one leaves out. The person's email in `tasks.json` is personal data in the repository: `docs/security-architecture.md` says so (it is already in every commit's author).\n\n## Then implement\nWhat the doc decides atm needs, as small as possible: the person at start and done; likely a loop option (or the skills' steps) to sync before taking a task and push the start, and committing the done status before a push. The skills (`skills/atm-loop-tasks`, `skills/atm-do-task`, `skills/atm-push`) and `docs/agent/` describe the shared-branch workflow.\n\n## Tests\n- Unit: the person recorded at start and at done, from a fake `Vcs`; none when the working copy has no user; an agent session and a person in a terminal.\n- The CLI suite (`tests/scripts/`): two clones of one repository with a shared branch, both looping; no task is started twice, a done task is visible to the other clone after one push and pull, with its person.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [
         "skills/atm-loop-tasks/SKILL.md",
@@ -11252,7 +11252,7 @@
         "docs/agent/shared.md"
       ],
       "created_at": "2026-12-06T20:06:48Z",
-      "updated_at": "2026-12-11T09:55:07Z",
+      "updated_at": "2026-12-11T10:10:57Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11265,7 +11265,44 @@
       "review": "async",
       "number": 900,
       "started_at": "2026-12-11T09:19:55Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "2f205c625a8a6c7dcd0984a8bf79f6b855547a0a",
+      "code_reviews": [
+        {
+          "id": "01a2648a-c412-7010-96db-ea8c3f9f5060",
+          "ref": "CR-323"
+        }
+      ],
+      "review_requested_at": "2026-12-11T09:59:05Z",
+      "notes": [
+        {
+          "at": "2026-12-11T09:59:05Z",
+          "kind": "review",
+          "text": "CR-323: Simple multi-user: the person at start and done, overtaken claims, the shared branch workflow (ADR-014)",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T10:10:29Z",
+          "kind": "note",
+          "text": "Approved: in CR-323 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T10:10:57Z",
+          "kind": "outcome",
+          "text": "Approved in CR-323: the person at start and done from version control, a claim a merged start overtook dropped and its agent told, the shared workflow setting, ADR-014 and atm docs shared.",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T09:59:05Z",
+          "to": "2026-12-11T10:10:29Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T10:10:57Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf09bcc841df",
@@ -11464,18 +11501,18 @@
         "ux",
         "ui-simplification"
       ],
-      "description": "A Customization section in Settings, as the design says (`docs/ui-simplification-design.md` §5, §5.1, §6), everyone customizes their own, the same in the app and the web app:\n- **Views:** the *Default project view* (the tabs every project shows), the *All Projects view*, and a project's own view (*ATM view*, …), which starts as *Use the default project view* and, unchecked, gives that project its own tabs and order. Each is an ordered list of tabs, checked or not; at least one stays checked. Right-click a project's row ▸ *Customize ATM view…* opens it.\n- **Defaults:** the default project view shows Kanban only; the All Projects view shows Overview only, with Overview's timeline strip hidden.\n- **Where it is:** Settings in the app; in the web app, *Customize…* in the ⋯ popup opens it as a dialog.\n- **Kept with atm** (§6, decided in CR-279): `customization.json` in the state folder, read and written through `GET`/`PUT api/v1/customization` (with an `ETag`) and an app command, both from atm-lib; a local copy when the server can't be reached; unknown entries ignored. A new entry point: `docs/security-architecture.md` is updated in the same change.\n\n## Tests\nUnit tests for the stored customization (defaults, saved, a project's own view and its fallback, an unknown tab from a newer or older version ignored), the route's tests with a fake atm-lib (each answer, the `ETag`, a conflict, a too-large or malformed body), component tests for the section, e2e: enabling and reordering tabs, a project's own view, and the single-tab case.\n",
+      "description": "A Customization section in Settings, as the design says (`docs/ui-simplification-design.md` §5, §5.1, §6), everyone customizes their own, the same in the app and the web app:\n- **Views:** the *Default project view* (the tabs every project shows), the *All Projects view*, and a project's own view (*ATM view*, …), which starts as *Use the default project view* and, unchecked, gives that project its own tabs and order. Each is an ordered list of tabs, checked or not; at least one stays checked. Right-click a project's row ▸ *Customize ATM view…* opens it.\n- **Defaults:** the default project view shows Kanban only; the All Projects view shows Overview only, with Overview's timeline strip hidden.\n- **Where it is:** Settings in the app; in the web app, *Customize…* in the ⋯ popup opens it as a dialog.\n- **Kept with atm** (§6, decided in CR-279): a `Customization` value (atm-common: the views, read tolerantly, unknown entries ignored) kept by a `CustomizationStore` in atm-db, a part of the runtime beside the `WorkspaceStore`, with a file backend and a memory one; its revision is the `ETag`, and a write with a stale one is a conflict. Nothing above atm-db names where it is kept. Read and written through `GET`/`PUT api/v1/customization` and an app command, both from atm-lib; a local copy in the dashboard when the server can't be reached. A new entry point: `docs/security-architecture.md` is updated in the same change.\n- **Not here:** the Projects section's order is the workspace's own record (ATM-904), not part of the customization.\n\n## Tests\nUnit tests for the customization value (defaults, saved, a project's own view and its fallback, an unknown tab from a newer or older version ignored), each store backend (read, write, a stale revision refused, a damaged record), the atm-lib operations on a memory runtime, the route's tests on `MemoryRuntime` (each answer, the `ETag`, a conflict, a too-large or malformed body), component tests for the section, e2e: enabling and reordering tabs, a project's own view, and the single-tab case.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0a9806d1f1"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T23:27:23Z",
+      "updated_at": "2026-12-11T10:04:22Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11495,7 +11532,9 @@
           "text": "From ATM-902: the visiting tab (design §2.3: a link to a tab not enabled shows it at the end of the row, dashed, with Add to my tabs) needs the enabled list, so it is this task’s. ViewTabs.svelte already draws no row with one tab.",
           "by": "claude:04f0ee31"
         }
-      ]
+      ],
+      "started_at": "2026-12-11T09:59:06Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0c3899dccc",
@@ -11515,9 +11554,9 @@
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T22:42:57Z",
+      "updated_at": "2026-12-11T10:39:38Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11536,6 +11575,18 @@
           "kind": "note",
           "text": "From CR-279 (Ebru): All Projects stays under the projects but set apart: outlined, and not reorderable (design §3.1). Existing users keep Show everything and get a one-time *Try minimal* invitation with a preview (§7).",
           "by": "claude:04f0ee31"
+        },
+        {
+          "at": "2026-12-11T10:04:23Z",
+          "kind": "note",
+          "text": "From ATM-903: the Projects section’s order is the workspace’s own record (it keeps its projects in display order already), not part of the customization: design §6 was changed to say so. Read and move it through the WorkspaceStore.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T10:39:38Z",
+          "kind": "note",
+          "text": "From ATM-903: two things are left here. First, the upgrade (design §7): someone with preferences from an earlier version starts with Show everything, a new user with the defaults. Until then everyone gets the defaults (Kanban only). Second, the project row right-click Customize ATM view… opens the dialog at that project with customization.open with kind project, workspace and project (lib/customization.svelte.ts).",
+          "by": "claude:04883633"
         }
       ]
     },
@@ -14972,6 +15023,73 @@
       ],
       "completed_at": "2026-12-11T09:18:52Z",
       "completed_by": "claude:04883633"
+    },
+    {
+      "id": "01a2648f-aeab-72dc-8bba-6235b707d74b",
+      "name": "Per-user state through stores: nothing above atm-db names a path in the state folder",
+      "type": "refactor",
+      "priority": "P0",
+      "labels": [
+        "architecture"
+      ],
+      "description": "What atm keeps per user is read and written by naming paths in the state folder directly, above atm-db, the same design leak the customization had (ATM-903): only a store's file backend should know where things go, as the `WorkspaceStore` does.\n\nWhere it happens today:\n- `crates/atm-lib/src/project/folder.rs`: builds `FileWorkspaceStore::at(state_dir)` itself instead of using the runtime's `WorkspaceStore`, so a memory runtime's project still reaches the files.\n- `crates/atm-lib/src/review_drafts.rs`: a reviewer's drafts at `state_dir/drafts`.\n- `crates/atm-lib/src/review_listen/cursor.rs` and `review_listen/work.rs`: the review watch's cursor and its known commit files, by path.\n- `crates/atm-lib/src/agents.rs`: the harness installs' state path.\n- `Project::state_dir()` (`crates/atm-lib/src/project.rs`) and `ProjectRuntime::state_dir()`, which hand the path out; and in atm-api `server.rs` (the server record) and `lib.rs` (the home id).\n\n## Do\n- Give each of these a store in atm-db that names what it keeps (drafts, the review watch's cursor, the server record, …), with a file backend and a memory one, as parts of the runtime; atm-lib and the front ends use the stores.\n- Remove `state_dir()` from `Project` and narrow it on `ProjectRuntime`; keep it only where the configuration itself needs the folder (the file backends, the lock, the home id if it can't be a store's).\n- `docs/layered-architecture.md` and ADR-013 §5 say the rule: nothing above atm-db names a path in the state folder.\n\n## Tests\nEach store's backends unit-tested (the file one in a `TestDir`), the moved callers' tests on `MemoryRuntime` with no folder, and a check (a test or a clippy-style grep in `tests/checks/`) that atm-lib, atm-api, atm-cli and the app don't call `state_dir()` outside the allowed places. Coverage stays at 100%.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/project/folder.rs",
+        "crates/atm-lib/src/review_drafts.rs",
+        "crates/atm-lib/src/review_listen/cursor.rs",
+        "crates/atm-lib/src/agents.rs",
+        "crates/atm-lib/src/project.rs",
+        "crates/atm-api/src/server.rs"
+      ],
+      "created_at": "2026-12-11T10:04:27Z",
+      "updated_at": "2026-12-11T10:04:27Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T10:04:27Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "related": [
+        "01a24d02-b6c2-7629-9492-cf0bf026b84a"
+      ],
+      "number": 959
+    },
+    {
+      "id": "01a264b0-0b4b-7741-b6a3-e5b834cb7d80",
+      "name": "The timeline names a sprint by its name again, not its ID",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "timeline"
+      ],
+      "description": "The timeline names a sprint by its ID instead of its name: `crates/atm-lib/src/timeline.rs` builds each `SprintSpan` with `name: s.id()`, since 9fc867bb (ATM-918) replaced the JSON with typed fields. Before, it was the sprint's `name`, else its ID.\n\nWhat it breaks:\n- the project's Timeline tab and its Overview strip, and All Projects' Timeline and strip: each sprint's bar and label read `S1`, not `First`;\n- `atm project timeline` and its `--json`;\n- five e2e specs in `dashboard/tests/e2e/timeline.spec.ts` fail (`a tab of its own (ATM-827)`, `the last two weeks`, `All projects’ Overview has their last two weeks (ATM-829)`, `a lane per project`, `a project’s name opens its own Timeline`).\n\nFix: the sprint's name, else its ID, as `ReleaseMark` already does. Add a unit test in atm-lib's timeline tests with a named sprint and one without a name, and check the e2e specs pass.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/timeline.rs",
+        "dashboard/tests/e2e/timeline.spec.ts"
+      ],
+      "created_at": "2026-12-11T10:39:48Z",
+      "updated_at": "2026-12-11T10:39:48Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T10:39:48Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 960
     }
   ]
 }

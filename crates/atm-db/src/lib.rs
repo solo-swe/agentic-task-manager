@@ -5,6 +5,7 @@
 // Running git, the lock and the folder watcher are atm-fs's, shared with the review store (ATM-563); here under their
 // old paths
 pub use atm_fs::git;
+pub mod customization_store;
 pub mod interface;
 pub mod jsongit;
 pub mod memory;
@@ -15,6 +16,9 @@ pub mod subscription;
 pub mod working;
 pub mod workspace_store;
 
+pub use customization_store::{
+    CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
+};
 pub use interface::Store;
 pub use jsongit::JsonGitStore;
 pub use memory::{MemoryStore, SharedMemoryStore};

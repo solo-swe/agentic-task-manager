@@ -217,6 +217,12 @@ async fn serve_checked_review_change(
     }
     let method = request.method().clone();
     let path = request.uri().path().to_string();
+    // The revision a customization's change was made from (ATM-903)
+    let if_match = request
+        .headers()
+        .get(header::IF_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     let Ok(bytes) = axum::body::to_bytes(request.into_body(), MAX_CHANGE_BYTES).await else {
         return send_error(StatusCode::PAYLOAD_TOO_LARGE, "the body is too large");
     };
@@ -226,7 +232,14 @@ async fn serve_checked_review_change(
     tokio::task::spawn_blocking(move || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // An inbox change (ATM-761), or a workspaces' change (ATM-841), behind the same checks, to its own routes
-            if routes::is_inbox_path(&path) {
+            if path == routes::CUSTOMIZATION_PATH {
+                routes::serve_customization_change(
+                    &served.projects,
+                    &method,
+                    &body,
+                    if_match.as_deref(),
+                )
+            } else if routes::is_inbox_path(&path) {
                 routes::serve_inbox_change(&served.projects, &method, &path, &body)
             } else if routes::is_workspaces_path(&path) {
                 routes::serve_workspace_change(&served.projects, &method, &path, &body)
@@ -324,20 +337,28 @@ fn send_conditional(
     send(StatusCode::OK, body(), content_type, Some(etag), headers)
 }
 
+/// Whether `path` takes changes: a project's reviews, its inbox (ATM-761), the workspaces (ATM-841) and the
+/// customization (ATM-903). Every other path is read-only.
+fn takes_changes(path: &str) -> bool {
+    routes::is_reviews_path(path)
+        || routes::is_inbox_path(path)
+        || routes::is_workspaces_path(path)
+        || path == routes::CUSTOMIZATION_PATH
+}
+
 /// Every request the server takes: the Host checked, then the page, its assets, whoami, the read API, or a review
 /// change.
 async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request) -> Response {
     let method = request.method().clone();
-    let changes_reviews = changes_something(&method)
-        && (routes::is_reviews_path(request.uri().path())
-            || routes::is_inbox_path(request.uri().path())
-            || routes::is_workspaces_path(request.uri().path()));
+    let changes_reviews = changes_something(&method) && takes_changes(request.uri().path());
     if method != Method::GET && method != Method::HEAD && !changes_reviews {
         // OPTIONS among them: no CORS preflight is ever answered, so no other site can send the session header; and
-        // every path but a project's reviews, its inbox (ATM-761) and the workspaces (ATM-841) is read-only
+        // every path but a project's reviews, its inbox (ATM-761), the workspaces (ATM-841) and the customization
+        // (ATM-903) is read-only
         return send_error(
             StatusCode::METHOD_NOT_ALLOWED,
-            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox and the workspaces",
+            "only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, the workspaces and the \
+             customization",
         );
     }
     let host = request

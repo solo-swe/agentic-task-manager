@@ -40,6 +40,7 @@ const f = vi.hoisted(() => ({
   readView: vi.fn(),
   writeView: vi.fn(),
   forgetSavedViews: vi.fn(),
+  customization: { value: null as unknown },
 }));
 vi.mock('../../src/lib/api/http', () => ({
   get inApp() {
@@ -74,6 +75,11 @@ vi.mock('../../src/lib/release-notes', () => ({
   dashboardBuild: () => f.build,
 }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({ appTabs: f.appTabs }));
+// The user's customization (customization.svelte.ts, ATM-903): a value the test sets, every tab shown unless it does
+vi.mock('../../src/lib/customization.svelte', async () => {
+  f.customization.value = (await import('../../src/lib/customization')).everything();
+  return { customization: f.customization };
+});
 vi.mock('../../src/lib/load', async (actual) => ({
   DEFAULT_PROJECT_NAME: (await actual<typeof import('../../src/lib/load')>()).DEFAULT_PROJECT_NAME,
   loadWorkspaces: f.loadWorkspaces,
@@ -118,6 +124,7 @@ vi.mock('../../src/lib/keys', async (actual) => ({
 
 const { DashboardState } = await import('../../src/lib/state.svelte');
 const { defaultView } = await import('../../src/lib/view-store');
+const { everything, readCustomization, withOwnView } = await import('../../src/lib/customization');
 const { setApiWorkspace, apiWorkspace } = await import('../../src/lib/api/workspace');
 
 const project = (id: string, missing = false): ProjectEntry => ({
@@ -159,6 +166,7 @@ const settle = async () => {
 
 beforeEach(() => {
   f.address = '/';
+  f.customization.value = everything();
   f.entry = {};
   f.went = [];
   f.did = [];
@@ -691,6 +699,59 @@ describe('the filters and the search', () => {
     s.showStatus('done');
     expect(f.went.at(-1)?.[0]).toBe('/projects/p1/list?status=done');
     expect(s.statusesAddress('/projects/p1/list', ['todo'])).toBe('/projects/p1/list?status=todo');
+  });
+});
+
+describe('the tabs the user’s views show (ATM-903)', () => {
+  const listAndGraph = () =>
+    readCustomization({
+      project_view: [
+        { tab: 'list', shown: true },
+        { tab: 'graph', shown: true },
+      ],
+      all_projects_view: [
+        { tab: 'board', shown: true },
+        { tab: 'list', shown: true },
+      ],
+    });
+
+  it('a project’s address without a tab opens on its view’s first; one naming a tab shows it, even hidden', () => {
+    f.customization.value = listAndGraph();
+    f.address = '/projects/p1';
+    expect(new DashboardState().tab).toBe('list');
+    f.address = '/projects/p1/inbox';
+    expect(new DashboardState().tab).toBe('inbox');
+  });
+
+  it('a project with its own view opens on its own first tab', () => {
+    const own = withOwnView(listAndGraph(), 'default', 'p1', true);
+    own.project_views.default.p1 = own.project_views.default.p1.map((t) => ({ ...t, shown: t.tab === 'agents' }));
+    f.customization.value = own;
+    f.address = '/projects/p1';
+    expect(new DashboardState().tab).toBe('agents');
+    f.address = '/projects/p2';
+    expect(new DashboardState().tab).toBe('list');
+  });
+
+  it('All projects’ remembered tab when its view still shows it, else its first', () => {
+    f.customization.value = listAndGraph();
+    f.prefs = { overviewTab: 'list' };
+    expect(new DashboardState().overviewTab).toBe('list');
+    f.prefs = { overviewTab: 'agents' };
+    expect(new DashboardState().overviewTab).toBe('board');
+  });
+
+  it('a project shown without a tab in its address keeps the tab shown if its view shows it, else its first', async () => {
+    f.customization.value = listAndGraph();
+    f.address = '/projects/p1';
+    const s = new DashboardState();
+    s.tab = 'graph';
+    await s.load();
+    expect(s.tab).toBe('graph');
+    const t = new DashboardState();
+    t.tab = 'agents';
+    await t.load();
+    expect(t.tab).toBe('list');
   });
 });
 

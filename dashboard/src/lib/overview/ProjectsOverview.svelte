@@ -7,11 +7,13 @@
   import { untrack } from 'svelte';
   import { BOARD_SCOPES, withoutActiveSprint } from '../allboard';
   import { ACTIVE_DAYS, isActive, orderProjects } from '../projects';
-  import { addressOf, boardHiddenOf, withBoardHidden } from '../address';
+  import { addressOf, boardHiddenOf, withBoardHidden, type OverviewTab } from '../address';
   import { currentAddress, navigate } from '../navigation';
   import BoardProjects from './BoardProjects.svelte';
   import { dashboard } from '../state.svelte';
-  import { ALL_TABS, OVERVIEW_ICONS, OVERVIEW_LABELS } from '../tabs';
+  import { OVERVIEW_ICONS, OVERVIEW_LABELS } from '../tabs';
+  import { rowOf, withTabAdded } from '../customization';
+  import { customization } from '../customization.svelte';
   import AllProjectsBoard from './AllProjectsBoard.svelte';
   import AllProjectsList from './AllProjectsList.svelte';
   import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
@@ -29,8 +31,12 @@
   // How many projects the option hides (or would): it shows only when there is one
   const inactive = $derived(ordered.length - active.length);
   const tab = $derived(dashboard.overviewTab);
-  // The page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2)
-  const tabs = ALL_TABS.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] }));
+  // The page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2): those the user's All
+  // Projects view shows, in their order (ATM-903, §5.1), and one a link leads to, visiting (§2.3)
+  const row = $derived(rowOf(customization.value.all_projects_view, tab));
+  const tabs = $derived(row.tabs.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] })));
+  const addTab = (next: OverviewTab) =>
+    void customization.change(withTabAdded(customization.value, { kind: 'all' }, next));
 
   const onTasks = $derived(tab === 'board' || tab === 'list');
   // The views the project filter applies to: the Omniboard's and the Timeline (ATM-818)
@@ -58,6 +64,8 @@
     views={tabs}
     current={tab}
     onselect={(next) => next !== tab && dashboard.selectOverviewTab(next)}
+    visiting={row.visiting}
+    onadd={addTab}
     idPrefix="overview-tab-"
     panel={() => 'overview-panel'}
     label="All projects"
@@ -149,8 +157,8 @@
     {:else if tab === 'reviews'}
       <OverviewReviews projects={shown} />
     {:else}
-      <!-- The last two weeks of the projects shown, above their cards (ATM-829) -->
-      {#if shown.length}<AllTimelineStrip projects={shown} />{/if}
+      <!-- The last two weeks of the projects shown, above their cards (ATM-829), if the user shows it (ATM-903) -->
+      {#if shown.length && customization.value.timeline_strip}<AllTimelineStrip projects={shown} />{/if}
       <div class="projects-grid" id="projects-grid">
         {#each shown as project (project.id)}
           <ProjectCard {project} />

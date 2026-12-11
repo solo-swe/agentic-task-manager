@@ -45,6 +45,8 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v2/workspaces/<w>/projects/<id>/claims`, `worktrees`, `logo` | as `/p/<id>/claims.json`, `worktrees.json`, `logo` | yes |
 | `GET /api/v2/workspaces/<w>/projects/<id>/reviews`, `reviews/<CR>` | as the v1 review routes (§2.9) | no |
 | `POST`, `PATCH`, `PUT` `/api/v2/workspaces/<w>/projects/<id>/reviews/…` | a change to that project's code reviews, from atm's own page (§2.9) | no |
+| `GET /api/v1/customization` | the user's customization: which tabs their pages show (§2.11) | yes, its revision |
+| `PUT /api/v1/customization` | the user's customization replaced, from atm's own page, if still at `If-Match` (§2.11) | yes, its new revision |
 | anything else | `404` | |
 
 The routes without a workspace (`api/projects`, `api/search`, `api/v1/…`, `/p/…`) are the `default` workspace's
@@ -518,6 +520,40 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
   `waiting_on_requester`; a reply changes the listing's `ETag`.
 - The app's commands do the same, one each: `project_inbox` (with `which` and `archived`), `add_inbox_item`,
   `edit_inbox_item`, `decide_inbox_item`, `reply_inbox_item` (with `id` and `reply`) and `inbox_asked` (ATM-814).
+
+### 2.11 The user's customization (ATM-903)
+
+Which tabs the user's pages show, in which order (docs/ui-simplification-design.md §5): the user's own, the same in
+the app and every browser, never a project's. Read and replaced whole:
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/v1/customization` | — | `200`, `{generated_at, customization}`, its revision as the `ETag`: `304` while it is unchanged |
+| `PUT /api/v1/customization` | the customization | `200`, the one kept, its new revision as the `ETag`; `409` when it changed since `If-Match`'s revision; `400` when it isn't one (below); `413` over 64 KB |
+
+```json
+{
+  "project_view": [{"tab": "kanban", "shown": true}, {"tab": "list", "shown": false}, …],
+  "all_projects_view": [{"tab": "projects", "shown": true}, {"tab": "board", "shown": false}, …],
+  "timeline_strip": false,
+  "project_views": {"<workspace>": {"<project id>": [{"tab": "inbox", "shown": true}, …]}}
+}
+```
+
+- **A view** is every tab of its page, in the user's order, each `shown` or not. The project tabs are `kanban`,
+  `list`, `graph`, `project`, `inbox`, `reviews`, `documents`, `timeline`, `progress` and `agents`; All Projects'
+  `projects`, `board`, `list`, `reviews`, `timeline`, `progress` and `agents`. `timeline_strip` shows All Projects'
+  Overview's timeline strip. `project_views` holds the projects with a view of their own (none by default).
+- **A PUT is checked** before anything is kept: exactly these fields (`project_views` may be left out), every tab one
+  its view has, none twice, one at least shown, project and workspace IDs that are IDs. Behind the review routes'
+  checks (§2.9): the server's own `Origin`, the session token, JSON.
+- **Read leniently:** a tab this atm doesn't know (a newer atm's) is left out of the answer, one missing is added hidden
+  at the end, and a view showing nothing is its default; what a newer atm keeps beside these fields stays through a
+  change.
+- **`If-Match`** names the revision a change was made from: another window's change since is a `409`, never written
+  over. Without it (or with `*`), the change is kept whatever the revision.
+- The app's commands do the same: `customization` (`{customization, revision}`) and `customize` (with
+  `customization` and `revision`; a stale revision is a `conflict` error).
 
 ## 3. `GET /api/projects`
 

@@ -56,6 +56,8 @@ fn main() {
         "inbox_asked",
         "project_timeline",
         "timeline",
+        "customization",
+        "customize",
         "create_workspace",
         "edit_workspace",
         "delete_workspace",

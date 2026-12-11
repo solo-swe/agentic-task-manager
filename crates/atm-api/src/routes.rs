@@ -5,8 +5,9 @@
 //! - [`tasks`]: a project's tasks with what atm derives for them (`…/<w>/projects/<p>/tasks`);
 //! - [`claims`]: its claims and worktrees; [`logo`]: its logo;
 //! - [`documents`]: its files for the document viewer (`documents?path=`, `files?path=`);
-//! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572), [`inbox`]: its inbox (ATM-761), and the workspaces'
-//!   changes in [`workspaces`] (ATM-841), the only routes that change anything, behind the same checks.
+//! - [`reviews`]: its code reviews (POST, PATCH, PUT; ATM-572), [`inbox`]: its inbox (ATM-761), the workspaces'
+//!   changes in [`workspaces`] (ATM-841), and the user's [`customization`] (ATM-903), the only routes that change
+//!   anything, behind the same checks.
 //!
 //! The v1 routes (`/api/projects`, `/api/search`, `/api/v1/projects/<p>/…`, `/p/<p>/…`) are the same for the `default`
 //! workspace. Each through atm-lib, on a snapshot of the project opened for the request; each read with an `ETag`, so
@@ -14,6 +15,7 @@
 //! (docs/security-review.md F18). This module has what they share, and the dispatch by path.
 
 mod claims;
+mod customization;
 mod documents;
 mod inbox;
 mod logo;
@@ -38,6 +40,7 @@ use axum::response::Response;
 
 use super::{send, send_error};
 
+pub use customization::{CUSTOMIZATION_PATH, serve_customization_change};
 pub use inbox::{is_inbox_path, serve_inbox_change};
 use query::Query;
 pub use query::QueryString;
@@ -113,6 +116,11 @@ impl RequestBody {
     pub fn parse(bytes: Vec<u8>) -> Option<Self> {
         serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).ok()?;
         Some(Self(bytes))
+    }
+
+    /// How many bytes it is.
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
     }
 
     /// The body read as the request `T`.
@@ -336,6 +344,9 @@ pub fn serve(
     let query = &query.parse();
     if path == "/api/v2/workspaces" {
         return workspaces::get_workspaces(projects);
+    }
+    if path == CUSTOMIZATION_PATH {
+        return customization::get_customization(projects, request);
     }
     if let Some(rest) = path.strip_prefix("/api/v2/workspaces/") {
         return serve_workspace_read(projects, rest, query, request);

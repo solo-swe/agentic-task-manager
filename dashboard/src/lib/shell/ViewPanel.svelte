@@ -1,7 +1,10 @@
 <script lang="ts">
   // A project's page: its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2), Kanban, Task
-  // List, Dependencies, …, with no items above them; the panel of the one shown under them
-  import { PROJECT_TABS, VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
+  // List, Dependencies, …, with no items above them; the panel of the one shown under them. The tabs are those the
+  // user's view of this project shows, in their order (ATM-903, §5.1); a link to another shows it last, visiting (§2.3)
+  import { VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
+  import { choiceOf, projectView, rowOf, withTabAdded } from '../customization';
+  import { customization } from '../customization.svelte';
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
@@ -18,7 +21,13 @@
   import TimelinePage from '../timeline/TimelinePage.svelte';
 
   const view = $derived(dashboard.tab);
-  const tabs = PROJECT_TABS.map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] }));
+  const project = $derived(dashboard.projectId ?? '');
+  const row = $derived(rowOf(projectView(customization.value, dashboard.workspace, project), view));
+  const tabs = $derived(row.tabs.map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] })));
+  const addTab = (tab: ViewId) =>
+    void customization.change(
+      withTabAdded(customization.value, choiceOf(customization.value, dashboard.workspace, project), tab),
+    );
   /** The project's code reviews waiting on the user (ATM-606), from its summary: the Code Reviews item's badge */
   const reviewsForYou = $derived(reviewsWaiting(dashboard.projects.find((p) => p.id === dashboard.projectId)));
   const shownProject = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId));
@@ -51,6 +60,8 @@
       current={view}
       onselect={selectView}
       {badges}
+      visiting={row.visiting}
+      onadd={addTab}
       idPrefix="tab-"
       panel={(id) => `panel-${id}`}
       label="Project"

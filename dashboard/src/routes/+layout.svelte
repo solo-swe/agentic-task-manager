@@ -72,6 +72,7 @@
     tabs.open(address, inBackground(e));
   }
   import { dashboard } from '../lib/state.svelte';
+  import { customization } from '../lib/customization.svelte';
 
   let { children }: { children: Snippet } = $props();
 
@@ -133,6 +134,8 @@
 
   onMount(() => {
     settle();
+    // The user's customization (ATM-903): atm's, over the page's copy it started with
+    void customization.load();
     if (!inApp) void dashboard.load();
     // In the atm app: the window's tabs, from the page shown (T-514); its atm:// links open their page, the one it was
     // started with here, later ones in a new tab (T-459); its menu's items do what their controls do (T-512)

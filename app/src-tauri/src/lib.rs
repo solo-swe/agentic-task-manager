@@ -41,6 +41,7 @@ use commands::{
     add_workspace_project, create_workspace, delete_workspace, edit_workspace, prune_workspace,
     remove_workspace_project, set_up_workspace_project,
 };
+use commands::{customization, customize};
 use commands::{project_timeline, timeline};
 use external::opener::open_url;
 use menu::{menu, menu_state, subscribe_menu};
@@ -121,6 +122,8 @@ macro_rules! app_commands {
             inbox_asked,
             project_timeline,
             timeline,
+            customization,
+            customize,
             create_workspace::<$runtime>,
             edit_workspace::<$runtime>,
             delete_workspace::<$runtime>,

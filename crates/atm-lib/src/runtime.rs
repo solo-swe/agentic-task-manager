@@ -10,7 +10,7 @@ use atm_common::{
     Clock, ConfigValues, Environment, Processes, ProjectAddress, Result, SystemClock,
     SystemEnvironment,
 };
-use atm_db::{FileWorkspaceStore, WorkspaceStore};
+use atm_db::{CustomizationStore, FileCustomizationStore, FileWorkspaceStore, WorkspaceStore};
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
 
@@ -37,6 +37,8 @@ pub struct AtmRuntime {
     /// The machine's git, as atm asks it who runs atm and in which worktree (ATM-955)
     git: Git,
     foreign: Arc<ForeignProjectCache>,
+    /// The user's customization (ATM-903)
+    customization: Arc<dyn CustomizationStore>,
 }
 
 impl AtmRuntime {
@@ -71,11 +73,13 @@ impl AtmRuntime {
         }
     }
 
-    /// The runtime of these parts: `config`, and its workspaces in `workspaces`; its projects in folders, on the
-    /// system's clock in the process's environment until given others; what it reads of other projects its own.
+    /// The runtime of these parts: `config`, and its workspaces in `workspaces`; its projects in folders, its user's
+    /// customization in its state folder, on the system's clock in the process's environment until given others; what
+    /// it reads of other projects its own.
     #[must_use]
     pub fn new(config: AtmConfig, workspaces: Arc<dyn WorkspaceStore>) -> Self {
         Self {
+            customization: Arc::new(FileCustomizationStore::at(config.state_dir())),
             config,
             workspaces,
             schemes: ProjectSchemes::files(),
@@ -92,6 +96,18 @@ impl AtmRuntime {
     pub fn with_git(mut self, git: Git) -> Self {
         self.git = git;
         self
+    }
+
+    /// The same, keeping its user's customization in `customization`.
+    #[must_use]
+    pub fn with_customization(mut self, customization: Arc<dyn CustomizationStore>) -> Self {
+        self.customization = customization;
+        self
+    }
+
+    /// Where the user's customization is kept (its reading and changing: [`crate::customization`]).
+    pub(crate) fn customization_store(&self) -> &dyn CustomizationStore {
+        &*self.customization
     }
 
     /// The same, among `processes`.

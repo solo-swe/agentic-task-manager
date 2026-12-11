@@ -1190,7 +1190,7 @@ describe('serve', () => {
     for (const method of ['POST', 'PUT', 'DELETE'])
       assert.deepEqual(await get('/api/projects', { method }), [
         405,
-        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox and the workspaces',
+        'only GET and HEAD, and POST, PATCH, PUT or DELETE on reviews, the inbox, the workspaces and the customization',
       ]);
     atm(['service', 'stop'], root);
   });

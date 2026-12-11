@@ -61,4 +61,16 @@ fn a_revision_changes_with_what_it_is_made_from_and_is_served_as_text() {
     assert_eq!(json!(file(12, 7)), json!("12-7"));
     assert_ne!(Revision::counted(1), Revision::counted(2));
     assert_eq!(json!(Revision::counted(3)), json!("3"));
+    // Text of the same size differs
+    assert_eq!(
+        Revision::of_text("{\"a\":1}"),
+        Revision::of_text("{\"a\":1}")
+    );
+    assert_ne!(
+        Revision::of_text("{\"a\":1}"),
+        Revision::of_text("{\"a\":2}")
+    );
+    assert_eq!(json!(Revision::of_text("")), json!("da39a3ee5e6b4b0d"));
+    // One given back is the one served
+    assert_eq!(Revision::given("da39a3ee5e6b4b0d"), Revision::of_text(""));
 }

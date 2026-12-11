@@ -77,6 +77,20 @@ impl Revision {
         Self(format!("{}-{}", stamp.size, stamp.modified))
     }
 
+    /// The revision of what `text` is: it changes whenever the text does, even two writes of the same size within one
+    /// tick of a file's clock, as a check that nothing changed since needs.
+    #[must_use]
+    pub fn of_text(text: &str) -> Self {
+        Self(crate::sha1::sha1_hex(text.as_bytes())[..16].to_string())
+    }
+
+    /// The revision a client gave back, as it was served (an `If-Match`, an app command's argument): one no store is
+    /// at is no store's, so a change naming it is refused.
+    #[must_use]
+    pub fn given(text: &str) -> Self {
+        Self(text.to_string())
+    }
+
     /// The revision a store that counts its writes is at.
     #[must_use]
     pub fn counted(writes: u64) -> Self {

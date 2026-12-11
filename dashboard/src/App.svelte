@@ -17,6 +17,7 @@
   import UpdateNotice from './lib/shell/UpdateNotice.svelte';
   import Sidebar from './lib/shell/Sidebar.svelte';
   import SettingsSheet from './lib/dialogs/SettingsSheet.svelte';
+  import CustomizationDialog from './lib/customize/CustomizationDialog.svelte';
   import { inApp } from './lib/api/http';
   import { projectDocuments } from './lib/project-documents';
   import { page } from '$app/state';
@@ -176,6 +177,7 @@
 <HelpDialog />
 <!-- The app's Settings, a sheet (T-517); the browser's are the ⋯ popup -->
 {#if inApp}<SettingsSheet />{/if}
+<CustomizationDialog />
 
 <style>
   .review-window {

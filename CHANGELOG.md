@@ -4,6 +4,24 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
+## [0.49.0] - 2026-12-13
+
+The sprint *Simple Multi-user & UI Simplifications* (in progress: the date is its due date, set again on release).
+
+### Added
+- **Customization** (ATM-903, docs/ui-simplification-design.md §5): Settings' *Customize…* (the ⋯ menu, in the app and
+  the browser) opens a dialog that chooses which tabs a project and All Projects show, and in which order: the default project view,
+  the All Projects view with Overview's timeline strip, and a project's own view (*Use the default project view*
+  unchecked). Checked or not, dragged by ⠿ or moved with ⌥↑ and ⌥↓; one tab always stays. *Show everything* and *Back
+  to the defaults* ask first. A new user's defaults: Kanban only, Overview only, no strip.
+- **A link to a tab not shown** visits it: at the row's end, dashed, with *Add to my tabs*, until it is left (§2.3). A
+  project without a tab in its address opens on its view's first.
+- **Kept by atm** (§6): `GET` and `PUT /api/v1/customization` (an `ETag` of its revision, `If-Match` on a change, a
+  stale one a 409, at most 64 KB) and the app's `customization` and `customize` commands, from atm-lib
+  (`AtmRuntime::customization`, `customize`), kept by atm-db's `CustomizationStore` (a file backend and a memory one).
+  Read leniently: a tab this atm doesn't know is left out, what a newer atm keeps stays through a change. The page
+  keeps a copy for when atm can't be reached; its changes go to atm one at a time.
+
 ## [0.48.0] - 2026-12-04
 
 The sprint *UX Improvements*: comments kept as drafts as you type, Lucide workspace icons and their right-click menu,

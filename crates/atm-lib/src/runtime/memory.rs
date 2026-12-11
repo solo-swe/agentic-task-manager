@@ -10,7 +10,7 @@ use atm_common::{
     FakeEnvironment, FakeProcesses, FixedClock, Instant, ProjectAddress, ProjectEntry, ProjectId,
     WorkspaceId,
 };
-use atm_db::{MemoryStore, MemoryWorkspaceStore};
+use atm_db::{CustomizationStore, MemoryCustomizationStore, MemoryStore, MemoryWorkspaceStore};
 use atm_fs::git::Git;
 use atm_fs::git::scripted::ScriptedGit;
 use atm_review::ReviewStore;
@@ -51,6 +51,8 @@ pub struct MemoryRuntime {
     processes: Arc<FakeProcesses>,
     /// The git it asks who runs atm: answering nothing unless a test scripts it
     git: Arc<ScriptedGit>,
+    /// The user's customization, shared by every runtime it builds, so one sees what another changed
+    customization: Arc<MemoryCustomizationStore>,
 }
 
 impl Default for MemoryRuntime {
@@ -63,6 +65,7 @@ impl Default for MemoryRuntime {
             environment: FakeEnvironment::default(),
             processes: Arc::default(),
             git: Arc::default(),
+            customization: Arc::default(),
         }
     }
 }
@@ -135,6 +138,19 @@ impl MemoryRuntime {
     pub fn asking(mut self, git: ScriptedGit) -> Self {
         self.git = Arc::new(git);
         self
+    }
+
+    /// The same, its user's customization kept as `text` (a file's: one a newer atm wrote, one that isn't one).
+    #[must_use]
+    pub fn customized(mut self, text: &str) -> Self {
+        self.customization = Arc::new(MemoryCustomizationStore::of_text(text));
+        self
+    }
+
+    /// Its user's customization, for a test to see what was kept.
+    #[must_use]
+    pub fn customization(&self) -> &Arc<MemoryCustomizationStore> {
+        &self.customization
     }
 
     /// The same, its environment `environment` (an empty one unless a test gives it one).
@@ -271,6 +287,7 @@ impl MemoryRuntime {
                 Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>
             ))
             .with_scheme(Arc::new(scheme))
+            .with_customization(Arc::clone(&self.customization) as Arc<dyn CustomizationStore>)
     }
 
     /// The project `id` of `default`, opened in [`Self::runtime`], as a command or a rule works on it.

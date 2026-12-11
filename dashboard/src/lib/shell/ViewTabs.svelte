@@ -21,6 +21,8 @@
     panel,
     label,
     badges = {},
+    visiting = null,
+    onadd,
   }: {
     views: readonly { id: T; label: string; icon: IconName }[];
     current: T;
@@ -31,6 +33,10 @@
     panel: (view: T) => string;
     label: string;
     badges?: Partial<Record<T, Badge>>;
+    /** The tab shown though the user's view hides it (a link to it, §2.3): the last, dashed, until it is left */
+    visiting?: T | null;
+    /** Its *Add to my tabs* */
+    onadd?: (view: T) => void;
   } = $props();
 
   // The buttons, for moving the focus with the arrow keys (`$state`, as `bind:this` into an object's property needs)
@@ -51,27 +57,36 @@
 </script>
 
 {#if views.length > 1}
-  <div class="view-tabs" role="tablist" aria-label={label}>
-    {#each views as view (view.id)}
-      {@const badge = badges[view.id]}
-      <button
-        bind:this={buttons[view.id]}
-        class="view-tab"
-        id="{idPrefix}{view.id}"
-        data-view={view.id}
-        role="tab"
-        aria-selected={current === view.id}
-        aria-controls={panel(view.id)}
-        tabindex={current === view.id ? 0 : -1}
-        aria-label={badge?.count ? `${view.label}, ${badge.count} ${badge.says}` : undefined}
-        onclick={() => onselect(view.id)}
-        {onkeydown}
-        ><Icon name={view.icon} size={15} />{view.label}{#if badge?.count}<span
-            class="view-tab-badge"
-            id={badge.id}
-            title="{badge.count} {badge.says}">{badge.count}</span
-          >{/if}</button
+  <div class="view-tabs-row">
+    <div class="view-tabs" role="tablist" aria-label={label}>
+      {#each views as view (view.id)}
+        {@const badge = badges[view.id]}
+        <button
+          bind:this={buttons[view.id]}
+          class="view-tab"
+          class:visiting={visiting === view.id}
+          title={visiting === view.id ? 'Not one of your tabs: shown for this link' : undefined}
+          id="{idPrefix}{view.id}"
+          data-view={view.id}
+          role="tab"
+          aria-selected={current === view.id}
+          aria-controls={panel(view.id)}
+          tabindex={current === view.id ? 0 : -1}
+          aria-label={badge?.count ? `${view.label}, ${badge.count} ${badge.says}` : undefined}
+          onclick={() => onselect(view.id)}
+          {onkeydown}
+          ><Icon name={view.icon} size={15} />{view.label}{#if badge?.count}<span
+              class="view-tab-badge"
+              id={badge.id}
+              title="{badge.count} {badge.says}">{badge.count}</span
+            >{/if}</button
+        >
+      {/each}
+    </div>
+    {#if visiting !== null && onadd}
+      <button class="view-tab-add" id="{idPrefix}add" type="button" onclick={() => onadd(visiting)}
+        >Add to my tabs</button
       >
-    {/each}
+    {/if}
   </div>
 {/if}

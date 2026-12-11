@@ -2,6 +2,13 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
+## [0.49.0] - 2026-12-13
+
+- Choose the tabs you see: Customize… in the ⋯ menu picks which tabs projects and All Projects show, and their order.
+- A project can have tabs of its own, different from the rest.
+- A link to a tab you don't show still opens it, with Add to my tabs beside it.
+- Your choice follows you: the same in the app and every browser.
+
 ## [0.48.0] - 2026-12-04
 
 - What you write in a review is kept as you type, so a comment is never lost, even if you close the tab.

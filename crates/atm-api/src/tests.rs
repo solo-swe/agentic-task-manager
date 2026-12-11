@@ -360,6 +360,48 @@ fn a_change_reaches_the_routes_its_path_names() {
     }
 }
 
+/// ATM-903: the customization is read with a GET and changed with a checked PUT, whose `If-Match` reaches its route;
+/// any other change of it, or one without the checks, is refused
+#[test]
+fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_from() {
+    let facts = Arc::new(facts());
+    let own = format!("http://{HOST}");
+    let read = take(&facts, get(routes::CUSTOMIZATION_PATH, &[]));
+    assert_eq!(read.status, StatusCode::OK);
+    let tag = read.header("etag").to_string();
+    let mut chosen = read.json()["customization"].clone();
+    chosen["timeline_strip"] = json!(true);
+    let body = chosen.to_string();
+    let put = |if_match: &str| {
+        let headers = [
+            ("origin", own.as_str()),
+            (SESSION_HEADER, facts.session.as_str()),
+            ("content-type", "application/json"),
+            ("if-match", if_match),
+        ];
+        take(
+            &facts,
+            request(Method::PUT, routes::CUSTOMIZATION_PATH, &headers, &body),
+        )
+    };
+    let kept = put(&tag);
+    assert_eq!(kept.status, StatusCode::OK);
+    assert_eq!(kept.json()["customization"]["timeline_strip"], json!(true));
+    // The same tag again: another window changed it since
+    assert_eq!(put(&tag).status, StatusCode::CONFLICT);
+    // Unchecked: refused before its route
+    let unchecked = take(
+        &facts,
+        request(Method::PUT, routes::CUSTOMIZATION_PATH, &[], &body),
+    );
+    assert_eq!(unchecked.status, StatusCode::FORBIDDEN);
+    let preflight = take(
+        &facts,
+        request(Method::OPTIONS, routes::CUSTOMIZATION_PATH, &[], ""),
+    );
+    assert_eq!(preflight.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
 /// ATM-672: a header the response builder refuses is a bare 500 with the security headers, never a 200 without them
 #[test]
 fn a_header_that_cant_be_sent_is_a_bare_500_with_the_security_headers() {

@@ -12,7 +12,7 @@ use super::reviews::{ReviewRequest, as_user};
 use super::state::{AppError, AppState, Json};
 
 /// A request's body: an object, as the routes take it (a list would fill a request's fields in order)
-fn object(body: ReviewRequest) -> Result<Value, AppError> {
+pub(super) fn object(body: ReviewRequest) -> Result<Value, AppError> {
     if body.0.is_object() {
         Ok(body.0)
     } else {

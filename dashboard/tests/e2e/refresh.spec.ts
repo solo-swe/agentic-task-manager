@@ -143,6 +143,8 @@ test('the ⋯ settings menu: auto-refresh, mode and theme; closes on Escape and 
     'Theme',
     'Document style',
     'Text size',
+    // Its Customize… opens a dialog of its own (ATM-903)
+    'Customization',
   ]);
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');

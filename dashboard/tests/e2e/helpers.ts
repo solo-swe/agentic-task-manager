@@ -46,6 +46,43 @@ const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/revi
 /** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
 const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
 
+/** The user's customization (ATM-903), read and replaced whole */
+const CUSTOMIZATION = /\/api\/v1\/customization(\?.*)?$/;
+/** The page's copy of it (customization.svelte.ts CUSTOMIZATION_COPY_KEY) */
+const CUSTOMIZATION_COPY_KEY = 'atm-dashboard:customization';
+
+const viewOf = (tabs: string[], shown: string[] = tabs) => tabs.map((tab) => ({ tab, shown: shown.includes(tab) }));
+const PROJECT_TABS = [
+  'kanban',
+  'list',
+  'graph',
+  'project',
+  'inbox',
+  'reviews',
+  'documents',
+  'timeline',
+  'progress',
+  'agents',
+];
+const ALL_TABS = ['projects', 'board', 'list', 'reviews', 'timeline', 'progress', 'agents'];
+
+/** Every tab of every view, and the timeline strip: the dashboard as it was before customization, which the specs
+ * written before it expect */
+export const EVERYTHING = {
+  project_view: viewOf(PROJECT_TABS),
+  all_projects_view: viewOf(ALL_TABS),
+  timeline_strip: true,
+  project_views: {},
+};
+
+/** A new user's: Kanban only, Overview only, no strip */
+export const DEFAULTS = {
+  project_view: viewOf(PROJECT_TABS, ['kanban']),
+  all_projects_view: viewOf(ALL_TABS, ['projects']),
+  timeline_strip: false,
+  project_views: {},
+};
+
 /** An inbox item, as atm keeps it */
 export interface FixtureInboxItem {
   id: string;
@@ -801,7 +838,66 @@ export class TasksServer {
     return [405, { error: 'not with this method' }] as const;
   }
 
+  /** The user's customization as atm keeps it, and its revision (the `ETag`); the changes the page sent, in order */
+  customization: unknown = EVERYTHING;
+  private customizationRevision = 1;
+  customizationChanges: { body: unknown; ifMatch: string | undefined; session: string | undefined }[] = [];
+
+  /** atm keeps `value` as the user's customization, and the page starts from it (its copy, before atm answers) */
+  async customize(value: unknown) {
+    this.customization = value;
+    this.customizationRevision += 1;
+    await this.page.addInitScript(
+      ([key, copy]) => {
+        try {
+          localStorage.setItem(key, copy);
+        } catch {
+          // No storage: the page starts from the defaults until atm answers
+        }
+      },
+      [CUSTOMIZATION_COPY_KEY, JSON.stringify(value)],
+    );
+    return this;
+  }
+
+  /** The customization's answer, as atm's route gives it */
+  private answerCustomization(route: Route) {
+    const request = route.request();
+    const tag = `"r${this.customizationRevision}"`;
+    if (request.method() === 'PUT') {
+      const ifMatch = request.headers()['if-match'];
+      const body: unknown = request.postDataJSON();
+      this.customizationChanges.push({ body, ifMatch, session: request.headers()['x-atm-session'] });
+      if (ifMatch && ifMatch !== tag)
+        return route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'the customization changed since it was read' }),
+        });
+      this.customization = body;
+      this.customizationRevision += 1;
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { ETag: `"r${this.customizationRevision}"` },
+      body: JSON.stringify({ generated_at: '2026-01-01T00:00:00Z', customization: this.customization }),
+    });
+  }
+
   async install() {
+    // The page starts from every tab, as the specs before customization expect (ATM-903), unless a spec sets its own
+    await this.page.addInitScript(
+      ([key, copy]) => {
+        try {
+          if (localStorage.getItem(key) === null) localStorage.setItem(key, copy);
+        } catch {
+          // No storage: the page starts from the defaults until atm answers
+        }
+      },
+      [CUSTOMIZATION_COPY_KEY, JSON.stringify(EVERYTHING)],
+    );
+    await this.page.route(CUSTOMIZATION, (route) => this.answerCustomization(route));
     await this.page.route(WORKSPACES, (route) =>
       route.fulfill({
         status: 200,
@@ -1490,6 +1586,21 @@ export class TasksServer {
         for (const name of ['from', 'to']) if (typeof args[name] === 'string') query.set(name, args[name]);
         this.timelineRequests.push(query.toString());
         return { ok: views(this.allTimeline(query)) };
+      }
+      // The user's customization (ATM-903): its revision named by a change, as the route's If-Match
+      case 'customization':
+        return { ok: { customization: this.customization, revision: `r${this.customizationRevision}` } };
+      case 'customize': {
+        this.customizationChanges.push({
+          body: args.customization,
+          ifMatch: typeof args.revision === 'string' ? args.revision : undefined,
+          session: undefined,
+        });
+        if (typeof args.revision === 'string' && args.revision !== `r${this.customizationRevision}`)
+          return { error: { kind: 'conflict', message: 'the customization changed since it was read' } };
+        this.customization = args.customization;
+        this.customizationRevision += 1;
+        return { ok: { customization: this.customization, revision: `r${this.customizationRevision}` } };
       }
       case 'project_reviews':
         return body ? { ok: this.reviewList ?? { reviews: [], you: 'Ana' } } : unknown;

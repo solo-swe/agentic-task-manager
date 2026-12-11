@@ -2,6 +2,7 @@
   import { inApp } from '../api/http';
   import { DOC_SIZES, DOC_STYLES, LAYOUTS, MODE_LABELS, MODE_PREFS, THEMES, type ModePref } from '../appearance';
   import type { IconName } from '../ui/Icon.svelte';
+  import { customization } from '../customization.svelte';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
 
@@ -17,6 +18,11 @@
       second: '2-digit',
     }),
   );
+  /** Settings closed, Customization opened over the page */
+  function openCustomization() {
+    dashboard.settingsOpen = false;
+    customization.open();
+  }
   // Like the legacy dashboard, the interval only applies on "change" (blur/enter), not on every keystroke
   function onIntervalChange(e: Event) {
     dashboard.setAutoRefreshSeconds(parseInt((e.currentTarget as HTMLInputElement).value) || 5);
@@ -111,6 +117,11 @@
   >
     {#each DOC_SIZES as size (size.id)}<option value={size.id}>{size.name}</option>{/each}
   </select>
+</div>
+<!-- Which tabs the pages show (ATM-903, docs/ui-simplification-design.md §5): in a dialog of its own, as it needs room -->
+<div class="menu-label">Customization</div>
+<div class="settings-row">
+  <button class="customize-button" id="customize-open" onclick={openCustomization}>Customize…</button>
 </div>
 {#if inApp}
   <!-- The app's layout (ATM-803, docs/tab-focused-layout-design.md §3): applied at once; the web has no choice -->

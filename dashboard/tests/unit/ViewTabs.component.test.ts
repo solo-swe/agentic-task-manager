@@ -106,5 +106,42 @@ describe('ViewTabs', () => {
   it('one tab: no row at all, its page alone (§2.2)', () => {
     const { container } = show({ views: projectTabs.slice(0, 1) });
     expect(container.querySelector('[role=tablist]')).toBeNull();
+    expect(container.querySelector('.view-tabs-row')).toBeNull();
+  });
+
+  it('a visiting tab (ATM-903, §2.3): marked, with Add to my tabs beside the row, which adds it', async () => {
+    const onadd = vi.fn();
+    const { container } = render(ViewTabs<ViewId>, {
+      views: [projectTabs[0], projectTabs[4]],
+      current: 'inbox',
+      onselect: () => {},
+      idPrefix: 'tab-',
+      panel: (id: ViewId) => `panel-${id}`,
+      label: 'Project',
+      visiting: 'inbox',
+      onadd,
+    });
+    expect(names(container)).toEqual(['Kanban', 'Inbox']);
+    expect(container.querySelector('#tab-inbox')).toHaveClass('visiting');
+    expect(container.querySelector('#tab-kanban')).not.toHaveClass('visiting');
+    const add = container.querySelector('#tab-add')!;
+    // Beside the tablist, not in it: a tablist holds tabs only
+    expect(add.closest('[role=tablist]')).toBeNull();
+    await fireEvent.click(add);
+    expect(onadd).toHaveBeenCalledWith('inbox');
+  });
+
+  it('no visiting tab, or no way to add it: no Add to my tabs', () => {
+    expect(show().container.querySelector('#tab-add')).toBeNull();
+    const { container } = render(ViewTabs<ViewId>, {
+      views: projectTabs,
+      current: 'kanban',
+      onselect: () => {},
+      idPrefix: 'tab-',
+      panel: (id: ViewId) => `panel-${id}`,
+      label: 'Project',
+      visiting: 'kanban',
+    });
+    expect(container.querySelector('#tab-add')).toBeNull();
   });
 });

@@ -360,12 +360,14 @@ defaults** returns to §5.1 to §5.3's defaults. Both ask before changing anythi
 
 - **With your atm, not in each browser.** Today's preferences (`lib/prefs.ts`) live in each browser's `localStorage`
   and the app's web view, so the app and each browser have their own. Customization should be the same wherever you
-  open atm, so atm keeps it in its state folder, beside the workspaces (`ATM_STATE_DIR`, ADR-003):
-  `customization.json`. Nothing goes in a project's files, so each of the people on a project keeps their own.
-- **Read and written** through `atm service` for the web app (`GET` and `PUT api/v1/customization`, with an `ETag`
-  so two windows don't overwrite each other) and through an app command for the app, both from atm-lib.
-- **The Projects section's order,** per workspace, is kept the same way (`order: { <workspace>: [ids] }`), so the app
-  and the web app's chevron show the same order.
+  open atm, so atm keeps it for you, as it keeps your workspaces: in a store of its own (atm-db's
+  `CustomizationStore`, a part of the runtime beside the `WorkspaceStore`), whose backend decides where it goes.
+  Nothing goes in a project's files, so each of the people on a project keeps their own.
+- **Read and written** through `atm service` for the web app (`GET` and `PUT api/v1/customization`, with an `ETag`,
+  the store's revision, so two windows don't overwrite each other) and through an app command for the app, both from
+  atm-lib.
+- **The Projects section's order** is the workspace's own: a workspace's record keeps its projects in your order
+  already, so the app and the web app's chevron read it there. Customization doesn't keep a second copy.
 - **Unknown entries are ignored:** a tab or chip a newer atm added and an older one doesn't know, or one that's gone,
   is skipped, and missing ones take their default (off, at the end).
 - **When the server can't be reached,** the dashboard uses its last copy in `localStorage`, then the defaults.
@@ -432,8 +434,8 @@ choice, + New Tab and sub-tabs.
 This is the **first iteration** (Ebru, CR-279): what is still open below ships as written here, and is revisited
 once it has been used (ATM-916; §10.9 is ATM-915).
 
-1. ~~**Where Customization is kept**~~ Decided (Ebru, CR-279): with atm, in its state folder, through a new API
-   route (§6), so it's the same in the app and every browser.
+1. ~~**Where Customization is kept**~~ Decided (Ebru, CR-279): with atm, in a store of its own, through a new
+   API route (§6), so it's the same in the app and every browser.
 2. ~~**Existing users**~~ Decided (Ebru, CR-279): Show everything, and a one-time invitation to try the minimal
    style (§7).
 3. **The pills' default:** basic (§5.3), information that can't be clicked, which may feel broken (CR-279); or
@@ -457,7 +459,7 @@ The sprint's tasks, in order, each as it stands with this design's details:
 
 1. **ATM-902, flat tabs:** the views as tabs (§2.1), no sub-tabs, one tab with no bar (§2.2), the visiting tab
    (§2.3), the new names (Kanban, Task List), a project opening on its first tab.
-2. **ATM-903, Customization's tabs:** the section (§5.1), the stored customization (§6: the state file, the route,
+2. **ATM-903, Customization's tabs:** the section (§5.1), the stored customization (§6: the store, the route,
    the app command, the local copy, unknown entries), and its security entry (§10.1).
 3. **ATM-904, the Projects section and one layout:** §3 and §4, and the upgrade of tabs and the layout (§7).
 4. **ATM-905, the chips:** §5.2.
