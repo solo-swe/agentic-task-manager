@@ -70,6 +70,25 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
     in_memory(Path::new(NOWHERE), &runtime_of(store))
 }
 
+/// An atm at [`NOW`] whose `default` workspace lists two projects: `p1` with the settings `meta`, and `p2` with
+/// `other_meta`, neither with tasks. A folder on either is [`folder_on`].
+pub fn two_projects(meta: Value, other_meta: Value) -> MemoryRuntime {
+    runtime_of(store(json!([]), json!([]), meta)).listing(
+        "default",
+        "p2",
+        store(json!([]), json!([]), other_meta),
+    )
+}
+
+/// A folder on project `id` of `runtime`, worked on by `actor`.
+pub fn folder_on(runtime: &MemoryRuntime, id: &str, actor: &str) -> WorkingFolder<'static> {
+    WorkingFolder::with(
+        Path::new(NOWHERE),
+        runtime.runtime(),
+        runtime.open(id).with_actor(Some(actor.into())),
+    )
+}
+
 /// A claim on `task` by `agent` in `/wt/main`, its lease running out at `until`.
 pub fn claim(task: &str, agent: &str, until: &str) -> Value {
     json!({"task": task, "agent": agent, "branch": "main", "worktree": "/wt/main",

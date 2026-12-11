@@ -7,8 +7,8 @@ use atm_common::test_dir::TestDir;
 use serde_json::{Value, json};
 
 use super::super::test_project::{
-    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, nowhere, printed, printed_err,
-    stored_tasks,
+    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, folder_with_inbox, nowhere,
+    printed, printed_err, stored_tasks,
 };
 use super::{DbCommand, describe_ids, run};
 use crate::commands::{Context, WorkingFolder};
@@ -130,6 +130,48 @@ fn unarchived_as_json_names_what_came_back_and_what_the_archive_would_take_again
     );
 }
 
+/// A whole archive moves the inbox's decided items too, and says so; one brought back by its reference comes back
+/// into the inbox
+#[test]
+fn the_inboxs_decided_items_are_archived_and_brought_back() {
+    let item = |id: &str, state: &str| {
+        json!({
+            "id": id, "text": "x", "state": state, "created_at": "2025-01-01T09:00:00Z",
+            "created_by": "Ada", "updated_at": "2025-01-01T09:00:00Z"
+        })
+    };
+    let mut discarded = item("IN-2", "discarded");
+    discarded["reason"] = json!("not now");
+    discarded["decided_at"] = json!("2025-01-01T10:00:00Z");
+    discarded["decided_by"] = json!("Ada");
+    let mut f = folder_with_inbox(
+        json!([]),
+        json!([item("IN-1", "created"), discarded]),
+        json!({}),
+    );
+    assert_eq!(
+        db(&mut f, &["archive"], TEXT).unwrap(),
+        "Archived 1 inbox item(s): IN-2.\nNothing to archive.\n"
+    );
+    let back: Value =
+        serde_json::from_str(&db(&mut f, &["unarchive", "IN-2"], JSON).unwrap()).unwrap();
+    assert_eq!(
+        back,
+        json!({"restored": [], "moves_back": [], "inbox_restored": ["IN-2"]})
+    );
+}
+
+/// A sprint whose name can't be one is none to archive
+#[test]
+fn a_sprint_that_cant_be_one_is_refused() {
+    assert_eq!(
+        db(&mut finished(), &["archive", "--sprint", "../x"], TEXT)
+            .unwrap_err()
+            .to_string(),
+        "no sprint '../x'"
+    );
+}
+
 #[test]
 fn migrating_needs_task_files_and_a_dry_run_says_what_it_would_do() {
     assert_eq!(
@@ -185,6 +227,30 @@ fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
         err.starts_with(
             "atm: tasks.json has conflicting edits (this branch's version was kept):\n  "
         ),
+        "{err}"
+    );
+    // As JSON, the edits kept; the file named when git says which
+    assert_eq!(
+        run(
+            command(&[
+                "merge-driver",
+                "base",
+                "ours2",
+                "theirs",
+                ".agentic-task-manager/tasks.json"
+            ]),
+            JSON,
+            &mut f
+        )
+        .unwrap(),
+        1
+    );
+    // Both streams at once: asking for one takes the other too
+    let (out, err) = crate::output::printed();
+    let answer: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["conflicts"].as_array().map(Vec::len), Some(1));
+    assert!(
+        err.starts_with("atm: .agentic-task-manager/tasks.json has conflicting edits"),
         "{err}"
     );
 }

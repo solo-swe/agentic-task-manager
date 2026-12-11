@@ -349,6 +349,28 @@ fn a_vocabulary_rename_s_dry_run_says_each_part_and_a_refused_one_prints_nothing
     let mut f = folder(json!([]), json!([]), json!({}));
     assert!(run(rename("status", "nope", Some("x"), None), TEXT, &mut f).is_err());
     assert_eq!(printed(), "");
+    // An empty new ID, and an entry whose ID can't be one of the list's, said with the IDs there are
+    let refused = |f: &mut WorkingFolder, list: &str, id: &str, new: Option<&str>| {
+        run(rename(list, id, new, None), TEXT, f)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        refused(&mut f, "status", "todo", Some("  ")),
+        "the new ID is empty"
+    );
+    for (list, field) in [
+        ("status", "status"),
+        ("type", "type"),
+        ("priority", "priority"),
+    ] {
+        let refusal = refused(&mut f, list, "a b", Some("x"));
+        assert!(
+            refusal.starts_with(&format!("no {field} a b; the ")),
+            "{refusal}"
+        );
+    }
+    assert_eq!(printed(), "");
 }
 
 #[test]

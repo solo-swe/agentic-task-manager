@@ -110,6 +110,53 @@ mod tests {
         assert_eq!(text_of("a"), "a\n");
     }
 
+    use crate::commands::test_project::{JSON, TEXT, printed, printed_json};
+
+    #[test]
+    fn the_version_is_atms_as_text_or_json() {
+        version(TEXT);
+        assert_eq!(printed(), format!("{}\n", atm_common::VERSION));
+        version(JSON);
+        assert_eq!(
+            printed_json(),
+            serde_json::json!({"version": atm_common::VERSION})
+        );
+    }
+
+    /// Without a topic, each topic and its summary, a line each, the summaries lined up; as JSON without their texts
+    #[test]
+    fn the_topics_are_listed_with_their_summaries() {
+        docs(None, TEXT).unwrap();
+        let out = printed();
+        assert_eq!(out.lines().count(), AGENT_DOCS.len());
+        // Each summary two spaces after the longest name
+        let width = AGENT_DOCS.iter().map(|(n, _, _)| n.len()).max().unwrap();
+        for (line, (name, summary, _)) in out.lines().zip(AGENT_DOCS) {
+            assert_eq!(line, format!("{name:<width$}  {summary}"));
+        }
+        let (name, summary, _) = AGENT_DOCS[0];
+        docs(None, JSON).unwrap();
+        let topics = printed_json();
+        assert_eq!(topics.as_array().unwrap().len(), AGENT_DOCS.len());
+        assert_eq!(
+            topics[0],
+            serde_json::json!({"topic": name, "summary": summary})
+        );
+    }
+
+    /// A topic's text, as text or with its name and summary
+    #[test]
+    fn a_topic_is_its_text() {
+        let (name, summary, raw) = AGENT_DOCS[0];
+        docs(Some(name), TEXT).unwrap();
+        assert_eq!(printed(), text_of(raw));
+        docs(Some(name), JSON).unwrap();
+        assert_eq!(
+            printed_json(),
+            serde_json::json!({"topic": name, "summary": summary, "text": text_of(raw)})
+        );
+    }
+
     #[test]
     fn an_unknown_topic_lists_the_topics() {
         let error = docs(

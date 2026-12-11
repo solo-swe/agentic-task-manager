@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 
 use atm_common::test_dir::TestDir;
 
-use super::super::test_project::{DRY, JSON, TEXT, command, folder_in, folder_with_inbox, printed};
+use super::super::test_project::{
+    DRY, JSON, TEXT, command, folder_in, folder_on, folder_with_inbox, printed, two_projects,
+};
 use super::{InboxCommand, item_and_project, run};
 use crate::commands::{Context, WorkingFolder};
 
@@ -230,6 +232,77 @@ fn another_project_s_inbox_is_refused_without_one_registered() {
         .is_err()
     );
     assert_eq!(printed(), "");
+}
+
+/// An item left in another registered project's inbox (ATM-772): added there from here, by its key; its requester
+/// sees it, the question asked there and where it came from, answers it, and lists what they left there
+#[test]
+fn an_item_left_in_another_projects_inbox_is_followed_from_here() {
+    let atm = two_projects(
+        json!({"project": "App", "key": "APP"}),
+        json!({"project": "Web", "key": "WEB"}),
+    );
+    let mut here = folder_on(&atm, "p1", "claude:a");
+    let added = inbox(&mut here, &["add", "Login fails", "--project", "WEB"], TEXT).unwrap();
+    // A project is named by its key
+    assert_eq!(added, "WEB-IN-1: added to WEB's inbox · Login fails\n");
+    let mut there = folder_on(&atm, "p2", PERSON);
+    inbox(
+        &mut there,
+        &["reply", "IN-1", "--question", "--body", "Which browser?"],
+        TEXT,
+    )
+    .unwrap();
+    let shown = inbox(&mut here, &["show", "WEB-IN-1"], TEXT).unwrap();
+    assert!(
+        shown.contains("  created 2026-01-02T03:04:05Z by claude:a, from APP\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(&format!("  r1  question (open) · {PERSON} · ")),
+        "{shown}"
+    );
+    let answered = inbox(
+        &mut here,
+        &["reply", "WEB:IN-1", "--answer", "r1", "--body", "Firefox"],
+        TEXT,
+    )
+    .unwrap();
+    // Named by the item alone, as it was given after the project
+    assert_eq!(answered, "IN-1: r2 answers r1\n");
+    // Opened again there, as a command run there would
+    let shown = inbox(&mut folder_on(&atm, "p2", PERSON), &["show", "IN-1"], TEXT).unwrap();
+    assert!(
+        shown.contains("  r2  answer to r1 · claude:a, from APP · "),
+        "{shown}"
+    );
+    let mine = inbox(&mut here, &["list", "--project", "WEB", "--mine"], TEXT).unwrap();
+    assert!(
+        mine.starts_with("WEB-IN-1  created  Login fails · 2 replies\n"),
+        "{mine}"
+    );
+    // As JSON, the item added with its project
+    let added = inbox(&mut here, &["add", "Logout too", "--project", "WEB"], JSON).unwrap();
+    let item: Value = serde_json::from_str(&added).unwrap();
+    assert_eq!(
+        (&item["id"], &item["project"]),
+        (&json!("IN-2"), &json!("WEB"))
+    );
+}
+
+/// An injected item shows each task it became, with its status, or that it is gone
+#[test]
+fn an_injected_items_tasks_are_shown_with_their_states() {
+    let mut f = with_items();
+    let line = ["inject", "IN-1", "--task", "T-1", "--agent", PERSON];
+    inbox(&mut f, &line, TEXT).unwrap();
+    let shown = inbox(&mut f, &["show", "IN-1"], TEXT).unwrap();
+    assert!(shown.contains("\n  T-1  todo  One\n"), "{shown}");
+    let decided = inbox(&mut f, &["show", "IN-2"], TEXT).unwrap();
+    assert!(
+        decided.contains(&format!("  decided 2026-01-01T10:00:00Z by {PERSON}\n")),
+        "{decided}"
+    );
 }
 
 #[test]
