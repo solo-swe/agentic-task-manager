@@ -1,5 +1,6 @@
 //! The paths of the project a task's text mentions, as task text links files (`atm docs tasks`): in inline code
-//! (`` `docs/x.md` ``) or as a Markdown link's target (`[routes](docs/x.md#routes)`). Fenced code blocks are left
+//! (`` `docs/x.md` ``) or as a Markdown link's target, inline (`[routes](docs/x.md#routes)`) or in a reference's
+//! definition (`[routes]: docs/x.md#routes`). Fenced code blocks are left
 //! out: they hold commands, output and diagrams, not references to the task's files.
 
 use crate::ids::ProjectPath;
@@ -15,12 +16,26 @@ pub(super) fn mentioned_paths(text: &str) -> Vec<ProjectPath> {
         match (fence, marker) {
             (None, Some(opening)) => fence = Some(opening),
             (Some(open), Some(closing)) if open == closing => fence = None,
-            (None, None) => paths.extend(candidates(line).into_iter().filter_map(as_project_path)),
+            (None, None) => {
+                let found =
+                    definition(line).map_or_else(|| candidates(line), |target| vec![target]);
+                paths.extend(found.into_iter().filter_map(as_project_path));
+            }
             // A line inside a block, or another marker there
             _ => {}
         }
     }
     paths
+}
+
+/// The target a reference link's definition gives (`[routes]: docs/x.md#routes "Title"`), its title left off; none
+/// for any other line.
+fn definition(line: &str) -> Option<&str> {
+    let label_and_target = line.trim_start().strip_prefix('[')?;
+    let (label, after) = label_and_target.split_once("]:")?;
+    let target = after.split_whitespace().next();
+    let written = target.map(|t| t.trim_start_matches('<').trim_end_matches('>'));
+    written.filter(|_| !label.is_empty() && !label.contains(['[', ']']))
 }
 
 /// What one line's inline code spans hold, and its links' targets, in order: a link written inside code is code.

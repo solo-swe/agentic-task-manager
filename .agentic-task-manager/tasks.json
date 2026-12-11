@@ -14740,13 +14740,13 @@
       "description": "Steps 11 and 12 of the plan to 100% unit coverage. What is left are the adapters (the system `Processes`, the file watcher, the git command runner, `axum::serve`, the updater plugin, the merge driver's line in git's config): on the allowlist, each checked short and covered by the integration tests. Every crate's floor at 100%, the report and the diagram updated, all checks, the code review.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a2633e-8bde-703e-a31f-e2d9ad8545fd"
       ],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T08:55:12Z",
+      "updated_at": "2026-12-11T09:07:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14767,15 +14767,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T08:55:12Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T08:55:12Z",
           "kind": "review",
           "text": "CR-320: Every crate at 100% unit line coverage",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T09:07:50Z",
+          "kind": "note",
+          "text": "Approved: in CR-320 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T09:07:54Z",
+          "kind": "outcome",
+          "text": "Every crate at 100% unit line coverage, every floor at 100, approved in CR-320.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T08:55:12Z",
+          "to": "2026-12-11T09:07:50Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T09:07:54Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26377-a75a-7550-9439-0df1be729abc",
@@ -14826,13 +14846,13 @@
       "description": "`Task::files()` (atm-common, `task/reading.rs`) returns only the paths in the task's `files` list. It should also return every file path named in the task's description and notes, all combined and without duplicates.\n\n- **Scanning:** find the file paths written in the description and in each note's text, as `atm docs tasks` says task text links files (in backticks, or as Markdown links to a repository path). Keep only those that read as project paths (`ProjectPath`): no URLs, no absolute paths, no `..`.\n- **Order:** the set `files` first, as they are, then the scanned ones in the order they first appear. Each path once.\n- **Return type:** it now returns an owned list rather than an iterator over the stored ones. Check every caller (component auto-detection, the claim's file checks, `vcs commit`'s `--dir` refusal, the dashboard's views, `task details`) and decide, caller by caller, whether it wants the full list or only the set files. Writing the task must still store only the set files.\n- **Tests:** unit-test the cases: none, only set, only mentioned, both, duplicated, the same path in the description and a note, malformed or outside paths ignored, and a path inside a code block.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/task/reading.rs"
       ],
       "created_at": "2026-12-11T08:00:37Z",
-      "updated_at": "2026-12-11T08:55:16Z",
+      "updated_at": "2026-12-11T09:02:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14856,10 +14876,25 @@
           "kind": "handoff",
           "text": "Not started: paused for the coverage close (ATM-956). Callers of files() found: task.rs details, task add and edit.rs suggest_components, components moving.rs, review_listen work.rs, check task.rs. Task text links files as relative links from the root (docs/agent/tasks.md).",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T09:02:37Z",
+          "kind": "review",
+          "text": "CR-321: A task's files include the paths its text mentions",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-11T08:55:16Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "46b4faec7bdab59b7743cd423fdb85654d562cc9",
+      "code_reviews": [
+        {
+          "id": "01a26457-1369-7675-bb7e-82631dc73077",
+          "ref": "CR-321"
+        }
+      ],
+      "review_requested_at": "2026-12-11T09:02:37Z",
+      "review_state": "waiting"
     }
   ]
 }

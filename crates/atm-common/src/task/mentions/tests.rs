@@ -94,6 +94,22 @@ fn backticks_close_on_a_run_as_long_and_without_one_are_text() {
 }
 
 #[test]
+fn a_reference_links_definition_is_a_mention_of_its_target() {
+    let text = "See [the routes][r] and [x] [i] here.\n\
+                [r]: docs/x.md#routes \"The routes\"\n  \
+                [b]: <docs/b.md>\n\
+                [c]:\n\
+                []: docs/e.md\n\
+                [a [b]: docs/f.md\n\
+                [g]: https://example.com/g.md\n\
+                See [h]: docs/h.md\n\
+                ```\n\
+                [k]: docs/k.md\n\
+                ```";
+    assert_eq!(mentioned(text), ["docs/x.md", "docs/b.md"]);
+}
+
+#[test]
 fn a_link_in_code_is_code() {
     assert_eq!(mentioned("`[x](a.rs)`"), Vec::<String>::new());
 }
