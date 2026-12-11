@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 965,
+    "next_number": 966,
     "review": "async"
   },
   "tasks": [
@@ -15547,7 +15547,7 @@
       ],
       "files": [],
       "created_at": "2026-12-11T22:51:42Z",
-      "updated_at": "2026-12-11T22:51:42Z",
+      "updated_at": "2026-12-11T23:24:43Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15557,7 +15557,55 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 964
+      "number": 964,
+      "commit": "bb0b348f3ceb6ba09918f4b485e2f47877c552e4",
+      "notes": [
+        {
+          "at": "2026-12-11T23:24:43Z",
+          "kind": "note",
+          "text": "The mock is docs/settings-page-design.md, in review as CR-336 (opened without the task, which waits on ATM-961’s CR-335). Code starts once the user approves the mock and ATM-961 is done.",
+          "by": "claude:04883633"
+        }
+      ]
+    },
+    {
+      "id": "01a26772-25fe-702b-9f99-f3d00a8b39d0",
+      "name": "Upgrade CompMD to its newest release (0.20.0)",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "compmd",
+        "deps"
+      ],
+      "description": "Asked by Hakan (2026-12-11): atm is on CompMD 0.17.0. Take its newest release (0.20.0), as atm always does for CompMD (no waiting period), the way ATM-917 did.\n\n## Change\n- `@compmd/processor`, `@compmd/registry`, `@compmd/render`, `@compmd/sandbox` and `@compmd/vite` in `dashboard/package.json` to 0.20.0; the `tauri-plugin-compmd` and `compmd-host` crates in `Cargo.toml` with them (released together).\n- The bundled packs in `dashboard/compmd.config.json` and `package.json` to their newest.\n- Read the notes for 0.18.0 to 0.20.0 from the published packages (READMEs and changelogs in `node_modules`, and the crates), and fix what they change in the sandbox protocol, the host contract or the defaults.\n- Refresh `atm docs compmd` (`docs/agent/compmd-llms.txt`) from the new release, and the CompMD section of `docs/security-architecture.md`.\n\n## Tests\nThe unit tests, the e2e suite and `pnpm run size`; `cargo test`, `clippy` and `deny`. Screenshots that change are regenerated in the release task. A change to `docs/agent/` needs the agent sandbox before the release PR.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "dashboard/package.json",
+        "dashboard/pnpm-lock.yaml",
+        "dashboard/compmd.config.json",
+        "Cargo.toml",
+        "Cargo.lock"
+      ],
+      "created_at": "2026-12-11T23:31:03Z",
+      "updated_at": "2026-12-11T23:31:07Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T23:31:03Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "related": [
+        "01a24e5b-5d50-7420-9d03-1c0b06a3bd02"
+      ],
+      "number": 965,
+      "started_at": "2026-12-11T23:31:07Z",
+      "started_by": "claude:04883633"
     }
   ]
 }

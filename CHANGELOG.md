@@ -73,6 +73,11 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   disappears, and a card at the window's corner offers _Try the minimal style?_, the two side by side: _Try minimal_
   switches to the defaults, with _Switch back_ for 30 seconds; _Keep everything_ or × closes it. A new user keeps
   the defaults, unasked.
+- **CompMD 0.20.0** (ATM-965): the `@compmd/*` packages and the `compmd-host` and `tauri-plugin-compmd` crates
+  from 0.17.0. A diagram or drawing now starts fitted to its box's width (a box with `zoom=natural` at its own size);
+  the frames speak the sandbox protocol's version 8, built with the page. The packs are unchanged (still their
+  newest), as is CompMD's guide for agents (`atm docs compmd`). 0.18.0's per-view resolver for a document's relative
+  images is there for ATM-898.
 - **Waiting times in their largest unit** (ATM-911): how long something has waited, or how long ago it was, is said in
   one unit, rounded down: minutes under an hour (`12 m`), hours under a day (`5 h`), days after (`3 d`); under a
   minute, _just now_. It was `26 h 13 m`. Cards' and panels' waiting lines (for review, on you, on an agent, blocked),

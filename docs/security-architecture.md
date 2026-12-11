@@ -1601,6 +1601,31 @@ stay at 0.3.0). No dependency added or removed, on either side. At atm's boundar
 - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.17.0`. Its changes describe expressions and a box's
   controls only, and ask an agent to run, fetch or change nothing. Reviewed in writing (§3.3) in place of a sandbox run.
 
+**CompMD 0.20.0 (ATM-965).** The `@compmd/*` packages at 0.20.0 (`@compmd/host` with them), the crates at
+`=0.20.0` (`compmd-pack` with them); the packs stay (Mermaid and wireframe 0.4.1, card and columns 0.3.0, still
+their newest). No dependency added or removed, on either side. At atm's boundary:
+- **The serving contract and the plugin:** `tauri-plugin-compmd`'s code is unchanged; `compmd-host`'s changes are
+  its tests and one lookup made safe on a registry answer without versions, so the routes, the registry proxy, its
+  size cap and what it passes on, and I26 are as before.
+- **The frames** speak the sandbox protocol's version 8 (7 in 0.18.0, for a use's files; 8 in 0.20.0, a frame's
+  `open`, `expand` and `frame` asks sent as window messages carrying the key its `hello` gave, not on its port).
+  The page and the frame documents come from one build (`vite.compmd.config.ts`), so they always speak the same
+  version; their policy and origins are as before.
+- **A use's files** (0.18.0, spec §7.4): a pack's `file` and `url` params are fetched by the host's page under the
+  image gate (an origin the reader allowed), capped at 25 MB, and offered to the reader only after a click. The
+  bundled packs have none; a registry pack's would go through the same image gate and the page's CSP
+  (`connect-src`), so nothing new is reachable.
+- **A provider's page in a box** (0.19.0, embeds): CompMD's host page would make the frame itself, with the page's
+  own origin. atm's `frame-src` allows CompMD's frame origin only (`crates/atm-common/src/dashboard.rs`, the app's
+  `tauri.conf.json`), so an embed of another site never loads and shows the use's fallback; no bundled pack asks for
+  one, and none has `network`.
+- **Boxes start fitted** (0.18.0): a drawing is scaled down to its box's width unless the box says `zoom=natural`.
+  The renderer's own layout; nothing reached.
+- **A document's relative images:** 0.18.0's `open()` takes a resolver per view (`resolve`, `files`), which
+  ATM-898 waits for; it is its own task.
+- **CompMD's guide for agents** is its `spec/llms.txt` at `v0.20.0`, the same as at `v0.17.0`: only the copy's
+  header names the new version.
+
 **Three more bundled packs (ATM-791).** `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
 `@comp-markdown/columns` 0.1.0 join Mermaid in `dashboard/compmd.config.json`: pinned exactly from the lockfile, ambient,
 strict (the default level; `imports: "listed"` unchanged, so text still imports nothing else). Packs' own release
