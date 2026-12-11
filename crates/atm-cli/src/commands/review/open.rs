@@ -181,8 +181,14 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
             let store = reviews::store(project)?;
             let found = store.get_review(&reference(&review))?;
             let last = found.rounds.last();
-            let files: Vec<String> = last
-                .map(|r| r.files.iter().map(|f| f.path.clone()).collect())
+            // As the round recorded them: one that names no path in the project is not kept
+            let files: Vec<atm_common::ProjectPath> = last
+                .map(|r| {
+                    r.files
+                        .iter()
+                        .filter_map(|f| atm_common::ProjectPath::parse(&f.path).ok())
+                        .collect()
+                })
                 .unwrap_or_default();
             // The new summary read before anything is written
             let summary = summary_file

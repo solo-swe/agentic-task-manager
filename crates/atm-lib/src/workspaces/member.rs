@@ -138,7 +138,7 @@ impl Member {
     /// Its working copy's current commit; none outside version control.
     #[must_use]
     pub fn head(&self) -> Option<ObjectId> {
-        ObjectId::parse(&self.project().ok()?.vcs()?.head()?).ok()
+        self.project().ok()?.vcs()?.head()
     }
 
     /// The document at `path` in its working copy, as the viewer shows it.

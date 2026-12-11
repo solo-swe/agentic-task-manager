@@ -37,11 +37,11 @@ pub fn repository_here(vcs: &Vcs, cwd: &std::path::Path) -> Result<Vcs> {
 ///
 /// # Errors
 /// `Invalid` when the files are in different repositories: each repository's are a review of their own.
-pub fn repository_of_files(vcs: &Vcs, paths: &[String]) -> Result<Vcs> {
+pub fn repository_of_files(vcs: &Vcs, paths: &[atm_common::ProjectPath]) -> Result<Vcs> {
     let mut found: Option<Option<String>> = None;
     for path in paths {
         // The outermost folder on the way that is a submodule, if any
-        let parts: Vec<&str> = path.split('/').collect();
+        let parts: Vec<&str> = path.as_str().split('/').collect();
         let folder = (1..parts.len())
             .map(|n| parts[..n].join("/"))
             .find(|f| vcs.submodule_at(f).is_some());
@@ -110,7 +110,10 @@ mod tests {
     #[test]
     fn files_reviewed_whole_are_read_from_the_one_repository_they_are_all_in() {
         let of = |paths: &[&str]| {
-            let paths: Vec<String> = paths.iter().map(|p| (*p).to_owned()).collect();
+            let paths: Vec<atm_common::ProjectPath> = paths
+                .iter()
+                .map(|p| atm_common::ProjectPath::parse(p).unwrap())
+                .collect();
             repository_of_files(&project(None), &paths).map(|v| v.shown_folder())
         };
         assert_eq!(of(&["a.md", "docs/b.md"]).unwrap(), None);

@@ -1,13 +1,17 @@
 //! The fake repository answers as git would of what it holds: its history, commits made through it, the diffs and
 //! trees worked out from its files, and its working copy's changes.
 
-use atm_common::TASK_DIR;
+use atm_common::{ProjectPath, TASK_DIR};
 
 use super::{CommitLogEntry, FakeRepository, id, tree_id};
 use crate::Rev;
 
 fn rev(text: &str) -> Rev {
     Rev::new(text).unwrap()
+}
+
+fn path(text: &str) -> ProjectPath {
+    ProjectPath::parse(text).unwrap()
 }
 
 /// a, then b on it, then c on it, `HEAD` at c; x on no branch
@@ -31,7 +35,7 @@ fn revisions_resolve_by_head_name_id_its_start_or_parent() {
         ("HEAD", Some(id("c"))),
         ("b", Some(id("b"))),
         (id("a").as_str(), Some(id("a"))),
-        (&id("b")[..7], Some(id("b"))),
+        (&id("b").as_str()[..7], Some(id("b"))),
         ("c^", Some(id("b"))),
         ("nope", None),
         ("abc", None),
@@ -44,8 +48,8 @@ fn revisions_resolve_by_head_name_id_its_start_or_parent() {
 #[test]
 fn heads_history_is_its_parents_oldest_first_between_two_commits() {
     let vcs = history().handle();
-    assert!(vcs.in_history(&rev(&id("a"))));
-    assert!(!vcs.in_history(&rev(&id("x"))), "on no branch");
+    assert!(vcs.in_history(&Rev::of(&id("a"))));
+    assert!(!vcs.in_history(&Rev::of(&id("x"))), "on no branch");
     assert_eq!(vcs.message(&rev("c")).unwrap(), "fix: c\n\nbody\n");
     assert!(vcs.message(&rev("nope")).is_err());
     assert_eq!(
@@ -93,13 +97,16 @@ fn a_tree_from_a_patch_is_refused_where_it_doesnt_apply_and_diffs_as_its_files()
     // On the commit it was made from: c's files
     let tree_of_a = vcs.tree_of(&rev("a")).unwrap();
     assert_eq!(tree_of_a, tree_id(&id("a")));
-    let made = vcs.tree_after(Some(&rev(&tree_of_a)), &patch, &[]).unwrap();
+    let made = vcs
+        .tree_after(Some(&Rev::of(&tree_of_a)), &patch, &[])
+        .unwrap();
     assert_eq!(
-        vcs.file_in(&rev(&made), "a.md").as_deref(),
+        vcs.file_in(&Rev::of(&made), "a.md").as_deref(),
         Some("1\nTWO\n")
     );
     assert_eq!(
-        vcs.diff_between(&rev(&made), &rev("c"), &[], &[]).unwrap(),
+        vcs.diff_between(&Rev::of(&made), &rev("c"), &[], &[])
+            .unwrap(),
         crate::Diff::default()
     );
     // On the empty tree, it doesn't apply
@@ -108,16 +115,16 @@ fn a_tree_from_a_patch_is_refused_where_it_doesnt_apply_and_diffs_as_its_files()
     // The empty tree to it: every file added; only those named
     let empty = vcs.empty_tree().unwrap();
     let from_empty = vcs
-        .diff_between(&rev(&empty), &rev(&made), &["a.md".into()], &[])
+        .diff_between(&Rev::of(&empty), &Rev::of(&made), &["a.md".into()], &[])
         .unwrap();
     assert_eq!(from_empty.files.len(), 1);
     assert!(vcs.tree_of(&rev("nope")).is_err());
     // A tree made through one handle is known to another of the same repository, not to another repository
     assert_eq!(
-        repo.handle().file_in(&rev(&made), "a.md").as_deref(),
+        repo.handle().file_in(&Rev::of(&made), "a.md").as_deref(),
         Some("1\nTWO\n")
     );
-    assert_eq!(history().handle().file_in(&rev(&made), "a.md"), None);
+    assert_eq!(history().handle().file_in(&Rev::of(&made), "a.md"), None);
 }
 
 #[test]
@@ -133,9 +140,9 @@ fn the_working_copy_is_diffed_against_a_commit_new_files_in_ignored_ones_not() {
             .collect::<Vec<_>>(),
         ["new.md"]
     );
-    let whole = repo.handle().diff_files(&["a.md".into()]).unwrap();
+    let whole = repo.handle().diff_files(&[path("a.md")]).unwrap();
     assert!(whole.patch.contains("new file mode"));
-    assert!(repo.handle().diff_files(&["nope.md".into()]).is_err());
+    assert!(repo.handle().diff_files(&[path("nope.md")]).is_err());
 }
 
 #[test]
@@ -148,19 +155,22 @@ fn a_commit_through_a_handle_moves_its_head_and_is_recorded() {
     assert_eq!(paths, ["c.md"]);
     let sha = vcs.commit(&paths, "feat(T-3): c").unwrap();
     assert_eq!(vcs.head(), Some(sha.clone()));
-    assert!(vcs.in_history(&rev(&id("c"))));
-    assert_eq!(vcs.tracked("c.md"), Some(true));
+    assert!(vcs.in_history(&Rev::of(&id("c"))));
+    assert_eq!(vcs.tracked(&path("c.md")), Some(true));
     assert_eq!(
         repo.commit_log(),
         [CommitLogEntry {
             sha: sha.clone(),
-            files: vec!["c.md".into()],
+            files: vec![path("c.md")],
             message: "feat(T-3): c".into()
         }]
     );
     // What it holds: c's files and the one named, not a.md's change
-    assert_eq!(vcs.file_in(&rev(&sha), "a.md").as_deref(), Some("1\nTWO\n"));
-    assert_eq!(vcs.file_in(&rev(&sha), "c.md").as_deref(), Some("c\n"));
+    assert_eq!(
+        vcs.file_in(&Rev::of(&sha), "a.md").as_deref(),
+        Some("1\nTWO\n")
+    );
+    assert_eq!(vcs.file_in(&Rev::of(&sha), "c.md").as_deref(), Some("c\n"));
 }
 
 #[test]
@@ -251,7 +261,7 @@ fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
     assert!(vcs.submodule_at("vendor").is_none());
     let (sub, inside) = vcs.in_submodule("lib/a.md").unwrap();
     assert_eq!(
-        (sub.read_file(&inside).unwrap(), inside),
+        (sub.read_file(&path(&inside)).unwrap(), inside),
         (b"in lib\n".to_vec(), "a.md".to_string())
     );
     assert_eq!(vcs.gitlink_in(&rev("HEAD"), "lib"), Some(id("lib")));

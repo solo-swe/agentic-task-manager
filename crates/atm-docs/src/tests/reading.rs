@@ -112,7 +112,7 @@ fn an_image_is_served_only_when_it_is_one_and_its_bytes_say_so() {
 fn a_file_at_a_revision_is_read_as_the_commit_has_it_naming_the_commit() {
     let mut vcs = FakeRepository::with_files(&[("a.md", "# Now")]);
     vcs.commit("first", &[("a.md", b"# Then\n")]);
-    let read = read_document_at(Some(&vcs.handle()), &id("first"), "a.md").unwrap();
+    let read = read_document_at(Some(&vcs.handle()), id("first").as_str(), "a.md").unwrap();
     assert_eq!(read["document"], json!("# Then\n"));
     assert_eq!(read["commit"], json!(id("first")));
     assert_eq!(read["revision"], json!(id("first")));
@@ -130,7 +130,7 @@ fn a_file_in_a_tree_is_read_with_no_commit() {
         tree.clone(),
         [("a.md".to_owned(), b"# Tree\n".to_vec())].into(),
     );
-    let read = read_document_at(Some(&vcs.handle()), &tree, "a.md").unwrap();
+    let read = read_document_at(Some(&vcs.handle()), tree.as_str(), "a.md").unwrap();
     assert_eq!(read["document"], json!("# Tree\n"));
     assert_eq!(
         (read["commit"].clone(), read["revision"].clone()),
@@ -145,7 +145,7 @@ fn a_revision_the_project_hasnt_is_looked_for_in_the_submodule_the_file_is_in() 
     let mut vcs = FakeRepository::default();
     vcs.submodules.push(("lib".into(), Some(lib)));
     let sha = id("lib-head");
-    let read = read_document_at(Some(&vcs.handle()), &sha, "lib/a.md").unwrap();
+    let read = read_document_at(Some(&vcs.handle()), sha.as_str(), "lib/a.md").unwrap();
     assert_eq!(
         (read["document"].clone(), read["path"].clone()),
         (json!("# In lib\n"), json!("lib/a.md"))
@@ -157,11 +157,11 @@ fn a_revision_the_project_hasnt_is_looked_for_in_the_submodule_the_file_is_in() 
         (
             &sha,
             "lib/none.md",
-            "lib/none.md: not a file in ".to_owned() + &sha,
+            "lib/none.md: not a file in ".to_owned() + sha.as_str(),
         ),
         (&nowhere, "lib/a.md", format!("{nowhere}: no such commit")),
     ] {
-        let refused = read_document_at(Some(&vcs.handle()), revision, path).unwrap_err();
+        let refused = read_document_at(Some(&vcs.handle()), revision.as_str(), path).unwrap_err();
         assert!(matches!(refused, Error::NotFound(_)));
         assert_eq!(refused.to_string(), expected);
     }
@@ -183,7 +183,7 @@ fn a_file_at_a_revision_passes_the_working_copys_checks() {
     vcs.file("ignored.log").ignored = true;
     let c = id("c");
     let read = |path: &str| {
-        read_document_at(Some(&vcs.handle()), &c, path)
+        read_document_at(Some(&vcs.handle()), c.as_str(), path)
             .unwrap_err()
             .to_string()
     };
@@ -197,7 +197,7 @@ fn a_file_at_a_revision_passes_the_working_copys_checks() {
     let invalid = read_document_at(Some(&vcs.handle()), "--output=x", "a.md").unwrap_err();
     assert!(matches!(invalid, Error::Invalid(_)), "{invalid}");
     assert_eq!(
-        read_image_at(Some(&vcs.handle()), &c, "a.md")
+        read_image_at(Some(&vcs.handle()), c.as_str(), "a.md")
             .unwrap_err()
             .to_string(),
         "a.md: only images are served as files"
@@ -210,11 +210,11 @@ fn an_image_at_a_revision_is_its_bytes_only_when_they_are_the_image() {
     vcs.commit("c", &[("logo.png", PNG), ("fake.png", b"nope")]);
     let c = id("c");
     assert_eq!(
-        read_image_at(Some(&vcs.handle()), &c, "logo.png").unwrap(),
+        read_image_at(Some(&vcs.handle()), c.as_str(), "logo.png").unwrap(),
         (PNG.to_vec(), "image/png")
     );
     assert_eq!(
-        read_image_at(Some(&vcs.handle()), &c, "fake.png")
+        read_image_at(Some(&vcs.handle()), c.as_str(), "fake.png")
             .unwrap_err()
             .to_string(),
         "fake.png: isn't the image its name says"

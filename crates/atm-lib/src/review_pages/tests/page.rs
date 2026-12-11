@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use atm_common::ObjectId;
 use atm_vcs::{ChangedFile, Diff, MockVersionControl, Vcs};
 use serde_json::{Value, json};
 
@@ -36,10 +37,10 @@ fn repository(working: &Arc<Mutex<String>>) -> Vcs {
     git.expect_shown_folder().return_const(None);
     git.expect_submodule_at().returning(|_| None);
     git.expect_resolve()
-        .returning(|rev| Some(rev.as_str().to_owned()));
-    git.expect_tree_of().returning(|_| Ok(TREE.to_owned()));
+        .returning(|rev| ObjectId::parse(rev.as_str()).ok());
+    git.expect_tree_of().returning(|_| ObjectId::parse(TREE));
     git.expect_tree_after()
-        .returning(|_, _, _| Ok(TREE.to_owned()));
+        .returning(|_, _, _| ObjectId::parse(TREE));
     git.expect_diff_between().returning(|_, _, _, _| {
         Ok(Diff {
             patch: PATCH.into(),

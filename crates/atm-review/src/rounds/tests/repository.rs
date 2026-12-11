@@ -111,8 +111,8 @@ fn file(path: &str, status: FileStatus, binary: bool) -> FileChange {
 
 fn range(base: &str, head: &str) -> RoundKind {
     RoundKind::Range {
-        base: id(base),
-        head: id(head),
+        base: id(base).to_string(),
+        head: id(head).to_string(),
     }
 }
 
@@ -200,7 +200,12 @@ fn a_working_round_is_the_working_copy_against_its_base_and_a_submodules_records
     ])
     .working;
     let made = from_working(&repo.handle(), "HEAD", &by()).unwrap();
-    assert_eq!(made.kind, RoundKind::Working { base: id("c") });
+    assert_eq!(
+        made.kind,
+        RoundKind::Working {
+            base: id("c").to_string()
+        }
+    );
     assert_eq!(made.submodule, None);
     assert_eq!(made.files, [file("new.rs", FileStatus::Added, false)]);
     // In a submodule: its folder recorded
@@ -214,10 +219,22 @@ fn a_files_round_needs_a_file_there() {
     let vcs = FakeRepository::with_files(&[("plan.md", "plan\n")]).handle();
     let refused = from_files(&vcs, &[], &by()).unwrap_err();
     assert_eq!(refused.to_string(), "name at least one file to review");
-    let made = from_files(&vcs, &["plan.md".into()], &by()).unwrap();
+    let made = from_files(
+        &vcs,
+        &[atm_common::ProjectPath::parse("plan.md").unwrap()],
+        &by(),
+    )
+    .unwrap();
     assert_eq!(made.kind, RoundKind::Files);
     assert_eq!(made.files, [file("plan.md", FileStatus::Added, false)]);
-    assert!(from_files(&vcs, &["gone.md".into()], &by()).is_err());
+    assert!(
+        from_files(
+            &vcs,
+            &[atm_common::ProjectPath::parse("gone.md").unwrap()],
+            &by()
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -226,10 +243,8 @@ fn a_rounds_tree_is_its_heads_or_its_files_rebuilt_without_binaries() {
     let patch = Patch::default();
     // A range's: its head's tree
     assert_eq!(
-        tree(&repo.handle(), &round(1, range("a", "b")), &patch)
-            .unwrap()
-            .as_str(),
-        tree_id(&id("b"))
+        tree(&repo.handle(), &round(1, range("a", "b")), &patch).unwrap(),
+        Rev::of(&tree_id(&id("b")))
     );
     // A working round's: its base with its patch, its binary files left out
     repo.working =
@@ -250,17 +265,27 @@ fn a_rounds_tree_is_its_heads_or_its_files_rebuilt_without_binaries() {
     );
     assert_eq!(text(&vcs, &rebuilt, "logo.png"), None);
     // Files reviewed whole: on the empty tree
-    let whole = from_files(&vcs, &["b.rs".into()], &by()).unwrap();
+    let whole = from_files(
+        &vcs,
+        &[atm_common::ProjectPath::parse("b.rs").unwrap()],
+        &by(),
+    )
+    .unwrap();
     let rebuilt = tree(&vcs, &recorded(1, &whole), &whole.patch).unwrap();
     assert_eq!(text(&vcs, &rebuilt, "b.rs").as_deref(), Some("b\n"));
     assert_eq!(text(&vcs, &rebuilt, "a.rs"), None);
     // A patch that doesn't apply to its base (a's first line isn't c's): refused
-    let elsewhere = round(1, RoundKind::Working { base: id("a") });
+    let elsewhere = round(
+        1,
+        RoundKind::Working {
+            base: id("a").to_string(),
+        },
+    );
     assert!(tree(&vcs, &elsewhere, &working.patch).is_err());
     // A round of own commits is rebuilt from the one before, not here
     let commits = RoundKind::Commits {
-        base: id("a"),
-        head: id("b"),
+        base: id("a").to_string(),
+        head: id("b").to_string(),
         commits: Vec::new(),
     };
     let refused = tree(&vcs, &round(2, commits), &patch).unwrap_err();
@@ -284,9 +309,9 @@ fn a_round_of_own_commits_is_the_round_befores_tree_with_its_diff() {
             .patch,
     );
     let commits = RoundKind::Commits {
-        base: id("b"),
-        head: id("c"),
-        commits: vec![id("c")],
+        base: id("b").to_string(),
+        head: id("c").to_string(),
+        commits: vec![id("c").to_string()],
     };
     let r = review(vec![round(1, range("a", "b")), round(2, commits.clone())]);
     let diffs = FakeDiffs(HashMap::from([(1, Patch::default()), (2, own)]));
@@ -319,29 +344,47 @@ fn a_view_from_the_base_starts_at_the_first_rounds_base_or_the_empty_tree() {
         1,
     )
     .unwrap();
-    assert_eq!(view.before.as_str(), id("a"));
-    assert_eq!(view.after.as_str(), tree_id(&id("b")));
+    assert_eq!(view.before, Rev::of(&id("a")));
+    assert_eq!(view.after, Rev::of(&tree_id(&id("b"))));
     // What the two differ in, atm's task folder left out
     let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["a.rs"]);
     // Files reviewed whole: from the empty tree
     repo.working = FakeRepository::with_files(&[("plan.md", "plan\n")]).working;
     let vcs = repo.handle();
-    let plan = from_files(&vcs, &["plan.md".into()], &by()).unwrap();
+    let plan = from_files(
+        &vcs,
+        &[atm_common::ProjectPath::parse("plan.md").unwrap()],
+        &by(),
+    )
+    .unwrap();
     let whole = review(vec![recorded(1, &plan)]);
     let diffs = FakeDiffs(HashMap::from([(1, plan.patch.clone())]));
     let view = between(&vcs, &diffs, &whole, RoundStart::Base, 1).unwrap();
-    assert_eq!(view.before.as_str(), vcs.empty_tree().unwrap());
+    assert_eq!(view.before, Rev::of(&vcs.empty_tree().unwrap()));
     assert_eq!(view.diff.patch, plan.patch.0);
 }
 
 #[test]
 fn a_view_with_a_files_round_spans_only_the_files_it_names() {
     let mut repo = FakeRepository::with_files(&[("a.md", "a\n"), ("b.md", "b\n")]);
-    let first = from_files(&repo.handle(), &["a.md".into(), "b.md".into()], &by()).unwrap();
+    let first = from_files(
+        &repo.handle(),
+        &[
+            atm_common::ProjectPath::parse("a.md").unwrap(),
+            atm_common::ProjectPath::parse("b.md").unwrap(),
+        ],
+        &by(),
+    )
+    .unwrap();
     repo.file("a.md").data = b"A\n".to_vec();
     let vcs = repo.handle();
-    let second = from_files(&vcs, &["a.md".into()], &by()).unwrap();
+    let second = from_files(
+        &vcs,
+        &[atm_common::ProjectPath::parse("a.md").unwrap()],
+        &by(),
+    )
+    .unwrap();
     let r = review(vec![recorded(1, &first), recorded(2, &second)]);
     let diffs = FakeDiffs(HashMap::from([(1, first.patch), (2, second.patch)]));
     // Round 2 names a.md only: b.md, which its tree hasn't, isn't shown deleted
@@ -364,7 +407,7 @@ fn a_view_since_a_round_needs_an_earlier_round_of_the_same_repository() {
         );
     }
     let view = between(&vcs, &diffs, &r, RoundStart::Round(1), 2).unwrap();
-    assert_eq!(view.before.as_str(), tree_id(&id("b")));
+    assert_eq!(view.before, Rev::of(&tree_id(&id("b"))));
     let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["b.rs"]);
     let of_lib = Round {
@@ -402,7 +445,12 @@ fn a_new_round_that_doesnt_follow_on_is_kept_as_it_is() {
     let cases = [
         (review(Vec::new()), next_range("b")),
         (
-            review(vec![round(1, RoundKind::Working { base: id("a") })]),
+            review(vec![round(
+                1,
+                RoundKind::Working {
+                    base: id("a").to_string(),
+                },
+            )]),
             next_range("b"),
         ),
         (
@@ -443,8 +491,8 @@ fn a_range_from_elsewhere_is_recorded_from_where_the_round_before_ended() {
         said.unwrap(),
         format!(
             "its range started at {}, not where round 1 ended ({}): recorded from there, so the round is what it changed",
-            short(&id("x")),
-            short(&id("b"))
+            short(id("x").as_str()),
+            short(id("b").as_str())
         )
     );
     // Following on: no words
@@ -499,9 +547,9 @@ fn other_work_in_the_range_is_left_out_of_the_round() {
     assert_eq!(
         made.kind,
         RoundKind::Commits {
-            base: id("b"),
-            head: id("c"),
-            commits: vec![id("mine")]
+            base: id("b").to_string(),
+            head: id("c").to_string(),
+            commits: vec![id("mine").to_string()]
         }
     );
     // Round 1's files with mine applied: line 2 changed, line 3 not
@@ -511,7 +559,7 @@ fn other_work_in_the_range_is_left_out_of_the_round() {
         said.unwrap(),
         format!(
             "left out 1 commit(s) of other work, made meanwhile: {} (feat(ATM-2): other)",
-            short(&id("c"))
+            short(id("c").as_str())
         )
     );
 }
@@ -529,7 +577,7 @@ fn own_commits_that_dont_apply_alone_keep_the_range_whole() {
         said.unwrap(),
         format!(
             "its own commits don't apply without the other work in its range ({} (feat(ATM-2): other)): kept whole, so the round shows that work too",
-            short(&id("other"))
+            short(id("other").as_str())
         )
     );
 }

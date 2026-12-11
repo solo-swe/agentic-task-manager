@@ -3,11 +3,20 @@
 
 use std::sync::Arc;
 
+use atm_common::ObjectId;
+
 use crate::Rev;
 use crate::git::GitAnswer;
 use crate::git::test_support::{ScriptedGit, vcs};
 
 const IN_REPO: [&str; 2] = ["rev-parse", "--git-dir"];
+const B1: &str = "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
+const B2: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+const S1: &str = "5151515151515151515151515151515151515151";
+
+fn object(id: &str) -> ObjectId {
+    ObjectId::parse(id).unwrap()
+}
 
 fn rev(name: &str) -> Rev {
     Rev::new(name).unwrap()
@@ -29,8 +38,15 @@ fn ls_tree_long(path: &str) -> Vec<&str> {
 fn a_regular_file_in_a_commit_is_its_size_and_blob_and_anything_else_none() {
     let git = Arc::new(
         ScriptedGit::new()
-            .answers(&ls_tree_long("a.md"), "100644 blob b1      42\ta.md\0")
-            .answers(&ls_tree_long("run.sh"), "100755 blob b2       7\trun.sh\0")
+            .answers(
+                &ls_tree_long("a.md"),
+                &format!("100644 blob {B1}      42\ta.md\0"),
+            )
+            .answers(
+                &ls_tree_long("run.sh"),
+                &format!("100755 blob {B2}       7\trun.sh\0"),
+            )
+            .answers(&ls_tree_long("short"), "100644 blob b1       7\tshort\0")
             .answers(&ls_tree_long("link"), "120000 blob b3       4\tlink\0")
             .answers(&ls_tree_long("lib"), "160000 commit s1       -\tlib\0")
             .answers(
@@ -41,9 +57,17 @@ fn a_regular_file_in_a_commit_is_its_size_and_blob_and_anything_else_none() {
             .fails(&ls_tree_long("bad"), 128, "fatal: not a tree"),
     );
     let vcs = vcs(&git);
-    assert_eq!(vcs.blob_in(&rev("c1"), "a.md"), Some((42, "b1".into())));
-    assert_eq!(vcs.blob_in(&rev("c1"), "run.sh"), Some((7, "b2".into())));
-    for none in ["link", "lib", "other", "empty", "bad", "unscripted"] {
+    assert_eq!(vcs.blob_in(&rev("c1"), "a.md"), Some((42, object(B1))));
+    assert_eq!(vcs.blob_in(&rev("c1"), "run.sh"), Some((7, object(B2))));
+    for none in [
+        "link",
+        "lib",
+        "other",
+        "empty",
+        "bad",
+        "unscripted",
+        "short",
+    ] {
         assert_eq!(vcs.blob_in(&rev("c1"), none), None, "{none}");
     }
 }
@@ -53,12 +77,18 @@ fn a_submodules_commit_is_its_link_in_the_tree() {
     let args = |path: &'static str| vec!["ls-tree", "-z", "--end-of-options", "t1", "--", path];
     let git = Arc::new(
         ScriptedGit::new()
-            .answers(&args("lib"), "160000 commit s1\tlib\0")
+            .answers(&args("lib"), &format!("160000 commit {S1}\tlib\0"))
+            .answers(&args("short"), "160000 commit s1\tshort\0")
             .answers(&args("a.md"), "100644 blob b1\ta.md\0")
             .fails(&args("bad"), 128, ""),
     );
     let vcs = vcs(&git);
-    assert_eq!(vcs.gitlink_in(&rev("t1"), "lib").as_deref(), Some("s1"));
+    assert_eq!(vcs.gitlink_in(&rev("t1"), "lib"), Some(object(S1)));
+    assert_eq!(
+        vcs.gitlink_in(&rev("t1"), "short"),
+        None,
+        "not a full object ID"
+    );
     assert_eq!(vcs.gitlink_in(&rev("t1"), "a.md"), None);
     assert_eq!(vcs.gitlink_in(&rev("t1"), "bad"), None);
     assert_eq!(vcs.gitlink_in(&rev("t1"), "none"), None);

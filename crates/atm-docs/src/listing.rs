@@ -4,7 +4,7 @@
 //! by path; a query matches titles and paths before that cut, so every document can be found.
 
 use atm_common::document::{DocumentKind, DocumentList, DocumentSummary, ListedSubmodule};
-use atm_common::{DocumentPath, Error, FileStamp, ProjectPath, Result};
+use atm_common::{DocumentPath, Error, FileStamp, ObjectId, ProjectPath, Result};
 use atm_vcs::Vcs;
 use serde_json::json;
 
@@ -26,7 +26,7 @@ const SUBMODULE_DEPTH: usize = 8;
 struct DocumentRecord {
     path: DocumentPath,
     vcs: Vcs,
-    inside: String,
+    inside: ProjectPath,
     tracked: bool,
     stamp: FileStamp,
 }
@@ -36,7 +36,8 @@ struct DocumentRecord {
 struct Walk {
     documents: Vec<DocumentRecord>,
     submodules: Vec<ListedSubmodule>,
-    heads: Vec<String>,
+    /// None for a repository with no commit yet
+    heads: Vec<Option<ObjectId>>,
 }
 
 /// The documents of the repository `vcs` (shown under `prefix`, the submodule's folder from the project's root), and
@@ -45,7 +46,7 @@ fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
     let Some(listing) = vcs.listed_files() else {
         return;
     };
-    into.heads.push(vcs.head().unwrap_or_default());
+    into.heads.push(vcs.head());
     for file in listing.files {
         let path = format!("{prefix}{}", file.path);
         // Markdown only (§2), and nothing the viewer refuses: git's and atm's folders, environment and key files
@@ -256,7 +257,12 @@ pub fn list_documents(vcs: Option<&Vcs>, query: &str) -> Result<DocumentList> {
 #[must_use]
 pub fn documents_stamp(vcs: Option<&Vcs>) -> Option<String> {
     let walk = found(vcs)?;
-    let mut lines = vec![walk.heads.join(" ")];
+    let heads: Vec<&str> = walk
+        .heads
+        .iter()
+        .map(|head| head.as_ref().map_or("", ObjectId::as_str))
+        .collect();
+    let mut lines = vec![heads.join(" ")];
     lines.extend(walk.documents.iter().map(|f| {
         let FileStamp { size, modified } = f.stamp;
         format!("{}\t{size}\t{modified}\t{}", f.path, f.tracked)

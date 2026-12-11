@@ -155,13 +155,19 @@ fn a_commit_adds_the_files_git_knows_commits_exactly_those_and_gives_its_sha() {
                 ],
                 "",
             )
-            .answers(&["rev-parse", "HEAD"], "abc123\n"),
+            .answers(&["rev-parse", "HEAD"], &format!("{}\n", "abc1".repeat(10))),
     );
     assert_eq!(
         vcs(&git)
-            .commit(&["a.txt".into(), "gone.txt".into()], "Fix")
+            .commit(
+                &[
+                    atm_common::ProjectPath::parse("a.txt").unwrap(),
+                    atm_common::ProjectPath::parse("gone.txt").unwrap()
+                ],
+                "Fix"
+            )
             .unwrap(),
-        "abc123"
+        "abc1".repeat(10)
     );
     let asked = git.asked_args();
     assert!(
@@ -181,7 +187,10 @@ fn a_commit_git_refuses_says_why() {
     ));
     assert_eq!(
         vcs(&git)
-            .commit(&["gone.txt".into()], "Fix")
+            .commit(
+                &[atm_common::ProjectPath::parse("gone.txt").unwrap()],
+                "Fix"
+            )
             .unwrap_err()
             .to_string(),
         "git commit failed: pre-commit hook: no"

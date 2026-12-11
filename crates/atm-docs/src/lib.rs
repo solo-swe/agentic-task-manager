@@ -8,7 +8,7 @@
 //! `atm_lib::documents`, the front ends' way in.
 
 use atm_common::document::{Document, DocumentKind};
-use atm_common::{DocumentPath, Error, FileStamp, ObjectId, Result};
+use atm_common::{DocumentPath, Error, FileStamp, ObjectId, ProjectPath, Result};
 use atm_vcs::Vcs;
 
 mod listing;
@@ -139,6 +139,8 @@ fn document_kind(path: &str) -> (DocumentKind, Option<&'static str>) {
 /// A file the viewer may show: its path, kind, language or content type, and stamp.
 struct ViewableFile<'p> {
     path: &'p str,
+    /// The same path, as version control reads it
+    file: ProjectPath,
     kind: DocumentKind,
     detail: Option<&'static str>,
     stamp: FileStamp,
@@ -153,10 +155,11 @@ fn checked<'p>(vcs: Option<&Vcs>, path: &'p DocumentPath) -> Result<ViewableFile
             "this project has no working copy to read files from".into(),
         ));
     };
-    let Some(stamp) = vcs.file_stamp(path) else {
+    let file = ProjectPath::parse(path)?;
+    let Some(stamp) = vcs.file_stamp(&file) else {
         return Err(Error::NotFound(format!("{path}: not in the project")));
     };
-    if vcs.ignored(path) {
+    if vcs.ignored(&file) {
         return Err(Error::Refused(format!(
             "{path}: git ignores it, so it isn't shown"
         )));
@@ -175,6 +178,7 @@ fn checked<'p>(vcs: Option<&Vcs>, path: &'p DocumentPath) -> Result<ViewableFile
     }
     Ok(ViewableFile {
         path,
+        file,
         kind,
         detail,
         stamp,
@@ -249,7 +253,7 @@ pub fn read_document(vcs: Option<&Vcs>, document: &DocumentPath) -> Result<Docum
     let found = checked(vcs, document)?;
     let vcs = vcs.ok_or_else(|| Error::NotFound("no working copy".into()))?;
     let path = found.path;
-    let data = vcs.read_file(path)?;
+    let data = vcs.read_file(&found.file)?;
     let rendered = render(path, found.kind, found.detail, &data);
     Ok(Document {
         path: document.clone(),
@@ -261,11 +265,11 @@ pub fn read_document(vcs: Option<&Vcs>, document: &DocumentPath) -> Result<Docum
         lines: rendered.lines,
         bytes: data.len(),
         modified_at: Some(found.stamp.modified_at()),
-        tracked: vcs.tracked(path),
-        commit: vcs.head().and_then(|h| ObjectId::parse(&h).ok()),
+        tracked: vcs.tracked(&found.file),
+        commit: vcs.head(),
         revision: None,
         // A file in a submodule lives in the submodule's repository: its folder, commit and web address (T-408)
-        submodule: vcs.submodule_of(path),
+        submodule: vcs.submodule_of(&found.file),
     })
 }
 
@@ -359,7 +363,7 @@ fn file_at<'a>(
     let found = |repo: &Vcs| {
         let commit = repo.resolve(&rev);
         let object = commit.clone().or_else(|| repo.resolve_tree(&rev))?;
-        Some((commit, atm_vcs::Rev::object_id(&object).ok()?))
+        Some((commit, object))
     };
     let (repo, inside, commit, object) = match found(vcs) {
         Some((commit, object)) => (vcs.clone(), path.to_string(), commit, object),
@@ -369,9 +373,9 @@ fn file_at<'a>(
             .ok_or_else(|| Error::NotFound(format!("{revision}: no such commit")))?,
     };
     let (size, blob) = repo
-        .blob_in(&object, &inside)
+        .blob_in(&atm_vcs::Rev::of(&object), &inside)
         .ok_or_else(|| Error::NotFound(format!("{path}: not a file in {revision}")))?;
-    if vcs.ignored(path) {
+    if vcs.ignored(&ProjectPath::parse(path)?) {
         return Err(Error::Refused(format!(
             "{path}: git ignores it, so it isn't shown"
         )));
@@ -388,14 +392,14 @@ fn file_at<'a>(
             limit / 1_000_000
         )));
     }
-    let data = repo.blob_bytes(&atm_vcs::Rev::object_id(&blob)?)?;
+    let data = repo.blob_bytes(&atm_vcs::Rev::of(&blob))?;
     Ok(FileAt {
         path,
         kind,
         detail,
         data,
-        commit: commit.and_then(|c| ObjectId::parse(&c).ok()),
-        object: ObjectId::parse(object.as_str())?,
+        commit,
+        object,
     })
 }
 
@@ -479,7 +483,7 @@ pub fn read_image(vcs: Option<&Vcs>, path: &DocumentPath) -> Result<(Vec<u8>, &'
         )));
     };
     let vcs = vcs.ok_or_else(|| Error::NotFound("no working copy".into()))?;
-    let data = vcs.read_file(found.path)?;
+    let data = vcs.read_file(&found.file)?;
     if !image_matches(&data, content_type) {
         return Err(Error::Refused(format!(
             "{}: isn't the image its name says",

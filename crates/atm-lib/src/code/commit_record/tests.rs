@@ -24,8 +24,8 @@ fn with_commit(name: &str, message: &str, on_head: bool) -> FakeRepository {
 /// The ID of the commit named `abc1234`, whole and as atm shortens it
 fn sha() -> (String, String) {
     let sha = id("abc1234");
-    let short = sha[..7].to_owned();
-    (sha, short)
+    let short = sha.as_str()[..7].to_owned();
+    (sha.to_string(), short)
 }
 
 fn plain() -> Project {

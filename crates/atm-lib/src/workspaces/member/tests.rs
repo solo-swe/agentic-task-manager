@@ -97,15 +97,9 @@ fn a_documents_version_and_the_head_are_its_version_controls() {
         Err(Error::NotFound("not found".into()))
     );
     let mut vcs = atm_vcs::MockVersionControl::new();
-    vcs.expect_head().returning(|| Some("c".repeat(40)));
-    assert_eq!(
-        in_memory(Some(vcs)).head(),
-        Some(ObjectId::parse(&"c".repeat(40)).unwrap())
-    );
-    // A head that isn't a full object ID is none
-    let mut short = atm_vcs::MockVersionControl::new();
-    short.expect_head().returning(|| Some("c".into()));
-    assert_eq!(in_memory(Some(short)).head(), None);
+    let head = ObjectId::parse(&"c".repeat(40)).unwrap();
+    vcs.expect_head().return_const(Some(head.clone()));
+    assert_eq!(in_memory(Some(vcs)).head(), Some(head));
 }
 
 /// A store whose working tasks are `size` bytes, or that has none

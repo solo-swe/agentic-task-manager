@@ -83,7 +83,7 @@ fn a_name_is_a_literal_path_never_a_pattern() {
         error.to_string(),
         "*.env: no such file, and git doesn't track it"
     );
-    vcs.commit(&names(&["a.env"]), "only a").unwrap();
+    vcs.commit(&project_paths(&["a.env"]), "only a").unwrap();
     let status = git(&dir.0, &["status", "--porcelain"]);
     assert_eq!(status, "M b.env");
 }
@@ -101,15 +101,21 @@ fn a_commit_holds_exactly_the_files_named_and_what_else_is_staged_stays_staged()
     git(&dir.0, &["add", "staged.txt"]);
     git(&dir.0, &["rm", "-q", "gone.txt"]);
     let sha = vcs
-        .commit(&names(&["a.txt", "new.txt", "gone.txt"]), "the change")
+        .commit(
+            &project_paths(&["a.txt", "new.txt", "gone.txt"]),
+            "the change",
+        )
         .unwrap();
-    assert_eq!(vcs.head().as_deref(), Some(sha.as_str()));
+    assert_eq!(vcs.head(), Some(sha.clone()));
     assert_eq!(vcs.resolve(&Rev::head()), Some(sha.clone()));
-    assert_eq!(vcs.message(&r(&sha)).unwrap(), "the change");
-    let changed = git(&dir.0, &["show", "--name-status", "--format=", &sha]);
+    assert_eq!(vcs.message(&Rev::of(&sha)).unwrap(), "the change");
+    let changed = git(
+        &dir.0,
+        &["show", "--name-status", "--format=", sha.as_str()],
+    );
     assert_eq!(changed, "M\ta.txt\nD\tgone.txt\nA\tnew.txt");
     assert_eq!(git(&dir.0, &["status", "--porcelain"]), "A  staged.txt");
-    assert!(vcs.in_history(&r(&first)) && vcs.in_history(&r(&sha)));
+    assert!(vcs.in_history(&Rev::of(&first)) && vcs.in_history(&Rev::of(&sha)));
 }
 
 #[test]
@@ -118,7 +124,9 @@ fn a_commit_git_refuses_says_what_git_said() {
     let vcs = init(&dir.0);
     write(&vcs, "a.txt", "a");
     commit_all(&vcs, "first");
-    let error = vcs.commit(&names(&["a.txt"]), "nothing").unwrap_err();
+    let error = vcs
+        .commit(&project_paths(&["a.txt"]), "nothing")
+        .unwrap_err();
     assert!(
         error.to_string().starts_with("git commit failed: "),
         "{error}"

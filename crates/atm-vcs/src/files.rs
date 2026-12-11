@@ -56,7 +56,7 @@ impl GitVcs {
     /// A regular file as `commit` (a SHA, as [`GitVcs::resolve`] gives it) has it: its size and its blob; none when the
     /// commit has no regular file there (no entry, a symlink, a submodule, a folder).
     #[must_use]
-    pub fn blob_in(&self, commit: &Rev, relative: &str) -> Option<(u64, String)> {
+    pub fn blob_in(&self, commit: &Rev, relative: &str) -> Option<(u64, ObjectId)> {
         let output = self.run(&[
             "ls-tree",
             "-z",
@@ -79,14 +79,14 @@ impl GitVcs {
             return None;
         };
         matches!(*mode, "100644" | "100755").then_some(())?;
-        Some((size.parse().ok()?, (*blob).to_string()))
+        Some((size.parse().ok()?, ObjectId::parse(blob).ok()?))
     }
 
     /// The commit a submodule is at in `object` (a commit or a tree): its entry at `relative` is a link (mode
     /// 160000); none for anything else there, or nothing (ATM-599: a submodule only moved has no other trace in a
     /// diff).
     #[must_use]
-    pub fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<String> {
+    pub fn gitlink_in(&self, object: &Rev, relative: &str) -> Option<ObjectId> {
         // Named as the project has it; read as this repository has it (a submodule's round, ATM-583)
         let relative = self.inside_path(relative)?;
         let output = self.run(&[
@@ -104,7 +104,7 @@ impl GitVcs {
         let (meta, path) = listing.split('\0').next()?.split_once('\t')?;
         let parts: Vec<&str> = meta.split_whitespace().collect();
         match parts.as_slice() {
-            ["160000", "commit", sha] if path == relative => Some((*sha).to_string()),
+            ["160000", "commit", sha] if path == relative => ObjectId::parse(sha).ok(),
             _ => None,
         }
     }
@@ -278,7 +278,7 @@ impl GitVcs {
             .and_then(|r| atm_common::repository::repository_url(&r));
         Some(DocumentSubmodule {
             path: ProjectPath::parse(&folder).ok()?,
-            commit: sub.head().and_then(|h| ObjectId::parse(&h).ok()),
+            commit: sub.head(),
             repository,
         })
     }
@@ -315,20 +315,26 @@ impl GitVcs {
                         .submodules
                         .push(ListedSubmodule { path, checked_out });
                 }
-            } else if listing.files.last().is_none_or(|f| f.path != path) {
+            } else if listing.files.last().is_none_or(|f| f.path != path)
+                && let Ok(path) = ProjectPath::parse(path)
+            {
                 listing.files.push(ListedFile {
-                    path: path.to_string(),
+                    path,
                     tracked: true,
                 });
             }
         }
         for path in String::from_utf8_lossy(&untracked.stdout).split('\0') {
             // A folder (`dir/`) is a repository of its own that this one doesn't record: not its files
-            if path.is_empty() || path.ends_with('/') {
+            if path.ends_with('/') {
                 continue;
             }
+            // An empty entry (the list's end) names no file
+            let Ok(path) = ProjectPath::parse(path) else {
+                continue;
+            };
             listing.files.push(ListedFile {
-                path: path.to_string(),
+                path,
                 tracked: false,
             });
         }
@@ -346,7 +352,7 @@ pub struct Listing {
 /// A file git tracks, or has untracked and doesn't ignore: its path from the repository's root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedFile {
-    pub path: String,
+    pub path: ProjectPath,
     pub tracked: bool,
 }
 

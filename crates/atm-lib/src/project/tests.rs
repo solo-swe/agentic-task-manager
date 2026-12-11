@@ -43,11 +43,12 @@ fn a_project_tells_the_time_by_its_runtimes_clock() {
 #[test]
 fn a_project_works_through_the_version_control_it_was_given() {
     let mut git = atm_vcs::MockVersionControl::new();
-    git.expect_head().return_const(Some("abc".to_owned()));
+    let head = atm_common::ObjectId::parse(&"abcd".repeat(10)).unwrap();
+    git.expect_head().return_const(Some(head.clone()));
     let project = MemoryRuntime::of(tasks())
         .with_vcs("p1", Vcs::new(Arc::new(git)))
         .open("p1");
-    assert_eq!(project.vcs().and_then(|v| v.head()).as_deref(), Some("abc"));
+    assert_eq!(project.vcs().and_then(|v| v.head()), Some(head));
 }
 
 #[test]

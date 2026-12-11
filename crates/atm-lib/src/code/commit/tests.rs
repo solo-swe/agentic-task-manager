@@ -1,8 +1,8 @@
 //! Committing a task's files (ATM-918), on a mock repository and the in-memory store: what goes in a commit, its
 //! message, what is refused, and another agent's files kept out. Through git, the CLI suite.
 
-use atm_common::TASK_DIR;
 use atm_common::project_info::TrailerRule;
+use atm_common::{ProjectPath, TASK_DIR};
 use atm_vcs::Vcs;
 use atm_vcs::fake::{CommitLogEntry, FakeRepository};
 use serde_json::{Value, json};
@@ -20,8 +20,12 @@ fn repository() -> FakeRepository {
     ])
 }
 
+fn path(text: &str) -> ProjectPath {
+    ProjectPath::parse(text).unwrap()
+}
+
 /// The files and message of each commit made in `repository`
-fn committed(repository: &FakeRepository) -> Vec<(Vec<String>, String)> {
+fn committed(repository: &FakeRepository) -> Vec<(Vec<ProjectPath>, String)> {
     repository
         .commit_log()
         .into_iter()
@@ -80,7 +84,7 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
         &mut p,
         Some(&vcs.handle()),
         &tid("T-1"),
-        &["src/a.rs".into()],
+        &[path("src/a.rs")],
         None,
     )
     .unwrap();
@@ -88,10 +92,10 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
     assert_eq!(
         files,
         [
-            "src/a.rs".to_string(),
-            format!("{TASK_DIR}/tasks.json"),
-            inbox,
-            archive
+            path("src/a.rs"),
+            path(&format!("{TASK_DIR}/tasks.json")),
+            path(&inbox),
+            path(&archive)
         ]
     );
     assert_eq!(message, "feat(T-1): Fix it");
@@ -113,13 +117,13 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
         &mut p,
         Some(&bare.handle()),
         &tid("T-1"),
-        &["a".into()],
+        &[path("a")],
         None,
     )
     .unwrap();
     assert_eq!(
         committed(&bare)[0].0,
-        ["a".to_string(), format!("{TASK_DIR}/tasks.json")]
+        [path("a"), path(&format!("{TASK_DIR}/tasks.json"))]
     );
 }
 
@@ -143,7 +147,7 @@ fn a_commit_says_its_task_short_id_and_its_messages_first_line() {
 fn the_task_file_named_among_the_files_goes_in_once() {
     let mut p = plain();
     let vcs = repository();
-    let task_file = format!("{TASK_DIR}/tasks.json");
+    let task_file = path(&format!("{TASK_DIR}/tasks.json"));
     commit_task(
         &mut p,
         Some(&vcs.handle()),
@@ -160,21 +164,14 @@ fn the_workflows_template_and_trailer_rule_make_the_message() {
     let meta = json!({"workflow": {"type": "direct", "commit_template": "{type}({id}): {name}\n\nCo-Authored-By: x", "trailers": "forbid"}});
     let mut p = with(meta, json!({}), "claude:me");
     let vcs = repository();
-    commit_task(
-        &mut p,
-        Some(&vcs.handle()),
-        &tid("T-1"),
-        &["a".into()],
-        None,
-    )
-    .unwrap();
+    commit_task(&mut p, Some(&vcs.handle()), &tid("T-1"), &[path("a")], None).unwrap();
     assert_eq!(committed(&vcs)[0].1, "bugfix(T-1): Fix it");
     // A message given replaces the template, its fields filled the same way
     commit_task(
         &mut p,
         Some(&vcs.handle()),
         &tid("T-1"),
-        &["a".into()],
+        &[path("a")],
         Some("{name} ({uuid})"),
     )
     .unwrap();
@@ -195,7 +192,7 @@ fn with_task_keys_the_id_in_a_message_is_the_tasks_key() {
         &mut p,
         Some(&vcs.handle()),
         &tid("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"),
-        &["a".into()],
+        &[path("a")],
         Some("{id} {uuid}"),
     )
     .unwrap();
@@ -210,13 +207,13 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
     let vcs = repository();
     let mut outside = repository();
     outside.not_a_repository = true;
-    let refused = |p: &mut Project, vcs: Option<&Vcs>, id: &str, files: &[String], message| {
+    let refused = |p: &mut Project, vcs: Option<&Vcs>, id: &str, files: &[ProjectPath], message| {
         commit_task(p, vcs, &tid(id), files, message)
             .unwrap_err()
             .to_string()
     };
     let mut p = plain();
-    let a = ["a".to_string()];
+    let a = [path("a")];
     assert_eq!(
         refused(&mut p, None, "T-1", &a, None),
         "atm vcs commit needs a git repository"
@@ -236,17 +233,8 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
         "the commit message is empty"
     );
     assert!(
-        refused(&mut p, Some(&vcs.handle()), "T-1", &["../x".into()], None).contains("outside")
-    );
-    assert!(
-        refused(
-            &mut p,
-            Some(&vcs.handle()),
-            "T-1",
-            &["nope.rs".into()],
-            None
-        )
-        .contains("no such file")
+        refused(&mut p, Some(&vcs.handle()), "T-1", &[path("nope.rs")], None)
+            .contains("no such file")
     );
     assert_eq!(committed(&vcs), [], "nothing committed");
     // What git refuses, and the task left as it was

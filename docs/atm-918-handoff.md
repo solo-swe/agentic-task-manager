@@ -1010,7 +1010,7 @@ was looked at; what names something got its type, the existing ones reused, and 
   `created_by` and `from_project`, `AskedItem.project_name` (ATM-939, done: its section below); a code review's ID, reference and status
   (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940, done); the
   coordination record's task, agent, branch and worktree, and branch names (ATM-941, done); version control's revisions and paths
-  (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942); the port's `atm_common::py` helpers,
+  (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942, done); the port's `atm_common::py` helpers,
   every one of them (ATM-943).
 - CR-299 round 3 (the app's commands, CR-299 c8, c9): every app command takes `workspace: WorkspaceId` and
   `project: ProjectId` (atm-common's `specta` feature, on in the app only, gives them their TypeScript, `string`);
@@ -1157,6 +1157,29 @@ No ID, branch or path in the coordination record kept as text.
   or worktree that isn't one is shown as `None` (or `-` for the branch) where its text was echoed; the loop, the
   board and `atm claim list` read such a claim as one on no task. `atm project workflow set --base` refuses a name
   that is no branch's at its edge with doctor's refusal (`project_info::base_refusal`, exit 1), as before.
+
+## ATM-942: version control's revisions and paths typed
+
+No object ID or path in the project kept as text in `VersionControl`'s answers or in what it is asked about.
+- Every object ID git answers is an `ObjectId` (atm-common), parsed where git's answer is read (`GitVcs::ask_object`;
+  `ObjectId::parse` on a tree or commit atm made): `resolve`, `resolve_tree`, `head`, `first_commit_adding`,
+  `commits_between`'s commits, `blob_in`'s blob, `gitlink_in`, `commit`, `empty_tree`, `tree_after`, `tree_of`. An
+  answer that is no full ID reads as none (a commit between two revisions that isn't one is an error). A revision
+  asked about is a `Rev` as before; `Rev::of(&ObjectId)` makes one from an ID git gave, `CommitSha::of` a task's
+  commit record from one, and `ObjectId` borrows as `str`, so a map keyed by IDs is looked up by a revision's text.
+- A path in the repository is a `ProjectPath` (from the root, not absolute, no `..`; its message now says "a path in
+  the project"): what `paths` and `changes_under` give (the user's names stay the text they typed, checked there),
+  what `commit`, `diff_files`, `any_not_ignored`, `submodule_of`, `file_stamp`, `read_file`, `read_file_start`,
+  `ignored` and `tracked` take, `ListedFile.path` (a listed path that isn't one is left out). atm-lib's
+  `repository_paths`, `folder_changes`, `commit_task` and `TaskCommit.files`, a files round's paths
+  (`rounds::from_files`, `repository_of_files`), a live review's files, atm-docs' `ViewableFile.file` (parsed once
+  where the document is checked) and `DocumentRecord.inside` follow.
+- FakeRepository keeps its commits, trees and names as `ObjectId`s (`fake::id` a SHA-1 of the name), its commit log's
+  files as `ProjectPath`s.
+- Kept as text: a patch's submodule commit (`FilePatch.submodule`, read from the patch) and a review round's recorded
+  shas (the round file's text, parsed with `Rev::object_id` where used). REST, `--json` and files are unchanged
+  (each type serializes as its text). A recorded round whose head or base isn't a full ID is no longer a commit the
+  review keys look in.
 
 ## The stores' contracts
 

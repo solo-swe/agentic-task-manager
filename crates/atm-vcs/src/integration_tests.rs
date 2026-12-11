@@ -2,6 +2,7 @@
 //! fixtures, and the tests of the crate as a whole, are here. What it works out without git is `tests`.
 
 use super::*;
+use atm_common::ObjectId;
 
 mod commit;
 mod files;
@@ -60,14 +61,27 @@ fn write(vcs: &GitVcs, relative: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-fn commit_all(vcs: &GitVcs, message: &str) -> String {
+fn commit_all(vcs: &GitVcs, message: &str) -> ObjectId {
     git(&vcs.root, &["add", "-A"]);
     git(&vcs.root, &["commit", "-q", "-m", message]);
-    git(&vcs.root, &["rev-parse", "HEAD"])
+    object(&git(&vcs.root, &["rev-parse", "HEAD"]))
+}
+
+/// What git answered with, as the object it names.
+fn object(id: &str) -> ObjectId {
+    ObjectId::parse(id).unwrap()
 }
 
 fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(ToString::to_string).collect()
+}
+
+/// The paths in the repository `names` are.
+fn project_paths(names: &[&str]) -> Vec<atm_common::ProjectPath> {
+    names
+        .iter()
+        .map(|name| atm_common::ProjectPath::parse(name).unwrap())
+        .collect()
 }
 
 /// A revision, by a name or ID the test has.

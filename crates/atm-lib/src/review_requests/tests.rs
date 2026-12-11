@@ -25,8 +25,8 @@ fn repository() -> MockVersionControl {
     git.expect_shown_folder().return_const(None);
     git.expect_resolve()
         .returning(|rev: &Rev| match rev.as_str() {
-            "main" => Some(BASE.into()),
-            "HEAD" | "feature" => Some(HEAD.into()),
+            "main" => atm_common::ObjectId::parse(BASE).ok(),
+            "HEAD" | "feature" => atm_common::ObjectId::parse(HEAD).ok(),
             _ => None,
         });
     let diff = |patch: &str| Diff {
@@ -37,16 +37,18 @@ fn repository() -> MockVersionControl {
         .returning(move |base, head, _| Ok(diff(&format!("range {base}..{head}"))));
     git.expect_diff_working()
         .returning(move |base, _| Ok(diff(&format!("working {base}"))));
-    git.expect_diff_files()
-        .returning(move |paths| Ok(diff(&format!("files {}", paths.join(",")))));
+    git.expect_diff_files().returning(move |paths| {
+        let paths: Vec<&str> = paths.iter().map(atm_common::ProjectPath::as_str).collect();
+        Ok(diff(&format!("files {}", paths.join(","))))
+    });
     git.expect_paths().returning(|files, _| {
         if files.iter().any(|f| f.starts_with("../")) {
             Err(Error::Invalid("../x is outside the repository".into()))
         } else {
-            Ok(files
+            files
                 .iter()
-                .map(|f| f.trim_start_matches("./").to_owned())
-                .collect())
+                .map(|f| atm_common::ProjectPath::parse(f.trim_start_matches("./")))
+                .collect()
         }
     });
     git

@@ -1,14 +1,14 @@
 //! The history: revisions resolved, what is in `HEAD`'s history, a commit's message, `HEAD` itself.
 
-use atm_common::Result;
+use atm_common::{ObjectId, Result};
 
 use crate::{END_OF_OPTIONS, GitVcs, LITERAL, Rev};
 
 impl GitVcs {
     /// A revision's SHA, or none if there is no such commit.
     #[must_use]
-    pub fn resolve(&self, rev: &Rev) -> Option<String> {
-        self.ask(&[
+    pub fn resolve(&self, rev: &Rev) -> Option<ObjectId> {
+        self.ask_object(&[
             "rev-parse",
             "--verify",
             "--quiet",
@@ -19,8 +19,8 @@ impl GitVcs {
 
     /// The tree a revision names (a commit's, or a tree itself, as a review's rebuilt round is), or none.
     #[must_use]
-    pub fn resolve_tree(&self, rev: &Rev) -> Option<String> {
-        self.ask(&[
+    pub fn resolve_tree(&self, rev: &Rev) -> Option<ObjectId> {
+        self.ask_object(&[
             "rev-parse",
             "--verify",
             "--quiet",
@@ -57,8 +57,8 @@ impl GitVcs {
     /// Merges included: a merge's change is from its first parent.
     ///
     /// # Errors
-    /// Either isn't a commit, or git fails.
-    pub fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
+    /// Either isn't a commit, or git fails (or names a commit by something else than its ID).
+    pub fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>> {
         let range = format!("{base}..{head}");
         let listed = self.step(
             &[
@@ -75,7 +75,7 @@ impl GitVcs {
         while let (Some(sha), Some(message)) = (parts.next(), parts.next()) {
             let sha = sha.trim();
             if !sha.is_empty() {
-                out.push((sha.to_string(), message.trim().to_string()));
+                out.push((ObjectId::parse(sha)?, message.trim().to_string()));
             }
         }
         Ok(out)
@@ -85,7 +85,7 @@ impl GitVcs {
     /// added again); none when the history doesn't have it, or git can't tell (ATM-630: a review's `review.md`, the
     /// commit its task's number is read at).
     #[must_use]
-    pub fn first_commit_adding(&self, relative: &str) -> Option<String> {
+    pub fn first_commit_adding(&self, relative: &str) -> Option<ObjectId> {
         if relative.starts_with('-') {
             return None;
         }
@@ -102,13 +102,12 @@ impl GitVcs {
         listed
             .lines()
             .next()
-            .map(str::to_string)
-            .filter(|s| !s.is_empty())
+            .and_then(|sha| ObjectId::parse(sha).ok())
     }
 
     /// The current commit's SHA; none outside a repository.
     #[must_use]
-    pub fn head(&self) -> Option<String> {
+    pub fn head(&self) -> Option<ObjectId> {
         if self.in_repository() {
             self.resolve(&Rev::head())
         } else {

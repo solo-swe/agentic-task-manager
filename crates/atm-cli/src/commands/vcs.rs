@@ -1,7 +1,7 @@
 //! `atm vcs`: version control: commit, pr, pushed, repository.
 
 use atm_common::quote::quoted;
-use atm_common::{Error, Instant, Result};
+use atm_common::{Error, Instant, ProjectPath, Result};
 use atm_lib::code::{
     commit_task, folder_changes, get_repository, record_commit, record_merge, record_pr,
     repository_paths, set_repository,
@@ -165,7 +165,8 @@ pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
                 return Ok(());
             }
             folder.say(&made.line());
-            println!("  {}", made.files.join(", "));
+            let files: Vec<&str> = made.files.iter().map(ProjectPath::as_str).collect();
+            println!("  {}", files.join(", "));
         }
         VcsCommand::Pr {
             ids,

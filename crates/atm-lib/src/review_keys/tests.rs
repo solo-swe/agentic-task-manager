@@ -19,6 +19,10 @@ const MOVED: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8002";
 const HEAD: &str = "2222222222222222222222222222222222222222";
 const BLOB: &str = "3333333333333333333333333333333333333333";
 
+fn object(id: &str) -> atm_common::ObjectId {
+    atm_common::ObjectId::parse(id).unwrap()
+}
+
 fn task(id: &str, number: u64, aliases: &[&str]) -> Value {
     json!({"id": id, "number": number, "aliases": aliases, "name": id, "type": "feature", "status": "todo"})
 }
@@ -49,7 +53,7 @@ fn history(holder: &str) -> Vcs {
     let mut git = MockVersionControl::new();
     git.expect_blob_in().returning(|commit, path| {
         (commit.as_str() == HEAD && path == ".agentic-task-manager/tasks.json")
-            .then(|| (1, BLOB.to_owned()))
+            .then(|| (1, object(BLOB)))
     });
     git.expect_blob_bytes().returning(move |blob| {
         Ok(if blob.as_str() == BLOB {
@@ -255,9 +259,9 @@ fn history_adding_review(holder: &str) -> Vcs {
     let then = json!({"meta": {"format": 2, "key": "ATM"}, "tasks": [task(holder, 12, &[])]});
     let mut git = MockVersionControl::new();
     git.expect_first_commit_adding()
-        .returning(|file| (file == "reviews/CR-1/review.md").then(|| HEAD.to_owned()));
+        .returning(|file| (file == "reviews/CR-1/review.md").then(|| object(HEAD)));
     git.expect_blob_in()
-        .returning(|commit, _| (commit.as_str() == HEAD).then(|| (1, BLOB.to_owned())));
+        .returning(|commit, _| (commit.as_str() == HEAD).then(|| (1, object(BLOB))));
     git.expect_blob_bytes()
         .returning(move |_| Ok(then.to_string().into_bytes()));
     Vcs::new(Arc::new(git))
@@ -335,7 +339,7 @@ fn a_tasks_file_at_the_commit_that_isnt_task_data_tells_nothing() {
     for bytes in [b"not json".to_vec(), br#"{"tasks": []}"#.to_vec()] {
         let mut git = MockVersionControl::new();
         git.expect_blob_in()
-            .returning(|_, _| Some((1, BLOB.to_owned())));
+            .returning(|_, _| Some((1, object(BLOB))));
         git.expect_blob_bytes()
             .returning(move |_| Ok(bytes.clone()));
         let p = keyed_on(Vcs::new(Arc::new(git)));
@@ -350,19 +354,4 @@ fn a_tasks_file_at_the_commit_that_isnt_task_data_tells_nothing() {
             KEPT
         );
     }
-    // A blob that isn't named by a full SHA is never read
-    let mut git = MockVersionControl::new();
-    git.expect_blob_in()
-        .returning(|_, _| Some((1, "HEAD:tasks.json".to_owned())));
-    let p = keyed_on(Vcs::new(Arc::new(git)));
-    assert_eq!(
-        task_of(
-            &p,
-            Some(&store),
-            &header,
-            &atm_common::TaskHandle::parse("ATM-12").unwrap()
-        )
-        .unwrap(),
-        KEPT
-    );
 }

@@ -45,10 +45,10 @@ fn a_commits_regular_file_has_its_size_and_blob_and_anything_else_none() {
     git(&dir.0, &["update-index", "--chmod=+x", "run.sh"]);
     #[cfg(unix)]
     std::os::unix::fs::symlink("docs/a.md", vcs.root.join("link.md")).unwrap();
-    let head = r(&commit_all(&vcs, "first"));
+    let head = r((commit_all(&vcs, "first")).as_str());
     let (size, blob) = vcs.blob_in(&head, "docs/a.md").unwrap();
     assert_eq!(size, 5);
-    assert_eq!(vcs.blob_bytes(&r(&blob)).unwrap(), b"hello");
+    assert_eq!(vcs.blob_bytes(&Rev::of(&blob)).unwrap(), b"hello");
     assert_eq!(
         vcs.blob_in(&head, "run.sh").map(|(s, _)| s),
         Some(10),
@@ -189,8 +189,8 @@ fn a_submodules_link_in_a_commit_or_tree_names_its_commit() {
         ],
     );
     let head = commit_all(&vcs, "the submodule");
-    let tree = vcs.resolve_tree(&r(&head)).unwrap();
-    for object in [r(&head), r(&tree)] {
+    let tree = vcs.resolve_tree(&Rev::of(&head)).unwrap();
+    for object in [Rev::of(&head), Rev::of(&tree)] {
         assert_eq!(
             vcs.gitlink_in(&object, "lib/sub"),
             Some(sub_head.clone()),
@@ -305,7 +305,7 @@ fn the_listed_files_are_the_tracked_and_the_untracked_not_ignored_and_the_submod
     assert_eq!(
         inner.files,
         [crate::ListedFile {
-            path: "a.md".into(),
+            path: atm_common::ProjectPath::parse("a.md").unwrap(),
             tracked: true
         }]
     );

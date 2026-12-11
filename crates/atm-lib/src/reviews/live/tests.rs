@@ -23,7 +23,7 @@ fn working_copy(diff: &Arc<Mutex<String>>) -> Vcs {
     git.expect_in_repository().return_const(true);
     git.expect_shown_folder().return_const(None);
     git.expect_resolve()
-        .returning(|rev| Some(rev.as_str().to_owned()));
+        .returning(|rev| atm_common::ObjectId::parse(rev.as_str()).ok());
     let diff = Arc::clone(diff);
     git.expect_diff_working().returning(move |_, _| {
         Ok(Diff {

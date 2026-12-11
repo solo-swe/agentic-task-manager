@@ -71,7 +71,7 @@ pub fn repository_paths(
     vcs: Option<&Vcs>,
     files: &[String],
     cwd: &std::path::Path,
-) -> Result<Vec<String>> {
+) -> Result<Vec<ProjectPath>> {
     needs_git(vcs)?.paths(files, Some(cwd))
 }
 
@@ -87,7 +87,7 @@ pub fn folder_changes(
     task_id: &TaskId,
     folders: &[String],
     cwd: &std::path::Path,
-) -> Result<Vec<String>> {
+) -> Result<Vec<ProjectPath>> {
     let changed = needs_git(vcs)?.changes_under(folders, Some(cwd))?;
     for claim in project.store().read_coordination().claims() {
         // An entry with nothing in it (one that isn't an object), or on a task no ID can name, is nobody's claim
@@ -106,7 +106,7 @@ pub fn folder_changes(
         for path in &changed {
             let owner = listed.iter().find(|f| {
                 let f = f.trim_end_matches('/');
-                path == f || path.starts_with(&format!("{f}/"))
+                path == f || path.as_str().starts_with(&format!("{f}/"))
             });
             if let Some(owner) = owner {
                 return Err(Error::failed(format!(
@@ -130,7 +130,7 @@ pub struct TaskCommit {
     pub commit: CommitSha,
     pub message: String,
     /// What went in, relative to the repository: the files named, the task file, and the inbox when git has it
-    pub files: Vec<String>,
+    pub files: Vec<ProjectPath>,
 }
 
 impl TaskCommit {
@@ -151,8 +151,8 @@ pub(super) fn short_id(commit: &str) -> &str {
     &commit[..7.min(commit.len())]
 }
 
-/// `atm vcs commit`: commit exactly `files` (relative to the repository) plus tasks.json, with the workflow's message,
-/// then record the commit on the task.
+/// `atm vcs commit`: commit exactly `files` (relative to the repository, checked again as a commit checks them) plus
+/// tasks.json, with the workflow's message, then record the commit on the task.
 ///
 /// # Errors
 /// No git repository or no files, an unknown task, an empty message, what git refuses.
@@ -160,7 +160,7 @@ pub fn commit_task(
     project: &mut Project,
     vcs: Option<&Vcs>,
     task_id: &TaskId,
-    files: &[String],
+    files: &[ProjectPath],
     message: Option<&str>,
 ) -> Result<TaskCommit> {
     let vcs = needs_git(vcs)?;
@@ -209,8 +209,9 @@ pub fn commit_task(
     if text.trim().is_empty() {
         return Err(Error::Invalid("the commit message is empty".into()));
     }
-    let mut picked = vcs.paths(files, None)?;
-    let task_file = format!("{TASK_DIR}/{TASKS_FILE}");
+    let named: Vec<String> = files.iter().map(ToString::to_string).collect();
+    let mut picked = vcs.paths(&named, None)?;
+    let task_file = ProjectPath::parse(&format!("{TASK_DIR}/{TASKS_FILE}"))?;
     if !picked.contains(&task_file) {
         picked.push(task_file);
     }
@@ -220,14 +221,14 @@ pub fn commit_task(
         atm_common::inbox::INBOX_FILE,
         atm_common::inbox::INBOX_ARCHIVE_FILE,
     ] {
-        let file = format!("{TASK_DIR}/{name}");
+        let file = ProjectPath::parse(&format!("{TASK_DIR}/{name}"))?;
         if !picked.contains(&file)
             && (vcs.tracked(&file) == Some(true) || vcs.file_stamp(&file).is_some())
         {
             picked.push(file);
         }
     }
-    let sha = CommitSha::parse(&vcs.commit(&picked, &text)?)?;
+    let sha = CommitSha::of(&vcs.commit(&picked, &text)?);
     let task = record_on_task(project, task_id, &sha)?;
     Ok(TaskCommit {
         task: task.id().unwrap_or(task_id).clone(),
@@ -241,7 +242,7 @@ pub fn commit_task(
 /// control; none outside a repository. A front end names a revision so (ATM-671) without knowing which VCS it is.
 #[must_use]
 pub fn head_commit(root: &std::path::Path) -> Option<CommitSha> {
-    CommitSha::parse(&Vcs::git(root).head()?).ok()
+    Vcs::git(root).head().as_ref().map(CommitSha::of)
 }
 
 #[cfg(test)]

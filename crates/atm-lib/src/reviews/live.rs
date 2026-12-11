@@ -104,13 +104,15 @@ pub fn subscribe_working_copy(
     let inside = root.clone();
     let keep: atm_db::subscription::PathFilter =
         std::sync::Arc::new(move |paths: &[std::path::PathBuf]| {
-            let relative: Vec<String> = paths
+            let relative: Vec<atm_common::ProjectPath> = paths
                 .iter()
                 .filter_map(|path| {
                     let rel = path.strip_prefix(&inside).ok()?;
                     let first = rel.components().next()?.as_os_str();
-                    (first != ".git" && first != TASK_DIR)
-                        .then(|| rel.to_string_lossy().replace('\\', "/"))
+                    if first == ".git" || first == TASK_DIR {
+                        return None;
+                    }
+                    atm_common::ProjectPath::parse(&rel.to_string_lossy().replace('\\', "/")).ok()
                 })
                 .collect();
             vcs.any_not_ignored(&relative)

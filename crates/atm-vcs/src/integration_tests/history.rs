@@ -8,22 +8,22 @@ fn revisions_resolve_to_their_commit_or_tree_and_only_ancestors_are_in_history()
     let vcs = init(&dir.0);
     write(&vcs, "a.txt", "a");
     let first = commit_all(&vcs, "first");
-    let tree = git(&dir.0, &["rev-parse", "HEAD^{tree}"]);
+    let tree = object(&git(&dir.0, &["rev-parse", "HEAD^{tree}"]));
     assert_eq!(vcs.resolve(&r("main")), Some(first.clone()));
-    assert_eq!(vcs.resolve_tree(&r(&first)), Some(tree.clone()));
+    assert_eq!(vcs.resolve_tree(&Rev::of(&first)), Some(tree.clone()));
     assert_eq!(
-        vcs.resolve_tree(&r(&tree)),
+        vcs.resolve_tree(&Rev::of(&tree)),
         Some(tree.clone()),
         "a tree is its own"
     );
-    assert_eq!(vcs.resolve(&r(&tree)), None, "a tree is no commit");
+    assert_eq!(vcs.resolve(&Rev::of(&tree)), None, "a tree is no commit");
     assert_eq!(vcs.resolve(&r("no-such-branch")), None);
     git(&dir.0, &["checkout", "-q", "-b", "side"]);
     write(&vcs, "b.txt", "b");
     let side = commit_all(&vcs, "side");
     git(&dir.0, &["checkout", "-q", "main"]);
-    assert!(vcs.in_history(&r(&first)));
-    assert!(!vcs.in_history(&r(&side)), "on another branch");
+    assert!(vcs.in_history(&Rev::of(&first)));
+    assert!(!vcs.in_history(&Rev::of(&side)), "on another branch");
     assert!(!vcs.in_history(&r("no-such-commit")));
 }
 
@@ -40,7 +40,8 @@ fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
     write(&vcs, "a.txt", "c");
     let two = commit_all(&vcs, "feat(ATM-2): two");
     assert_eq!(
-        vcs.commits_between(&r(&base), &r(&two)).unwrap(),
+        vcs.commits_between(&Rev::of(&base), &Rev::of(&two))
+            .unwrap(),
         [
             (
                 one.clone(),
@@ -49,8 +50,11 @@ fn a_ranges_commits_are_listed_oldest_first_with_their_messages() {
             (two.clone(), "feat(ATM-2): two".to_string()),
         ]
     );
-    assert_eq!(vcs.commits_between(&r(&two), &r(&two)).unwrap(), []);
-    assert!(vcs.commits_between(&r("no-such"), &r(&two)).is_err());
+    assert_eq!(
+        vcs.commits_between(&Rev::of(&two), &Rev::of(&two)).unwrap(),
+        []
+    );
+    assert!(vcs.commits_between(&r("no-such"), &Rev::of(&two)).is_err());
 }
 
 #[test]

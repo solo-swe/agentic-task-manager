@@ -11,19 +11,25 @@ mod version_control;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use atm_common::ObjectId;
+
 use patch::Files;
 
 use crate::Vcs;
 
 /// A full object ID made from `name`.
+///
+/// # Panics
+/// Never: a SHA-1's hex digest is a full object ID.
 #[must_use]
-pub fn id(name: &str) -> String {
-    atm_common::sha1::sha1_hex(name.as_bytes())
+pub fn id(name: &str) -> ObjectId {
+    ObjectId::parse(&atm_common::sha1::sha1_hex(name.as_bytes()))
+        .expect("a SHA-1 is an object's ID")
 }
 
 /// The ID of the tree of the commit `sha`.
 #[must_use]
-pub fn tree_id(sha: &str) -> String {
+pub fn tree_id(sha: &ObjectId) -> ObjectId {
     id(&format!("tree {sha}"))
 }
 
@@ -43,21 +49,21 @@ pub struct WorkingCopyFile {
 pub struct RepositoryCommit {
     pub files: Files,
     pub message: String,
-    pub parent: Option<String>,
+    pub parent: Option<ObjectId>,
 }
 
 /// An entry of the handles' log of commits: a commit one made, its ID, the files it named and its message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitLogEntry {
-    pub sha: String,
-    pub files: Vec<String>,
+    pub sha: ObjectId,
+    pub files: Vec<atm_common::ProjectPath>,
     pub message: String,
 }
 
 /// What the handles of one repository wrote, shared by all of them: the trees a patch was applied to, the commits.
 #[derive(Debug, Default)]
 struct HandleLog {
-    trees: HashMap<String, Files>,
+    trees: HashMap<ObjectId, Files>,
     commits: Vec<CommitLogEntry>,
 }
 
@@ -65,14 +71,14 @@ struct HandleLog {
 pub struct FakeRepository {
     pub not_a_repository: bool,
     /// What `HEAD` is: a commit's ID, or one the repository holds no commit of (its history then empty)
-    pub head: Option<String>,
+    pub head: Option<ObjectId>,
     pub working: HashMap<String, WorkingCopyFile>,
     /// Commits by ID
-    pub commits: HashMap<String, RepositoryCommit>,
+    pub commits: HashMap<ObjectId, RepositoryCommit>,
     /// Revision names (a branch, a tag, `HEAD`) to their commits' IDs
-    pub names: HashMap<String, String>,
+    pub names: HashMap<String, ObjectId>,
     /// Trees by their object ID, each its files
-    pub trees: HashMap<String, Files>,
+    pub trees: HashMap<ObjectId, Files>,
     /// Submodules by folder: checked out ones are repositories of their own
     pub submodules: Vec<(String, Option<FakeRepository>)>,
     /// The folder a submodule's repository is shown at in the project; none for the project's own
@@ -133,8 +139,8 @@ impl FakeRepository {
         name: &str,
         message: &str,
         files: &[(&str, Option<&[u8]>)],
-    ) -> String {
-        let parent = self.head_commit().map(String::from);
+    ) -> ObjectId {
+        let parent = self.head_commit().cloned();
         let mut tree = self.head_files();
         for (path, data) in files {
             match data {
@@ -173,9 +179,9 @@ impl FakeRepository {
     }
 
     /// `HEAD`'s commit, when the repository holds it.
-    fn head_commit(&self) -> Option<&str> {
+    fn head_commit(&self) -> Option<&ObjectId> {
         self.head
-            .as_deref()
+            .as_ref()
             .filter(|sha| self.commits.contains_key(*sha))
     }
 
@@ -187,9 +193,9 @@ impl FakeRepository {
     }
 
     /// The commits `sha` has in its history, itself first.
-    fn ancestors(&self, sha: &str) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        let mut at = Some(sha.to_owned());
+    fn ancestors(&self, sha: &ObjectId) -> Vec<ObjectId> {
+        let mut out: Vec<ObjectId> = Vec::new();
+        let mut at = Some(sha.clone());
         while let Some(sha) = at.take() {
             let Some(commit) = self.commits.get(&sha).filter(|_| !out.contains(&sha)) else {
                 break;

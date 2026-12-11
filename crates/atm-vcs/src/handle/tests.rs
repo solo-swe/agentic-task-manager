@@ -14,30 +14,32 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     let handle = Vcs::from(vcs(&git));
     let rev = Rev::new("main").unwrap();
     let names = ["a.md".to_string()];
+    let file = atm_common::ProjectPath::parse("a.md").unwrap();
+    let files = [file.clone()];
     assert!(format!("{handle:?}").starts_with("GitVcs"));
     assert!(!handle.in_repository());
     assert_eq!(handle.shown_folder(), None);
     assert!(handle.submodule_at("lib").is_none());
     assert_eq!(handle.submodule_containing(Path::new("/repo/lib")), None);
     assert!(handle.in_submodule("lib/a.md").is_none());
-    assert_eq!(handle.submodule_of("a.md"), None);
-    assert_eq!(handle.file_stamp("a.md"), None);
-    assert!(handle.read_file("a.md").is_err());
-    assert_eq!(handle.read_file_start("a.md", 8), None);
+    assert_eq!(handle.submodule_of(&file), None);
+    assert_eq!(handle.file_stamp(&file), None);
+    assert!(handle.read_file(&file).is_err());
+    assert_eq!(handle.read_file_start(&file, 8), None);
     assert!(
-        !handle.ignored("a.md"),
+        !handle.ignored(&file),
         "outside a repository nothing is ignored"
     );
     assert!(
-        handle.any_not_ignored(&names),
+        handle.any_not_ignored(&files),
         "outside a repository every file counts"
     );
-    assert_eq!(handle.tracked("a.md"), None);
+    assert_eq!(handle.tracked(&file), None);
     assert_eq!(handle.working_state(), None);
     assert_eq!(handle.listed_files(), None);
     assert!(handle.paths(&names, None).is_err());
     assert!(handle.changes_under(&["build".into()], None).is_err());
-    assert!(handle.commit(&names, "m").is_err());
+    assert!(handle.commit(&files, "m").is_err());
     assert_eq!(handle.remote_url(), None);
     assert_eq!(handle.head(), None);
     assert_eq!(handle.resolve(&rev), None);
@@ -51,7 +53,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert_eq!(handle.gitlink_in(&rev, "lib"), None);
     assert!(handle.diff_range(&rev, &rev, &[]).is_err());
     assert!(handle.diff_working(&rev, &[]).is_err());
-    assert!(handle.diff_files(&names).is_err());
+    assert!(handle.diff_files(&files).is_err());
     assert!(handle.diff_between(&rev, &rev, &names, &[]).is_err());
     assert!(handle.diff_trees(&rev, &rev, &names).is_err());
     assert!(handle.empty_tree().is_err());

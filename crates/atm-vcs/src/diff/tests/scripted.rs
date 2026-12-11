@@ -11,6 +11,8 @@ use crate::{ChangedFile, GitVcs, Rev};
 
 const BASE: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
+const TREE: &str = "3333333333333333333333333333333333333333";
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const DIFF: [&str; 5] = [
     "-c",
     "core.quotepath=off",
@@ -181,10 +183,13 @@ fn a_working_diff_git_refuses_says_which_step_failed() {
 
 #[test]
 fn files_as_they_are_are_a_diff_from_the_empty_tree() {
-    let args = ["--cached", "4b825dc"];
+    let args = ["--cached", EMPTY_TREE];
     let git = Arc::new(
         diffing(ScriptedGit::new(), &args, "+# Plan\n", "", "A\0plan.md\0")
-            .answers(&["hash-object", "-t", "tree", "--stdin"], "4b825dc\n")
+            .answers(
+                &["hash-object", "-t", "tree", "--stdin"],
+                &format!("{EMPTY_TREE}\n"),
+            )
             .answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
             .answers(&["read-tree", "--empty"], "")
             .answers(&["--literal-pathspecs", "add", "-f", "--", "plan.md"], ""),
@@ -216,12 +221,12 @@ fn a_rounds_tree_is_its_base_with_its_patch_applied_binary_files_left_out() {
                 ],
                 "",
             )
-            .answers(&["write-tree"], "tree9\n"),
+            .answers(&["write-tree"], &format!("{TREE}\n")),
     );
     let tree = vcs(&git)
         .tree_after(Some(&rev("main")), patch, &["logo.png".into()])
         .unwrap();
-    assert_eq!(tree, "tree9");
+    assert_eq!(tree, TREE);
     let applied = git
         .asked()
         .into_iter()
@@ -233,9 +238,22 @@ fn a_rounds_tree_is_its_base_with_its_patch_applied_binary_files_left_out() {
         ScriptedGit::new()
             .answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
             .answers(&["read-tree", "--empty"], "")
+            .answers(&["write-tree"], &format!("{EMPTY_TREE}\n")),
+    );
+    assert_eq!(
+        vcs(&empty).tree_after(None, "  \n", &[]).unwrap(),
+        EMPTY_TREE
+    );
+    let not_an_id = Arc::new(
+        ScriptedGit::new()
+            .answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
+            .answers(&["read-tree", "--empty"], "")
             .answers(&["write-tree"], "empty\n"),
     );
-    assert_eq!(vcs(&empty).tree_after(None, "  \n", &[]).unwrap(), "empty");
+    assert!(
+        vcs(&not_an_id).tree_after(None, "", &[]).is_err(),
+        "git answered with no tree's ID"
+    );
     let refusing = Arc::new(
         ScriptedGit::new()
             .answers_starting(&["rev-parse", "--git-path"], ".git/atm-index")
@@ -261,7 +279,7 @@ fn a_tree_a_file_in_it_and_the_diff_between_two_are_gits() {
         ScriptedGit::new()
             .answers(
                 &["rev-parse", "--verify", "--end-of-options", "main^{tree}"],
-                "t1\n",
+                &format!("{TREE}\n"),
             )
             .answers(&["show", "--end-of-options", "t1:a.md"], "text\n")
             .answers(
@@ -283,7 +301,7 @@ fn a_tree_a_file_in_it_and_the_diff_between_two_are_gits() {
             ),
     );
     let vcs = vcs(&git);
-    assert_eq!(vcs.tree_of(&rev("main")).unwrap(), "t1");
+    assert_eq!(vcs.tree_of(&rev("main")).unwrap(), TREE);
     assert!(vcs.tree_of(&rev("gone")).is_err());
     assert_eq!(vcs.file_in(&rev("t1"), "a.md").as_deref(), Some("text\n"));
     assert_eq!(vcs.file_in(&rev("t1"), "b.md"), None);
@@ -359,7 +377,7 @@ fn a_submodules_diff_names_its_files_under_its_folder_and_refuses_others() {
                 ],
                 "",
             )
-            .answers(&["write-tree"], "t3\n"),
+            .answers(&["write-tree"], &format!("{TREE}\n")),
     );
     let sub = submodule(&git);
     let diff = sub
@@ -380,6 +398,6 @@ fn a_submodules_diff_names_its_files_under_its_folder_and_refuses_others() {
     // Its patch applied one level deeper, its binary files named as it has them
     assert_eq!(
         sub.tree_after(None, "+x\n", &["lib/x.png".into()]).unwrap(),
-        "t3"
+        TREE
     );
 }

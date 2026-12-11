@@ -130,8 +130,9 @@ impl TaskAlias {
     }
 }
 
-/// A file a task's work touches (`files`), as written: a path in the project, from its root, never leaving it (not
-/// absolute, no `..` part), so doctor can look it up under the root and components' paths can match it.
+/// A path in the project, from its root, never leaving it (not absolute, no `..` part): a file a task's work touches
+/// (`files`), as written, so doctor can look it up under the root and components' paths can match it; and a file or
+/// folder version control reads, lists or commits, as its repository names it (ATM-942).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ProjectPath(String);
 
@@ -146,7 +147,7 @@ impl ProjectPath {
             || path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic();
         if path.trim().is_empty() || absolute || parts().any(|part| part == "..") {
             Err(crate::Error::Invalid(format!(
-                "file {}: a task's file is a path in the project, from its root (not absolute, no '..')",
+                "file {}: a path in the project is from its root (not absolute, no '..')",
                 crate::quote::quoted(path)
             )))
         } else {
@@ -240,6 +241,12 @@ impl CommitSha {
                 crate::quote::quoted(sha)
             )))
         }
+    }
+
+    /// The commit git named by its full ID.
+    #[must_use]
+    pub fn of(commit: &ObjectId) -> Self {
+        Self(commit.as_str().to_string())
     }
 }
 
@@ -921,6 +928,13 @@ impl ObjectId {
 
 text_id!(ObjectId);
 
+/// Hashed and compared as its text, so a map keyed by objects is looked up by a revision's text.
+impl std::borrow::Borrow<str> for ObjectId {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The longest path the document viewer takes, in characters.
 pub const DOCUMENT_PATH_MAX: usize = 512;
 
@@ -1006,11 +1020,14 @@ mod tests {
         }
         assert!(!valid_branch("a#b"), "wider than atm's rule for the base");
         for name in [
-            "", "@", "-x", "a.", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a\tb", "a\u{7f}",
-            "a..b", "a@{1}", "/a", "a/", "a//b", ".a", "a/.b", "a.lock", "a.lock/b",
+            "", "@", "-x", "a.", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a\tb",
+            "a\u{7f}", "a..b", "a@{1}", "/a", "a/", "a//b", ".a", "a/.b", "a.lock", "a.lock/b",
         ] {
             let error = BranchName::parse(name).unwrap_err();
-            assert!(error.to_string().ends_with("not a branch's name"), "{name:?}: {error}");
+            assert!(
+                error.to_string().ends_with("not a branch's name"),
+                "{name:?}: {error}"
+            );
         }
         assert_eq!(BranchName::main().as_str(), "main");
     }
@@ -1018,7 +1035,12 @@ mod tests {
     /// A working copy's folder as atm writes it: any path but an empty one or one a line can't hold
     #[test]
     fn a_worktrees_folder_is_any_path_on_one_line() {
-        for path in ["/w", "C:\\work\\atm", "relative/wt", "/a folder/with spaces"] {
+        for path in [
+            "/w",
+            "C:\\work\\atm",
+            "relative/wt",
+            "/a folder/with spaces",
+        ] {
             assert_eq!(WorktreePath::parse(path).unwrap().as_str(), path, "{path}");
         }
         for path in ["", "/a\nb", "/a\rb", "/a\0b"] {
@@ -1137,6 +1159,16 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// ATM-942: a map of objects is looked up by a revision's text, and the commit git named is a task's commit whole
+    #[test]
+    fn an_object_is_found_by_its_text_and_is_a_tasks_commit_whole() {
+        let id = ObjectId::parse(&"ab".repeat(20)).unwrap();
+        let objects = std::collections::HashMap::from([(id.clone(), "a tree")]);
+        assert_eq!(objects.get("ab".repeat(20).as_str()), Some(&"a tree"));
+        assert_eq!(objects.get("abab"), None, "only the whole ID");
+        assert_eq!(CommitSha::of(&id).as_str(), id.as_str());
     }
 
     #[test]

@@ -121,7 +121,9 @@ pub(super) fn with_links(
     // A side is a round's commit or a tree atm rebuilt: a full object ID, or nothing to look up (ATM-659)
     let linked = |object: Option<&String>, path: &str| {
         let object = atm_vcs::Rev::object_id(object?).ok()?;
+        // As the patch names a submodule's commits, for one git marked
         repo.gitlink_in(&object, path)
+            .map(|commit| commit.to_string())
     };
     patches
         .into_iter()

@@ -2,10 +2,19 @@
 
 use std::sync::Arc;
 
+use atm_common::ObjectId;
+
 use crate::Rev;
 use crate::git::test_support::{ScriptedGit, vcs};
 
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+const TREE: &str = "1111111111111111111111111111111111111111";
+const C1: &str = "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1";
+const C2: &str = "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2";
+
+fn object(id: &str) -> ObjectId {
+    ObjectId::parse(id).unwrap()
+}
 
 fn rev(name: &str) -> Rev {
     Rev::new(name).unwrap()
@@ -33,13 +42,28 @@ fn a_revision_resolves_to_its_commit_or_tree_or_none() {
                     "--end-of-options",
                     "main^{tree}",
                 ],
-                "tree1\n",
+                &format!("{TREE}\n"),
+            )
+            .answers(
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--end-of-options",
+                    "short^{commit}",
+                ],
+                "0123456\n",
             ),
     );
     let vcs = vcs(&git);
-    assert_eq!(vcs.resolve(&rev("main")).as_deref(), Some(SHA));
-    assert_eq!(vcs.resolve_tree(&rev("main")).as_deref(), Some("tree1"));
+    assert_eq!(vcs.resolve(&rev("main")), Some(object(SHA)));
+    assert_eq!(vcs.resolve_tree(&rev("main")), Some(object(TREE)));
     assert_eq!(vcs.resolve(&rev("gone")), None, "git found no such commit");
+    assert_eq!(
+        vcs.resolve(&rev("short")),
+        None,
+        "git answered with no full object ID"
+    );
 }
 
 #[test]
@@ -99,14 +123,23 @@ fn the_commits_between_two_are_listed_oldest_first_with_their_messages() {
         "--end-of-options",
         "a..b",
     ];
-    let git =
-        Arc::new(ScriptedGit::new().answers(&args, "c1\0First\n\n\0\nc2\0Second\nmore\n\0\n"));
+    let git = Arc::new(ScriptedGit::new().answers(
+        &args,
+        &format!("{C1}\0First\n\n\0\n{C2}\0Second\nmore\n\0\n"),
+    ));
     assert_eq!(
         vcs(&git).commits_between(&rev("a"), &rev("b")).unwrap(),
         [
-            ("c1".to_string(), "First".to_string()),
-            ("c2".to_string(), "Second\nmore".to_string())
+            (object(C1), "First".to_string()),
+            (object(C2), "Second\nmore".to_string())
         ]
+    );
+    let not_an_id = Arc::new(ScriptedGit::new().answers(&args, "c1\0First\n\0\n"));
+    assert!(
+        vcs(&not_an_id)
+            .commits_between(&rev("a"), &rev("b"))
+            .is_err(),
+        "a commit git names by something else than its ID"
     );
     let none = Arc::new(ScriptedGit::new().answers(&args, ""));
     assert_eq!(
@@ -133,11 +166,11 @@ fn the_first_commit_adding_a_file_is_the_oldest_and_an_option_is_never_asked() {
     };
     let git = Arc::new(
         ScriptedGit::new()
-            .answers(&args("a.md"), "c1\nc2\n")
+            .answers(&args("a.md"), &format!("{C1}\n{C2}\n"))
             .answers(&args("never.md"), ""),
     );
     let vcs = vcs(&git);
-    assert_eq!(vcs.first_commit_adding("a.md").as_deref(), Some("c1"));
+    assert_eq!(vcs.first_commit_adding("a.md"), Some(object(C1)));
     assert_eq!(vcs.first_commit_adding("never.md"), None);
     assert_eq!(
         vcs.first_commit_adding("gone.md"),
@@ -175,5 +208,5 @@ fn head_is_the_commit_checked_out_and_none_outside_a_repository() {
                 SHA,
             ),
     );
-    assert_eq!(vcs(&inside).head().as_deref(), Some(SHA));
+    assert_eq!(vcs(&inside).head(), Some(object(SHA)));
 }

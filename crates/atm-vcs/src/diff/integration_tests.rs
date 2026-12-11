@@ -286,8 +286,8 @@ fn a_submodules_repository_diffs_its_commits_with_the_projects_paths() {
         ["lib/b.txt", "lib/c.txt"]
     );
     // Its round's files rebuild in its own repository, read and compared by the project's paths
-    let tree = rev(&sub.tree_after(Some(&base), &diff.patch, &[]).unwrap());
-    assert_eq!(tree.as_str(), sub.tree_of(&head).unwrap());
+    let tree = Rev::of(&sub.tree_after(Some(&base), &diff.patch, &[]).unwrap());
+    assert_eq!(tree, Rev::of(&sub.tree_of(&head).unwrap()));
     assert_eq!(sub.file_in(&tree, "lib/b.txt").unwrap(), "one\ntwo\n");
     assert_eq!(
         sub.file_in(&tree, "b.txt"),
@@ -347,8 +347,8 @@ fn a_rounds_files_are_rebuilt_from_its_base_and_patch_and_two_rounds_compare() {
     write(&vcs, "a.txt", "one\nTWO\nthree\nfour\n");
     let round2 = vcs.diff_working(&base, &[]).unwrap();
 
-    let tree1 = rev(&vcs.tree_after(Some(&base), &round1.patch, &[]).unwrap());
-    let tree2 = rev(&vcs.tree_after(Some(&base), &round2.patch, &[]).unwrap());
+    let tree1 = Rev::of(&vcs.tree_after(Some(&base), &round1.patch, &[]).unwrap());
+    let tree2 = Rev::of(&vcs.tree_after(Some(&base), &round2.patch, &[]).unwrap());
     assert_eq!(vcs.file_in(&tree1, "a.txt").unwrap(), "one\nTWO\nthree\n");
     let between = vcs.diff_trees(&tree1, &tree2, &["a.txt".into()]).unwrap();
     assert!(

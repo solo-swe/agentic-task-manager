@@ -7,7 +7,7 @@
 //! moves to a later round through the change between the two: the lines around it move it; inside a changed part its
 //! quote finds it again; else it has **drifted**, shown at its last place, with the round and lines it was made on.
 
-use atm_common::{Error, Instant, Result, TASK_DIR, TaskHandle};
+use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR, TaskHandle};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
 use crate::model::{
@@ -128,8 +128,8 @@ pub fn from_range(vcs: &Vcs, base: &str, head: &str, by: &Actor) -> Result<NewRo
 /// A revision someone named, as its commit's full SHA: what a round records.
 fn commit(vcs: &Vcs, rev: &str) -> Result<Rev> {
     vcs.resolve(&Rev::new(rev)?)
+        .map(|sha| Rev::of(&sha))
         .ok_or_else(|| Error::Invalid(format!("{rev} isn't a commit here")))
-        .and_then(|sha| Rev::object_id(&sha))
 }
 
 /// A round's commit, as `rounds/N.json` has it: a full object ID (ATM-659; a round's files are read with
@@ -154,7 +154,7 @@ pub fn from_working(vcs: &Vcs, base: &str, by: &Actor) -> Result<NewRound> {
 ///
 /// # Errors
 /// A file git can't read, or git fails.
-pub fn from_files(vcs: &Vcs, paths: &[String], by: &Actor) -> Result<NewRound> {
+pub fn from_files(vcs: &Vcs, paths: &[ProjectPath], by: &Actor) -> Result<NewRound> {
     if paths.is_empty() {
         return Err(Error::Invalid("name at least one file to review".into()));
     }
@@ -185,7 +185,7 @@ pub fn tree(vcs: &Vcs, round: &Round, patch: &Patch) -> Result<Rev> {
             )));
         }
     }?;
-    Rev::object_id(&tree)
+    Ok(Rev::of(&tree))
 }
 
 /// Round `number`'s tree, as [`tree`] has it, and for a round of the review's own commits (ATM-786) the round
@@ -216,7 +216,11 @@ pub fn round_tree<S: RoundDiffs + ?Sized>(
         })?;
     let from = round_tree(vcs, store, review, before.number)?;
     let repo = repository(vcs, round)?;
-    Rev::object_id(&repo.tree_after(Some(&from), &patch.0, &binary_of(round))?)
+    Ok(Rev::of(&repo.tree_after(
+        Some(&from),
+        &patch.0,
+        &binary_of(round),
+    )?))
 }
 
 /// The binary files a round lists, which its patch doesn't carry.
@@ -301,7 +305,7 @@ pub fn between<S: RoundDiffs + ?Sized>(
             | RoundKind::Commits { base, .. }
             | RoundKind::Working { base },
         ) => recorded(base)?,
-        (RoundStart::Base, RoundKind::Files) => Rev::object_id(&repo.empty_tree()?)?,
+        (RoundStart::Base, RoundKind::Files) => Rev::of(&repo.empty_tree()?),
         (RoundStart::Round(m), _) => round_tree(vcs, store, review, m)?,
     };
     // The rounds the view spans: from the first (the base) or from round M, to round N
@@ -417,11 +421,15 @@ pub fn as_increment<S: RoundDiffs + ?Sized>(
     if others.is_empty() && !rebuilt {
         return (increment, moved);
     }
-    let listed = |commits: &[(String, String)]| {
+    let listed = |commits: &[(ObjectId, String)]| {
         commits
             .iter()
             .map(|(sha, message)| {
-                format!("{} ({})", short(sha), message.lines().next().unwrap_or(""))
+                format!(
+                    "{} ({})",
+                    short(sha.as_str()),
+                    message.lines().next().unwrap_or("")
+                )
             })
             .collect::<Vec<_>>()
             .join(", ")
@@ -455,7 +463,7 @@ pub fn as_increment<S: RoundDiffs + ?Sized>(
         RoundKind::Commits {
             base: last.clone(),
             head,
-            commits: mine.into_iter().map(|(sha, _)| sha).collect(),
+            commits: mine.into_iter().map(|(sha, _)| sha.to_string()).collect(),
         },
         diff,
         &new.by,
@@ -471,12 +479,12 @@ fn own_commits_applied<S: RoundDiffs + ?Sized>(
     review: &Review,
     previous: &Round,
     repo: &Vcs,
-    mine: &[(String, String)],
+    mine: &[(ObjectId, String)],
 ) -> Result<Diff> {
     let start = round_tree(vcs, store, review, previous.number)?;
     let mut tree = start.clone();
     for (sha, _) in mine {
-        let commit = Rev::object_id(sha)?;
+        let commit = Rev::of(sha);
         let parent = Rev::new(&format!("{sha}^"))?;
         let change = repo.diff_range(&parent, &commit, &[TASK_DIR])?;
         let binary: Vec<String> = change
@@ -485,7 +493,7 @@ fn own_commits_applied<S: RoundDiffs + ?Sized>(
             .filter(|f| f.binary)
             .map(|f| f.path.clone())
             .collect();
-        tree = Rev::object_id(&repo.tree_after(Some(&tree), &change.patch, &binary)?)?;
+        tree = Rev::of(&repo.tree_after(Some(&tree), &change.patch, &binary)?);
     }
     repo.diff_between(&start, &tree, &[], &[TASK_DIR])
 }

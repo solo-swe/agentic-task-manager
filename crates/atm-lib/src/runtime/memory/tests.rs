@@ -165,17 +165,18 @@ fn a_memory_project_is_one_however_often_it_is_opened() {
 
 #[test]
 fn version_control_is_given_to_the_project_of_the_workspace_named() {
+    let object = |text: &str| atm_common::ObjectId::parse(&text.repeat(40)).unwrap();
     let at = |head: &str| {
         let mut git = atm_vcs::MockVersionControl::new();
-        git.expect_head().return_const(Some(head.to_owned()));
+        git.expect_head().return_const(Some(object(head)));
         atm_vcs::Vcs::new(std::sync::Arc::new(git))
     };
     let runtime = MemoryRuntime::of(holding("T-1"))
         .listing("work", "p1", holding("W-1"))
-        .with_vcs("p1", at("aaa"))
-        .with_vcs_in("work", "p1", at("bbb"));
+        .with_vcs("p1", at("a"))
+        .with_vcs_in("work", "p1", at("b"));
     let head = |project: &crate::Project| project.vcs().and_then(|v| v.head());
-    assert_eq!(head(&runtime.open("p1")).as_deref(), Some("aaa"));
+    assert_eq!(head(&runtime.open("p1")), Some(object("a")));
     let work = runtime
         .workspaces()
         .get(&super::workspace_named("work"))
@@ -183,7 +184,7 @@ fn version_control_is_given_to_the_project_of_the_workspace_named() {
         .member(&super::project_named("p1"))
         .and_then(|m| m.project())
         .expect("work's p1");
-    assert_eq!(head(&work).as_deref(), Some("bbb"), "work's own");
+    assert_eq!(head(&work), Some(object("b")), "work's own");
 }
 
 #[test]

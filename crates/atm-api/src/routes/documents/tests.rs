@@ -39,7 +39,12 @@ fn repository() -> FakeRepository {
 
 /// `repo`'s full object ID for the commit `name`.
 fn commit(repo: &FakeRepository, name: &str) -> String {
-    repo.names[name].clone()
+    repo.names[name].to_string()
+}
+
+/// A commit `HEAD` moves to, which the repository holds nothing of.
+fn moved_head() -> atm_common::ObjectId {
+    atm_common::ObjectId::parse(&"c".repeat(40)).unwrap()
 }
 
 /// The project `p1`, its version control `repo`.
@@ -100,7 +105,7 @@ fn a_document_is_a_304_until_the_file_or_the_commit_changes() {
     let edits: [RepositoryEdit; 4] = [
         ("its size", |r| r.file(PATH).data.push(b'!')),
         ("its time", |r| r.file(PATH).modified += 1),
-        ("the commit", |r| r.head = Some("c".repeat(40))),
+        ("the commit", |r| r.head = Some(moved_head())),
         ("no commit", |r| r.head = None),
     ];
     for (what, edit) in edits {
@@ -135,7 +140,7 @@ fn an_image_is_its_bytes_sandboxed_tagged_with_its_version_alone() {
     assert!(again.header("content-security-policy").ends_with("sandbox"));
     // An image doesn't depend on the commit; its file does
     let mut moved = repository();
-    moved.head = Some("c".repeat(40));
+    moved.head = Some(moved_head());
     assert_eq!(
         file(&member(&moved), "path=pixel.png", &having(&tag)).status,
         StatusCode::NOT_MODIFIED
@@ -322,7 +327,7 @@ fn a_document_at_a_full_object_id_is_kept_and_a_304_once_seen() {
     let mut repo = repository();
     let sha256 = "ab".repeat(32);
     repo.trees.insert(
-        sha256.clone(),
+        atm_common::ObjectId::parse(&sha256).unwrap(),
         [("docs/a.md".to_owned(), b"# In a tree\n".to_vec())].into(),
     );
     let sha1 = commit(&repo, "r1");
@@ -430,7 +435,7 @@ fn the_listing_is_a_304_until_its_documents_or_query_change() {
             r.file("new.md").data = b"# New".to_vec();
         }),
         ("a document changed", |r| r.file("README.md").modified += 1),
-        ("the commit", |r| r.head = Some("c".repeat(40))),
+        ("the commit", |r| r.head = Some(moved_head())),
     ];
     for (what, edit) in edits {
         let mut repo = repository();

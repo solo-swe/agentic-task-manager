@@ -67,30 +67,30 @@ fn holder_then(
         Some(working_copy) => Vcs::git(&working_copy),
         None => project.vcs()?,
     };
-    let mut commits = Vec::new();
-    // A submodule's round is of the submodule's commits, which have no tasks.json of the project's
+    let mut commits: Vec<atm_vcs::Rev> = Vec::new();
+    // A submodule's round is of the submodule's commits, which have no tasks.json of the project's. A round's commit
+    // is what its file says, and anyone who can change the review wrote it: only a full SHA is read, never text git
+    // could take for an option or a revision expression
     if let Some(round) = reviews
         .first_round(header)
         .filter(|r| r.submodule.is_none())
     {
-        match round.kind {
-            RoundKind::Range { head, .. } | RoundKind::Commits { head, .. } => commits.push(head),
-            RoundKind::Working { base } => commits.push(base),
-            RoundKind::Files => {}
-        }
+        let recorded = match &round.kind {
+            RoundKind::Range { head, .. } | RoundKind::Commits { head, .. } => Some(head),
+            RoundKind::Working { base } => Some(base),
+            RoundKind::Files => None,
+        };
+        commits.extend(recorded.and_then(|sha| atm_vcs::Rev::object_id(sha).ok()));
     }
     if let Some(review_md) = reviews.file_of(header)
         && let Some(added) = vcs.first_commit_adding(&review_md)
     {
-        commits.push(added);
+        commits.push(atm_vcs::Rev::of(&added));
     }
     let tasks = format!("{TASK_DIR}/tasks.json");
-    // A round's commit is what its file says, and anyone who can change the review wrote it: only a full SHA is read,
-    // never text git could take for an option or a revision expression
     commits.iter().find_map(|commit| {
-        let commit = atm_vcs::Rev::object_id(commit).ok()?;
-        let (_, blob) = vcs.blob_in(&commit, &tasks)?;
-        let blob = atm_vcs::Rev::object_id(&blob).ok()?;
+        let (_, blob) = vcs.blob_in(commit, &tasks)?;
+        let blob = atm_vcs::Rev::of(&blob);
         let record: atm_common::ProjectRecord =
             serde_json::from_slice(&vcs.blob_bytes(&blob).ok()?).ok()?;
         let found = keys::resolve::<Task>(&record, &[], key).ok()?;

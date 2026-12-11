@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use atm_common::quote::quoted;
-use atm_common::{Error, Result};
+use atm_common::{Error, ProjectPath, Result};
 
 use crate::{GitVcs, LITERAL, WHOLE_TREE, real_path, relative_to};
 
@@ -19,8 +19,8 @@ impl GitVcs {
     /// # Errors
     /// A name that would stage more than itself, one outside the repository, a folder, a missing file git doesn't
     /// track.
-    pub fn paths(&self, files: &[String], cwd: Option<&Path>) -> Result<Vec<String>> {
-        let mut picked: Vec<String> = Vec::new();
+    pub fn paths(&self, files: &[String], cwd: Option<&Path>) -> Result<Vec<ProjectPath>> {
+        let mut picked: Vec<ProjectPath> = Vec::new();
         for name in files {
             if WHOLE_TREE.contains(&name.as_str()) || name.starts_with(':') {
                 return Err(Error::Invalid(format!(
@@ -49,6 +49,7 @@ impl GitVcs {
                     "{name}: no such file, and git doesn't track it"
                 )));
             }
+            let relative = ProjectPath::parse(&relative)?;
             if !picked.contains(&relative) {
                 picked.push(relative);
             }
@@ -61,8 +62,12 @@ impl GitVcs {
     ///
     /// # Errors
     /// The repository's root or above, a folder outside it, the task folder, a file, a folder with nothing changed.
-    pub fn changes_under(&self, folders: &[String], cwd: Option<&Path>) -> Result<Vec<String>> {
-        let mut picked: Vec<String> = Vec::new();
+    pub fn changes_under(
+        &self,
+        folders: &[String],
+        cwd: Option<&Path>,
+    ) -> Result<Vec<ProjectPath>> {
+        let mut picked: Vec<ProjectPath> = Vec::new();
         for name in folders {
             let full = real_path(&cwd.unwrap_or(&self.root).join(name));
             let relative = relative_to(&full, &self.root);
@@ -121,6 +126,7 @@ impl GitVcs {
                 )));
             }
             for path in found {
+                let path = ProjectPath::parse(&path)?;
                 if !picked.contains(&path) {
                     picked.push(path);
                 }
@@ -134,12 +140,12 @@ impl GitVcs {
     ///
     /// # Errors
     /// What git says when it refuses (a hook, nothing to commit).
-    pub fn commit(&self, files: &[String], message: &str) -> Result<String> {
+    pub fn commit(&self, files: &[ProjectPath], message: &str) -> Result<atm_common::ObjectId> {
         // A deletion already staged with `git rm` is in neither the tree nor the index: there is nothing to add for it
         let to_add: Vec<&str> = files
             .iter()
+            .map(ProjectPath::as_str)
             .filter(|f| self.known(f) || std::fs::symlink_metadata(self.root.join(f)).is_ok())
-            .map(String::as_str)
             .collect();
         if !to_add.is_empty() {
             let mut args = vec![LITERAL, "add", "-A", "--"];
@@ -147,9 +153,9 @@ impl GitVcs {
             self.step(&args, false)?;
         }
         let mut args = vec![LITERAL, "commit", "-q", "-m", message, "--"];
-        args.extend(files.iter().map(String::as_str));
+        args.extend(files.iter().map(ProjectPath::as_str));
         self.step(&args, false)?;
-        self.step(&["rev-parse", "HEAD"], false)
+        atm_common::ObjectId::parse(&self.step(&["rev-parse", "HEAD"], false)?)
     }
 }
 

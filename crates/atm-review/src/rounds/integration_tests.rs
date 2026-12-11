@@ -172,8 +172,8 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
     assert_eq!(
         round.kind,
         RoundKind::Range {
-            base: vcs.resolve(&Rev::new("HEAD~1").unwrap()).unwrap(),
-            head: vcs.resolve(&Rev::head()).unwrap()
+            base: (vcs.resolve(&Rev::new("HEAD~1").unwrap()).unwrap()).to_string(),
+            head: vcs.resolve(&Rev::head()).unwrap().to_string()
         }
     );
     assert_eq!(round.by, by);
@@ -205,7 +205,7 @@ fn a_range_round_names_its_commits_and_every_change_but_the_task_folders() {
         at: atm_common::Instant::EPOCH,
     };
     let head_tree = tree(&vcs, &kept, &round.patch).unwrap();
-    assert_eq!(head_tree.as_str(), vcs.tree_of(&Rev::head()).unwrap());
+    assert_eq!(head_tree, Rev::of(&vcs.tree_of(&Rev::head()).unwrap()));
     assert_eq!(
         vcs.file_in(&head_tree, "c.rs").as_deref(),
         Some("fn c() {}\n")
@@ -240,7 +240,7 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
     assert_eq!(
         round.kind,
         RoundKind::Working {
-            base: vcs.resolve(&Rev::head()).unwrap()
+            base: vcs.resolve(&Rev::head()).unwrap().to_string()
         }
     );
     assert_eq!(
@@ -305,7 +305,15 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
             author: Some(by.clone()),
             reviewers: Vec::new(),
             status: Status::Waiting,
-            first: from_files(&vcs, &["docs/plan.md".into(), "docs/notes.md".into()], &by).unwrap(),
+            first: from_files(
+                &vcs,
+                &[
+                    atm_common::ProjectPath::parse("docs/plan.md").unwrap(),
+                    atm_common::ProjectPath::parse("docs/notes.md").unwrap(),
+                ],
+                &by,
+            )
+            .unwrap(),
         })
         .unwrap();
     write(
@@ -315,7 +323,12 @@ fn a_files_round_that_names_fewer_files_compares_only_what_it_has() {
     reviews
         .add_round(
             &ReviewRef::numbered(1),
-            from_files(&vcs, &["docs/plan.md".into()], &by).unwrap(),
+            from_files(
+                &vcs,
+                &[atm_common::ProjectPath::parse("docs/plan.md").unwrap()],
+                &by,
+            )
+            .unwrap(),
         )
         .unwrap();
     let review = store.get_review(&ReviewRef::numbered(1)).unwrap();
@@ -347,8 +360,20 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
         from_files(&vcs, &[], &by),
         Err(atm_common::Error::Invalid(_))
     ));
-    assert!(from_files(&vcs, &["none.md".into()], &by).is_err());
-    let first = from_files(&vcs, &["docs/plan.md".into()], &by).unwrap();
+    assert!(
+        from_files(
+            &vcs,
+            &[atm_common::ProjectPath::parse("none.md").unwrap()],
+            &by
+        )
+        .is_err()
+    );
+    let first = from_files(
+        &vcs,
+        &[atm_common::ProjectPath::parse("docs/plan.md").unwrap()],
+        &by,
+    )
+    .unwrap();
     assert_eq!(first.kind, RoundKind::Files);
     assert_eq!(
         changes(&first),
@@ -376,7 +401,12 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
     reviews
         .add_round(
             &ReviewRef::numbered(1),
-            from_files(&vcs, &["docs/plan.md".into()], &by).unwrap(),
+            from_files(
+                &vcs,
+                &[atm_common::ProjectPath::parse("docs/plan.md").unwrap()],
+                &by,
+            )
+            .unwrap(),
         )
         .unwrap();
     let review = store.get_review(&ReviewRef::numbered(1)).unwrap();

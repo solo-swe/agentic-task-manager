@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::{Error, Result};
+use atm_common::{Error, ObjectId, Result};
 
 use crate::{END_OF_OPTIONS, GitVcs, Rev};
 
@@ -69,7 +69,7 @@ impl GitVcs {
     ///
     /// # Errors
     /// `NotFound` for one that names no commit.
-    fn commit_sha(&self, revision: &Rev) -> Result<String> {
+    fn commit_sha(&self, revision: &Rev) -> Result<ObjectId> {
         self.resolve(revision)
             .ok_or_else(|| Error::NotFound(format!("{revision}: no such commit")))
     }
@@ -268,11 +268,11 @@ impl GitVcs {
     ///
     /// # Errors
     /// git fails.
-    pub fn empty_tree(&self) -> Result<String> {
-        Ok(self
-            .git_with(&["hash-object", "-t", "tree", "--stdin"], &[], Some(b""))?
-            .trim()
-            .to_string())
+    pub fn empty_tree(&self) -> Result<ObjectId> {
+        ObjectId::parse(
+            self.git_with(&["hash-object", "-t", "tree", "--stdin"], &[], Some(b""))?
+                .trim(),
+        )
     }
 
     /// The tree a patch makes of `base` (a commit or a tree; none: the empty tree), its files `skip` left out (the
@@ -280,7 +280,7 @@ impl GitVcs {
     ///
     /// # Errors
     /// The patch doesn't apply to `base`, or git fails.
-    pub fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<String> {
+    pub fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<ObjectId> {
         self.with_temporary_index(|env| {
             match base {
                 Some(base) => {
@@ -303,10 +303,7 @@ impl GitVcs {
                 apply.push("-");
                 self.git_with(&apply, env, Some(patch.as_bytes()))?;
             }
-            Ok(self
-                .git_with(&["write-tree"], env, None)?
-                .trim()
-                .to_string())
+            ObjectId::parse(self.git_with(&["write-tree"], env, None)?.trim())
         })
     }
 
@@ -345,10 +342,10 @@ impl GitVcs {
     ///
     /// # Errors
     /// Not a commit.
-    pub fn tree_of(&self, commit: &Rev) -> Result<String> {
+    pub fn tree_of(&self, commit: &Rev) -> Result<ObjectId> {
         // `--verify`: without it, rev-parse echoes `--end-of-options` back as one of its answers
-        Ok(self
-            .git_with(
+        ObjectId::parse(
+            self.git_with(
                 &[
                     "rev-parse",
                     "--verify",
@@ -358,8 +355,8 @@ impl GitVcs {
                 &[],
                 None,
             )?
-            .trim()
-            .to_string())
+            .trim(),
+        )
     }
 }
 

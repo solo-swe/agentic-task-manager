@@ -89,15 +89,15 @@ pub fn record_commit(
     let sha = vcs
         .resolve(&given)
         .ok_or_else(|| Error::failed(format!("no commit {rev} in this repository")))?;
-    let commit = atm_vcs::Rev::object_id(&sha)?;
+    let commit = atm_vcs::Rev::of(&sha);
     if !vcs.in_history(&commit) {
         return Err(Error::failed(format!(
             "{} is not on the current branch (an ancestor of HEAD)",
-            short_id(&sha)
+            short_id(sha.as_str())
         )));
     }
     let text = vcs.message(&commit)?;
-    let sha = CommitSha::parse(&sha)?;
+    let sha = CommitSha::of(&sha);
     let task = record_on_task(project, task_id, &sha)?;
     let names = names_of(project.store().record()?, &task);
     let shown = names.get(1).unwrap_or(&names[0]).clone();

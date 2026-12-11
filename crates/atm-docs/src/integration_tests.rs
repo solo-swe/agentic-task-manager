@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 
 /// The full ID of the commit `name` names now, as a page names a revision.
 fn at(vcs: &Vcs, name: &str) -> String {
-    vcs.resolve(&atm_vcs::Rev::new(name).unwrap()).unwrap()
+    vcs.resolve(&atm_vcs::Rev::new(name).unwrap())
+        .unwrap()
+        .to_string()
 }
 
 /// A throwaway repository: `a.md` committed twice (`one`, then `two`), the first commit tagged `first`.
@@ -146,7 +148,9 @@ fn an_image_at_a_revision_is_its_bytes_as_that_commit_has_them_only_when_it_is_o
         .resolve_tree(&atm_vcs::Rev::new("old").unwrap())
         .unwrap();
     assert_eq!(
-        read_image_at(Some(&vcs), &tree, "pic.gif").unwrap().0,
+        read_image_at(Some(&vcs), tree.as_str(), "pic.gif")
+            .unwrap()
+            .0,
         b"GIF89a-old".to_vec()
     );
     // Not an image, or not the image its name says: refused; not there then: not found
@@ -184,7 +188,7 @@ fn a_file_in_a_tree_is_read_as_the_tree_has_it() {
     let repo = Repo::new();
     let vcs = repo.vcs();
     let tree = vcs.resolve_tree(&first()).unwrap();
-    let then = read_document_at(Some(&vcs), &tree, "a.md").unwrap();
+    let then = read_document_at(Some(&vcs), tree.as_str(), "a.md").unwrap();
     assert_eq!(then["document"], "# One\n");
     assert_eq!(then["revision"], json!(tree));
     assert_eq!(then["commit"], Value::Null);
@@ -193,11 +197,11 @@ fn a_file_in_a_tree_is_read_as_the_tree_has_it() {
     assert_eq!(at_commit["commit"], json!(vcs.resolve(&first())));
     // The tree's checks are a commit's: a file it doesn't have, a path atm doesn't show
     assert!(matches!(
-        read_document_at(Some(&vcs), &tree, "b.md"),
+        read_document_at(Some(&vcs), tree.as_str(), "b.md"),
         Err(Error::NotFound(_))
     ));
     assert!(matches!(
-        read_document_at(Some(&vcs), &tree, ".env"),
+        read_document_at(Some(&vcs), tree.as_str(), ".env"),
         Err(Error::Refused(_))
     ));
 }

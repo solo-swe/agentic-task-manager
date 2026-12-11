@@ -93,6 +93,12 @@ impl GitVcs {
             .then(|| String::from_utf8_lossy(&answer.stdout).trim().to_string())
     }
 
+    /// The object git answers with when asked (`ask`): none when it fails, or answers with no object's full ID.
+    pub(crate) fn ask_object(&self, args: &[&str]) -> Option<atm_common::ObjectId> {
+        self.ask(args)
+            .and_then(|answer| atm_common::ObjectId::parse(&answer).ok())
+    }
+
     /// A step that must work: git's output (trimmed, unless `keep` is true), or an error with git's own message.
     pub(crate) fn step(&self, args: &[&str], keep: bool) -> Result<String> {
         let answer = self

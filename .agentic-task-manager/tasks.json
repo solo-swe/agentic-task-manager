@@ -13714,13 +13714,13 @@
       "description": "Follow-up of ATM-925 (CR-299): the coordination record (claims and leases, shared by a clone's worktrees) is still text.\n\n## Do\n- A claim's entry (`coordination/entry.rs`): its task (`TaskId`), agent (`Actor`), branch and worktree.\n- A branch name type (atm-common's `valid_branch` is its rule), for `AgentAtWork.branch`, `default_base` and `meta.workflow.base`.\n- `leases`' agent.\n- Read as the task file is: a stored value that isn't its type reads as absent, doctor names it.\n\n## Done\nNo ID, branch or path in the coordination record kept as text; the output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:42Z",
-      "updated_at": "2026-12-11T01:06:21Z",
+      "updated_at": "2026-12-11T01:20:43Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13732,7 +13732,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 941,
       "started_at": "2026-12-11T01:06:21Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "d06e9196ad80b853e91ff0c6667898b1dc8af24f",
+      "code_reviews": [
+        {
+          "id": "01a262b0-2feb-763e-843e-1709589d7158",
+          "ref": "CR-305"
+        }
+      ],
+      "review_requested_at": "2026-12-11T01:20:43Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T01:20:43Z",
+          "kind": "review",
+          "text": "CR-305: ATM-941: the coordination record and branch names typed",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26261-71c7-7170-860f-6ae65aacf177",
@@ -13745,13 +13762,13 @@
       "description": "Follow-up of ATM-925 (CR-299): atm-vcs's `VersionControl` takes and gives revisions and paths as text.\n\n## Do\n- Revisions: `head`, `resolve`, `resolve_tree`, `commit`'s result, `commits_between`, `first_commit_adding`, `blob_in`: `ObjectId` (a full object ID) where git has answered, `Rev` where a name is asked for.\n- Paths: a path in the repository (from its root) for `file_stamp`, `read_file`, `ignored`, `tracked`, `submodule_of`, `paths`, `changes_under`, `commit`'s files, `listed_files`' entries.\n- atm-lib's callers: `record_commit`'s `rev`, the paths `commit_task` gives git, `Member::head` (now parsed from the text).\n- The fake (`FakeRepository`) and the mock follow.\n\n## Done\nNo revision or path in `VersionControl` kept as text; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:43Z",
-      "updated_at": "2026-12-10T23:54:43Z",
+      "updated_at": "2026-12-11T01:20:48Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13761,7 +13778,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 942
+      "number": 942,
+      "started_at": "2026-12-11T01:20:48Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2626c-39eb-702c-bfbc-a7ca8f97d698",

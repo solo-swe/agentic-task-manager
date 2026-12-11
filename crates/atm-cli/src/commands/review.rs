@@ -89,7 +89,7 @@ fn new_round(
     change: Change,
     cwd: &Path,
     previous: Option<&Round>,
-    previous_files: &[String],
+    previous_files: &[atm_common::ProjectPath],
 ) -> Result<NewRound> {
     let vcs = vcs_of(project)?;
     let by = project.review_actor();
@@ -113,7 +113,7 @@ fn new_round(
         if previous.is_some_and(|last| last.kind == RoundKind::Files) {
             let root = project.root().map(Path::to_path_buf).unwrap_or_default();
             for kept in previous_files {
-                if !paths.contains(kept) && root.join(kept).is_file() {
+                if !paths.contains(kept) && root.join(kept.as_str()).is_file() {
                     paths.push(kept.clone());
                 }
             }
