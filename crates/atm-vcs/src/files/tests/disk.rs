@@ -8,14 +8,13 @@ use std::sync::Arc;
 use atm_common::test_dir::TestDir;
 
 use crate::GitVcs;
-use crate::git::GitCommands;
-use crate::git::test_support::ScriptedGit;
+use atm_fs::git::scripted::ScriptedGit;
 
 const IN_REPO: [&str; 2] = ["rev-parse", "--git-dir"];
 const HEAD: &str = "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1";
 
 fn on(root: &Path, git: &Arc<ScriptedGit>) -> GitVcs {
-    GitVcs::with_git(root, Arc::clone(git) as Arc<dyn GitCommands>)
+    GitVcs::with_git(root, crate::git::test_support::scripted(git))
 }
 
 /// `ls-files --stage` of one folder, as the submodule lookup asks it.

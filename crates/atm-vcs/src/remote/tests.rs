@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use crate::git::test_support::{ScriptedGit, vcs};
+use crate::git::test_support::vcs;
+use atm_fs::git::scripted::ScriptedGit;
 
 #[test]
 fn the_base_is_the_remotes_default_branch_else_main() {

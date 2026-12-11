@@ -39,7 +39,10 @@ fn new_review(title: &str) -> NewReview {
 fn git(args: &[&str], cwd: &Path) {
     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
     all.extend_from_slice(args);
-    assert!(atm_fs::git::git(&all, cwd).is_some(), "git {args:?}");
+    assert!(
+        atm_fs::git::Git::system().ask(&all, cwd).is_some(),
+        "git {args:?}"
+    );
 }
 
 #[test]

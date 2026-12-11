@@ -13,12 +13,16 @@ mock = ["dep:mockall"]
 
 [dependencies]
 atm-common.workspace = true
+# The git it runs (ATM-949: one runner for every store)
+atm-fs.workspace = true
 serde_json.workspace = true
 mockall = { workspace = true, optional = true }
 
 [dev-dependencies]
 # A folder of a test's own (ATM-922)
 atm-common = { workspace = true, features = ["test-dir"] }
+# git answering from a script (ATM-949)
+atm-fs = { workspace = true, features = ["scripted-git"] }
 
 [lints]
 workspace = true

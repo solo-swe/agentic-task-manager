@@ -34,7 +34,10 @@ impl Repo {
     }
 
     fn git(&self, args: &[&str]) {
-        assert!(atm_fs::git::git(args, &self.0).is_some(), "git {args:?}");
+        assert!(
+            atm_fs::git::Git::system().ask(args, &self.0).is_some(),
+            "git {args:?}"
+        );
     }
 
     fn commit(&self, file: &str, text: &str) {
@@ -74,8 +77,12 @@ fn a_file_in_a_submodule_at_one_of_its_revisions_is_read_from_its_own_repository
     lib.git(&["config", "user.email", "t@example.invalid"]);
     lib.git(&["config", "user.name", "t"]);
     lib.commit("a.md", "# Three, in lib\n");
-    let head = atm_fs::git::git(&["rev-parse", "HEAD"], &lib.0).unwrap();
-    let tree = atm_fs::git::git(&["rev-parse", "HEAD^{tree}"], &lib.0).unwrap();
+    let head = atm_fs::git::Git::system()
+        .ask(&["rev-parse", "HEAD"], &lib.0)
+        .unwrap();
+    let tree = atm_fs::git::Git::system()
+        .ask(&["rev-parse", "HEAD^{tree}"], &lib.0)
+        .unwrap();
     let vcs = project.vcs();
     let at_commit = read_document_at(Some(&vcs), &head, "lib/a.md").unwrap();
     assert_eq!(at_commit["text"], json!("# Three, in lib\n"));

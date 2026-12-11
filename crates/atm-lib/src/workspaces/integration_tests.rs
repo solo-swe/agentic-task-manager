@@ -70,7 +70,11 @@ fn a_members_documents_are_its_working_copys_markdown_with_a_stamp() {
     )
     .unwrap();
     std::fs::write(project.join("README.md"), "# The project\n").unwrap();
-    assert!(atm_db::git::git(&["init", "-q"], &project).is_some());
+    assert!(
+        atm_db::git::Git::system()
+            .ask(&["init", "-q"], &project)
+            .is_some()
+    );
     let workspaces = Workspaces::at(home.path());
     let workspace = workspaces.default_workspace();
     workspace

@@ -25,7 +25,10 @@ impl Repo {
     }
 
     fn git(&self, args: &[&str]) {
-        assert!(atm_fs::git::git(args, &self.0).is_some(), "git {args:?}");
+        assert!(
+            atm_fs::git::Git::system().ask(args, &self.0).is_some(),
+            "git {args:?}"
+        );
     }
 
     fn write(&self, file: &str, text: &str) {

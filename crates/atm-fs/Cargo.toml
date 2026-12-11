@@ -9,6 +9,10 @@ publish.workspace = true
 
 # What atm's file stores share (ATM-563): git for a working copy's place, the folder lock, the folder watcher. Below
 # atm-db and atm-review, so neither depends on the other
+[features]
+# `git::scripted::ScriptedGit`, for other crates' unit tests (ATM-949): never in a build atm ships
+scripted-git = []
+
 [dependencies]
 atm-common.workspace = true
 notify.workspace = true

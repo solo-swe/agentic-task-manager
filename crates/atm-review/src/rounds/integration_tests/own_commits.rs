@@ -22,7 +22,9 @@ impl Repo {
         let git = |args: &[&str]| {
             let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
             all.extend_from_slice(args);
-            atm_fs::git::git(&all, &root).unwrap_or_else(|| panic!("git {args:?}"))
+            atm_fs::git::Git::system()
+                .ask(&all, &root)
+                .unwrap_or_else(|| panic!("git {args:?}"))
         };
         git(&["init", "-q"]);
         let mut commits = Vec::new();

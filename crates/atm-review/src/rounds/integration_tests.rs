@@ -21,7 +21,10 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     let git = |args: &[&str]| {
         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
         all.extend_from_slice(args);
-        assert!(atm_fs::git::git(&all, root).is_some(), "git {args:?}");
+        assert!(
+            atm_fs::git::Git::system().ask(&all, root).is_some(),
+            "git {args:?}"
+        );
     };
     git(&["init", "-q"]);
     std::fs::write(
@@ -99,7 +102,9 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
         }
     );
     // The user's index was never touched: the file is still only modified in the working tree
-    let status = atm_fs::git::git(&["status", "--porcelain"], root).unwrap();
+    let status = atm_fs::git::Git::system()
+        .ask(&["status", "--porcelain"], root)
+        .unwrap();
     assert_eq!(status, "M a.rs");
 }
 
@@ -117,7 +122,10 @@ fn repo(files: &[(&str, &[u8])]) -> (atm_common::test_dir::TestDir, atm_vcs::Vcs
 fn git(root: &std::path::Path, args: &[&str]) {
     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
     all.extend_from_slice(args);
-    assert!(atm_fs::git::git(&all, root).is_some(), "git {args:?}");
+    assert!(
+        atm_fs::git::Git::system().ask(&all, root).is_some(),
+        "git {args:?}"
+    );
 }
 
 fn write(root: &std::path::Path, files: &[(&str, &[u8])]) {
@@ -252,7 +260,9 @@ fn a_working_round_has_new_files_too_its_binary_ones_listed_and_its_tree_rebuilt
         ]
     );
     // The files stay as the user left them: new ones untracked
-    let status = atm_fs::git::git(&["status", "--porcelain"], root).unwrap();
+    let status = atm_fs::git::Git::system()
+        .ask(&["status", "--porcelain"], root)
+        .unwrap();
     assert!(status.contains("?? src/"), "{status}");
     // Rebuilt from its base and its diff, the binary file left as the base had it (not at all)
     let kept = Round {

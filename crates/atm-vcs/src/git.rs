@@ -1,40 +1,11 @@
-//! Running git: the one place this crate starts it (I24), behind [`GitCommands`], the git a working copy runs.
+//! Running git in the working copy, through atm-fs's [`atm_fs::git::Git`], the one place atm starts it (I24).
 
 use std::path::Path;
 
 use atm_common::{Error, Result};
+pub(crate) use atm_fs::git::GitAnswer;
 
 use crate::GitVcs;
-
-/// What a git command answered: its exit code (none when a signal ended it) and what it printed.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct GitAnswer {
-    pub(crate) code: Option<i32>,
-    pub(crate) stdout: Vec<u8>,
-    pub(crate) stderr: Vec<u8>,
-}
-
-impl GitAnswer {
-    /// Whether git succeeded.
-    pub(crate) fn success(&self) -> bool {
-        self.code == Some(0)
-    }
-}
-
-/// The git a working copy runs: one command, in its folder, with the environment it runs in and what it reads on
-/// stdin (paths for `--stdin`, never as arguments; a patch to apply); none when git can't be started or fed.
-pub(crate) trait GitCommands: std::fmt::Debug + Send + Sync {
-    fn run(
-        &self,
-        args: &[&str],
-        cwd: &Path,
-        env: &[(&str, &Path)],
-        input: Option<&[u8]>,
-    ) -> Option<GitAnswer>;
-}
-
-mod system;
-pub(crate) use system::SystemGit;
 
 impl GitVcs {
     /// Run git in the working copy; none when it can't be started.
@@ -123,7 +94,8 @@ pub(crate) mod test_support;
 mod tests {
     use std::sync::Arc;
 
-    use crate::git::test_support::{ScriptedGit, vcs};
+    use crate::git::test_support::vcs;
+    use atm_fs::git::scripted::ScriptedGit;
 
     /// A step's error is git's message: what it printed on stderr, else on stdout (some commands report there), named
     /// by its command; and none when git can't be started

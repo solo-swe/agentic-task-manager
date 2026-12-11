@@ -18,6 +18,7 @@ use atm_common::{
 };
 use serde_json::Value;
 
+use crate::git::Git;
 use crate::jsongit::files::read_json;
 use crate::jsongit::lock::lock;
 use crate::jsongit::paths::{Paths, find_paths, main_worktree};
@@ -211,7 +212,7 @@ fn update_entry(
 
 /// The project of `paths`, by its main worktree, and what it stores of itself; none without a tasks.json.
 fn registered_folder(paths: &Paths) -> Option<(PathBuf, ProjectRecord)> {
-    let path = main_worktree(&paths.root);
+    let path = main_worktree(&paths.root, &paths.git);
     let project = stored_project(&path).or_else(|| stored_project(&paths.root))?;
     Some((path, project))
 }
@@ -255,7 +256,7 @@ pub fn register(
 /// (`meta.id`, or another when that one is taken), and whether it is listed on the dashboard.
 #[must_use]
 pub fn registered_id(store: &dyn WorkspaceStore, paths: &Paths) -> (String, bool) {
-    let path = main_worktree(&paths.root);
+    let path = main_worktree(&paths.root, &paths.git);
     let project = stored_project(&path)
         .or_else(|| stored_project(&paths.root))
         .unwrap_or_default();
@@ -280,7 +281,7 @@ pub fn register_if_needed(
     store: &dyn WorkspaceStore,
     paths: &Paths,
 ) -> Result<Option<&'static str>> {
-    let path = text(&main_worktree(&paths.root));
+    let path = text(&main_worktree(&paths.root, &paths.git));
     let entry = store
         .projects(&WorkspaceId::default_workspace(), Order::Display)
         .into_iter()
@@ -293,7 +294,11 @@ pub fn register_if_needed(
 
 /// The main worktree folder of the project at `target` (a folder in it; here when none), and what it stores of
 /// itself.
-fn resolve_project(target: Option<&str>, cwd: &Path) -> Result<(PathBuf, ProjectRecord)> {
+fn resolve_project(
+    target: Option<&str>,
+    cwd: &Path,
+    git: &Git,
+) -> Result<(PathBuf, ProjectRecord)> {
     let folder = match target.filter(|t| !t.is_empty()) {
         Some(t) => crate::jsongit::logo::normalize(&cwd.join(expand_home(t))),
         None => cwd.to_path_buf(),
@@ -304,8 +309,8 @@ fn resolve_project(target: Option<&str>, cwd: &Path) -> Result<(PathBuf, Project
             target.unwrap_or_default()
         )));
     }
-    let paths = find_paths(&folder)?;
-    let path = main_worktree(&paths.root);
+    let paths = find_paths(&folder, git)?;
+    let path = main_worktree(&paths.root, &paths.git);
     let project = stored_project(&path)
         .or_else(|| stored_project(&paths.root))
         .ok_or_else(|| {
@@ -357,8 +362,9 @@ pub fn add_project(
     workspace: &WorkspaceId,
     target: Option<&str>,
     cwd: &Path,
+    git: &Git,
 ) -> Result<AddedProject> {
-    let (path, stored) = resolve_project(target, cwd)?;
+    let (path, stored) = resolve_project(target, cwd, git)?;
     if !stored.on_dashboard() {
         return Err(Error::failed(format!(
             "{} opts out of the dashboard (meta.dashboard.listed is false)",
@@ -391,6 +397,7 @@ pub fn remove_project(
     workspace: &WorkspaceId,
     target: &str,
     cwd: &Path,
+    git: &Git,
 ) -> Result<RemovedProject> {
     if target.is_empty() {
         return Err(Error::Invalid(
@@ -405,9 +412,9 @@ pub fn remove_project(
     ];
     let folder = cwd.join(target);
     if folder.is_dir()
-        && let Ok(paths) = find_paths(&atm_common::home::absolute(&folder))
+        && let Ok(paths) = find_paths(&atm_common::home::absolute(&folder), git)
     {
-        candidates.push(text(&main_worktree(&paths.root)));
+        candidates.push(text(&main_worktree(&paths.root, &paths.git)));
     }
     let named = |value: &str| candidates.iter().any(|c| c == value);
     let mut removed = None;

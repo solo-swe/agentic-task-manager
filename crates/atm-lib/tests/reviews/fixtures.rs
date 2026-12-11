@@ -34,7 +34,10 @@ pub fn dir() -> Dir {
 pub fn git(args: &[&str], cwd: &Path) {
     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
     all.extend_from_slice(args);
-    assert!(atm_db::git::git(&all, cwd).is_some(), "git {args:?}");
+    assert!(
+        atm_db::git::Git::system().ask(&all, cwd).is_some(),
+        "git {args:?}"
+    );
 }
 
 /// A project in git with tasks T-1 and T-2 (in progress, `blocker`), as `actor`.

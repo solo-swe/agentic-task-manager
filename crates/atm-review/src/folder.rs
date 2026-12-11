@@ -181,7 +181,8 @@ impl FileStore {
     /// outside git: found the first time it is needed.
     fn counter_dir(&self) -> &Path {
         self.counter_dir.get_or_init(|| {
-            let common = atm_fs::git::where_in_git("--git-common-dir", self.project_root());
+            let common =
+                atm_fs::git::Git::system().where_in("--git-common-dir", self.project_root());
             self.counter_dir_in(common.as_deref())
         })
     }
@@ -710,7 +711,7 @@ pub struct ReviewLocation {
 /// # Errors
 /// The main copy's reviews can't be read.
 pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
-    let worktrees = atm_fs::git::git(&["worktree", "list", "--porcelain"], root);
+    let worktrees = atm_fs::git::Git::system().ask(&["worktree", "list", "--porcelain"], root);
     list_in(&working_copies(root, worktrees.as_deref()), filter)
 }
 

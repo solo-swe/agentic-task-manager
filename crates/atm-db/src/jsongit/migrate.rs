@@ -21,7 +21,6 @@ use super::files::{archive_document, load_stored};
 use super::lock::lock;
 use super::paths::{DASHBOARD_FILE, Paths, legacy_files};
 use super::setup::{ensure_merge_driver, in_git, is_tracked, rel, stage};
-use crate::git::git;
 
 pub use keys::{KeysReport, migrated_uuid, suggested_key, to_keys_format};
 pub use phases::{describe_sprints_from_phases, phases_to_sprints};
@@ -58,13 +57,13 @@ pub fn migrate_to_keys(paths: &Paths) -> Result<Option<KeysReport>> {
         }
         report
     };
-    if in_git(&paths.root) {
+    if in_git(paths) {
         let archive = paths.archive();
         let mut files: Vec<&Path> = vec![&paths.tasks];
         if archive.is_file() {
             files.push(&archive);
         }
-        stage(&paths.root, &files);
+        stage(paths, &files);
     }
     Ok(Some(report))
 }
@@ -146,8 +145,8 @@ fn owned_by_user(_path: &Path) -> bool {
 /// Whether an old server record is one atm wrote here: owned by this user and not tracked by git (atm always kept it
 /// out of git). A record that came with the repository is only deleted: atm never contacts its port or signals its
 /// pid (docs/security-review.md F14).
-fn written_by_atm(root: &Path, path: &Path) -> bool {
-    owned_by_user(path) && !is_tracked(root, path)
+fn written_by_atm(paths: &Paths, path: &Path) -> bool {
+    owned_by_user(path) && !is_tracked(paths, path)
 }
 
 /// Ask the atm server on this port who it is (on localhost); none if nothing, or not an atm server, answers.
@@ -183,7 +182,7 @@ fn clean_up_old_dashboard(paths: &Paths) -> Result<Option<Value>> {
     }
     let mut stopped = None;
     let record_path = task_dir.join(OLD_SERVER_RECORD);
-    let record = if written_by_atm(&paths.root, &record_path) {
+    let record = if written_by_atm(paths, &record_path) {
         std::fs::read_to_string(&record_path).ok()
     } else {
         None
@@ -353,9 +352,9 @@ fn migrate_phases(paths: &Paths, now: Instant) -> Result<Option<Vec<Value>>> {
         }
         (written, added)
     };
-    if in_git(&paths.root) {
+    if in_git(paths) {
         let files: Vec<&Path> = written.0.iter().map(std::path::PathBuf::as_path).collect();
-        stage(&paths.root, &files);
+        stage(paths, &files);
     }
     Ok(Some(written.1))
 }
@@ -384,8 +383,8 @@ fn take_renumbered(paths: &Paths) -> Result<Vec<Value>> {
         write_json(&paths.tasks, &document)?;
         moved
     };
-    if in_git(&paths.root) {
-        stage(&paths.root, &[&paths.tasks]);
+    if in_git(paths) {
+        stage(paths, &[&paths.tasks]);
     }
     Ok(moved)
 }
@@ -433,9 +432,9 @@ fn drop_key_final(paths: &Paths) -> Result<usize> {
         }
         (written, dropped)
     };
-    if in_git(&paths.root) {
+    if in_git(paths) {
         let files: Vec<&Path> = written.iter().map(std::path::PathBuf::as_path).collect();
-        stage(&paths.root, &files);
+        stage(paths, &files);
     }
     Ok(dropped)
 }
@@ -502,8 +501,8 @@ fn migrate_interactive(paths: &Paths) -> Result<usize> {
         write_json(&paths.tasks, &document)?;
         found.len()
     };
-    if in_git(&paths.root) {
-        stage(&paths.root, &[&paths.tasks]);
+    if in_git(paths) {
+        stage(paths, &[&paths.tasks]);
     }
     Ok(count)
 }
@@ -587,9 +586,9 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
         }
         (written, moved)
     };
-    if in_git(&paths.root) {
+    if in_git(paths) {
         let files: Vec<&Path> = written.iter().map(std::path::PathBuf::as_path).collect();
-        stage(&paths.root, &files);
+        stage(paths, &files);
     }
     Ok(moved)
 }
@@ -597,17 +596,16 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
 /// The task folder's own files, each made or brought up to date: its `.gitignore`, its config file, git's merge driver
 /// and the claims snapshot. What changed goes in `result`.
 fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
-    let root = &paths.root;
     if ensure_gitignore(&paths.dir)? {
         result.insert("gitignore_updated".into(), json!(true));
-        if in_git(root) {
-            stage(root, &[&paths.dir.join(".gitignore")]);
+        if in_git(paths) {
+            stage(paths, &[&paths.dir.join(".gitignore")]);
         }
     }
     if ensure_project_config(&paths.dir)? {
-        let staged = in_git(root);
+        let staged = in_git(paths);
         if staged {
-            stage(root, &[&paths.dir.join(crate::open::CONFIG_FILE)]);
+            stage(paths, &[&paths.dir.join(crate::open::CONFIG_FILE)]);
         }
         result.insert("config_created".into(), json!({"staged": staged}));
     }
@@ -696,9 +694,9 @@ pub fn migrate(paths: &Paths, now: Instant) -> Result<Map<String, Value>> {
             );
         } else {
             std::fs::create_dir_all(&paths.dir).map_err(|e| failed(&paths.dir, &e))?;
-            let tracked = is_tracked(root, &legacy.tasks);
+            let tracked = is_tracked(paths, &legacy.tasks);
             if tracked {
-                if git(&["mv", "--", &old, &new], root).is_none() {
+                if paths.git.ask(&["mv", "--", &old, &new], root).is_none() {
                     return Err(Error::failed(format!("git mv {old} failed")));
                 }
             } else {
@@ -710,8 +708,10 @@ pub fn migrate(paths: &Paths, now: Instant) -> Result<Map<String, Value>> {
                 json!({"from": old, "to": new, "git": tracked}),
             );
             if let Some(dashboard) = &legacy.dashboard {
-                if is_tracked(root, dashboard) {
-                    let _ = git(&["rm", "--cached", "-q", "--", &rel(root, dashboard)], root);
+                if is_tracked(paths, dashboard) {
+                    let _ = paths
+                        .git
+                        .ask(&["rm", "--cached", "-q", "--", &rel(root, dashboard)], root);
                 }
                 std::fs::remove_file(dashboard).map_err(|e| failed(dashboard, &e))?;
                 result.insert("removed_dashboard".into(), json!(rel(root, dashboard)));

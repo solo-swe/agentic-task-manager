@@ -14,7 +14,10 @@ fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
     let run = |args: &[&str], cwd: &Path| {
         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
         all.extend_from_slice(args);
-        assert!(atm_fs::git::git(&all, cwd).is_some(), "git {args:?}");
+        assert!(
+            atm_fs::git::Git::system().ask(&all, cwd).is_some(),
+            "git {args:?}"
+        );
     };
     let sub = TestDir::new();
     run(&["init", "-q"], sub.path());
@@ -40,15 +43,24 @@ fn in_a_submodule_the_root_is_the_superprojects_unless_it_has_its_own_tasks() {
         &root,
     );
     fs::create_dir(root.join("lib/deeper")).unwrap();
-    assert_eq!(project_root(&root.join("lib")), root);
-    assert_eq!(project_root(&root.join("lib/deeper")), root);
-    assert_eq!(project_root(&root), root);
+    assert_eq!(
+        project_root(&root.join("lib"), &crate::git::Git::system()),
+        root
+    );
+    assert_eq!(
+        project_root(&root.join("lib/deeper"), &crate::git::Git::system()),
+        root
+    );
+    assert_eq!(project_root(&root, &crate::git::Git::system()), root);
     // A submodule with a task folder of its own is a project of its own
     fs::create_dir(root.join("lib").join(TASK_DIR)).unwrap();
-    assert_eq!(project_root(&root.join("lib/deeper")), root.join("lib"));
+    assert_eq!(
+        project_root(&root.join("lib/deeper"), &crate::git::Git::system()),
+        root.join("lib")
+    );
     // A repository nobody includes stays its own root, task folder or not
     assert_eq!(
-        project_root(sub.path()),
+        project_root(sub.path(), &crate::git::Git::system()),
         atm_common::pathtext::real(sub.path())
     );
 }

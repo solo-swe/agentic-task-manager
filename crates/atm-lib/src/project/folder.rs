@@ -18,7 +18,7 @@ impl Project {
         let root = self.root().ok_or_else(|| {
             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
         })?;
-        let paths = atm_db::jsongit::paths::find_paths(root)?;
+        let paths = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())?;
         let store = self.workspace_store();
         atm_db::registry::register(&store, &paths, true)?;
         Ok(atm_db::registry::registered_id(&store, &paths))
@@ -29,7 +29,7 @@ impl Project {
     /// Never fails: the hook must not disturb a tool call.
     pub fn join_default_workspace_if_needed(&self) {
         if let Some(root) = self.root()
-            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root)
+            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())
         {
             let _ = atm_db::registry::register_if_needed(&self.workspace_store(), &paths);
         }

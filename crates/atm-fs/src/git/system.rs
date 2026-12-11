@@ -9,7 +9,7 @@ use super::{GitAnswer, GitCommands};
 
 /// The git program installed on the machine.
 #[derive(Debug)]
-pub(crate) struct SystemGit;
+pub struct SystemGit;
 
 impl GitCommands for SystemGit {
     fn run(

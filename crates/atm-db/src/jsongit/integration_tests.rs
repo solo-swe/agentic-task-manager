@@ -17,8 +17,11 @@ fn a_subscription_tells_a_change_in_the_task_file_and_the_claims_store_until_dro
     let folder = dir.path().join(TASK_DIR);
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("tasks.json"), "{\"tasks\": []}").unwrap();
-    crate::git::git(&["init", "-q"], dir.path()).expect("git");
-    let store = JsonGitStore::new(paths::find_paths(dir.path()).unwrap());
+    crate::git::Git::system()
+        .ask(&["init", "-q"], dir.path())
+        .expect("git");
+    let store =
+        JsonGitStore::new(paths::find_paths(dir.path(), &crate::git::Git::system()).unwrap());
     let claims = claims::claims_store_path(store.paths());
     let claims_folder = claims.parent().expect("a folder").to_path_buf();
     assert_ne!(

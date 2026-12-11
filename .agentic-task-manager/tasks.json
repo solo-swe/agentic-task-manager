@@ -14200,11 +14200,11 @@
       "description": "Step 3 of the plan to 100% unit coverage. atm-lib's every case: the review pages (a moved submodule, a comment whose round can't be read), the review listener's watch, work and lease on the fixed clock, summary, edit, lifecycle, review naming, live reviews, check, tasks, actor, maintenance and the rest. Its floor goes to 100%.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T05:05:23Z",
+      "updated_at": "2026-12-11T05:12:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14217,7 +14217,43 @@
       "number": 948,
       "started_at": "2026-12-11T04:22:05Z",
       "started_by": "claude:04883633",
-      "commit": "0340109713de3d660cfeaa94b03fb8f944889522"
+      "commit": "1265c746890781568afd94c83ba0ed8403fd7baf",
+      "code_reviews": [
+        {
+          "id": "01a26383-7529-7090-af55-3bf356cc5767",
+          "ref": "CR-311"
+        }
+      ],
+      "review_requested_at": "2026-12-11T05:11:29Z",
+      "notes": [
+        {
+          "at": "2026-12-11T05:11:29Z",
+          "kind": "review",
+          "text": "CR-311: atm-lib unit-tested case by case, to 98.67%",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T05:12:29Z",
+          "kind": "note",
+          "text": "Approved: in CR-311 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T05:12:54Z",
+          "kind": "outcome",
+          "text": "atm-lib unit-tested case by case to 98.67 percent (CR-311 approved), the rest with ATM-952, 953, 955, 957 and the close",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T05:11:29Z",
+          "to": "2026-12-11T05:12:29Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T05:12:54Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d312ab16c0",
@@ -14230,11 +14266,11 @@
       "description": "Step 4 of the plan to 100% unit coverage. atm-db's migrate, paths, `interface.rs`'s default methods, the JSON store's files and claims, the merge driver's last cases; atm-fs's lock. Only the git config line of `setup.rs` and the real watcher stay adapters (on the allowlist).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T03:56:13Z",
-      "updated_at": "2026-12-11T03:56:20Z",
+      "updated_at": "2026-12-11T05:11:31Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14244,7 +14280,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 949
+      "number": 949,
+      "started_at": "2026-12-11T05:11:31Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a2633e-8bde-703e-a31f-e2d4d4c253a7",

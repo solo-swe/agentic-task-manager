@@ -32,7 +32,10 @@ fn dir() -> Dir {
 fn git(args: &[&str], cwd: &Path) {
     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
     all.extend_from_slice(args);
-    assert!(atm_db::git::git(&all, cwd).is_some(), "git {args:?}");
+    assert!(
+        atm_db::git::Git::system().ask(&all, cwd).is_some(),
+        "git {args:?}"
+    );
 }
 fn write_tasks(root: &Path, tasks: &Value) {
     let document = json!({ "meta": { "project": "Keys", "format": 2, "key": "ATM", "next_number": 14 }, "tasks": tasks });
@@ -167,7 +170,9 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
         );
     }
     // The same commit by its SHA is read: A held 12 there
-    let sha = atm_db::git::git(&["rev-parse", "HEAD"], root).unwrap();
+    let sha = atm_db::git::Git::system()
+        .ask(&["rev-parse", "HEAD"], root)
+        .unwrap();
     let header = review(
         &mut store,
         RoundKind::Range {

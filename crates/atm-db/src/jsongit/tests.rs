@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::{JsonGitStore, claims, paths};
 use crate::Store;
+use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
 fn tid(id: &str) -> atm_common::TaskId {
@@ -23,7 +24,7 @@ fn project_with(tasks: &str) -> (TestDir, JsonGitStore) {
     let folder = dir.path().join(TASK_DIR);
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("tasks.json"), tasks).unwrap();
-    let store = JsonGitStore::new(paths::find_paths(dir.path()).unwrap());
+    let store = JsonGitStore::new(paths::find_paths(dir.path(), &outside_git()).unwrap());
     (dir, store)
 }
 
@@ -252,7 +253,7 @@ fn an_inbox_that_isnt_one_is_refused_and_a_change_that_asks_for_it_writes_nothin
 #[test]
 fn an_error_reading_is_the_same_on_every_ask() {
     let dir = TestDir::new();
-    let store = JsonGitStore::new(paths::find_paths(dir.path()).unwrap());
+    let store = JsonGitStore::new(paths::find_paths(dir.path(), &outside_git()).unwrap());
     let first = store.list_tasks().unwrap_err();
     assert_eq!(store.get_task(&tid("T-1")).unwrap_err(), first);
 }

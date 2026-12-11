@@ -9,6 +9,7 @@ use atm_common::{ARCHIVE_FILE, TASK_DIR, TASKS_FILE};
 use super::{
     LegacyTaskFile, check_task_folder, find_paths, legacy_files, main_worktree, project_root,
 };
+use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
 #[test]
@@ -17,7 +18,7 @@ fn outside_git_the_root_is_the_nearest_folder_with_a_task_folder() {
     fs::create_dir_all(project.path().join(TASK_DIR)).unwrap();
     let deep = project.path().join("a/b");
     fs::create_dir_all(&deep).unwrap();
-    let paths = find_paths(&deep).unwrap();
+    let paths = find_paths(&deep, &outside_git()).unwrap();
     assert_eq!(
         fs::canonicalize(&paths.root).unwrap(),
         fs::canonicalize(project.path()).unwrap()
@@ -34,15 +35,18 @@ fn an_old_projects_root_is_the_folder_with_docs_tasks_json() {
     fs::create_dir_all(project.path().join("docs")).unwrap();
     fs::write(project.path().join("docs").join(TASKS_FILE), "{}").unwrap();
     fs::create_dir_all(project.path().join("src")).unwrap();
-    assert_eq!(project_root(&project.path().join("src")), project.path());
+    assert_eq!(
+        project_root(&project.path().join("src"), &outside_git()),
+        project.path()
+    );
 }
 
 #[test]
 fn without_a_task_folder_the_root_is_where_atm_runs() {
     let folder = TestDir::new();
-    assert_eq!(project_root(folder.path()), folder.path());
+    assert_eq!(project_root(folder.path(), &outside_git()), folder.path());
     assert_eq!(
-        main_worktree(folder.path()),
+        main_worktree(folder.path(), &outside_git()),
         folder.path(),
         "outside git: itself"
     );

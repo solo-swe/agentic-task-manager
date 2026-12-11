@@ -29,8 +29,8 @@ fn session_part(session: &str) -> String {
 /// A harness's session identity: [`session_part`], and `@<worktree folder>` in a linked git worktree.
 fn harness_session(harness: Harness, session: &str, cwd: &Path) -> Actor {
     let mut part = session_part(session);
-    let root = project_root(cwd);
-    if main_worktree(&root) != root {
+    let root = project_root(cwd, &atm_db::git::Git::system());
+    if main_worktree(&root, &atm_db::git::Git::system()) != root {
         part.push('@');
         part.push_str(
             &root
@@ -137,8 +137,10 @@ fn account_on(host: &str, env: &dyn Environment) -> String {
 /// as the user, never as that agent.
 #[must_use]
 pub fn user_identity(cwd: &Path) -> Actor {
-    let root = project_root(cwd);
-    if let Some(name) = atm_db::git::git(&["config", "user.name"], &root).filter(|n| !n.is_empty())
+    let root = project_root(cwd, &atm_db::git::Git::system());
+    if let Some(name) = atm_db::git::Git::system()
+        .ask(&["config", "user.name"], &root)
+        .filter(|n| !n.is_empty())
     {
         return Actor::from(name);
     }

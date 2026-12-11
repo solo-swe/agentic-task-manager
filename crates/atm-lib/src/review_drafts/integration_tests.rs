@@ -60,7 +60,11 @@ fn setup(status: Status) -> Setup {
     let dir = dir();
     let repo = dir.0.join("repo");
     std::fs::create_dir_all(repo.join(".agentic-task-manager")).unwrap();
-    assert!(atm_db::git::git(&["init", "-q"], &repo).is_some());
+    assert!(
+        atm_db::git::Git::system()
+            .ask(&["init", "-q"], &repo)
+            .is_some()
+    );
     let tasks = json!({
         "meta": { "project": "Drafts", "review": "blocker" },
         "tasks": [{ "id": "T-1", "name": "One", "type": "feature", "status": "in_progress", "started_by": "claude:1" }]

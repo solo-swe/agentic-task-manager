@@ -42,11 +42,9 @@ describe('security invariants (docs/security-architecture.md)', () => {
         'atm-cli/src/commands/maintenance.rs: opener',
         // Its integration test's process to stop: the test binary itself (ATM-673; an integration test since ATM-918)
         'atm-cli/src/commands/maintenance/integration_tests.rs: own_binary',
-        // atm-db's questions to git, shared with the review store since ATM-563
-        'atm-fs/src/git.rs: "git"',
-        // atm-vcs's runner (ATM-711: lib.rs's, moved), a code review's diffs on a temporary index too (ATM-564,
-        // through it since ATM-918)
-        'atm-vcs/src/git/system.rs: "git"',
+        // The one git runner (ATM-949): atm-db's and the review store's questions (ATM-563) and atm-vcs's commands
+        // (ATM-711), a code review's diffs on a temporary index too (ATM-564)
+        'atm-fs/src/git/system.rs: "git"',
       ].sort(),
     );
     // The watcher and the server are started with atm's own path, never one from the command line or a task; the

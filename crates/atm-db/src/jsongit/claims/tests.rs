@@ -12,6 +12,7 @@ use super::{
 };
 use crate::jsongit::files::read_json;
 use crate::jsongit::paths::{Paths, find_paths};
+use crate::test_support::outside_git;
 use atm_common::test_dir::TestDir;
 
 fn claim_of(stored: serde_json::Value) -> Claim {
@@ -20,7 +21,7 @@ fn claim_of(stored: serde_json::Value) -> Claim {
 
 fn task_folder(dir: &TestDir) -> Paths {
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
-    find_paths(dir.path()).unwrap()
+    find_paths(dir.path(), &outside_git()).unwrap()
 }
 
 #[test]
@@ -101,6 +102,7 @@ fn without_a_task_folder_there_is_no_snapshot_to_write() {
         root: dir.path().to_path_buf(),
         dir: dir.path().join(TASK_DIR),
         tasks: dir.path().join(TASK_DIR).join("tasks.json"),
+        git: outside_git(),
     };
     let mut store = CoordinationRecord::default();
     store.set_claim(

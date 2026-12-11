@@ -372,7 +372,7 @@ impl Store for JsonGitStore {
     }
 
     fn copy_store(&self, folder: &str) -> Result<Box<dyn Store>> {
-        let paths = paths::find_paths(std::path::Path::new(folder))?;
+        let paths = paths::find_paths(std::path::Path::new(folder), &self.paths.git)?;
         Ok(Box::new(JsonGitStore::tolerant(paths)))
     }
 }

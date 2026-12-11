@@ -1,9 +1,77 @@
 //! The branch read from a git folder's `HEAD` in a test's own folder, without running git: a branch, a detached head,
 //! another reference, none, and a linked worktree's.
 
+use std::path::Path;
+use std::sync::Arc;
+
 use atm_common::BranchName;
 
-use super::{checked_out_branch, head_branch};
+use super::scripted::ScriptedGit;
+use super::{Git, GitAnswer, checked_out_branch, head_branch};
+
+/// A question's answer is git's output trimmed, none when it fails or can't be started; a run gives git's whole
+/// answer, with the folder, environment and input it was given
+#[test]
+fn a_question_is_answered_with_gits_output_trimmed_and_none_when_it_fails() {
+    let script = Arc::new(ScriptedGit::new().answers(&["log"], " kept \n").fails(
+        &["merge"],
+        1,
+        "conflict",
+    ));
+    let git = Git::of(Arc::clone(&script) as Arc<dyn super::GitCommands>);
+    let here = Path::new("/repo");
+    assert_eq!(git.ask(&["log"], here).as_deref(), Some("kept"));
+    assert_eq!(git.ask(&["merge"], here), None);
+    assert_eq!(
+        git.ask(&["status"], here),
+        None,
+        "not scripted: can't start"
+    );
+    let answer = git
+        .run(&["log"], here, &[("GIT_INDEX_FILE", here)], Some(b"in"))
+        .unwrap();
+    assert_eq!(answer.stdout, b" kept \n");
+    let asked = script.asked().pop().unwrap();
+    assert_eq!(
+        (asked.cwd.as_path(), asked.env, asked.input),
+        (
+            here,
+            vec!["GIT_INDEX_FILE".to_owned()],
+            Some(b"in".to_vec())
+        )
+    );
+    assert!(!GitAnswer::default().success(), "no exit code: a signal");
+}
+
+/// A folder's place in git is asked once and remembered, per query and folder, and shared by clones; another git
+/// remembers its own
+#[test]
+fn a_folders_place_in_git_is_asked_once_and_remembered_per_git() {
+    let script = Arc::new(
+        ScriptedGit::new()
+            .answers(&["rev-parse", "--show-toplevel"], "/repo\n")
+            .fails(
+                &["rev-parse", "--git-common-dir"],
+                128,
+                "not a git repository",
+            ),
+    );
+    let git = Git::of(Arc::clone(&script) as Arc<dyn super::GitCommands>);
+    let (repo, other) = (Path::new("/repo/src"), Path::new("/elsewhere"));
+    for _ in 0..3 {
+        assert_eq!(
+            git.where_in("--show-toplevel", repo).as_deref(),
+            Some("/repo")
+        );
+        assert_eq!(git.clone().where_in("--git-common-dir", repo), None);
+    }
+    assert_eq!(script.asked_args().len(), 2, "each asked once");
+    let _ = git.where_in("--show-toplevel", other);
+    assert_eq!(script.asked_args().len(), 3, "another folder is asked");
+    let _ = Git::of(Arc::clone(&script) as Arc<dyn super::GitCommands>)
+        .where_in("--show-toplevel", repo);
+    assert_eq!(script.asked_args().len(), 4, "another git asks again");
+}
 
 #[test]
 fn the_branch_is_read_from_head() {

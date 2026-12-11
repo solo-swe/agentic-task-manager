@@ -55,13 +55,18 @@ fn project_folder(folder: &Path) -> Result<PathBuf> {
             folder.to_string_lossy()
         )));
     }
-    Ok(atm_db::jsongit::paths::find_paths(folder)?.root)
+    Ok(atm_db::jsongit::paths::find_paths(folder, &atm_db::git::Git::system())?.root)
 }
 
 /// Whether the project at `root` has its task file, there or in its main worktree.
 fn has_task_file(root: &Path) -> bool {
     let tasks = |r: &Path| r.join(atm_common::TASK_DIR).join(atm_common::TASKS_FILE);
-    tasks(root).is_file() || tasks(&atm_db::jsongit::paths::main_worktree(root)).is_file()
+    tasks(root).is_file()
+        || tasks(&atm_db::jsongit::paths::main_worktree(
+            root,
+            &atm_db::git::Git::system(),
+        ))
+        .is_file()
 }
 
 impl Workspaces {

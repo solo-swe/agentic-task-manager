@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use super::Vcs;
 use crate::Rev;
-use crate::git::test_support::{ScriptedGit, vcs};
+use crate::git::test_support::vcs;
+use atm_fs::git::scripted::ScriptedGit;
 
 #[test]
 fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {

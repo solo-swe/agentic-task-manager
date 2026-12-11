@@ -240,7 +240,13 @@ impl Workspace {
     /// # Errors
     /// Not a folder, no task file there, a project that opted out of the dashboard, the store.
     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
-        registry::add_project(self.store(), &self.id, target, cwd)
+        registry::add_project(
+            self.store(),
+            &self.id,
+            target,
+            cwd,
+            &atm_db::git::Git::system(),
+        )
     }
 
     /// Remove the project with the ID or path `target`.
@@ -248,7 +254,13 @@ impl Workspace {
     /// # Errors
     /// No such project, the store.
     pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
-        registry::remove_project(self.store(), &self.id, target, cwd)
+        registry::remove_project(
+            self.store(),
+            &self.id,
+            target,
+            cwd,
+            &atm_db::git::Git::system(),
+        )
     }
 
     /// Remove the projects whose task folder is gone.

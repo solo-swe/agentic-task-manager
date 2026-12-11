@@ -9,7 +9,6 @@
 //! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out without it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use atm_common::project_config::VCS_KEY;
 use atm_common::{Error, ProjectConfig, Result};
@@ -22,7 +21,7 @@ pub use diff::{ChangedFile, Diff};
 mod files;
 pub use files::{ListedFile, ListedSubmodule, Listing};
 mod git;
-use git::{GitCommands, SystemGit};
+use atm_fs::git::Git;
 #[allow(clippy::needless_lifetimes, clippy::ref_option_ref)]
 // reason: mockall's macro needs a nested reference's lifetime named, and writes `&Option<&T>` in the mock it makes
 mod handle;
@@ -108,18 +107,18 @@ pub struct GitVcs {
     /// trailing `/` (`lib/`), which its diffs show paths under and its patches are applied without; else empty.
     shown: String,
     /// The git it runs: the machine's, a scripted one in the unit tests (ATM-918)
-    git: Arc<dyn GitCommands>,
+    git: Git,
 }
 
 impl GitVcs {
     /// The version control of the working copy at `root`, on the machine's git.
     #[must_use]
     pub fn new(root: &Path) -> Self {
-        Self::with_git(root, Arc::new(SystemGit))
+        Self::with_git(root, Git::system())
     }
 
     /// The version control of the working copy at `root`, running `git`.
-    pub(crate) fn with_git(root: &Path, git: Arc<dyn GitCommands>) -> Self {
+    pub(crate) fn with_git(root: &Path, git: Git) -> Self {
         Self {
             root: root.to_path_buf(),
             shown: String::new(),
@@ -129,7 +128,7 @@ impl GitVcs {
 
     /// The version control of another repository on this machine (a submodule's, at `root`), running the same git.
     fn beside(&self, root: &Path) -> Self {
-        Self::with_git(root, Arc::clone(&self.git))
+        Self::with_git(root, self.git.clone())
     }
 
     /// The repository of the submodule at `folder` (from this root, `/`-separated), its diffs showing paths as the
@@ -142,7 +141,7 @@ impl GitVcs {
         (found == folder).then(|| GitVcs {
             root: self.root.join(folder),
             shown: format!("{}{folder}/", self.shown),
-            git: Arc::clone(&self.git),
+            git: self.git.clone(),
         })
     }
 

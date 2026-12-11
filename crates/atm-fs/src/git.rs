@@ -1,53 +1,123 @@
-//! Running git, for the questions the store asks of a working copy (where its top level is). Only atm-db and atm-vcs
-//! run git (docs/porting-to-rust.md §2).
+//! Running git: the one place atm starts it (I24), behind [`GitCommands`], the git a working copy runs. atm-db and the
+//! review store ask it where a working copy is through a [`Git`]; atm-vcs runs its commands through it too
+//! (docs/porting-to-rust.md §2).
 
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use atm_common::BranchName;
 
-/// Run git in `cwd`: its output, trimmed, or None when git fails or isn't installed (a question, not a step).
-#[must_use]
-pub fn git(args: &[&str], cwd: &Path) -> Option<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+mod system;
+pub use system::SystemGit;
+
+#[cfg(any(test, feature = "scripted-git"))]
+pub mod scripted;
+
+/// What a git command answered: its exit code (none when a signal ended it) and what it printed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GitAnswer {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
 }
 
-/// How long a working copy's place in git is remembered ([`where_in_git`]): long enough for one command, which asks
-/// several times, short enough that the server (one long process) sees a folder become a repository soon after.
-const REMEMBER: std::time::Duration = std::time::Duration::from_secs(5);
+impl GitAnswer {
+    /// Whether git succeeded.
+    #[must_use]
+    pub fn success(&self) -> bool {
+        self.code == Some(0)
+    }
+}
 
-/// What git says of `cwd`'s place in it, remembered for a few seconds: `git rev-parse` with one query
-/// (`--show-toplevel`, `--git-common-dir`), None outside git. One command asks the same several times, and each git
-/// process is slow to start where processes are (Windows: a status change ran it seven times, ATM-482).
-#[must_use]
-pub fn where_in_git(query: &'static str, cwd: &Path) -> Option<String> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    use std::time::Instant;
-    type Answers = HashMap<(&'static str, std::path::PathBuf), (Instant, Option<String>)>;
-    static ANSWERS: OnceLock<Mutex<Answers>> = OnceLock::new();
-    let answers = ANSWERS.get_or_init(|| Mutex::new(HashMap::new()));
-    let key = (query, cwd.to_path_buf());
-    if let Ok(remembered) = answers.lock()
-        && let Some((asked, answer)) = remembered.get(&key)
-        && asked.elapsed() < REMEMBER
-    {
-        return answer.clone();
+/// The git a working copy runs: one command, in its folder, with the environment it runs in and what it reads on
+/// stdin (paths for `--stdin`, never as arguments; a patch to apply); none when git can't be started or fed. The
+/// machine's ([`SystemGit`]), or a test's script.
+pub trait GitCommands: std::fmt::Debug + Send + Sync {
+    fn run(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        env: &[(&str, &Path)],
+        input: Option<&[u8]>,
+    ) -> Option<GitAnswer>;
+}
+
+/// How long a working copy's place in git is remembered ([`Git::where_in`]): long enough for one command, which asks
+/// several times, short enough that the server (one long process) sees a folder become a repository soon after.
+const REMEMBER: Duration = Duration::from_secs(5);
+
+/// What git said of a folder's place in it (`rev-parse` with one query), by query and folder, and when.
+type PlaceAnswers = HashMap<(&'static str, PathBuf), (Instant, Option<String>)>;
+
+/// The git the file stores ask about a working copy (where its top level is, what it tracks) and stage files with:
+/// its commands, and what it said of each folder's place in git, remembered for a few seconds. One command asks the
+/// same several times, and each git process is slow to start where processes are (Windows: a status change ran it
+/// seven times, ATM-482). Clones share what is remembered.
+#[derive(Debug, Clone)]
+pub struct Git {
+    commands: Arc<dyn GitCommands>,
+    places: Arc<Mutex<PlaceAnswers>>,
+}
+
+impl Git {
+    /// The git installed on the machine, one for the whole process so that what it said is remembered across a
+    /// command's stores.
+    #[must_use]
+    pub fn system() -> Self {
+        static SYSTEM: OnceLock<Git> = OnceLock::new();
+        SYSTEM.get_or_init(|| Self::of(Arc::new(SystemGit))).clone()
     }
-    let answer = git(&["rev-parse", query], cwd);
-    if let Ok(mut answers) = answers.lock() {
-        answers.insert(key, (Instant::now(), answer.clone()));
+
+    /// The git that runs `commands`, nothing remembered yet.
+    #[must_use]
+    pub fn of(commands: Arc<dyn GitCommands>) -> Self {
+        Self {
+            commands,
+            places: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
-    answer
+
+    /// Run one command in `cwd`, with `env` set and `input` on its stdin; none when git can't be started or fed.
+    #[must_use]
+    pub fn run(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        env: &[(&str, &Path)],
+        input: Option<&[u8]>,
+    ) -> Option<GitAnswer> {
+        self.commands.run(args, cwd, env, input)
+    }
+
+    /// A question for git in `cwd`: its output, trimmed, or none when git fails or can't be started (a question, not
+    /// a step).
+    #[must_use]
+    pub fn ask(&self, args: &[&str], cwd: &Path) -> Option<String> {
+        let answer = self.run(args, cwd, &[], None)?;
+        answer
+            .success()
+            .then(|| String::from_utf8_lossy(&answer.stdout).trim().to_string())
+    }
+
+    /// What git says of `cwd`'s place in it, remembered for a few seconds: `git rev-parse` with one query
+    /// (`--show-toplevel`, `--git-common-dir`, …), none outside git.
+    #[must_use]
+    pub fn where_in(&self, query: &'static str, cwd: &Path) -> Option<String> {
+        let key = (query, cwd.to_path_buf());
+        if let Ok(remembered) = self.places.lock()
+            && let Some((asked, answer)) = remembered.get(&key)
+            && asked.elapsed() < REMEMBER
+        {
+            return answer.clone();
+        }
+        let answer = self.ask(&["rev-parse", query], cwd);
+        if let Ok(mut places) = self.places.lock() {
+            places.insert(key, (Instant::now(), answer.clone()));
+        }
+        answer
+    }
 }
 
 /// The branch checked out per a git folder's `HEAD`; a detached `HEAD` gives its short SHA, no file (or a `HEAD` that

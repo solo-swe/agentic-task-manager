@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use crate::GitVcs;
-use crate::git::GitCommands;
-use crate::git::test_support::{ScriptedGit, vcs};
+use crate::git::test_support::vcs;
+use atm_fs::git::scripted::ScriptedGit;
 
 const LITERAL: &str = "--literal-pathspecs";
 
@@ -72,8 +72,10 @@ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
     let dir = atm_common::test_dir::TestDir::new();
     dir.with_file("src/a.rs", "a");
     let root = dir.path();
-    let git: Arc<dyn GitCommands> = Arc::new(ScriptedGit::new());
-    let vcs = GitVcs::with_git(root, git);
+    let vcs = GitVcs::with_git(
+        root,
+        crate::git::test_support::scripted(&Arc::new(ScriptedGit::new())),
+    );
     let refused = vcs.paths(&["src".into()], None).unwrap_err();
     assert_eq!(
         refused.to_string(),

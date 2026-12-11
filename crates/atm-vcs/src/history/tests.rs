@@ -5,7 +5,8 @@ use std::sync::Arc;
 use atm_common::ObjectId;
 
 use crate::Rev;
-use crate::git::test_support::{ScriptedGit, vcs};
+use crate::git::test_support::vcs;
+use atm_fs::git::scripted::ScriptedGit;
 
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const TREE: &str = "1111111111111111111111111111111111111111";

@@ -24,7 +24,7 @@ pub const CLAIMS_SNAPSHOT: &str = "claims.json";
 /// Where the claims store is: `<git common dir>/atm/`, or the task folder outside git.
 #[must_use]
 pub fn claims_dir(paths: &Paths) -> PathBuf {
-    match crate::git::where_in_git("--git-common-dir", &paths.root) {
+    match paths.git.where_in("--git-common-dir", &paths.root) {
         Some(common) => normalize(&paths.root.join(common)).join("atm"),
         None => paths.dir.clone(),
     }

@@ -5,9 +5,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::git::GitCommands;
-use crate::git::test_support::{ScriptedGit, vcs};
+use crate::git::test_support::vcs;
 use crate::{ChangedFile, GitVcs, Rev};
+use atm_fs::git::scripted::ScriptedGit;
 
 const BASE: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
@@ -349,7 +349,7 @@ fn submodule(git: &Arc<ScriptedGit>) -> GitVcs {
     GitVcs {
         root: PathBuf::from("/repo/lib"),
         shown: "lib/".into(),
-        git: Arc::clone(git) as Arc<dyn GitCommands>,
+        git: crate::git::test_support::scripted(git),
     }
 }
 

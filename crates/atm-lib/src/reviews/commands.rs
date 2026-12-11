@@ -46,7 +46,7 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
     let header = Reviews::new(&mut reviews).create(new)?;
     // The first review: its files merge by atm on branches too (staged with the review's folder, by whoever commits)
     if let Some(root) = project.root()
-        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root)
+        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())
     {
         let _ = atm_db::jsongit::setup::ensure_review_merge(&paths);
     }

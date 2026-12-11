@@ -14,9 +14,9 @@
   },
   "adapters": [
     {
-      "file": "crates/atm-vcs/src/git/system.rs",
-      "why": "starts the git installed on the machine; what atm asks it and makes of its answers is unit-tested on ScriptedGit",
-      "tested_by": "atm-vcs's integration_tests, on throwaway repositories"
+      "file": "crates/atm-fs/src/git/system.rs",
+      "why": "starts the git installed on the machine, for every store (ATM-949); what atm asks it and makes of its answers is unit-tested on ScriptedGit",
+      "tested_by": "atm-fs's, atm-vcs's and atm-db's integration_tests, on throwaway repositories"
     }
   ]
 }

@@ -81,7 +81,7 @@ impl Project {
         tolerant: bool,
     ) -> Result<Self> {
         let parts = ProjectParts {
-            store: atm_db::open_store(&config, tolerant)?,
+            store: atm_db::open_store(&config, tolerant, &atm_db::git::Git::system())?,
             vcs: Some(atm_vcs::open(&config)?),
             reviews: atm_review::open::open(&config, Arc::clone(runtime.clock()))?,
         };

@@ -9,6 +9,7 @@ use atm_common::project_config::{REVIEWS_KEY, STORE_KEY, VCS_KEY};
 use atm_common::{ConfigValues, Error, PathText, ProjectConfig, Result, TASK_DIR};
 
 use crate::Store;
+use crate::git::Git;
 use crate::jsongit::JsonGitStore;
 use crate::jsongit::paths::{check_task_folder, find_paths};
 
@@ -96,13 +97,13 @@ pub fn read_config(dir: &Path) -> Result<ProjectConfig> {
 
 /// The configuration of the project at or above `folder`: its config file's (the defaults without one), and its root.
 /// The task folder's checks run here, so a project in a symlinked task folder is refused before anything of it is
-/// built; and a store its file names that atm doesn't know is refused naming the file.
+/// built; and a store its file names that atm doesn't know is refused naming the file. Its working copy runs `git`.
 ///
 /// # Errors
 /// No project there, the task folder's checks (a symlink, or one leading outside the project), an unusable config
 /// file, a store atm doesn't know.
-pub fn folder_config(folder: &Path) -> Result<ProjectConfig> {
-    let paths = find_paths(folder)?;
+pub fn folder_config(folder: &Path, git: &Git) -> Result<ProjectConfig> {
+    let paths = find_paths(folder, git)?;
     check_task_folder(&paths.root, &paths.dir)?;
     let config = read_config(&paths.dir)?;
     StoreKind::of(&config)
@@ -112,17 +113,18 @@ pub fn folder_config(folder: &Path) -> Result<ProjectConfig> {
 
 /// The store `config` names, of the project at its root; with `tolerant`, a malformed task file is read as far as it
 /// can be, saying what is wrong instead of refusing it (T-377). Nothing is read until the project's data is asked for.
+/// Its working copy runs `git`.
 ///
 /// # Errors
 /// A store atm doesn't know; a configuration that says no root; the task folder's checks (run on every open, so a file
 /// linked after the configuration was read is refused too).
-pub fn open_store(config: &ProjectConfig, tolerant: bool) -> Result<Box<dyn Store>> {
+pub fn open_store(config: &ProjectConfig, tolerant: bool, git: &Git) -> Result<Box<dyn Store>> {
     match StoreKind::of(config)? {
         StoreKind::JsonGit => {
             let root = config.root().ok_or_else(|| {
                 Error::Invalid("a json-git store's configuration says no root".into())
             })?;
-            let paths = find_paths(&root)?;
+            let paths = find_paths(&root, git)?;
             check_task_folder(&paths.root, &paths.dir)?;
             Ok(if tolerant {
                 Box::new(JsonGitStore::tolerant(paths))

@@ -4,6 +4,7 @@
 use super::*;
 use crate::jsongit::files::read_json;
 use crate::jsongit::paths::find_paths;
+use crate::test_support::outside_git;
 use atm_common::TASK_DIR;
 use atm_common::test_dir::TestDir;
 
@@ -11,7 +12,7 @@ fn project(tasks: &str) -> (TestDir, Paths) {
     let dir = TestDir::new();
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
     std::fs::write(dir.path().join(TASK_DIR).join("tasks.json"), tasks).unwrap();
-    let paths = find_paths(dir.path()).unwrap();
+    let paths = find_paths(dir.path(), &outside_git()).unwrap();
     (dir, paths)
 }
 
@@ -21,7 +22,7 @@ fn a_legacy_task_file_is_moved_and_the_folder_set_up() {
     std::fs::create_dir(dir.path().join("docs")).unwrap();
     std::fs::write(dir.path().join("docs/tasks.json"), r#"{"tasks": []}"#).unwrap();
     std::fs::write(dir.path().join("docs/tasks-dashboard.html"), "old").unwrap();
-    let paths = find_paths(dir.path()).unwrap();
+    let paths = find_paths(dir.path(), &outside_git()).unwrap();
     let result = migrate(&paths, atm_common::Instant::now()).unwrap();
     assert_eq!(
         result["moved"],

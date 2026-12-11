@@ -129,7 +129,7 @@ impl StoreMaintenance {
     }
 
     fn paths(&self) -> Result<Paths> {
-        find_paths(&self.root)
+        find_paths(&self.root, &atm_db::git::Git::system())
     }
 
     /// `atm project config`: where the task files are.

@@ -7,7 +7,8 @@ use atm_common::ObjectId;
 
 use crate::Rev;
 use crate::git::GitAnswer;
-use crate::git::test_support::{ScriptedGit, vcs};
+use crate::git::test_support::vcs;
+use atm_fs::git::scripted::ScriptedGit;
 
 mod disk;
 

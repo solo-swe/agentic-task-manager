@@ -396,6 +396,7 @@ name = "atm-vcs"
 version = "0.48.0"
 dependencies = [
  "atm-common",
+ "atm-fs",
  "mockall",
  "serde_json",
 ]
