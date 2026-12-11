@@ -1,5 +1,5 @@
 //! The project's workflow (docs/v4/skills-and-workflows.md §1): direct or pull-request, its base, verify, CI rounds,
-//! commit template and trailer rule.
+//! commit template, trailer rule, and whether its branch is shared (ATM-900).
 
 use atm_common::project_info::{TrailerRule, Workflow, WorkflowType};
 use atm_common::{BranchName, Error, Result};
@@ -30,6 +30,8 @@ pub struct WorkflowChange {
     pub trailers: Option<String>,
     /// The trailer lines `require` asks for.
     pub trailer: Vec<String>,
+    /// Several people on one shared branch (ATM-900).
+    pub shared: Option<bool>,
 }
 
 /// `atm project workflow set`: its type, and what is given of the rest. Returns the workflow with its defaults.
@@ -86,6 +88,9 @@ pub fn set_workflow(
         }
         if let Some(rule) = trailers.clone() {
             workflow.set_trailers(rule);
+        }
+        if let Some(shared) = change.shared {
+            workflow.set_shared(shared);
         }
         work.record.set_workflow(workflow);
         // Checked before anything is written

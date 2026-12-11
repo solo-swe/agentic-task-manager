@@ -74,6 +74,13 @@ by another agent; the most urgent priority first — `P0` before `P3`, a task wi
 `P2` — then lowest task ID. It starts and claims it in one step. The JSON has the task under `"task"`. If the user
 named a sprint or asked for the backlog, pass `--sprint '<name>'` or `--backlog`.
 
+**On a shared branch** (`atm project workflow --json` says `"shared": true`): several people's agents work on one
+branch, so pull (`git pull --no-rebase`) before taking the task, and once it is started push the start at once:
+`git commit -m 'chore: start $TASK_ID' -- .agentic-task-manager/tasks.json`, then `git push` (rejected: pull and push
+again). If the merge gave the task to someone else, atm refuses your commands on it from then on ("in progress by …",
+exit code 4): leave it to them and tell the user. After Step 7b, commit `tasks.json` once more and push it with the
+work. `atm docs shared` has the detail.
+
 If the task has notes (`"notes"`), read them first: a `rejection` says what a reviewer wants changed, a `handoff` what
 the previous agent left unfinished, a `failure` why an earlier attempt failed. A task with `code_reviews` has had
 reviews (`atm review comments <CR> --open` lists what is still open in one).
@@ -210,7 +217,8 @@ what it waits for, and tell the user.
 
 The same goes for a task you are about to send for review or block (Step 5): commit what is worth keeping first.
 
-This is the default behavior. Do NOT push — only commit locally (`/atm-push` pushes, when the user asks for it).
+This is the default behavior. Do NOT push — only commit locally (`/atm-push` pushes, when the user asks for it); on a
+shared branch, push as Step 2 says.
 
 ## Step 7b: Mark as done, or ask for a review
 

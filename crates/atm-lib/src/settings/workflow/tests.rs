@@ -35,12 +35,13 @@ fn what_is_given_is_set_and_the_rest_kept() {
         verify: Some(false),
         max_rounds: Some(5),
         commit_template: Some("{id}: {name}".into()),
+        shared: Some(true),
         ..WorkflowChange::default()
     };
     set_workflow(&mut p, Some("pull-request"), &change).unwrap();
     assert_eq!(
         meta(&p)["workflow"],
-        json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}"})
+        json!({"type": "pull-request", "base": "main", "verify": false, "max_rounds": 5, "commit_template": "{id}: {name}", "shared": true})
     );
     let based = WorkflowChange {
         base: Some(atm_common::BranchName::parse("dev").unwrap()),

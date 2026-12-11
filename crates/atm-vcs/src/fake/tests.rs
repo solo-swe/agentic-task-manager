@@ -314,6 +314,10 @@ fn a_working_copy_answers_whether_a_burst_counts_and_which_base_a_branch_has() {
     assert!(vcs.any_not_ignored(&[path("cache.log"), path("a.md")]));
     assert!(!vcs.any_not_ignored(&[path("cache.log")]));
     assert_eq!(vcs.default_base(), atm_common::BranchName::main());
+    assert_eq!(vcs.user(), None, "no user set");
+    let ana = atm_common::Person::of("Ana", Some("ana@example.com"));
+    repo.user.clone_from(&ana);
+    assert_eq!(repo.handle().user(), ana);
     let outside = FakeRepository {
         not_a_repository: true,
         ..FakeRepository::default()

@@ -38,6 +38,7 @@ fn workflow(action: Option<&str>, wf_type: Option<&str>) -> WorkflowArgs {
         commit_template: None,
         trailers: None,
         trailer: vec![],
+        shared: None,
     }
 }
 
@@ -662,7 +663,7 @@ fn the_workflow_says_none_is_set_or_describes_it() {
     assert_eq!(
         printed(),
         "workflow: pull-request\n  base: dev\n  verify before pushing: yes\n  CI fix rounds: 3\n  \
-         commit message: feat({id}): {name}\n  trailers: required: A: b\n"
+         commit message: feat({id}): {name}\n  trailers: required: A: b\n  shared branch: no\n"
     );
 }
 
@@ -696,7 +697,7 @@ fn a_workflows_trailers_and_base_are_checked() {
         json!({"workflow": {"type": "direct"}}),
     );
     run(ProjectCommand::Workflow(workflow(None, None)), TEXT, &mut f).unwrap();
-    assert!(printed().ends_with("  trailers: as the agent writes them\n"));
+    assert!(printed().contains("  trailers: as the agent writes them\n"));
     let trailers = WorkflowArgs {
         trailers: Some("sometimes".into()),
         ..workflow(Some("set"), Some("direct"))
@@ -738,6 +739,24 @@ fn setting_the_workflow_writes_it_and_a_bad_choice_is_refused_first() {
             .unwrap_err()
             .to_string(),
         "--verify: invalid choice 'maybe' (choose from true, false)"
+    );
+    // ATM-900: a shared branch
+    let shared = WorkflowArgs {
+        shared: Some("true".into()),
+        ..workflow(Some("set"), Some("direct"))
+    };
+    run(ProjectCommand::Workflow(shared), TEXT, &mut f).unwrap();
+    assert!(printed().ends_with("  shared branch: yes\n"));
+    assert_eq!(meta_now(&mut f)["workflow"]["shared"], json!(true));
+    let odd = WorkflowArgs {
+        shared: Some("often".into()),
+        ..workflow(Some("set"), Some("direct"))
+    };
+    assert_eq!(
+        run(ProjectCommand::Workflow(odd), TEXT, &mut nowhere())
+            .unwrap_err()
+            .to_string(),
+        "--shared: invalid choice 'often' (choose from true, false)"
     );
     let mut g = folder(json!([]), json!([]), json!({}));
     run(

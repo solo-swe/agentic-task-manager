@@ -39,6 +39,19 @@ describe('actors', () => {
     expect(actorsLine(task())).toBe('');
   });
 
+  it('actorsLine names the person behind a start and a done by name, once, never by email (ATM-900)', () => {
+    const ana = { name: 'Ana Lima', email: 'ana@example.com' };
+    expect(
+      actorsLine(
+        task({ started_by: 'claude:a', started_by_person: ana, completed_by: 'Ana Lima', completed_by_person: ana }),
+      ),
+    ).toBe('Started by claude:a (Ana Lima) · completed by Ana Lima');
+    expect(actorsLine(task({ started_by_person: ana }))).toBe('Started by Ana Lima');
+    expect(actorsLine(task({ completed_by: 'claude:b', completed_by_person: { name: '' } }))).toBe(
+      'Completed by claude:b',
+    );
+  });
+
   it('earlierAttempts: authors of handoff and failure notes, oldest first, once each, not the current one', () => {
     const t = task({
       started_by: 'claude:c',

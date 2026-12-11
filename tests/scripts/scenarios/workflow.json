@@ -45,7 +45,7 @@
     },
     "args": ["project", "workflow", "set", "direct", "--verify", "false", "--max-rounds", "5"],
     "expect": {
-      "stdout": "workflow: direct\n  base: dev\n  verify before pushing: no\n  CI fix rounds: 5\n  commit message: feat({id}): {name}\n  trailers: none (Co-Authored-By lines are removed)\n",
+      "stdout": "workflow: direct\n  base: dev\n  verify before pushing: no\n  CI fix rounds: 5\n  commit message: feat({id}): {name}\n  trailers: none (Co-Authored-By lines are removed)\n  shared branch: no\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {

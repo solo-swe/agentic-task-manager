@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::jsongit::files::read_json;
 
 /// Fields that move with the status: they come from the side whose progress wins.
-const PROGRESS_FIELDS: [&str; 18] = [
+const PROGRESS_FIELDS: [&str; 20] = [
     "status",
     "updated_at",
     "started_at",
@@ -27,6 +27,8 @@ const PROGRESS_FIELDS: [&str; 18] = [
     "agent",
     "started_by",
     "completed_by",
+    "started_by_person",
+    "completed_by_person",
     "updated_by",
     "commit",
     "review_requested_at",

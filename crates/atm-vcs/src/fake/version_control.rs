@@ -346,6 +346,9 @@ impl VersionControl for FakeGit {
     fn default_base(&self) -> atm_common::BranchName {
         atm_common::BranchName::main()
     }
+    fn user(&self) -> Option<atm_common::Person> {
+        self.repo().user.clone()
+    }
     fn head(&self) -> Option<ObjectId> {
         self.repo().head.clone()
     }

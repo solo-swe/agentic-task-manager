@@ -9,7 +9,7 @@ use atm_common::{
 };
 use atm_db::working::ChangeData;
 
-use crate::leases::{check_holder, expire, lease_until, own_lease_expired};
+use crate::leases::{check_holder, expire, lease_until, overtaken, own_lease_expired};
 use crate::project::Project;
 
 /// `heartbeat --auto`, and every command, renew a claim once its last renewal is this old (CLI-6.2).
@@ -77,7 +77,8 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
         let vocab = Vocabulary::of_record(&work.record)?;
         let expired = crate::leases::expire(work, &vocab, now);
         if work.coordination.claim(task_id).is_none() {
-            let own = own_lease_expired(&expired, &work.record, &vocab, id, agent, None);
+            let own = own_lease_expired(&expired, &work.record, &vocab, id, agent, None)
+                .or_else(|| overtaken(&work.record, &vocab, id, agent));
             let gone = expired.iter().any(|c| c.task() == Some(task_id));
             // The expiry is written first, so `atm task details` agrees with the error
             work.defer(own.unwrap_or_else(|| no_live_claim(task_id, gone)));

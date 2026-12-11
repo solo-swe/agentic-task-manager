@@ -20,6 +20,7 @@
         "updated_by": "alice",
         "started_at": "2026-05-01T10:00:00Z",
         "started_by": "alice",
+        "started_by_person": { "name": "atm test", "email": "test@example.com" },
         "review_requested_at": "2026-05-01T10:10:00Z",
         "review_state": "waiting",
         "notes": [

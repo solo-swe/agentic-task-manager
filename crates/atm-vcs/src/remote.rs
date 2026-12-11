@@ -1,6 +1,6 @@
-//! The remote: the base branch, the origin's address, a file as the remote has it.
+//! The remote: the base branch, the origin's address, a file as the remote has it; and who the working copy commits as.
 
-use atm_common::BranchName;
+use atm_common::{BranchName, Person};
 
 use crate::GitVcs;
 
@@ -34,6 +34,18 @@ impl GitVcs {
     #[must_use]
     pub fn remote_url(&self) -> Option<String> {
         self.ask(&["remote", "get-url", "origin"])
+    }
+
+    /// The person the working copy commits as (`user.name`, with `user.email` when set): none without a name, and none
+    /// outside a repository, where git would answer with the machine's own settings and there is no working copy to
+    /// commit from (ATM-900).
+    #[must_use]
+    pub fn user(&self) -> Option<Person> {
+        if !self.in_repository() {
+            return None;
+        }
+        let name = self.ask(&["config", "user.name"])?;
+        Person::of(&name, self.ask(&["config", "user.email"]).as_deref())
     }
 }
 

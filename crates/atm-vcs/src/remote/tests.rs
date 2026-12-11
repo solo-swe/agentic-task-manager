@@ -71,3 +71,27 @@ fn the_origins_address_is_gits() {
     );
     assert_eq!(vcs(&Arc::new(ScriptedGit::new())).remote_url(), None);
 }
+
+/// The working copy's user: its name with its email, the name alone, none without a name (or an empty one); none
+/// outside a repository, whatever git's own settings say
+#[test]
+fn the_user_is_gits_name_and_email_in_a_repository() {
+    let name = ["config", "user.name"];
+    let email = ["config", "user.email"];
+    let repository = || ScriptedGit::new().answers(&["rev-parse", "--git-dir"], ".git\n");
+    let both = repository()
+        .answers(&name, "Ana Lima\n")
+        .answers(&email, "ana@example.com\n");
+    let user = vcs(&Arc::new(both)).user().unwrap();
+    assert_eq!(user.to_string(), "Ana Lima <ana@example.com>");
+    let no_email = repository().answers(&name, "Ana Lima\n");
+    assert_eq!(vcs(&Arc::new(no_email)).user().unwrap().email(), None);
+    let no_name = repository().answers(&email, "ana@example.com\n");
+    assert_eq!(vcs(&Arc::new(no_name)).user(), None);
+    let empty = repository().answers(&name, "\n");
+    assert_eq!(vcs(&Arc::new(empty)).user(), None);
+    let outside = ScriptedGit::new()
+        .answers(&name, "Ana Lima\n")
+        .answers(&email, "ana@example.com\n");
+    assert_eq!(vcs(&Arc::new(outside)).user(), None);
+}

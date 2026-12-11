@@ -240,6 +240,38 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
     );
 }
 
+/// ATM-900: a start and a done name the person by name after an agent, alone when no one else is named, and not
+/// twice when it is who ran it
+#[test]
+fn a_start_and_a_done_name_the_person_when_it_isnt_who_ran_it() {
+    let ana = json!({"name": "Ana Lima", "email": "ana@example.com"});
+    let mut v = view(json!({
+        "id": "T-1", "name": "One", "status": "done", "created_at": "2026-05-01T07:00:00Z",
+        "started_at": "2026-05-01T08:00:00Z",
+        "started_by_person": ana, "completed_at": "2026-05-01T08:30:00Z", "completed_by": "Ana Lima",
+        "completed_by_person": ana
+    }));
+    v.started_by = Some("claude:a".into());
+    let shown = render(&v);
+    // No one named: the time alone
+    assert!(
+        shown.contains("created    2026-05-01T07:00:00Z\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("started    2026-05-01T08:00:00Z by claude:a (Ana Lima)\n"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("completed  2026-05-01T08:30:00Z by Ana Lima"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Ana Lima (Ana Lima)"), "{shown}");
+    assert!(!shown.contains("ana@example.com"), "{shown}");
+    v.started_by = None;
+    assert!(render(&v).contains("started    2026-05-01T08:00:00Z by Ana Lima\n"));
+}
+
 #[test]
 fn dependencies_resolution_and_relations_one_per_line() {
     let mut v = view(

@@ -15,13 +15,14 @@ pub use note::add_task_note;
 pub use todo::todo_command;
 
 use atm_common::{
-    Claim, Error, ForeignReference, ProjectRecord, Result, StatusId, Task, TaskId, Vocabulary,
+    Claim, Error, ForeignReference, Person, ProjectRecord, Result, StatusId, Task, TaskId,
+    Vocabulary,
 };
 use atm_db::working::ChangeData;
 
 use follow_ups::{archive_hint_once, newly_ready, stranded};
 
-use crate::leases::{check_holder, expire, own_lease_expired};
+use crate::leases::{check_holder, expire, overtaken, own_lease_expired};
 use crate::project::Project;
 use crate::state::{Command, StatusCommand, change_status};
 use crate::tasks::{TaskDetails, view_task};
@@ -69,6 +70,16 @@ pub struct StatusChange {
     pub expired: Vec<Claim>,
     /// The task with what is derived for it.
     pub view: Option<TaskDetails>,
+}
+
+/// The person a start or a done records on the task (ATM-900): the working copy's user, beside the actor; nothing for
+/// another command, or without a user.
+fn record_person(task: &mut Task, command: Command, person: Option<&Person>) {
+    match (command, person) {
+        (Command::Start, Some(person)) => task.record_person_at_start(person),
+        (Command::Done, Some(person)) => task.record_person_at_done(person),
+        _ => {}
+    }
 }
 
 /// The tasks as a list to read, and the index of the one with this ID (the first, as `find_task` takes it).
@@ -130,6 +141,9 @@ pub(crate) fn move_task_status(
     let actor = project.actor().cloned();
     let agent = actor.as_ref();
     let now = project.now();
+    let person = matches!(command, Command::Start | Command::Done)
+        .then(|| project.vcs().and_then(|vcs| vcs.user()))
+        .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     // None where the change deferred its error: the store returns that error instead
@@ -155,6 +169,15 @@ pub(crate) fn move_task_status(
             return Ok(None);
         }
         check_holder(&work.coordination, task_id, agent, command.name())?;
+        // Its own work, which another working copy's start took over (ATM-900): the dropped claim is written first. A
+        // review's moves aren't: a review covers its tasks as they are, whoever started them
+        if command != Command::Review
+            && on_own_claim(command, task_id).is_some()
+            && let Some(theirs) = overtaken(&work.record, &vocab, task_id, agent)
+        {
+            work.defer(theirs);
+            return Ok(None);
+        }
         if let Some(dup) = change.duplicate_of()
             && !tasks.iter().any(|t| t.id() == Some(dup))
             && !in_archive(dup)?
@@ -183,6 +206,7 @@ pub(crate) fn move_task_status(
             &archived_of,
             &foreign,
         )?;
+        record_person(&mut task, command, person.as_ref());
         work.tasks()[at] = task.clone();
         let record = work.record.clone();
         records::record_change(

@@ -69,6 +69,9 @@ pub struct WorkflowArgs {
     /// A required trailer line
     #[arg(long, value_name = "LINE")]
     pub(super) trailer: Vec<String>,
+    /// Several people work on one shared branch: the loops pull before a task and push its start (true|false)
+    #[arg(long)]
+    pub(super) shared: Option<String>,
 }
 
 fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
@@ -105,6 +108,14 @@ fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
             w.commit_template().unwrap_or_default()
         ),
         format!("  trailers: {trailers}"),
+        format!(
+            "  shared branch: {}",
+            if w.shared() == Some(true) {
+                "yes"
+            } else {
+                "no"
+            }
+        ),
     ]
     .join("\n")
 }
@@ -116,6 +127,7 @@ fn describe_workflow(workflow: Option<&Workflow>, project: &Project) -> String {
 pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     choice("action", args.action.as_deref(), &["set"])?;
     choice("--verify", args.verify.as_deref(), &["true", "false"])?;
+    choice("--shared", args.shared.as_deref(), &["true", "false"])?;
     choice(
         "--trailers",
         args.trailers.as_deref(),
@@ -149,6 +161,7 @@ pub fn workflow(args: WorkflowArgs, ctx: Context, folder: &mut WorkingFolder) ->
             commit_template: args.commit_template,
             trailers: args.trailers,
             trailer: args.trailer,
+            shared: args.shared.as_deref().map(|s| s == "true"),
         };
         Some(set_workflow(project, args.wf_type.as_deref(), &change)?)
     };

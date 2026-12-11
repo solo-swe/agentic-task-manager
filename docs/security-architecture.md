@@ -12,6 +12,11 @@ this document is what changes with the code.
    cloud credentials in the environment.
 2. **The user's repositories**: code, history, the right to push and open PRs.
 3. **Task data**: `tasks.json`, the archive, claims, notes. Its _integrity_ matters most, because it steers agents.
+   It also holds **personal data** (ATM-900, [ADR-014](adr/ADR-014-simple-multi-user.md)): a task's
+   `started_by_person` and `completed_by_person` are the name and email of the version-control user who started and
+   finished it, committed with the task file, readable by anyone who can read the repository and kept in its history,
+   as every commit's author already is. atm records them only from the working copy's own configuration, never sends
+   them anywhere, and shows the name only (the dashboard, `atm task details`; the email only in `--json`).
 4. **Other local projects' data**, through the one dashboard server.
 5. **atm's distribution**: the release binaries, the Homebrew formula and the public skills repo, what users install
    and run on update (until 0.32.0, the Claude Code plugin from `main`).
@@ -1799,6 +1804,22 @@ writes are ATM-840's commands and ATM-841's routes, unchanged:
 Tests: atm-api's `a_workspaces_members_are_listed_without_opening_it`, the app's
 `each_command_answers_what_its_rest_route_does` (the same answer, and `recent.json` unmoved), `pages.rs` and `links.rs`
 tests, `WorkspacesPage.component.test.ts`, `workspaces-screen.spec.ts`.
+
+**Simple multi-user (ATM-900, [ADR-014](adr/ADR-014-simple-multi-user.md)).** Several people on one shared branch:
+
+- **New fields:** a task's `started_by_person` and `completed_by_person`, `{name, email}`, the working copy's
+  version-control user (atm-vcs's `VersionControl::user`, git's `user.name` and `user.email`), written at a start and a
+  done. **Personal data** in the repository (§1, asset 3): only from the working copy's own configuration, never sent
+  anywhere, the name alone shown (the dashboard as text, I15; `atm task details`). A collaborator can write any name
+  and email there, as in a commit's author: atm identifies, it doesn't authenticate (ADR-012 §9), and nothing decides
+  on them. `meta.workflow.shared` (a boolean) tells the skills to pull and push around each task.
+- **Claims:** a claim here whose task a merged start of another working copy took over is dropped, the task left as
+  the merge did, and its agent's own commands on it refused (exit code 4). A person may still finish it.
+- **Skills and `docs/agent/`:** with `shared`, `/atm-loop-tasks` and `/atm-do-task` pull (`git pull --no-rebase`, the
+  branch's own remote) before taking a task, commit `tasks.json` and push the start at once, and push the done status
+  with the work; `/atm-push` commits `tasks.json` once more before pushing. The same remote and branch the workflow
+  already pushes to: no new remote, no force push, no command from task text. The agent sandbox runs before the
+  release PR (§3.3).
 
 **Release 0.48.0 (the sprint UX Improvements, released by ATM-895).** The sprint's changes record their invariants
 in the entries above as they landed. Together:

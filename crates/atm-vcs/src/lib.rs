@@ -117,8 +117,10 @@ impl GitVcs {
         Self::with_git(root, Git::system())
     }
 
-    /// The version control of the working copy at `root`, running `git`.
-    pub(crate) fn with_git(root: &Path, git: Git) -> Self {
+    /// The version control of the working copy at `root`, running `git`: the runtime's, as atm asks who runs it
+    /// before a project is open (`atm_lib::actor`).
+    #[must_use]
+    pub fn with_git(root: &Path, git: Git) -> Self {
         Self {
             root: root.to_path_buf(),
             shown: String::new(),

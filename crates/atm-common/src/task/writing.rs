@@ -10,7 +10,7 @@ use crate::coordination::WaitingEntry;
 use crate::ids::{CommitSha, ItemId, TaskReference};
 use crate::json_record::Layout;
 use crate::vocabulary::{Kind, Vocabulary};
-use crate::{Actor, Instant, PullRequestRef, StatusId};
+use crate::{Actor, Instant, Person, PullRequestRef, StatusId};
 
 /// Who the task records as having acted: none when no one is, or one with an empty name.
 pub(super) fn named(by: Option<&Actor>) -> Option<Actor> {
@@ -72,6 +72,8 @@ impl Task {
         Self::take(&mut self.skipped_at, layout, "skipped_at");
         Self::take(&mut self.started_by, layout, "started_by");
         Self::take(&mut self.completed_by, layout, "completed_by");
+        Self::take(&mut self.started_by_person, layout, "started_by_person");
+        Self::take(&mut self.completed_by_person, layout, "completed_by_person");
         Self::take(&mut self.agent, layout, "agent");
         Self::take(&mut self.review_requested_at, layout, "review_requested_at");
         Self::take(&mut self.waiting_on, layout, "waiting_on");
@@ -191,10 +193,33 @@ impl Task {
         Self::take(&mut self.review_requested_at, layout, "review_requested_at");
         Self::take(&mut self.completed_at, layout, "completed_at");
         Self::take(&mut self.completed_by, layout, "completed_by");
+        Self::take(&mut self.completed_by_person, layout, "completed_by_person");
         Self::take(&mut self.agent, layout, "agent");
         if let Some(by) = named(by) {
             Self::put(&mut self.started_by, layout, "started_by", by);
         }
+    }
+
+    /// `person` started its work (ATM-900): the person whose agent, or who in a terminal, it was.
+    pub fn record_person_at_start(&mut self, person: &Person) {
+        let person = person.clone();
+        Self::put(
+            &mut self.started_by_person,
+            &mut self.layout,
+            "started_by_person",
+            person,
+        );
+    }
+
+    /// `person` finished it.
+    pub fn record_person_at_done(&mut self, person: &Person) {
+        let person = person.clone();
+        Self::put(
+            &mut self.completed_by_person,
+            &mut self.layout,
+            "completed_by_person",
+            person,
+        );
     }
 
     /// Done at `at`, by `by` when someone is named, with its `commit` when one is given.

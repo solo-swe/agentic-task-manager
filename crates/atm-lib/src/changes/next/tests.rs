@@ -45,6 +45,27 @@ fn next_shows_or_claims_the_loops_next_task_and_says_why_there_is_none() {
     assert_eq!(refused.to_string(), "--tasks: no task T-9");
 }
 
+/// ATM-900: the loop's start records the working copy's user as the person; a task only shown records no one
+#[test]
+fn a_claim_records_the_working_copys_user_as_the_person_who_started_it() {
+    use super::super::test_support::{field, project_of_user};
+    let ana = atm_common::Person::of("Ana Lima", Some("ana@example.com"));
+    let tasks = json!([{"id": "T-1", "status": "todo"}]);
+    let mut p = project_of_user(&tasks, "claude:a", ana.clone());
+    let sel = Selection::default();
+    let shown = next_task_for(&mut p, &sel, false, false, None).unwrap();
+    assert_eq!(shown.task.unwrap().started_by_person(), None);
+    let claimed = next_task_for(&mut p, &sel, false, true, None).unwrap();
+    assert_eq!(claimed.task.unwrap().started_by_person(), ana.as_ref());
+    assert_eq!(
+        field(&p, "T-1", "started_by_person"),
+        json!({"name": "Ana Lima", "email": "ana@example.com"})
+    );
+    let mut nobody = project_of_user(&tasks, "claude:a", None);
+    let claimed = next_task_for(&mut nobody, &sel, false, true, None).unwrap();
+    assert_eq!(claimed.task.unwrap().started_by_person(), None);
+}
+
 #[test]
 fn a_claim_starts_the_task_in_the_status_asked_for() {
     let meta = json!({"statuses": [

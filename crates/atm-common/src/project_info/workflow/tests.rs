@@ -64,7 +64,8 @@ fn a_workflow_is_written_back_as_the_file_had_it() {
 #[test]
 fn what_isnt_its_type_reads_as_absent() {
     let read = workflow(json!({
-        "type": "rebase", "base": 3, "verify": "yes", "max_rounds": -1, "commit_template": [], "trailers": "allow"
+        "type": "rebase", "base": 3, "verify": "yes", "max_rounds": -1, "commit_template": [], "trailers": "allow",
+        "shared": "yes"
     }));
     assert_eq!(
         (
@@ -77,6 +78,7 @@ fn what_isnt_its_type_reads_as_absent() {
         ),
         (None, None, None, None, None, None)
     );
+    assert_eq!(read.shared(), None);
 }
 
 #[test]
@@ -106,6 +108,9 @@ fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
         text(&read),
         r#"{"base":"dev","type":"pull-request","trailers":"forbid","own":1,"verify":false,"max_rounds":4,"commit_template":"fix({id})"}"#
     );
+    read.set_shared(true);
+    assert_eq!(read.shared(), Some(true));
+    assert!(text(&read).ends_with(r#""shared":true}"#));
     read.set_trailers(None);
     assert_eq!(read.trailers(), None);
     assert!(!text(&read).contains("trailers"));

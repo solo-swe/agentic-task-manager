@@ -42,6 +42,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn commit(&self, files: &[ProjectPath], message: &str) -> Result<ObjectId>;
     fn remote_url(&self) -> Option<String>;
     fn default_base(&self) -> atm_common::BranchName;
+    fn user(&self) -> Option<atm_common::Person>;
     // History and objects
     fn head(&self) -> Option<ObjectId>;
     fn resolve(&self, rev: &Rev) -> Option<ObjectId>;
@@ -172,6 +173,9 @@ impl VersionControl for GitVcs {
     }
     fn default_base(&self) -> atm_common::BranchName {
         GitVcs::default_base(self)
+    }
+    fn user(&self) -> Option<atm_common::Person> {
+        GitVcs::user(self)
     }
     fn head(&self) -> Option<ObjectId> {
         GitVcs::head(self)

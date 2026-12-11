@@ -494,23 +494,40 @@ fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> 
     ]
 }
 
-/// When it was created, started, sent for review and completed, and by whom: a field each.
+/// When it was created, started, sent for review and completed, and by whom: a field each. A start and a done name
+/// the person too (ATM-900), by name, when it isn't who ran it.
 fn who(view: &TaskDetails) -> Vec<(&'static str, Vec<String>)> {
     let task = &view.task;
     let started_by = view.started_by.as_ref();
     [
-        ("created", task.created_at(), task.created_by()),
-        ("started", task.started_at(), started_by),
-        ("review requested", task.review_requested_at(), None),
-        ("completed", task.completed_at(), task.completed_by()),
+        ("created", task.created_at(), task.created_by(), None),
+        (
+            "started",
+            task.started_at(),
+            started_by,
+            task.started_by_person(),
+        ),
+        ("review requested", task.review_requested_at(), None, None),
+        (
+            "completed",
+            task.completed_at(),
+            task.completed_by(),
+            task.completed_by_person(),
+        ),
     ]
     .into_iter()
-    .filter_map(|(what, at, by)| {
+    .filter_map(|(what, at, by, person)| {
         let at = at?;
-        let by = by
-            .map(ToString::to_string)
-            .filter(|by| !by.is_empty())
-            .map_or_else(String::new, |by| format!(" by {by}"));
+        let by = by.map(ToString::to_string).filter(|by| !by.is_empty());
+        let person = person
+            .map(atm_common::Person::name)
+            .filter(|name| by.as_deref() != Some(*name));
+        let by = match (by, person) {
+            (Some(by), Some(person)) => format!(" by {by} ({person})"),
+            (Some(by), None) => format!(" by {by}"),
+            (None, Some(person)) => format!(" by {person}"),
+            (None, None) => String::new(),
+        };
         Some((what, vec![format!("{at}{by}")]))
     })
     .collect()

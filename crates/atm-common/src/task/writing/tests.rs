@@ -159,6 +159,39 @@ fn a_completion_records_who_and_the_commit_when_given() {
     }
 }
 
+/// ATM-900: the person at start and at done, each replacing the one before; a new start takes the done's away, and
+/// going back to to do both; one that isn't an object reads as none
+#[test]
+fn the_person_at_start_and_done_is_recorded_and_goes_with_the_attempt() {
+    let ana = crate::Person::of("Ana", Some("ana@example.com")).unwrap();
+    let bob = crate::Person::of("Bob", None).unwrap();
+    let mut t = task(json!({"id": "T-1", "status": "todo"}));
+    t.record_person_at_start(&bob);
+    t.record_person_at_start(&ana);
+    t.record_person_at_done(&bob);
+    assert_eq!(t.started_by_person(), Some(&ana));
+    assert_eq!(t.completed_by_person(), Some(&bob));
+    assert_eq!(
+        stored(&t),
+        r#"{"id":"T-1","status":"todo","started_by_person":{"name":"Ana","email":"ana@example.com"},"completed_by_person":{"name":"Bob"}}"#
+    );
+    let mut again = t.clone();
+    again.start(at(AT), None);
+    assert_eq!(again.started_by_person(), Some(&ana));
+    assert_eq!(again.completed_by_person(), None);
+    t.back_to_todo(&Vocabulary::default(), None, at(AT), true);
+    assert_eq!(t.started_by_person(), None);
+    assert_eq!(t.completed_by_person(), None);
+    let odd = task(json!({"started_by_person": "Ana", "completed_by_person": {"email": 1}}));
+    assert_eq!(odd.started_by_person(), None);
+    assert_eq!(odd.completed_by_person(), None);
+    assert_eq!(
+        stored(&odd),
+        r#"{"started_by_person":"Ana","completed_by_person":{"email":1}}"#,
+        "kept as the file has them"
+    );
+}
+
 #[test]
 fn a_commit_recorded_replaces_the_one_before() {
     let mut t = task(json!({"id": "T-1", "commit": "abc"}));

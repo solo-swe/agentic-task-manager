@@ -85,6 +85,8 @@ pub struct FakeRepository {
     pub shown_folder: Option<String>,
     /// The `origin` remote's address
     pub remote: Option<String>,
+    /// The person the working copy commits as
+    pub user: Option<atm_common::Person>,
     /// A hook refusing every commit, with what it says
     pub refusing_hook: Option<String>,
     /// git can't list the commits between two (`commits_between` fails), though it has them

@@ -9,6 +9,7 @@ use std::path::Path;
 use atm_common::{Actor, AgentId, Environment, Harness};
 use atm_db::jsongit::paths::{main_worktree, project_root};
 use atm_fs::git::Git;
+use atm_vcs::GitVcs;
 
 use crate::project::ProjectRuntime;
 
@@ -140,20 +141,25 @@ fn account_on(host: &str, env: &dyn Environment) -> String {
     format!("{user}@{host}")
 }
 
-/// The person at the machine, whatever agent's environment atm runs in: their git name, else `user@host`. What the
-/// app and the browser act as (docs/code-review-design.md §3.12): a server an agent's shell started must still write
-/// as the user, never as that agent.
+/// The person at the machine, whatever agent's environment atm runs in: the name of the user their version control
+/// commits as (ATM-900); outside a repository, git's name for the machine's user; else `user@host`. What the app and
+/// the browser act as (docs/code-review-design.md §3.12): a server an agent's shell started must still write as the
+/// user, never as that agent.
 #[must_use]
 pub fn user_identity(runtime: &dyn ProjectRuntime, cwd: &Path) -> Actor {
     let git = runtime.git();
     let root = project_root(cwd, git);
-    if let Some(name) = git
-        .ask(&["config", "user.name"], &root)
-        .filter(|n| !n.is_empty())
-    {
-        return Actor::from(name);
+    let name = GitVcs::with_git(&root, git.clone())
+        .user()
+        .map(|person| person.name().to_owned())
+        .or_else(|| {
+            git.ask(&["config", "user.name"], &root)
+                .filter(|n| !n.trim().is_empty())
+        });
+    match name {
+        Some(name) => Actor::from(name),
+        None => machine_user(runtime.environment().as_ref()),
     }
-    machine_user(runtime.environment().as_ref())
 }
 
 /// The person at the machine as their account names them, `user@host` (`USER`, else `USERNAME`, else `user`, in
@@ -248,6 +254,13 @@ mod tests {
         }
         let in_session = runtime(&session, git());
         assert_eq!(user_identity(&in_session, cwd).to_string(), "Ana Lima");
+        // In a repository, the user its version control commits as (ATM-900)
+        let repository =
+            placing(cwd, ".git", "Bo Reis").answers(&["rev-parse", "--git-dir"], ".git");
+        assert_eq!(
+            user_identity(&runtime(&[], repository), cwd).to_string(),
+            "Bo Reis"
+        );
         // No name from git, or an empty one: the account on the machine
         for nameless in [ScriptedGit::new(), placing(cwd, ".git", "")] {
             let atm = runtime(&[("USER", "ana")], nameless);

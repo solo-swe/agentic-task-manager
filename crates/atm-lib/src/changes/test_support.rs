@@ -1,8 +1,9 @@
 //! What the status changes' tests share: a project on the in-memory store at a fixed time, in a worktree of its own
 //! sharing the clone's records with the others, and a claim held there.
 
-use atm_common::{Instant, StatusId, Task, TaskId};
+use atm_common::{Instant, Person, StatusId, Task, TaskId};
 use atm_db::MemoryStore;
+use atm_vcs::fake::FakeRepository;
 use serde_json::{Map, Value, json};
 
 use crate::project::Project;
@@ -62,6 +63,24 @@ pub(super) fn project_with(
 /// A project with `tasks` and nothing else, worked on by `actor` in the main worktree
 pub(super) fn project(tasks: &Value, actor: &str) -> Project {
     project_with(tasks, &json!([]), &json!({}), &json!({}), actor, "main")
+}
+
+/// A project with `tasks`, worked on by `actor` in a working copy whose version control commits as `user` (none: it
+/// has no user)
+pub(super) fn project_of_user(tasks: &Value, actor: &str, user: Option<Person>) -> Project {
+    let records =
+        json!({"claims": {}, "completed": {}, "waiting": {}, "resolved": {}, "hints": {}});
+    let store = MemoryStore::new(tasks_of(tasks), Vec::new(), &Map::new())
+        .unwrap()
+        .with_claims(records.as_object().unwrap())
+        .with_here("/wt/main", "main");
+    let mut repository = FakeRepository::default();
+    repository.user = user;
+    MemoryRuntime::of(store)
+        .with_vcs("p1", repository.handle())
+        .at(NOW)
+        .open("p1")
+        .with_actor(Some(actor.into()))
 }
 
 /// A project in the worktree of `branch`, sharing `claims` (the clone's claims) with the others

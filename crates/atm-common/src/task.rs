@@ -30,7 +30,7 @@ use crate::ids::{
     TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
 };
 use crate::json_record::{Layout, json_record, lenient, lenient_list, lenient_object};
-use crate::{Actor, Instant, PullRequestRef};
+use crate::{Actor, Instant, Person, PullRequestRef};
 
 /// A task as the project holds it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -191,6 +191,20 @@ pub struct Task {
         skip_serializing_if = "Option::is_none"
     )]
     completed_by: Option<Actor>,
+    /// The person whose agent (or who, in a terminal) started its work: the working copy's user (ATM-900).
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    started_by_person: Option<Person>,
+    /// The person whose agent (or who) finished it.
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    completed_by_person: Option<Person>,
     #[serde(
         default,
         deserialize_with = "lenient",

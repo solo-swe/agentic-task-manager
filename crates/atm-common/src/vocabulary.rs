@@ -611,6 +611,7 @@ fn workflow_checked(info: &ProjectInfo, reading: &mut Reading) -> Result<()> {
             true,
             "\"forbid\" or {\"require\": [\"Co-Authored-By: ...\"]}",
         ),
+        ("shared", true, "true or false"),
     ];
     for (key, valid, expected) in checks {
         let refusal = || fail(format!("meta.workflow.{key} must be {expected}"));

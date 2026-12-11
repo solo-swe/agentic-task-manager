@@ -267,13 +267,17 @@ fn the_workflow_is_checked_when_set() {
             json!({"type": "direct", "trailers": "allow"}),
             "meta.workflow.trailers must be \"forbid\" or {\"require\": [\"Co-Authored-By: ...\"]}",
         ),
+        (
+            json!({"type": "direct", "shared": "yes"}),
+            "meta.workflow.shared must be true or false",
+        ),
     ] {
         assert_eq!(error(json!({"workflow": workflow})), message, "{workflow}");
     }
     assert!(
         Vocabulary::of_info(&info(json!({"workflow": {
             "type": "pull-request", "base": "main", "verify": false, "max_rounds": 3,
-            "commit_template": "x", "trailers": "forbid"
+            "commit_template": "x", "trailers": "forbid", "shared": true
         }})))
         .is_ok()
     );

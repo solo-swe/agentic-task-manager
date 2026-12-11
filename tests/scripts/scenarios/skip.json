@@ -112,6 +112,7 @@
               "updated_by": "alice",
               "started_at": "2026-05-01T10:00:00Z",
               "started_by": "alice",
+              "started_by_person": { "name": "atm test", "email": "test@example.com" },
               "skipped_at": "2026-05-01T10:10:00Z",
               "notes": [{ "at": "2026-05-01T10:10:00Z", "kind": "note", "text": "Skipped: Not needed", "by": "alice" }]
             },

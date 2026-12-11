@@ -5,11 +5,11 @@ use atm_db::working::ChangeData;
 
 use super::records::record_start;
 use super::worktrees::apply_resolutions;
-use super::{archived_tasks, last_archived};
+use super::{archived_tasks, last_archived, record_person};
 use crate::leases::expire;
 use crate::loop_rules::{Selection, next_task};
 use crate::project::Project;
-use crate::state::{StatusCommand, change_status};
+use crate::state::{Command, StatusCommand, change_status};
 
 /// What `atm loop next` found: the task (after its start, with `--claim`), its new claim, why there is none, and the
 /// claims that expired on the way.
@@ -41,6 +41,9 @@ pub fn next_task_for(
     let actor = project.actor().cloned();
     let agent = actor.as_ref();
     let now = project.now();
+    let person = claim
+        .then(|| project.vcs().and_then(|vcs| vcs.user()))
+        .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     project.change(|work: &mut ChangeData| {
@@ -83,6 +86,7 @@ pub fn next_task_for(
                 &in_archive,
                 &foreign,
             )?;
+            record_person(t, Command::Start, person.as_ref());
             if let Some(at) = work
                 .record
                 .tasks()

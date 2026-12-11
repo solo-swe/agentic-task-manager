@@ -30,9 +30,64 @@ fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &TaskId) -> Option<&'a mu
 }
 
 /// The expiry every change that reads claims begins with (ATM-681): the change's claims whose lease ran out by `now`
-/// are dropped, their tasks back to to do. Returns the expired claims.
+/// are dropped, their tasks back to to do; so are the claims here another working copy's start overtook (ATM-900,
+/// [`drop_overtaken_claims`]). Returns the expired claims.
 pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: Instant) -> Vec<Claim> {
+    let here = work.here().clone();
+    drop_overtaken_claims(&work.record, &mut work.coordination, &here, vocab);
     drop_expired_claims(&mut work.record, &mut work.coordination, vocab, now)
+}
+
+/// Drop the claims taken in this working copy whose task someone else has started since (ATM-900): on a shared
+/// branch, a pull merged another clone's start of the same task over this one's (the merge driver keeps the newer
+/// start), so the task is theirs. The task stays as the merge left it; the claim's agent hears of it when it next acts
+/// on it ([`overtaken`]). Returns the claims dropped.
+pub fn drop_overtaken_claims(
+    record: &ProjectRecord,
+    store: &mut CoordinationRecord,
+    here: &WorkLocation,
+    vocab: &Vocabulary,
+) -> Vec<Claim> {
+    let dropped: Vec<(TaskId, Claim)> = store
+        .claims()
+        .into_iter()
+        .filter_map(|claim| {
+            let task_id = claim.task()?.clone();
+            let task = record.task(&task_id)?;
+            let starter = task.started_by().filter(|by| **by != "")?;
+            let theirs = claim.worktree() == here.worktree.as_ref()
+                && task.kind(vocab) == Some(Kind::Active)
+                && claim.agent() != Some(starter);
+            theirs.then_some((task_id, claim))
+        })
+        .collect();
+    for (task_id, _) in &dropped {
+        store.remove_claim(task_id);
+    }
+    dropped.into_iter().map(|(_, claim)| claim).collect()
+}
+
+/// When `agent`, an agent, acts on `task_id` as its own work and the task is in progress by someone else: started in
+/// another working copy since this agent took it, its claim dropped ([`drop_overtaken_claims`]). An error that says
+/// so and how to go on (exit code 4); none for a person, who may finish anyone's task.
+#[must_use]
+pub fn overtaken(
+    record: &ProjectRecord,
+    vocab: &Vocabulary,
+    task_id: &TaskId,
+    agent: Option<&Actor>,
+) -> Option<Error> {
+    let agent = agent.filter(|agent| agent.is_agent())?;
+    let task = record.task(task_id)?;
+    let starter = task.started_by().filter(|by| **by != "")?;
+    if task.kind(vocab) != Some(Kind::Active) || starter == agent {
+        return None;
+    }
+    Some(Error::Conflict(format!(
+        "{task_id} is in progress by {starter}, who started it in another working copy (a pull merged their start): \
+         it is theirs, and your claim on it is dropped. Keep your commits, tell the user, and take the next task \
+         (`atm loop next --claim`)"
+    )))
 }
 
 /// Drop the claims whose lease ran out by `now`; their tasks in this working copy go back to to do, with a failure

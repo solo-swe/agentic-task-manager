@@ -65,6 +65,11 @@ task tell the user once: the branch it will push to, the commits already waiting
 with pushing, go on without pushing (as if no push flag was given), or stop. In `pull-request` projects the PR is the
 review, so there is nothing to ask.
 
+**On a shared branch** (`atm project workflow --json` says `"shared": true`; `atm docs shared` has the detail), several
+people's loops work on one branch, so the loop syncs around each task whatever its push flags: it pulls
+(`git pull --no-rebase`) before taking a task, commits `tasks.json` and pushes the start at once, and after finishing a
+task commits `tasks.json` once more and pushes it with the work (step 7). With `--no-commit` it can't: say so and stop.
+
 ## Locate tasks.json
 
 Before anything else (also for `--dry-run`):
@@ -159,6 +164,10 @@ while true:
     1. If --max is set and completed_count >= max → EXIT the loop
 
     2. GET the next task:
+       - On a shared branch, first `git pull --no-rebase`; after the claim below, push the start at once
+         (`git commit -m 'chore: start $TASK_ID' -- .agentic-task-manager/tasks.json`, `git push`; rejected: pull
+         and push again). A start the merge gave to someone else is refused from then on ("in progress by …", exit
+         code 4): leave it to them and continue with the next iteration (`atm docs shared`)
        - Without --pause: `atm loop next --claim --json [selection] [--type T]`
          This picks the next task of the selection by the loop's rule (to do, all dependencies done, not claimed
          by another agent; with --all the active sprint first, then the planned sprints in order, then the
@@ -247,6 +256,9 @@ while true:
        (The status change goes in with the next commit, like the commit's SHA.)
 
     7. BETWEEN TASKS:
+        - On a shared branch: commit the status the task ended in
+          (`git commit -m 'chore: $TASK_ID done' -- .agentic-task-manager/tasks.json`, or `in review`, `blocked`),
+          then `git pull --no-rebase` and `git push`, so the others' tasks waiting on it become ready
         - Whenever the watch ends (in a task too, not only here) and whenever atm says you have unread review events
           (`atm review inbox` shows them), answer each comment where it was made
           (`atm review reply CR-7 c9 --body '…'`; a fix is committed on its task, or on its own when `task` is

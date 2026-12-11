@@ -49,6 +49,51 @@ fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
     assert_eq!(field(&p, "T-1", "status"), json!("done"));
 }
 
+/// ATM-900: a start and a done record the person the working copy commits as, beside who ran them (an agent's
+/// session, or the person in a terminal); none without a user, and no other change records one
+#[test]
+fn start_and_done_record_the_working_copys_user_as_the_person() {
+    use super::test_support::project_of_user;
+    use atm_common::Person;
+    let ana = Person::of("Ana Lima", Some("ana@example.com"));
+    let tasks = json!([{"id": "T-1", "status": "todo"}, {"id": "T-2", "status": "todo"}]);
+    let ok = StatusCommand::Done {
+        note: None,
+        commit: None,
+    };
+    for actor in ["claude:a", "Ana Lima"] {
+        let mut p = project_of_user(&tasks, actor, ana.clone());
+        let started =
+            change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap();
+        assert_eq!(started.task.started_by_person(), ana.as_ref(), "{actor}");
+        assert_eq!(started.task.started_by().unwrap().to_string(), actor);
+        assert_eq!(started.task.completed_by_person(), None);
+        let done = change_task_status(&mut p, &ok, &tid("T-1"), None).unwrap();
+        assert_eq!(done.task.completed_by_person(), ana.as_ref(), "{actor}");
+        assert_eq!(
+            field(&p, "T-1", "completed_by_person"),
+            json!({"name": "Ana Lima", "email": "ana@example.com"})
+        );
+        // Another command records no one
+        change_task_status(&mut p, &plain(Command::Start), &tid("T-2"), None).unwrap();
+        let released = change_task_status(&mut p, &plain(Command::Release), &tid("T-2"), None);
+        let released = released.unwrap().task;
+        assert_eq!(
+            released.started_by_person(),
+            None,
+            "the attempt's person goes with it"
+        );
+    }
+    let mut nobody = project_of_user(&tasks, "claude:a", None);
+    let started = change_task_status(&mut nobody, &plain(Command::Start), &tid("T-1"), None);
+    let started = started.unwrap().task;
+    assert_eq!(started.started_by_person(), None);
+    assert_eq!(started.started_by().unwrap().to_string(), "claude:a");
+    let done = change_task_status(&mut nobody, &ok, &tid("T-1"), None).unwrap();
+    assert_eq!(done.task.completed_by_person(), None);
+    assert_eq!(field(&nobody, "T-1", "completed_by_person"), json!(null));
+}
+
 /// ATM-770, in a project in memory (ATM-929: it keeps its reviews in a store of its own): an agent's move to review
 /// waits on a code review; a person's doesn't
 #[test]

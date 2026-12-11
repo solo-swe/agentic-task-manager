@@ -44,7 +44,12 @@ atm project workflow --json
   the answer: `atm project workflow set <direct|pull-request>` (add `--base <branch>` if it isn't the remote's default
   branch), and commit the change on its own (`git commit -m "chore: set the atm workflow" -- .agentic-task-manager/tasks.json`).
 - Otherwise it has `type`, `base` (if missing, the remote's default branch: `git symbolic-ref --short
-  refs/remotes/origin/HEAD`, else `main`), `verify`, `max_rounds`, `commit_template` and `trailers`.
+  refs/remotes/origin/HEAD`, else `main`), `verify`, `max_rounds`, `commit_template`, `trailers` and `shared`.
+- **`"shared": true`:** several people work on one shared branch (`atm docs shared`). While the sprint goes on, a push
+  is of that branch, not the base, so Step 2's branch checks and Step 4 wait for the end of the sprint, when one person
+  merges it into the base as the workflow says. Before every push, commit `tasks.json` if it changed
+  (`git commit -m 'chore: task statuses' -- .agentic-task-manager/tasks.json`), then `git pull --no-rebase` (atm's merge
+  driver merges `tasks.json`), then push.
 
 If its instructions and `meta.workflow` disagree, follow the instructions and offer to update `meta` with `atm project workflow set`.
 

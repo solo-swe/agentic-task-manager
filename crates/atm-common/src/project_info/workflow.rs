@@ -163,6 +163,12 @@ pub struct Workflow {
         skip_serializing_if = "Option::is_none"
     )]
     trailers: Option<TrailerRule>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    shared: Option<bool>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -204,6 +210,20 @@ impl Workflow {
     #[must_use]
     pub fn trailers(&self) -> Option<&TrailerRule> {
         self.trailers.as_ref()
+    }
+
+    /// Whether several people work on one shared branch (ATM-900, ADR-014): the loops pull before taking a task, push
+    /// its start at once and push its done status with their work.
+    #[must_use]
+    pub fn shared(&self) -> Option<bool> {
+        self.shared
+    }
+
+    /// Whether the branch is shared is `shared`.
+    pub fn set_shared(&mut self, shared: bool) {
+        self.layout.forget("shared");
+        self.layout.place("shared");
+        self.shared = Some(shared);
     }
 
     /// Its type is `kind`.

@@ -11,7 +11,7 @@ use crate::ids::{
     TaskReference, TypeId,
 };
 use crate::vocabulary::{Kind, Vocabulary};
-use crate::{Actor, Instant, PullRequestRef};
+use crate::{Actor, Instant, Person, PullRequestRef};
 
 /// A list field's entries, none when the task has none.
 fn entries<T>(list: Option<&Vec<T>>) -> std::slice::Iter<'_, T> {
@@ -162,6 +162,19 @@ impl Task {
     #[must_use]
     pub fn completed_by(&self) -> Option<&Actor> {
         self.completed_by.as_ref()
+    }
+
+    /// The person whose agent (or who) started this round of its work (ATM-900): none before atm recorded one, or
+    /// where the working copy had no user.
+    #[must_use]
+    pub fn started_by_person(&self) -> Option<&Person> {
+        self.started_by_person.as_ref()
+    }
+
+    /// The person whose agent (or who) finished it.
+    #[must_use]
+    pub fn completed_by_person(&self) -> Option<&Person> {
+        self.completed_by_person.as_ref()
     }
 
     /// Who works or worked on it: who started it, or the `agent` of a file written before v4.

@@ -11238,22 +11238,23 @@
       "description": "A first, simple way for a few people, each with their own agents, to work on one project and one sprint. No people roster, pods, ownership or assignment: those are the later, advanced design ([ADR-011](docs/adr/ADR-011-supported-multi-user-workflows.md), [ADR-012](docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md), ATM-838, sprint *Advanced Multi-user*).\n\n## The workflow\n- The team works on one shared feature branch for the sprint, named outside CI's `dev/**` (for example `team/<sprint>`), so a push runs no CI.\n- Each person's loop pulls before starting a task and pushes after finishing it, so conflicts are small and resolved locally as they come (`tasks.json` by atm's merge driver, which every clone registers with `atm db init`).\n- At the end, one person pulls once more and merges the branch into the release branch (pull-request workflow: push, PR, CI, merge) or into main locally (direct workflow), resolves conflicts and pushes.\n\n## Who did it: the person, recorded at start and at done\nFrom now on (no backfill), a task records the **person** whose agent (or who, in a terminal) started it and finished it: their version-control user, **name and email**, beside the agent session atm records today. The dashboard shows the name only; the email is what identities match on later (ADR-012).\n- **At start** (`atm task state … in_progress`, `atm loop next --claim`): on a shared branch, others see after a pull whose task is in progress. It is the first step towards assignment: ADR-011's W4.1, starting a task makes it yours, and ADR-012's `assignee` starts from it.\n- **At done**: who did the task, for reports and the dashboard.\n- **From the `Vcs` abstraction**, not git directly (CR-241 c7): `atm-vcs` gives the working copy's user (name and email); `user_identity` in `crates/atm-lib/src/actor.rs` asks it instead of running `git config` itself. Without a configured user, nothing is recorded (the agent still is).\n- The fields go into the data model's schema (`crates/atm-common/schema/`), the generated TypeScript, `atm task details` and its `--json`, and the task details panel.\n\n## Design doc first\nWrite `docs/adr/ADR-013-simple-multi-user.md` (status, context, decision, consequences), short, covering the workflow above, the person recorded at start and done, and the problems it has to solve:\n1. **Two loops starting the same task.** `atm loop next` picks deterministically, and a start lives only in the local `tasks.json` until the next push. Proposed: the loop pulls before taking a task and pushes the start at once; a rejected push means pull, and if the task was taken meanwhile, release it and take the next.\n2. **Done is pushed a task late.** The done status goes in with the next commit; the loop commits `tasks.json` once more before each push, so others' dependents become ready.\n3. **Code reviews of a range on a shared branch** include others' commits: say what review modes work (`batch`, `none`, or a task's change as its own commits) and what atm would need for more.\n4. **Claims on another clone:** check in the code what atm does with a task in progress whose claim is another clone's (it must never send it back to to do), and fix it if it does.\n5. Smaller points: archiving by one person only, `blocked --on user` meaning anyone, shared files (changelog, version) written once in the release task.\n\nIt links ADR-011 and ADR-012 as the advanced design for later, and says which of their parts this one leaves out. The person's email in `tasks.json` is personal data in the repository: `docs/security-architecture.md` says so (it is already in every commit's author).\n\n## Then implement\nWhat the doc decides atm needs, as small as possible: the person at start and done; likely a loop option (or the skills' steps) to sync before taking a task and push the start, and committing the done status before a push. The skills (`skills/atm-loop-tasks`, `skills/atm-do-task`, `skills/atm-push`) and `docs/agent/` describe the shared-branch workflow.\n\n## Tests\n- Unit: the person recorded at start and at done, from a fake `Vcs`; none when the working copy has no user; an agent session and a person in a terminal.\n- The CLI suite (`tests/scripts/`): two clones of one repository with a shared branch, both looping; no task is started twice, a done task is visible to the other clone after one push and pull, with its person.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
-        "docs/adr/ADR-013-simple-multi-user.md",
         "skills/atm-loop-tasks/SKILL.md",
         "skills/atm-do-task/SKILL.md",
         "skills/atm-push/SKILL.md",
         "crates/atm-lib/src/actor.rs",
         "crates/atm-vcs/src/lib.rs",
         "crates/atm-common/schema",
-        "docs/security-architecture.md"
+        "docs/security-architecture.md",
+        "docs/adr/ADR-014-simple-multi-user.md",
+        "docs/agent/shared.md"
       ],
       "created_at": "2026-12-06T20:06:48Z",
-      "updated_at": "2026-12-06T20:12:28Z",
+      "updated_at": "2026-12-11T09:55:07Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11262,7 +11263,9 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "review": "async",
-      "number": 900
+      "number": 900,
+      "started_at": "2026-12-11T09:19:55Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf09bcc841df",
@@ -11350,15 +11353,15 @@
       "description": "As the design (`docs/ui-simplification-design.md`) says: the tab and sub-tab hierarchy goes. Tasks's Kanban, Dependencies and Task List, and each of Analysis's views, become top-level tabs, each with its own address (`src/lib/address.ts`, the routes; old addresses with a sub-tab still open the right tab). With a single tab enabled, its content shows directly, with no tab bar.\n\n## Tests\nUnit tests for the addresses (old and new), component tests for the tab bar (one tab: none shown; several), the e2e specs of the views that used sub-tabs; screenshots change, regenerated in the release task.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T00:25:22Z",
+      "updated_at": "2026-12-11T09:20:49Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11371,17 +11374,17 @@
       "from": [
         "IN-36"
       ],
-      "started_at": "2026-12-06T23:02:18Z",
-      "started_by": "claude:04f0ee31",
       "commit": "2a10fac3acb49edbcab58f8c972ea32c5d80d3a0",
       "code_reviews": [
         {
           "id": "01a24daf-25e2-73f2-a80f-0b2de54b5f69",
           "ref": "CR-280"
+        },
+        {
+          "id": "01a26467-86e4-732b-992a-a577eb8bc3d7",
+          "ref": "CR-322"
         }
       ],
-      "review_requested_at": "2026-12-06T23:27:33Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-06T23:27:33Z",
@@ -11394,9 +11397,63 @@
           "kind": "note",
           "text": "Approved: in CR-280 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T09:20:31Z",
+          "kind": "answer",
+          "text": "CR-280 approved this task with nothing open, but it came back as to do, and atm now asks an agent for a new review before done. Mark it done yourself (atm task state ATM-902 done), or say what is left? → Put it to review (the user, in the session).",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T09:20:36Z",
+          "kind": "review",
+          "text": "CR-322: Flat tabs, as approved in CR-280",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T09:20:43Z",
+          "kind": "note",
+          "text": "Approved: in CR-322 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T09:20:49Z",
+          "kind": "outcome",
+          "text": "Flat tabs, approved in CR-280 and again in CR-322. Nothing left.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-11T00:25:22Z"
+      "reviews": [
+        {
+          "from": "2026-12-06T23:27:33Z",
+          "to": "2026-12-11T00:25:22Z",
+          "outcome": "approved"
+        },
+        {
+          "from": "2026-12-11T09:20:36Z",
+          "to": "2026-12-11T09:20:43Z",
+          "outcome": "approved"
+        }
+      ],
+      "blocks": [
+        {
+          "from": "2026-12-11T09:19:54Z",
+          "to": "2026-12-11T09:20:31Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-11T09:19:31Z",
+          "to": "2026-12-11T09:19:54Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-11T09:20:31Z",
+      "started_by": "claude:04883633",
+      "review_requested_at": "2026-12-11T09:20:36Z",
+      "completed_at": "2026-12-11T09:20:49Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0bf026b84a",
@@ -14846,13 +14903,13 @@
       "description": "`Task::files()` (atm-common, `task/reading.rs`) returns only the paths in the task's `files` list. It should also return every file path named in the task's description and notes, all combined and without duplicates.\n\n- **Scanning:** find the file paths written in the description and in each note's text, as `atm docs tasks` says task text links files (in backticks, or as Markdown links to a repository path). Keep only those that read as project paths (`ProjectPath`): no URLs, no absolute paths, no `..`.\n- **Order:** the set `files` first, as they are, then the scanned ones in the order they first appear. Each path once.\n- **Return type:** it now returns an owned list rather than an iterator over the stored ones. Check every caller (component auto-detection, the claim's file checks, `vcs commit`'s `--dir` refusal, the dashboard's views, `task details`) and decide, caller by caller, whether it wants the full list or only the set files. Writing the task must still store only the set files.\n- **Tests:** unit-test the cases: none, only set, only mentioned, both, duplicated, the same path in the description and a note, malformed or outside paths ignored, and a path inside a code block.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/task/reading.rs"
       ],
       "created_at": "2026-12-11T08:00:37Z",
-      "updated_at": "2026-12-11T09:02:37Z",
+      "updated_at": "2026-12-11T09:18:52Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -14882,11 +14939,23 @@
           "kind": "review",
           "text": "CR-321: A task's files include the paths its text mentions",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T09:18:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-321 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T09:18:52Z",
+          "kind": "outcome",
+          "text": "A task’s files are those listed, then the paths its description and notes mention (inline code, inline and reference links), each once. Approved in CR-321.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-11T08:55:16Z",
       "started_by": "claude:04883633",
-      "commit": "46b4faec7bdab59b7743cd423fdb85654d562cc9",
+      "commit": "ab72cd195290c94c89cdf7c1830510a266cfc730",
       "code_reviews": [
         {
           "id": "01a26457-1369-7675-bb7e-82631dc73077",
@@ -14894,7 +14963,15 @@
         }
       ],
       "review_requested_at": "2026-12-11T09:02:37Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-11T09:02:37Z",
+          "to": "2026-12-11T09:18:44Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T09:18:52Z",
+      "completed_by": "claude:04883633"
     }
   ]
 }

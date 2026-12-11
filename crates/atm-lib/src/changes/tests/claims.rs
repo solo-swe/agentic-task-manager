@@ -49,6 +49,78 @@ fn a_free_task_is_claimed_with_this_working_copys_branch_and_worktree_and_a_leas
     assert_eq!(started.task.started_at(), Some(NOW));
 }
 
+/// ATM-900: a pull merged another working copy's start of a task claimed here (the newer start wins). The claim here is
+/// dropped, the task left theirs, and its agent told when it acts on it as its own; a person may still finish it, and a
+/// claim taken in another worktree of this clone is that worktree's to judge
+#[test]
+fn a_claim_another_working_copys_start_overtook_is_dropped_and_its_agent_told() {
+    let tasks = json!([
+        {"id": "T-1", "status": "in_progress", "started_by": "claude:b"},
+        {"id": "T-2", "status": "todo"}
+    ]);
+    let claims = json!({"T-1": held("T-1", "claude:a", "main", 600)});
+    for change in [plain(Command::Done), plain(Command::Release), block()] {
+        let command = change.command();
+        let mut a = project_in(&tasks, "claude:a", "main", &claims);
+        let error = change_task_status(&mut a, &change, &tid("T-1"), None).unwrap_err();
+        assert_eq!(error.code(), 4, "{command:?}");
+        assert!(
+            error.to_string().starts_with(
+                "T-1 is in progress by claude:b, who started it in another working copy"
+            ),
+            "{command:?}: {error}"
+        );
+        assert!(records(&a, "claims").is_empty(), "{command:?}: dropped");
+        assert_eq!(field(&a, "T-1", "status"), json!("in_progress"));
+        assert_eq!(field(&a, "T-1", "started_by"), json!("claude:b"));
+    }
+    // A review's move into review isn't refused: a review covers its tasks whoever started them
+    let mut reviewing = project_in(&tasks, "claude:a", "main", &claims);
+    let review = StatusCommand::Review { note: None };
+    super::super::move_task_status(&mut reviewing, &review, &tid("T-1"), None).unwrap();
+    assert_eq!(field(&reviewing, "T-1", "status"), json!("in_review"));
+    // Any change drops it, a heartbeat says why
+    let mut a = project_in(&tasks, "claude:a", "main", &claims);
+    change_task_status(&mut a, &plain(Command::Start), &tid("T-2"), None).unwrap();
+    assert!(!records(&a, "claims").contains_key("T-1"));
+    let mut beat = project_in(&tasks, "claude:a", "main", &claims);
+    let error = crate::claims::renew_lease(&mut beat, &tid("T-1"), true).unwrap_err();
+    assert!(
+        error.to_string().contains("is in progress by claude:b"),
+        "{error}"
+    );
+    // A person finishes it
+    let mut ana = project_in(&tasks, "Ana", "main", &claims);
+    change_task_status(&mut ana, &plain(Command::Done), &tid("T-1"), None).unwrap();
+    assert_eq!(field(&ana, "T-1", "status"), json!("done"));
+    // Taken in another worktree: kept
+    let elsewhere = json!({"T-1": held("T-1", "claude:a", "feature", 600)});
+    let mut here = project_in(&tasks, "claude:c", "main", &elsewhere);
+    change_task_status(&mut here, &plain(Command::Start), &tid("T-2"), None).unwrap();
+    assert!(records(&here, "claims").contains_key("T-1"));
+}
+
+/// The claim's own agent, or a task started by no one named: nothing overtook it
+#[test]
+fn a_claim_whose_task_its_own_agent_or_no_one_started_is_kept() {
+    let claims = json!({"T-1": held("T-1", "claude:a", "main", 600)});
+    for task in [
+        json!({"id": "T-1", "status": "in_progress", "started_by": "claude:a"}),
+        json!({"id": "T-1", "status": "in_progress"}),
+        json!({"id": "T-1", "status": "in_progress", "started_by": ""}),
+        json!({"id": "T-1", "status": "in_review", "started_by": "claude:b"}),
+    ] {
+        let tasks = json!([task, {"id": "T-2", "status": "todo"}]);
+        let mut a = project_in(&tasks, "claude:a", "main", &claims);
+        change_task_status(&mut a, &plain(Command::Start), &tid("T-2"), None).unwrap();
+        assert!(records(&a, "claims").contains_key("T-1"), "{task}");
+    }
+    let tasks = json!([{"id": "T-1", "status": "in_progress", "started_by": "claude:a"}]);
+    let mut a = project_in(&tasks, "claude:a", "main", &claims);
+    change_task_status(&mut a, &plain(Command::Done), &tid("T-1"), None).unwrap();
+    assert_eq!(field(&a, "T-1", "status"), json!("done"));
+}
+
 #[test]
 fn a_task_another_agent_holds_is_refused_to_every_command_that_changes_it() {
     let tasks = json!([{"id": "T-1", "status": "in_progress"}]);
