@@ -169,6 +169,19 @@ fn title(item: &InboxItem) -> String {
     title
 }
 
+/// A value as a line shows it: blank when there is none
+fn or_blank(value: Option<impl std::fmt::Display>) -> String {
+    value.map(|v| v.to_string()).unwrap_or_default()
+}
+
+/// The keys of an injected item's tasks, as a line lists them: `ATM-760, ATM-761`
+fn task_keys(item: &InboxItem) -> String {
+    item.tasks()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// What an injected item's tasks are now, as one line's end: `ATM-760 (done), ATM-761 (in_progress)`; a task not
 /// found says so (ATM-773). Without their states, their keys.
 fn tasks_line(shown: &ShownItem) -> String {
@@ -178,7 +191,7 @@ fn tasks_line(shown: &ShownItem) -> String {
             .map(|s| {
                 let key = s.key();
                 if s.found() {
-                    format!("{key} ({})", s.status().unwrap_or_default())
+                    format!("{key} ({})", or_blank(s.status()))
                 } else {
                     format!("{key} (not found)")
                 }
@@ -186,7 +199,7 @@ fn tasks_line(shown: &ShownItem) -> String {
             .collect::<Vec<_>>()
             .join(", ");
     }
-    shown.item.tasks().collect::<Vec<_>>().join(", ")
+    task_keys(&shown.item)
 }
 
 /// One line per item: its ID, its state, its title, what became of it, and its thread's state (ATM-810): a question
@@ -223,20 +236,20 @@ fn print_thread(item: &InboxItem) {
     for reply in item.thread() {
         let kind = match reply.kind {
             Some(ReplyKind::Answer) => {
-                format!("answer to {}", reply.answers.as_deref().unwrap_or_default())
+                format!("answer to {}", or_blank(reply.answers.as_ref()))
             }
             Some(ReplyKind::Question) if reply.open => "question (open)".into(),
             Some(kind) => kind.as_str().to_string(),
             None => String::new(),
         };
-        let from = match reply.from_project.as_deref() {
-            None | Some("") => String::new(),
+        let from = match &reply.from_project {
+            None => String::new(),
             Some(project) => format!(", from {project}"),
         };
         println!(
             "  {}  {kind} · {}{from} · {}",
-            reply.id,
-            reply.by,
+            or_blank(reply.id.as_ref()),
+            or_blank(reply.by.as_ref()),
             time_text(reply.at)
         );
         for text in reply.body.lines() {
@@ -376,24 +389,21 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
     println!(
         "  created {} by {}{}",
         time_text(item.created_at()),
-        item.created_by().unwrap_or_default(),
+        or_blank(item.created_by()),
         match item.from_project() {
-            None | Some("") => String::new(),
+            None => String::new(),
             Some(from) => format!(", from {from}"),
         }
     );
     if let Some(decided_at) = item.decided_at() {
-        println!(
-            "  decided {decided_at} by {}",
-            item.decided_by().unwrap_or_default()
-        );
+        println!("  decided {decided_at} by {}", or_blank(item.decided_by()));
     }
     for state in shown.task_states.iter().flatten() {
         if state.found() {
             println!(
                 "  {}  {}  {}{}",
                 state.key(),
-                state.status().unwrap_or_default(),
+                or_blank(state.status()),
                 state.name().unwrap_or_default(),
                 if state.archived() { " (archived)" } else { "" }
             );
@@ -550,7 +560,7 @@ fn inject(
         .map(|t| project.working_task(t))
         .collect::<Result<Vec<_>>>()?;
     let item = inbox::inject(project, &item, &tasks, note)?;
-    let keys = item.item.tasks().collect::<Vec<_>>().join(", ");
+    let keys = task_keys(&item.item);
     report(ctx, &item, &format!("injected → {keys}"));
     Ok(())
 }

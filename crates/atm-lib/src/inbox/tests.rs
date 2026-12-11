@@ -77,7 +77,7 @@ fn ids(listed: &InboxPage) -> Vec<String> {
     listed
         .items
         .iter()
-        .map(|i| i.item.id().to_string())
+        .filter_map(|i| i.item.id().map(ToString::to_string))
         .collect()
 }
 
@@ -913,7 +913,10 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
     )
     .unwrap();
     assert_eq!(
-        (answer.id.as_str(), answer.answers.as_deref()),
+        (
+            answer.id.as_str(),
+            answer.answers.as_ref().map(ReplyId::as_str)
+        ),
         ("r3", Some("r2"))
     );
     let shown = show(&requester, "IN-1").unwrap();
@@ -1109,11 +1112,12 @@ fn who_may_reply_and_when_as_the_design_says() {
 /// The project's one item moved to `state`, as a decision would leave it
 fn set_state(p: &mut Project, state: &str) {
     let at = atm_common::Instant::parse("2026-11-24T10:00:00Z").unwrap();
+    let person = atm_common::Actor::named(PERSON);
     p.change(|work| {
         let item = work.inbox()?.item_mut(1).expect("the one item");
         match state {
-            "discarded" => item.discard("no", PERSON, at),
-            "injected" => item.inject(&["T-1".to_string()], PERSON, at),
+            "discarded" => item.discard("no", &person, at),
+            "injected" => item.inject(&[TaskHandle::parse("T-1")?], &person, at),
             other => panic!("no decision leaves an item {other}"),
         }
         Ok(())
@@ -1340,8 +1344,8 @@ fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
         .map(|a| {
             (
                 a.project.to_string(),
-                a.project_name,
-                a.item.item.id().to_string(),
+                a.project_name.to_string(),
+                ItemId::numbered(a.item.item.number()).to_string(),
             )
         })
         .collect();
@@ -1422,7 +1426,7 @@ fn the_page_s_reply_is_a_reply_of_the_kind_named_as_the_one_acting_here() {
         ("r1", ReplyKind::Question)
     );
     let answer = reply_to(&mut p, "IN-1", &new("answer", Some("r1"))).unwrap();
-    assert_eq!(answer.answers.as_deref(), Some("r1"));
+    assert_eq!(answer.answers.as_ref().map(ReplyId::as_str), Some("r1"));
     assert_eq!(
         answer.from_project, None,
         "the page answers from this project, never as the item's origin"

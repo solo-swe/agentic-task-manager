@@ -16,7 +16,7 @@ use std::time::Duration;
 use atm_common::inbox::{InboxItem, item_key};
 use atm_common::vocabulary::Kind;
 use atm_common::{
-    Date, Error, Instant, ProjectId, ProjectKey, Release, Result, Sprint, SprintState, Task,
+    Date, Error, Instant, ItemId, ProjectId, ProjectKey, Release, Result, Sprint, SprintState, Task,
 };
 use serde::Serialize;
 
@@ -220,7 +220,7 @@ pub struct InboxEvent {
     pub at: Instant,
     /// `added`, or the state it was decided into.
     pub kind: &'static str,
-    pub id: String,
+    pub id: ItemId,
     /// Its name (`ATM-IN-3`, ATM-831).
     pub key: String,
 }
@@ -469,7 +469,7 @@ fn inbox_in(
     let event = |at: Instant, kind: &'static str, item: &InboxItem| InboxEvent {
         at,
         kind,
-        id: item.id().to_string(),
+        id: ItemId::numbered(item.number()),
         key: item_key(project_key, item.number()),
     };
     let within = |time: Option<Instant>| time.filter(|t| window.holds(*t));
@@ -693,7 +693,7 @@ pub fn lines(timeline: &Timeline) -> Vec<(Instant, String)> {
         // By its name (ATM-831), else its ID
         let name = Some(item.key.as_str())
             .filter(|k| !k.is_empty())
-            .unwrap_or(&item.id);
+            .unwrap_or(item.id.as_str());
         lines.push((item.at, format!("inbox {}: {name}", item.kind)));
     }
     // The window's own events only: a sprint or a review that began before it is drawn across it, but its start isn't

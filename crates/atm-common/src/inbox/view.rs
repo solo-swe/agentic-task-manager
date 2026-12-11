@@ -5,7 +5,10 @@
 use serde::{Serialize, Serializer};
 
 use super::{InboxItem, ReplyKind, item_key};
-use crate::{Instant, ProjectKey};
+use crate::vocabulary::Kind;
+use crate::{
+    Actor, Instant, ProjectKey, ProjectReference, ReplyId, SprintId, StatusId, TaskHandle,
+};
 
 /// What a task an injected item became is now (ATM-773).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -13,45 +16,45 @@ use crate::{Instant, ProjectKey};
 pub enum TaskState {
     /// A task of the item's own project, its archive included.
     Own {
-        key: String,
+        key: TaskHandle,
         found: bool,
         name: String,
-        status: Option<String>,
+        status: Option<StatusId>,
         /// Its status's kind; an archived task is done, unless skipped.
-        kind: Option<String>,
+        kind: Option<Kind>,
         archived: bool,
         /// Its sprint, when it is in one (ATM-798).
         #[serde(skip_serializing_if = "Option::is_none")]
-        sprint: Option<String>,
+        sprint: Option<SprintId>,
     },
     /// A task of another registered project, read as that project has it (ADR-007 §7).
     Elsewhere {
-        key: String,
+        key: TaskHandle,
         found: bool,
         /// That project's name.
         project: Option<String>,
         name: Option<String>,
-        status: Option<String>,
-        kind: Option<String>,
+        status: Option<StatusId>,
+        kind: Option<Kind>,
         archived: bool,
     },
     /// No task atm can find by that key.
-    Missing { key: String, found: bool },
+    Missing { key: TaskHandle, found: bool },
 }
 
 impl TaskState {
     /// A key no task is found by.
     #[must_use]
-    pub fn missing(key: &str) -> Self {
+    pub fn missing(key: &TaskHandle) -> Self {
         Self::Missing {
-            key: key.to_string(),
+            key: key.clone(),
             found: false,
         }
     }
 
     /// The key the item names the task by.
     #[must_use]
-    pub fn key(&self) -> &str {
+    pub fn key(&self) -> &TaskHandle {
         match self {
             Self::Own { key, .. } | Self::Elsewhere { key, .. } | Self::Missing { key, .. } => key,
         }
@@ -65,9 +68,9 @@ impl TaskState {
 
     /// The task's status, when it was found and has one.
     #[must_use]
-    pub fn status(&self) -> Option<&str> {
+    pub fn status(&self) -> Option<&StatusId> {
         match self {
-            Self::Own { status, .. } | Self::Elsewhere { status, .. } => status.as_deref(),
+            Self::Own { status, .. } | Self::Elsewhere { status, .. } => status.as_ref(),
             Self::Missing { .. } => None,
         }
     }
@@ -95,18 +98,18 @@ impl TaskState {
 /// One reply of an item's thread, as it reads now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadReply {
-    /// Its ID in the thread: `r3`.
-    pub id: String,
+    /// Its ID in the thread (`r3`); none when the file gives none that is one.
+    pub id: Option<ReplyId>,
     /// What it is; none for a kind this atm doesn't know.
     pub kind: Option<ReplyKind>,
-    pub by: String,
+    pub by: Option<Actor>,
     /// When it was written; none when the file's stamp isn't a time.
     pub at: Option<Instant>,
     pub body: String,
     /// The question an answer answers.
-    pub answers: Option<String>,
+    pub answers: Option<ReplyId>,
     /// The project it came from, when that isn't the item's own.
-    pub from_project: Option<String>,
+    pub from_project: Option<ProjectReference>,
     /// For a question: whether no answer names it yet.
     pub open: bool,
 }
@@ -175,7 +178,7 @@ struct ItemPage<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     task_states: Option<&'a [TaskState]>,
     waiting_on_requester: bool,
-    open_questions: Vec<String>,
+    open_questions: Vec<ReplyId>,
 }
 
 impl Serialize for ShownItem {

@@ -11,7 +11,8 @@
 //!   still names the old number). As the tasks' renumbering, it is no conflict: the merge goes on.
 //! - `next` is past every item kept.
 
-use atm_common::inbox::{INBOX_VERSION, InboxState, item_id, item_number, reply_id, reply_number};
+use atm_common::inbox::{INBOX_VERSION, InboxState, item_number, reply_number};
+use atm_common::{ItemId, ReplyId};
 use serde_json::{Map, Value, json};
 
 /// The next free number of a version git handed over, which may be no inbox atm would read: its `next`, or past
@@ -106,7 +107,7 @@ fn merged_replies(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Opt
         .max()
         .map_or(1, |n| n + 1);
     for (number, mut reply) in (next..).zip(later) {
-        reply["id"] = json!(reply_id(number));
+        reply["id"] = json!(ReplyId::numbered(number));
         merged.push(reply);
     }
     // Oldest first, as written
@@ -199,7 +200,7 @@ pub fn merge_inbox(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<St
         .unwrap_or(1);
     for mut item in moved {
         let old = text(&item, "id");
-        let new = item_id(next);
+        let new = ItemId::numbered(next).to_string();
         next += 1;
         notes.push(format!(
             "{old} was added on both branches: theirs is now {new}"

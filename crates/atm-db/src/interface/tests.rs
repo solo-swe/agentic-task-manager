@@ -81,14 +81,19 @@ fn claimed(store: &dyn Store) -> Vec<String> {
 
 fn inbox_ids(store: &dyn Store, archived: bool) -> Vec<String> {
     let inbox = store.inbox(archived).unwrap();
-    inbox.items().iter().map(|i| i.id().to_string()).collect()
+    inbox
+        .items()
+        .iter()
+        .filter_map(|i| i.id().map(ToString::to_string))
+        .collect()
 }
 
 /// A discarded item, so it may be moved into the inbox's archive.
 fn discarded(number: u64) -> InboxItem {
     let at = atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap();
-    let mut item = InboxItem::new(number, "x", "Ada", at, None);
-    item.discard("no", "Ada", at);
+    let ada = atm_common::Actor::named("Ada");
+    let mut item = InboxItem::new(number, "x", &ada, at, None);
+    item.discard("no", &ada, at);
     item
 }
 
@@ -282,7 +287,7 @@ fn the_inbox_and_its_archive_are_kept_and_read_back(store: &mut dyn Store) {
     // Moved into the archive: in it, and out of the inbox
     store
         .change(&mut |work| {
-            let moving = work.inbox()?.take(|item| item.id() == "IN-1");
+            let moving = work.inbox()?.take(|item| item.number() == 1);
             work.moving_into_inbox_archive();
             work.inbox_archive()?.take_in(moving);
             Ok(())

@@ -114,7 +114,7 @@ fn an_item_added_is_the_last_and_the_next_number_is_past_it() {
     read.add(InboxItem::new(
         number,
         "an idea",
-        "Ada",
+        &crate::Actor::named("Ada"),
         Instant::parse("2026-12-09T10:00:00Z").unwrap(),
         None,
     ));
@@ -125,9 +125,11 @@ fn an_item_added_is_the_last_and_the_next_number_is_past_it() {
         (&written["version"], &written["next"]),
         (&json!(1), &json!(3))
     );
-    read.item_mut(2)
-        .expect("the new one")
-        .discard("no", "Ada", Instant::EPOCH);
+    read.item_mut(2).expect("the new one").discard(
+        "no",
+        &crate::Actor::named("Ada"),
+        Instant::EPOCH,
+    );
     assert_eq!(read.items()[1].state(), InboxState::Discarded);
     assert!(read.item_mut(7).is_none());
 }

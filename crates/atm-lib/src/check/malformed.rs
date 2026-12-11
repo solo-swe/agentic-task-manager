@@ -7,7 +7,7 @@
 use atm_common::inbox::Inbox;
 use atm_common::quote::quoted;
 use atm_common::{
-    CoordinationRecord, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
+    CoordinationRecord, ItemId, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
     SettingsPlace, Task, Vocabulary,
 };
 
@@ -123,7 +123,7 @@ pub(super) fn check_task(record: &str, task: &Task, errors: &mut Vec<String>) {
 pub(super) fn check_inbox(inbox: &Inbox, errors: &mut Vec<String>) {
     report("the inbox", &inbox.malformed_fields(), errors);
     for item in inbox.items() {
-        let record = format!("the inbox's {}", item.id());
+        let record = format!("the inbox's {}", ItemId::numbered(item.number()));
         report(&record, &item.malformed_fields(), errors);
         for (at, field) in item.malformed_reply_fields() {
             report(&format!("{record}, reply {at}"), [&field], errors);

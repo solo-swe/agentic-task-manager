@@ -5,7 +5,7 @@
 //! ([`atm_common::inbox::Inbox::read`]) and a workspace's entry its address.
 
 use atm_common::inbox::Inbox;
-use atm_common::{CoordinationRecord, MalformedField, StatusId, Task, TaskId, TypeId};
+use atm_common::{CoordinationRecord, ItemId, MalformedField, StatusId, Task, TaskId, TypeId};
 
 use super::malformed::coordination_entry;
 
@@ -50,7 +50,7 @@ pub(super) fn check_inbox(inbox: &Inbox, errors: &mut Vec<String>) {
         if lacks(Some(item.text()), "text", &item.malformed_fields()) {
             errors.push(format!(
                 "the inbox's {}: needs a 'text' (a non-empty string)",
-                item.id()
+                ItemId::numbered(item.number())
             ));
         }
     }

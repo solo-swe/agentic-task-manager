@@ -131,13 +131,14 @@ fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
     store
         .change(&mut |work| {
             let at = atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap();
-            let mut item = InboxItem::new(1, "x", "Ada", at, None);
-            item.discard("no", "Ada", at);
+            let ada = atm_common::Actor::named("Ada");
+            let mut item = InboxItem::new(1, "x", &ada, at, None);
+            item.discard("no", &ada, at);
             work.inbox()?.add(item);
             Ok(())
         })
         .unwrap();
-    assert_eq!(store.inbox(false).unwrap().items()[0].id(), "IN-1");
+    assert_eq!(store.inbox(false).unwrap().items()[0].number(), 1);
     // Moved into the archive: in it, and out of the inbox
     store
         .change(&mut |work| {
@@ -148,7 +149,7 @@ fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
         })
         .unwrap();
     assert_eq!(store.inbox(false).unwrap().items(), []);
-    assert_eq!(store.inbox(true).unwrap().items()[0].id(), "IN-1");
+    assert_eq!(store.inbox(true).unwrap().items()[0].number(), 1);
     assert!(store.paths().inbox_archive().is_file());
 }
 

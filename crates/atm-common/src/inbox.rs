@@ -4,7 +4,7 @@
 //! no store or rule needs: the files' names, the shape of an ID, the limits, the states. The rules (who may move an
 //! item, from which state) are atm-lib's `inbox`; the files, atm-db's.
 
-use crate::{Error, ProjectKey, Result};
+use crate::{Error, ItemId, ProjectKey, Result};
 
 mod item;
 mod record;
@@ -25,11 +25,11 @@ pub const MAX_TEXT: usize = 20_000;
 /// A discard's reason, at most (characters), as a note is.
 pub const MAX_REASON: usize = 500;
 /// An item's ID prefix: `IN-12`.
-const PREFIX: &str = "IN-";
+pub(crate) const ITEM_PREFIX: &str = "IN-";
 /// An item's replies, at most (docs/inbox-replies-design.md §2, ATM-810).
 pub const MAX_REPLIES: usize = 200;
 /// A reply's ID prefix, per item: `r3`.
-const REPLY_PREFIX: &str = "r";
+pub(crate) const REPLY_PREFIX: &str = "r";
 
 /// What a reply on an item is (docs/inbox-replies-design.md §1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -64,12 +64,6 @@ impl ReplyKind {
             _ => None,
         }
     }
-}
-
-/// The ID of an item's reply number `n`: `r3`.
-#[must_use]
-pub fn reply_id(n: u64) -> String {
-    format!("{REPLY_PREFIX}{n}")
 }
 
 /// The number a reply ID names (`r3`), or none for anything else (`r0`, `R3`, `r`, `3`).
@@ -141,19 +135,13 @@ impl InboxState {
     }
 }
 
-/// The ID of item number `n`: `IN-12`.
-#[must_use]
-pub fn item_id(n: u64) -> String {
-    format!("{PREFIX}{n}")
-}
-
 /// The number an item ID names (`IN-12`, `in-12`), or none for anything else (`IN-0`, `IN-x`, `T-12`).
 #[must_use]
 pub fn item_number(id: &str) -> Option<u64> {
     let rest = id
-        .get(..PREFIX.len())?
-        .eq_ignore_ascii_case(PREFIX)
-        .then(|| &id[PREFIX.len()..])?;
+        .get(..ITEM_PREFIX.len())?
+        .eq_ignore_ascii_case(ITEM_PREFIX)
+        .then(|| &id[ITEM_PREFIX.len()..])?;
     if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) || rest.starts_with('0') {
         return None;
     }
@@ -165,8 +153,8 @@ pub fn item_number(id: &str) -> Option<u64> {
 #[must_use]
 pub fn item_key(project_key: Option<&ProjectKey>, n: u64) -> String {
     match project_key {
-        Some(key) => format!("{}-{PREFIX}{n}", key.as_str()),
-        None => item_id(n),
+        Some(key) => format!("{}-{ITEM_PREFIX}{n}", key.as_str()),
+        None => ItemId::numbered(n).to_string(),
     }
 }
 
@@ -242,7 +230,8 @@ mod tests {
 
     #[test]
     fn an_item_id_is_in_and_a_number_from_one_in_any_case() {
-        assert_eq!(item_id(12), "IN-12");
+        assert_eq!(ItemId::numbered(12), "IN-12");
+        assert_eq!(ItemId::parse("in-12").unwrap().number(), 12);
         for (id, n) in [("IN-12", Some(12)), ("in-3", Some(3)), ("In-1", Some(1))] {
             assert_eq!(item_number(id), n, "{id}");
         }
@@ -307,7 +296,8 @@ mod tests {
 
     #[test]
     fn reply_ids_kinds_and_bodies() {
-        assert_eq!(reply_id(3), "r3");
+        assert_eq!(crate::ReplyId::numbered(3), "r3");
+        assert_eq!(crate::ReplyId::parse("r12").unwrap().number(), 12);
         for (id, n) in [("r1", Some(1)), ("r12", Some(12))] {
             assert_eq!(reply_number(id), n, "{id}");
         }

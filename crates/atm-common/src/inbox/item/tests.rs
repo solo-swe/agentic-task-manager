@@ -1,17 +1,37 @@
 //! An item read by what it is, moved between its states by what each move records, its thread of replies, and what
 //! atm serves of it beside what the file keeps.
 
+use std::sync::LazyLock;
+
 use serde_json::{Value, json};
 
 use super::{InboxItem, InboxReply, NewReply};
-use crate::Instant;
 use crate::inbox::{InboxState, ReplyKind, ShownItem, TaskState};
+use crate::{Actor, Instant, ItemId, ProjectReference, ReplyId, TaskHandle};
 
 const AT: &str = "2026-12-09T10:00:00Z";
 const LATER: &str = "2026-12-10T10:00:00Z";
 
+static ADA: LazyLock<Actor> = LazyLock::new(|| actor("Ada"));
+
 fn at(text: &str) -> Instant {
     Instant::parse(text).unwrap()
+}
+
+fn actor(name: &str) -> Actor {
+    Actor::named(name)
+}
+
+fn project(reference: &str) -> ProjectReference {
+    ProjectReference::parse(reference).unwrap()
+}
+
+fn task(handle: &str) -> TaskHandle {
+    TaskHandle::parse(handle).unwrap()
+}
+
+fn reply(id: &str) -> ReplyId {
+    ReplyId::parse(id).unwrap()
 }
 
 fn item(stored: Value) -> InboxItem {
@@ -52,7 +72,7 @@ fn with_thread(state: &str) -> InboxItem {
 fn note(body: &str) -> NewReply<'_> {
     NewReply {
         kind: ReplyKind::Note,
-        by: "Ada",
+        by: &ADA,
         at: at(LATER),
         body,
         answers: None,
@@ -62,7 +82,7 @@ fn note(body: &str) -> NewReply<'_> {
 
 #[test]
 fn a_new_item_is_open_with_who_noted_it_when_and_where_it_came_from() {
-    let own = InboxItem::new(12, "an idea", "Ada", at(AT), None);
+    let own = InboxItem::new(12, "an idea", &actor("Ada"), at(AT), None);
     assert_eq!(
         serde_json::to_string(&own).unwrap(),
         r#"{"id":"IN-12","text":"an idea","state":"created","created_at":"2026-12-09T10:00:00Z","created_by":"Ada","updated_at":"2026-12-09T10:00:00Z"}"#
@@ -75,10 +95,22 @@ fn a_new_item_is_open_with_who_noted_it_when_and_where_it_came_from() {
             own.created_by(),
             own.from_project()
         ),
-        ("IN-12", 12, InboxState::Created, Some("Ada"), None)
+        (
+            Some(&ItemId::numbered(12)),
+            12,
+            InboxState::Created,
+            Some(&*ADA),
+            None
+        )
     );
-    let foreign = InboxItem::new(3, "a finding", "claude:1", at(AT), Some("LFB"));
-    assert_eq!(foreign.from_project(), Some("LFB"));
+    let foreign = InboxItem::new(
+        3,
+        "a finding",
+        &actor("claude:1"),
+        at(AT),
+        Some(&project("LFB")),
+    );
+    assert_eq!(foreign.from_project(), Some(&project("LFB")));
     assert_eq!(stored(&foreign)["from_project"], "LFB");
 }
 
@@ -96,8 +128,8 @@ fn what_an_item_doesnt_have_is_absent() {
 
 #[test]
 fn an_edit_changes_the_text_and_records_who_and_when() {
-    let mut open = InboxItem::new(1, "an idea", "Ada", at(AT), None);
-    open.edit("a better idea", "Grace", at(LATER));
+    let mut open = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), None);
+    open.edit("a better idea", &actor("Grace"), at(LATER));
     assert_eq!(
         stored(&open),
         json!({
@@ -109,8 +141,8 @@ fn an_edit_changes_the_text_and_records_who_and_when() {
 
 #[test]
 fn a_discard_records_its_reason_and_a_restore_takes_the_decision_away() {
-    let mut open = InboxItem::new(1, "an idea", "Ada", at(AT), None);
-    open.discard("a duplicate", "claude:1", at(LATER));
+    let mut open = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), None);
+    open.discard("a duplicate", &actor("claude:1"), at(LATER));
     assert_eq!(open.state(), InboxState::Discarded);
     assert_eq!(open.decided_at(), Some(at(LATER)));
     let written = stored(&open);
@@ -122,7 +154,7 @@ fn a_discard_records_its_reason_and_a_restore_takes_the_decision_away() {
         ),
         (&json!("a duplicate"), &json!("claude:1"), &json!(LATER))
     );
-    open.restore("Ada", at(AT));
+    open.restore(&actor("Ada"), at(AT));
     assert_eq!(
         stored(&open),
         json!({
@@ -134,10 +166,17 @@ fn a_discard_records_its_reason_and_a_restore_takes_the_decision_away() {
 
 #[test]
 fn an_injection_records_the_tasks_the_item_became() {
-    let mut open = InboxItem::new(1, "an idea", "Ada", at(AT), None);
-    open.inject(&["ATM-7".into(), "ATM-8".into()], "claude:1", at(LATER));
+    let mut open = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), None);
+    open.inject(
+        &[task("ATM-7"), task("ATM-8")],
+        &actor("claude:1"),
+        at(LATER),
+    );
     assert_eq!(open.state(), InboxState::Injected);
-    assert_eq!(open.tasks().collect::<Vec<_>>(), ["ATM-7", "ATM-8"]);
+    assert_eq!(
+        open.tasks().collect::<Vec<_>>(),
+        [&task("ATM-7"), &task("ATM-8")]
+    );
     let written = stored(&open);
     assert_eq!(
         (
@@ -152,7 +191,7 @@ fn an_injection_records_the_tasks_the_item_became() {
 #[test]
 fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
     let open = with_thread("created");
-    assert_eq!(open.open_questions(), ["r3"]);
+    assert_eq!(open.open_questions(), [reply("r3")]);
     assert!(open.waits_on_requester());
     assert_eq!(open.reply_count(), 4);
     for (id, asked) in [
@@ -162,20 +201,16 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
         ("r4", false),
         ("r9", false),
     ] {
-        assert_eq!(
-            open.asks(&crate::ReplyId::parse(id).unwrap()),
-            asked,
-            "{id}"
-        );
+        assert_eq!(open.asks(&reply(id)), asked, "{id}");
     }
     // Decided, the question stays open but nothing waits; none asked, nothing waits
     for decided in ["injected", "discarded"] {
         let item = with_thread(decided);
-        assert_eq!(item.open_questions(), ["r3"]);
+        assert_eq!(item.open_questions(), [reply("r3")]);
         assert!(!item.waits_on_requester(), "{decided}");
     }
     let quiet = item(json!({"id": "IN-2", "state": "created"}));
-    assert_eq!(quiet.open_questions(), Vec::<String>::new());
+    assert_eq!(quiet.open_questions(), Vec::<ReplyId>::new());
     assert!(!quiet.waits_on_requester());
     // Two answers to one question: answered once is enough
     let twice = item(json!({"id": "IN-1", "state": "created", "replies": [
@@ -183,19 +218,19 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
         {"id": "r2", "kind": "answer", "answers": "r1"},
         {"id": "r3", "kind": "answer", "answers": "r1"},
     ]}));
-    assert_eq!(twice.open_questions(), Vec::<String>::new());
+    assert_eq!(twice.open_questions(), Vec::<ReplyId>::new());
 }
 
 #[test]
 fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
-    let mut quiet = InboxItem::new(1, "an idea", "Ada", at(AT), None);
+    let mut quiet = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), None);
     let first = quiet.add_reply(&note("looked at it"));
     assert_eq!(
         first,
         InboxReply {
-            id: "r1".into(),
+            id: reply("r1"),
             kind: ReplyKind::Note,
-            by: "Ada".into(),
+            by: actor("Ada"),
             at: at(LATER),
             body: "looked at it".into(),
             answers: None,
@@ -215,11 +250,11 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
     ]}));
     let answer = gapped.add_reply(&NewReply {
         kind: ReplyKind::Answer,
-        by: "claude:2",
+        by: &actor("claude:2"),
         at: at(LATER),
         body: "yes",
-        answers: Some(&crate::ReplyId::parse("r7").unwrap()),
-        from_project: Some("LFB"),
+        answers: Some(&reply("r7")),
+        from_project: Some(&project("LFB")),
     });
     assert_eq!(
         json!(answer),
@@ -230,16 +265,16 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
     );
     assert_eq!(stored(&gapped)["replies"][3], json!(answer));
     assert_eq!(gapped.reply_count(), 4);
-    assert_eq!(gapped.open_questions(), Vec::<String>::new());
+    assert_eq!(gapped.open_questions(), Vec::<ReplyId>::new());
 }
 
 #[test]
 fn an_item_atm_wrote_is_written_back_byte_for_byte() {
-    let mut item = InboxItem::new(1, "an idea", "Ada", at(AT), Some("LFB"));
+    let mut item = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), Some(&project("LFB")));
     item.add_reply(&note("looked at it"));
-    item.discard("a duplicate", "claude:1", at(LATER));
-    item.restore("Ada", at(LATER));
-    item.edit("a better idea", "Grace", at(LATER));
+    item.discard("a duplicate", &actor("claude:1"), at(LATER));
+    item.restore(&actor("Ada"), at(LATER));
+    item.edit("a better idea", &actor("Grace"), at(LATER));
     let text = serde_json::to_string(&item).unwrap();
     let read: InboxItem = serde_json::from_str(&text).unwrap();
     assert_eq!(serde_json::to_string(&read).unwrap(), text);
@@ -267,7 +302,7 @@ fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
     );
     assert_eq!(read.thread()[0].kind, None, "a kind atm doesn't know");
     assert_eq!(serde_json::to_string(&read).unwrap(), text);
-    read.restore("Ada", at(AT));
+    read.restore(&actor("Ada"), at(AT));
     assert_eq!(
         serde_json::to_string(&read).unwrap(),
         format!(
@@ -305,9 +340,9 @@ fn an_item_is_served_with_its_name_and_where_its_thread_stands() {
 
 #[test]
 fn what_its_tasks_are_now_is_served_after_its_name_when_it_was_read() {
-    let mut done = InboxItem::new(4, "an idea", "Ada", at(AT), None);
-    done.inject(&["ATM-7".into()], "Ada", at(LATER));
-    let states = vec![TaskState::missing("ATM-7")];
+    let mut done = InboxItem::new(4, "an idea", &actor("Ada"), at(AT), None);
+    done.inject(&[task("ATM-7")], &actor("Ada"), at(LATER));
+    let states = vec![TaskState::missing(&task("ATM-7"))];
     let served = served(&done, Some("ATM"), Some(states));
     assert_eq!(
         served["task_states"],

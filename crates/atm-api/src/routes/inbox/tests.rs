@@ -26,7 +26,7 @@ fn with_items() -> MemoryRuntime {
     let mut user = fixture.member("p1").project_as_user().unwrap();
     inbox::add(&mut user, "Open one", None).unwrap();
     let old = inbox::add(&mut user, "Old one", None).unwrap();
-    let old = inbox::item_reference(old.item.id()).unwrap();
+    let old = inbox::item_reference(old.item.id().unwrap().as_str()).unwrap();
     inbox::discard(&mut user, &old, "Done already").unwrap();
     fixture
 }

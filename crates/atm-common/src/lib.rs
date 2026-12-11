@@ -69,7 +69,7 @@ pub use field_change::FieldChange;
 pub use ids::{
     CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId, PriorityId,
     ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId, SprintId, StatusId,
-    TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
+    TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
 };
 pub use instant::{Instant, InvalidInstant};
 pub use json_record::MalformedField;

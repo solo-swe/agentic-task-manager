@@ -174,6 +174,18 @@ impl ItemId {
             )))
         }
     }
+
+    /// The ID of item number `number` (from 1): `IN-12`.
+    #[must_use]
+    pub fn numbered(number: u64) -> Self {
+        Self(format!("{}{number}", crate::inbox::ITEM_PREFIX))
+    }
+
+    /// The number it names.
+    #[must_use]
+    pub fn number(&self) -> u64 {
+        crate::inbox::item_number(&self.0).unwrap_or_default()
+    }
 }
 
 /// A reply's ID in its item's thread, as an answer names the question it answers (`answers`): `r<n>`
@@ -195,6 +207,18 @@ impl ReplyId {
                 crate::quote::quoted(id)
             )))
         }
+    }
+
+    /// The ID of reply number `number` (from 1) in its thread: `r3`.
+    #[must_use]
+    pub fn numbered(number: u64) -> Self {
+        Self(format!("{}{number}", crate::inbox::REPLY_PREFIX))
+    }
+
+    /// The number it names.
+    #[must_use]
+    pub fn number(&self) -> u64 {
+        crate::inbox::reply_number(&self.0).unwrap_or_default()
     }
 }
 
@@ -411,6 +435,12 @@ impl ProjectReference {
             Self::Uid(uid) => uid.as_str(),
         }
     }
+
+    /// Whether it and `other` are the same reference: their texts in any case, as a key is compared.
+    #[must_use]
+    pub fn is(&self, other: &Self) -> bool {
+        self.as_str().eq_ignore_ascii_case(other.as_str())
+    }
 }
 
 impl fmt::Display for ProjectReference {
@@ -565,6 +595,44 @@ impl fmt::Display for TaskKey {
 }
 
 text_form!(TaskKey);
+text_form!(ProjectReference);
+
+/// How a task is named where a record keeps it for people (an inbox item's `tasks`): its key, or its ID in a project
+/// without keys.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TaskHandle {
+    Key(TaskKey),
+    Id(TaskId),
+}
+
+impl TaskHandle {
+    /// `handle` as a task's key when it can be one, else as its ID.
+    ///
+    /// # Errors
+    /// `Invalid` when it is neither.
+    pub fn parse(handle: &str) -> crate::Result<Self> {
+        TaskKey::parse(handle)
+            .map(Self::Key)
+            .or_else(|_| TaskId::parse(handle).map(Self::Id))
+    }
+
+    /// Whether `name` names it: in any case, as a task's key is typed.
+    #[must_use]
+    pub fn is_named(&self, name: &str) -> bool {
+        self.to_string().eq_ignore_ascii_case(name)
+    }
+}
+
+impl fmt::Display for TaskHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Key(key) => key.fmt(f),
+            Self::Id(id) => id.fmt(f),
+        }
+    }
+}
+
+text_form!(TaskHandle);
 
 /// A task another task names where it may be another project's (ADR-007 §7): what it waits for (`dependencies`), what
 /// it duplicates (`duplicate_of`). One of its project's by ID, or another project's ([`ForeignReference`]).
@@ -862,6 +930,35 @@ mod tests {
         assert!(by_id.names(None, Some(&uid("0193-a"))));
         assert!(!by_id.names(None, Some(&uid("0193-A"))), "an ID exactly");
         assert_eq!(by_id.to_string(), "0193-a");
+    }
+
+    #[test]
+    fn a_project_reference_is_another_with_the_same_text_in_any_case() {
+        let reference = |r: &str| ProjectReference::parse(r).unwrap();
+        assert!(reference("LFB").is(&reference("lfb")));
+        assert!(reference("0193-a").is(&reference("0193-A")));
+        assert!(!reference("LFB").is(&reference("ATM")));
+    }
+
+    /// A task's key where it can be one, else its ID, written back as it was read, and named in any case
+    #[test]
+    fn a_task_handle_is_a_key_when_it_can_be_one_else_an_id() {
+        let handle = |h: &str| TaskHandle::parse(h).unwrap();
+        assert_eq!(
+            handle("ATM-7"),
+            TaskHandle::Key(TaskKey::parse("ATM-7").unwrap())
+        );
+        for id in ["T-1", "atm-007", "0193-a"] {
+            assert_eq!(handle(id), TaskHandle::Id(TaskId::parse(id).unwrap()), "{id}");
+        }
+        for text in ["ATM-7", "atm-7", "T-1"] {
+            assert_eq!(handle(text).to_string(), text);
+            assert_eq!(serde_json::to_value(handle(text)).unwrap(), text);
+        }
+        assert!(TaskHandle::parse("").is_err());
+        assert!(handle("ATM-7").is_named("atm-7"));
+        assert!(handle("T-1").is_named("t-1"));
+        assert!(!handle("ATM-7").is_named("ATM-8"));
     }
 
     #[test]

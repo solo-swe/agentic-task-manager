@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{INBOX_VERSION, InboxItem, item_number};
+use super::{INBOX_VERSION, InboxItem};
 use crate::json_record::{Layout, json_record, lenient, lenient_list};
 use crate::{Error, Result};
 
@@ -89,13 +89,13 @@ impl Inbox {
         };
         let mut seen = std::collections::HashSet::new();
         for item in items {
-            let Some(id) = item.given_id() else {
-                return Err(Self::refusal("an item without an ID"));
+            let Some(id) = item.id() else {
+                return Err(Self::refusal(&match item.refused_id() {
+                    Some(given) => format!("{given:?} is no item ID (IN-<n>)"),
+                    None => "an item without an ID".to_owned(),
+                }));
             };
-            if item_number(id).is_none() {
-                return Err(Self::refusal(&format!("{id:?} is no item ID (IN-<n>)")));
-            }
-            if !seen.insert(id.to_ascii_uppercase()) {
+            if !seen.insert(id.number()) {
                 return Err(Self::refusal(&format!("{id} twice")));
             }
             if item.given_state().is_none() {

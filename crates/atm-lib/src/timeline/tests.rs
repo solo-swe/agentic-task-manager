@@ -582,7 +582,7 @@ fn inbox_event(at: &str, id: &str, key: &str) -> InboxEvent {
     InboxEvent {
         at: t(at),
         kind: "added",
-        id: id.into(),
+        id: atm_common::ItemId::parse(id).unwrap(),
         key: key.into(),
     }
 }

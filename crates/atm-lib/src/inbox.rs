@@ -25,11 +25,12 @@ use atm_common::Task;
 use atm_common::archive::recent_since;
 use atm_common::inbox::{
     ChangedItem, Inbox, InboxItem, InboxReply, InboxState, ItemReference, MAX_REPLIES, NewReply,
-    ReplyKind, ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
+    ReplyKind, ShownItem, TaskState, checked_body, checked_reason, checked_text, item_key,
 };
 use atm_common::vocabulary::Kind;
 use atm_common::{
-    Actor, Error, ItemId, ProjectKey, ProjectReference, ProjectUid, ReplyId, Result, TaskId,
+    Actor, Error, ItemId, ProjectKey, ProjectReference, ProjectUid, ReplyId, Result, TaskHandle,
+    TaskId,
 };
 use atm_db::working::ChangeData;
 use serde::{Deserialize, Serialize};
@@ -63,7 +64,7 @@ pub struct InboxPage {
 /// one (ATM-798); a key of another registered project's task as ADR-007 §7 reads one (`foreign`), with its `project`
 /// and no sprint (only those fields are read from another project). None for an item with no tasks.
 fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskState>>> {
-    let keys: Vec<&str> = item.tasks().collect();
+    let keys: Vec<&TaskHandle> = item.tasks().collect();
     if keys.is_empty() {
         return Ok(None);
     }
@@ -81,7 +82,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
     let states: Vec<TaskState> = keys
         .iter()
         .map(|key| {
-            let named = |task: &&&Task| refs_of(task).iter().any(|n| n.eq_ignore_ascii_case(key));
+            let named = |task: &&&Task| refs_of(task).iter().any(|n| key.is_named(n));
             let own = working
                 .iter()
                 .find(named)
@@ -94,19 +95,21 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                     (false, kind) => kind,
                 };
                 return TaskState::Own {
-                    key: (*key).to_string(),
+                    key: (*key).clone(),
                     found: true,
                     name: task.name().unwrap_or_default().to_string(),
-                    status: task.status().map(ToString::to_string),
-                    kind: kind.map(|k| k.as_str().to_string()),
+                    status: task.status().cloned(),
+                    kind,
                     archived,
                     // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet
                     // (ATM-798)
-                    sprint: task.sprint().map(ToString::to_string),
+                    sprint: task.sprint().cloned(),
                 };
             }
             // Another registered project's task, by its key
-            let Ok(Some(reference)) = crate::foreign::resolve_in_other_project(project, key) else {
+            let Ok(Some(reference)) =
+                crate::foreign::resolve_in_other_project(project, &key.to_string())
+            else {
                 return TaskState::missing(key);
             };
             let view = lookup.view(&reference);
@@ -114,12 +117,12 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
                 return TaskState::missing(key);
             };
             TaskState::Elsewhere {
-                key: (*key).to_string(),
+                key: (*key).clone(),
                 found: true,
                 project: registration.name.clone(),
                 name: Some(facts.name.clone()),
-                status: facts.status.as_ref().map(ToString::to_string),
-                kind: facts.kind.map(|k| k.as_str().to_string()),
+                status: facts.status.clone(),
+                kind: facts.kind,
                 archived: facts.archived,
             }
         })
@@ -175,10 +178,13 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPa
 /// `who` added. The counts stay the whole inbox's.
 #[must_use]
 pub fn added_by(mut listed: InboxPage, who: &Actor, from: Option<&ProjectReference>) -> InboxPage {
-    let (who, from) = (who.to_string(), from.map(ProjectReference::as_str));
-    listed
-        .items
-        .retain(|i| i.item.created_by() == Some(who.as_str()) && i.item.from_project() == from);
+    listed.items.retain(|i| {
+        i.item.created_by() == Some(who)
+            && match (i.item.from_project(), from) {
+                (Some(came), Some(asked)) => came == asked,
+                (came, asked) => came.is_none() && asked.is_none(),
+            }
+    });
     listed
 }
 
@@ -249,18 +255,18 @@ fn no_item(name: &str) -> Error {
 }
 
 /// Who is acting, refused if it is an agent, for the moves that are a person's
-fn person(project: &Project, doing: &str) -> Result<String> {
+fn person(project: &Project, doing: &str) -> Result<Actor> {
     let actor = project.review_actor();
     if actor.is_agent() {
         return Err(Error::Refused(format!(
             "only a person {doing} (the inbox is the user's input; {actor} is an agent)"
         )));
     }
-    Ok(actor.to_string())
+    Ok(actor)
 }
 
-fn actor(project: &Project) -> String {
-    project.review_actor().to_string()
+fn actor(project: &Project) -> Actor {
+    project.review_actor()
 }
 
 /// The item numbered `number` (named `name`) in the change's inbox, in state `from` (one of them), to change in place
@@ -315,7 +321,6 @@ pub fn add(
     text: &str,
     from: Option<&ProjectReference>,
 ) -> Result<ChangedItem> {
-    let from = from.map(ProjectReference::as_str);
     let by = match from {
         None => person(project, "adds to its project's inbox")?,
         Some(_) => actor(project),
@@ -424,7 +429,6 @@ pub fn reply(
         }
         _ => {}
     }
-    let from = from.map(ProjectReference::as_str);
     if from.is_some() && kind != ReplyKind::Answer {
         return Err(Error::Refused(format!(
             "from another project a reply only answers a question (a {} is this project's)",
@@ -480,9 +484,9 @@ pub fn reply(
 
 /// Who answers a question: who, whether an agent, and from which project (none: this one); and the item's name
 struct Answerer<'a> {
-    by: &'a str,
+    by: &'a Actor,
     agent: bool,
-    from: Option<&'a str>,
+    from: Option<&'a ProjectReference>,
     name: &'a str,
 }
 
@@ -497,7 +501,7 @@ fn may_answer(item: &InboxItem, question: &ReplyId, who: &Answerer) -> Result<()
     let came_from = item.from_project();
     match who.from {
         // From the project the item came from: anyone there (as anyone there may add to it)
-        Some(name) if came_from.is_some_and(|c| c.eq_ignore_ascii_case(name)) => Ok(()),
+        Some(name) if came_from.is_some_and(|c| c.is(name)) => Ok(()),
         Some(name) => Err(Error::Refused(format!(
             "{id} didn't come from {name}: only its requester's project answers from there"
         ))),
@@ -540,20 +544,19 @@ pub fn inject(
             ids.push(task.clone());
         }
     }
-    let keys: Vec<String> = ids
+    let keys: Vec<TaskHandle> = ids
         .iter()
         .map(|id| {
-            project
+            let key = project
                 .store()
-                .get_task(id)
-                .ok()
-                .flatten()
-                .map_or_else(|| id.to_string(), |t| project.task_key(t))
+                .get_task(id)?
+                .and_then(|t| atm_common::keys::key_of(project.store().record().ok()?, t));
+            Ok(key.map_or_else(|| TaskHandle::Id(id.clone()), TaskHandle::Key))
         })
-        .collect();
+        .collect::<Result<_>>()?;
     let by = actor(project);
     // A task's `from` keeps the item's ID in its project (`IN-3`), as the file does
-    let item_name = ItemId::parse(&item_id(number))?;
+    let item_name = ItemId::numbered(number);
     let now = project.now();
     let item = project.change(|work| {
         // The item first: a refusal (not open) changes no task
@@ -601,8 +604,8 @@ pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<Item
         }
         let moved: Vec<ItemId> = moving
             .iter()
-            .map(|i| ItemId::parse(&item_id(i.number())))
-            .collect::<Result<_>>()?;
+            .map(|i| ItemId::numbered(i.number()))
+            .collect();
         work.moving_into_inbox_archive();
         let archive = work.inbox_archive()?;
         archive.mark_version();
@@ -632,10 +635,7 @@ pub fn unarchive(project: &mut Project, ids: &[ItemReference]) -> Result<Vec<Ite
         // The numbers given so far, the archive's included, before the items move
         let past_archive = archive.next_number();
         let back = archive.take(|i| numbers.contains(&i.number()));
-        let names = back
-            .iter()
-            .map(|i| ItemId::parse(&item_id(i.number())))
-            .collect::<Result<_>>()?;
+        let names = back.iter().map(|i| ItemId::numbered(i.number())).collect();
         let inbox = work.inbox()?;
         inbox.take_in(back);
         let next = inbox.next_number().max(past_archive);
@@ -792,9 +792,7 @@ pub fn asked_elsewhere(project: &Project) -> Result<Vec<(ProjectReference, usize
 
 /// Whether `item` is one the project named `name` left there, with a question waiting on it
 fn asked_of_requester(item: &InboxItem, name: &ProjectReference) -> bool {
-    item.from_project()
-        .is_some_and(|f| f.eq_ignore_ascii_case(name.as_str()))
-        && item.waits_on_requester()
+    item.from_project().is_some_and(|f| f.is(name)) && item.waits_on_requester()
 }
 
 /// An item this project left in another's inbox, with a question waiting on it (ATM-814, the requester's *Asked of
@@ -804,7 +802,7 @@ pub struct AskedItem {
     /// The ID of the project whose inbox it is in.
     pub project: ProjectUid,
     /// What that project is called: its key, else its ID.
-    pub project_name: String,
+    pub project_name: ProjectReference,
     /// The item, with its thread and its name there (ATM-831); what its tasks are isn't read.
     pub item: ShownItem,
 }
@@ -824,7 +822,7 @@ pub fn asked_in(
         .filter(|i| asked_of_requester(i, name))
         .map(|i| AskedItem {
             project: there.0.clone(),
-            project_name: there.1.to_string(),
+            project_name: there.1.clone(),
             item: ShownItem {
                 item: i.clone(),
                 project_key: there_key.cloned(),

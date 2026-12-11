@@ -13578,13 +13578,13 @@
       "description": "Follow-up of ATM-925 (CR-299): the audit typed `Task` and atm-lib's API; the inbox's own model is still text.\n\n## Do\n- `InboxItem` and its replies: `created_by` and a reply's `by` (an `Actor`), `from_project` (a `ProjectReference`), as `Task`'s fields were typed (`atm-common`'s `inbox/item.rs`, `inbox/view.rs`).\n- `NewReply.by` and `from_project`; `AskedItem.project_name` (a `ProjectReference`, `Serialize` as its text).\n- Parsed where they are read (a stored value that isn't its type reads as absent, doctor names it) and at the front ends' edges.\n\n## Done\nNo ID or reference in the inbox model kept as text; the REST and `--json` output unchanged; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-10T23:54:42Z",
-      "updated_at": "2026-12-10T23:54:42Z",
+      "updated_at": "2026-12-11T00:39:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13594,7 +13594,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 939
+      "number": 939,
+      "started_at": "2026-12-11T00:39:37Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a26261-7088-76a3-8be4-65d9940f0e17",
@@ -13694,13 +13696,13 @@
       "description": "`atm_common::py` copies how the Python atm printed values, so the Rust atm's output stayed byte for byte the same through the port (docs/porting-to-rust.md §1). The Python atm is gone, and this repository has no Python any more, so every one of them goes (CR-299 c12, c14): each is replaced by what Rust has (`str::trim`, `str::lines`, a typed value's `Display`, `serde_json`) or by a function named for what it does, and the behavior that only copied Python goes where it no longer matters. The code's comments that explain a choice by the Python atm (\"as the Python atm printed it\", \"as the Python atm has them\") say the reason in atm's own terms, or go. CR-299 round 3 did `atm task list`'s rows (`TaskRow`) and `task.rs` and `sprint.rs`'s uses.\n\n- `repr_str`, `py_repr`, `py_repr_opt`, `py_number`: how a message quotes a value. Name them for that (a quoted value in a message), typed where the value is (an ID's `Display`).\n- `py_str`, `py_str_opt`, `truthy`, `py_list`: reading untyped JSON as Python did. Each caller reads its typed value instead; what is left reads `serde_json` directly.\n- `strip`, `splitlines`: `str::trim` and `str::lines`, unless a caller needs Python's set (say why where it does).\n- `to_json`, `dumps`: atm's JSON format (two-space indent, non-ASCII as is) and a task's size measure. Name them for that, and move them out of `py`.\n- `capitalize`, `invisible_format`: where they are used.\n\nOutput changes only where Python's behavior was the reason: the CLI suite's scenarios say where.\n\n## Done\nNo `py` module; each function named for what it does; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "done",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-11T00:06:29Z",
-      "updated_at": "2026-12-11T00:23:05Z",
+      "updated_at": "2026-12-11T00:47:35Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13712,7 +13714,44 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 943,
       "started_at": "2026-12-11T00:23:05Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "52bb59dedc68979c062fc179f1c40f6a0620861b",
+      "code_reviews": [
+        {
+          "id": "01a2628a-63c6-72d1-9e16-0a052e44b26d",
+          "ref": "CR-302"
+        }
+      ],
+      "review_requested_at": "2026-12-11T00:39:26Z",
+      "notes": [
+        {
+          "at": "2026-12-11T00:39:26Z",
+          "kind": "review",
+          "text": "CR-302: ATM-943: atm_common::py retired",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T00:47:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-302 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T00:47:35Z",
+          "kind": "outcome",
+          "text": "CR-302 approved: atm_common::py retired, the helpers named for what they do (json_text, quote), Rust’s own trim and lines in place of strip and splitlines",
+          "by": "claude:04883633"
+        }
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T00:39:26Z",
+          "to": "2026-12-11T00:47:23Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T00:47:35Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2627e-f1ab-7032-822c-b0bc3ae9f282",

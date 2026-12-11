@@ -5,36 +5,36 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{InboxState, ReplyKind, ThreadReply, item_id, item_number, reply_id, reply_number};
+use super::{InboxState, ReplyKind, ThreadReply};
 use crate::json_record::{Layout, json_record, lenient, lenient_each, lenient_list};
-use crate::{Instant, MalformedField, ReplyId};
+use crate::{Actor, Instant, ItemId, MalformedField, ProjectReference, ReplyId, TaskHandle};
 
 /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewReply<'a> {
     pub kind: ReplyKind,
-    pub by: &'a str,
+    pub by: &'a Actor,
     pub at: Instant,
     pub body: &'a str,
     /// The question an answer answers (`r3`).
     pub answers: Option<&'a ReplyId>,
     /// The project it comes from, when that isn't the item's own.
-    pub from_project: Option<&'a str>,
+    pub from_project: Option<&'a ProjectReference>,
 }
 
 /// A reply as an item's thread stores it, once added: never changed after.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboxReply {
     /// Its ID in the thread: `r3`.
-    pub id: String,
+    pub id: ReplyId,
     pub kind: ReplyKind,
-    pub by: String,
+    pub by: Actor,
     pub at: Instant,
     pub body: String,
     /// The question an answer answers.
-    pub answers: Option<String>,
+    pub answers: Option<ReplyId>,
     /// The project it came from, when that isn't the item's own.
-    pub from_project: Option<String>,
+    pub from_project: Option<ProjectReference>,
 }
 
 /// The reply as the file keeps it and atm serves it: `answers` and `from_project` only when it has them.
@@ -53,7 +53,7 @@ struct ReplyRecord {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    id: Option<String>,
+    id: Option<ReplyId>,
     /// None for a kind this atm doesn't know.
     #[serde(
         default,
@@ -66,7 +66,7 @@ struct ReplyRecord {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    by: Option<String>,
+    by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -84,13 +84,13 @@ struct ReplyRecord {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    answers: Option<String>,
+    answers: Option<ReplyId>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    from_project: Option<String>,
+    from_project: Option<ProjectReference>,
     /// For a question where the item is shown: whether no answer names it yet. Derived, never stored.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     open: Option<bool>,
@@ -130,7 +130,7 @@ pub struct InboxItem {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    id: Option<String>,
+    id: Option<ItemId>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -155,7 +155,7 @@ pub struct InboxItem {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    created_by: Option<String>,
+    created_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -167,13 +167,13 @@ pub struct InboxItem {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    from_project: Option<String>,
+    from_project: Option<ProjectReference>,
     #[serde(
         default,
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    updated_by: Option<String>,
+    updated_by: Option<Actor>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -186,7 +186,7 @@ pub struct InboxItem {
         deserialize_with = "lenient_list",
         skip_serializing_if = "Option::is_none"
     )]
-    tasks: Option<Vec<String>>,
+    tasks: Option<Vec<TaskHandle>>,
     #[serde(
         default,
         deserialize_with = "lenient",
@@ -198,7 +198,7 @@ pub struct InboxItem {
         deserialize_with = "lenient",
         skip_serializing_if = "Option::is_none"
     )]
-    decided_by: Option<String>,
+    decided_by: Option<Actor>,
     /// Each of the thread's entries, one that isn't a reply object read as a reply with no fields.
     #[serde(
         default,
@@ -230,15 +230,21 @@ impl InboxItem {
     /// A new, open item number `number`: `text` as `by` noted it at `at`; `from` the project it comes from, when that
     /// isn't the inbox's own (ATM-772).
     #[must_use]
-    pub fn new(number: u64, text: &str, by: &str, at: Instant, from: Option<&str>) -> Self {
+    pub fn new(
+        number: u64,
+        text: &str,
+        by: &Actor,
+        at: Instant,
+        from: Option<&ProjectReference>,
+    ) -> Self {
         Self {
-            id: Some(item_id(number)),
+            id: Some(ItemId::numbered(number)),
             text: Some(text.to_string()),
             state: Some(InboxState::Created),
             created_at: Some(at),
-            created_by: Some(by.to_string()),
+            created_by: Some(by.clone()),
             updated_at: Some(at),
-            from_project: from.map(String::from),
+            from_project: from.cloned(),
             updated_by: None,
             reason: None,
             tasks: None,
@@ -247,12 +253,6 @@ impl InboxItem {
             replies: None,
             layout: Layout::default(),
         }
-    }
-
-    /// Its ID in its project, as the file keeps it: `IN-12`.
-    #[must_use]
-    pub fn id(&self) -> &str {
-        self.id.as_deref().unwrap_or_default()
     }
 
     /// The fields its thread's replies have but couldn't read ([`MalformedField`]), each with its reply's place in the
@@ -272,9 +272,18 @@ impl InboxItem {
             .collect()
     }
 
-    /// Its ID, none when the file gives none that is a text: what the inbox's check reads.
-    pub(super) fn given_id(&self) -> Option<&str> {
-        self.id.as_deref()
+    /// Its ID in its project (`IN-12`), as the file keeps it: one in every item of a checked inbox
+    /// ([`super::Inbox::read`]), none where the file gives none that is one.
+    #[must_use]
+    pub fn id(&self) -> Option<&ItemId> {
+        self.id.as_ref()
+    }
+
+    /// The text the file gives as its ID when that is no item's ID: what the inbox's check names.
+    pub(super) fn refused_id(&self) -> Option<&str> {
+        self.layout
+            .refused("id")
+            .and_then(serde_json::Value::as_str)
     }
 
     /// Its state, none when the file gives none atm knows: what the inbox's check reads.
@@ -285,7 +294,7 @@ impl InboxItem {
     /// The number its ID names.
     #[must_use]
     pub fn number(&self) -> u64 {
-        item_number(self.id()).unwrap_or(0)
+        self.id.as_ref().map_or(0, ItemId::number)
     }
 
     /// Where it is: open, discarded or injected.
@@ -308,8 +317,8 @@ impl InboxItem {
 
     /// Who discarded or injected it.
     #[must_use]
-    pub fn decided_by(&self) -> Option<&str> {
-        self.decided_by.as_deref()
+    pub fn decided_by(&self) -> Option<&Actor> {
+        self.decided_by.as_ref()
     }
 
     /// Its thread as it reads now, oldest first: each reply, a question with whether it is still open.
@@ -319,12 +328,12 @@ impl InboxItem {
         self.replies()
             .iter()
             .map(|reply| {
-                let id = reply.id.clone().unwrap_or_default();
+                let id = reply.id.clone();
                 ThreadReply {
-                    open: open.contains(&id),
+                    open: id.as_ref().is_some_and(|id| open.contains(id)),
                     id,
                     kind: reply.kind,
-                    by: reply.by.clone().unwrap_or_default(),
+                    by: reply.by.clone(),
                     at: reply.at,
                     body: reply.body.clone().unwrap_or_default(),
                     answers: reply.answers.clone(),
@@ -342,14 +351,14 @@ impl InboxItem {
 
     /// Who noted it.
     #[must_use]
-    pub fn created_by(&self) -> Option<&str> {
-        self.created_by.as_deref()
+    pub fn created_by(&self) -> Option<&Actor> {
+        self.created_by.as_ref()
     }
 
     /// The project it came from, when that isn't the inbox's own.
     #[must_use]
-    pub fn from_project(&self) -> Option<&str> {
-        self.from_project.as_deref()
+    pub fn from_project(&self) -> Option<&ProjectReference> {
+        self.from_project.as_ref()
     }
 
     /// When it was discarded or injected; none when the file's stamp isn't a time.
@@ -359,8 +368,8 @@ impl InboxItem {
     }
 
     /// The keys of the tasks it became, once injected.
-    pub fn tasks(&self) -> impl Iterator<Item = &str> {
-        self.tasks.iter().flatten().map(String::as_str)
+    pub fn tasks(&self) -> impl Iterator<Item = &TaskHandle> {
+        self.tasks.iter().flatten()
     }
 
     fn replies(&self) -> &[ReplyRecord] {
@@ -378,24 +387,24 @@ impl InboxItem {
     pub fn asks(&self, id: &ReplyId) -> bool {
         self.replies()
             .iter()
-            .any(|r| r.id.as_deref() == Some(id.as_str()) && r.is(ReplyKind::Question))
+            .any(|r| r.id.as_ref() == Some(id) && r.is(ReplyKind::Question))
     }
 
     /// The IDs of its questions no answer names yet, oldest first (derived: nothing is stored for it).
     #[must_use]
-    pub fn open_questions(&self) -> Vec<String> {
+    pub fn open_questions(&self) -> Vec<ReplyId> {
         let replies = self.replies();
-        let answered = |id: &str| {
+        let answered = |id: &ReplyId| {
             replies
                 .iter()
-                .any(|r| r.is(ReplyKind::Answer) && r.answers.as_deref() == Some(id))
+                .any(|r| r.is(ReplyKind::Answer) && r.answers.as_ref() == Some(id))
         };
         replies
             .iter()
             .filter(|r| r.is(ReplyKind::Question))
-            .filter_map(|r| r.id.as_deref())
+            .filter_map(|r| r.id.as_ref())
             .filter(|id| !answered(id))
-            .map(String::from)
+            .cloned()
             .collect()
     }
 
@@ -406,38 +415,38 @@ impl InboxItem {
     }
 
     /// Its text is `text` from now on, as `by` changed it at `at`.
-    pub fn edit(&mut self, text: &str, by: &str, at: Instant) {
+    pub fn edit(&mut self, text: &str, by: &Actor, at: Instant) {
         self.text = Some(text.to_string());
         self.updated_at = Some(at);
-        self.updated_by = Some(by.to_string());
+        self.updated_by = Some(by.clone());
     }
 
     /// It is discarded: not to be done, for `reason`, as `by` decided at `at`.
-    pub fn discard(&mut self, reason: &str, by: &str, at: Instant) {
+    pub fn discard(&mut self, reason: &str, by: &Actor, at: Instant) {
         self.state = Some(InboxState::Discarded);
         self.reason = Some(reason.to_string());
         self.decided_at = Some(at);
-        self.decided_by = Some(by.to_string());
+        self.decided_by = Some(by.clone());
         self.updated_at = Some(at);
     }
 
     /// It is open again, as `by` brought it back at `at`: its reason and its decision go.
-    pub fn restore(&mut self, by: &str, at: Instant) {
+    pub fn restore(&mut self, by: &Actor, at: Instant) {
         (self.reason, self.decided_at, self.decided_by) = (None, None, None);
         for gone in ["reason", "decided_at", "decided_by"] {
             self.layout.forget(gone);
         }
         self.state = Some(InboxState::Created);
         self.updated_at = Some(at);
-        self.updated_by = Some(by.to_string());
+        self.updated_by = Some(by.clone());
     }
 
     /// It became the tasks `keys`, as `by` recorded at `at`: injected, for good.
-    pub fn inject(&mut self, keys: &[String], by: &str, at: Instant) {
+    pub fn inject(&mut self, keys: &[TaskHandle], by: &Actor, at: Instant) {
         self.state = Some(InboxState::Injected);
         self.tasks = Some(keys.to_vec());
         self.decided_at = Some(at);
-        self.decided_by = Some(by.to_string());
+        self.decided_by = Some(by.clone());
         self.updated_at = Some(at);
     }
 
@@ -447,17 +456,17 @@ impl InboxItem {
         let number = self
             .replies()
             .iter()
-            .filter_map(|r| r.id.as_deref().and_then(reply_number))
+            .filter_map(|r| r.id.as_ref().map(ReplyId::number))
             .max()
             .map_or(1, |n| n + 1);
         let added = InboxReply {
-            id: reply_id(number),
+            id: ReplyId::numbered(number),
             kind: reply.kind,
-            by: reply.by.to_string(),
+            by: reply.by.clone(),
             at: reply.at,
             body: reply.body.to_string(),
-            answers: reply.answers.map(ToString::to_string),
-            from_project: reply.from_project.map(String::from),
+            answers: reply.answers.cloned(),
+            from_project: reply.from_project.cloned(),
         };
         self.replies
             .get_or_insert_with(Vec::new)
@@ -472,8 +481,7 @@ impl InboxItem {
         let mut shown = self.clone();
         for reply in shown.replies.iter_mut().flatten() {
             if reply.is(ReplyKind::Question) {
-                let id = reply.id.as_deref().unwrap_or_default();
-                reply.open = Some(open.iter().any(|o| o == id));
+                reply.open = Some(reply.id.as_ref().is_some_and(|id| open.contains(id)));
             }
         }
         shown

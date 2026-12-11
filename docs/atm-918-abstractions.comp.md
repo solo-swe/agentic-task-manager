@@ -102,7 +102,8 @@ flowchart TB
     MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): an error in every record, the settings the vocabulary can't use first (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries); an optional field's empty text none; a required field missing or empty an error too (check/required.rs: a task's id, name, type, status; an inbox item's text; a decision's command)"]:::done
     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925): StatusId, ProjectKey through every keyed lookup, ProjectUid for meta.id and other projects, ProjectId and WorkspaceId in the lists and the timeline, an Actor for who started, finished or made a task, a renamed release's and component's new ID, a new release's ID, the sprints' SprintId (lookups, new names, what a rename, close, delete or move gives) and SprintNumbers, an inbox item's ItemReference; CR-299: every Task field typed (TaskId, TaskReference, TaskKey, StatusId, TypeId, PriorityId, Label, ProjectPath, ComponentId, CommitSha, and enums for review, with, review_state, sprint_review, resolution, waiting_on), a SprintDestination (parsed with its option's words), a ProjectReference, a vocabulary entry's TermId, a task edit's sprint a FieldChange of SprintId, the viewer's DocumentPath (its checks atm-common's) and ObjectId revisions; round 3: the app's commands, state, badge, menus and session on WorkspaceId and ProjectId, a workspace's timeline atm-lib's, the list's TaskRow; only what a person writes stays text"]:::done
     NoPython["the port's py module retired (ATM-943): json_text (to_json, as_text) and quote (quoted, quoted_value, invisible_format) in atm-common, Python's helpers replaced by Rust's own and by the check each caller means, no comment naming the Python atm"]:::done
-    TypedLeft["typed strings left, each a task: the inbox model (ATM-939), code review IDs, statuses and drafts (ATM-940), the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
+    TypedInbox["the inbox model typed (ATM-939): an item's ItemId, Actors, ProjectReference and TaskHandles (a task's key, or its ID without keys), a reply's ReplyIds, Actor and ProjectReference, a task state's StatusId, Kind and SprintId, ItemId::numbered and ReplyId::numbered for the merge driver"]:::done
+    TypedLeft["typed strings left, each a task: code review IDs, statuses and drafts (ATM-940), the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
   end
 
   subgraph finish["closing ATM-918"]
@@ -228,10 +229,13 @@ flowchart TB
   CLI's edge, a new name by `sprints::sprint_name`), `SprintNumbers` is typed, `add_release` takes a `ReleaseId`, and
   an inbox item's reference is an `ItemReference`. Left (the handoff's ATM-925 section): `RenamedTerm`'s IDs, and
   atm-lib's inbox commands still parse the reference inside.
-- **ATM-943 done (in review):** `atm_common::py` is gone: `json_text` and `quote` keep what atm writes and quotes,
+- **ATM-943 done:** `atm_common::py` is gone: `json_text` and `quote` keep what atm writes and quotes,
   Rust's own `trim`/`lines` and each caller's own check replace Python's helpers, and no comment names the Python
   atm. Messages naming a value that isn't text show its JSON (`null`, `true`, `{"a":1}`); the handoff's ATM-943
   section lists each change. ATM-944 (no `serde_json::Value` in production code) follows it.
+- **ATM-939 done (in review):** the inbox model holds no ID or reference as text: an item's `ItemId`, `Actor`s,
+  `ProjectReference` and `TaskHandle`s (a task's key, or its ID in a project without keys), a reply's `ReplyId`s;
+  REST and `--json` output unchanged. The handoff's ATM-939 section.
   **Next:** ATM-918's final steps: the unit coverage of the front ends, the report and the code review.
 - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry

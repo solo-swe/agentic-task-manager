@@ -1007,7 +1007,7 @@ was looked at; what names something got its type, the existing ones reused, and 
   `Member::head` an `ObjectId`. The REST routes and the app parse the path at their edge (before the `ETag`, so a
   path that isn't one is refused, never a 304).
 - Left, each a task of its own (the same kind of change, each as big as `Task`'s was): the inbox model's `by`,
-  `created_by` and `from_project`, `AskedItem.project_name` (ATM-939); a code review's ID, reference and status
+  `created_by` and `from_project`, `AskedItem.project_name` (ATM-939, done: its section below); a code review's ID, reference and status
   (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940); the coordination
   record's task, agent, branch and worktree, and branch names (ATM-941); version control's revisions and paths
   (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942); the port's `atm_common::py` helpers,
@@ -1083,6 +1083,27 @@ gone, with every comment that named the Python atm or a Python function as the s
   that isn't text is no session (a number was read as one); `meta.description` and the other trimmed texts trim
   Unicode whitespace (Python's `strip` did too). `None` printed for a field a line lacks (task, claim, sprint and
   release lines) is unchanged.
+
+## ATM-939: the inbox model typed
+
+From ATM-925's audit: no ID or reference in the inbox model kept as text.
+- `InboxItem`'s `id` is an `ItemId`; `created_by`, `updated_by` and `decided_by` are `Actor`s; `from_project` is a
+  `ProjectReference`; `tasks` are `TaskHandle`s. A reply's `id` and `answers` are `ReplyId`s, `by` an `Actor`, and
+  `from_project` a `ProjectReference` (`InboxReply`, its stored `ReplyRecord`, `ThreadReply`). `NewReply` borrows an
+  `Actor` and a `ProjectReference`; `edit`, `discard`, `restore` and `inject` take an `Actor`; `open_questions` gives
+  `ReplyId`s; `TaskState`'s key is a `TaskHandle`, its status a `StatusId`, its kind a `Kind`, its sprint a `SprintId`;
+  atm-lib's `AskedItem.project_name` is a `ProjectReference`, the timeline's `InboxEvent.id` an `ItemId`.
+- `TaskHandle` (atm-common's `ids.rs`): how a record keeps a task for people, its key (`TaskKey`), or its ID in a
+  project without keys (`TaskId`); written back as it was read (a key's case is kept), named in any case
+  (`is_named`). `ProjectReference::is` compares two references as a key is compared, in any case.
+- `ItemId::numbered`/`number` and `ReplyId::numbered`/`number` replace `inbox::item_id` and `reply_id` (gone), and
+  the merge driver's renumbering uses them. `InboxItem::id()` gives `Option<&ItemId>`: an item of a checked inbox
+  always has one; doctor and the timeline name an item by its number. `refused_id` keeps the inbox check's message
+  for a stored ID that isn't one (`"T-1" is no item ID (IN-<n>)`).
+- Read leniently as every record is: a stored value that isn't its type reads as absent (an actor, an origin or a
+  task's name that isn't one) and is written back as it was, and doctor names it (ATM-936).
+- The CLI prints an absent actor or status blank, as it did an empty one (`or_blank`); REST and `--json` output are
+  unchanged (each type serializes as its text).
 
 ## The stores' contracts
 
