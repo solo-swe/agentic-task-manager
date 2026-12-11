@@ -3,7 +3,7 @@
   // user's order (drag one, or Alt+↑/↓, to move it: the order is the switchers'), New workspace at the bottom; the one
   // selected on the right (`?w=<id>`, else the one shown), or a new, unsaved one (`?draft`). The same page in the app's
   // two layouts and the browser; its changes are the app's commands there and the server's routes here.
-  import { workspacesOf, workspacesPage } from '../address';
+  import { workspacesOf } from '../address';
   import { editWorkspace } from '../api/workspace-changes';
   import { navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
@@ -23,7 +23,8 @@
   let problem = $state<string | null>(null);
 
   const plural = (n: number) => `${n} project${n === 1 ? '' : 's'}`;
-  const select = (id: string) => navigate(workspacesPage({ selected: id }), { replace: true });
+  // Its steps stay in the workspace the window shows (its /w/<w>): a bare /workspaces would be default's (ATM-907)
+  const select = (id: string) => navigate(dashboard.workspacesScreen({ selected: id }), { replace: true });
 
   /** Workspace `id` to its new place, then the list as it is now */
   async function move(id: string, order: { before: string | null } | null) {
@@ -109,7 +110,8 @@
       class="workspaces-new"
       id="workspaces-new"
       disabled={at.draft}
-      onclick={() => navigate(workspacesPage({ draft: true }))}><Icon name="plus" size={14} /> New workspace</button
+      onclick={() => navigate(dashboard.workspacesScreen({ draft: true }))}
+      ><Icon name="plus" size={14} /> New workspace</button
     >
     <p class="workspaces-hint">Drag a workspace, or Alt+↑/↓, to move it: the switcher shows them in this order.</p>
   </nav>

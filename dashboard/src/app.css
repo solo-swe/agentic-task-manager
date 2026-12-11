@@ -1261,30 +1261,7 @@ button.menu-trigger:hover,
   position: static;
 }
 
-/* The workspace switcher, after the project selector when there are several workspaces (WorkspaceSelector.svelte) */
-.workspace-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 28px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.workspace-switch:hover,
-.workspace-switch[aria-expanded='true'] {
-  color: var(--text);
-  border-color: var(--accent);
-}
-.workspace-menu {
-  left: 0;
-  min-width: 200px;
-}
+/* A workspace in the sidebar switcher's `⋯` (WorkspaceSwitcher.svelte) */
 .workspace-option {
   display: flex;
   width: 100%;
@@ -1303,9 +1280,6 @@ button.menu-trigger:hover,
 .workspace-option:hover,
 .workspace-option[data-highlighted] {
   background: var(--surface2);
-}
-.workspace-option.current .workspace-option-name {
-  font-weight: 600;
 }
 /* Its workspaces are none the current one's: their marks dimmed, as the row's others (ATM-885); at full strength when
    highlighted */
@@ -6933,6 +6907,16 @@ svg.graph-minimap.hidden {
 }
 .landing-note a {
   color: var(--accent);
+}
+/* Configure Workspaces… (ATM-907): a link's look, a button's behavior */
+.landing-note .link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* The overview of all projects (ProjectsOverview.svelte, ProjectCard.svelte) */

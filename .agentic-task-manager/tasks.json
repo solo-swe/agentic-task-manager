@@ -11726,13 +11726,13 @@
       "description": "In Customization (per person), the progress and activity pills take one of three settings: **hidden** (not shown at all), **basic** (plain information, not a button and not clickable, still with its tooltip saying what it is) or **advanced** (buttons that open their popups, as today). The design gives the default.\n\n## Tests\nComponent tests for each setting (hidden, basic with its tooltip and no popup, advanced with its popup), e2e for the pills.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:34:46Z",
+      "updated_at": "2026-12-11T15:40:37Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11748,7 +11748,24 @@
         "IN-36"
       ],
       "started_at": "2026-12-11T15:34:46Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "acc6f7caa5e8279170896b3919496ef2478d8c41",
+      "code_reviews": [
+        {
+          "id": "01a265c3-74b8-777a-87c2-f14d6099c119",
+          "ref": "CR-331"
+        }
+      ],
+      "review_requested_at": "2026-12-11T15:40:37Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-11T15:40:37Z",
+          "kind": "review",
+          "text": "CR-331: Customization: the Progress and Activity pills hidden, basic or advanced",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0f1c8eb786",
@@ -11762,13 +11779,13 @@
       "description": "With more than one workspace, the web app shows a workspace selector next to its project selector: a remnant of an older selector. Remove it, and check that the web app still reaches every workspace's projects the way the current design intends.\n\n## Tests\nA component or e2e test with two workspaces: no workspace selector beside the project selector, and the projects still reachable.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T23:01:38Z",
+      "updated_at": "2026-12-11T15:40:39Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11795,7 +11812,9 @@
           "text": "Released (Ebru), unfinished. Work in progress is in a local git stash on Ebru’s machine, not pushed: the selector removed; the Workspaces screen’s button opens the workspace in the browser (Open workspace); a Configure Workspaces… link in an empty workspace’s note (no chooser there). Unit tests pass; the workspaces e2e spec was not yet green.",
           "by": "claude:04f0ee31"
         }
-      ]
+      ],
+      "started_at": "2026-12-11T15:40:39Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf1040a120ec",

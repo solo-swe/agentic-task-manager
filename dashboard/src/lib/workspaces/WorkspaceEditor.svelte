@@ -1,6 +1,7 @@
 <script lang="ts">
   // A workspace on the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1). Its head: its mark (a
-  // click picks its icon and color), its name (the pen edits it in place), Make active (as the switcher) and Delete…
+  // click picks its icon and color), its name (the pen edits it in place), Make active (as the switcher; in the web
+  // app, which has none, Open workspace, its page: ATM-907) and Delete…
   // (never `default`). Below, its projects as cards (each removable; a missing one marked), Add project (a project atm
   // knows, or a folder in the app) and Remove missing projects (the app's). Each change is saved as it is made. Remove
   // and Delete confirm first, saying folders and tasks stay; they close the workspace's tabs in this window.
@@ -15,7 +16,6 @@
     type WorkspaceLook,
     type WorkspaceMember,
   } from '../api/workspace-changes';
-  import { workspacesPage } from '../address';
   import { appTabs } from '../app-tabs.svelte';
   import type { WorkspaceEntry } from '../load';
   import { navigate } from '../navigation';
@@ -137,7 +137,7 @@
     await dashboard.reloadWorkspaces();
     // The screen stays, on the workspace shown (`default`, when it was this one)
     if (active) makeActive('default');
-    else navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true });
+    else navigate(dashboard.workspacesScreen({ selected: dashboard.workspace }), { replace: true });
   }
 
   const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -187,8 +187,16 @@
       </p>
     </div>
     <div class="workspace-head-actions">
-      {#if !active}
+      {#if active}
+        <!-- Nothing to switch to -->
+      {:else if inApp}
         <button class="workspace-button" id="workspace-make-active" onclick={() => makeActive(id)}>Make active</button>
+      {:else}
+        <!-- The web app's way to another workspace (ATM-907, docs/ui-simplification-design.md §4): its page, where the
+             chevron lists its projects -->
+        <button class="workspace-button" id="workspace-open" onclick={() => dashboard.openWorkspace(id)}
+          >Open workspace</button
+        >
       {/if}
       {#if id !== 'default'}
         <button

@@ -51,6 +51,14 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 - **The web app's project chooser** (ATM-904, §4): the workspace's projects in its order, then All Projects (only with
   more than one project), then _Configure Workspaces…_; Projects Overview is no longer first.
+- **The web app reaches another workspace through Configure Workspaces…** (ATM-907, §4): the workspace selector left
+  beside the chevron with several workspaces is gone (`WorkspaceSelector`). On the Workspaces screen, the web app's
+  button is _Open workspace_ (the app keeps _Make active_, beside its sidebar's switcher), which opens the workspace's
+  page; an empty workspace's _No projects yet_ note, which has no chevron, links to _Configure Workspaces…_. The
+  screen's own steps (choosing a workspace in its list, _New workspace_, _Cancel_, a deletion) stay in the workspace
+  the window shows: they went to `/workspaces`, `default`'s, so a window in another workspace switched back to
+  `default`. Coming back to a workspace left from the screen opens the page it showed before, or its landing page,
+  never the screen.
 
 ### Fixed
 

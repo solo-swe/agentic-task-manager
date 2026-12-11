@@ -13,7 +13,6 @@
   import ProjectSelector from './ProjectSelector.svelte';
   import RefreshMenu from './RefreshMenu.svelte';
   import SettingsMenu from './SettingsMenu.svelte';
-  import WorkspaceSelector from './WorkspaceSelector.svelte';
 
   interface Props {
     title: string;
@@ -100,8 +99,9 @@
       <div class="title-row">
         {#if project}<ProjectLogo {project} size={26} />{/if}
         <h1 id="dashboard-title">{title}</h1>
+        <!-- Its last item, Configure Workspaces…, is where the web app chooses another workspace (ATM-907,
+             docs/ui-simplification-design.md §4) -->
         {#if selector}<ProjectSelector />{/if}
-        <WorkspaceSelector />
         {#if version}
           <button
             class="version-chip"

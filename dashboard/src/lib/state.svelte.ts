@@ -84,6 +84,7 @@ import {
 import {
   addressParams,
   formatAddress,
+  namesWorkspaces,
   taskPageAddress,
   taskPageOf,
   withBoardHidden,
@@ -945,7 +946,9 @@ export class DashboardState {
       if (appTabs.switchTo(id) !== null) showTab();
       return;
     }
-    this.#lastShown[this.workspace] = currentAddress();
+    // The Workspaces screen is no workspace's own page: left from it (its Open workspace, the web app's way to another
+    // workspace, ATM-907), coming back opens the page shown before it, or the landing page, never the screen again
+    if (!namesWorkspaces(currentAddress())) this.#lastShown[this.workspace] = currentAddress();
     navigate(this.#lastShown[id] ?? withWorkspace('/', id));
   }
   /** Each workspace's page shown last in this window, as a switch left it (not drawn: no reactivity needed) */

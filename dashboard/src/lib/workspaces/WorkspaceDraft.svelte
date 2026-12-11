@@ -6,7 +6,6 @@
   // it.
   import { onMount } from 'svelte';
   import { addKnownProject, createWorkspace, loadMembers, type WorkspaceMember } from '../api/workspace-changes';
-  import { workspacesPage } from '../address';
   import { navigate } from '../navigation';
   import { focusOnShow } from '../reviews/focus';
   import { dashboard } from '../state.svelte';
@@ -112,7 +111,8 @@
         type="button"
         class="workspace-button"
         id="workspace-draft-cancel"
-        onclick={() => navigate(workspacesPage({ selected: dashboard.workspace }), { replace: true })}>Cancel</button
+        onclick={() => navigate(dashboard.workspacesScreen({ selected: dashboard.workspace }), { replace: true })}
+        >Cancel</button
       >
       <button type="submit" class="workspace-button primary" id="workspace-draft-create" disabled={!!problem || busy}
         >Create</button

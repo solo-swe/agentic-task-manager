@@ -789,6 +789,25 @@ describe('pages, tabs and workspaces', () => {
     expect(f.went.at(-1)?.[0]).toBe('/projects/p1');
   });
 
+  it('left from the Workspaces screen, a workspace is come back to on the page before it, never the screen (ATM-907)', () => {
+    const s = new DashboardState();
+    // default's project, then its Workspaces screen, from which work is opened
+    f.address = '/projects/p1';
+    s.openWorkspace('work');
+    s.workspace = 'work';
+    f.address = '/w/work/workspaces?w=default';
+    s.openWorkspace('default');
+    expect(f.went.at(-1)?.[0]).toBe('/projects/p1');
+    // A workspace only ever left from the screen: its landing page
+    s.workspace = 'default';
+    f.address = '/workspaces?w=home';
+    s.openWorkspace('home');
+    s.workspace = 'home';
+    f.address = '/w/home/workspaces?w=work';
+    s.openWorkspace('work');
+    expect(f.went.at(-1)?.[0]).toBe('/w/work');
+  });
+
   it('another workspace in the app, tabs per workspace: its own tabs, the one left keeping its scroll (ATM-842)', () => {
     f.inApp = true;
     f.appTabs.perWorkspace = true;

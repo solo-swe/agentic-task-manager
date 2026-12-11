@@ -8,6 +8,14 @@ import WorkspacesPage from '../../src/lib/workspaces/WorkspacesPage.svelte';
 // members' reads a fake's, recording what it was asked
 const navigate = vi.hoisted(() => vi.fn((to: string) => history.pushState(null, '', to)));
 vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
+// The web app unless a test says the app (ATM-907: the web's way to another workspace is Open workspace)
+const page = vi.hoisted(() => ({ inApp: false }));
+vi.mock('../../src/lib/api/http', async (actual) => ({
+  ...(await actual()),
+  get inApp() {
+    return page.inApp;
+  },
+}));
 const api = vi.hoisted(() => ({
   members: {} as Record<string, WorkspaceMember[]>,
   loadMembers: vi.fn(async (id: string) => api.members[id] ?? []),
@@ -45,6 +53,7 @@ describe('WorkspacesPage', () => {
     vi.spyOn(dashboard, 'reloadWorkspaces').mockResolvedValue();
     for (const fn of Object.values(api)) if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockClear();
     navigate.mockClear();
+    page.inApp = false;
     history.replaceState(null, '', '/workspaces?w=work');
   });
   afterEach(() => {
@@ -65,7 +74,7 @@ describe('WorkspacesPage', () => {
     expect(rows(container)[0]).toHaveTextContent('active');
     expect(rows(container)[1]).toHaveAttribute('aria-current', 'true');
     expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'work');
-    expect(container.querySelector('#workspace-make-active')).toBeEnabled();
+    expect(container.querySelector('#workspace-open')).toBeEnabled();
     // Its projects, a missing one marked; the webapp has no folder to add from, and prunes through the app
     await waitFor(() => expect(container.querySelectorAll('#workspace-projects li')).toHaveLength(2));
     expect(container.querySelector('#workspace-projects li.missing')).toHaveTextContent('missing');
@@ -75,17 +84,42 @@ describe('WorkspacesPage', () => {
     expect(navigate).toHaveBeenLastCalledWith('/workspaces?w=default', { replace: true });
   });
 
-  it('the shown workspace says so, with no Make active; default has no Delete', async () => {
-    history.replaceState(null, '', '/workspaces');
-    const { container } = show();
-    expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default');
-    expect(container.querySelector('.workspace-active-badge')).toHaveTextContent('Active in this window');
-    expect(container.querySelector('#workspace-make-active')).toBeNull();
-    expect(container.querySelector('#workspace-delete')).toBeNull();
+  it('the shown workspace says so, with neither Open workspace nor Make active; default has no Delete', async () => {
+    for (const app of [false, true]) {
+      page.inApp = app;
+      history.replaceState(null, '', '/workspaces');
+      const { container, unmount } = show();
+      expect(container.querySelector('#workspace-editor')).toHaveAttribute('data-id', 'default');
+      expect(container.querySelector('.workspace-active-badge')).toHaveTextContent('Active in this window');
+      expect(container.querySelector('#workspace-open')).toBeNull();
+      expect(container.querySelector('#workspace-make-active')).toBeNull();
+      expect(container.querySelector('#workspace-delete')).toBeNull();
+      unmount();
+    }
   });
 
-  it('Make active shows it in this window, the screen staying on it', async () => {
+  it('in another workspace than default, its steps stay in it: a row chosen, New workspace (ATM-907)', async () => {
+    dashboard.workspace = 'work';
+    history.replaceState(null, '', '/w/work/workspaces?w=work');
     const { container } = show();
+    await fireEvent.click(rows(container)[0]);
+    expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=default', { replace: true });
+    await fireEvent.click(container.querySelector('#workspaces-new')!);
+    expect(navigate.mock.lastCall?.[0]).toMatch(/^\/w\/work\/workspaces\?.*draft/);
+  });
+
+  it('in the web app, which has no switcher, Open workspace opens its page (ATM-907)', async () => {
+    const open = vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
+    const { container } = show();
+    expect(container.querySelector('#workspace-make-active')).toBeNull();
+    await fireEvent.click(container.querySelector('#workspace-open')!);
+    expect(open).toHaveBeenCalledWith('work');
+  });
+
+  it('in the app, Make active shows it in this window, the screen staying on it', async () => {
+    page.inApp = true;
+    const { container } = show();
+    expect(container.querySelector('#workspace-open')).toBeNull();
     await fireEvent.click(container.querySelector('#workspace-make-active')!);
     expect(navigate).toHaveBeenLastCalledWith('/w/work/workspaces?w=work');
   });
