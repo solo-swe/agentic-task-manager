@@ -1,4 +1,4 @@
-//! A store in memory (the Python atm's `db/memory.py`): for atm-lib's tests, and other tools' that shouldn't need files.
+//! A store in memory: for atm-lib's tests, and other tools' that shouldn't need files.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -365,7 +365,7 @@ impl Store for MemoryStore {
             head: None,
             copies,
             inbox: Some(Revision::counted(self.writes.inbox)),
-            size: atm_common::py::to_json(&self.record).len() as u64,
+            size: atm_common::json_text::to_json(&self.record).len() as u64,
         }
     }
 }
@@ -404,7 +404,7 @@ mod tests {
             (at(0), at(0), at(0), at(0))
         );
         assert!(first.has_tasks() && first.head.is_none() && first.copies.is_empty());
-        let stored = atm_common::py::to_json(store.record().unwrap());
+        let stored = atm_common::json_text::to_json(store.record().unwrap());
         assert_eq!(first.size, stored.len() as u64);
         store.change(&mut |_| Ok(())).unwrap();
         assert_eq!(

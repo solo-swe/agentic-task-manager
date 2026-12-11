@@ -1,6 +1,6 @@
-//! `atm component`: the project's components (the Python atm's `cli/commands/component.py`): list, add, edit, rename.
+//! `atm component`: the project's components: list, add, edit, rename.
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{ComponentId, Error, FieldChange, Label, Result, ReviewMode};
 use atm_lib::Project;
 use atm_lib::components::{
@@ -98,7 +98,7 @@ fn component_to_find(project: &Project, id: &str) -> Result<ComponentId> {
         };
         Err(Error::Invalid(format!(
             "no component {}; the components: {listed}",
-            repr_str(id)
+            quoted(id)
         )))
     })
 }
@@ -108,7 +108,7 @@ fn review_option(review: &str) -> Result<ReviewMode> {
     ReviewMode::parse(review).ok_or_else(|| {
         Error::Invalid(format!(
             "--review {}: use one of {}",
-            repr_str(review),
+            quoted(review),
             ReviewMode::names()
         ))
     })
@@ -138,9 +138,9 @@ fn dry_line(what: &str, id: &str, options: &[(&str, Vec<&str>)], assign: bool) -
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's component_app has them
+#[allow(clippy::too_many_lines)] // reason: one arm per command
 pub fn run(command: ComponentCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
-    /// An option given with a value (an empty one counts as not given, as in Python).
+    /// An option given with a value (an empty one counts as not given).
     fn some(v: Option<&String>) -> Option<&str> {
         v.map(String::as_str).filter(|s| !s.is_empty())
     }

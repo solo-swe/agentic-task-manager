@@ -1,4 +1,4 @@
-//! A project's working copies (git worktrees, for the JSON-in-git store; the Python atm's `lib/worktrees.py`): the
+//! A project's working copies (git worktrees, for the JSON-in-git store): the
 //! dashboard shows them on one board, each task from the working copy where it got furthest.
 
 use std::collections::HashMap;

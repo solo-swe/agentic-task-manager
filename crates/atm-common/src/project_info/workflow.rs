@@ -242,8 +242,8 @@ impl Workflow {
         self.trailers = rule;
     }
 
-    /// The workflow with its defaults filled in (verify, max rounds, the commit template), written first, as the Python
-    /// atm merges them, then what it sets.
+    /// The workflow with its defaults filled in (verify, max rounds, the commit template), written first, then
+    /// what it sets.
     #[must_use]
     pub fn with_defaults(&self) -> Self {
         let mut filled = self.clone();

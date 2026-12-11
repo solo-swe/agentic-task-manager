@@ -317,7 +317,7 @@ fn resolve_project(target: Option<&str>, cwd: &Path) -> Result<(PathBuf, Project
     Ok((path, project))
 }
 
-/// `~` and `~/…` as the user's home folder, as Python's `expanduser` reads them.
+/// `~` and `~/…` as the user's home folder.
 fn expand_home(path: &str) -> PathBuf {
     match (path.strip_prefix('~'), atm_common::home::home_dir()) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {

@@ -1,5 +1,5 @@
 //! One module per top-level command (docs/porting-to-rust.md §2): each holds its clap subcommands, its handlers and
-//! its area's text. The groups come with their slices (§5); the Python atm's `cli/commands/` has them all.
+//! its area's text.
 
 pub mod agents;
 pub mod claim;
@@ -23,7 +23,7 @@ pub mod vcs;
 pub mod workspace;
 
 use atm_common::TaskId;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 
 /// What every command gets: how to print its result, and whether to only say what it would do.
 #[derive(Debug, Clone, Copy)]
@@ -242,7 +242,7 @@ pub fn date_option(flag: &str, text: &str) -> atm_common::Result<atm_common::Dat
     atm_common::Date::parse(text).ok_or_else(|| {
         atm_common::Error::Invalid(format!(
             "--{flag} {}: use a date, YYYY-MM-DD",
-            atm_common::py::repr_str(text)
+            atm_common::quote::quoted(text)
         ))
     })
 }

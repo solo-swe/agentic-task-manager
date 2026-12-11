@@ -1,4 +1,4 @@
-//! The status changes (the Python atm's `lib/status.py`): each runs as one change of the store, so the task's status,
+//! The status changes: each runs as one change of the store, so the task's status,
 //! its claim and the records shared by a clone's worktrees (completed, waiting, resolved: [`records`]) change together
 //! or not at all. The transitions themselves are [`crate::state`]'s; the lease rules [`crate::leases`]'; a task
 //! waiting in another worktree is decided as [`worktrees`] says.
@@ -119,7 +119,7 @@ pub fn change_task_status(
 ///
 /// # Errors
 /// As [`change_task_status`].
-#[allow(clippy::too_many_lines)] // reason: one store change, one step per rule, in the order the Python atm runs them
+#[allow(clippy::too_many_lines)] // reason: one store change, one step per rule
 pub(crate) fn move_task_status(
     project: &mut Project,
     change: &StatusCommand,

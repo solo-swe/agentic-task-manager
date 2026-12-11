@@ -1,5 +1,5 @@
 //! The store's interface (docs/layered-architecture.md §3.1): what atm-lib reads a project's task data through,
-//! whatever holds it. The Python atm's `db/interface.py`; this slice has its reads.
+//! whatever holds it.
 
 use std::collections::HashMap;
 use std::path::Path;

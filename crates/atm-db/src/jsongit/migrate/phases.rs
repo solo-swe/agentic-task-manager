@@ -1,7 +1,6 @@
 //! Phases become sprints (SR-8.1): each phase a sprint named after it, closed when all its tasks are finished,
 //! planned otherwise, and every task with a phase put in its sprint.
 
-use atm_common::py::{strip, truthy};
 use atm_common::vocabulary::MAX_SPRINT_NAME;
 use atm_common::{Instant, Kind, Vocabulary};
 use serde_json::{Map, Value, json};
@@ -14,7 +13,7 @@ fn task_phase(phase: Option<&Value>) -> Option<f64> {
     }
 }
 
-/// A phase as Python prints it: `2` for a whole number, `1.5` otherwise.
+/// A phase as its sprint's name says it: `2` for a whole number, `1.5` otherwise.
 fn phase_text(phase: f64) -> String {
     if phase.fract() == 0.0 && phase.abs() < 1e15 {
         #[allow(clippy::cast_possible_truncation)] // reason: a whole number well inside i64
@@ -50,7 +49,7 @@ fn phase_sprint_names(
         let name = p
             .get("name")
             .and_then(Value::as_str)
-            .map(|n| chars(strip(n), MAX_SPRINT_NAME).trim_end().to_string())
+            .map(|n| chars(n.trim(), MAX_SPRINT_NAME).trim_end().to_string())
             .unwrap_or_default();
         if !name.is_empty() {
             named.retain(|(q, _)| !same(*q, phase));
@@ -113,8 +112,7 @@ fn sprint_from_phase(name: &str, tasks: &[&Map<String, Value>], vocab: &Vocabula
         .filter_map(|t| {
             ["completed_at", "skipped_at", "updated_at"]
                 .iter()
-                .find_map(|k| t.get(*k).filter(|v| truthy(v)))
-                .and_then(Value::as_str)
+                .find_map(|k| t.get(*k).and_then(Value::as_str).filter(|v| !v.is_empty()))
                 .and_then(Instant::parse)
         })
         .collect();
@@ -153,7 +151,11 @@ pub fn phases_to_sprints(
             .chain(archived.iter())
             .filter_map(Value::as_object)
             .collect();
-        if !meta.get("phases").is_some_and(truthy) && !all.iter().any(|t| t.contains_key("phase")) {
+        let has_phases = meta
+            .get("phases")
+            .and_then(Value::as_array)
+            .is_some_and(|phases| !phases.is_empty());
+        if !has_phases && !all.iter().any(|t| t.contains_key("phase")) {
             return Vec::new();
         }
         let names = phase_sprint_names(&meta, &all);
@@ -204,7 +206,11 @@ pub fn phases_to_sprints(
         let phase = task_phase(task.get("phase"));
         task.shift_remove("phase");
         let Some(phase) = phase else { return };
-        if task.get("sprint").is_some_and(truthy) {
+        if task
+            .get("sprint")
+            .and_then(Value::as_str)
+            .is_some_and(|sprint| !sprint.is_empty())
+        {
             return;
         }
         let Some(sprint) = sprint_of(phase) else {
@@ -238,7 +244,7 @@ pub fn describe_sprints_from_phases(sprints: &[Value]) -> Vec<String> {
         sprints
             .iter()
             .filter(|s| s["state"] == state)
-            .map(|s| atm_common::py::py_str(&s["id"]))
+            .filter_map(|s| s["id"].as_str().map(String::from))
             .collect()
     };
     let (closed, planned) = (ids("closed"), ids("planned"));

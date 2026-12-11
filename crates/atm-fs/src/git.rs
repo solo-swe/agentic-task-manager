@@ -1,12 +1,10 @@
-//! Running git, for the questions the store asks of a working copy (where its top level is): the Python atm's
-//! `host/git.py` `git()`. Only atm-db and atm-vcs run git (docs/porting-to-rust.md §2).
+//! Running git, for the questions the store asks of a working copy (where its top level is). Only atm-db and atm-vcs
+//! run git (docs/porting-to-rust.md §2).
 
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use atm_common::py::strip;
-
-/// Run git in `cwd`: its output, stripped, or None when git fails or isn't installed (a question, not a step).
+/// Run git in `cwd`: its output, trimmed, or None when git fails or isn't installed (a question, not a step).
 #[must_use]
 pub fn git(args: &[&str], cwd: &Path) -> Option<String> {
     let output = Command::new("git")
@@ -18,7 +16,7 @@ pub fn git(args: &[&str], cwd: &Path) -> Option<String> {
     output
         .status
         .success()
-        .then(|| strip(&String::from_utf8_lossy(&output.stdout)).to_string())
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 /// How long a working copy's place in git is remembered ([`where_in_git`]): long enough for one command, which asks
@@ -54,7 +52,7 @@ pub fn where_in_git(query: &'static str, cwd: &Path) -> Option<String> {
 #[must_use]
 pub fn head_branch(git_dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
-    let head = strip(text.split('\n').next().unwrap_or_default());
+    let head = text.split('\n').next().unwrap_or_default().trim();
     if let Some(reference) = head.strip_prefix("ref: ") {
         return Some(
             reference
@@ -75,7 +73,7 @@ pub fn checked_out_branch(worktree: &Path) -> Option<String> {
     let dot_git = worktree.join(".git");
     if dot_git.is_file() {
         let text = std::fs::read_to_string(&dot_git).ok()?;
-        let line = strip(text.split('\n').next().unwrap_or_default());
+        let line = text.split('\n').next().unwrap_or_default().trim();
         return head_branch(&worktree.join(line.strip_prefix("gitdir: ")?));
     }
     head_branch(&dot_git)

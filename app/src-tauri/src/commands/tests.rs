@@ -390,7 +390,7 @@ fn a_reload_answers_its_body_unless_the_page_has_it() {
     // None known: the body, and its tag (16 hex digits, quoted)
     let first = ReloadAnswer::of(None, &parts, body).expect("an answer");
     assert_eq!(first.body, Some(Json(json!({"claims": []}))));
-    let digest = atm_common::sha1::sha1_hex(atm_common::py::to_json(&parts).as_bytes());
+    let digest = atm_common::sha1::sha1_hex(atm_common::json_text::to_json(&parts).as_bytes());
     assert_eq!(first.tag, format!("\"{}\"", &digest[..16]));
     // Its tag known: no body, and it wasn't worked out
     let again = ReloadAnswer::of(Some(&first.tag), &parts, body).expect("an answer");

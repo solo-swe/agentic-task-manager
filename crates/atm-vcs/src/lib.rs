@@ -1,4 +1,4 @@
-//! The version-control interface and git (the Python atm's `vcs/git.py`): committing exactly the files named, the
+//! The version-control interface and git: committing exactly the files named, the
 //! history, the base branch, the remote. Git's other role, carrying the task files, is the JSON-in-git store's. Only
 //! this crate and atm-db run git.
 //!
@@ -6,7 +6,7 @@
 //!
 //! [`GitVcs`]'s methods are by concern (ATM-711): [`commit`] (staging and committing), [`history`] (revisions,
 //! messages, `HEAD`), [`files`] (the working copy's and a commit's files, ignore rules, submodules) and [`remote`]
-//! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out as Python does.
+//! (the base branch, the origin). [`git`] runs git; [`paths`] works paths out without it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

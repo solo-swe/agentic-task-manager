@@ -1,4 +1,4 @@
-//! `atm task edit <id>` (the Python atm's `task_edit`): a task's definition, never its status; what changed, in words.
+//! `atm task edit <id>`: a task's definition, never its status; what changed, in words.
 
 use atm_common::{
     ComponentId, Error, FieldChange, Label, PriorityId, ProjectPath, Result, TaskId, TaskReference,
@@ -12,7 +12,7 @@ use crate::commands::{Context, WorkingFolder, print_json};
 
 /// `atm task edit`'s arguments and options.
 #[derive(Debug, Args)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags, as the Python atm has them
+#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
 pub struct EditArgs {
     /// The task ID
     task_id: String,

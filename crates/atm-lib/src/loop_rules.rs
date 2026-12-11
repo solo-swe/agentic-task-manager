@@ -1,12 +1,11 @@
-//! The loop's rules (docs/parallel-agents-design.md; docs/sprints-and-releases-design.md §3; the Python atm's
-//! `lib/loop.py`): which tasks a selection covers, the order the loop takes them in, and the next one, with why there
+//! The loop's rules (docs/parallel-agents-design.md; docs/sprints-and-releases-design.md §3): which tasks a selection covers, the order the loop takes them in, and the next one, with why there
 //! is none (`project status` shows it; `loop next` hands it out, with its slice). The same order as the dashboard's
 //! Next up.
 
 use std::collections::HashSet;
 
 use atm_common::keys::task_order;
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::rules::{ForeignDependency, unfinished_dependencies};
 use atm_common::{
     CoordinationRecord, Error, ForeignReference, Instant, Kind, ProjectRecord, Result, ReviewState,
@@ -47,7 +46,7 @@ struct SelectionCoverage<'t> {
 /// Whether a selection keeps a task, and its rank in the selection's own order.
 type KeepAndRank<'v> = Box<dyn Fn(&Task) -> Option<usize> + 'v>;
 
-#[allow(clippy::too_many_lines)] // reason: one case per kind of selection, as the Python atm's `select` has them
+#[allow(clippy::too_many_lines)] // reason: one case per kind of selection
 fn select<'t>(
     vocab: &Vocabulary,
     tasks: &[&'t Task],
@@ -111,15 +110,12 @@ fn select<'t>(
                 } else {
                     ids.join(", ")
                 };
-                Error::Invalid(format!(
-                    "no sprint {}; the sprints: {known}",
-                    repr_str(name)
-                ))
+                Error::Invalid(format!("no sprint {}; the sprints: {known}", quoted(name)))
             })?;
             if sprint.state() == SprintState::Closed {
                 return Err(Error::Invalid(format!(
                     "the sprint {} is closed",
-                    repr_str(&names_of(sprint))
+                    quoted(&names_of(sprint))
                 )));
             }
             named.push(names_of(sprint));
@@ -234,7 +230,7 @@ fn waiting_elsewhere(store: &CoordinationRecord, here: Option<&str>) -> HashSet<
 ///
 /// # Errors
 /// A selection naming a task or sprint the project doesn't have (exit code 2); an archive that can't be read.
-#[allow(clippy::too_many_arguments)] // reason: the loop's inputs, as the Python atm's loop_order takes them
+#[allow(clippy::too_many_arguments)] // reason: the loop's inputs
 pub fn loop_order<'t>(
     vocab: &Vocabulary,
     record: &ProjectRecord,
@@ -319,7 +315,7 @@ pub fn loop_order<'t>(
 ///
 /// # Errors
 /// As [`loop_order`].
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: the loop's inputs and each reason it gives, as the Python atm's next_task has them
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: the loop's inputs and each reason it gives
 pub fn next_task<'t>(
     vocab: &Vocabulary,
     record: &ProjectRecord,

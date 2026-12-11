@@ -1,4 +1,4 @@
-//! `atm db migrate`, the JSON-in-git store's migrations of old layouts (the Python atm's `db/jsongit/migrate.py`):
+//! `atm db migrate`, the JSON-in-git store's migrations of old layouts:
 //! move a legacy `tasks.json` into the task folder and set the folder up (`.gitignore`, merge driver), clean up after
 //! per-project dashboards (0.10.0-0.14.0: the dashboard now comes from the plugin, served by `atm service` for all
 //! projects), and bring old task data up to date (finish times, phases to sprints, `with: user`). Never commits.
@@ -12,7 +12,7 @@ use atm_common::PathText;
 
 use atm_common::archive::archive_hint;
 use atm_common::home::write_text_atomic;
-use atm_common::py::{to_json, truthy};
+use atm_common::json_text::{as_text, to_json};
 use atm_common::{Error, Instant, Kind, Result, ServerRecord, Vocabulary};
 use serde_json::{Map, Value, json};
 
@@ -225,6 +225,13 @@ fn finish_field(vocab: &Vocabulary, task: &Value) -> Option<&'static str> {
     }
 }
 
+/// Whether a stored field holds text, not empty: a time, a `with`, a sprint.
+fn is_text(value: Option<&Value>) -> bool {
+    value
+        .and_then(Value::as_str)
+        .is_some_and(|text| !text.is_empty())
+}
+
 /// Give the finished tasks without a finish time their `updated_at`; how many it filled in.
 fn fill_finish_times(vocab: &Vocabulary, tasks: &mut [Value]) -> usize {
     let mut filled = 0;
@@ -232,10 +239,10 @@ fn fill_finish_times(vocab: &Vocabulary, tasks: &mut [Value]) -> usize {
         let Some(field) = finish_field(vocab, task) else {
             continue;
         };
-        if task.get(field).is_some_and(truthy) {
+        if is_text(task.get(field)) {
             continue;
         }
-        let Some(updated) = task.get("updated_at").filter(|u| truthy(u)).cloned() else {
+        let Some(updated) = task.get("updated_at").filter(|u| is_text(Some(u))).cloned() else {
             continue;
         };
         task[field] = updated;
@@ -298,7 +305,8 @@ fn has_phases(document: &Value, archive: &Value) -> bool {
     document
         .get("meta")
         .and_then(|m| m.get("phases"))
-        .is_some_and(truthy)
+        .and_then(Value::as_array)
+        .is_some_and(|phases| !phases.is_empty())
         || [document, archive].iter().any(|d| {
             d["tasks"]
                 .as_array()
@@ -451,7 +459,7 @@ fn interactive_tasks(document: &Value, vocab: &Vocabulary) -> Vec<usize> {
                 && t.get("labels")
                     .and_then(Value::as_array)
                     .is_some_and(|l| l.iter().any(|x| x == "interactive"))
-                && !t.get("with").is_some_and(truthy)
+                && !is_text(t.get("with"))
                 && !matches!(
                     vocab.kind_of(t.get("status")),
                     Some(Kind::Done | Kind::Skipped)
@@ -485,7 +493,6 @@ fn migrate_interactive(paths: &Paths) -> Result<usize> {
         }
         let mut migrations = document["meta"]
             .get("migrations")
-            .filter(|m| truthy(m))
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
@@ -519,7 +526,7 @@ fn move_interactive_label(tasks: &mut [Value]) -> usize {
         if labels.is_empty() {
             task.shift_remove("labels");
         }
-        if !task.get("with").is_some_and(truthy) {
+        if !is_text(task.get("with")) {
             task.insert("with".into(), json!("user"));
         }
         moved += 1;
@@ -566,7 +573,6 @@ fn migrate_interactive_label(paths: &Paths) -> Result<usize> {
         }
         let mut migrations = document["meta"]
             .get("migrations")
-            .filter(|m| truthy(m))
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
@@ -758,9 +764,9 @@ fn some_tasks(n: u64) -> String {
 
 /// The line for the config file a migration wrote, if it wrote one.
 fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<String> {
-    let created = r.get("config_created").filter(|c| truthy(c))?;
+    let created = r.get("config_created").and_then(Value::as_object)?;
     let file = paths.dir.join(crate::open::CONFIG_FILE);
-    let staged = if created.get("staged").is_some_and(truthy) {
+    let staged = if created.get("staged") == Some(&Value::Bool(true)) {
         " (staged, not committed)"
     } else {
         ""
@@ -776,16 +782,17 @@ fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<Stri
 pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> {
     let mut lines = Vec::new();
     let text = |key: &str| r.get(key).and_then(Value::as_str).map(String::from);
+    let shown = |value: Option<&Value>| value.map_or_else(String::new, as_text);
     if let Some(warning) = text("warning") {
         lines.push(format!("warning: {warning}"));
     }
     if let Some(moved) = r.get("moved").and_then(Value::as_object) {
         let mut line = format!(
             "Moved {} to {}",
-            atm_common::py::py_str_opt(moved.get("from")),
-            atm_common::py::py_str_opt(moved.get("to"))
+            shown(moved.get("from")),
+            shown(moved.get("to"))
         );
-        if moved.get("git").is_some_and(truthy) {
+        if moved.get("git") == Some(&Value::Bool(true)) {
             line.push_str(" (staged with git mv, not committed)");
         }
         if let Some(dashboard) = text("removed_dashboard") {
@@ -798,11 +805,11 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
         lines.push("No tasks.json found. Run /atm-create-tasks to create one.".into());
     }
     lines.extend(describe_config_created(r, paths));
-    if let Some(cleaned) = r.get("cleaned_up").filter(|c| truthy(c)) {
+    if let Some(cleaned) = r.get("cleaned_up").and_then(Value::as_object) {
         let mut line = "Removed this project's old dashboard files".to_string();
-        if let Some(pid) = cleaned.get("server").filter(|s| truthy(s)) {
+        if let Some(pid) = cleaned.get("server").filter(|s| !s.is_null()) {
             line += " and stopped its old dashboard server (pid ";
-            line += &atm_common::py::py_str(pid);
+            line += &as_text(pid);
             line += ")";
         }
         lines.push(line + ": one dashboard for all your projects now comes with atm (/atm-serve).");
@@ -849,10 +856,7 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
         .into_iter()
         .flatten()
     {
-        let (from, to) = (
-            atm_common::py::py_str_opt(moved.get("from")),
-            atm_common::py::py_str_opt(moved.get("to")),
-        );
+        let (from, to) = (shown(moved.get("from")), shown(moved.get("to")));
         lines.push(format!(
             "{from} is now {to} (both branches made {from}); {from} still finds it."
         ));
@@ -861,7 +865,7 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> 
         lines.push("Nothing to migrate.".into());
     }
     if let Some(hint) = r.get("suggest").and_then(|s| s.get("archive")) {
-        lines.push(atm_common::py::py_str_opt(hint.get("text")));
+        lines.push(shown(hint.get("text")));
     }
     lines
 }

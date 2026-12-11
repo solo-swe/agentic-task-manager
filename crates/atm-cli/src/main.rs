@@ -1,9 +1,7 @@
 //! The `atm` binary: the command tree of docs/improving-atm-cli-ergonomics.md, parsed with clap, rendered as text or
 //! `--json`, with atm's exit codes. Its commands call atm-lib (which opens the project), never the store.
 //!
-//! Part of atm's Rust port (T-415): docs/porting-to-rust.md (§5 lists the slices in the order they come), the Python
-//! atm being the spec until the switch (tests/scripts, run with `ATM_IMPL=rust`). This file holds only the root of
-//! the tree, the options of the whole tree, the dispatch and the exit codes (§2); the commands are in `commands/`.
+//! Its layout is docs/porting-to-rust.md's (T-415). This file holds only the root of the tree, the options of the whole tree, the dispatch and the exit codes (§2); the commands are in `commands/`.
 
 // The doc comments on the commands, their arguments and options are their help text, shown as written: the lint's
 // backticks would show too (`in_progress`, `ATM_AGENT`)
@@ -38,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use atm_common::Error;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use commands::{

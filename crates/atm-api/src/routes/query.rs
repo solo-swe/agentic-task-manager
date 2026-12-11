@@ -1,5 +1,5 @@
-//! A route's query: the [`QueryString`] the request came with, and the [`Query`] it is read as, the way Python's
-//! `parse_qs` reads it (the Python atm's server, whose answers these keep).
+//! A route's query: the [`QueryString`] the request came with, and the [`Query`] it is read as: each
+//! name's values, decoded, in the order they came, blank ones left out.
 
 /// A request's query string as it came, past the `?`, not yet decoded: read once, as a [`Query`], before any route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

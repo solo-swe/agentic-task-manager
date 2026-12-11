@@ -105,7 +105,7 @@ fn every_task_either_side_added_is_kept_with_an_id_of_its_own() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|t| py_str(&t["name"]))
+                .map(|t| as_text(&t["name"]))
                 .collect()
         };
         let added = |side: &Value| {

@@ -5,7 +5,6 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::py::strip;
 use atm_common::{Error, Result};
 
 use crate::{END_OF_OPTIONS, GitVcs, Rev};
@@ -91,7 +90,7 @@ impl GitVcs {
             .map_or(0, |d| d.as_nanos());
         let name = format!("atm-review-index-{}-{nanos}", std::process::id());
         let answer = self.git_with(&["rev-parse", "--git-path", &name], &[], None)?;
-        let answer = strip(&answer);
+        let answer = answer.trim();
         // git answers with `/` between the parts: joined part by part, as a root in Windows' extended form
         // (`\\?\C:\…`, which canonicalize gives) takes no `/`; an absolute answer (a worktree's) as it is
         let path = if Path::new(answer).is_absolute() {
@@ -270,10 +269,10 @@ impl GitVcs {
     /// # Errors
     /// git fails.
     pub fn empty_tree(&self) -> Result<String> {
-        Ok(
-            strip(&self.git_with(&["hash-object", "-t", "tree", "--stdin"], &[], Some(b""))?)
-                .to_string(),
-        )
+        Ok(self
+            .git_with(&["hash-object", "-t", "tree", "--stdin"], &[], Some(b""))?
+            .trim()
+            .to_string())
     }
 
     /// The tree a patch makes of `base` (a commit or a tree; none: the empty tree), its files `skip` left out (the
@@ -304,7 +303,10 @@ impl GitVcs {
                 apply.push("-");
                 self.git_with(&apply, env, Some(patch.as_bytes()))?;
             }
-            Ok(strip(&self.git_with(&["write-tree"], env, None)?).to_string())
+            Ok(self
+                .git_with(&["write-tree"], env, None)?
+                .trim()
+                .to_string())
         })
     }
 
@@ -345,17 +347,19 @@ impl GitVcs {
     /// Not a commit.
     pub fn tree_of(&self, commit: &Rev) -> Result<String> {
         // `--verify`: without it, rev-parse echoes `--end-of-options` back as one of its answers
-        Ok(strip(&self.git_with(
-            &[
-                "rev-parse",
-                "--verify",
-                END_OF_OPTIONS,
-                &format!("{commit}^{{tree}}"),
-            ],
-            &[],
-            None,
-        )?)
-        .to_string())
+        Ok(self
+            .git_with(
+                &[
+                    "rev-parse",
+                    "--verify",
+                    END_OF_OPTIONS,
+                    &format!("{commit}^{{tree}}"),
+                ],
+                &[],
+                None,
+            )?
+            .trim()
+            .to_string())
     }
 }
 

@@ -123,7 +123,7 @@ fn hold_refuses_a_max_or_an_interval_out_of_range_and_a_dry_run_starts_nothing()
 }
 
 #[test]
-fn durations_read_as_the_python_atm_writes_them() {
+fn durations_are_written_in_the_largest_units() {
     let seconds = std::time::Duration::from_secs;
     assert_eq!(format_duration(std::time::Duration::ZERO), "0s");
     assert_eq!(format_duration(seconds(59)), "59s");
@@ -131,8 +131,8 @@ fn durations_read_as_the_python_atm_writes_them() {
     assert_eq!(format_duration(seconds(7800)), "2h 10m");
 }
 
-/// What a hook's stdin tells: the folder and the session when it names them; nothing from anything that isn't a JSON
-/// object, or from empty or false values
+/// What a hook's stdin tells: the folder and the session when it names them as text; nothing from anything that isn't a
+/// JSON object, or from empty texts or values that aren't text
 #[test]
 fn a_hooks_call_is_read_from_its_json() {
     let call = |folder: Option<&str>, session: Option<&str>| HookCall {
@@ -145,7 +145,7 @@ fn a_hooks_call_is_read_from_its_json() {
             call(Some("/work/wt"), Some("abc123")),
         ),
         (r#"{"cwd": "/work"}"#, call(Some("/work"), None)),
-        (r#"{"session_id": 42}"#, call(None, Some("42"))),
+        (r#"{"session_id": 42}"#, call(None, None)),
         (r#"{"session_id": "", "cwd": ""}"#, call(None, None)),
         (r#"{"session_id": null, "cwd": 7}"#, call(None, None)),
         ("", call(None, None)),

@@ -2,7 +2,7 @@
 //! to do about a task reopened in a closed sprint.
 
 use atm_common::archive::{ArchiveHint, archive_hint};
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::rules::{ArchivedTask, ForeignDependency, unfinished_dependencies};
 use atm_common::{ForeignReference, Instant, Kind, Result, Task, TaskId, Vocabulary};
 use atm_db::working::ChangeData;
@@ -38,7 +38,7 @@ pub(super) fn stranded(vocab: &Vocabulary, task: &Task, task_id: &TaskId) -> Opt
     Some(format!(
         "{task_id} is now open in the closed sprint {}, where the loop won't take it: atm sprint move {task_id} --to \
          backlog (or --to active)",
-        repr_str(name)
+        quoted(name)
     ))
 }
 

@@ -1,8 +1,6 @@
 //! A project's vocabularies (docs/v4/data-model.md §2–3): its statuses with their kinds, types and priorities, and the
 //! lists and settings of `meta` every command checks before it does anything (sprints, releases, components, the
 //! workflow), with the defaults of `crates/atm-common/schema/vocabularies.json` for what a project doesn't define.
-//! As the Python atm's `common/model.py` `vocabulary()`: the same checks, in the same order, with the same messages.
-
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +11,7 @@ use crate::ids::{ComponentId, PriorityId, ReleaseId, SprintId, StatusId, TypeId,
 use crate::json_record::MalformedField;
 use crate::project_info::WorkflowType;
 use crate::project_record::VocabList;
-use crate::py::{capitalize, py_repr, py_repr_opt, repr_str, strip};
+use crate::quote::{quoted, quoted_value};
 use crate::{Component, ProjectInfo, Release, ReviewMode, Sprint, SprintNaming, SprintState};
 
 /// The vocabularies' one source, shared with the dashboard.
@@ -212,8 +210,8 @@ pub const RESERVED_SPRINT_NAMES: [&str; 4] = ["backlog", "new", "active", "next"
 /// The reserved words are refused where a sprint is named, not on load ([`reserved_sprint_name`]).
 #[must_use]
 pub fn sprint_name_problem(name: &str) -> Option<String> {
-    let shown = repr_str(name);
-    if name.trim().is_empty() || name != strip(name) || name.chars().count() > MAX_SPRINT_NAME {
+    let shown = quoted(name);
+    if name.trim().is_empty() || name != name.trim() || name.chars().count() > MAX_SPRINT_NAME {
         return Some(format!(
             "{shown} is not a sprint name (at most {MAX_SPRINT_NAME} characters, no space at either end)"
         ));
@@ -362,8 +360,21 @@ fn list_elements(info: &ProjectInfo, key: &'static str, named: &mut bool) -> Vec
     }
 }
 
+/// The label a term without one is shown by: its ID in words, the first letter upper case and the rest lower
+/// (`in_review` is `In review`).
+fn label_of(id: &str) -> String {
+    let words = id.replace('_', " ");
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first
+            .to_uppercase()
+            .chain(chars.flat_map(char::to_lowercase))
+            .collect()
+    })
+}
+
 /// The project's own `list` as terms, each with its kind when `need_kind`, or None when `meta` doesn't have it (the
-/// defaults then). Checked entry by entry, as Python does, so the first problem is the one reported. Read leniently,
+/// defaults then). Checked entry by entry, so the first problem is the one reported. Read leniently,
 /// an entry atm can't read is left out, and none when none is left.
 fn terms(
     info: &ProjectInfo,
@@ -427,7 +438,7 @@ fn terms(
         if !crate::ids::valid_short_id(id) {
             return Err(fail(format!(
                 "meta.{key}: {} is not an ID atm takes: letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 64",
-                repr_str(id)
+                quoted(id)
             )));
         }
         seen.push(id);
@@ -435,7 +446,7 @@ fn terms(
         let label = item
             .label()
             .filter(|l| !l.is_empty())
-            .map_or_else(|| capitalize(&id.replace('_', " ")), String::from);
+            .map_or_else(|| label_of(id), String::from);
         let kind = match (need_kind, item.kind()) {
             (false, _) => None,
             (true, Some(kind)) => Some(kind),
@@ -445,7 +456,7 @@ fn terms(
                     let kinds: Vec<&str> = Kind::ALL.iter().map(|k| k.as_str()).collect();
                     fail(format!(
                         "meta.{key}: \"{id}\" has the kind {}; use one of {}",
-                        py_repr_opt(held),
+                        held.map_or_else(|| "none".to_owned(), quoted_value),
                         kinds.join(", ")
                     ))
                 };
@@ -599,7 +610,7 @@ fn no_sprint(stored: Option<&Value>, at: usize) -> Error {
         .and_then(|list| list.get(at))
         .and_then(|sprint| sprint.get("id"))
         .and_then(Value::as_str)
-        .filter(|id| !strip(id).is_empty());
+        .filter(|id| !id.trim().is_empty());
     match name.and_then(sprint_name_problem) {
         Some(problem) => fail(format!("meta.sprints: {problem}")),
         None => fail("meta.sprints: every sprint needs an \"id\", its name (a non-empty string)"),
@@ -635,7 +646,7 @@ fn check_sprints(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Sprint
         if seen.contains(&folded) {
             return Err(fail(format!(
                 "meta.sprints: {} is listed twice",
-                repr_str(name)
+                quoted(name)
             )));
         }
         seen.push(folded);
@@ -646,8 +657,8 @@ fn check_sprints(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Sprint
             reading.unreadable(&place, fields("state", state), || {
                 fail(format!(
                     "meta.sprints: {} has the state {}; use one of {}",
-                    repr_str(name),
-                    py_repr(state),
+                    quoted(name),
+                    quoted_value(state),
                     SPRINT_STATES.join(", ")
                 ))
             })?;
@@ -659,8 +670,8 @@ fn check_sprints(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Sprint
             reading.unreadable(&place, fields("due", due), || {
                 fail(format!(
                     "meta.sprints: {} has the due date {}; use YYYY-MM-DD",
-                    repr_str(name),
-                    py_repr(due)
+                    quoted(name),
+                    quoted_value(due)
                 ))
             })?;
         }
@@ -669,7 +680,7 @@ fn check_sprints(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Sprint
                 reading.unreadable(&place, fields(key, held), || {
                     fail(format!(
                         "meta.sprints: {}'s {key} must be a string",
-                        repr_str(name)
+                        quoted(name)
                     ))
                 })?;
             }
@@ -713,7 +724,7 @@ fn check_releases(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Relea
         if seen.contains(&id) {
             return Err(fail(format!(
                 "meta.releases: {} is listed twice",
-                repr_str(id)
+                quoted(id)
             )));
         }
         seen.push(id);
@@ -724,8 +735,8 @@ fn check_releases(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Relea
             reading.unreadable(&place, fields("state", state), || {
                 fail(format!(
                     "meta.releases: {} has the state {}; use one of {}",
-                    repr_str(id),
-                    py_repr(state),
+                    quoted(id),
+                    quoted_value(state),
                     RELEASE_STATES.join(", ")
                 ))
             })?;
@@ -734,8 +745,8 @@ fn check_releases(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Relea
             reading.unreadable(&place, fields("target", target), || {
                 fail(format!(
                     "meta.releases: {} has the target {}; use YYYY-MM-DD",
-                    repr_str(id),
-                    py_repr(target)
+                    quoted(id),
+                    quoted_value(target)
                 ))
             })?;
         }
@@ -744,7 +755,7 @@ fn check_releases(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Relea
                 reading.unreadable(&place, fields(key, held), || {
                     fail(format!(
                         "meta.releases: {}'s {key} must be a string",
-                        repr_str(id)
+                        quoted(id)
                     ))
                 })?;
             }
@@ -782,7 +793,7 @@ fn check_components(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Com
         if seen.contains(&name) {
             return Err(fail(format!(
                 "meta.components: {} is listed twice",
-                repr_str(name)
+                quoted(name)
             )));
         }
         seen.push(name);
@@ -793,7 +804,7 @@ fn check_components(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Com
         let paths_error = || {
             fail(format!(
                 "meta.components: {}'s paths must be a list of globs (strings)",
-                repr_str(name)
+                quoted(name)
             ))
         };
         if let Some(held) = layout.refused("paths") {
@@ -806,8 +817,8 @@ fn check_components(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Com
             reading.unreadable(&place, fields("review", held), || {
                 fail(format!(
                     "meta.components: {} has the review {}; use one of {}",
-                    repr_str(name),
-                    py_repr(held),
+                    quoted(name),
+                    quoted_value(held),
                     ReviewMode::names()
                 ))
             })?;
@@ -816,7 +827,7 @@ fn check_components(info: &ProjectInfo, reading: &mut Reading) -> Result<Vec<Com
             reading.unreadable(&place, fields("label", held), || {
                 fail(format!(
                     "meta.components: {}'s label must be a string",
-                    repr_str(name)
+                    quoted(name)
                 ))
             })?;
         }
@@ -946,7 +957,7 @@ impl Vocabulary {
             if !statuses.iter().any(|s| s.kind == kind) {
                 return Err(fail(format!(
                     "meta.statuses needs at least one status of the kind {}",
-                    repr_str(kind.as_str())
+                    quoted(kind.as_str())
                 )));
             }
         }
@@ -972,13 +983,13 @@ impl Vocabulary {
         let default_priority = match (&info.default_priority, refused(info, "default_priority")) {
             (Some(p), _) => match ids.iter().find(|id| id.as_str() == p.as_str()) {
                 Some(id) => (*id).clone(),
-                None => return Err(not_a_priority(repr_str(p))),
+                None => return Err(not_a_priority(quoted(p))),
             },
             (None, Some(other)) => {
                 reading.unreadable(
                     &SettingsPlace::Settings,
                     setting_fields(info, "default_priority", other),
-                    || not_a_priority(py_repr(other)),
+                    || not_a_priority(quoted_value(other)),
                 )?;
                 fallback
             }

@@ -468,7 +468,7 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
 fn heading(view: &TaskDetails, palette: &crate::output::Palette) -> Vec<String> {
     use crate::output::{HEADING, paint};
     let task = &view.task;
-    // A field the task doesn't have reads `None`, as the Python atm printed it
+    // A field the task doesn't have reads `None`
     let status = task.status().map_or("None", StatusId::as_str).to_string();
     let mut header = vec![
         paint(palette.status(&status), &status),
@@ -534,7 +534,7 @@ fn description_and_notes(task: &atm_common::Task) -> Vec<String> {
     if task.notes().next().is_some() {
         lines.extend([String::new(), paint(HEADING, "  notes")]);
         for note in task.notes() {
-            // A field the note doesn't have reads `None`, as the Python atm printed it
+            // A field the note doesn't have reads `None`
             let at = note.at().map_or_else(|| "None".into(), |at| at.to_string());
             let kind = note.kind().map_or("None", NoteKind::as_str);
             let by = note

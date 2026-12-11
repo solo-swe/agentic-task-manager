@@ -1,4 +1,4 @@
-//! The project's logo for the dashboard (the Python atm's `db/jsongit/logo.py`): the image `meta.logo` names (a path
+//! The project's logo for the dashboard: the image `meta.logo` names (a path
 //! relative to the project root), or else one found in the usual places. `atm service` serves it at `/p/<id>/logo`
 //! (docs/multi-project-api.md).
 
@@ -125,7 +125,7 @@ pub fn logo_file(root: &Path, relative: &str) -> Result<(PathBuf, &'static str)>
     Ok((full, content_type))
 }
 
-/// `..` and `.` worked out without reading links, as Python's `normpath` does.
+/// `..` and `.` worked out without reading links.
 #[must_use]
 pub fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();

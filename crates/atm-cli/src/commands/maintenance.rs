@@ -1,4 +1,4 @@
-//! The single maintenance commands (the Python atm's `cli/commands/maintenance.py` and `cli/serve.py`): `atm doctor`,
+//! The single maintenance commands: `atm doctor`,
 //! and `atm service`, the CLI's side of the dashboard server: one per user, a detached process serving every
 //! registered project (docs/multi-project-api.md). The CLI starts, stops, checks and refreshes it as a process (its
 //! record in the user's atm folder, its pid); the server itself is atm-api's, run as `atm _serve <home> <port>`.

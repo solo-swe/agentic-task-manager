@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{Error, Result};
 
 use crate::{GitVcs, LITERAL, WHOLE_TREE, real_path, relative_to};
@@ -25,7 +25,7 @@ impl GitVcs {
             if WHOLE_TREE.contains(&name.as_str()) || name.starts_with(':') {
                 return Err(Error::Invalid(format!(
                     "atm vcs commit stages only the files you name; {} would stage the whole tree",
-                    repr_str(name)
+                    quoted(name)
                 )));
             }
             let full = real_path(&cwd.unwrap_or(&self.root).join(name));

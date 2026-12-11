@@ -1,4 +1,4 @@
-//! When to suggest archiving, and what would move (the Python atm's `common/model.py`, DM-5, CLI-5.1): finished
+//! When to suggest archiving, and what would move (DM-5, CLI-5.1): finished
 //! tasks not finished in the last days and not in an open PR, once the task file is big or has many of them.
 
 use std::time::Duration;

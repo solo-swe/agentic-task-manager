@@ -19,7 +19,7 @@
 //! And one read here, as the user: `GET reviews/<CR>/drafts`, their drafts (another's are never shown).
 
 use atm_common::Instant;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_lib::Project;
 use atm_lib::review_drafts::{self, Draft};
 use atm_lib::review_pages::ReviewQuery;

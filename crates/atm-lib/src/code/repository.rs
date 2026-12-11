@@ -1,7 +1,7 @@
 //! The repository's web address (`meta.repository`, `atm vcs repository`): what the dashboard's commit and PR links
 //! are made from, the tasks' PR links moving with it when it moves (T-273), and the base branch a workflow defaults to.
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::repository::{move_pr_links, repository_url};
 use atm_common::{Error, Result};
 use atm_db::working::ChangeData;
@@ -42,14 +42,14 @@ pub fn set_repository(
     let address = repository_url(url).ok_or_else(|| {
         Error::Invalid(format!(
             "{} is not a repository address: give an http(s) URL or a git remote",
-            repr_str(url)
+            quoted(url)
         ))
     })?;
     let old = match previous {
         Some(previous) => Some(repository_url(previous).ok_or_else(|| {
             Error::Invalid(format!(
                 "--from {} is not a repository address: give an http(s) URL or a git remote",
-                repr_str(previous)
+                quoted(previous)
             ))
         })?),
         None => None,

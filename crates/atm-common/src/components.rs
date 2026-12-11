@@ -1,13 +1,13 @@
-//! The rules of components (the Python atm's `common/components.py`; docs/sprints-and-releases-design.md §2, SR-2.7):
+//! The rules of components (docs/sprints-and-releases-design.md §2, SR-2.7):
 //! the parts of a project (`meta.components`, each with globs over its files), the components a task's files suggest,
 //! and the IDs a task may name. Listing, defining and changing them is atm-lib's.
 
 use crate::error::{Error, Result};
 use crate::ids::{ComponentId, ProjectPath};
-use crate::py::repr_str;
+use crate::quote::quoted;
 use crate::vocabulary::Vocabulary;
 
-/// One piece of a glob, as Python's `fnmatch` reads it.
+/// One piece of a glob.
 #[derive(Debug)]
 enum Piece {
     /// `*`: any run of characters, `/` included.
@@ -23,7 +23,7 @@ enum Piece {
     Literal(char),
 }
 
-/// The pieces of a glob. A `[` without its `]` is a plain `[`, as in Python.
+/// The pieces of a glob. A `[` without its `]` is a plain `[`.
 fn pieces(glob: &str) -> Vec<Piece> {
     let chars: Vec<char> = glob.chars().collect();
     let mut out = Vec::new();
@@ -63,7 +63,7 @@ fn pieces(glob: &str) -> Vec<Piece> {
                 let mut k = 0;
                 while k < set.len() {
                     if k + 2 < set.len() && set[k + 1] == '-' {
-                        // A range; one backwards matches nothing (Python 3.9+)
+                        // A range; one backwards matches nothing
                         if set[k] <= set[k + 2] {
                             items.push((set[k], set[k + 2]));
                         }
@@ -91,9 +91,10 @@ fn matches_one(piece: &Piece, c: char) -> bool {
     }
 }
 
-/// Python's `fnmatch.fnmatchcase`: the whole of `text` matches `glob`, case-sensitively. `*` matches across folders.
+/// Whether the whole of `text` matches `glob`, case-sensitively, as a component's globs are read: `*` and `**` both
+/// match across folders (`dashboard/**` is everything under dashboard/).
 #[must_use]
-pub fn fnmatchcase(text: &str, glob: &str) -> bool {
+pub fn glob_matches(text: &str, glob: &str) -> bool {
     let pieces = pieces(glob);
     let text: Vec<char> = text.chars().collect();
     let (mut p, mut t) = (0, 0);
@@ -120,12 +121,6 @@ pub fn fnmatchcase(text: &str, glob: &str) -> bool {
         }
     }
     pieces[p..].iter().all(|piece| matches!(piece, Piece::Star))
-}
-
-/// Whether `path` matches `glob`, as a component's globs are read: `*` and `**` both match across folders
-/// (`dashboard/**` is everything under dashboard/).
-pub(crate) fn glob_matches(path: &str, glob: &str) -> bool {
-    fnmatchcase(path, glob)
 }
 
 /// The components the files are in, in the project's order.
@@ -156,7 +151,7 @@ pub fn check_components(vocab: &Vocabulary, ids: &[ComponentId]) -> Result<()> {
     {
         Some(id) => Err(Error::Invalid(format!(
             "no component {}; the components: {}",
-            repr_str(id.as_str()),
+            quoted(id.as_str()),
             known.join(", ")
         ))),
         None => Ok(()),
@@ -169,23 +164,23 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn globs_match_as_fnmatchcase_does() {
-        assert!(fnmatchcase("dashboard/src/a.ts", "dashboard/**"));
-        assert!(fnmatchcase("dashboard/src/a.ts", "dashboard/*"));
-        assert!(fnmatchcase("a/b/c.rs", "*.rs"));
-        assert!(!fnmatchcase("a/b/c.rs", "*.ts"));
-        assert!(fnmatchcase("x1", "x?"));
-        assert!(!fnmatchcase("x", "x?"));
-        assert!(fnmatchcase("b", "[abc]"));
-        assert!(!fnmatchcase("d", "[abc]"));
-        assert!(fnmatchcase("d", "[!abc]"));
-        assert!(fnmatchcase("m", "[a-z]"));
-        assert!(!fnmatchcase("m", "[z-a]"));
-        assert!(fnmatchcase("]", "[]]"));
-        assert!(fnmatchcase("[x", "[x"));
-        assert!(!fnmatchcase("A", "a"));
-        assert!(fnmatchcase("", "*"));
-        assert!(fnmatchcase("abcabd", "*abd"));
+    fn a_glob_matches_the_whole_path_case_sensitively_its_star_across_folders() {
+        assert!(glob_matches("dashboard/src/a.ts", "dashboard/**"));
+        assert!(glob_matches("dashboard/src/a.ts", "dashboard/*"));
+        assert!(glob_matches("a/b/c.rs", "*.rs"));
+        assert!(!glob_matches("a/b/c.rs", "*.ts"));
+        assert!(glob_matches("x1", "x?"));
+        assert!(!glob_matches("x", "x?"));
+        assert!(glob_matches("b", "[abc]"));
+        assert!(!glob_matches("d", "[abc]"));
+        assert!(glob_matches("d", "[!abc]"));
+        assert!(glob_matches("m", "[a-z]"));
+        assert!(!glob_matches("m", "[z-a]"));
+        assert!(glob_matches("]", "[]]"));
+        assert!(glob_matches("[x", "[x"));
+        assert!(!glob_matches("A", "a"));
+        assert!(glob_matches("", "*"));
+        assert!(glob_matches("abcabd", "*abd"));
     }
 
     fn vocab(meta: &Value) -> Vocabulary {

@@ -1,6 +1,6 @@
 //! Who works where: a project's claims and its worktrees (docs/multi-project-api.md §2.1, §2.2).
 
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_lib::workspaces::Member;
 use axum::http::HeaderMap;
 use axum::response::Response;

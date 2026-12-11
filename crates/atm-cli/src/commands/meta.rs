@@ -1,5 +1,4 @@
-//! `atm version` and `atm docs` (and, with its slice, `atm help`): the commands about atm itself. The Python atm's
-//! `cli/commands/meta.py`.
+//! `atm version` and `atm docs` (and, with its slice, `atm help`): the commands about atm itself.
 
 use atm_common::{Error, Result};
 use serde_json::{Value, json};

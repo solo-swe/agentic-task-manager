@@ -1,5 +1,4 @@
-//! `atm agents` (T-442): atm's skills, installed where the agent harnesses read them. The Python atm's
-//! `cli/commands/agents.py`.
+//! `atm agents` (T-442): atm's skills, installed where the agent harnesses read them.
 
 use std::path::{Path, PathBuf};
 

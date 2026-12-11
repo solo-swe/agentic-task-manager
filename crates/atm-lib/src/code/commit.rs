@@ -2,7 +2,6 @@
 //! it), under the workflow's message, then the commit recorded on the task.
 
 use atm_common::project_info::{DEFAULT_COMMIT_TEMPLATE, TrailerRule, Workflow};
-use atm_common::py::strip;
 use atm_common::{
     Actor, Claim, CommitSha, Error, ProjectPath, Result, TASK_DIR, TASKS_FILE, Task, TaskId,
 };
@@ -24,7 +23,7 @@ fn commit_message(text: &str, trailers: Option<&TrailerRule>) -> String {
         Some(TrailerRule::Forbid) => {
             let kept: Vec<&str> = text
                 .lines()
-                .filter(|line| !strip(line).to_lowercase().starts_with("co-authored-by:"))
+                .filter(|line| !line.trim().to_lowercase().starts_with("co-authored-by:"))
                 .collect();
             kept.join("\n").trim_end().to_string()
         }
@@ -210,7 +209,7 @@ pub fn commit_task(
     }
     text = text.replace("{uuid}", &stored_id);
     let text = commit_message(&text, workflow.as_ref().and_then(Workflow::trailers));
-    if strip(&text).is_empty() {
+    if text.trim().is_empty() {
         return Err(Error::Invalid("the commit message is empty".into()));
     }
     let mut picked = vcs.paths(files, None)?;

@@ -1,5 +1,5 @@
 //! Why a finished task stays when the others are archived, each reason in the order it is asked, and the days kept
-//! as Python writes them.
+//! as a message says them.
 
 use serde_json::{Value, json};
 
@@ -107,12 +107,12 @@ fn the_days_kept_are_the_projects_or_those_asked_for() {
             &json!([{"id": "T-1", "status": "done", "completed_at": "2026-04-25T00:00:00Z"}]),
             &asked
         ),
-        [json!({"id": "T-1", "reason": "finished in the last 10.0 days"})]
+        [json!({"id": "T-1", "reason": "finished in the last 10 days"})]
     );
 }
 
 #[test]
-fn the_days_kept_are_written_as_python_writes_them() {
+fn the_days_kept_are_written_as_numbers() {
     let days = |stored: Value, keep: Option<f64>| {
         days_text(
             &serde_json::from_value::<atm_common::ProjectRecord>(stored).unwrap(),
@@ -120,7 +120,7 @@ fn the_days_kept_are_written_as_python_writes_them() {
         )
     };
     let none = || json!({"meta": {}});
-    assert_eq!(days(none(), Some(3.0)), "3.0");
+    assert_eq!(days(none(), Some(3.0)), "3");
     assert_eq!(days(none(), Some(2.5)), "2.5");
     assert_eq!(
         days(json!({"meta": {"archive": {"keep_days": 7}}}), None),

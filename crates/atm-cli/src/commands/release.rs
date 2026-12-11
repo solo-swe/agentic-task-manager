@@ -1,9 +1,9 @@
-//! `atm release`: releases (the Python atm's `cli/commands/release.py`): list, add, edit, rename, archive, notes, and
+//! `atm release`: releases: list, add, edit, rename, archive, notes, and
 //! how they print.
 
 use std::fmt::Write;
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{Error, FieldChange, Instant, Kind, Release, ReleaseId, ReleaseState, Result};
 use atm_lib::releases::{
     Mark, ReleaseDetails, ReleaseEdit, ReleaseNotes, ReleaseOverview, add_release, archive_release,
@@ -97,7 +97,7 @@ fn released_time(text: &str) -> Result<Instant> {
     Instant::parse(text).ok_or_else(|| {
         Error::Invalid(format!(
             "--released-at needs a time like 2026-10-24T18:00:00Z, not {}",
-            repr_str(text)
+            quoted(text)
         ))
     })
 }
@@ -204,7 +204,7 @@ fn release_to_find(project: &Project, given: &str) -> Result<ReleaseId> {
 }
 
 fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
-    // A field the task lacks shows as the Python atm printed it
+    // A field the task lacks shows as `None`
     fn shown<T: ToString>(text: Option<&T>) -> String {
         text.map_or_else(|| "None".into(), ToString::to_string)
     }
@@ -246,7 +246,7 @@ fn describe_notes(notes: &ReleaseNotes) -> Vec<String> {
 ///
 /// # Errors
 /// What atm-lib refuses, and a task file that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's release_app has them
+#[allow(clippy::too_many_lines)] // reason: one arm per command
 pub fn run(command: ReleaseCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         ReleaseCommand::List { all } => {

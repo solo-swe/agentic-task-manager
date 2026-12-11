@@ -1,4 +1,4 @@
-//! Names for sprints created without one (the Python atm's `common/sprint_names.py`; docs/sprints-and-releases-design.md
+//! Names for sprints created without one (docs/sprints-and-releases-design.md
 //! SR-2.9), by `meta.sprint_names`: a historical person's name not yet used in the project (`people`), or the time it
 //! was created (`time`).
 //!
@@ -7,7 +7,7 @@
 
 use std::hash::{Hash, Hasher};
 
-/// The people sprints are named after: the Python atm's list, in its order.
+/// The people sprints are named after, in the order they are offered.
 #[rustfmt::skip]
 pub const PEOPLE: &[&str] = &[
     // Scientists and mathematicians

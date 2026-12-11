@@ -1,7 +1,7 @@
 //! A task's pull request (`atm vcs pr`), its merge (`atm vcs pushed`), and the releases a merge completes (DM-4.3,
 //! SR-3.7): tasks are In PR, then Merged, and a planned release is released once all its tasks are merged.
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::repository::web_address;
 use atm_common::{
     Error, Instant, Kind, ProjectRecord, PullRequestRef, ReleaseId, ReleaseState, Result, Task,
@@ -33,7 +33,7 @@ pub fn record_pr(
     if !web_address(url) {
         return Err(Error::Invalid(format!(
             "--url must be an http:// or https:// address, not {}",
-            repr_str(url)
+            quoted(url)
         )));
     }
     let actor = project.actor().cloned();

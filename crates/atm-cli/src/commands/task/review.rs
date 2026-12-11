@@ -1,4 +1,4 @@
-//! `atm task review approve|request-changes|reject` (the Python atm's `review_app`, T-438): a review's decisions. The
+//! `atm task review approve|request-changes|reject` (T-438): a review's decisions. The
 //! task stays in review, and each opens one way out of it, which `task state` takes: approved, `done` (or
 //! `in_progress` for what is left); changes requested, `in_progress`; rejected, `todo` or `skipped`. The decision comes
 //! first on the line, so a permission rule can tell them apart; no skill pre-approves them (I23).
@@ -65,7 +65,7 @@ mod tests;
 /// # Errors
 /// A task that isn't in review (or has no such decision to take), and what atm-lib refuses.
 pub fn run(command: ReviewCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
-    // A usage error, as Click words it (the Python atm's message; the skills and tests read it)
+    // A usage error, in the words the skills and tests read
     let required =
         |v: Option<String>| v.ok_or_else(|| Error::Invalid("Missing option '--reason'.".into()));
     // An empty note or reason is none: a decision that isn't approved without one is refused before the task is found

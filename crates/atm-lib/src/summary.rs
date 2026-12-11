@@ -1,5 +1,5 @@
-//! A project's summary for the dashboard's overview, project selector and All projects board (the Python atm's
-//! `lib/query.py` `project_summary`; docs/multi-project-api.md §3.2): counts by status kind, the active and recent
+//! A project's summary for the dashboard's overview, project selector and All projects board
+//! (docs/multi-project-api.md §3.2): counts by status kind, the active and recent
 //! sprints, who works on what, what the loop takes next, what needs the user, the git line, the board's columns and
 //! the project's stats. Read-only.
 
@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use atm_common::keys::{key_of, keys_format, label_of, number_of, with_key};
-use atm_common::py::strip;
 use atm_common::rules::{ForeignDependency, natural_cmp, unfinished_dependencies};
 use atm_common::task::{CodeReviewLink, Note};
 use atm_common::{
@@ -61,7 +60,7 @@ fn capped(name: Option<&str>) -> String {
     name.chars().take(NAME_CAP - 1).collect::<String>() + "…"
 }
 
-/// `round(100 * part / whole)` as Python rounds it (half to even).
+/// `100 * part / whole`, rounded half to even.
 pub(crate) fn percent(part: usize, whole: usize) -> i64 {
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
     // reason: task counts, far below 2^52
@@ -136,8 +135,7 @@ fn recent_sprints(
         .map(|s| sprint_key(s))
         .collect();
     let mut ended: Vec<&Sprint> = with_tasks.iter().copied().filter(|s| closed(s)).collect();
-    // Newest end first (one without an end last); a stable sort, as Python's sorted(reverse=True) keeps equal ones in
-    // order
+    // Newest end first (one without an end last); a stable sort keeps equal ones in order
     ended.sort_by_key(|s| std::cmp::Reverse(s.ended_at()));
     let room = RECENT_SPRINTS - chosen.len();
     chosen.extend(ended.iter().take(room).map(|s| sprint_key(s)));
@@ -181,7 +179,7 @@ fn active_sprint_numbers(
 /// `meta.description`, capped at 200 characters for the overview, where it is the project name's tooltip; none
 /// without one.
 fn description(given: Option<&str>) -> Option<String> {
-    let text = given.map(strip).filter(|t| !t.is_empty())?;
+    let text = given.map(str::trim).filter(|t| !t.is_empty())?;
     if text.chars().count() <= DESCRIPTION_CAP {
         return Some(text.to_string());
     }
@@ -330,7 +328,7 @@ fn since(task: &Task, recorded: Option<Instant>) -> Option<Instant> {
 /// board's order); everything in progress (longest running first), in review (longest waiting first) and blocked (on
 /// the user first, then longest waiting); what was finished, newest first: in the last 24 hours, or all of it
 /// without `recent_done` (a sprint's board shows all its tasks).
-#[allow(clippy::too_many_lines)] // reason: one block per column, as the Python atm's board has them
+#[allow(clippy::too_many_lines)] // reason: one block per column
 fn board(
     shown: &KeyContext,
     tasks: &[&Task],
@@ -373,7 +371,7 @@ fn board(
         .into_iter()
         .filter(|t| !recent_done || t.completed_at().is_some_and(|f| f > cutoff))
         .collect();
-    // One without a time first (as the Python atm sorted its "None"), then newest first
+    // One without a time first, then newest first
     done.sort_by_key(|t| {
         let at = t.completed_at();
         (at.is_some(), std::cmp::Reverse(at))
@@ -525,7 +523,7 @@ fn day_of(at: Instant) -> i64 {
 ///
 /// # Errors
 /// Task data that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one block per part of the summary, as the Python atm's project_summary has them
+#[allow(clippy::too_many_lines)] // reason: one block per part of the summary
 pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
     let store = project.store();
     let record = store.record()?;

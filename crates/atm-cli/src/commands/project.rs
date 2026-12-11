@@ -1,5 +1,4 @@
-//! `atm project`: the project (status here; config, workflow and logo in `project/settings.rs`), as the Python atm's
-//! `cli/commands/project.py` has them. The lists of projects are `atm workspace`'s (ADR-003 §3).
+//! `atm project`: the project (status here; config, workflow and logo in `project/settings.rs`). The lists of projects are `atm workspace`'s (ADR-003 §3).
 
 use std::fmt::Write;
 
@@ -175,7 +174,7 @@ fn key(command: KeyCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<
                 println!("[dry-run] would set the project's key to {key}");
                 return Ok(());
             }
-            let key = ProjectKey::parse(atm_common::py::strip(&key))?;
+            let key = ProjectKey::parse(key.trim())?;
             let workspaces = folder.workspaces()?;
             let project = folder.project()?;
             // A project of IDs (T-527) gets task keys now, with this key: the first migration (ADR-007 §6)
@@ -278,7 +277,7 @@ fn vocab(command: VocabCommand, ctx: Context, folder: &mut WorkingFolder) -> Res
         );
         return Ok(());
     }
-    let new = new.as_deref().map(atm_common::py::strip);
+    let new = new.as_deref().map(str::trim);
     if new == Some("") {
         return Err(atm_common::Error::Invalid("the new ID is empty".into()));
     }

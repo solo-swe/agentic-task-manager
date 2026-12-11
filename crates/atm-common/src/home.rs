@@ -131,7 +131,7 @@ pub(crate) fn expand(path: &Path) -> PathBuf {
     }
 }
 
-/// The path from the current folder, without resolving links (Python's `os.path.abspath`).
+/// The path from the current folder, without resolving links.
 #[must_use]
 pub fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())

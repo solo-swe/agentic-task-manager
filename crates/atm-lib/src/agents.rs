@@ -1,5 +1,4 @@
-//! Installing atm's skills where the agent harnesses read them (T-442, docs/better-way-to-distribute-atm.md §3, §5): the
-//! Python atm's `lib/agents.py`.
+//! Installing atm's skills where the agent harnesses read them (T-442, docs/better-way-to-distribute-atm.md §3, §5).
 //!
 //! The skills of this atm's version ([`Skill`]) are written once per skill folder into atm's state folder
 //! (`<state>/skills/<folder>/<skill>/SKILL.md`) and linked from the folder where harnesses read their skills; copied

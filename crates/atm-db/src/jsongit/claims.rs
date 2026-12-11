@@ -1,4 +1,4 @@
-//! The JSON-in-git store's claims store (the Python atm's `db/jsongit/claims.py`, docs/parallel-agents-design.md):
+//! The JSON-in-git store's claims store (docs/parallel-agents-design.md):
 //! which agent works on which task until when, what was finished, waits or was decided in another worktree, and when
 //! hints were last shown. It lives in the git common folder, so all worktrees of a clone see it; outside git, in the
 //! task folder. Lock order: the task folder, then the claims store, so two commands can never wait on each other.
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_common::{Claim, CoordinationRecord, Error, Instant, Result};
 use serde_json::json;
 
@@ -30,7 +30,7 @@ pub fn claims_dir(paths: &Paths) -> PathBuf {
     }
 }
 
-/// A path with `.` and `..` worked out, without reading links (Python's `os.path.normpath`).
+/// A path with `.` and `..` worked out, without reading links.
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {

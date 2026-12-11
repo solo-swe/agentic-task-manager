@@ -1,10 +1,10 @@
-//! `atm task add` and `atm task note` (the Python atm's `task_add` and `task_note`): what they read beyond atm-lib (the
+//! `atm task add` and `atm task note`: what they read beyond atm-lib (the
 //! file `--json-file` names, a description file) and what they print (the components a new task's files suggest).
 
 use std::path::Path;
 
 use atm_common::components::suggest_components;
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{
     ComponentId, Error, Label, PriorityId, ProjectPath, ReleaseId, Result, SprintId, Task, TaskId,
     TypeId, Vocabulary,
@@ -144,7 +144,7 @@ pub(super) fn known_id<T>(
     parse(given).map_err(|_| {
         Error::Invalid(format!(
             "unknown {what} {}; use one of {}",
-            repr_str(given),
+            quoted(given),
             known.join(", ")
         ))
     })

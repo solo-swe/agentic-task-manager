@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use atm_common::py::{py_repr, repr_str, truthy};
+use atm_common::quote::{quoted, quoted_value};
 use atm_common::{
     Collaborator, ComponentId, Error, Label, PriorityId, ProjectPath, ReleaseId, ReviewMode,
     SprintId, TypeId,
@@ -23,7 +23,7 @@ pub fn review_mode(given: &str) -> atm_common::Result<ReviewMode> {
     ReviewMode::parse(given).ok_or_else(|| {
         Error::Invalid(format!(
             "review {}: use one of {}",
-            repr_str(given),
+            quoted(given),
             ReviewMode::names()
         ))
     })
@@ -37,7 +37,7 @@ pub fn collaborator(given: &str) -> atm_common::Result<Collaborator> {
     Collaborator::parse(given).ok_or_else(|| {
         Error::Invalid(format!(
             "with {}: use user (work done together with the user)",
-            repr_str(given)
+            quoted(given)
         ))
     })
 }
@@ -49,7 +49,7 @@ pub fn collaborator(given: &str) -> atm_common::Result<Collaborator> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BatchReference {
     Text(String),
-    /// A placeholder that isn't text, as atm shows it (Python's `repr`: `1`, `True`, `None`).
+    /// A placeholder that isn't text, as its JSON (`1`, `true`, `null`).
     Other(String),
 }
 
@@ -76,7 +76,7 @@ impl From<&Value> for BatchReference {
     fn from(value: &Value) -> Self {
         match value {
             Value::String(text) => Self::Text(text.clone()),
-            other => Self::Other(py_repr(other)),
+            other => Self::Other(other.to_string()),
         }
     }
 }
@@ -156,7 +156,7 @@ fn text<'de, D: Deserializer<'de>>(
         Value::String(text) => Ok(Some(text)),
         other => Err(D::Error::custom(format!(
             "{field} {}: expected a text",
-            py_repr(&other)
+            quoted_value(&other)
         ))),
     }
 }
@@ -169,10 +169,11 @@ fn elements<'de, D: Deserializer<'de>>(
 ) -> Result<Vec<Value>, D::Error> {
     match Value::deserialize(deserializer)? {
         Value::Array(items) => Ok(items),
-        empty if !truthy(&empty) => Ok(Vec::new()),
+        Value::Null | Value::Bool(false) => Ok(Vec::new()),
+        Value::String(text) if text.is_empty() => Ok(Vec::new()),
         other => Err(D::Error::custom(format!(
             "{field} {}: expected a list",
-            py_repr(&other)
+            quoted_value(&other)
         ))),
     }
 }
@@ -185,7 +186,7 @@ fn texts<'de, D: Deserializer<'de>>(deserializer: D, field: &str) -> Result<Vec<
             Value::String(text) => Ok(text),
             other => Err(D::Error::custom(format!(
                 "{field} {}: expected a text",
-                py_repr(&other)
+                quoted_value(&other)
             ))),
         })
         .collect()
@@ -267,7 +268,7 @@ fn components<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ComponentCho
             Some(id) => ComponentId::parse(id).map_err(D::Error::custom),
             None => Err(D::Error::custom(format!(
                 "components {}: expected a text",
-                py_repr(element)
+                quoted_value(element)
             ))),
         })
         .collect::<Result<Vec<_>, _>>()?;

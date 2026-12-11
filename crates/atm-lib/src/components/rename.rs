@@ -1,6 +1,6 @@
 //! `atm component rename` (T-498): a component's ID, which the tasks that list it follow.
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{ComponentId, Result, Task, Vocabulary};
 use atm_db::working::ChangeData;
 
@@ -48,13 +48,13 @@ pub fn rename_component(
         if new == id {
             return Err(invalid(format!(
                 "the component is already {}",
-                repr_str(id.as_str())
+                quoted(id.as_str())
             )));
         }
         if vocab.find_component(new).is_some() {
             return Err(invalid(format!(
                 "there is already a component {}",
-                repr_str(new.as_str())
+                quoted(new.as_str())
             )));
         }
         let mut components = vocab.components.clone();

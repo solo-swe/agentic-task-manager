@@ -1,4 +1,4 @@
-//! `atm loop`: the work loop, the next task to work on (the Python atm's `cli/commands/loop.py`).
+//! `atm loop`: the work loop, the next task to work on.
 
 use atm_common::{Error, Result, SprintId, TaskId, TypeId};
 use atm_lib::changes::next_task_for;
@@ -10,7 +10,7 @@ use super::{Context, WorkingFolder, print_json};
 
 /// `atm loop next`'s options.
 #[derive(Debug, Args)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags, as the Python atm has them
+#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
 pub struct NextArgs {
     /// This sprint's tasks (repeatable; default: the active one)
     #[arg(long)]

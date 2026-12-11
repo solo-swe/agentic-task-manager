@@ -1,4 +1,4 @@
-//! Time as atm writes it (the Python atm's `common/core.py`): seconds since 1970 in UTC, written as ISO 8601 to the
+//! Time as atm writes it: seconds since 1970 in UTC, written as ISO 8601 to the
 //! second (`2026-05-01T08:00:00Z`). `ATM_NOW` replaces the current time, for tests, in debug builds only. The
 //! arithmetic behind [`crate::Instant`], the one way the other crates reach it.
 
@@ -128,7 +128,7 @@ pub(crate) fn format_iso(seconds: i64) -> String {
     )
 }
 
-/// `YYYY-MM-DDTHH:MM:SSZ` as seconds since 1970, or None when the text isn't one (as Python's `strptime` refuses it).
+/// `YYYY-MM-DDTHH:MM:SSZ` as seconds since 1970, or none when the text isn't one.
 #[must_use]
 pub(crate) fn parse_iso(text: &str) -> Option<i64> {
     let b = text.as_bytes();

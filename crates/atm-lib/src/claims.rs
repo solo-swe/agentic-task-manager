@@ -1,4 +1,4 @@
-//! Claims (the Python atm's `lib/claims.py`): a claim's renewal (`claim heartbeat`, `claim hold`'s watcher), the
+//! Claims: a claim's renewal (`claim heartbeat`, `claim hold`'s watcher), the
 //! renewal every command an agent runs makes of its own claims once they are ten minutes old (T-439), and the live
 //! claims. Each runs as one change of the store; the loop's next task is [`crate::changes::next_task_for`].
 

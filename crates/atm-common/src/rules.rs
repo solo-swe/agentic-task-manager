@@ -1,4 +1,4 @@
-//! The rules of task data that reads need (the Python atm's `common/model.py`): finding a sprint or a release, a
+//! The rules of task data that reads need: finding a sprint or a release, a
 //! task's effective release and review mode, the dependencies it still waits for, and the loop's ordering keys. Every
 //! rule acts on a status's kind, never its name.
 
@@ -10,11 +10,11 @@ use crate::error::{Error, Result};
 use crate::ids::{
     ComponentId, ForeignReference, PriorityId, ReleaseId, SprintId, StatusId, TaskId, TaskReference,
 };
-use crate::py::repr_str;
+use crate::quote::quoted;
 use crate::vocabulary::{Kind, Vocabulary};
 use crate::{Component, Release, ReviewMode, Sprint, SprintState, Task};
 
-/// Whether `id` is in a list-or-text field, as Python's `in` reads it: an element of a list, part of a text.
+/// Whether `id` is in a list-or-text field: an element of a list, part of a text.
 #[must_use]
 pub fn contains(field: Option<&Value>, id: &str) -> bool {
     match field {
@@ -85,7 +85,7 @@ impl Vocabulary {
         };
         Err(Error::Invalid(format!(
             "no release {}; the releases: {known}",
-            repr_str(given)
+            quoted(given)
         )))
     }
 
@@ -272,7 +272,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
                 let (nx, ny) = (x.1.trim_start_matches('0'), y.1.trim_start_matches('0'));
                 nx.len().cmp(&ny.len()).then_with(|| nx.cmp(ny))
             }
-            // Python compares an int with a str by raising; atm's IDs never get there, so ints come first
+            // A number before a word (atm's IDs never compare the two)
             (true, false) => Ordering::Less,
             (false, true) => Ordering::Greater,
             (false, false) => x.1.to_lowercase().cmp(&y.1.to_lowercase()),

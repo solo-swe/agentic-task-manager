@@ -253,7 +253,7 @@ impl LegacyPhase {
 }
 
 /// How long a claim lasts (`meta.lease_minutes`), as the file writes it: a number, a text of one, or `true` (one
-/// minute), as the Python atm read it.
+/// minute).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum LeaseMinutes {

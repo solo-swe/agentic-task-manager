@@ -1,4 +1,4 @@
-//! The archive (the Python atm's `lib/archive.py`; docs/v4/data-model.md §5): finished tasks moved out of the working
+//! The archive (docs/v4/data-model.md §5): finished tasks moved out of the working
 //! tasks into the archive, so the working file stays small, and brought back ([`unarchive`]). Why a finished task
 //! stays is [`kept`]'s.
 //!
@@ -126,7 +126,7 @@ fn plan_archive(
             let Some(sprint) = vocab.find_sprint(name) else {
                 return Err(Error::Invalid(format!(
                     "no sprint {}",
-                    atm_common::py::repr_str(name.as_str())
+                    atm_common::quote::quoted(name.as_str())
                 )));
             };
             chosen.insert(sprint.id().clone());

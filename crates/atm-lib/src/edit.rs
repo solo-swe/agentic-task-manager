@@ -1,4 +1,4 @@
-//! Adding tasks (the Python atm's `lib/edit.py`: `atm task add`, one task or many). IDs come from `meta.next_id`
+//! Adding tasks (`atm task add`, one task or many). IDs come from `meta.next_id`
 //! inside the store's change, so two agents adding at once never get the same one (docs/v4/data-model.md DM-2.3).
 //! Status and timestamps aren't given here: atm sets them.
 
@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use atm_common::components::{check_components, suggest_components};
 use atm_common::ids::task_key;
 use atm_common::keys::{key_of, keys_format, next_task_number, resolve};
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{
     Actor, Collaborator, ComponentId, Error, FieldChange, Instant, Kind, Label, PriorityId,
     ProjectKey, ProjectPath, ProjectRecord, ReleaseId, Result, ReviewMode, Sprint, SprintId,
@@ -82,7 +82,7 @@ fn allocate_ids(record: &mut ProjectRecord, count: usize) -> Result<Vec<TaskId>>
 /// What `atm label rename` says of a label no task has (one that can't be a label included).
 #[must_use]
 pub fn no_task_with_label(label: &str) -> Error {
-    Error::Invalid(format!("no task has the label {}", repr_str(label)))
+    Error::Invalid(format!("no task has the label {}", quoted(label)))
 }
 
 /// What is said of a sprint `name` the project has no sprint of, with the open sprints there are.
@@ -100,7 +100,7 @@ fn no_sprint(vocab: &Vocabulary, name: &str) -> Error {
     };
     Error::Invalid(format!(
         "no sprint {}; the open sprints: {known}",
-        repr_str(name)
+        quoted(name)
     ))
 }
 
@@ -123,7 +123,7 @@ pub(crate) fn open_sprint(vocab: &Vocabulary, name: &SprintId) -> Result<SprintI
     if closed(sprint) {
         return Err(Error::Invalid(format!(
             "the sprint {} is closed; a task can only go into a planned or active sprint",
-            repr_str(sprint.id().as_str())
+            quoted(sprint.id().as_str())
         )));
     }
     Ok(sprint.id().clone())
@@ -141,7 +141,7 @@ fn check_known<'a, Id: PartialEq + AsRef<str> + 'a>(
     }
     Err(Error::Invalid(format!(
         "unknown {what} {}; use one of {}",
-        repr_str(value.as_ref()),
+        quoted(value.as_ref()),
         known
             .iter()
             .map(AsRef::as_ref)
@@ -325,7 +325,7 @@ fn add_tasks(
             && placeholder_of(entries, p) != Some(n)
         {
             let shown = match p {
-                BatchReference::Text(text) => repr_str(text),
+                BatchReference::Text(text) => quoted(text),
                 BatchReference::Other(shown) => shown.clone(),
             };
             return Err(Error::Invalid(format!(
@@ -523,7 +523,7 @@ pub fn add_new_tasks(project: &mut Project, entries: &[NewTask]) -> Result<NewTa
 /// out of its sprint; `components_auto` adds the components its files are in. An entry to remove that the task can't
 /// hold (a label that isn't one) is simply not there to remove.
 #[derive(Debug, Clone, Default)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags, as the Python atm has them
+#[allow(clippy::struct_excessive_bools)] // reason: each is one of the command's flags
 pub struct TaskEdit {
     /// A new name.
     pub name: Option<String>,
@@ -587,7 +587,7 @@ pub struct TaskEditReport {
 
 /// Apply the edit to `task` (a copy: the caller writes it back only when this succeeds), at `stamp`. Returns the fields
 /// changed.
-#[allow(clippy::too_many_lines)] // reason: one step per option, in the order the Python edit_task applies them
+#[allow(clippy::too_many_lines)] // reason: one step per option
 fn edit_task(
     work: &mut ChangeData,
     task: &mut Task,
@@ -643,7 +643,7 @@ fn edit_task(
         ("requirement", &edit.add_requirements),
         ("use case", &edit.add_use_cases),
     ] {
-        if add.iter().any(|v| atm_common::py::strip(v).is_empty()) {
+        if add.iter().any(|v| v.trim().is_empty()) {
             return Err(Error::Invalid(format!("an empty {what} can't be added")));
         }
     }
@@ -801,7 +801,7 @@ pub fn relabel(project: &mut Project, from: &Label, to: &Label) -> Result<Relabe
     if from == to {
         return Err(Error::Invalid(format!(
             "the label is already {}",
-            repr_str(from.as_str())
+            quoted(from.as_str())
         )));
     }
     project.change(|work: &mut ChangeData| {

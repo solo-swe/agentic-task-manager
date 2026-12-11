@@ -1,4 +1,4 @@
-//! Reading tasks (docs/layered-architecture.md §5.1): the Python atm's `lib/tasks.py`.
+//! Reading tasks (docs/layered-architecture.md §5.1).
 
 use std::collections::HashMap;
 

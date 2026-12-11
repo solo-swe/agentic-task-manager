@@ -1,8 +1,8 @@
-//! Paths worked out as Python's `os.path` does, without git.
+//! Paths worked out by their text and the file system, without git.
 
 use std::path::{Component, Path, PathBuf};
 
-/// `..` and `.` worked out without reading links, as Python's `normpath` does.
+/// `..` and `.` worked out without reading links.
 pub(super) fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for part in path.components() {
@@ -17,7 +17,7 @@ pub(super) fn normalize(path: &Path) -> PathBuf {
     normal
 }
 
-/// The path with its links resolved, as Python's `realpath`: for one that doesn't exist, its nearest existing folder's.
+/// The path with its links resolved: for one that doesn't exist, its nearest existing folder's.
 pub(super) fn real_path(path: &Path) -> PathBuf {
     // atm-common's `canonical`: on Windows without `\\?\`, so it compares with the root
     let normal = normalize(path);
@@ -36,7 +36,7 @@ pub(super) fn real_path(path: &Path) -> PathBuf {
     normal
 }
 
-/// `path` relative to `base`, `/`-separated, as Python's `relpath` gives it (`..` for each step up).
+/// `path` relative to `base`, `/`-separated (`..` for each step up).
 pub(super) fn relative_to(path: &Path, base: &Path) -> String {
     let (path, base): (Vec<Component>, Vec<Component>) =
         (path.components().collect(), base.components().collect());

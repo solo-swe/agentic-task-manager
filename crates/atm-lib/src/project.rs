@@ -1,5 +1,5 @@
 //! A project: its parts (its store, its version control, its review store), its configuration, the atm it runs in, and
-//! the actor working on it. The Python atm's `lib/project.py`.
+//! the actor working on it.
 //!
 //! Built of its parts (ADR-003 §4, ATM-929): opened from its configuration ([`Project::open`]: atm-db's, atm-vcs's and
 //! atm-review's factories each build the part its key names), or given them ([`Project::of_parts`]: the memory

@@ -1,8 +1,7 @@
-//! The JSON-in-git store's merge driver (the Python atm's `db/jsongit/merge.py`): merging the task files task by task.
+//! The JSON-in-git store's merge driver: merging the task files task by task.
 //!
 //! Registered as a git merge driver (`tasks.json merge=atm`), so branches that changed tasks.json merge task by task
-//! instead of line by line. Design: docs/parallel-agents-design.md, option E and layer L3. Every rule is the Python
-//! atm's, in its order, so both merge a file the same way.
+//! instead of line by line. Design: docs/parallel-agents-design.md, option E and layer L3.
 
 use std::path::Path;
 
@@ -10,7 +9,8 @@ use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
 use atm_common::ids::{KEYS_FORMAT, file_format, task_key};
-use atm_common::py::{py_repr, py_str, to_json};
+use atm_common::json_text::{as_text, to_json};
+use atm_common::quote::quoted_value;
 use atm_common::{Error, Kind, Result, Vocabulary};
 use serde_json::{Map, Value, json};
 
@@ -73,7 +73,7 @@ fn merge_value(
 }
 
 fn text_of(value: Option<&Value>) -> String {
-    value.map(py_str).unwrap_or_default()
+    value.map(as_text).unwrap_or_default()
 }
 
 /// Both sides moved a task along: the one further along wins, then the newer update, then ours.
@@ -98,7 +98,7 @@ fn list(value: Option<&Value>) -> Vec<Value> {
     value.and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
-/// Sort by a text key, keeping the order of equal keys (Python's sort is stable too).
+/// Sort by a text key, keeping the order of equal keys.
 fn sorted_by(mut items: Vec<Value>, key: &str) -> Vec<Value> {
     items.sort_by_cached_key(|i| {
         if i.is_object() {
@@ -267,7 +267,7 @@ fn item_key(name: &str, item: &Map<String, Value>) -> Value {
     }
 }
 
-/// The items of a meta list by key (the last of a key wins, as a Python dict).
+/// The items of a meta list by key (the last of a key wins).
 fn keyed(name: &str, items: Option<&Value>) -> Vec<(Value, Map<String, Value>)> {
     let mut out: Vec<(Value, Map<String, Value>)> = Vec::new();
     for item in items
@@ -343,7 +343,7 @@ fn merge_items(
 ) -> (Value, Vec<String>) {
     let (b, o, t) = (keyed(name, base), keyed(name, ours), keyed(name, theirs));
     let (mut items, mut conflicts) = (Vec::new(), Vec::new());
-    let id = |item: &Map<String, Value>| py_repr(item.get("id").unwrap_or(&Value::Null));
+    let id = |item: &Map<String, Value>| quoted_value(item.get("id").unwrap_or(&Value::Null));
     for (key, item) in &o {
         match (find(&b, key), find(&t, key)) {
             (None, other) => {
@@ -432,7 +432,7 @@ fn id_of(task: &Map<String, Value>) -> Value {
     task.get("id").cloned().unwrap_or(Value::Null)
 }
 
-/// The tasks by ID (the last of an ID wins, as a Python dict).
+/// The tasks by ID (the last of an ID wins).
 fn by_id(tasks: &[Map<String, Value>]) -> Vec<(Value, &Map<String, Value>)> {
     let mut out: Vec<(Value, &Map<String, Value>)> = Vec::new();
     for task in tasks {
@@ -710,7 +710,7 @@ pub fn merge_task_files_with(
     (merged, conflicts)
 }
 
-#[allow(clippy::too_many_lines)] // reason: one pass per side, then meta, in the order the Python merge_task_files runs
+#[allow(clippy::too_many_lines)] // reason: one pass per side, then meta
 fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<String>) {
     let keyed = keys_format(ours);
     let vocab = merge_vocabulary(ours, theirs);
@@ -721,7 +721,7 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
         .iter()
         .chain(&our_tasks)
         .chain(&their_tasks)
-        .map(|(id, _)| py_str(id))
+        .map(|(id, _)| as_text(id))
         .collect();
     let (mut conflicts, mut merged_tasks, mut renamed, mut theirs_new) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -734,7 +734,7 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
                 if task != b {
                     conflicts.push(format!(
                         "{}: changed on this branch, deleted on the other",
-                        py_str(&id)
+                        as_text(&id)
                     ));
                     merged_tasks.push(Value::Object(task.clone()));
                 }
@@ -745,7 +745,7 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
                 if !fields.is_empty() {
                     conflicts.push(format!(
                         "{}: both branches changed {}",
-                        py_str(&id),
+                        as_text(&id),
                         fields.join(", ")
                     ));
                 }
@@ -758,7 +758,7 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
             if lookup(&our_tasks, &id).is_none() && task != b {
                 conflicts.push(format!(
                     "{}: deleted on this branch, changed on the other",
-                    py_str(&id)
+                    as_text(&id)
                 ));
                 merged_tasks.push(Value::Object(task.clone()));
             }
@@ -773,11 +773,11 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
                 // One UUID added on both branches with different fields: never two tasks of one UUID
                 conflicts.push(format!(
                     "{}: added on both branches with different fields",
-                    py_str(&id)
+                    as_text(&id)
                 ));
                 continue;
             }
-            let new_id = next_free_id(&py_str(&id), &used);
+            let new_id = next_free_id(&as_text(&id), &used);
             used.push(new_id.clone());
             renamed.push((id.clone(), json!(new_id)));
             task.insert("id".into(), json!(new_id));
@@ -786,9 +786,7 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
     }
     for mut task in theirs_new {
         if !renamed.is_empty()
-            && let Some(Value::Array(deps)) = task
-                .get("dependencies")
-                .filter(|d| atm_common::py::truthy(d))
+            && let Some(Value::Array(deps)) = task.get("dependencies")
         {
             let deps: Vec<Value> = deps
                 .iter()

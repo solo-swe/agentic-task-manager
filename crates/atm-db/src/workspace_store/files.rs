@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::home::{ensure_home, write_private_atomic};
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_common::{
     AccessRecord, Error, FileStamp, Instant, Order, PathText, ProjectEntry, ProjectId, Result,
     Revision, WorkspaceId, WorkspaceListing, WorkspaceLook, WorkspaceRecord,

@@ -27,7 +27,7 @@ mod timeline;
 mod workspaces;
 
 use atm_common::Instant;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_common::sha1::sha1_hex;
 use atm_lib::reviews::ReviewRef;
 use atm_lib::workspaces::Member;

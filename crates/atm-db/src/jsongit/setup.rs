@@ -1,5 +1,4 @@
-//! Setting the task folder up in git (the Python atm's `db/jsongit/merge.py` `ensure_merge_driver` and
-//! `ensure_archive_merge`): the merge driver registered in the clone's config, and `.gitattributes` naming the task
+//! Setting the task folder up in git: the merge driver registered in the clone's config, and `.gitattributes` naming the task
 //! files it merges.
 
 use std::path::Path;

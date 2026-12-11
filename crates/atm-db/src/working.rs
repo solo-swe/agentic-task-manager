@@ -1,4 +1,4 @@
-//! A store's working copy for one change (docs/layered-architecture.md §3.3; the Python atm's `db/working.py`):
+//! A store's working copy for one change (docs/layered-architecture.md §3.3):
 //! what atm-lib reads and changes inside a store's `change`, and what the store then writes. Until the code that
 //! still takes the whole project record has moved, the copy is the whole record.
 

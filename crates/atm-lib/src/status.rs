@@ -1,10 +1,9 @@
-//! `atm project status`: the overview (the Python atm's `lib/query.py` `status_report`): the active sprint, the counts,
+//! `atm project status`: the overview: the active sprint, the counts,
 //! what is in progress, in review, blocked or waiting, the next task by the loop's rule, the files' sizes and hints.
 
 use atm_common::PathText;
 use atm_common::archive::{archive_hint, open_in_closed_sprints};
 use atm_common::coordination::WaitingEntry;
-use atm_common::py::dumps;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::{
     Actor, Claim, Kind, Result, SprintId, StatusId, Task, TaskId, TypeId, Vocabulary,
@@ -83,7 +82,7 @@ fn active_sprint(vocab: &Vocabulary, tasks: &[&Task]) -> Option<SprintStatus> {
 ///
 /// # Errors
 /// An unknown sprint or release in the scope (exit code 2); task data that can't be read.
-#[allow(clippy::too_many_lines)] // reason: one block per part of the report, as the Python atm's status_report has them
+#[allow(clippy::too_many_lines)] // reason: one block per part of the report
 pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport> {
     let store = project.store();
     let vocab = store.vocabulary()?;
@@ -101,7 +100,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
         .filter(|t| in_scope.keeps(vocab, t))
         .collect();
     let kind = |t: &Task| t.kind(vocab);
-    // A field a task doesn't have counts under `None`, as the Python atm's `str(None)` named it
+    // A field a task doesn't have counts under `None`
     let or_none = |text: Option<&str>| vec![text.unwrap_or("None").to_string()];
 
     // The vocabulary's statuses first, in its order, then the others as they come
@@ -231,12 +230,8 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
     let mut largest: Vec<(usize, String, Option<TaskId>)> = tasks
         .iter()
         .map(|t| {
-            let size = dumps(&serde_json::json!(t)).chars().count();
-            (
-                size,
-                t.id().map_or("None", TaskId::as_str).to_string(),
-                id(t),
-            )
+            let size = serde_json::to_string(t).map_or(0, |text| text.chars().count());
+            (size, t.id().map_or("", TaskId::as_str).to_string(), id(t))
         })
         .collect();
     largest.sort_by(|a, b| (b.0, &b.1).cmp(&(a.0, &a.1)));

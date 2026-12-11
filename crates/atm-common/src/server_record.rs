@@ -92,15 +92,14 @@ pub struct ServerIdentity {
 }
 
 impl ServerIdentity {
-    /// The identity whoami's `body` gives: none unless it is an object whose `atm` is true (as the Python atm read
-    /// truth), with a pid. Its port is the one it names, or `answered_on`, the one it was asked on, when it names none
+    /// The identity whoami's `body` gives: none unless it is an object whose `atm` is `true`, with a pid. Its port is the one it names, or `answered_on`, the one it was asked on, when it names none
     /// (a per-project server's answer didn't).
     #[must_use]
     pub fn parse(body: &str, answered_on: u16) -> Option<Self> {
         let Value::Object(mut answer) = serde_json::from_str(body).ok()? else {
             return None;
         };
-        if !answer.get("atm").is_some_and(crate::py::truthy) {
+        if answer.get("atm") != Some(&Value::Bool(true)) {
             return None;
         }
         if answer

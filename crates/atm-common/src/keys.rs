@@ -7,7 +7,7 @@ use std::borrow::Borrow;
 use std::cmp::Ordering;
 
 use crate::ids::{ProjectKey, TaskId, TaskKey, valid_task_uuid};
-use crate::py::repr_str;
+use crate::quote::quoted;
 use crate::rules::natural_cmp;
 use crate::{Error, ProjectRecord, Result, Task};
 
@@ -174,7 +174,7 @@ fn one<'a>(
         })),
         many => Err(Error::failed(format!(
             "{} names {} tasks ({}): use one's UUID, and run atm doctor",
-            repr_str(reference),
+            quoted(reference),
             many.len(),
             many.iter()
                 .filter_map(|(t, _)| t.id().map(TaskId::as_str))
@@ -222,7 +222,7 @@ pub fn resolve<'a, A: Borrow<Task>>(
     let id_is = |t: &Task| t.id().is_some_and(|id| id.as_str() == reference);
     if !keys_format(record) {
         return one(&matching(record, archive, &id_is), reference, MatchKind::Id)?
-            .ok_or_else(|| Error::NotFound(format!("no task {}", repr_str(reference))));
+            .ok_or_else(|| Error::NotFound(format!("no task {}", quoted(reference))));
     }
     if valid_task_uuid(reference) {
         return one(
@@ -271,13 +271,13 @@ pub fn resolve<'a, A: Borrow<Task>>(
         {
             format!(
                 "no task {}: {prefix} isn't this project's key ({key}) nor one it had",
-                repr_str(reference)
+                quoted(reference)
             )
         }
-        Some(_) => format!("no task {} in this project", repr_str(reference)),
+        Some(_) => format!("no task {} in this project", quoted(reference)),
         None => format!(
             "no task {}: give its key ({key}-527), or its UUID",
-            repr_str(reference)
+            quoted(reference)
         ),
     }))
 }

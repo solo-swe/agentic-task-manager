@@ -81,7 +81,7 @@ fn what_the_vocabulary_cant_use_is_named_by_its_record() {
                 said("meta", "default_priority", "1"),
                 said("meta.workflow", "base", "5"),
                 said("meta.workflow", "max_rounds", "-1"),
-                said("meta", "sprint_names", "None"),
+                said("meta", "sprint_names", "null"),
             ],
         ),
         (
@@ -102,7 +102,7 @@ fn what_the_vocabulary_cant_use_is_named_by_its_record() {
                 said("the sprint 'S1'", "state", "'finished'"),
                 said("the sprint 'S1'", "due", "'soon'"),
                 said("the sprint 'S1'", "goal", "5"),
-                said("meta", "sprints", "{'goal': 'g'}"),
+                said("meta", "sprints", r#"{"goal":"g"}"#),
                 said("the release '1.0'", "state", "5"),
                 said("the release '1.0'", "target", "'soon'"),
                 said("the release '1.0'", "name", "1"),
@@ -132,7 +132,7 @@ fn sprints_releases_and_components_name_their_malformed_fields() {
             said("the sprint 'S1'", "start", "'soon'"),
             said("the sprint 'S1'", "release", "'x y'"),
             said("the sprint 'S1'", "report", "5"),
-            said("the release '1.0'", "pr", "{'number': 'x'}"),
+            said("the release '1.0'", "pr", r#"{"number":"x"}"#),
             said("the release '1.0'", "released_at", "'soon'"),
         ]
     );
@@ -158,7 +158,7 @@ fn what_the_task_list_holds_that_is_no_task_is_named() {
         [
             said("the task file", "tasks", "5"),
             said("the task file", "tasks", "'x'"),
-            said("the task file", "tasks", "None"),
+            said("the task file", "tasks", "null"),
             said("the task file", "tasks", "''"),
         ]
     );
@@ -179,7 +179,7 @@ fn a_task_names_every_malformed_field_but_an_empty_text() {
         [
             said("T-1", "status", "5"),
             said("T-1", "created_at", "5"),
-            said("T-1", "pr", "{'url': 'u'}"),
+            said("T-1", "pr", r#"{"url":"u"}"#),
             said("T-1", "labels", "'a'"),
             said("T-1", "number", "'7'"),
         ]

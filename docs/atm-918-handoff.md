@@ -1062,6 +1062,28 @@ From CR-283 (ATM-920's review): "i64 -> Instant, and used as such everywhere".
   differ only under `ATM_NOW`). A merge time given with `--at` is stored as atm writes a time. The hidden `atm
   _claim-watch --started` takes a time, not seconds.
 
+## ATM-943: atm_common::py retired
+
+From CR-299 c14: "they all need to go, we do not have any python in this repo any more". The port's `py` module is
+gone, with every comment that named the Python atm or a Python function as the spec.
+- What was kept moved to modules named for what they do: `atm_common::json_text` (`to_json`, the pretty JSON atm
+  writes; `as_text`, a value's text as it is, anything else as its JSON) and `atm_common::quote` (`quoted`, a text in
+  quotes as messages name it, the algorithm `repr_str` had; `quoted_value`, a text quoted and any other value as
+  compact JSON; `invisible_format`, the characters a terminal hides, which `output.rs` strips too).
+- What was Python's own went: `strip` and `splitlines` are `str::trim` and `str::lines`; `truthy` is the check each
+  caller means (`== Bool(true)`, a non-empty text or list, an object); `py_str`/`py_str_opt` a typed read or
+  `as_text`; `py_repr_opt` `none` or `quoted_value`; `capitalize` the vocabulary's private `label_of`; `dumps` (the
+  status report's task sizes) `serde_json::to_string`; `py_number` and the lease's `{:g}` a number's `Display`.
+- `components::fnmatchcase` is `glob_matches` (its crate-private wrapper of the same name went).
+- Behavior (for the changelog): a message naming a value that isn't text shows its JSON, not Python's (`null`,
+  `true`, `{"number":"x"}`, `["UC-1"]` where it showed `None`, `True`, `{'number': 'x'}`, `['UC-1']`): doctor's
+  malformed fields, `atm task add`'s refusals, the vocabulary's checks (a status with no kind says `has the kind
+  none`); the lock's owner fields it can't read say `unknown`; days kept and lease minutes print as numbers (`3`, not
+  `3.0`); a whoami answer is an atm server's only with `"atm": true` (not any truthy value); a hook's `session_id`
+  that isn't text is no session (a number was read as one); `meta.description` and the other trimmed texts trim
+  Unicode whitespace (Python's `strip` did too). `None` printed for a field a line lacks (task, claim, sprint and
+  release lines) is unchanged.
+
 ## The stores' contracts
 
 Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

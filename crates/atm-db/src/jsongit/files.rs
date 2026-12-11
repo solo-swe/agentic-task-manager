@@ -1,4 +1,4 @@
-//! The JSON-in-git store's files (docs/v4/data-model.md §1), as the Python atm's `db/jsongit/files.py` reads them:
+//! The JSON-in-git store's files (docs/v4/data-model.md §1):
 //! `tasks.json` strictly (every command stops on a file it can't trust) and the archive, `tasks-archive.json`.
 
 use std::path::Path;
@@ -9,7 +9,7 @@ use atm_common::ids::{
     KEYS_FORMAT, file_format, valid_project_key, valid_task_id, valid_task_uuid,
 };
 use atm_common::inbox::Inbox;
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
@@ -120,7 +120,7 @@ fn meta_key_problem(document: &Value) -> Option<String> {
         Some(k) if valid_project_key(k) => None,
         Some(k) => Some(format!(
             "meta.key {} isn't a short name (3 to 6 letters and digits)",
-            repr_str(k)
+            quoted(k)
         )),
         None => {
             Some("meta.key, the project's short name its tasks' keys start with, is missing".into())
@@ -193,7 +193,7 @@ fn checked_document(document: Value, file: &str) -> Result<StoredTaskFile> {
             return Err(Error::failed(format!(
                 "{file}: the task ID {} has characters atm doesn't allow (letters, digits, '.', '_' and '-' only): fix \
                  it in the file, then run atm doctor",
-                repr_str(id)
+                quoted(id)
             )));
         }
         let deps_ok = task
@@ -248,7 +248,7 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
         if !valid_task_id(&id) {
             own.push(format!(
                 "the ID {} has characters atm doesn't allow (letters, digits, '.', '_' and '-')",
-                repr_str(&id)
+                quoted(&id)
             ));
         }
         let deps = task.get("dependencies").cloned();
@@ -293,7 +293,7 @@ fn tolerant_tasks(mut document: Value, file: &str) -> Result<(TaskFile, Problems
 }
 
 /// The archived tasks, in the archive's order (its entries that are objects); empty without an archive. Looking one
-/// up by ID takes the last with that ID, as in the Python atm.
+/// up by ID takes the last with that ID.
 ///
 /// # Errors
 /// When the archive exists but isn't an object with a `tasks` list.

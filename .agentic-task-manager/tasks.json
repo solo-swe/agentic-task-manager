@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 944,
+    "next_number": 945,
     "review": "async"
   },
   "tasks": [
@@ -11356,9 +11356,9 @@
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-06T23:27:33Z",
+      "updated_at": "2026-12-11T00:25:22Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11381,15 +11381,22 @@
         }
       ],
       "review_requested_at": "2026-12-06T23:27:33Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-06T23:27:33Z",
           "kind": "review",
           "text": "CR-280: Flat tabs: one row of views, Kanban first",
           "by": "claude:04f0ee31"
+        },
+        {
+          "at": "2026-12-11T00:25:22Z",
+          "kind": "note",
+          "text": "Approved: in CR-280 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-11T00:25:22Z"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0bf026b84a",
@@ -12464,7 +12471,7 @@
       "description": "Follow-up of ATM-918: the last of its follow-ups, an audit. Each follow-up (ATM-919 to ATM-924, ATM-926, ATM-927) types the strings in the code it changes; this task checks that nothing is left once they are done, and fixes what is.\n\n## Do\n- Go through every `str` and `String` in atm-lib's public API, and in the front ends' calls into it: is it any text (a message, a note, a name a person gave), or a value with its own type (a task's key and ID, a sprint's, release's and component's ID, a review's reference, a comment's ID, an agent, a status, a path in a project, a revision)?\n- Each that should have a type gets one, parsed at the front ends' edges as the workspace IDs are (a name looked up not found when it can't be one; a new one refused).\n- Each kept as text: a one-line reason where it isn't obvious.\n\n## Done\nNo `str` in atm-lib's API that is really an ID or another typed value; behavior changes listed for the changelog; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md): what was done, its behavior changes, what is left; in the same commit as the task's work.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a25f46-62ca-7571-bfe6-146aaded1779",
         "01a25f46-64ce-71b5-92b3-23db9e2d670e",
@@ -12485,7 +12492,7 @@
       ],
       "files": [],
       "created_at": "2026-12-10T09:26:21Z",
-      "updated_at": "2026-12-11T00:00:28Z",
+      "updated_at": "2026-12-11T00:23:02Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12520,11 +12527,23 @@
           "kind": "review",
           "text": "CR-299: Typed strings: the audit of atm-lib's API",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T00:22:53Z",
+          "kind": "note",
+          "text": "Approved: in CR-299 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T00:23:02Z",
+          "kind": "outcome",
+          "text": "Typed strings audit done in CR-299 (3 rounds): every Task field, the app commands and state on WorkspaceId and ProjectId, the list rows a TaskRow. The rest is ATM-939 to ATM-943.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-10T22:19:06Z",
       "started_by": "claude:04883633",
-      "commit": "ad2a44a6319b9ee6a1b395a8b0022af821fa603f",
+      "commit": "b83a76f336f872e51eff97c952eef61e4e69cce4",
       "code_reviews": [
         {
           "id": "01a26221-76e9-77fa-9931-aedfbedb9162",
@@ -12532,7 +12551,15 @@
         }
       ],
       "review_requested_at": "2026-12-10T22:44:50Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-10T22:44:50Z",
+          "to": "2026-12-11T00:22:53Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T00:23:02Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a25f46-7065-71db-9f89-397c1517df14",
@@ -13385,14 +13412,14 @@
       "description": "Dependabot alert GHSA-3924-r96c-gp9w (low): \"Proto Key Bypasses Cache-Key Weighting in minimatch's Shared Matcher Cache\".\n- Affected: minimatch >= 11.0.6, <= 11.0.9. Fixed in 11.0.10.\n- Here: `dashboard/pnpm-lock.yaml` has minimatch 11.0.8, a development dependency only, through eslint (`@eslint/config-array`) and `@typescript-eslint/typescript-estree`. Nothing in the built dashboard or in atm uses it.\n\n## Do\n- Move minimatch to 11.0.10 or later in the lockfile.\n- First, update the packages that bring it in (eslint, typescript-eslint) if a release already takes the fixed version.\n- Otherwise, add a security override in `pnpm-workspace.yaml`, as AGENTS.md says the security pins are kept, with a comment naming the advisory.\n- Then run `pnpm install` (the one deliberate lockfile change), and `pnpm install --frozen-lockfile` to confirm.\n\n## Done\n- `pnpm --dir dashboard why minimatch` shows only a fixed version.\n- `pnpm run check`, the unit tests and `test:checks` pass.\n- The alert closes once the branch reaches `main`.\n- `CHANGELOG.md` notes it.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/pnpm-lock.yaml",
         "pnpm-workspace.yaml"
       ],
       "created_at": "2026-12-10T22:45:18Z",
-      "updated_at": "2026-12-10T22:46:34Z",
+      "updated_at": "2026-12-11T00:23:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13418,6 +13445,18 @@
           "kind": "review",
           "text": "CR-300: minimatch 11.0.12, past GHSA-3924-r96c-gp9w",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T00:23:10Z",
+          "kind": "note",
+          "text": "Approved: in CR-300 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T00:23:29Z",
+          "kind": "outcome",
+          "text": "minimatch pinned to 11.0.12 through the pnpm override, past GHSA-3924-r96c-gp9w. Approved in CR-300.",
+          "by": "claude:04883633"
         }
       ],
       "code_reviews": [
@@ -13427,7 +13466,15 @@
         }
       ],
       "review_requested_at": "2026-12-10T22:46:34Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-10T22:46:34Z",
+          "to": "2026-12-11T00:23:10Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T00:23:29Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26221-e75d-71ef-a61d-21093f6ba29b",
@@ -13441,7 +13488,7 @@
       "description": "Dependabot alert GHSA-wrw7-89jp-8q8g (medium; RUSTSEC-2024-0429): \"Unsoundness in `Iterator` and `DoubleEndedIterator` impls for `glib::VariantStrIter`\".\n- Affected: glib >= 0.15.0, < 0.20.0. Fixed in 0.20.0.\n- Here: `Cargo.lock` has glib 0.18.5, through gtk 0.18. That is Tauri 2's GTK 3 webview on Linux (wry, tao, webkit2gtk, muda), used by the app only.\n- `deny.toml` already ignores RUSTSEC-2024-0429, with its reason (ATM-782, `docs/security-architecture.md` §5): nothing in the tree calls `VariantStrIter`, and it goes once Tauri moves off gtk 0.18. The Dependabot alert stays open all the same.\n\n## Do\n- Check whether a Tauri, wry or tao release now uses gtk 0.19 or later (glib 0.20 or later).\n  - **If one does:** update to it (`cargo update`, or bump `app/src-tauri`'s dependencies). Check that glib 0.18 is gone from `cargo tree -i glib`, drop the ignore from `deny.toml`, and update `docs/security-architecture.md` §5. Run `cargo deny check`, the build, and the app's tests (Linux needs WebKitGTK's development packages).\n  - **If none does:** check again that nothing reachable calls `VariantStrIter` (grep the vendored sources of the crates that depend on glib). Then block the task on the user with the proposal to dismiss the Dependabot alert as \"tolerable risk\", giving the reason that `deny.toml` gives. Dismissing an alert is the user's decision, on GitHub.\n\n## Done\n- glib 0.20 or later in the lockfile, the ignore gone and the docs updated.\n- Or the alert dismissed by the user, with the reason, and the `deny.toml` comment naming what to watch for.\n- The checks pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "done",
       "dependencies": [],
       "files": [
         "Cargo.lock",
@@ -13449,7 +13496,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-10T22:45:18Z",
-      "updated_at": "2026-12-10T22:47:17Z",
+      "updated_at": "2026-12-11T00:25:12Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13460,14 +13507,65 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 938,
-      "started_at": "2026-12-10T22:46:38Z",
-      "started_by": "claude:04883633",
       "commit": "aa28b719b86fd807c9bc8426d7a28cb97cd39c1e",
-      "waiting_on": "user",
-      "questions": [
-        "No stable Tauri fixes GHSA-wrw7-89jp-8q8g (glib 0.18): Tauri 2.12.7, the newest 2.x, is still on gtk 0.18, and only the Tauri 3 alphas use wry 0.58 on gtk 0.19. No crate in the tree calls the unsound VariantStrIter. Will you dismiss the Dependabot alert on GitHub as \"vulnerable code not used\" (the deny.toml ignore and docs/security-architecture.md §5 give the reason), or keep it open until a stable Tauri moves?"
+      "blocks": [
+        {
+          "from": "2026-12-10T22:47:17Z",
+          "to": "2026-12-11T00:24:52Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-10T22:47:17Z"
+      "attempts": [
+        {
+          "from": "2026-12-10T22:46:38Z",
+          "to": "2026-12-10T22:47:17Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-11T00:24:52Z",
+          "kind": "answer",
+          "text": "No stable Tauri fixes GHSA-wrw7-89jp-8q8g (glib 0.18): Tauri 2.12.7, the newest 2.x, is still on gtk 0.18, and only the Tauri 3 alphas use wry 0.58 on gtk 0.19. No crate in the tree calls the unsound VariantStrIter. Will you dismiss the Dependabot alert on GitHub as \"vulnerable code not used\" (the deny.toml ignore and docs/security-architecture.md §5 give the reason), or keep it open until a stable Tauri moves? → The user dismisses the Dependabot alert on GitHub as tolerable risk, with the reason deny.toml gives.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T00:24:57Z",
+          "kind": "review",
+          "text": "CR-301: glib 0.18's advisory: rechecked, the alert dismissed by the user",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T00:25:07Z",
+          "kind": "note",
+          "text": "Approved: in CR-301 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-11T00:25:12Z",
+          "kind": "outcome",
+          "text": "Rechecked: no stable Tauri off gtk 0.18, nothing calls VariantStrIter. The user dismisses the alert. Approved in CR-301.",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-11T00:24:52Z",
+      "started_by": "claude:04883633",
+      "code_reviews": [
+        {
+          "id": "01a2627d-20d1-74f6-8e44-e938ee32d730",
+          "ref": "CR-301"
+        }
+      ],
+      "review_requested_at": "2026-12-11T00:24:57Z",
+      "reviews": [
+        {
+          "from": "2026-12-11T00:24:57Z",
+          "to": "2026-12-11T00:25:07Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-11T00:25:12Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26261-6fbd-754d-a867-c17f65487975",
@@ -13596,13 +13694,13 @@
       "description": "`atm_common::py` copies how the Python atm printed values, so the Rust atm's output stayed byte for byte the same through the port (docs/porting-to-rust.md §1). The Python atm is gone, and this repository has no Python any more, so every one of them goes (CR-299 c12, c14): each is replaced by what Rust has (`str::trim`, `str::lines`, a typed value's `Display`, `serde_json`) or by a function named for what it does, and the behavior that only copied Python goes where it no longer matters. The code's comments that explain a choice by the Python atm (\"as the Python atm printed it\", \"as the Python atm has them\") say the reason in atm's own terms, or go. CR-299 round 3 did `atm task list`'s rows (`TaskRow`) and `task.rs` and `sprint.rs`'s uses.\n\n- `repr_str`, `py_repr`, `py_repr_opt`, `py_number`: how a message quotes a value. Name them for that (a quoted value in a message), typed where the value is (an ID's `Display`).\n- `py_str`, `py_str_opt`, `truthy`, `py_list`: reading untyped JSON as Python did. Each caller reads its typed value instead; what is left reads `serde_json` directly.\n- `strip`, `splitlines`: `str::trim` and `str::lines`, unless a caller needs Python's set (say why where it does).\n- `to_json`, `dumps`: atm's JSON format (two-space indent, non-ASCII as is) and a task's size measure. Name them for that, and move them out of `py`.\n- `capitalize`, `invisible_format`: where they are used.\n\nOutput changes only where Python's behavior was the reason: the CLI suite's scenarios say where.\n\n## Done\nNo `py` module; each function named for what it does; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [
         "01a25f46-6fe3-734d-96bd-a20beb414c24"
       ],
       "files": [],
       "created_at": "2026-12-11T00:06:29Z",
-      "updated_at": "2026-12-11T00:14:30Z",
+      "updated_at": "2026-12-11T00:23:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -13612,7 +13710,38 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 943
+      "number": 943,
+      "started_at": "2026-12-11T00:23:05Z",
+      "started_by": "claude:04883633"
+    },
+    {
+      "id": "01a2627e-f1ab-7032-822c-b0bc3ae9f282",
+      "name": "No serde_json::Value in production code: every JSON read and written a type of its own",
+      "type": "refactor",
+      "priority": "P2",
+      "labels": [
+        "tests"
+      ],
+      "description": "No `serde_json::Value` in production code: every piece of JSON atm reads or writes is a type of its own (the user, after CR-299). Tests may keep building their fixtures with `json!`.\n\nAbout 70 production files use it today, in four groups:\n\n1. **Records that keep what atm doesn't read.** `ProjectRecord` and `json_record.rs` keep the task file's unknown fields and malformed values as `Value`, so they are written back byte for byte and doctor can name them. Keep that guarantee with a type that isn't `Value`, such as `serde_json::value::RawValue` (the stored text, untouched) for what atm doesn't read. Doctor's messages still quote what was stored.\n2. **The merge drivers and migrations** (`jsongit/merge.rs`, `inbox_merge.rs`, `migrate.rs`, `migrate/phases.rs`, `migrate/keys.rs`). They merge or upgrade files from any version, malformed ones too. They work on the typed records, with group 1's raw parts for what they don't read. A migration of an old format reads that format's own type.\n3. **Response bodies built with `json!`.** The app's commands answer `Json(Value)` (`reads.rs`, `reviews.rs`, `inbox.rs`, `workspaces.rs`, `timeline.rs`), and atm-api's routes build theirs the same way. Each answer becomes a `Serialize` struct, the same JSON as before (the REST API's and the dashboard's tests say so). For the app, each also derives `specta::Type`, so the bindings name each answer's type instead of `Json`, and the dashboard reads typed answers.\n4. **Request bodies and small reads:** review requests (`review_requests/bodies.rs`), the claim hook's payload, the lock owner, `server_record`, the CLI's settings and `meta` editing, and the agent hooks. Each is a `Deserialize` struct, with what it can't read as missing (the lenient readers).\n\nThe JSON on disk, over REST and over IPC stays the same. The CLI suite, the REST tests and the dashboard's tests check that.\n\n## Done\n`grep -rw Value` finds `serde_json::Value` only in tests; the bindings have no `Json` answers left; the checks pass.\n\n## At the end\nUpdate [the handoff](docs/atm-918-handoff.md) and [the diagram](docs/atm-918-abstractions.comp.md) in the same commit.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a2626c-39eb-702c-bfbc-a7ca8f97d698"
+      ],
+      "files": [],
+      "created_at": "2026-12-11T00:26:56Z",
+      "updated_at": "2026-12-11T00:26:56Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-11T00:26:56Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 944
     }
   ]
 }

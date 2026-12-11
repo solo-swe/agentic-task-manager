@@ -1,4 +1,4 @@
-//! A project's files for the document viewer (the Python atm's `lib/documents.py`; docs/compmd-viewer-design.md §4):
+//! A project's files for the document viewer (docs/compmd-viewer-design.md §4):
 //! which ones atm hands out, what each is, and the `CompMD` document the dashboard renders for it. atm renders
 //! nothing itself: a code file becomes a fenced block of its language, an image a Markdown image, and `CompMD` does
 //! the rest. The rules are here; the reading is the version control's: the working copy ([`read_document`]), or a
@@ -8,7 +8,6 @@
 //! `atm_lib::documents`, the front ends' way in.
 
 use atm_common::document::{Document, DocumentKind};
-use atm_common::py::splitlines;
 use atm_common::{DocumentPath, Error, FileStamp, ObjectId, Result};
 use atm_vcs::Vcs;
 
@@ -114,7 +113,7 @@ const DOC_LANGUAGES: &[(&str, &str)] = &[
 /// `text`; `binary` is found only by reading it.
 fn document_kind(path: &str) -> (DocumentKind, Option<&'static str>) {
     let name = path.rsplit('/').next().unwrap_or(path);
-    // Python's `splitext`: the last dot's part, not counting leading dots
+    // The extension: the last dot's part, not counting leading dots
     let trimmed = name.trim_start_matches('.');
     let extension = trimmed
         .rfind('.')
@@ -451,7 +450,7 @@ fn render(
             }
         }
     };
-    let lines = text.as_deref().map_or(0, |t| splitlines(t).len());
+    let lines = text.as_deref().map_or(0, |t| t.lines().count());
     FileRendering {
         kind,
         language: if kind == DocumentKind::Code {

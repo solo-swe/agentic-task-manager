@@ -77,7 +77,7 @@ fn an_owner_is_described_by_its_pid_host_and_time_and_none_as_another_process() 
     assert_eq!(describe_owner(None), "another process");
     assert_eq!(
         describe_owner(Some(&json!({}))),
-        "pid None on None since None"
+        "pid unknown on unknown since unknown"
     );
     assert_eq!(
         describe_owner(Some(

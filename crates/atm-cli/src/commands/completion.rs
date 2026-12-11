@@ -1,4 +1,4 @@
-//! Shell completion (T-451; the Python atm's `cli/main.py` completers): `clap_complete`'s dynamic completion, with
+//! Shell completion (T-451): `clap_complete`'s dynamic completion, with
 //! atm's own values (task IDs with their names, sprints, releases, components, statuses, types, priorities, the targets
 //! of `task state`, docs topics, harnesses), read through atm-lib in the folder the shell is in. Completion never fails
 //! loudly: outside a project, or with a task file atm can't read, it completes nothing. `atm completion <shell>`

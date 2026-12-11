@@ -15,7 +15,7 @@
 //! A project joins by its ID only, never by a path: a folder is the app's alone (its picker).
 
 use atm_common::Instant;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_common::workspace_record::Registration;
 use atm_lib::Workspace;
 use atm_lib::review_requests::request_from;

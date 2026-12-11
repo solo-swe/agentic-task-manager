@@ -204,33 +204,33 @@ fn an_entrys_field_of_the_wrong_type_is_refused_as_it_is_read() {
         (
             "requirements",
             json!([null]),
-            "requirements None: expected a text",
+            "requirements null: expected a text",
         ),
         (
             "use_cases",
             json!([["UC-1"]]),
-            "use_cases ['UC-1']: expected a text",
+            r#"use_cases ["UC-1"]: expected a text"#,
         ),
-        ("labels", json!([true]), "labels True: expected a text"),
+        ("labels", json!([true]), "labels true: expected a text"),
         ("files", json!(5), "files 5: expected a list"),
         ("files", json!("a.rs"), "files 'a.rs': expected a list"),
         (
             "related",
             json!({"a": 1}),
-            "related {'a': 1}: expected a list",
+            r#"related {"a":1}: expected a list"#,
         ),
         ("dependencies", json!(5), "dependencies 5: expected a list"),
         ("name", json!(5), "name 5: expected a text"),
         (
             "type",
             json!(["feature"]),
-            "type ['feature']: expected a text",
+            r#"type ["feature"]: expected a text"#,
         ),
         ("priority", json!(0), "priority 0: expected a text"),
         (
             "description",
             json!(false),
-            "description False: expected a text",
+            "description false: expected a text",
         ),
         ("review", json!(1), "review 1: expected a text"),
         ("with", json!(1), "with 1: expected a text"),
@@ -294,7 +294,7 @@ fn an_entry_reads_what_it_gives_and_nothing_else() {
                 BatchReference::Text("T-1".into()),
                 BatchReference::Other("2".into())
             ],
-            related: vec![BatchReference::Other("None".into())],
+            related: vec![BatchReference::Other("null".into())],
             sprint: Some(SprintId::parse("S1").unwrap()),
             release: Some(ReleaseId::parse("R1").unwrap()),
             components: ComponentChoice::Listed(vec![ComponentId::parse("ui").unwrap()]),
@@ -308,7 +308,7 @@ fn an_entry_reads_what_it_gives_and_nothing_else() {
     );
     assert_eq!(BatchReference::Text("x".into()).as_text(), Some("x"));
     assert_eq!(BatchReference::Other("1".into()).as_text(), None);
-    assert_eq!(BatchReference::Other("True".into()).to_string(), "True");
+    assert_eq!(BatchReference::Other("true".into()).to_string(), "true");
 }
 
 /// A value an entry gives that its field can't hold is refused as it is read: a review mode or a collaborator atm
@@ -388,7 +388,7 @@ fn a_placeholder_that_isnt_text_names_its_entry() {
             p,
             &[feature(json!({"id": true})), feature(json!({"id": true}))]
         )),
-        "placeholder ID True is used twice"
+        "placeholder ID true is used twice"
     );
 }
 

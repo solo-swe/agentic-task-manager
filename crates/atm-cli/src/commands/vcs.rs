@@ -1,6 +1,6 @@
-//! `atm vcs`: version control (the Python atm's `cli/commands/vcs.py`): commit, pr, pushed, repository.
+//! `atm vcs`: version control: commit, pr, pushed, repository.
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{Error, Instant, Result};
 use atm_lib::code::{
     commit_task, folder_changes, get_repository, record_commit, record_merge, record_pr,
@@ -85,7 +85,7 @@ fn merge_time(text: &str) -> Result<Instant> {
     Instant::parse(text).ok_or_else(|| {
         Error::Invalid(format!(
             "--at needs a time like 2026-10-24T18:00:00Z, not {}",
-            repr_str(text)
+            quoted(text)
         ))
     })
 }
@@ -108,7 +108,7 @@ fn flags(parts: &mut Vec<String>, flag: &str, values: &[&String]) {
 ///
 /// # Errors
 /// What atm-lib or git refuses.
-#[allow(clippy::too_many_lines)] // reason: one arm per command, as the Python atm's vcs_app has them
+#[allow(clippy::too_many_lines)] // reason: one arm per command
 pub fn run(command: VcsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     match command {
         VcsCommand::Commit {

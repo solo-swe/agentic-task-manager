@@ -121,7 +121,7 @@ fn a_whoami_answer_is_an_atm_servers_identity() {
         }
     );
     let old = ServerIdentity::parse(
-        r#"{"atm": 1, "pid": 7, "folder": "/work/a/.agentic-task-manager"}"#,
+        r#"{"atm": true, "pid": 7, "folder": "/work/a/.agentic-task-manager"}"#,
         8800,
     )
     .expect("an old server's");
@@ -132,6 +132,7 @@ fn a_whoami_answer_is_an_atm_servers_identity() {
     for not_atm in [
         r#"{"pid": 42, "port": 1}"#,
         r#"{"atm": false, "pid": 42, "port": 1}"#,
+        r#"{"atm": 1, "pid": 42, "port": 1}"#,
         r#"{"atm": true}"#,
         r#"{"atm": true, "pid": "42", "port": 1}"#,
         "[]",

@@ -25,7 +25,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::Instant;
-use crate::py::py_repr;
+use crate::quote::quoted_value;
 
 /// A field read as what it should be, or absent when it is anything else.
 pub(crate) fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(
@@ -396,10 +396,10 @@ impl MalformedField {
     }
 
     /// What it holds that the record couldn't read (the field, or the list's element), as atm's messages quote a stored
-    /// value: `5`, `'soon'`, `{'number': 'x'}`.
+    /// value: `5`, `'soon'`, `{"number":"x"}`.
     #[must_use]
     pub fn held(&self) -> String {
-        py_repr(&self.held)
+        quoted_value(&self.held)
     }
 
     /// What it holds, when that is a text.

@@ -3,7 +3,7 @@
 
 use super::commit::{needs_git, record_on_task, short_id};
 use crate::project::Project;
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{CommitSha, Error, Result, TaskId};
 use atm_vcs::Vcs;
 
@@ -83,7 +83,7 @@ pub fn record_commit(
     let given = atm_vcs::Rev::new(rev).map_err(|_| {
         Error::Invalid(format!(
             "--record takes a revision, not an option: {}",
-            repr_str(rev)
+            quoted(rev)
         ))
     })?;
     let sha = vcs

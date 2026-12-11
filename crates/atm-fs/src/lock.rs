@@ -1,5 +1,4 @@
-//! The lock folder (the Python atm's `db/jsongit/lock.py`, docs/parallel-agents-design.md §4): the same protocol, so
-//! the Python and the Rust atm can work on one project at once during the switch.
+//! The lock folder (docs/parallel-agents-design.md §4).
 //!
 //! A lock is a folder: creating it succeeds for exactly one process, on every system and file system. The holder
 //! writes `owner.json` in it and removes the folder when done. A crashed holder leaves the folder behind, so a waiter
@@ -13,7 +12,7 @@ use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use atm_common::home::write_text_atomic;
-use atm_common::py::to_json;
+use atm_common::json_text::{as_text, to_json};
 use atm_common::{Error, Result};
 use serde_json::{Value, json};
 
@@ -118,7 +117,7 @@ fn describe_owner(owner: Option<&Value>) -> String {
     match owner {
         None => "another process".into(),
         Some(o) => {
-            let field = |key: &str| atm_common::py::py_str_opt(o.get(key));
+            let field = |key: &str| o.get(key).map_or_else(|| "unknown".to_owned(), as_text);
             format!(
                 "pid {} on {} since {}",
                 field("pid"),
@@ -129,7 +128,7 @@ fn describe_owner(owner: Option<&Value>) -> String {
     }
 }
 
-/// The locks this process holds, removed if it is stopped with SIGTERM (as Python's handler exits through them).
+/// The locks this process holds, removed if it is stopped with SIGTERM.
 static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Without SIGTERM (Windows) there is nothing to release on.

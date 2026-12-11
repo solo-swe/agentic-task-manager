@@ -1,5 +1,4 @@
-//! What the CLI and the REST API's server both know about the dashboard server (the Python atm's
-//! `common/dashboard.py`): the dashboard page, embedded in the binary, with the version and build tags at its top; the
+//! What the CLI and the REST API's server both know about the dashboard server: the dashboard page, embedded in the binary, with the version and build tags at its top; the
 //! server's record and log in the user's atm folder; how to ask a server who it is; and the page's
 //! Content-Security-Policy.
 
@@ -57,7 +56,7 @@ pub fn page_tags(page: &[u8]) -> (String, String) {
     )
 }
 
-/// A version as numbers, as the Python atm compares them: `0.32.1` is `[0, 32, 1]`, a part without digits 0.
+/// A version as numbers, to compare: `0.32.1` is `[0, 32, 1]`, a part without digits 0.
 #[must_use]
 pub fn parse_version(text: &str) -> Vec<u64> {
     text.split('.')

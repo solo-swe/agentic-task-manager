@@ -16,7 +16,7 @@
 
 use atm_common::Instant;
 use atm_common::inbox::ChangedItem;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_lib::Project;
 use atm_lib::inbox::{self, ItemDecision, ItemEdit, ItemReply, NewItem, listing_of};
 use atm_lib::review_requests::request_from;

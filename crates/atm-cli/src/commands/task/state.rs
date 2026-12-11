@@ -1,4 +1,4 @@
-//! `atm task state <id> <state>`: a task to another state (the Python atm's `task_state` and `run_status`). The state
+//! `atm task state <id> <state>`: a task to another state. The state
 //! names the target; the command that gets there is the one for the kind the task is in (back to to do differs by it).
 
 use atm_common::task::{Answer, Question};
@@ -63,7 +63,7 @@ fn takes(command: Command) -> &'static [&'static str] {
     }
 }
 
-/// The options given, by name, in the order the Python atm names them in its messages.
+/// The options given, by name, in the order atm's messages name them.
 fn given(args: &StateArgs) -> [(&'static str, bool); 8] {
     let text = |o: &Option<String>| o.as_deref().is_some_and(|v| !v.is_empty());
     [
@@ -250,7 +250,7 @@ struct ArchiveSuggestion<'a> {
     archive: &'a atm_common::archive::ArchiveHint,
 }
 
-/// Print what a status change did, as the Python atm's `run_status` prints it.
+/// Print what a status change did.
 pub fn report(command: Command, result: &StatusChange, ctx: Context, folder: &mut WorkingFolder) {
     report_expired(&result.expired);
     if ctx.json {

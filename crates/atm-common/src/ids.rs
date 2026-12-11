@@ -1,5 +1,5 @@
 //! IDs and the names agents put into shell commands (docs/security-review.md F5): kept to characters a shell doesn't
-//! treat specially, as the Python atm's `common/model.py` checks them.
+//! treat specially.
 
 use std::fmt;
 
@@ -19,7 +19,7 @@ impl TaskId {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: an ID is letters, digits, '.', '_' and '-', at most 64, not starting with '-'",
-                crate::py::repr_str(id)
+                crate::quote::quoted(id)
             )))
         }
     }
@@ -52,7 +52,7 @@ impl TypeId {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: a type ID is letters, digits, '.', '-' and '_' (at most 64)",
-                crate::py::repr_str(id)
+                crate::quote::quoted(id)
             )))
         }
     }
@@ -74,7 +74,7 @@ impl PriorityId {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: a priority ID is letters, digits, '.', '-' and '_' (at most 64)",
-                crate::py::repr_str(id)
+                crate::quote::quoted(id)
             )))
         }
     }
@@ -96,7 +96,7 @@ impl Label {
         } else {
             Err(crate::Error::Invalid(format!(
                 "label {}: use lowercase letters, digits, - and _ (at most 32 characters)",
-                crate::py::repr_str(label)
+                crate::quote::quoted(label)
             )))
         }
     }
@@ -118,7 +118,7 @@ impl TaskAlias {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: an alias is a task's key or ID",
-                crate::py::repr_str(alias)
+                crate::quote::quoted(alias)
             )))
         }
     }
@@ -147,7 +147,7 @@ impl ProjectPath {
         if path.trim().is_empty() || absolute || parts().any(|part| part == "..") {
             Err(crate::Error::Invalid(format!(
                 "file {}: a task's file is a path in the project, from its root (not absolute, no '..')",
-                crate::py::repr_str(path)
+                crate::quote::quoted(path)
             )))
         } else {
             Ok(Self(path.to_string()))
@@ -170,7 +170,7 @@ impl ItemId {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: an inbox item's ID is IN-<number>",
-                crate::py::repr_str(id)
+                crate::quote::quoted(id)
             )))
         }
     }
@@ -192,7 +192,7 @@ impl ReplyId {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: a reply's ID is r<number>",
-                crate::py::repr_str(id)
+                crate::quote::quoted(id)
             )))
         }
     }
@@ -213,7 +213,7 @@ impl CommitSha {
         } else {
             Err(crate::Error::Invalid(format!(
                 "commit {}: a commit is its SHA, hexadecimal digits",
-                crate::py::repr_str(sha)
+                crate::quote::quoted(sha)
             )))
         }
     }
@@ -247,7 +247,7 @@ impl ReleaseId {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: a release ID is letters, digits, '.', '-' and '_' (at most 64)",
-                crate::py::repr_str(id)
+                crate::quote::quoted(id)
             )))
         }
     }
@@ -268,7 +268,7 @@ impl ComponentId {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: a component ID is letters, digits, '.', '-' and '_' (at most 64)",
-                crate::py::repr_str(id)
+                crate::quote::quoted(id)
             )))
         }
     }
@@ -290,7 +290,7 @@ impl StatusId {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{}: a status ID is letters, digits, '.', '-' and '_' (at most 64)",
-                crate::py::repr_str(id)
+                crate::quote::quoted(id)
             )))
         }
     }
@@ -356,7 +356,7 @@ impl ProjectKey {
         } else {
             Err(crate::Error::Invalid(format!(
                 "{} isn't a project key: 3 to 6 letters and digits (ATM)",
-                crate::py::repr_str(key)
+                crate::quote::quoted(key)
             )))
         }
     }
@@ -540,7 +540,7 @@ impl TaskKey {
         parsed.ok_or_else(|| {
             crate::Error::Invalid(format!(
                 "{} isn't a task's key: a project's key and a number (ATM-527)",
-                crate::py::repr_str(key)
+                crate::quote::quoted(key)
             ))
         })
     }
@@ -1025,7 +1025,7 @@ mod tests {
                 TaskId::parse(bad).unwrap_err().to_string(),
                 format!(
                     "{}: an ID is letters, digits, '.', '_' and '-', at most 64, not starting with '-'",
-                    crate::py::repr_str(bad)
+                    crate::quote::quoted(bad)
                 )
             );
         }

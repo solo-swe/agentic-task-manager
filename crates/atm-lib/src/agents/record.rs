@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use atm_common::PathText;
 use atm_common::home::{ensure_home, write_text_atomic};
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_common::skills::Skill;
 use atm_common::{Error, Result};
 use serde_json::{Map, Value, json};

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{Kind, Task, TaskId, TaskReference, TaskResolution, Vocabulary};
 
 /// A task's resolution, `duplicate_of` and `related` (`task_id` its ID): a resolution only on a done or skipped task;
@@ -37,7 +37,7 @@ pub(super) fn check_resolution(
         if !is_other(other) {
             errors.push(format!(
                 "{task_id}: duplicate_of {} isn't another task",
-                repr_str(&other.to_string())
+                quoted(&other.to_string())
             ));
         }
     }

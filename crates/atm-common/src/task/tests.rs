@@ -186,7 +186,7 @@ fn a_task_names_its_malformed_fields_not_those_it_doesnt_know() {
             ("created_at", "'soon'".into()),
             ("sprint", "5".into()),
             ("labels", "3".into()),
-            ("pr", "{'url': 'u'}".into()),
+            ("pr", r#"{"url":"u"}"#.into()),
         ]
     );
     assert_eq!(

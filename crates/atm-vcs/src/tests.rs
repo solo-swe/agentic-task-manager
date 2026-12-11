@@ -33,7 +33,7 @@ fn only_git_is_a_version_control_atm_knows() {
     );
 }
 
-/// Paths worked out as Python does.
+/// Paths worked out by their text: normalized, relative, resolved.
 #[test]
 fn paths_are_made_relative_as_relpath_does() {
     assert_eq!(

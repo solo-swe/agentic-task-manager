@@ -1,7 +1,7 @@
 //! Project folders in a test's own folder, added to, listed in, removed from and pruned out of a workspace kept in
 //! memory, and registered in `default`; the legacy registry an older atm writes, taken into a state folder's files.
 
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use serde_json::json;
 
 use super::super::*;

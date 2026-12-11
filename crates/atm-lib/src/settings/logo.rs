@@ -23,7 +23,7 @@ pub fn get_logo(project: &Project) -> Result<(Option<Logo>, Option<String>)> {
     Ok((found, named.map(String::from)))
 }
 
-/// `path` relative to `base`, as Python's `relpath` gives it (both absolute; no links read).
+/// `path` relative to `base` (both absolute; no links read).
 fn relative_to(path: &Path, base: &Path) -> String {
     let (path, base): (Vec<Component>, Vec<Component>) =
         (path.components().collect(), base.components().collect());

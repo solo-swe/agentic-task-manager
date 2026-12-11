@@ -1,7 +1,7 @@
 //! The project's releases as its sprints and tasks see them: a sprint's release must be one, and a planned release
 //! whose tasks are all merged is worth a word.
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{Kind, ReleaseState, Task, Vocabulary};
 
 /// A sprint naming a release that isn't one of `meta.releases` is an error. One atm can't read as a release ID is the
@@ -13,8 +13,8 @@ pub(super) fn check_sprint_releases(vocab: &Vocabulary, errors: &mut Vec<String>
         {
             errors.push(format!(
                 "the sprint {}: the release {} is not one of meta.releases",
-                repr_str(sprint.id().as_str()),
-                repr_str(release.as_str())
+                quoted(sprint.id().as_str()),
+                quoted(release.as_str())
             ));
         }
     }
@@ -47,7 +47,7 @@ pub(super) fn check_merged_releases(
             .map(|number| number.to_string());
         warnings.push(format!(
             "the release {}: all its tasks are merged, but it is still planned: atm vcs pushed --pr {} releases it",
-            repr_str(id.as_str()),
+            quoted(id.as_str()),
             pr.as_deref().unwrap_or("<n>")
         ));
     }

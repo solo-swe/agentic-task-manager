@@ -1,7 +1,7 @@
 //! A component taking over a label, and given to the tasks its globs match (T-324): on every task of both files, in
 //! the change that defines or edits it.
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{Component, Label, Result, Task, TaskId};
 use atm_db::working::ChangeData;
 
@@ -59,7 +59,7 @@ pub(super) fn move_and_assign(
         if !defined && !used {
             return Err(invalid(format!(
                 "no task has the label {}",
-                repr_str(label.as_str())
+                quoted(label.as_str())
             )));
         }
     }

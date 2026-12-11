@@ -131,13 +131,13 @@ fn own_sgr(params: &str) -> bool {
 /// window's title or a link, clear the screen, move the cursor or hide text, and a carriage return could print over a
 /// line. Every control character goes but the line ends and tabs, the rest of its sequence staying as plain text for
 /// the reader to see; with styling on, an SGR sequence of atm's own styles stays (the same in task text: it can only
-/// color). The invisible format characters go too (ATM-679, [`atm_common::py::invisible_format`]): a bidirectional
+/// color). The invisible format characters go too (ATM-679, [`atm_common::quote::invisible_format`]): a bidirectional
 /// override makes a line read in another order than it runs. `--json` is untouched: JSON escapes control characters
 /// itself.
 #[must_use]
 pub fn clean(text: &str) -> std::borrow::Cow<'_, str> {
     let keep = |c: char| {
-        (c == '\n' || c == '\t' || !c.is_control()) && !atm_common::py::invisible_format(c)
+        (c == '\n' || c == '\t' || !c.is_control()) && !atm_common::quote::invisible_format(c)
     };
     if text.chars().all(keep) {
         return text.into();

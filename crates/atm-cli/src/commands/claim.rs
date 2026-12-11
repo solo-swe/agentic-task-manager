@@ -1,11 +1,10 @@
-//! `atm claim`: claims' lifecycle (the Python atm's `cli/commands/claim.py`): list, heartbeat (with `--auto`, the
+//! `atm claim`: claims' lifecycle: list, heartbeat (with `--auto`, the
 //! plugin's hook), and hold (T-437), whose watcher is this binary started detached (`atm _claim-watch`).
 
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use atm_common::py::{py_str, truthy};
 use atm_common::{Actor, Error, Instant, Result, TaskId};
 use atm_lib::Project;
 use atm_lib::actor::{agent_identity, session_identity};
@@ -107,7 +106,7 @@ pub fn run(command: ClaimCommand, ctx: Context, folder: &mut WorkingFolder) -> R
     }
 }
 
-/// `3s`, `5m`, `2h 10m`, as the Python atm's `format_duration`.
+/// `3s`, `5m`, `2h 10m`.
 pub(crate) fn format_duration(span: std::time::Duration) -> String {
     let seconds = span.as_secs();
     if seconds < 60 {
@@ -180,7 +179,11 @@ impl HookCall {
                 .and_then(Value::as_str)
                 .filter(|cwd| !cwd.is_empty())
                 .map(PathBuf::from),
-            session: payload.get("session_id").filter(|s| truthy(s)).map(py_str),
+            session: payload
+                .get("session_id")
+                .and_then(Value::as_str)
+                .filter(|session| !session.is_empty())
+                .map(String::from),
         }
     }
 }
@@ -251,7 +254,7 @@ fn heartbeat(
     Ok(())
 }
 
-/// A time as a line shows it: `None` when there is none, as the Python atm printed it.
+/// A time as a line shows it: `None` when there is none.
 fn shown(at: Option<Instant>) -> String {
     at.map_or_else(|| "None".to_owned(), |at| at.to_string())
 }

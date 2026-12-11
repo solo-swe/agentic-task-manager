@@ -1,4 +1,4 @@
-//! `atm project config|workflow|logo`, as the Python atm's `cli/commands/project.py` has them.
+//! `atm project config|workflow|logo`: the project's settings.
 
 use atm_common::project_info::{TrailerRule, Workflow, WorkflowType};
 use atm_common::{Error, Result};
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::commands::{Context, WorkingFolder, print_json};
 
-/// A value that must be one of `choices` (or not given), refused as the Python atm refuses it (exit code 2).
+/// A value that must be one of `choices` (or not given), refused otherwise (exit code 2).
 fn choice(name: &str, value: Option<&str>, choices: &[&str]) -> Result<()> {
     match value {
         Some(v) if !choices.contains(&v) => Err(Error::Invalid(format!(

@@ -1,5 +1,4 @@
-//! SHA-1 (FIPS 180-4), for the IDs the registry gives projects from their path (`p` and 7 hex characters), as the
-//! Python atm's `hashlib.sha1` makes them. Not for anything secret: an ID only has to be stable and rarely collide.
+//! SHA-1 (FIPS 180-4), for the IDs the registry gives projects from their path (`p` and 7 hex characters). Not for anything secret: an ID only has to be stable and rarely collide.
 
 use std::fmt::Write;
 

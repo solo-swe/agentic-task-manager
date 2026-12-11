@@ -1,6 +1,5 @@
-//! The task state machine (docs/task-states.md; the Python atm's `lib/state.py`): the status commands as transitions
-//! between the six kinds, each with its guards, and what each records on the task. It refuses and records exactly as
-//! the Python atm does: the same messages, exit codes, notes and key order.
+//! The task state machine (docs/task-states.md): the status commands as transitions
+//! between the six kinds, each with its guards, and what each records on the task.
 //!
 //! A command comes with its own arguments, typed ([`StatusCommand`]): the front ends refuse a missing or malformed one
 //! before the task is looked at. The order of checks here: a skip as a duplicate of the task itself, then whether the
@@ -371,7 +370,7 @@ impl StatusCommand {
     }
 }
 
-/// The guards of a command on a task in `kind`, in the order the Python machine runs them.
+/// The guards of a command on a task in `kind`, in the order they run.
 #[expect(
     clippy::too_many_arguments,
     reason = "the command, the task and its project, and where its dependencies are found"
@@ -466,7 +465,7 @@ fn check_guards(
 /// # Errors
 /// A skip as a duplicate of the task itself, a command that doesn't apply to the task's kind, a guard that refuses it,
 /// or a note it words that is too long; the message says why.
-#[allow(clippy::too_many_arguments)] // reason: the task, its project and the command, as the Python change_status takes them
+#[allow(clippy::too_many_arguments)] // reason: the task, its project and the command
 pub fn change_status(
     task: &mut Task,
     change: &StatusCommand,
@@ -516,8 +515,8 @@ pub fn change_status(
     Ok(current)
 }
 
-/// Record the command on the task, in the order the Python atm does (it shapes the key order in `tasks.json`).
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: one branch per command, as the Python _apply has them
+/// Record the command on the task, in an order kept (it shapes the key order in `tasks.json`).
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // reason: one branch per command
 fn apply(
     task: &mut Task,
     change: &StatusCommand,

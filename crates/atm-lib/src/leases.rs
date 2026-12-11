@@ -1,4 +1,4 @@
-//! Claims and their leases (docs/parallel-agents-design.md; the Python atm's `lib/loop.py`): when a lease runs out,
+//! Claims and their leases (docs/parallel-agents-design.md): when a lease runs out,
 //! who holds a claim, an agent's own lease that just expired, and the records a change leaves in the coordination
 //! record (a claim, a completion, a task waiting in this working copy).
 
@@ -10,7 +10,6 @@ use atm_common::{
     Vocabulary,
 };
 use atm_db::working::{ChangeData, WorkLocation};
-use serde_json::json;
 
 /// When a lease taken at `now` runs out: the project's lease length (positive, at most a year) later, to the second.
 #[must_use]
@@ -18,15 +17,9 @@ pub fn lease_until(record: &ProjectRecord, now: Instant) -> Instant {
     now + Duration::try_from_secs_f64(record.lease_minutes() * 60.0).unwrap_or(Duration::ZERO)
 }
 
-/// `{:g}` of a number of minutes, as the Python atm prints it in messages: `120`, `0.5`.
+/// A number of minutes as a message says it: `120`, `0.5`.
 fn minutes_text(minutes: f64) -> String {
-    if minutes.fract() == 0.0 && minutes.abs() < 1e15 {
-        #[allow(clippy::cast_possible_truncation)] // reason: a whole number below 1e15
-        let whole = minutes as i64;
-        whole.to_string()
-    } else {
-        atm_common::py::py_repr(&json!(minutes))
-    }
+    minutes.to_string()
 }
 
 fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &str) -> Option<&'a mut Task> {
@@ -182,7 +175,7 @@ pub fn waiting_entry(here: &WorkLocation, task: &Task, now: Instant) -> WaitingE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{Map, Value};
+    use serde_json::{Map, Value, json};
 
     fn t1() -> TaskId {
         TaskId::parse("T-1").unwrap()
@@ -324,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn minutes_print_as_python_g_does() {
+    fn minutes_print_whole_without_a_fraction() {
         assert_eq!(minutes_text(120.0), "120");
         assert_eq!(minutes_text(0.5), "0.5");
     }

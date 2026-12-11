@@ -1,4 +1,4 @@
-//! The dashboard server (the REST API; the Python atm's `api/server.py`): one per user, a detached process serving
+//! The dashboard server (the REST API): one per user, a detached process serving
 //! every registered project, on axum. It holds the dashboard page and its assets in memory (embedded in the binary)
 //! and answers GET and HEAD (and POST, PATCH and PUT on a project's reviews, from its own page only: ATM-572), only for the Host `localhost:<port>` or `127.0.0.1:<port>` (DNS rebinding), with
 //! the security headers and the page's Content-Security-Policy of docs/security-architecture.md I12–I13. Its routes
@@ -26,7 +26,7 @@ use atm_common::dashboard::{
     PAGE, SERVER_RECORD, WHOAMI, home_id, page_csp, page_tags, script_hashes,
 };
 use atm_common::home::write_private_atomic;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_common::{Instant, ServerIdentity, ServerRecord};
 use axum::Router;
 use axum::body::Body;

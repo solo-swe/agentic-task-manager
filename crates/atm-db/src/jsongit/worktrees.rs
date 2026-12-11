@@ -1,12 +1,10 @@
-//! The JSON-in-git store's working copies (the Python atm's `db/jsongit/worktrees.py`): a clone's git worktrees, each
+//! The JSON-in-git store's working copies: a clone's git worktrees, each
 //! with its own `tasks.json` (the main worktree's is the project's; the others show on the board as worktree copies).
 //! Read from the git folder, without running git, so the server can ask on every poll.
 
 use std::path::Path;
 
 use atm_common::PathText;
-
-use atm_common::py::strip;
 
 use crate::git::head_branch;
 use crate::working::WorkingCopy;
@@ -40,7 +38,7 @@ pub fn worktrees(root: &Path) -> Vec<WorkingCopy> {
             continue;
         };
         // The worktree's `.git` file
-        let line = strip(text.split('\n').next().unwrap_or_default());
+        let line = text.split('\n').next().unwrap_or_default().trim();
         let Some(path) = Path::new(line)
             .parent()
             .filter(|p| !p.as_os_str().is_empty())

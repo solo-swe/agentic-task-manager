@@ -1,4 +1,4 @@
-//! `atm doctor` (the Python atm's `lib/edit.py` `check_data` and `check_project`): what is wrong with the task data
+//! `atm doctor`: what is wrong with the task data
 //! as stored, as errors (exit code 1) and warnings. The records are read typed, once, and judged by three rules
 //! (CR-298): a required field missing or empty is an error ([`required`]); an optional one missing or empty is fine;
 //! a field of a value atm can't read is an error, in every record ([`malformed`], the only place one is named). The
@@ -16,7 +16,7 @@ use std::path::Path;
 
 use atm_common::archive::open_in_closed_sprints;
 use atm_common::ids::ProjectKey;
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::rules::ForeignDependency;
 use atm_common::{
     ForeignReference, MalformedField, ProjectRecord, Result, StatusId, Task, TaskId, Vocabulary,
@@ -120,7 +120,7 @@ pub fn check_data(
             "{id}: {} in the closed sprint {}, where the loop won't take it: atm sprint move {id} --to backlog (or \
              --to active)",
             t.status.as_ref().map_or("None", StatusId::as_str),
-            repr_str(t.sprint.as_str())
+            quoted(t.sprint.as_str())
         ));
     }
     releases::check_sprint_releases(&vocab, &mut errors);

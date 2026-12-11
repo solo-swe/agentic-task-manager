@@ -24,7 +24,7 @@ fn what_the_task_list_holds_that_is_no_task_is_named_with_its_place() {
         [
             (1, "tasks", "5".to_owned()),
             (3, "tasks", "'x'".to_owned()),
-            (4, "tasks", "None".to_owned()),
+            (4, "tasks", "null".to_owned()),
         ]
     );
     assert_eq!(named(json!({"tasks": [{"id": "T-1"}]})), []);

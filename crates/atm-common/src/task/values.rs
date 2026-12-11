@@ -75,7 +75,7 @@ macro_rules! fixed_value {
                 Self::parse(&word).ok_or_else(|| {
                     serde::de::Error::custom(format!(
                         "{}: expected one of {}",
-                        crate::py::repr_str(&word),
+                        crate::quote::quoted(&word),
                         Self::names()
                     ))
                 })

@@ -1,4 +1,4 @@
-//! Where a project's task files are (the Python atm's `db/jsongit/paths.py`): the project root (git's top level, or
+//! Where a project's task files are: the project root (git's top level, or
 //! the nearest folder with a task folder), the task folder, and the checks that keep atm inside the project.
 
 use std::fs;

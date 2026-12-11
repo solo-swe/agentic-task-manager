@@ -251,7 +251,7 @@ fn a_malformed_field_is_a_known_one_of_the_wrong_type_never_an_unknown_one() {
 fn a_lists_elements_left_out_are_each_malformed_the_list_of_the_wrong_type_whole() {
     assert_eq!(
         malformed(&read(r#"{"id":"n1","tags":["a",1,"b",{"c":2}]}"#)),
-        [("tags", "1".into()), ("tags", "{'c': 2}".into())]
+        [("tags", "1".into()), ("tags", r#"{"c":2}"#.into())]
     );
     assert_eq!(
         malformed(&read(r#"{"id":"n1","tags":"a"}"#)),

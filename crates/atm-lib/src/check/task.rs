@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use atm_common::components::suggest_components;
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::rules::ForeignDependency;
 use atm_common::{ForeignReference, Kind, Task, TaskId, TaskReference, Vocabulary};
 
@@ -35,7 +35,7 @@ pub(super) fn check_task(
     {
         errors.push(format!(
             "{task_id}: the status {} is not one of the project's statuses",
-            repr_str(status.as_str())
+            quoted(status.as_str())
         ));
     }
     if let Some(type_) = task.task_type()
@@ -43,7 +43,7 @@ pub(super) fn check_task(
     {
         warnings.push(format!(
             "{task_id}: the type {} is not one of the project's types",
-            repr_str(type_.as_str())
+            quoted(type_.as_str())
         ));
     }
     if let Some(priority) = task.priority()
@@ -51,7 +51,7 @@ pub(super) fn check_task(
     {
         warnings.push(format!(
             "{task_id}: the priority {} is not one of the project's priorities",
-            repr_str(priority.as_str())
+            quoted(priority.as_str())
         ));
     }
     if let Some(sprint) = task.sprint()
@@ -59,7 +59,7 @@ pub(super) fn check_task(
     {
         errors.push(format!(
             "{task_id}: the sprint {} is not one of meta.sprints",
-            repr_str(sprint.as_str())
+            quoted(sprint.as_str())
         ));
     }
     if let Some(release) = task.release()
@@ -67,7 +67,7 @@ pub(super) fn check_task(
     {
         errors.push(format!(
             "{task_id}: the release {} is not one of meta.releases",
-            repr_str(release.as_str())
+            quoted(release.as_str())
         ));
     }
     // Each stay in a sprint names its sprint

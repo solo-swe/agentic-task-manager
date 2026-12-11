@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use atm_common::py::strip;
 use atm_common::{Error, Result};
 
 use crate::GitVcs;
@@ -86,15 +85,15 @@ impl GitVcs {
         self.git.run(args, &self.root, &[], input)
     }
 
-    /// A question for git: its output, stripped, or none when it fails.
+    /// A question for git: its output, trimmed, or none when it fails.
     pub(crate) fn ask(&self, args: &[&str]) -> Option<String> {
         let answer = self.run(args)?;
         answer
             .success()
-            .then(|| strip(&String::from_utf8_lossy(&answer.stdout)).to_string())
+            .then(|| String::from_utf8_lossy(&answer.stdout).trim().to_string())
     }
 
-    /// A step that must work: git's output (stripped, unless `keep` is true), or an error with git's own message.
+    /// A step that must work: git's output (trimmed, unless `keep` is true), or an error with git's own message.
     pub(crate) fn step(&self, args: &[&str], keep: bool) -> Result<String> {
         let answer = self
             .run(args)
@@ -102,7 +101,7 @@ impl GitVcs {
         let stdout = String::from_utf8_lossy(&answer.stdout).into_owned();
         if !answer.success() {
             let stderr = String::from_utf8_lossy(&answer.stderr).into_owned();
-            let message = if strip(&stderr).is_empty() {
+            let message = if stderr.trim().is_empty() {
                 stdout
             } else {
                 stderr
@@ -114,17 +113,17 @@ impl GitVcs {
                 .unwrap_or_default();
             return Err(Error::failed(format!(
                 "git {command} failed: {}",
-                strip(&message)
+                message.trim()
             )));
         }
         Ok(if keep {
             stdout
         } else {
-            strip(&stdout).to_string()
+            stdout.trim().to_string()
         })
     }
 
-    /// Run git with `env` set and `stdin` fed; its output (unstripped), or git's message as the error.
+    /// Run git with `env` set and `stdin` fed; its output (untrimmed), or git's message as the error.
     pub(crate) fn git_with(
         &self,
         args: &[&str],
@@ -142,7 +141,7 @@ impl GitVcs {
             return Err(Error::failed(format!(
                 "git {} failed: {}",
                 command.copied().unwrap_or_default(),
-                strip(&String::from_utf8_lossy(&answer.stderr))
+                String::from_utf8_lossy(&answer.stderr).trim()
             )));
         }
         Ok(String::from_utf8_lossy(&answer.stdout).into_owned())

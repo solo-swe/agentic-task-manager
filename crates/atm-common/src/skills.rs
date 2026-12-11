@@ -1,5 +1,5 @@
 //! The agent skills, built into atm (`build.rs` embeds `skills/`): what `atm agents install` writes is the version
-//! that runs. The Python atm's generated `common/skills.py`.
+//! that runs.
 
 use std::sync::LazyLock;
 

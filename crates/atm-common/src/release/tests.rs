@@ -201,7 +201,10 @@ fn a_release_names_its_malformed_fields_not_those_it_doesnt_know() {
     let read = release(json!({"id": "1.0", "pr": {"number": "x"}, "custom": 1, "state": "gone"}));
     assert_eq!(
         crate::json_record::held_by_name(&read.malformed_fields()),
-        [("pr", "{'number': 'x'}".into()), ("state", "'gone'".into())]
+        [
+            ("pr", r#"{"number":"x"}"#.into()),
+            ("state", "'gone'".into())
+        ]
     );
     assert_eq!(
         release(json!({"id": "1.0", "custom": 1})).malformed_fields(),

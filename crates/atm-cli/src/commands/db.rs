@@ -1,4 +1,4 @@
-//! `atm db`: the task files' maintenance (the Python atm's `cli/commands/db.py`): migrate, the merge driver, archive,
+//! `atm db`: the task files' maintenance: migrate, the merge driver, archive,
 //! unarchive and init.
 
 use std::path::Path;
@@ -114,7 +114,7 @@ fn archive(
         .iter()
         .map(|name| {
             SprintId::parse(name).map_err(|_| {
-                Error::Invalid(format!("no sprint {}", atm_common::py::repr_str(name)))
+                Error::Invalid(format!("no sprint {}", atm_common::quote::quoted(name)))
             })
         })
         .collect::<Result<Vec<_>>>()?;

@@ -320,8 +320,11 @@ fn merge_versions_on(
         // A number given on both branches is renumbered, not a conflict: the item says so (`renumbered_from`)
         let (merged, _renumbered) =
             atm_db::jsongit::inbox_merge::merge_inbox(&read(base)?, &read(ours)?, &read(theirs)?);
-        atm_common::home::write_text_atomic(ours, &(atm_common::py::to_json(&merged) + "\n"))
-            .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.display())))?;
+        atm_common::home::write_text_atomic(
+            ours,
+            &(atm_common::json_text::to_json(&merged) + "\n"),
+        )
+        .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.display())))?;
         return Ok(Vec::new());
     }
     if !matches!(name, Some("comments.md" | "review.md")) {

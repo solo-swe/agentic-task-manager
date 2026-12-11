@@ -1,4 +1,4 @@
-//! Repository web addresses (the Python atm's `common/repository.py`): `meta.repository`, e.g. `https://github.com/o/r`,
+//! Repository web addresses: `meta.repository`, e.g. `https://github.com/o/r`,
 //! which the dashboard uses to link commits and pull requests; a git remote turned into one, and PR links moved when
 //! the repository moves.
 
@@ -56,7 +56,7 @@ fn scp_parts(text: &str) -> Option<(&str, &str)> {
 /// Credentials, a trailing `.git` and a trailing slash go. None if it isn't one.
 #[must_use]
 pub fn repository_url(text: &str) -> Option<String> {
-    let text = crate::py::strip(text);
+    let text = text.trim();
     let (web, host, path) = if let Some((scheme, host, path)) = url_parts(text) {
         let web = if matches!(scheme, "ssh" | "git") {
             "https"

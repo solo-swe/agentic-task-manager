@@ -1,4 +1,4 @@
-//! The project's components (the Python atm's `lib/components.py`; docs/sprints-and-releases-design.md §2, SR-2.7):
+//! The project's components (docs/sprints-and-releases-design.md §2, SR-2.7):
 //! list them, define one ([`add_component`]), change one ([`edit`]), rename one ([`rename`]); moving a label onto a
 //! component, or giving it to the tasks its globs match (T-324, [`moving`]), changes the archive's tasks too, in the
 //! same store change. The rules (which files a component has, the IDs a task may name) are atm-common's
@@ -12,7 +12,7 @@ pub use edit::{ComponentEdit, EditedComponent, edit_component};
 pub use moving::ComponentMove;
 pub use rename::{RenamedComponent, rename_component};
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{Component, ComponentId, Error, Label, Result, ReviewMode, Vocabulary};
 use atm_db::working::ChangeData;
 use serde::Serialize;
@@ -39,7 +39,7 @@ fn component_place(vocab: &Vocabulary, id: &ComponentId) -> Result<usize> {
             };
             invalid(format!(
                 "no component {}; the components: {listed}",
-                repr_str(id.as_str())
+                quoted(id.as_str())
             ))
         })
 }
@@ -133,7 +133,7 @@ pub fn add_component(
         if vocab.find_component(new_id).is_some() {
             return Err(invalid(format!(
                 "there is already a component {} (atm component edit changes it)",
-                repr_str(new_id.as_str())
+                quoted(new_id.as_str())
             )));
         }
         // The name shown: the label given, else the label's own text (meta.labels), else none

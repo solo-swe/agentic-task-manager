@@ -1,9 +1,9 @@
-//! The read commands (docs/layered-architecture.md §5.1): the Python atm's `lib/query.py`: `task list`
-//! (`list_matching`, `task_views`) and `task deps`; `project status` comes with its slice. Reads never write.
+//! The read commands (docs/layered-architecture.md §5.1): `task list` (`list_matching`, `task_views`) and
+//! `task deps`. Reads never write.
 
 use std::collections::HashSet;
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::rules::unfinished_dependencies;
 use atm_common::task::Note;
 use atm_common::{
@@ -22,7 +22,7 @@ pub use view::{DerivedFacts, TaskView};
 
 /// What a read keeps (`atm task list`'s options); what isn't given keeps everything.
 #[derive(Debug, Clone, Default)]
-#[allow(clippy::struct_excessive_bools)] // reason: each is one of `atm task list`'s flags, as the Python atm has them
+#[allow(clippy::struct_excessive_bools)] // reason: each is one of `atm task list`'s flags
 pub struct Filters {
     /// Only these sprints' tasks (names, in any case).
     pub sprint: Vec<String>,
@@ -111,10 +111,7 @@ fn sprint_names(vocab: &Vocabulary, given: &[String]) -> Result<Vec<SprintId>> {
                     } else {
                         ids.join(", ")
                     };
-                    Error::Invalid(format!(
-                        "no sprint {}; the sprints: {known}",
-                        repr_str(name)
-                    ))
+                    Error::Invalid(format!("no sprint {}; the sprints: {known}", quoted(name)))
                 })
         })
         .collect()
@@ -133,7 +130,7 @@ impl Scope {
     /// The scope of the filters, after checking that the sprints and the release they name exist.
     pub(crate) fn new(vocab: &Vocabulary, filters: &Filters) -> Result<Self> {
         let names = sprint_names(vocab, &filters.sprint)?;
-        // An option given as an empty text keeps everything, as in Python
+        // An option given as an empty text keeps everything
         let release = match filters.release.as_deref().filter(|r| !r.is_empty()) {
             None => None,
             Some(given) => Some(vocab.release_named(given)?.id().clone()),
@@ -175,7 +172,7 @@ pub fn list_matching<'p>(project: &'p Project, filters: &Filters) -> Result<Vec<
     let vocab = store.vocabulary()?;
     let ready = ready_ids(project)?;
     let scope = Scope::new(vocab, filters)?;
-    // An option given as an empty text keeps everything, as in Python
+    // An option given as an empty text keeps everything
     let given = |o: &Option<String>| o.clone().filter(|v| !v.is_empty());
     let (type_, priority, agent) = (
         given(&filters.type_),

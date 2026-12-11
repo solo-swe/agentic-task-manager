@@ -404,7 +404,7 @@ fn filters_combine_and_labels_need_all() {
         ..Filters::default()
     };
     assert_eq!(ids(&p, &filters), ["T-3"]);
-    // An empty text keeps everything, as in Python
+    // An empty text keeps everything
     assert_eq!(
         ids(
             &p,

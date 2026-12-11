@@ -1,5 +1,5 @@
 //! The JSON-in-git store (docs/layered-architecture.md §3): the task files in the project's `.agentic-task-manager/`
-//! folder, committed with the code, and the claims store. The Python atm's `db/jsongit/`.
+//! folder, committed with the code, and the claims store.
 
 pub mod claims;
 pub mod files;
@@ -19,7 +19,7 @@ use atm_common::PathText;
 
 use atm_common::home::write_text_atomic;
 use atm_common::inbox::Inbox;
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_common::{Error, FileStamp, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde_json::Value;
 

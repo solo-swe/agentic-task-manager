@@ -1,9 +1,9 @@
-//! Sprints and the backlog (the Python atm's `lib/sprints.py`; docs/sprints-and-releases-design.md §3.1): list, add,
+//! Sprints and the backlog (docs/sprints-and-releases-design.md §3.1): list, add,
 //! edit, start, close and delete sprints (`meta.sprints`), move tasks between sprints and the backlog, list the
 //! backlog. Each write is one store change; a task's sprint changes only through `Task::set_sprint`, which keeps its
 //! history.
 
-use atm_common::py::{py_repr, repr_str};
+use atm_common::quote::quoted;
 use atm_common::sprint_names::generate_sprint_name;
 use atm_common::task::HistoryEntry;
 use atm_common::vocabulary::MAX_SPRINT_NAME;
@@ -14,7 +14,6 @@ use atm_common::{
 };
 use atm_db::working::ChangeData;
 use serde::Serialize;
-use serde_json::json;
 
 use crate::edit::{open_sprint, sprint_named};
 use crate::project::Project;
@@ -108,7 +107,7 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-/// No such sprint (exit code 2, as the Python atm's `NotFound(…, 2)`).
+/// No such sprint (exit code 2).
 fn not_found(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
@@ -291,10 +290,7 @@ fn sprint_place(vocab: &Vocabulary, name: &SprintId) -> Result<usize> {
             } else {
                 ids.join(", ")
             };
-            not_found(format!(
-                "no sprint {}; the sprints: {known}",
-                repr_str(name)
-            ))
+            not_found(format!("no sprint {}; the sprints: {known}", quoted(name)))
         })
 }
 
@@ -324,7 +320,7 @@ fn checked_name(
     {
         return Err(invalid(format!(
             "there is already a sprint {}",
-            py_repr(&json!(sprint_id(existing)))
+            quoted(&sprint_id(existing))
         )));
     }
     usable_name(&name)?;
@@ -336,7 +332,7 @@ fn checked_name(
 /// # Errors
 /// An empty name, one too long or not shell-safe, or a word atm takes for itself.
 pub fn sprint_name(text: &str) -> Result<SprintId> {
-    let name = atm_common::py::strip(text);
+    let name = text.trim();
     if name.is_empty() {
         return Err(invalid("a sprint needs a name"));
     }
@@ -359,7 +355,7 @@ fn usable_name(name: &str) -> Result<()> {
     if atm_common::vocabulary::reserved_sprint_name(name) {
         return Err(invalid(format!(
             "{} is a word atm takes for itself ({}): name the sprint otherwise",
-            repr_str(name),
+            quoted(name),
             atm_common::vocabulary::RESERVED_SPRINT_NAMES.join(", ")
         )));
     }
@@ -397,7 +393,7 @@ pub fn add_sprint(
             let Some(previous) = sprints.iter().position(|s| s.is_named(after.as_str())) else {
                 return Err(not_found(format!(
                     "no sprint {} to add it after",
-                    repr_str(after.as_str())
+                    quoted(after.as_str())
                 )));
             };
             position = previous + 1;
@@ -473,7 +469,7 @@ pub fn rename_sprint(
         if to == from {
             return Err(invalid(format!(
                 "the sprint is already called {}",
-                repr_str(&from)
+                quoted(&from)
             )));
         }
         let archived = work.archive()?.tasks().to_vec();
@@ -485,7 +481,7 @@ pub fn rename_sprint(
         {
             return Err(invalid(format!(
                 "there is already a sprint {} (or tasks' history names one)",
-                repr_str(&taken)
+                quoted(&taken)
             )));
         }
         sprints[at].rename(new.clone());
@@ -535,13 +531,13 @@ pub fn start_sprint(project: &mut Project, name: &SprintId) -> Result<Sprint> {
             SprintState::Closed => {
                 return Err(invalid(format!(
                     "the sprint {} is closed; closed sprints aren't started again",
-                    repr_str(sprint.id().as_str())
+                    quoted(sprint.id().as_str())
                 )));
             }
             SprintState::Active => {
                 return Err(invalid(format!(
                     "the sprint {} is already active",
-                    repr_str(sprint.id().as_str())
+                    quoted(sprint.id().as_str())
                 )));
             }
             SprintState::Planned => {}
@@ -549,7 +545,7 @@ pub fn start_sprint(project: &mut Project, name: &SprintId) -> Result<Sprint> {
         if let Some(active) = vocab.active_sprint() {
             return Err(invalid(format!(
                 "the sprint {} is active; close it first (one active sprint at a time)",
-                repr_str(active.id().as_str())
+                quoted(active.id().as_str())
             )));
         }
         sprint.start(stamp);
@@ -639,7 +635,7 @@ fn move_task(
 /// # Errors
 /// An unknown or closed sprint, a task in it in progress, batch tasks not reviewed, unfinished tasks and no
 /// `carry_to`, a target that can't take them.
-#[allow(clippy::too_many_lines)] // reason: one step per rule, in the order the Python close_sprint checks them
+#[allow(clippy::too_many_lines)] // reason: one step per rule
 pub fn close_sprint(
     project: &mut Project,
     name: &SprintId,
@@ -658,7 +654,7 @@ pub fn close_sprint(
         let sprint = sprints[at].clone();
         let id = sprint.id().clone();
         if sprint.state() == SprintState::Closed {
-            return Err(invalid(format!("the sprint {} is already closed", repr_str(id.as_str()))));
+            return Err(invalid(format!("the sprint {} is already closed", quoted(id.as_str()))));
         }
         let record = &work.record;
         let kind = |t: &Task| t.kind(&vocab);
@@ -743,7 +739,7 @@ pub fn close_sprint(
                     if to == id {
                         return Err(invalid(format!(
                             "the tasks can't be carried to the sprint that is closing ({})",
-                            repr_str(id.as_str())
+                            quoted(id.as_str())
                         )));
                     }
                     target = Some(to);
@@ -837,14 +833,14 @@ pub fn delete_sprint(
         if !history.is_empty() && state == SprintState::Closed {
             return Err(invalid(format!(
                 "the sprint {} is closed and had tasks ({}): its record and report stay; only an empty sprint can be deleted",
-                repr_str(id.as_str()),
+                quoted(id.as_str()),
                 history.join(", ")
             )));
         }
         if !history.is_empty() && !force {
             return Err(invalid(format!(
                 "tasks finished in the sprint {} or moved on from it ({}): delete it with --force to drop that record (its tasks go to --move-to, the backlog by default)",
-                repr_str(id.as_str()),
+                quoted(id.as_str()),
                 history.join(", ")
             )));
         }
@@ -856,7 +852,7 @@ pub fn delete_sprint(
         if target.as_ref().is_some_and(|t| t.is_named(id.as_str())) {
             return Err(invalid(format!(
                 "the tasks can't move to the sprint being deleted ({})",
-                repr_str(id.as_str())
+                quoted(id.as_str())
             )));
         }
         // With --force, the finished tasks still in it move too, so no task names a sprint that is gone

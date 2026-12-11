@@ -1,4 +1,4 @@
-//! `atm sprint`: sprints (the Python atm's `cli/commands/sprint.py`): list, add, edit, rename, start, close, delete,
+//! `atm sprint`: sprints: list, add, edit, rename, start, close, delete,
 //! move, backlog, and how they print.
 
 use std::fmt::Write;
@@ -500,7 +500,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
             );
         }
         SprintCommand::Move { ids, to, agent } => {
-            // A usage error, as Click words it (the Python atm's message)
+            // A usage error, in the words the skills and tests read
             let Some(to) = to else {
                 return Err(atm_common::Error::Invalid("Missing option '--to'.".into()));
             };
@@ -520,7 +520,7 @@ pub fn run(command: SprintCommand, ctx: Context, folder: &mut WorkingFolder) -> 
                     sprint_or_backlog(m.from.as_ref().map(SprintId::as_str)),
                     sprint_or_backlog(m.to.as_ref().map(SprintId::as_str)),
                 );
-                // A task without an ID shows as the Python atm printed it
+                // A task without an ID shows as `None`
                 let id = m.id.as_ref().map_or("None", TaskId::as_str);
                 if before == after {
                     println!("{id}: already in {after}");

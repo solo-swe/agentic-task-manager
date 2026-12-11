@@ -182,7 +182,7 @@ fn terms_are_checked_entry_by_entry() {
         ),
         (
             json!({"statuses": [{"id": "a"}]}),
-            "meta.statuses: \"a\" has the kind None; use one of todo, active, review, blocked, done, skipped",
+            "meta.statuses: \"a\" has the kind none; use one of todo, active, review, blocked, done, skipped",
         ),
     ] {
         assert_eq!(error(meta.clone()), message, "{meta}");
@@ -201,7 +201,7 @@ fn the_default_priority_is_p2_or_the_middle_one() {
     );
     assert_eq!(
         error(json!({"default_priority": null})),
-        "meta.default_priority None is not one of meta.priorities"
+        "meta.default_priority null is not one of meta.priorities"
     );
     assert_eq!(
         error(json!({"default_priority": 2})),

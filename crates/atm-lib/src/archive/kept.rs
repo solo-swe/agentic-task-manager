@@ -5,30 +5,15 @@ use std::collections::HashSet;
 use atm_common::archive::{
     archive_settings, awaits_sprint_review, finished_at, in_open_pr, recent_since,
 };
-use atm_common::py::py_number;
 use atm_common::{Instant, ProjectRecord, SprintId, Task, TaskId, Vocabulary};
 
 use super::{KeptTask, id_of, tasks_of};
 
-/// A number of days as Python prints it: `--keep-days 3` is a float (`3.0`), `meta.archive.keep_days` as written.
+/// The number of days kept, as a message says it (`3`, `1.5`): `--keep-days`, else the project's setting, else the
+/// default.
 pub(super) fn days_text(record: &ProjectRecord, keep: Option<f64>) -> String {
-    if let Some(keep) = keep {
-        return if keep.fract() == 0.0 {
-            format!("{keep:.1}")
-        } else {
-            format!("{keep}")
-        };
-    }
-    let given = record
-        .keep_days()
-        .filter(|d| d.as_f64().is_some_and(|n| n >= 0.0));
-    given.map_or_else(
-        || {
-            let days = archive_settings(record).keep_days;
-            format!("{days}")
-        },
-        py_number,
-    )
+    let days = keep.unwrap_or_else(|| archive_settings(record).keep_days);
+    format!("{days}")
 }
 
 /// The finished tasks that stay in `tasks.json`, and why, as [`atm_common::archive::archivable_by`] decides: in an

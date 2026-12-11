@@ -48,7 +48,7 @@ pub fn init_meta(project: &mut Project, new: &Map<String, Value>) -> Result<(boo
     {
         return Err(Error::Invalid(format!(
             "meta.key {} isn't a project key: 3 to 6 letters and digits (ATM)",
-            atm_common::py::py_repr(key)
+            atm_common::quote::quoted_value(key)
         )));
     }
     if !project.store().exists() {

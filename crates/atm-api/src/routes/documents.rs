@@ -1,7 +1,7 @@
 //! A project's files for the document viewer (docs/multi-project-api.md §2.6): through atm-lib (atm-docs), which
 //! checks the path and reads the file from the working copy.
 
-use atm_common::py::to_json;
+use atm_common::json_text::to_json;
 use atm_common::{DocumentPath, FileStamp, ObjectId};
 use atm_lib::workspaces::Member;
 use axum::http::{HeaderMap, StatusCode};

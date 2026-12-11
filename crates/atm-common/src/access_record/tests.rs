@@ -136,7 +136,7 @@ fn a_record_names_its_malformed_fields_not_those_it_doesnt_know() {
         crate::json_record::held_by_name(&record.malformed_fields()),
         [
             ("workspace", "7".into()),
-            ("accessed", "{'workspaces': ['work', 3]}".into())
+            ("accessed", r#"{"workspaces":["work",3]}"#.into())
         ]
     );
 }

@@ -1,8 +1,8 @@
-//! Releases (the Python atm's `lib/releases.py`; docs/sprints-and-releases-design.md §3.3, SR-2.2): list them with
+//! Releases (docs/sprints-and-releases-design.md §3.3, SR-2.2): list them with
 //! their tasks by kind and stage, add one (with pull requests, giving it their tasks, archived ones too), edit and
 //! archive one, and draft its notes. A task's release is its own, else its sprint's.
 
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::task::{Note, NoteKind};
 use atm_common::{
     Date, Error, FieldChange, Instant, Kind, KindCounts, Release, ReleaseId, ReleaseState, Result,
@@ -97,10 +97,7 @@ fn unknown_release(vocab: &Vocabulary, id: &ReleaseId) -> Error {
     } else {
         ids.join(", ")
     };
-    Error::Invalid(format!(
-        "no release {}; the releases: {known}",
-        repr_str(id)
-    ))
+    Error::Invalid(format!("no release {}; the releases: {known}", quoted(id)))
 }
 
 /// The releases in order, each with its tasks counted.
@@ -254,7 +251,7 @@ pub fn add_release(
         if find_release(&vocab, new_id).is_some() {
             return Err(invalid(format!(
                 "there is already a release {}",
-                repr_str(new_id.as_str())
+                quoted(new_id.as_str())
             )));
         }
         let mut release = Release::planned(new_id.clone());
@@ -350,7 +347,7 @@ pub fn mark_release(
             Some(Instant::parse(&format!("{date}T00:00:00Z")).ok_or_else(|| {
                 invalid(format!(
                     "--released {}: use a date, YYYY-MM-DD",
-                    repr_str(date.as_str())
+                    quoted(date.as_str())
                 ))
             })?)
         }
@@ -388,7 +385,7 @@ pub fn mark_release(
                         "{} {} still open in the release {}: finish {}, move {} to another release, or mark it with --force",
                         shown.join(", "),
                         if n == 1 { "is" } else { "are" },
-                        repr_str(id.as_str()),
+                        quoted(id.as_str()),
                         if n == 1 { "it" } else { "them" },
                         if n == 1 { "it" } else { "them" },
                     )));
@@ -461,13 +458,13 @@ pub fn rename_release(
         if new_id == id {
             return Err(invalid(format!(
                 "the release is already {}",
-                repr_str(id.as_str())
+                quoted(id.as_str())
             )));
         }
         if find_release(&vocab, new_id).is_some() {
             return Err(invalid(format!(
                 "there is already a release {}",
-                repr_str(new_id.as_str())
+                quoted(new_id.as_str())
             )));
         }
         let mut releases = vocab.releases.clone();
@@ -504,7 +501,7 @@ pub fn archive_release(project: &mut Project, id: &ReleaseId) -> Result<Release>
         if release.state() == ReleaseState::Archived {
             return Err(invalid(format!(
                 "the release {} is already archived",
-                repr_str(release.id().as_str())
+                quoted(release.id().as_str())
             )));
         }
         release.archive();

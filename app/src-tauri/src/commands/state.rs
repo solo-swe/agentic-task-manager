@@ -361,7 +361,7 @@ impl ReloadAnswer {
         parts: &Value,
         body: impl FnOnce() -> Result<Value, AppError>,
     ) -> Result<Self, AppError> {
-        let digest = atm_common::sha1::sha1_hex(atm_common::py::to_json(parts).as_bytes());
+        let digest = atm_common::sha1::sha1_hex(atm_common::json_text::to_json(parts).as_bytes());
         let tag = format!("\"{}\"", &digest[..16]);
         if known == Some(tag.as_str()) {
             return Ok(Self { tag, body: None });

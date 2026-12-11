@@ -5,7 +5,7 @@
 //! which is fine, so it isn't named; a required field missing or empty is [`super::required`]'s.
 
 use atm_common::inbox::Inbox;
-use atm_common::py::repr_str;
+use atm_common::quote::quoted;
 use atm_common::{
     CoordinationRecord, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
     SettingsPlace, Task, Vocabulary,
@@ -17,7 +17,7 @@ use crate::project::Project;
 fn said(record: &str, field: &MalformedField) -> String {
     format!(
         "{record}: {} holds {}, which atm can't read and leaves as it is",
-        repr_str(field.name()),
+        quoted(field.name()),
         field.held()
     )
 }
@@ -48,13 +48,13 @@ fn settings_record(place: &SettingsPlace) -> String {
         SettingsPlace::Workflow => "meta.workflow".into(),
         SettingsPlace::Term {
             list, id: Some(id), ..
-        } => format!("the entry {} of meta.{}", repr_str(id), list.meta_key()),
+        } => format!("the entry {} of meta.{}", quoted(id), list.meta_key()),
         SettingsPlace::Term { list, at, id: None } => {
             format!("entry #{at} of meta.{}", list.meta_key())
         }
-        SettingsPlace::Sprint(id) => format!("the sprint {}", repr_str(id.as_str())),
-        SettingsPlace::Release(id) => format!("the release {}", repr_str(id.as_str())),
-        SettingsPlace::Component(id) => format!("the component {}", repr_str(id.as_str())),
+        SettingsPlace::Sprint(id) => format!("the sprint {}", quoted(id.as_str())),
+        SettingsPlace::Release(id) => format!("the release {}", quoted(id.as_str())),
+        SettingsPlace::Component(id) => format!("the component {}", quoted(id.as_str())),
     }
 }
 
