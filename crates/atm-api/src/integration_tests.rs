@@ -5,9 +5,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::time::Duration;
 
-use atm_common::ServerRecord;
-use atm_common::dashboard::{SERVER_RECORD, whoami_request};
-use atm_common::test_dir::TestDir;
+use atm_common::dashboard::whoami_request;
 use atm_lib::runtime::MemoryRuntime;
 
 use crate::ports::{listen, port_in_use};
@@ -49,18 +47,14 @@ fn whoami_answer(port: u16) -> String {
 
 #[test]
 fn the_server_records_itself_answers_and_stops_on_sigterm() {
-    let dir = TestDir::new();
-    let runtime = MemoryRuntime::default().with_state_dir(dir.path());
-    let state = dir.path().join("state");
-    std::fs::create_dir_all(&state).unwrap();
-    let record_path = state.join(SERVER_RECORD);
+    let runtime = MemoryRuntime::default();
     let atm = runtime.runtime();
     let first = a_free_port();
     let serving = std::thread::spawn(move || serve(&atm, first));
     let record = (0..200)
         .find_map(|_| {
             std::thread::sleep(Duration::from_millis(50));
-            ServerRecord::parse(&std::fs::read_to_string(&record_path).ok()?)
+            runtime.server_record().record()
         })
         .expect("the server records itself");
     assert_eq!(record.server.pid, std::process::id());
@@ -69,5 +63,5 @@ fn the_server_records_itself_answers_and_stops_on_sigterm() {
     assert!(answer.contains(r#""atm": true"#), "{answer}");
     signal_hook::low_level::raise(signal_hook::consts::SIGTERM).unwrap();
     assert_eq!(serving.join().unwrap(), Ok(()));
-    assert!(!record_path.exists(), "its record removed");
+    assert_eq!(runtime.server_record().record(), None, "its record removed");
 }

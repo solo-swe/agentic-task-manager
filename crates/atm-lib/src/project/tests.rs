@@ -1,7 +1,6 @@
-//! A project of its parts, in the atm it runs in: its clock, environment and state folder (its runtime's), actor,
-//! version control and reviews, and a change made through it.
+//! A project of its parts, in the atm it runs in: its clock and environment (its runtime's), actor, version control
+//! and reviews, and a change made through it.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::project_config::STORE_KEY;
@@ -52,17 +51,12 @@ fn a_project_works_through_the_version_control_it_was_given() {
 }
 
 #[test]
-fn a_project_reads_variables_from_its_runtimes_environment_and_its_state_folder_is_the_runtimes() {
+fn a_project_reads_variables_from_its_runtimes_environment() {
     let project = MemoryRuntime::of(tasks())
-        .in_environment(FakeEnvironment::of(&[
-            ("ATM_SEED", "7"),
-            ("ATM_STATE_DIR", "/elsewhere"),
-        ]))
-        .with_state_dir(Path::new("/atm"))
+        .in_environment(FakeEnvironment::of(&[("ATM_SEED", "7")]))
         .open("p1");
     assert_eq!(project.var("ATM_SEED").as_deref(), Some("7"));
     assert_eq!(project.var("HOME"), None);
-    assert_eq!(project.state_dir(), Path::new("/atm/state"));
 }
 
 #[test]

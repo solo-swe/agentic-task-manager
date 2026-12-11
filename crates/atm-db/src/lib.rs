@@ -6,25 +6,31 @@
 // old paths
 pub use atm_fs::git;
 pub mod customization_store;
+pub mod draft_store;
 pub mod interface;
 pub mod jsongit;
 pub mod memory;
 pub mod open;
 pub mod registry;
+pub mod server_record_store;
 pub mod stamp;
 pub mod subscription;
+pub mod watch_store;
 pub mod working;
 pub mod workspace_store;
 
 pub use customization_store::{
     CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
 };
+pub use draft_store::{DraftKey, DraftStore, FileDraftStore, MemoryDraftStore};
 pub use interface::Store;
 pub use jsongit::JsonGitStore;
 pub use memory::{MemoryStore, SharedMemoryStore};
 pub use open::{StoreKind, folder_config, open_store};
+pub use server_record_store::{FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore};
 pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};
+pub use watch_store::{FileWatchStore, MemoryWatchStore, WatchKey, WatchStore};
 pub use workspace_store::{
     FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, WorkspaceChangeReport, WorkspaceStore,
 };

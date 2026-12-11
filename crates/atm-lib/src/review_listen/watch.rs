@@ -8,10 +8,11 @@ use atm_db::subscription::{OnChange, Subscription, watch_tree_where};
 use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, Lease, Ownership, Path,
     PathBuf, Project, RECHECK, Receiver, Result, Review, ReviewEvent, ReviewFilter, ReviewStore,
-    Status, about_my_work, all_reviews, channel, cursor_of, decided, decision_about_my_work,
-    inbox_file, keyed_now, lease_file, old_seen_key, reviews, save_cursor, seen_key,
-    starting_point, with_parents, work_of,
+    Status, about_my_work, all_reviews, channel, decided, decision_about_my_work, keyed_now,
+    old_seen_key, reviews, save_cursor, seen_key, starting_point, watch_key, watches, with_parents,
+    work_of,
 };
+use atm_common::review_watch::WatchReader;
 
 /// What a look reads, each watched for changes (ATM-727: a watch looks only when told, never on a timer; a look reads
 /// every review, the tasks and git's working copy):
@@ -103,12 +104,20 @@ pub fn watch(
 ) -> Result<usize> {
     let root = project.root().map(Path::to_path_buf);
     let store = reviews::store(project)?;
-    let file = cursor_of(project, me);
+    let key = watch_key(project, me);
+    let kept = watches(project);
     let clock = project.clock();
-    let (mut seen, mut statuses) = starting_point(&*store, &file, options.since, clock.now())?;
+    let (mut seen, mut statuses) = starting_point(
+        &*store,
+        kept,
+        &key,
+        WatchReader::Watch,
+        options.since,
+        clock.now(),
+    )?;
     let mut sources = Sources::of(&*store, root.as_deref())?;
     // Known to be running while it does (ATM-642): renewed on every wake, removed when it ends
-    let lease = Lease::take(lease_file(&file));
+    let lease = Lease::take(kept, key.clone());
     ready();
     let mut left = timeout;
     // The shell that ran it, while it runs (ATM-727): once it is gone, the watch is another process's (the
@@ -157,11 +166,26 @@ pub fn watch(
             emit(heard);
         }
         count += told_now;
-        save_cursor(&file, &mut seen, &mut statuses, clock.now());
+        let now = clock.now();
+        save_cursor(
+            kept,
+            &key,
+            WatchReader::Watch,
+            &mut seen,
+            &mut statuses,
+            now,
+        );
         if options.once && told_now > 0 {
             // A watch with --once ends to be read: the harness tells the agent when it does (Claude Code tells of a
             // background command only then), so what it told is read, and isn't unread in the inbox (ATM-708)
-            save_cursor(&inbox_file(&file), &mut seen, &mut statuses, clock.now());
+            save_cursor(
+                kept,
+                &key,
+                WatchReader::Inbox,
+                &mut seen,
+                &mut statuses,
+                now,
+            );
             return Ok(count);
         }
     }

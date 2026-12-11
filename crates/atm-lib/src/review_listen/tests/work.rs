@@ -36,15 +36,14 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
 }
 
 /// The agent's work as atm's records have it: the task it holds, each task it has held with its declared files and its
-/// commit's (asked of git once, then kept in the state folder, ATM-708), every other task's declared files, and its
+/// commit's (asked of git once, then kept by the runtime's watch store, ATM-708), every other task's declared files, and its
 /// working copy's changes
 #[test]
 fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_copys_changes() {
-    use super::super::work::{commit_files_file, work_of};
+    use super::super::work::work_of;
     use crate::reviews::test_support::{AGENT, NOW, project_on_in, tasks};
     use crate::runtime::MemoryRuntime;
     use atm_vcs::fake::{FakeRepository, id};
-    let dir = atm_common::test_dir::TestDir::new();
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("src/a.rs", Some(b"a\n"))]);
     repo.commit_on_head("c1", "feat(T-1): c1", &[("src/b.rs", Some(b"b\n"))]);
@@ -61,12 +60,9 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
         // One without an ID: no review can name it
         serde_json::json!({"name": "d", "type": "feature", "status": "todo", "files": ["d/"]}),
     ]);
-    let runtime = || {
-        MemoryRuntime::default()
-            .at_iso(NOW)
-            .with_state_dir(dir.path())
-    };
-    let project = project_on_in(&list, AGENT, repo.handle(), runtime());
+    // One atm's: what one project's look keeps, the next one reads
+    let runtime = MemoryRuntime::default().at_iso(NOW);
+    let project = project_on_in(&list, AGENT, repo.handle(), runtime.clone());
     let named = |work: &[(atm_common::TaskHandle, Vec<String>)]| -> Vec<(String, Vec<String>)> {
         work.iter()
             .map(|(key, files)| (key.to_string(), files.clone()))
@@ -91,10 +87,9 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
         work.uncommitted
     );
     // What git said of the commit is kept: another look reads it there, git not asked
-    let kept =
-        std::fs::read_to_string(commit_files_file(&project.state_dir(), project.root())).unwrap();
-    assert!(kept.contains(&c1), "{kept}");
-    let forgetful = project_on_in(&list, AGENT, FakeRepository::default().handle(), runtime());
+    let kept = project.runtime().watch_store().commit_files(project.root());
+    assert_eq!(kept[&c1], files(&["src/b.rs"]));
+    let forgetful = project_on_in(&list, AGENT, FakeRepository::default().handle(), runtime);
     let again = work_of(&forgetful, &Actor::from(AGENT));
     assert_eq!(named(&again.tasks)[0].1, files(&["src/a.rs", "src/b.rs"]));
 }

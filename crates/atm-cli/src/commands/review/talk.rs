@@ -322,8 +322,8 @@ pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder
 }
 
 /// A draft, for people: its ID, where it goes, its text.
-pub(super) fn draft_line(draft: &atm_lib::review_drafts::Draft) -> String {
-    use atm_lib::review_drafts::Place;
+pub(super) fn draft_line(draft: &atm_common::review_draft::Draft) -> String {
+    use atm_common::review_draft::Place;
     let place = match &draft.place {
         Place::Reply { to } => format!("reply to {to}"),
         Place::Comment {
@@ -351,7 +351,8 @@ pub(super) fn run_draft(
     ctx: Context,
     folder: &mut WorkingFolder,
 ) -> Result<u8> {
-    use atm_lib::review_drafts::{self as drafts, DraftId, DraftUpdate, NewDraft};
+    use atm_common::review_draft::DraftId;
+    use atm_lib::review_drafts::{self as drafts, DraftUpdate, NewDraft};
     use atm_lib::reviews::CommentId;
     let cwd = folder.path();
     match command {

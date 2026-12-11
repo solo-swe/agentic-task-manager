@@ -1,8 +1,8 @@
 //! What is the agent's work: the tasks it held and their files, so a comment or a decision is told to the agent it is about.
 
 use super::{
-    Actor, Chain, Comment, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader,
-    ReviewStore, Status, reviews,
+    Actor, Chain, Comment, Kind, Project, Review, ReviewHeader, ReviewStore, Status, reviews,
+    watches,
 };
 use atm_common::TaskHandle;
 
@@ -26,15 +26,9 @@ pub(super) fn declared_files(task: &atm_common::Task) -> Vec<String> {
         .collect()
 }
 
-/// The files each commit changed, as git said once (ATM-708): a commit never changes, and asking git again for every
-/// task on every look made a look take seconds. In atm's state folder `state`, a file per project.
-pub(super) fn commit_files_file(state: &Path, root: Option<&Path>) -> PathBuf {
-    let key = root.map(|r| r.display().to_string()).unwrap_or_default();
-    state
-        .join("watches")
-        .join(atm_common::home::keyed_file_name(&key, ".commits.json"))
-}
-
+/// What `me` works on in `project`. The files each commit changed are kept as git said once (ATM-708), by the
+/// runtime's watch store: a commit never changes, and asking git again for every task on every look made a look take
+/// seconds.
 pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
     let mut work = Work {
         held: None,
@@ -44,11 +38,7 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
     };
     let vocab = project.store().vocabulary().ok();
     let vcs = reviews::vcs(project).ok();
-    let known_file = commit_files_file(&project.state_dir(), project.root());
-    let mut known: HashMap<String, Vec<String>> = std::fs::read_to_string(&known_file)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
+    let mut known = watches(project).commit_files(project.root());
     let mut learned = false;
     for task in project.store().list_tasks().unwrap_or_default() {
         let started = task.started_by() == Some(me);
@@ -85,9 +75,8 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
         }
         work.tasks.push((key, files));
     }
-    if learned && let (Some(dir), Ok(text)) = (known_file.parent(), serde_json::to_string(&known)) {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = atm_common::home::write_private_atomic(&known_file, &text);
+    if learned {
+        watches(project).keep_commit_files(project.root(), &known);
     }
     if let Some(vcs) = &vcs
         && let Ok(diff) = vcs.diff_working(&atm_vcs::Rev::head(), &[atm_common::TASK_DIR])

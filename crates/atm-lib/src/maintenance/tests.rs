@@ -101,16 +101,20 @@ fn a_migration_moves_a_legacy_task_file_into_the_task_folder() {
     assert_ne!(moved.lines, Vec::<String>::new(), "it says what it did");
 }
 
-/// Given a state folder, a project with a task file joins its default workspace; one without stays out of it
+/// Given the workspaces, a project with a task file joins the default one; one without stays out of it
 #[test]
-fn a_migration_given_a_state_folder_joins_its_default_workspace() {
-    let (dir, state) = (TestDir::new(), TestDir::new());
+fn a_migration_given_the_workspaces_joins_the_default_one() {
+    use atm_db::WorkspaceStore;
+    let dir = TestDir::new();
+    let workspaces = atm_db::MemoryWorkspaceStore::new();
     let store = project(&dir);
-    store.migrate(Some(state.path())).unwrap();
+    store.migrate(Some(&workspaces)).unwrap();
     let listed = || {
-        crate::Workspaces::at(state.path())
-            .default_workspace()
-            .entries()
+        workspaces
+            .projects(
+                &atm_common::WorkspaceId::default_workspace(),
+                atm_common::Order::Display,
+            )
             .len()
     };
     assert_eq!(listed(), 0, "no task file: nothing to list");
@@ -118,7 +122,7 @@ fn a_migration_given_a_state_folder_joins_its_default_workspace() {
         &tasks_file(&dir),
         &json!({"meta": {"id": "p1"}, "tasks": []}),
     );
-    store.migrate(Some(state.path())).unwrap();
+    store.migrate(Some(&workspaces)).unwrap();
     assert_eq!(listed(), 1);
 }
 

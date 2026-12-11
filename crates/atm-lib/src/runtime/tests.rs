@@ -12,7 +12,7 @@ use atm_db::{MemoryStore, MemoryWorkspaceStore};
 use serde_json::{Map, json};
 
 use super::{AtmRuntime, MemoryRuntime};
-use crate::AtmConfig;
+use crate::{AtmConfig, ProjectRuntime};
 use atm_common::test_dir::TestDir;
 
 /// When the projects joined their workspaces: 2026-12-10T00:00:00Z
@@ -89,6 +89,27 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
             .unwrap()
     );
     assert!(dir.path().join("workspaces/work.json").is_file());
+    // ATM-959: what else it keeps for its user, there too, each by its store
+    let record = atm_common::ServerRecord::parse(r#"{"pid": 42, "port": 7777}"#).unwrap();
+    runtime.server_record().keep(&record).unwrap();
+    assert_eq!(runtime.server_record().record(), Some(record));
+    let key = atm_db::WatchKey {
+        project: None,
+        agent: atm_common::Actor::from("claude:A"),
+    };
+    let reminder = atm_common::review_watch::WatchReminder::new(CLOCK, Vec::new());
+    ProjectRuntime::watch_store(&runtime).keep_reminder(&key, &reminder);
+    let draft = atm_db::DraftKey {
+        project: None,
+        review: atm_common::review::ReviewId("r1".into()),
+        person: "Hakan".into(),
+    };
+    ProjectRuntime::draft_store(&runtime)
+        .update(&draft, &mut |_| Ok(()))
+        .unwrap();
+    for kept in ["server.json", "watches", "drafts"] {
+        assert!(dir.path().join(kept).exists(), "{kept}");
+    }
     // What loading refuses, it refuses
     let refused = AtmRuntime::load_in(
         Arc::new(FakeEnvironment::default()),
@@ -98,14 +119,10 @@ fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
 }
 
 #[test]
-fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
+fn a_project_opened_through_it_has_its_clock_and_environment() {
     let runtime = of_parts();
     for tolerant in [false, true] {
         let project = runtime.open_project(&memory(APP), tolerant).unwrap();
-        assert_eq!(
-            project.state_dir(),
-            std::path::Path::new("/nonexistent/atm-state")
-        );
         assert_eq!(project.now(), CLOCK);
         assert_eq!(project.var("ATM_AGENT").as_deref(), Some("claude:x"));
         assert!(project.store().get_task(&tid("T-1")).unwrap().is_some());
@@ -134,10 +151,6 @@ fn a_projects_runtime_is_the_one_that_opened_it() {
         [WorkspaceId::default_workspace(), workspace_named("work")]
     );
     assert_eq!(runtime.clock().now(), CLOCK);
-    assert_eq!(
-        runtime.state_dir(),
-        std::path::Path::new("/nonexistent/atm-state")
-    );
     assert_eq!(
         runtime.environment().var("ATM_AGENT").as_deref(),
         Some("claude:x")

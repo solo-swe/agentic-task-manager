@@ -152,19 +152,6 @@ fn a_try_at_the_servers_lock_is_taken_waited_for_or_refused() {
     assert_eq!(refused.unwrap_err().to_string(), "no locks here");
 }
 
-#[test]
-fn the_record_is_read_from_the_state_folder() {
-    let dir = TestDir::new();
-    assert_eq!(read_record(dir.path()), None);
-    for unreadable in ["not json", "[1, 2]", "7", r#"{"pid": "42", "port": -1}"#] {
-        dir.with_file(SERVER_RECORD, unreadable);
-        assert_eq!(read_record(dir.path()), None, "{unreadable}");
-    }
-    dir.with_file(SERVER_RECORD, r#"{"pid": 42, "port": 7777}"#);
-    let read = read_record(dir.path()).expect("a record");
-    assert_eq!((read.server.pid, read.server.port), (42, 7777));
-}
-
 /// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
 #[test]
 fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {

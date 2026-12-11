@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use atm_common::{Instant, TaskHandle};
+use atm_db::WatchStore;
 
 use super::*;
 
@@ -11,63 +12,18 @@ fn refs(names: &[&str]) -> Vec<ReviewRef> {
     names.iter().map(|r| ReviewRef((*r).to_string())).collect()
 }
 
-#[test]
-fn a_watch_lease_holds_until_its_time_and_a_missing_or_broken_one_never() {
-    for (text, holds_now) in [
-        (Some("1000"), true),
-        (Some(" 1000\n"), true),
-        (Some("999"), false),
-        (Some("500"), false),
-        (Some("soon"), false),
-        (Some(""), false),
-        (None, false),
-    ] {
-        assert_eq!(
-            holds(text, Instant::from_unix_seconds(999)),
-            holds_now,
-            "{text:?}"
-        );
-    }
-}
-
-/// The leases beside a cursor, in a folder of the test's own: one holding is enough, one run out is removed, another
-/// cursor's or another file left alone; a cursor with no folder or name has none
-#[test]
-fn a_cursors_watch_runs_while_any_of_its_leases_holds_and_those_run_out_are_removed() {
-    let dir = atm_common::test_dir::TestDir::new();
-    let cursor = dir.path().join("w.json");
-    let now = Instant::from_unix_seconds(1_000);
-    let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
-    write("w.json", "{}");
-    write("w.7.live", "900");
-    write("other.8.live", "900");
-    write("w.reminded", "{}");
-    assert!(!any_lease_holds(&cursor, now));
-    assert!(!dir.path().join("w.7.live").exists(), "run out: removed");
-    assert!(dir.path().join("other.8.live").exists(), "another cursor's");
-    assert!(dir.path().join("w.reminded").exists(), "not a lease");
-    write("w.9.live", "2000");
-    // An older atm's one shared lease counts too
-    write("w.live", "800");
-    assert!(any_lease_holds(&cursor, now));
-    assert!(!dir.path().join("w.live").exists());
-    assert!(!any_lease_holds(Path::new(""), now), "no folder");
-    assert!(!any_lease_holds(Path::new("/"), now), "no name");
-}
-
 /// A watch of the agent's running: that is all its state says
 #[test]
 fn while_a_watch_runs_the_state_says_so_and_lists_nothing() {
     use crate::reviews::test_support::{AGENT, NOW, project_at, tasks};
-    let dir = atm_common::test_dir::TestDir::new();
-    let runtime = crate::runtime::MemoryRuntime::default()
-        .at_iso(NOW)
-        .with_state_dir(dir.path());
+    let runtime = crate::runtime::MemoryRuntime::default().at_iso(NOW);
     let project = project_at(&tasks(&[]), &serde_json::json!({}), AGENT, runtime);
     let me = Actor::from(AGENT);
-    let cursor = cursor_of(&project, &me);
-    std::fs::create_dir_all(cursor.parent().unwrap()).unwrap();
-    std::fs::write(lease_file(&cursor), "99999999999").unwrap();
+    project.runtime().watch_store().renew_lease(
+        &watch_key(&project, &me),
+        1,
+        Instant::from_unix_seconds(99_999_999_999),
+    );
     assert_eq!(
         watch_state(&project, &me).unwrap(),
         WatchState {
@@ -77,28 +33,26 @@ fn while_a_watch_runs_the_state_says_so_and_lists_nothing() {
     );
 }
 
-/// The lease's file, written and removed for real
-mod integration_tests {
-    use super::*;
-
-    #[test]
-    fn a_watch_writes_its_lease_while_it_runs_and_removes_it_when_it_ends() {
-        let dir = atm_common::test_dir::TestDir::new();
-        let file = dir.path().join("w.live");
-        {
-            let lease = Lease::take(file.clone());
-            let now = Instant::real_now();
-            let text = std::fs::read_to_string(&file).unwrap();
-            assert!(holds(Some(&text), now));
-            assert!(
-                !holds(Some(&text), now + LEASE + Duration::from_secs(1)),
-                "it runs out unrenewed"
-            );
-            lease.renew();
-            assert!(file.exists());
-        }
-        assert!(!file.exists());
+#[test]
+fn a_watch_holds_its_lease_while_it_runs_and_drops_it_when_it_ends() {
+    let watches = atm_db::MemoryWatchStore::default();
+    let key = atm_db::WatchKey {
+        project: None,
+        agent: Actor::from("claude:me"),
+    };
+    {
+        let lease = Lease::take(&watches, key.clone());
+        let now = Instant::real_now();
+        assert!(watches.any_lease_holds(&key, now));
+        lease.renew();
+        assert!(
+            !watches.any_lease_holds(&key, now + LEASE + Duration::from_secs(1)),
+            "it runs out unrenewed"
+        );
+        lease.renew();
+        assert!(watches.any_lease_holds(&key, now));
     }
+    assert!(!watches.any_lease_holds(&key, Instant::real_now()));
 }
 
 #[test]
@@ -157,7 +111,9 @@ fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_t
         open: refs(open),
         since_last_watch: refs(changed),
     };
-    let at = |at: Instant, changed: &[&str]| Reminder::new(at, refs(changed));
+    let at = |at: Instant, changed: &[&str]| {
+        atm_common::review_watch::WatchReminder::new(at, refs(changed))
+    };
     let now = Instant::from_unix_seconds(10_000);
     let minute = Duration::from_secs(60);
     // A watch runs, or nothing of its is open: nothing said

@@ -25,7 +25,8 @@ pub use atm_common::skills::{SKILLS, Skill};
 use atm_common::{Error, Result};
 use serde::{Serialize, Serializer};
 
-use crate::project::{Project, ProjectRuntime};
+use crate::AtmRuntime;
+use crate::project::Project;
 
 /// The user's agent harnesses, as the atm it runs in has them ([`crate::AtmRuntime::harnesses`]): what atm installs
 /// its skills for, uninstalls them from and reports on ([`Harnesses::install`], [`Harnesses::uninstall`],
@@ -40,7 +41,7 @@ impl Harnesses {
     /// The harnesses of the user `runtime` runs for (a unit test's runtime is one of memory parts, so the test never
     /// reads or writes the user's).
     #[must_use]
-    pub(crate) fn of(runtime: &dyn ProjectRuntime) -> Self {
+    pub(crate) fn of(runtime: &AtmRuntime) -> Self {
         Self {
             folders: UserFolders::of(runtime),
         }
@@ -64,8 +65,10 @@ struct UserFolders {
 
 impl UserFolders {
     /// As `runtime` has them: its environment's `HOME`, else the user's home folder (as `in_home` names one it can't
-    /// find: `~`), and its state folder, as atm's configuration says.
-    fn of(runtime: &dyn ProjectRuntime) -> Self {
+    /// find: `~`), and its state folder, as atm's configuration says. The one folder atm-lib takes from the
+    /// configuration (ATM-959): the skills' copies there are files the harnesses' folders link to, so they are at a
+    /// path, as the harnesses' own folders are.
+    fn of(runtime: &AtmRuntime) -> Self {
         Self {
             home: runtime
                 .environment()
@@ -73,7 +76,7 @@ impl UserFolders {
                 .map(PathBuf::from)
                 .or_else(atm_common::home::home_dir)
                 .unwrap_or_else(|| PathBuf::from("~")),
-            state: runtime.state_dir().to_path_buf(),
+            state: runtime.config().state_dir().to_path_buf(),
         }
     }
 }

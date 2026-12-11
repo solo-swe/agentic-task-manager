@@ -190,20 +190,6 @@ pub fn submit_decision(
     review: &ReviewRef,
     decision: &Decision,
 ) -> Result<ReviewHeader> {
-    let drafts = crate::review_drafts::Drafts::of_user(project);
-    submit_decision_with(project, review, decision, &drafts)
-}
-
-/// [`submit_decision`], with the drafts kept in `drafts`.
-///
-/// # Errors
-/// As [`submit_decision`].
-pub fn submit_decision_with(
-    project: &mut Project,
-    review: &ReviewRef,
-    decision: &Decision,
-    drafts: &crate::review_drafts::Drafts,
-) -> Result<ReviewHeader> {
     let verdict = match decision.decision {
         DecisionKind::Approve => Verdict::Approve,
         DecisionKind::RequestChanges => Verdict::RequestChanges,
@@ -224,7 +210,7 @@ pub fn submit_decision_with(
     let pending = if by.is_agent() {
         Vec::new()
     } else {
-        crate::review_drafts::list_drafts_in(project, review, drafts)?
+        crate::review_drafts::list_drafts(project, review)?
             .into_iter()
             .filter(|d| !d.unfinished)
             .collect()
@@ -246,7 +232,7 @@ pub fn submit_decision_with(
             .check_submit(review, verdict, overriding, &by, &also_open)?;
     }
     if !pending.is_empty() {
-        crate::review_drafts::send_drafts_in(project, review, drafts)?;
+        crate::review_drafts::send_drafts(project, review)?;
     }
     if !publish_only {
         reviews::submit(project, review, verdict, body, overriding)?;

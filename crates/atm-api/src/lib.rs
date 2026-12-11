@@ -19,11 +19,9 @@ mod server;
 mod stop_signal;
 
 use atm_common::PathText;
-use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::dashboard::{PAGE, WHOAMI, home_id, page_csp, page_tags, script_hashes};
-use atm_common::home::write_private_atomic;
 use atm_common::json_text::to_json;
 use atm_common::{Instant, ServerIdentity, ServerRecord};
 use axum::body::Body;
@@ -69,23 +67,14 @@ impl ServerFacts {
         }
     }
 
-    /// Write the server's record at `path` (docs/multi-project-api.md: `atm service` finds the server by it), private to
-    /// the user: who it is, the program serving (`plugin_root`) and when it started.
-    ///
-    /// # Errors
-    /// The file can't be written.
-    fn write_record(
-        &self,
-        path: &Path,
-        plugin_root: &str,
-        started_at: Instant,
-    ) -> std::io::Result<()> {
-        let record = ServerRecord {
+    /// The server's record (docs/multi-project-api.md: `atm service` finds the server by it): who it is, the program
+    /// serving (`plugin_root`) and when it started.
+    fn record(&self, plugin_root: &str, started_at: Instant) -> ServerRecord {
+        ServerRecord {
             server: self.identity.clone(),
             plugin_root: Some(plugin_root.to_string()),
             started_at: Some(started_at),
-        };
-        write_private_atomic(path, &(to_json(&record) + "\n"))
+        }
     }
 
     /// The version of the dashboard it serves.
@@ -457,17 +446,6 @@ async fn serve_request(State(served): State<Arc<ServerFacts>>, request: Request)
     })
     .await
     .unwrap_or_else(|_| send_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
-}
-
-/// Remove the server's record when it is this process's (a newer server's record is left alone).
-fn forget(record_path: &Path) {
-    let ours = std::fs::read_to_string(record_path)
-        .ok()
-        .and_then(|t| atm_common::server_record::ServerRecord::parse(&t))
-        .is_some_and(|r| r.server.pid == std::process::id());
-    if ours {
-        let _ = std::fs::remove_file(record_path);
-    }
 }
 
 /// The listeners of a port free on `127.0.0.1`, given its IPv4 one and what binding `[::1]` on it gave: both; none

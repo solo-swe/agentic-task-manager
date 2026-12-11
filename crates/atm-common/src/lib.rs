@@ -38,6 +38,8 @@ pub mod quote;
 pub mod release;
 pub mod repository;
 pub mod review;
+pub mod review_draft;
+pub mod review_watch;
 pub mod rules;
 #[cfg(test)]
 mod scratch;

@@ -3,11 +3,13 @@
 use std::time::Duration;
 
 use atm_common::review::ReviewRef;
+use atm_common::review_watch::{WatchReader, WatchReminder};
 use atm_common::{Instant, TaskHandle};
+use atm_db::{WatchKey, WatchStore};
 
 use super::{
-    Actor, HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore,
-    cursor_of, keyed_now, reviews,
+    Actor, HashSet, Project, Result, ReviewFilter, ReviewHeader, ReviewStore, keyed_now, reviews,
+    watch_key, watches,
 };
 
 /// How long a watch's lease lasts unrenewed (ATM-642). A watch renews it on every look, at least every [`RECHECK`], so
@@ -17,72 +19,32 @@ pub(super) const LEASE: Duration = Duration::from_secs(60);
 /// How long atm stays quiet after reminding an agent that it isn't watching, unless something new came meanwhile.
 pub(super) const REMIND_EVERY: Duration = Duration::from_secs(600);
 
-/// The lease of this process's watch beside its `cursor`: one per watch (ATM-663, R12: watches sharing one, the first
-/// to end removed it while the others ran).
-pub(super) fn lease_file(cursor: &Path) -> PathBuf {
-    cursor.with_extension(format!("{}.live", std::process::id()))
+/// A running watch's lease (ATM-642): until when it is known to run, kept while it runs and dropped when it ends.
+/// Each watch has its own, its process's (ATM-663, R12: watches sharing one, the first to end removed it while the
+/// others ran).
+pub(super) struct Lease<'a> {
+    watches: &'a dyn WatchStore,
+    key: WatchKey,
 }
 
-/// Whether any watch with this `cursor` (the agent's on the project) holds its lease at `now` (an older atm's one
-/// shared lease, `<cursor>.live`, too). Leases that ran out are removed on the way: their watches were killed.
-pub(super) fn any_lease_holds(cursor: &Path, now: Instant) -> bool {
-    let (Some(dir), Some(stem)) = (cursor.parent(), cursor.file_stem().and_then(|s| s.to_str()))
-    else {
-        return false;
-    };
-    let prefix = format!("{stem}.");
-    let mut holding = false;
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let lease = Path::new(&name).extension().is_some_and(|e| e == "live");
-        if !(lease && name.starts_with(&prefix)) {
-            continue;
-        }
-        if holds(std::fs::read_to_string(entry.path()).ok().as_deref(), now) {
-            holding = true;
-        } else {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-    holding
-}
-
-/// When atm last reminded the agent that it wasn't watching: beside its `cursor`.
-pub(super) fn reminded_file(cursor: &Path) -> PathBuf {
-    cursor.with_extension("reminded")
-}
-
-/// A running watch's lease (ATM-642): until when it is known to run, in seconds since 1970, written while it runs
-/// and removed when it ends. Each watch has its own ([`lease_file`]).
-pub(super) struct Lease(PathBuf);
-
-impl Lease {
-    pub(super) fn take(file: PathBuf) -> Self {
-        let lease = Self(file);
+impl<'a> Lease<'a> {
+    pub(super) fn take(watches: &'a dyn WatchStore, key: WatchKey) -> Self {
+        let lease = Self { watches, key };
         lease.renew();
         lease
     }
 
-    /// A lease that can't be written only means atm may remind the agent that it isn't watching.
+    /// A lease that can't be kept only means atm may remind the agent that it isn't watching.
     pub(super) fn renew(&self) {
-        if let Some(dir) = self.0.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let until = Instant::real_now() + LEASE;
-        let _ = atm_common::home::write_private_atomic(&self.0, &until.unix_seconds().to_string());
+        self.watches
+            .renew_lease(&self.key, std::process::id(), Instant::real_now() + LEASE);
     }
 }
 
-impl Drop for Lease {
+impl Drop for Lease<'_> {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        self.watches.release_lease(&self.key, std::process::id());
     }
-}
-
-/// Whether a lease reading `text` (its end, in seconds since 1970) still holds at `now`.
-pub(super) fn holds(text: Option<&str>, now: Instant) -> bool {
-    text.and_then(|t| t.trim().parse::<i64>().ok())
-        .is_some_and(|until| Instant::from_unix_seconds(until) > now)
 }
 
 /// Whether an agent's reviews are watched (ATM-642): what `atm loop next --json` says as `watch`, and what atm reminds
@@ -128,8 +90,8 @@ pub(super) fn open_and_changed(
 /// # Errors
 /// The reviews or the tasks can't be read.
 pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
-    let cursor = cursor_of(project, me);
-    if any_lease_holds(&cursor, Instant::real_now()) {
+    let key = watch_key(project, me);
+    if watches(project).any_lease_holds(&key, Instant::real_now()) {
         return Ok(WatchState {
             running: true,
             ..WatchState::default()
@@ -148,10 +110,9 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
         .filter_map(|t| reviews::handle_of(project, t))
         .collect();
     // The last watch stopped when it last wrote its cursor
-    let last_watch = std::fs::metadata(&cursor)
-        .and_then(|m| m.modified())
-        .ok()
-        .map(Instant::from);
+    let last_watch = watches(project)
+        .cursor(&key, WatchReader::Watch)
+        .and_then(|c| c.written);
     let (open, since_last_watch) = open_and_changed(&headers, &mine, me, last_watch);
     Ok(WatchState {
         running: false,
@@ -160,32 +121,11 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
     })
 }
 
-/// When atm last reminded the agent, and what had changed then. `at` is kept in seconds since 1970, as the file has
-/// always had it.
-#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(super) struct Reminder {
-    at: i64,
-    pub(super) changed: Vec<ReviewRef>,
-}
-
-impl Reminder {
-    pub(super) fn new(at: Instant, changed: Vec<ReviewRef>) -> Self {
-        Self {
-            at: at.unix_seconds(),
-            changed,
-        }
-    }
-
-    pub(super) fn at(&self) -> Instant {
-        Instant::from_unix_seconds(self.at)
-    }
-}
-
 /// The reminder for `state` at `now`, after the one `last`: none while a watch runs or nothing of the agent's is
 /// open; else once every [`REMIND_EVERY`], and at once when a review changed that the last one didn't name.
 pub(super) fn reminder_for(
     state: &WatchState,
-    last: Option<&Reminder>,
+    last: Option<&WatchReminder>,
     now: Instant,
 ) -> Option<String> {
     if state.running || state.open.is_empty() {
@@ -239,16 +179,10 @@ pub fn reminder(project: &Project, me: &Actor) -> Option<String> {
         return None;
     }
     let state = watch_state(project, me).ok()?;
-    let file = reminded_file(&cursor_of(project, me));
-    let last: Option<Reminder> = std::fs::read_to_string(&file)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok());
+    let key = watch_key(project, me);
+    let last = watches(project).reminder(&key);
     let now = Instant::real_now();
     let line = reminder_for(&state, last.as_ref(), now)?;
-    let reminded = Reminder::new(now, state.since_last_watch);
-    if let (Some(dir), Ok(text)) = (file.parent(), serde_json::to_string(&reminded)) {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = atm_common::home::write_private_atomic(&file, &text);
-    }
+    watches(project).keep_reminder(&key, &WatchReminder::new(now, state.since_last_watch));
     Some(line)
 }

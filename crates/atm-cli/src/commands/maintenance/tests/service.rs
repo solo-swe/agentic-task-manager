@@ -39,19 +39,14 @@ fn server(home: &Path, pid: u32, port: u16) -> ServerIdentity {
     }
 }
 
-/// `server`'s record in `home`, saying it started `at`
-fn write_record(home: &Path, server: &ServerIdentity, at: Instant) {
+/// `server`'s record kept by `runtime`, saying it started `at`
+fn write_record(runtime: &MemoryRuntime, server: &ServerIdentity, at: Instant) {
     let record = ServerRecord {
         server: server.clone(),
         plugin_root: None,
         started_at: Some(at),
     };
-    std::fs::create_dir_all(home).unwrap();
-    std::fs::write(
-        home.join(SERVER_RECORD),
-        serde_json::to_string(&record).unwrap(),
-    )
-    .unwrap();
+    runtime.server_record().keep(&record).unwrap();
 }
 
 /// `atm _serve <home> <port>`
@@ -73,18 +68,20 @@ fn among<'a>(
     processes: FakeProcesses,
     recorded: Option<&ServerIdentity>,
 ) -> (WorkingFolder<'a>, MemoryRuntime) {
+    let (folder, runtime) = folder_among(dir, processes);
     if let Some(server) = recorded {
-        write_record(&home_in(dir), server, an_hour_ago());
+        write_record(&runtime, server, an_hour_ago());
     }
-    folder_among(dir, processes)
+    (folder, runtime)
 }
 
 /// The process atm starts writes its record and answers at the first pause: a server that starts
 fn starts_meanwhile(runtime: &MemoryRuntime, home: &Path, port: u16) {
     let (home, processes) = (home.to_path_buf(), Arc::clone(runtime.processes()));
+    let recording = runtime.clone();
     runtime.clock().meanwhile(move || {
         let started = server(&home, FIRST, port);
-        write_record(&home, &started, an_hour_ago());
+        write_record(&recording, &started, an_hour_ago());
         processes.serve(port, started);
     });
 }
@@ -172,13 +169,13 @@ fn a_record_whose_server_doesnt_answer_for_this_folder_is_removed() {
         if let Some(pid) = answering {
             processes = processes.with_server(PORT, server(&home, pid, PORT));
         }
-        let (folder, _) = among(&dir, processes, Some(&server(&home, PID, PORT)));
+        let (folder, runtime) = among(&dir, processes, Some(&server(&home, PID, PORT)));
         service(&args("status"), TEXT, &folder).unwrap();
         assert!(
             printed().starts_with("Dashboard server is not running.\n"),
             "{answering:?}"
         );
-        assert!(!home.join(SERVER_RECORD).exists(), "{answering:?}");
+        assert!(runtime.server_record().record().is_none(), "{answering:?}");
     }
 }
 
@@ -243,10 +240,10 @@ fn a_server_that_doesnt_start_is_refused() {
     let dir = TestDir::new();
     let home = home_in(&dir);
     let (folder, runtime) = among(&dir, FakeProcesses::default(), None);
-    let processes = Arc::clone(runtime.processes());
+    let (processes, recording) = (Arc::clone(runtime.processes()), runtime.clone());
     runtime.clock().meanwhile(move || {
         let other = server(&home, 7, PORT);
-        write_record(&home, &other, an_hour_ago());
+        write_record(&recording, &other, an_hour_ago());
         processes.serve(PORT, other);
     });
     let refused = service(&overview("start"), TEXT, &folder).unwrap_err();
@@ -343,17 +340,17 @@ fn stop_stops_the_recorded_server_or_says_none_runs() {
 
     let dir = TestDir::new();
     let home = home_in(&dir);
-    let (folder, _) = among(
+    let (folder, runtime) = among(
         &dir,
         FakeProcesses::default(),
         Some(&server(&home, PID, PORT)),
     );
     service(&args("stop"), JSON, &folder).unwrap();
     assert_eq!(printed_json(), json!({"stopped": [], "stale_record": 42}));
-    assert!(!home.join(SERVER_RECORD).exists());
+    assert!(runtime.server_record().record().is_none());
     service(&args("stop"), TEXT, &folder).unwrap();
     assert_eq!(printed(), "Dashboard server is not running.\n");
-    write_record(&home, &server(&home, PID, PORT), an_hour_ago());
+    write_record(&runtime, &server(&home, PID, PORT), an_hour_ago());
     service(&args("stop"), TEXT, &folder).unwrap();
     assert_eq!(
         printed(),
@@ -366,7 +363,7 @@ fn stop_stops_the_recorded_server_or_says_none_runs() {
     service(&args("stop"), TEXT, &folder).unwrap();
     assert_eq!(printed(), "Dashboard server stopped (pid 42).\n");
     assert_eq!(runtime.processes().signals(), [(PID, false)]);
-    assert!(!home.join(SERVER_RECORD).exists());
+    assert!(runtime.server_record().record().is_none());
 }
 
 /// A server that outlives its SIGTERM gets a SIGKILL; one that outlives both is reported, its record kept
@@ -394,7 +391,7 @@ fn a_server_outliving_its_sigterm_is_killed_or_reported() {
         refused.to_string(),
         "the dashboard server (pid 42) didn't stop; its record is kept"
     );
-    assert!(home.join(SERVER_RECORD).exists() && runtime.processes().runs(PID));
+    assert!(runtime.server_record().record().is_some() && runtime.processes().runs(PID));
 }
 
 /// ATM-673, audit C14 and C6: the recorded pid is stopped only if it started when the record says; a server the record
@@ -460,7 +457,7 @@ fn a_server_the_record_doesnt_name_is_stopped_and_said() {
     let (folder, runtime) = among(&dir, gone, Some(&server(&home, PID, PORT)));
     service(&args("stop"), TEXT, &folder).unwrap();
     assert_eq!(printed(), "Dashboard server stopped (pid 42).\n");
-    assert!(!home.join(SERVER_RECORD).exists());
+    assert!(runtime.server_record().record().is_none());
     assert!(
         runtime.processes().signals().is_empty(),
         "nothing to signal"
@@ -561,7 +558,7 @@ fn refresh_restarts_an_outdated_server_only() {
     service(&refreshed, TEXT, &folder).unwrap();
     assert_eq!(printed(), "");
     assert!(
-        !home.join(SERVER_RECORD).exists(),
+        runtime.server_record().record().is_none(),
         "gone: its record removed"
     );
     assert!(

@@ -10,7 +10,11 @@ use atm_common::{
     FakeEnvironment, FakeProcesses, FixedClock, Instant, ProjectAddress, ProjectEntry, ProjectId,
     WorkspaceId,
 };
-use atm_db::{CustomizationStore, MemoryCustomizationStore, MemoryStore, MemoryWorkspaceStore};
+use atm_db::{
+    CustomizationStore, DraftStore, MemoryCustomizationStore, MemoryDraftStore,
+    MemoryServerRecordStore, MemoryStore, MemoryWatchStore, MemoryWorkspaceStore,
+    ServerRecordStore, WatchStore,
+};
 use atm_fs::git::Git;
 use atm_fs::git::scripted::ScriptedGit;
 use atm_review::ReviewStore;
@@ -53,6 +57,12 @@ pub struct MemoryRuntime {
     git: Arc<ScriptedGit>,
     /// The user's customization, shared by every runtime it builds, so one sees what another changed
     customization: Arc<MemoryCustomizationStore>,
+    /// The user's drafts on reviews, shared by every runtime it builds
+    drafts: Arc<MemoryDraftStore>,
+    /// What its agents' review watches keep, shared by every runtime it builds
+    watches: Arc<MemoryWatchStore>,
+    /// Its user's dashboard server's record, shared by every runtime it builds
+    server_record: Arc<MemoryServerRecordStore>,
 }
 
 impl Default for MemoryRuntime {
@@ -66,6 +76,9 @@ impl Default for MemoryRuntime {
             processes: Arc::default(),
             git: Arc::default(),
             customization: Arc::default(),
+            drafts: Arc::default(),
+            watches: Arc::default(),
+            server_record: Arc::default(),
         }
     }
 }
@@ -103,8 +116,7 @@ impl MemoryRuntime {
         &self.clock
     }
 
-    /// The same, atm's state folder in `dir` (`dir/state`), for what is kept there: a reviewer's drafts, the app's
-    /// session.
+    /// The same, atm's state folder in `dir` (`dir/state`), for what is kept there: the app's session.
     #[must_use]
     pub fn with_state_dir(mut self, dir: &Path) -> Self {
         self.state = dir.join("state");
@@ -145,6 +157,12 @@ impl MemoryRuntime {
     pub fn customized(mut self, text: &str) -> Self {
         self.customization = Arc::new(MemoryCustomizationStore::of_text(text));
         self
+    }
+
+    /// Its user's dashboard server's record, for a test to keep one (a server running) and see what was kept.
+    #[must_use]
+    pub fn server_record(&self) -> &dyn ServerRecordStore {
+        &*self.server_record
     }
 
     /// Its user's customization, for a test to see what was kept.
@@ -288,6 +306,9 @@ impl MemoryRuntime {
             ))
             .with_scheme(Arc::new(scheme))
             .with_customization(Arc::clone(&self.customization) as Arc<dyn CustomizationStore>)
+            .with_drafts(Arc::clone(&self.drafts) as Arc<dyn DraftStore>)
+            .with_watches(Arc::clone(&self.watches) as Arc<dyn WatchStore>)
+            .with_server_record(Arc::clone(&self.server_record) as Arc<dyn ServerRecordStore>)
     }
 
     /// The project `id` of `default`, opened in [`Self::runtime`], as a command or a rule works on it.

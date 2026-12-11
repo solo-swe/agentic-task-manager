@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use atm_common::dashboard::SERVER_RECORD;
 use atm_common::test_dir::TestDir;
 use atm_lib::runtime::MemoryRuntime;
 use axum::body::Body;
@@ -463,46 +462,16 @@ fn no_free_port_names_the_ports_tried_and_the_program_is_this_one() {
     assert_eq!(program_serving(), std::env::current_exe().unwrap().shown());
 }
 
-/// The record says this process, its port, the page's tags, the program and the state folder, private to the user;
-/// it is forgotten only by the process it names
+/// The record says this process, its port, the page's tags, the program and the state folder (how it is kept, and
+/// forgotten only by the process it names, is atm-db's `ServerRecordStore`)
 #[test]
-fn the_record_is_written_and_forgotten_only_by_its_own_process() {
-    let dir = TestDir::new();
+fn the_record_says_this_process_its_page_its_program_and_when_it_started() {
     let facts = facts();
-    let path = dir.path().join(SERVER_RECORD);
-    facts
-        .write_record(&path, "/opt/atm/bin/atm", MemoryRuntime::NOW)
-        .expect("written");
-    let text = std::fs::read_to_string(&path).expect("the record");
-    assert!(text.ends_with('\n'));
+    let record = facts.record("/opt/atm/bin/atm", MemoryRuntime::NOW);
     assert_eq!(
-        serde_json::from_str::<Value>(&text).expect("JSON"),
+        serde_json::to_value(&record).expect("JSON"),
         json!({"pid": std::process::id(), "port": PORT, "version": facts.identity.version,
             "build": facts.identity.build, "home": facts.identity.home, "plugin_root": "/opt/atm/bin/atm",
             "started_at": "2026-05-01T08:00:30Z"})
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path)
-            .expect("its mode")
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o077, 0, "private: {mode:o}");
-    }
-    forget(&path);
-    assert!(!path.exists());
-    // Another process's record (a newer server), or one that isn't a record, stays; none is nothing to do
-    for other in [
-        r#"{"pid": 1, "port": 7781}"#,
-        "not json",
-        r#"{"port": 7781}"#,
-    ] {
-        std::fs::write(&path, other).expect("a record");
-        forget(&path);
-        assert_eq!(std::fs::read_to_string(&path).expect("kept"), other);
-    }
-    std::fs::remove_file(&path).expect("removed");
-    forget(&path);
-    assert!(!path.exists());
 }

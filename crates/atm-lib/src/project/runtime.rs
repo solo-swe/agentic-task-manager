@@ -1,14 +1,15 @@
 //! What a project has of the atm it runs in (ADR-013 §5, ATM-929): its clock, its environment, the machine's processes
-//! (ATM-954), its state folder, the
-//! projects its workspaces list and opening them, and what it has read of them. Narrower than [`crate::AtmRuntime`],
-//! which implements it, so a project reaches nothing else of the runtime.
+//! (ATM-954), the stores of what atm keeps for its user (ATM-959: the workspaces, the drafts, the review watches'; never
+//! the state folder they are in), the projects its workspaces list and opening them, and what it has read of them.
+//! Narrower than [`crate::AtmRuntime`], which implements it, so a project reaches nothing else of the runtime.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::{
     Clock, Environment, Processes, ProjectAddress, ProjectEntry, Result, Revision, WorkspaceId,
 };
+
+use atm_db::{DraftStore, WatchStore, WorkspaceStore};
 
 use crate::foreign::ForeignProjectCache;
 use crate::project::Project;
@@ -38,8 +39,14 @@ pub trait ProjectRuntime: Send + Sync {
     /// The machine's git, as atm asks it who runs atm (its user's name) and in which worktree (ATM-955).
     fn git(&self) -> &atm_fs::git::Git;
 
-    /// atm's state folder.
-    fn state_dir(&self) -> &Path;
+    /// Where the workspaces are kept: the `default` one a project in a folder joins.
+    fn workspace_store(&self) -> &dyn WorkspaceStore;
+
+    /// Where the user's drafts on reviews are kept (ATM-612).
+    fn draft_store(&self) -> &dyn DraftStore;
+
+    /// Where the agents' review watches keep what they know between watches (ATM-624).
+    fn watch_store(&self) -> &dyn WatchStore;
 
     /// The workspaces, each with the projects it lists.
     fn listed_workspaces(&self) -> Vec<ListedWorkspace>;

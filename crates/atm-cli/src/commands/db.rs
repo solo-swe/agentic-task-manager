@@ -387,7 +387,8 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 return Ok(0);
             }
             let project = folder.project()?;
-            let migration = maintenance(project)?.migrate(Some(&project.state_dir()))?;
+            let migration =
+                maintenance(project)?.migrate(Some(project.runtime().workspace_store()))?;
             if ctx.json {
                 print_json(&Value::Object(migration.result));
             } else {

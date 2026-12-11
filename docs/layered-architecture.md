@@ -79,9 +79,22 @@ in, an `AtmRuntime`, and opens a project through it by its address (`open_projec
 one), its scheme reading the project's `ProjectConfig` (key=value: `.agentic-task-manager/config`'s `store`, `vcs` and
 `reviews`, and where the project is; ADR-013 §5) and calling `Project::open(config, runtime, …)`, which builds its
 parts by the factories `atm_db::open_store`, `atm_vcs::open` and `atm_review::open::open` (ATM-929). The project runs
-in a narrow `ProjectRuntime` (its clock, environment, state folder and the projects its workspaces list);
-`project.store_maintenance()` has what only the JSON-in-git store has; `Workspaces` and `Workspace` are the lists of
-projects; `atm_lib::actor` works out who works.
+in a narrow `ProjectRuntime` (its clock, environment, the stores of what atm keeps for its user, and the projects its
+workspaces list); `project.store_maintenance()` has what only the JSON-in-git store has; `Workspaces` and `Workspace`
+are the lists of projects; `atm_lib::actor` works out who works.
+
+**What atm keeps for its user is in stores, never at a path (ATM-959).** The workspaces, the customization, the
+drafts on reviews, the review watches' cursors, leases and reminders, and the dashboard server's record are each
+kept by a store of atm-db that names what it keeps (`WorkspaceStore`, `CustomizationStore`, `DraftStore`,
+`WatchStore`, `ServerRecordStore`), with a file backend (in the state folder) and a memory one. They are parts of the
+runtime: `AtmRuntime::new` opens their file backends in the configuration's state folder, a test's `MemoryRuntime`
+gives memory ones, and the code above atm-db reaches them through the runtime (`ProjectRuntime`'s accessors, or
+`AtmRuntime`'s for the server's record). Nothing above atm-db names a path in the state folder, and neither a
+`Project` nor its `ProjectRuntime` gives one. The configuration's state folder is taken only where there is no store
+to speak of: `runtime.rs`, opening the file backends and what atm has read of other projects; `agents.rs`, the skills'
+copies, which the harnesses link to; atm-api's server, saying which folder it serves (its ID); and atm-cli's
+service, which starts the server for the folder, with its lock and log beside it. `tests/checks/state-folder.test.ts`
+holds that list.
 
 **How the front ends are unit-tested (ATM-918).** Each front end takes what atm-lib opened, so its unit tests give it
 a project or the workspaces in memory instead, and check only its own work (what it asks, what it prints or answers,
@@ -92,7 +105,7 @@ its exit codes). atm-lib's `memory` feature re-exports the in-memory task store 
   for it (a refusal or a dry run opens none), and who runs it (`--agent`, else whoever runs atm there). A unit test
   gives it atm-lib's `MemoryRuntime` (an `AtmRuntime` of memory parts at a fixed time) seeded with the project's
   `MemoryStore` (`MemoryRuntime::of(store)`, with a review store of its own) and the project opened in it
-  (`open("p1")`), its state folder the test's own or nowhere, and
+  (`open("p1")`), what it keeps for its user in memory stores, and
   reads what the command printed (`output::out` and `output::err` are captured in tests). What runs around a command rather than in it stays on
   the process's folder: shell completion, the claims renewed and the watch reminder after each command, the claim
   watcher, the service, `atm init` and git's merge driver.

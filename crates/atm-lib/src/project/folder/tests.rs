@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use atm_common::test_dir::TestDir;
-use atm_common::{ProjectAddress, ProjectConfig, Result, TASK_DIR};
+use atm_common::{Order, ProjectAddress, ProjectConfig, Result, TASK_DIR, WorkspaceId};
 
 use super::Project;
 use crate::runtime::MemoryRuntime;
@@ -89,8 +89,11 @@ fn a_project_in_a_folder_joins_the_default_workspace_once() {
         project.join_default_workspace().unwrap(),
         ("app-id".to_owned(), true)
     );
-    let workspaces = crate::Workspaces::at(&project.state_dir());
-    assert_eq!(workspaces.default_workspace().entries().len(), 1);
+    let listed = project
+        .runtime()
+        .workspace_store()
+        .projects(&WorkspaceId::default_workspace(), Order::Display);
+    assert_eq!(listed.len(), 1);
 }
 
 #[test]

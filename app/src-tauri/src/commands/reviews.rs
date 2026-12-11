@@ -1,5 +1,6 @@
 //! The review and draft commands (ATM-572, ATM-612), each the REST route of the same name, acting as the user.
 
+use atm_common::review_draft::DraftId;
 use atm_common::{ProjectId, WorkspaceId};
 use atm_lib::Workspaces;
 use atm_lib::{review_drafts, review_requests};
@@ -279,7 +280,7 @@ pub async fn update_review_draft(
     let changed = review_drafts::update_draft(
         &project,
         &review_ref(&review),
-        &review_drafts::DraftId(draft),
+        &DraftId(draft),
         &review_drafts::DraftUpdate { body },
     )?;
     Ok(Json(draft_json(&changed)?))
@@ -299,11 +300,7 @@ pub async fn remove_review_draft(
     draft: String,
 ) -> Result<Json, AppError> {
     let project = as_user(&state.workspaces, &workspace, &project)?;
-    review_drafts::remove_draft(
-        &project,
-        &review_ref(&review),
-        &review_drafts::DraftId(draft.clone()),
-    )?;
+    review_drafts::remove_draft(&project, &review_ref(&review), &DraftId(draft.clone()))?;
     Ok(Json(
         json!({ "review": review, "draft": draft, "removed": true }),
     ))

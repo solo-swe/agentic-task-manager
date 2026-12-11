@@ -20,8 +20,9 @@
 
 use atm_common::Instant;
 use atm_common::json_text::to_json;
+use atm_common::review_draft::{Draft, DraftId};
 use atm_lib::Project;
-use atm_lib::review_drafts::{self, Draft, DraftId};
+use atm_lib::review_drafts;
 use atm_lib::review_pages::ReviewQuery;
 use atm_lib::review_requests;
 use atm_lib::reviews::{CommentId, ReviewRef};

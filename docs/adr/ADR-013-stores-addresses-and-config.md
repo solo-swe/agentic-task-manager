@@ -308,8 +308,15 @@ Two configurations, each kept where it belongs:
 - **Built programmatically**, each part given: a test's memory workspace store, memory task, review and document
   stores, a memory coordination service, `FixedClock`, `FakeEnvironment`, `MockVersionControl`.
 - **An opened project keeps its `ProjectConfig` and only the parts of `AtmConfig` it uses** (its clock, its
-  environment, the state folder, how to open the projects it references), not the whole, so what a project depends on
-  is visible and a test builds only that.
+  environment, the stores of what atm keeps for its user, how to open the projects it references), not the whole, so
+  what a project depends on is visible and a test builds only that.
+- **What atm keeps for its user is a store, never a path in the state folder (ATM-959)**: the workspaces, the
+  customization, the drafts on reviews, the review watches' and the dashboard server's record are each an atm-db store
+  named for what it keeps, with a file backend and a memory one, and a part of the runtime (`AtmRuntime::new` opens
+  the file backends in the state folder; `MemoryRuntime` gives memory ones). Neither a project nor its
+  `ProjectRuntime` gives the state folder; only the configuration does, read where there is no store to speak of
+  (the runtime opening the file backends, the skills' copies, the server's identity and its process; the list is in
+  `docs/layered-architecture.md` §1 and its check in `tests/checks/state-folder.test.ts`).
 - **Each front end builds its `AtmRuntime` where it starts and hands it down**: the CLI's `WorkingFolder`, `atm serve`'s router
   state, the app's `AppState`. Below them nothing calls `state_dir()`, `Workspaces::open()`, `atm_db::open` or
   `SystemClock` itself.

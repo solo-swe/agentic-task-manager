@@ -149,12 +149,6 @@ impl Project {
         self.runtime.environment().var(name)
     }
 
-    /// atm's state folder, its runtime's.
-    #[must_use]
-    pub fn state_dir(&self) -> PathBuf {
-        self.runtime.state_dir().to_path_buf()
-    }
-
     /// Its runtime's clock.
     #[must_use]
     pub fn clock(&self) -> &Arc<dyn Clock> {

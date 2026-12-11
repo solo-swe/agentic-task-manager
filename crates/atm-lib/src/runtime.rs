@@ -3,14 +3,16 @@
 //! down; below it, workspaces and projects are opened through it, so a test builds one of its own parts (workspaces in
 //! memory listing memory projects, a fixed clock, a fake environment) and nothing it runs reads or writes the user's.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use atm_common::{
     Clock, ConfigValues, Environment, Processes, ProjectAddress, Result, SystemClock,
     SystemEnvironment,
 };
-use atm_db::{CustomizationStore, FileCustomizationStore, FileWorkspaceStore, WorkspaceStore};
+use atm_db::{
+    CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileServerRecordStore,
+    FileWatchStore, FileWorkspaceStore, ServerRecordStore, WatchStore, WorkspaceStore,
+};
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
 
@@ -39,6 +41,12 @@ pub struct AtmRuntime {
     foreign: Arc<ForeignProjectCache>,
     /// The user's customization (ATM-903)
     customization: Arc<dyn CustomizationStore>,
+    /// The user's drafts on reviews (ATM-612)
+    drafts: Arc<dyn DraftStore>,
+    /// What the agents' review watches keep (ATM-624)
+    watches: Arc<dyn WatchStore>,
+    /// The user's dashboard server's record
+    server_record: Arc<dyn ServerRecordStore>,
 }
 
 impl AtmRuntime {
@@ -80,6 +88,9 @@ impl AtmRuntime {
     pub fn new(config: AtmConfig, workspaces: Arc<dyn WorkspaceStore>) -> Self {
         Self {
             customization: Arc::new(FileCustomizationStore::at(config.state_dir())),
+            drafts: Arc::new(FileDraftStore::at(config.state_dir())),
+            watches: Arc::new(FileWatchStore::at(config.state_dir())),
+            server_record: Arc::new(FileServerRecordStore::at(config.state_dir())),
             config,
             workspaces,
             schemes: ProjectSchemes::files(),
@@ -103,6 +114,33 @@ impl AtmRuntime {
     pub fn with_customization(mut self, customization: Arc<dyn CustomizationStore>) -> Self {
         self.customization = customization;
         self
+    }
+
+    /// The same, keeping its user's drafts on reviews in `drafts`.
+    #[must_use]
+    pub fn with_drafts(mut self, drafts: Arc<dyn DraftStore>) -> Self {
+        self.drafts = drafts;
+        self
+    }
+
+    /// The same, its agents' review watches keeping what they know in `watches`.
+    #[must_use]
+    pub fn with_watches(mut self, watches: Arc<dyn WatchStore>) -> Self {
+        self.watches = watches;
+        self
+    }
+
+    /// The same, keeping its user's dashboard server's record in `record`.
+    #[must_use]
+    pub fn with_server_record(mut self, record: Arc<dyn ServerRecordStore>) -> Self {
+        self.server_record = record;
+        self
+    }
+
+    /// Where the user's dashboard server's record is kept: written by the server, read by `atm service`.
+    #[must_use]
+    pub fn server_record(&self) -> &dyn ServerRecordStore {
+        &*self.server_record
     }
 
     /// Where the user's customization is kept (its reading and changing: [`crate::customization`]).
@@ -208,8 +246,16 @@ impl ProjectRuntime for AtmRuntime {
         &self.git
     }
 
-    fn state_dir(&self) -> &Path {
-        self.config.state_dir()
+    fn workspace_store(&self) -> &dyn WorkspaceStore {
+        &*self.workspaces
+    }
+
+    fn draft_store(&self) -> &dyn DraftStore {
+        &*self.drafts
+    }
+
+    fn watch_store(&self) -> &dyn WatchStore {
+        &*self.watches
     }
 
     fn listed_workspaces(&self) -> Vec<ListedWorkspace> {

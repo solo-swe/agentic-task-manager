@@ -3,12 +3,11 @@
 use std::sync::Arc;
 
 use atm_common::Instant;
-use atm_common::dashboard::SERVER_RECORD;
 use axum::Router;
 
 use crate::ports::listen;
 use crate::stop_signal::StopSignal;
-use crate::{PORT_TRIES, ServerFacts, forget, no_free_port, program_serving, serve_request};
+use crate::{PORT_TRIES, ServerFacts, no_free_port, program_serving, serve_request};
 
 /// Serve `runtime`'s workspaces on the first free port from `first_port`, record it in its state folder, run until
 /// stopped (SIGTERM or SIGINT, which remove the record). The facts, the requests and the record are unit-tested.
@@ -19,7 +18,7 @@ pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), Strin
     let (v4, v6) = listen(first_port, PORT_TRIES).ok_or_else(|| no_free_port(first_port))?;
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
     let served = Arc::new(ServerFacts::of(runtime, port));
-    let record_path = runtime.config().state_dir().join(SERVER_RECORD);
+    let record = runtime.server_record();
     let tokio = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build();
@@ -35,10 +34,11 @@ pub fn serve(runtime: &atm_lib::AtmRuntime, first_port: u16) -> Result<(), Strin
             tokio::spawn(async move { axum::serve(listener, app).await });
         }
         let stop = StopSignal::listen().map_err(|e| e.to_string())?;
-        let written = served.write_record(&record_path, &program_serving(), Instant::now());
-        written.map_err(|e| e.to_string())?;
+        let kept = record.keep(&served.record(&program_serving(), Instant::now()));
+        kept.map_err(|e| e.to_string())?;
         stop.received().await;
-        forget(&record_path);
+        // Its own record only: a newer server's is left alone
+        record.forget(std::process::id());
         Ok(())
     })
 }

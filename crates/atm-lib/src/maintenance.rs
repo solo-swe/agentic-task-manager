@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use atm_common::{Clock, PathText, Processes, Result, SystemClock};
+use atm_db::WorkspaceStore;
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
 use atm_fs::processes::SystemProcesses;
 use serde::Serialize;
@@ -179,21 +180,20 @@ impl StoreMaintenance {
     }
 
     /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With the
-    /// state folder `joining` (the project's, [`crate::project::Project::state_dir`]), the project joins its default
-    /// workspace too (every skill runs migrate first). Task IDs are left as they are: giving them keys is
-    /// `atm project key set` ([`StoreMaintenance::migrate_to_keys`]).
+    /// workspaces `joining` (the project's runtime's, [`crate::project::ProjectRuntime::workspace_store`]), the
+    /// project joins its default workspace too (every skill runs migrate first). Task IDs are left as they are: giving
+    /// them keys is `atm project key set` ([`StoreMaintenance::migrate_to_keys`]).
     ///
     /// # Errors
     /// The task folder's checks, a file that can't be moved, read or written.
-    pub fn migrate(&self, joining: Option<&Path>) -> Result<Migration> {
+    pub fn migrate(&self, joining: Option<&dyn WorkspaceStore>) -> Result<Migration> {
         let paths = self.paths()?;
         let result = atm_db::jsongit::migrate::migrate(&paths, self.clock.now(), &*self.processes)?;
         let tasks_exists = paths.tasks.is_file();
-        if let Some(state_dir) = joining
+        if let Some(store) = joining
             && tasks_exists
         {
-            let store = atm_db::FileWorkspaceStore::at(state_dir);
-            atm_db::registry::register(&store, &paths, true)?;
+            atm_db::registry::register(store, &paths, true)?;
         }
         let lines = atm_db::jsongit::migrate::describe_migration(&result, &paths);
         Ok(Migration {

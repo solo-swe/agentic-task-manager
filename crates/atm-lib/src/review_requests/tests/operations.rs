@@ -7,16 +7,15 @@ use std::sync::Arc;
 use super::super::{
     ChangeToReview, CommentUpdate, Decision, DecisionKind, NewComment, NewPoke, NewReply,
     ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, add_comment, close_review, open_review,
-    poke_review, reply_to_comment, set_review_tasks, submit_decision_with, update_comment,
+    poke_review, reply_to_comment, set_review_tasks, submit_decision, update_comment,
 };
 use super::repository;
 use crate::project::Project;
-use crate::review_drafts::{Drafts, NewDraft, add_draft_in, list_drafts_in};
+use crate::review_drafts::{NewDraft, add_draft, list_drafts};
 use crate::reviews::test_support::{
     AGENT, HAKAN, as_actor, in_progress, new_review, project, project_on, review, tasks,
 };
 use crate::reviews::{CommentId, ReviewRef, RoundKind, Side, Status, create};
-use atm_common::test_dir::TestDir;
 
 fn cr1() -> ReviewRef {
     ReviewRef("CR-1".into())
@@ -231,27 +230,24 @@ fn a_comment_s_text_or_its_resolved_box_is_changed_one_at_a_time() {
 
 #[test]
 fn a_decision_is_sent_with_the_persons_drafts_and_its_tasks_follow() {
-    let (dir, mut hakan) = (TestDir::new(), reviewed());
-    let drafts = Drafts::at(dir.path());
-    add_draft_in(
+    let mut hakan = reviewed();
+    add_draft(
         &hakan,
         &cr1(),
         NewDraft {
             body: "Small thing.".into(),
             ..NewDraft::default()
         },
-        &drafts,
     )
     .unwrap();
-    let header = submit_decision_with(
+    let header = submit_decision(
         &mut hakan,
         &cr1(),
         &decision(DecisionKind::RequestChanges, Some("Fix it.")),
-        &drafts,
     )
     .unwrap();
     assert_eq!(header.status, Status::ChangesRequested);
-    assert_eq!(list_drafts_in(&hakan, &cr1(), &drafts).unwrap(), Vec::new());
+    assert_eq!(list_drafts(&hakan, &cr1()).unwrap(), Vec::new());
     let bodies: Vec<String> = review(&hakan, "CR-1")
         .comments()
         .map(|c| c.body.clone())
@@ -265,71 +261,60 @@ fn a_decision_is_sent_with_the_persons_drafts_and_its_tasks_follow() {
 
 #[test]
 fn a_comment_with_no_words_of_its_own_only_sends_the_drafts_and_needs_some() {
-    let (dir, mut hakan) = (TestDir::new(), reviewed());
-    let drafts = Drafts::at(dir.path());
+    let mut hakan = reviewed();
     let publish = decision(DecisionKind::Comment, None);
     assert_eq!(
-        submit_decision_with(&mut hakan, &cr1(), &publish, &drafts)
+        submit_decision(&mut hakan, &cr1(), &publish)
             .unwrap_err()
             .to_string(),
         "a comment on the review needs its text, or drafts to send"
     );
-    add_draft_in(
+    add_draft(
         &hakan,
         &cr1(),
         NewDraft {
             body: "Look.".into(),
             ..NewDraft::default()
         },
-        &drafts,
     )
     .unwrap();
-    let header = submit_decision_with(&mut hakan, &cr1(), &publish, &drafts).unwrap();
+    let header = submit_decision(&mut hakan, &cr1(), &publish).unwrap();
     assert_eq!(header.status, Status::Waiting);
     assert_eq!(review(&hakan, "CR-1").comments().count(), 1);
 }
 
 #[test]
 fn an_approval_is_refused_with_a_draft_comment_still_to_send_and_nothing_is_sent() {
-    let (dir, mut hakan) = (TestDir::new(), reviewed());
-    let drafts = Drafts::at(dir.path());
-    add_draft_in(
+    let mut hakan = reviewed();
+    add_draft(
         &hakan,
         &cr1(),
         NewDraft {
             body: "Open question.".into(),
             ..NewDraft::default()
         },
-        &drafts,
     )
     .unwrap();
-    let refused = submit_decision_with(
-        &mut hakan,
-        &cr1(),
-        &decision(DecisionKind::Approve, None),
-        &drafts,
-    )
-    .unwrap_err()
-    .to_string();
+    let refused = submit_decision(&mut hakan, &cr1(), &decision(DecisionKind::Approve, None))
+        .unwrap_err()
+        .to_string();
     assert!(refused.contains("d1 (your draft)"), "{refused}");
-    assert_eq!(list_drafts_in(&hakan, &cr1(), &drafts).unwrap().len(), 1);
+    assert_eq!(list_drafts(&hakan, &cr1()).unwrap().len(), 1);
     assert_eq!(review(&hakan, "CR-1").header.status, Status::Waiting);
 }
 
 #[test]
 fn an_agents_decision_has_no_drafts_to_send() {
     // A review an agent reviews: another agent named its reviewer
-    let dir = TestDir::new();
     let mut p = project(&tasks(&[in_progress("T-1")]), AGENT);
     let mut reviewed_by_agent = new_review(&["T-1"], Status::Waiting, Some(AGENT));
     reviewed_by_agent.reviewers = vec!["claude:2".into()];
     create(&mut p, reviewed_by_agent).unwrap();
     let mut other = as_actor(p, "claude:2");
-    let header = submit_decision_with(
+    let header = submit_decision(
         &mut other,
         &cr1(),
         &decision(DecisionKind::Comment, Some("Noted.")),
-        &Drafts::at(dir.path()),
     )
     .unwrap();
     assert_eq!(header.status, Status::Waiting);

@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use atm_common::dashboard::{
-    PAGE, SCAN_PORTS, SERVER_LOG, SERVER_RECORD, home_id, page_tags, parse_version,
-};
+use atm_common::dashboard::{PAGE, SCAN_PORTS, SERVER_LOG, home_id, page_tags, parse_version};
 use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of};
 
 use atm_common::{
@@ -168,15 +166,6 @@ fn answers_for(info: &ServerIdentity, record: &ServerRecord, home: &Path) -> boo
     info.pid == record.server.pid && info.home.as_deref() == Some(home_id(home).as_str())
 }
 
-fn record_path(home: &Path) -> PathBuf {
-    home.join(SERVER_RECORD)
-}
-
-/// The server's record in the state folder `home`; none when there is none, or it isn't one.
-fn read_record(home: &Path) -> Option<ServerRecord> {
-    ServerRecord::parse(&std::fs::read_to_string(record_path(home)).ok()?)
-}
-
 /// What a field of a server's says where atm shows it: `None` when it doesn't say.
 fn shown<T: std::fmt::Display>(field: Option<T>) -> String {
     field.map_or_else(|| "None".into(), |value| value.to_string())
@@ -248,12 +237,16 @@ fn lock_taken(tried: std::result::Result<(), std::fs::TryLockError>) -> std::io:
     }
 }
 
-/// The user's dashboard server as this atm finds, starts and stops it: its state folder (the server's record, log and
-/// lock), among the machine's processes, waiting on a clock. A unit test gives it a runtime of memory parts.
+/// The user's dashboard server as this atm finds, starts and stops it: its record, as the runtime keeps it; its state
+/// folder, which the server is started for and identifies itself by, with its log and lock; among the machine's
+/// processes, waiting on a clock. A unit test gives it a runtime of memory parts.
 pub struct DashboardService<'a> {
+    /// The state folder, as the configuration names it: the one place atm-cli takes it from (ATM-959), to start the
+    /// server for it and know its servers by it
     home: PathBuf,
     /// The folder an older atm may still serve from (`legacy_folder_of`): its servers are reported, never stopped
     legacy: Option<PathBuf>,
+    runtime: &'a AtmRuntime,
     processes: &'a dyn Processes,
     clock: &'a dyn Clock,
 }
@@ -266,9 +259,15 @@ impl<'a> DashboardService<'a> {
         Self {
             legacy: legacy_folder_of(&home),
             home,
+            runtime,
             processes: &**runtime.processes(),
             clock: &**runtime.clock(),
         }
+    }
+
+    /// The server's record; none when there is none, or it isn't one.
+    fn read_record(&self) -> Option<ServerRecord> {
+        self.runtime.server_record().record()
     }
 
     /// Ask the server on `port` who it is.
@@ -279,12 +278,12 @@ impl<'a> DashboardService<'a> {
     /// The record of the user's running server, or none. A stale record is removed, and so is one naming another atm
     /// folder's server.
     fn live_server(&self) -> Option<ServerRecord> {
-        let record = read_record(&self.home)?;
+        let record = self.read_record()?;
         let info = self.ask(record.server.port);
         if info.is_some_and(|i| answers_for(&i, &record, &self.home)) {
             return Some(record);
         }
-        let _ = std::fs::remove_file(record_path(&self.home));
+        self.runtime.server_record().remove();
         None
     }
 
@@ -305,7 +304,8 @@ impl<'a> DashboardService<'a> {
             .map_err(|e| Error::failed(format!("can't start the dashboard server: {e}")))?;
         let mut record = None;
         wait_until(self.clock, START_WAIT, || {
-            record = read_record(home)
+            record = self
+                .read_record()
                 .filter(|r| r.server.pid == pid && self.ask(r.server.port).is_some());
             record.is_some() || self.processes.started(pid).is_none()
         });
@@ -498,11 +498,7 @@ impl DashboardService<'_> {
     /// only if it is that server's: a server still running is never forgotten.
     fn stop_server(&self, pid: u32, record: Option<&ServerRecord>) -> Result<()> {
         let processes = self.processes;
-        let forget = || {
-            if read_record(&self.home).is_some_and(|r| r.server.pid == pid) {
-                let _ = std::fs::remove_file(record_path(&self.home));
-            }
-        };
+        let forget = || self.runtime.server_record().forget(pid);
         let Some(server) = ProcessIdentity::find(processes, pid) else {
             // Gone already
             forget();
@@ -586,7 +582,7 @@ impl DashboardService<'_> {
     /// stale_record}` (the pid of a record whose server was gone, removed).
     fn serve_stop(&self, port: u16) -> Result<ServiceReport<ServiceStop>> {
         let home = &self.home;
-        let record = read_record(home);
+        let record = self.read_record();
         let live = record.as_ref().is_some_and(|r| {
             self.ask(r.server.port)
                 .is_some_and(|i| answers_for(&i, r, home))
@@ -600,7 +596,7 @@ impl DashboardService<'_> {
             None if strays.is_empty() => lines.push("Dashboard server is not running.".into()),
             None => {}
             Some(record) if !live => {
-                let _ = std::fs::remove_file(record_path(home));
+                self.runtime.server_record().remove();
                 stale = Some(record.server.pid);
                 if strays.is_empty() {
                     lines.push(format!(
@@ -695,7 +691,7 @@ impl DashboardService<'_> {
     /// # Errors
     /// The server lock, or a server that wouldn't stop or start.
     pub fn refresh(&self) -> Result<Option<ServerRecord>> {
-        let Some(record) = read_record(&self.home) else {
+        let Some(record) = self.read_record() else {
             return Ok(None);
         };
         if !outdated(&record) {
