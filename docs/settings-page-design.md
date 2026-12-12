@@ -388,8 +388,9 @@ annotation "Listed, without switches, so it is clear what can't be turned off" t
   is off · Turn on*.
 - **Turned on**, a feature's tabs are ticked in View and come back where they were in the order; a feature never
   turned on before puts them at the end.
-- **A new user's** features: every group and switch on, except what is *soon*; View's defaults (Kanban only) keep the
-  first look small. Whether some should start off is §5.1.
+- **A new user's** features: only those always on (a project's Kanban, All Projects' Overview, basic code reviews);
+  every other switch starts off, to turn on here (Hakan, CR-336). A user from before keeps every feature on, so
+  nothing they see goes away.
 
 ### 3.5 Notifications and General
 
@@ -475,15 +476,17 @@ annotation "The headings of today's Help, each a topic, laid out as Settings' se
   is a route like Settings', so a link to a topic (`/help#code-reviews`) opens it there.
 - **Gone:** the Help dialog.
 
-## 5. To decide
+## 5. Decided
 
-1. **Features' groups and switches** (§3.4): the right groups, and the right things in each? Should a new user start
-   with some off (Timeline, Agents, Live reviews), or everything on and View keeping the first look small?
+All with Hakan, in CR-336:
 
-Decided: the sections on the left (Hakan, CR-336); Features as the master switch, with View showing a feature turned
-off grayed, and Customization renamed View (Hakan, CR-336); the same page on the web and in the app, the web's at
-`/settings` (Hakan, CR-336); Help a page of its own, opened as a tab like Settings, and What's new and Help in the ⋯
-menu (Hakan, CR-336); About a section of its own on the left (Hakan, CR-336); always on: a project's Kanban, All
-Projects' Overview and basic code reviews (Hakan, CR-336); All Projects' Kanban named the Omniboard (Hakan, CR-336); the search at the top of the
-sections, there from the start, part of the page and not a feature to switch (Hakan, CR-336); features per user for now, yours
-for every project, kept as View is; per project perhaps later (Hakan, CR-336).
+- The sections on the left.
+- The same page on the web and in the app, the web's at `/settings`.
+- Customization renamed View; Features the master switch, a feature turned off grayed in View.
+- Always on, with no switch: a project's Kanban, All Projects' Overview and basic code reviews. A new user starts
+  with those only, every other feature off, to turn on in Features.
+- All Projects' Kanban named the Omniboard.
+- Features per user for now, yours for every project, kept as View is; per project perhaps later.
+- The search at the top of the sections, there from the start, part of the page and not a feature to switch.
+- Help a page of its own, opened as a tab like Settings; What's new and Help in the ⋯ menu.
+- About a section of its own on the left.
