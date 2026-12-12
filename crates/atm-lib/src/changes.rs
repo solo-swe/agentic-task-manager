@@ -3,6 +3,7 @@
 //! or not at all. The transitions themselves are [`crate::state`]'s; the lease rules [`crate::leases`]'; a task
 //! waiting in another worktree is decided as [`worktrees`] says.
 
+mod decide;
 mod follow_ups;
 mod next;
 mod note;
@@ -10,6 +11,7 @@ mod records;
 mod todo;
 mod worktrees;
 
+pub use decide::{TaskDecision, decide_task};
 pub use next::{NextTask, next_task_for};
 pub use note::add_task_note;
 pub use todo::todo_command;

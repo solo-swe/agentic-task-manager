@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 967,
+    "next_number": 968,
     "review": "async"
   },
   "tasks": [
@@ -15852,6 +15852,40 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 966
+    },
+    {
+      "id": "01a268aa-3b8f-7616-ba3d-527efc832bda",
+      "name": "A task’s decision reaches its open code review, and doctor names reviews left open",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Asked by Hakan: reviews whose tasks were already approved, rejected or sent back stay waiting (CR-159, CR-199, CR-205, CR-241, CR-262, CR-267): the task was decided with `atm task review …` or in chat, and nothing reached its code review. docs/task-review-state-machine.md names it (§6.3 hole 2, §6.2, §6.4) but it was never built.\n\n## Change\n- **A task's decision with an open code review is that review's** (§6.2): `atm task review approve|request-changes|reject` and `atm task state` with those decisions, on a task one review waits on (waiting, live or changes requested), go through it: approve and request changes as its submit (its rules: who decides, every comment resolved; the note or reason as the decision's words), reject as its close with its tasks rejected (the reason as the closing's). Several reviews: refused, naming them. None: the task's own decision, as today. A new atm-lib entry point, `decide_task`, so the review's own moves (which call `change_task_status`) are unchanged.\n- **Reviews left open by a decision made outside them** (§6.4): `atm doctor` warns of an open review (waiting or live) whose tasks have all left review since it opened, each decided on the task (its `reviews` record), with the command that ends it: `atm review submit CR-N --approve` when every task was approved, else `atm review close CR-N --reason …`. atm never decides a review itself (I23).\n- `atm docs reviews` and `atm docs states` say so.\n\n## Tests\natm-lib unit tests for `decide_task` (no review, one waiting, one live, one sent back, two, a draft, each decision; the review's rules refusing: the author, open comments) and the doctor check (all approved, one rejected, one still in review, a draft, an ended review); the CLI tests of `task review` and `task state`; a CLI scenario end to end.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "crates/atm-lib/src/changes.rs",
+        "crates/atm-lib/src/reviews/doctor.rs",
+        "crates/atm-cli/src/commands/task/review.rs",
+        "crates/atm-cli/src/commands/task/state.rs"
+      ],
+      "created_at": "2026-12-12T05:11:56Z",
+      "updated_at": "2026-12-12T05:12:00Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-12T05:11:56Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 967,
+      "started_at": "2026-12-12T05:12:00Z",
+      "started_by": "claude:04883633"
     }
   ]
 }

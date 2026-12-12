@@ -3,7 +3,7 @@
 
 use atm_common::task::{Answer, Question};
 use atm_common::{Claim, CommitSha, Error, Result, StatusId, Task, TaskId};
-use atm_lib::changes::{StatusChange, change_task_status, todo_command};
+use atm_lib::changes::{StatusChange, TaskDecision, decide_task, todo_command};
 use atm_lib::state::{BlockCause, Command, SkipResolution, StatusCommand, blocked_on, given_note};
 use clap::Args;
 use serde::Serialize;
@@ -213,9 +213,34 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
             header.reference
         );
     }
-    let result = change_task_status(project, &change, task_id, args.status.as_deref())?;
-    report(command, &result, ctx, folder);
+    let decision = decide_task(project, &change, task_id, args.status.as_deref())?;
+    report_decision(command, &decision, &args.task_id, ctx, folder);
     Ok(())
+}
+
+/// A decision as [`report`] reports a status change; one made in the code review waiting on the task (ATM-967) as the
+/// review it was made in, which moved its tasks: `--json` prints the review's header under `review`.
+pub fn report_decision(
+    command: Command,
+    decision: &TaskDecision,
+    task: &str,
+    ctx: Context,
+    folder: &mut WorkingFolder,
+) {
+    match decision {
+        TaskDecision::OnTask(result) => report(command, result, ctx, folder),
+        TaskDecision::InReview(header) => {
+            if ctx.json {
+                print_json(&serde_json::json!({ "review": header }));
+                return;
+            }
+            folder.say(&format!(
+                "{task}: decided in {}, now {}",
+                header.reference,
+                header.status.name().replace('_', " ")
+            ));
+        }
+    }
 }
 
 /// On stderr, the claims a command found expired (their tasks went back to to do).

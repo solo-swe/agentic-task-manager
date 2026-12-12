@@ -3,8 +3,11 @@
 
 use serde_json::{Value, json};
 
+use atm_common::test_dir::TestDir;
+
 use super::super::super::test_project::{
-    DRY, JSON, TEXT, command, folder_with_records, nowhere, printed, stored_tasks,
+    DRY, JSON, PERSON, TEXT, command, folder_with_records, folder_with_review, nowhere, printed,
+    stored_tasks,
 };
 use super::super::{TaskCommand, run};
 use crate::commands::{Context, WorkingFolder};
@@ -63,6 +66,48 @@ fn each_decision_is_recorded_and_said_and_the_task_stays_in_review() {
         serde_json::from_str(&task(&mut f, &["review", "approve", "T-1"], JSON).unwrap()).unwrap();
     assert_eq!(approved["id"], json!("T-1"));
     assert!(approved.get("claim").is_some(), "{approved}");
+}
+
+/// ATM-967: with a code review waiting on the task, the decision is made in it, by its rules
+#[test]
+fn with_a_code_review_waiting_the_decision_is_made_in_it() {
+    let dir = TestDir::new();
+    let mut f = folder_with_review(&dir);
+    let out = task(
+        &mut f,
+        &["review", "approve", "T-1", "--agent", PERSON],
+        TEXT,
+    )
+    .unwrap();
+    assert_eq!(out, "T-1: decided in CR-1, now approved\n");
+    assert_eq!(first(&mut f)["review_state"], "approved");
+    // As JSON, the review it was made in
+    let dir = TestDir::new();
+    let mut f = folder_with_review(&dir);
+    let sent: Value = serde_json::from_str(
+        &task(
+            &mut f,
+            &[
+                "review", "reject", "T-1", "--reason", "no", "--agent", PERSON,
+            ],
+            JSON,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        (&sent["review"]["reference"], &sent["review"]["status"]),
+        (&json!("CR-1"), &json!("closed"))
+    );
+    assert_eq!(first(&mut f)["review_state"], "rejected");
+}
+
+#[test]
+fn the_reviews_author_cant_decide_it_through_the_task() {
+    let dir = TestDir::new();
+    let mut f = folder_with_review(&dir);
+    assert!(task(&mut f, &["review", "approve", "T-1"], TEXT).is_err());
+    assert_eq!(first(&mut f)["review_state"], Value::Null);
 }
 
 #[test]

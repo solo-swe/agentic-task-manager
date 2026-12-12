@@ -1,14 +1,15 @@
 //! `atm task review approve|request-changes|reject` (T-438): a review's decisions. The
 //! task stays in review, and each opens one way out of it, which `task state` takes: approved, `done` (or
 //! `in_progress` for what is left); changes requested, `in_progress`; rejected, `todo` or `skipped`. The decision comes
-//! first on the line, so a permission rule can tell them apart; no skill pre-approves them (I23).
+//! first on the line, so a permission rule can tell them apart; no skill pre-approves them (I23). With a code review
+//! waiting on the task, the decision is made in it, with its rules (ATM-967, `decide_task`).
 
 use atm_common::{Error, Result};
-use atm_lib::changes::change_task_status;
+use atm_lib::changes::decide_task;
 use atm_lib::state::{Command, StatusCommand, given_note};
 use clap::{Args, Subcommand};
 
-use super::state::report;
+use super::state::report_decision;
 use crate::commands::{Context, WorkingFolder};
 
 /// The options every decision takes.
@@ -107,7 +108,7 @@ pub fn run(command: ReviewCommand, ctx: Context, folder: &mut WorkingFolder) -> 
     if ctx.dry(&format!("{} {task_id}", command.name())) {
         return Ok(());
     }
-    let result = change_task_status(project, &change, &stored, decider.status.as_deref())?;
-    report(command, &result, ctx, folder);
+    let decision = decide_task(project, &change, &stored, decider.status.as_deref())?;
+    report_decision(command, &decision, &task_id, ctx, folder);
     Ok(())
 }

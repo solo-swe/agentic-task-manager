@@ -224,3 +224,112 @@ fn a_task_linked_to_a_review_the_project_doesnt_have_is_warned_about() {
         ]
     );
 }
+
+/// A task with `status`, its last review ended at `to` with `outcome`
+fn decided(id: &str, status: &str, to: &str, outcome: &str) -> Value {
+    json!({"id": id, "name": id, "type": "feature", "status": status,
+        "reviews": [{"from": "2026-01-01T00:00:00Z", "to": to, "outcome": outcome}]})
+}
+
+/// ATM-967: a review its tasks were all decided outside of is named, with the command that ends it as they were decided
+#[test]
+fn a_review_left_open_by_a_decision_made_outside_it_names_the_command_that_ends_it() {
+    let after = "2026-02-01T00:00:00Z";
+    for (list, status, said) in [
+        (
+            vec![decided("T-1", "done", after, "approved")],
+            Status::Waiting,
+            Some(
+                "review CR-1: still waiting though T-1 was decided outside it (approved): \
+                 `atm review submit CR-1 --approve` ends it",
+            ),
+        ),
+        (
+            vec![
+                decided("T-1", "done", after, "approved"),
+                decided("T-2", "todo", after, "rejected"),
+            ],
+            Status::Live,
+            Some(
+                "review CR-1: still live though T-1, T-2 were decided outside it (approved, rejected): \
+                 `atm review close CR-1 --reason '…'` ends it",
+            ),
+        ),
+        (
+            vec![decided("T-1", "todo", after, "changes_requested")],
+            Status::Waiting,
+            Some(
+                "review CR-1: still waiting though T-1 was decided outside it (changes requested): \
+                 `atm review close CR-1 --reason '…'` ends it",
+            ),
+        ),
+        // One task still in review, or at work: the review may still decide it
+        (
+            vec![
+                decided("T-1", "done", after, "approved"),
+                decided("T-2", "in_review", after, "approved"),
+            ],
+            Status::Waiting,
+            None,
+        ),
+        (
+            vec![decided("T-1", "in_progress", after, "changes_requested")],
+            Status::Waiting,
+            None,
+        ),
+        // Decided before the review opened: not by this one, nor outside it
+        (
+            vec![decided("T-1", "done", "1969-12-31T00:00:00Z", "approved")],
+            Status::Waiting,
+            None,
+        ),
+        // Never decided (done without a review)
+        (vec![with_status("T-1", "done")], Status::Waiting, None),
+        // A draft, or a review ended already, waits on no one
+        (
+            vec![decided("T-1", "done", after, "approved")],
+            Status::Draft,
+            None,
+        ),
+        (
+            vec![decided("T-1", "done", after, "approved")],
+            Status::Closed,
+            None,
+        ),
+    ] {
+        let names: Vec<&str> = list.iter().map(|t| t["id"].as_str().unwrap()).collect();
+        let p = with_mock(
+            &tasks(&list),
+            Ok(Vec::new()),
+            vec![header("CR-1", 1, status, &names)],
+        );
+        let warnings = check(&p, &document(&p)).1;
+        let left: Vec<&String> = warnings
+            .iter()
+            .filter(|w| w.contains("decided outside"))
+            .collect();
+        assert_eq!(
+            left.first().map(|w| w.as_str()),
+            said,
+            "{status:?} {list:?}"
+        );
+    }
+}
+
+#[test]
+fn a_review_of_no_task_or_of_a_task_the_project_doesnt_have_isnt_left_open() {
+    let p = with_mock(
+        &tasks(&[]),
+        Ok(Vec::new()),
+        vec![
+            header("CR-1", 1, Status::Waiting, &[]),
+            header("CR-2", 2, Status::Waiting, &["T-9"]),
+        ],
+    );
+    assert!(
+        !check(&p, &document(&p))
+            .1
+            .iter()
+            .any(|w| w.contains("decided outside"))
+    );
+}

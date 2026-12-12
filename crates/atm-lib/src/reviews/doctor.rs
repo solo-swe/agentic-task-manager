@@ -70,6 +70,63 @@ fn stranded(
     found
 }
 
+/// The reviews left open by a decision made outside them (ATM-967, docs/task-review-state-machine.md §6.4): waiting or
+/// live, every task they name has left review since it opened (to do, blocked, finished), each decided on the task
+/// (its `reviews` record ends after the review opened), so nothing will ever decide them. Each with the command that
+/// ends it, as its tasks were decided: approved, when every one of them was approved; else closed. atm never decides
+/// a review itself (I23): the warning names the person's command.
+fn left_open(project: &Project, document: &Value, headers: &[ReviewHeader]) -> Vec<String> {
+    let Ok(vocab) = Vocabulary::of_stored(document) else {
+        return Vec::new();
+    };
+    let tasks = document["tasks"].as_array().cloned().unwrap_or_default();
+    // A task by the key a review names it with, as stored
+    let stored = |key: &TaskHandle| {
+        let id = project.resolve_task(&key.to_string()).ok()?;
+        tasks
+            .iter()
+            .find(|t| id_of(t) == Some(id.as_str()))
+            .cloned()
+    };
+    let mut found = Vec::new();
+    for header in headers {
+        if !matches!(header.status, Status::Waiting | Status::Live) || header.tasks.is_empty() {
+            continue;
+        }
+        // Each task's outcome decided since the review opened; none when one hasn't been, or is still at work
+        let outcomes: Option<Vec<String>> = header
+            .tasks
+            .iter()
+            .map(|key| {
+                let task = stored(key)?;
+                let kind = vocab.kind_of(task.get("status"))?;
+                if matches!(kind, Kind::Review | Kind::Active) {
+                    return None;
+                }
+                let last = task.get("reviews")?.as_array()?.last()?;
+                let ended = atm_common::Instant::parse(last.get("to")?.as_str()?)?;
+                (ended > header.created).then(|| last.get("outcome")?.as_str().map(String::from))?
+            })
+            .collect();
+        let Some(outcomes) = outcomes else { continue };
+        let reference = &header.reference;
+        let command = if outcomes.iter().all(|o| o == "approved") {
+            format!("`atm review submit {reference} --approve`")
+        } else {
+            format!("`atm review close {reference} --reason '…'`")
+        };
+        let keys: Vec<String> = header.tasks.iter().map(ToString::to_string).collect();
+        found.push(format!(
+            "review {reference}: still {} though {} {} decided outside it ({}): {command} ends it",
+            header.status.name(),
+            keys.join(", "),
+            if keys.len() == 1 { "was" } else { "were" },
+            outcomes.join(", ").replace('_', " ")
+        ));
+    }
+    found
+}
+
 /// `atm doctor`'s checks of the reviews (docs/code-review-design.md §4): errors, a review atm can't read; warnings,
 /// lines of `comments.md` the comment format doesn't expect, numbers two reviews share (CR-8.1 and CR-8.2), and tasks
 /// linked to reviews the project doesn't have. A project without reviews has nothing to say.
@@ -153,6 +210,7 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>) 
         }
     }
     warnings.extend(stranded(project, document, &store, &headers, &warned));
+    warnings.extend(left_open(project, document, &headers));
     let known: std::collections::HashSet<&str> = headers.iter().map(|h| h.id.0.as_str()).collect();
     for task in document["tasks"].as_array().into_iter().flatten() {
         for link in task

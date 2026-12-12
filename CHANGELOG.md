@@ -98,6 +98,14 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 ### Fixed
 
+- **A task's decision reaches the code review waiting on it** (ATM-967, docs/task-review-state-machine.md §6.3 hole
+  2): `atm task review approve|request-changes|reject`, and `atm task state` with those decisions, on a task one code
+  review waits on (waiting, live or sent back) are made in that review, by its rules (every comment resolved, never
+  by its author): approving and asking for changes submit it with the note or reason as its words, rejecting closes it
+  and rejects its tasks; the review then moves every task it names. Several reviews waiting: refused, naming them;
+  `--status` is refused with a decision a review makes. Reviews used to stay waiting with their tasks long decided.
+  `atm doctor` names each review still waiting or live whose tasks were all decided outside it since it opened, with
+  the command that ends it (`atm review submit CR-N --approve` when all were approved, else `atm review close CR-N`).
 - **Relative images show wherever a project's text renders** (ATM-898): each CompMD view resolves its text's
   relative images, fonts and files itself (CompMD 0.18.0's per-view `resolve`, `documentFolder`), from the
   document's folder, or a task text's from the project's root, to the files route. A review's rendered sides show
