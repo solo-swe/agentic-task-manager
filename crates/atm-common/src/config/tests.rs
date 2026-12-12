@@ -1,8 +1,6 @@
 //! The config file's lines, its keys and their variables, where the file is, and what is refused, in a folder of the
 //! test's own (never the user's: a `FakeEnvironment` names no config folder).
 
-use std::path::Path;
-
 use super::{ConfigFile, ConfigValues, valid_key, variable_name};
 use crate::scratch::Scratch;
 use crate::{Error, FakeEnvironment};
@@ -79,9 +77,14 @@ fn parameters_are_values_too_and_their_keys_checked() {
 #[test]
 fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
     let dir = Scratch::new();
+    // An absolute path on every platform (`/abs` isn't one on Windows)
+    let abs = dir.join("elsewhere");
     let file = dir.with_file(
         "conf/atm.conf",
-        "state.dir = state\nhome.dir = ~/x\nabs = /abs\n",
+        &format!(
+            "state.dir = state\nhome.dir = ~/x\nabs = {}\n",
+            abs.display()
+        ),
     );
     let named = FakeEnvironment::of(&[("ATM_CONFIG", file.to_str().unwrap())]);
     let config = ConfigFile::read_in(&named).unwrap();
@@ -91,7 +94,7 @@ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
         Some(dir.join("conf/state")),
         "from the file's folder"
     );
-    assert_eq!(config.path("abs").as_deref(), Some(Path::new("/abs")));
+    assert_eq!(config.path("abs"), Some(abs));
     if let Some(home) = crate::home::home_dir() {
         assert_eq!(config.path("home.dir"), Some(home.join("x")));
     }

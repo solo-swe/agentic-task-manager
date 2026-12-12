@@ -2,7 +2,6 @@
 //! owner's only, and the legacy folder moved once.
 
 use std::fs;
-use std::path::Path;
 
 use super::super::{MOVED_NOTE, move_legacy_state, write_text_atomic};
 use crate::FakeEnvironment;
@@ -15,7 +14,9 @@ fn the_config_files_state_folder_comes_after_the_variables_and_a_broken_file_is_
     let config = ("ATM_CONFIG", file.to_str().unwrap());
     let state = |vars: &[(&str, &str)]| super::super::state_dir_in(&FakeEnvironment::of(vars));
     assert_eq!(state(&[config]), dir.join("atm/kept"));
-    assert_eq!(state(&[config, ("ATM_HOME", "/h")]), Path::new("/h"));
+    // Absolute on every platform (`/h` isn't on Windows)
+    let home = dir.join("h");
+    assert_eq!(state(&[config, ("ATM_HOME", home.to_str().unwrap())]), home);
     let broken = dir.with_file("broken", "nonsense\n");
     assert_ne!(
         state(&[("ATM_CONFIG", broken.to_str().unwrap())]),
@@ -60,6 +61,7 @@ fn a_file_that_cant_be_written_leaves_nothing_behind() {
 fn the_state_folder_and_its_private_files_are_the_owners_only() {
     use super::super::{ensure_home, write_private_atomic};
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
     let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let dir = Scratch::new();
     let home = dir.join("home");
