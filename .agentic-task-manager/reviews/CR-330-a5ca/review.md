@@ -2,12 +2,12 @@
 id = "01a265be-0c63-75f1-be2d-5f52521ca5ca"
 number = 330
 title = "Customization: the chips task cards show, their order and look"
-status = "changes_requested"
+status = "approved"
 tasks = ["ATM-905"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T15:34:43Z
-updated = 2026-12-12T07:49:15Z
+updated = 2026-12-12T07:49:41Z
 +++
 
 Customization's **Task cards** (docs/ui-simplification-design.md §5.2): which of a task's priority, kind, labels and components its cards show, in which order, and each as text or as color.
