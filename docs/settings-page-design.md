@@ -15,7 +15,8 @@ thing people change often: dark, light or system.
   on the web, the page at `/settings`, Back returning where you were.
 - **Changes apply at once**, as they do today: no Save button. *Show everything* and *Back to the defaults* still ask
   first.
-- **Gone:** the ⋯ popup's controls, the settings sheet and the Customization dialog.
+- **Help** becomes a page of its own too, opened as a tab the same way (§4).
+- **Gone:** the ⋯ popup's controls, the settings sheet, the Customization dialog and the Help dialog.
 
 ## 2. The small menu
 
@@ -40,11 +41,11 @@ window "atm, the ⋯ menu" device=desktop:
         text "Updates as tasks change · last loaded 23:14" muted size=small
 annotation "Opens the Settings page in a tab of its own (one only), or shows it" target="open" position=left
 annotation "As today: the title bar's ⋯, in the app and on the web" target="more" position=bottom
-annotation "Opens the Settings page on its Help section (§3.6)" target="help" position=left
+annotation "Opens the Help page in a tab of its own (§4), or shows it" target="help" position=left
 ```
 
 - The mode is the only setting here: people switch it by the time of day, the rest is set once.
-- *What's new* opens today's What's new; *Help* opens the Settings page on Help (Hakan, CR-336).
+- *What's new* opens today's What's new; *Help* opens the Help page, a tab of its own like Settings (Hakan, CR-336).
 - On the web, the *last loaded* line stays here too: it says whether what you see is fresh, which belongs next to the
   page, not in Settings.
 
@@ -68,7 +69,6 @@ window "atm, Settings" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
-          item "Help"
     col fill:
       section "Look":
         text "Mode" bold
@@ -113,7 +113,6 @@ window "atm, Settings: Documents" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
-          item "Help"
     col fill:
       section "Documents":
         text "How the document viewer and a review's rendered side show a document" muted
@@ -146,7 +145,6 @@ window "atm, Settings: View" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
-          item "Help"
     col fill:
       section "View":
         tabs:
@@ -198,7 +196,6 @@ window "atm, Settings: View, Task cards" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
-          item "Help"
     col fill:
       section "View":
         tabs:
@@ -242,7 +239,6 @@ window "atm, Settings: View, Header" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
-          item "Help"
     col fill:
       section "View":
         tabs:
@@ -317,7 +313,6 @@ window "atm, Settings: Features" device=desktop:
           item "Features" chevron
           item "Notifications"
           item "General"
-          item "Help"
     col fill:
       section "Tasks":
         text "Kanban and Task List are always on" muted size=small
@@ -374,7 +369,7 @@ annotation "A group of one thing has its switch on the group's line" target="inb
 - **Turned on**, a feature's tabs are ticked in View and come back where they were in the order; a feature never
   turned on before puts them at the end.
 - **A new user's** features: every group and switch on, except what is *soon*; View's defaults (Kanban only) keep the
-  first look small. Whether some should start off is §4.1.
+  first look small. Whether some should start off is §5.1.
 
 ### 3.5 Notifications and General
 
@@ -390,7 +385,6 @@ window "atm, Settings: Notifications" device=desktop:
           item "Features"
           item "Notifications" chevron
           item "General"
-          item "Help"
     col fill:
       section "Notifications":
         text "When a task starts needing you" muted
@@ -409,41 +403,34 @@ annotation "On the web only: the app updates as tasks change" target="refresh" p
 - **Notifications** shows in the app only; on the web the section says the app does them.
 - **General** keeps the rest: the web's auto-refresh, the version and About.
 
-### 3.6 Help
+## 4. The Help page
 
-```wireframe {alt="Help as a section of its own: its topics down the side of the section, the chosen one's text beside them"}
-window "atm, Settings: Help" device=desktop:
+Help leaves the dialog and becomes **a page of its own, opened as a tab like Settings** (Hakan, CR-336): in the app, a
+tab in Open, the same one each time; on the web, the page at `/help`, Back returning where you were.
+
+```wireframe {alt="The Help page: its topics down the left, the chosen one's text beside them"}
+window "atm, Help" device=desktop:
   row:
     col 200:
       panel:
-        list:
-          item "Look"
-          item "Documents"
-          item "View"
-          item "Features"
-          item "Notifications"
-          item "General"
-          item "Help" chevron
+        list id=topics:
+          item "Getting started" chevron
+          item "Tasks and the board"
+          item "Code reviews"
+          item "Keyboard shortcuts"
     col fill:
-      section "Help":
-        row:
-          col 180:
-            list id=topics:
-              item "Getting started" chevron
-              item "Tasks and the board"
-              item "Code reviews"
-              item "Keyboard shortcuts"
-          col fill:
-            text "Getting started" bold size=large
-            text "Today's Help, given the room of a page: the same text, its headings as the topics beside it." muted
-annotation "The headings of today's Help, each a topic; the ⋯ menu's Help opens this section" target="topics" position=bottom
+      section "Getting started":
+        text "Today's Help, given the room of a page: the same text, its headings as the topics beside it." muted
+annotation "The headings of today's Help, each a topic, laid out as Settings' sections are" target="topics" position=bottom
 ```
 
-- **Help** is a section of the page (Hakan, CR-336), no longer a dialog: today's Help text (`docs/help.md`), its
-  headings listed as topics beside it.
-- **The ⋯ menu** reaches it directly: *Help* opens the Settings page on this section.
+- **What it shows:** today's Help text (`docs/help.md`), its headings listed as topics on the left, as Settings lists
+  its sections; the chosen one's text on the right, the page scrolling on its own.
+- **How it opens:** the ⋯ menu's *Help* opens it, or shows it if it is open. Its address
+  is a route like Settings', so a link to a topic (`/help#code-reviews`) opens it there.
+- **Gone:** the Help dialog.
 
-## 4. To decide
+## 5. To decide
 
 1. **Features' groups and switches** (§3.4): the right groups, and the right things in each? Should a new user start
    with some off (Timeline, Agents, Live reviews), or everything on and View keeping the first look small?
@@ -454,4 +441,5 @@ annotation "The headings of today's Help, each a topic; the ⋯ menu's Help open
 
 Decided: the sections on the left (Hakan, CR-336); Features as the master switch, with View showing a feature turned
 off grayed, and Customization renamed View (Hakan, CR-336); the same page on the web and in the app, the web's at
-`/settings` (Hakan, CR-336).
+`/settings` (Hakan, CR-336); Help a page of its own, opened as a tab like Settings, and What's new and Help in the ⋯
+menu (Hakan, CR-336).
