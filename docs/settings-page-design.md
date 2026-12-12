@@ -10,7 +10,7 @@ thing people change often: dark, light or system.
 
 - **The small menu** (the ⋯ in the title bar, as today): the mode switch, then *Settings…*. Nothing else.
 - **The Settings page**: one page with every setting, sections down a list on its left, each section a column of
-  labeled rows on its right, a search at the top. A section that needs room (Customization) has tabs inside it.
+  labeled rows on its right, a search at the top. A section that needs room (View) has tabs inside it.
 - **Where it opens:** in the app, a tab in Open, the same one each time (*Settings…* or ⌘, shows it if it is open);
   on the web, the page at `/settings`, Back returning where you were.
 - **Changes apply at once**, as they do today: no Save button. *Show everything* and *Back to the defaults* still ask
@@ -60,7 +60,7 @@ window "atm, Settings" device=desktop:
         list:
           item "Look" chevron
           item "Documents"
-          item "Customization"
+          item "View"
           item "Features"
           item "Notifications"
           item "General"
@@ -104,7 +104,7 @@ window "atm, Settings: Documents" device=desktop:
         list:
           item "Look"
           item "Documents" chevron
-          item "Customization"
+          item "View"
           item "Features"
           item "Notifications"
           item "General"
@@ -122,26 +122,28 @@ window "atm, Settings: Documents" device=desktop:
 annotation "A sample in the chosen style and size, updated as they change" target="sample" position=right
 ```
 
-### 3.3 Customization
+### 3.3 View
 
-Today's Customization dialog, given room: three tabs, each what one part of it chooses.
+Today's Customization dialog, given room and renamed **View**: what the dashboard shows of what is turned on. Three
+tabs, each what one part of it chooses. Features (§3.4) decides what there is to show; View decides how much of it,
+and in what order.
 
-```wireframe {alt="Customization: tabs for Views, Task cards and Header; the Views tab lists a project's tabs, each checked or not, dragged to order"}
-window "atm, Settings: Customization" device=desktop:
+```wireframe {alt="View: tabs for Tabs, Task cards and Header; the Tabs tab lists each view's tabs, each checked or not, dragged to order, those of a feature turned off grayed"}
+window "atm, Settings: View" device=desktop:
   row:
     col 200:
       panel:
         list:
           item "Look"
           item "Documents"
-          item "Customization" chevron
+          item "View" chevron
           item "Features"
           item "Notifications"
           item "General"
     col fill:
-      section "Customization":
+      section "View":
         tabs:
-          tab "Views" active
+          tab "Tabs" active
           tab "Task cards"
           tab "Header"
         row:
@@ -155,9 +157,9 @@ window "atm, Settings: Customization" device=desktop:
               item "⠿ ☐ Inbox"
               item "⠿ ☑ Code Reviews"
               item "⠿ ☐ Documents"
-              item "⠿ ☐ Timeline"
+              item "   Timeline · off in Features" id=off-tab
               item "⠿ ☐ Progress"
-              item "⠿ ☐ Agents"
+              item "   Agents · off in Features"
           col fill:
             text "All Projects" bold
             list:
@@ -165,33 +167,34 @@ window "atm, Settings: Customization" device=desktop:
               item "⠿ ☐ Kanban"
               item "⠿ ☐ Task List"
               item "⠿ ☐ Code Reviews"
-              item "⠿ ☐ Timeline"
+              item "   Timeline · off in Features"
               item "⠿ ☐ Progress"
-              item "⠿ ☐ Agents"
-            checkbox "Overview's timeline strip"
+              item "   Agents · off in Features"
+            text "Overview's timeline strip · off in Features" muted
         separator
         row justify=end:
           button "Show everything"
           button "Back to the defaults"
 annotation "Dragged by ⠿, or ⌥↑ and ⌥↓; one tab always stays" target="project-view" position=bottom
+annotation "A tab of a feature turned off: grayed, not ticked or dragged; 'off in Features' goes to its switch" target="off-tab" position=right
 ```
 
-```wireframe {alt="Customization's Task cards tab: the four chips, each checked or not, dragged to order, each shown as text or color, beside a sample card"}
-window "atm, Settings: Customization, Task cards" device=desktop:
+```wireframe {alt="View's Task cards tab: the four chips, each checked or not, dragged to order, each shown as text or color, beside a sample card"}
+window "atm, Settings: View, Task cards" device=desktop:
   row:
     col 200:
       panel:
         list:
           item "Look"
           item "Documents"
-          item "Customization" chevron
+          item "View" chevron
           item "Features"
           item "Notifications"
           item "General"
     col fill:
-      section "Customization":
+      section "View":
         tabs:
-          tab "Views"
+          tab "Tabs"
           tab "Task cards" active
           tab "Header"
         row:
@@ -219,22 +222,22 @@ annotation "Dragged by ⠿, or ⌥↑ and ⌥↓; a card may show no chip" targe
 annotation "Updated as you choose: Color shows a swatch, its name in the tooltip" target="card" position=right
 ```
 
-```wireframe {alt="Customization's Header tab: the Progress and Activity pills as Hidden, Basic or Advanced, each choice with a picture of the header it gives"}
-window "atm, Settings: Customization, Header" device=desktop:
+```wireframe {alt="View's Header tab: the Progress and Activity pills as Hidden, Basic or Advanced, each choice with a picture of the header it gives"}
+window "atm, Settings: View, Header" device=desktop:
   row:
     col 200:
       panel:
         list:
           item "Look"
           item "Documents"
-          item "Customization" chevron
+          item "View" chevron
           item "Features"
           item "Notifications"
           item "General"
     col fill:
-      section "Customization":
+      section "View":
         tabs:
-          tab "Views"
+          tab "Tabs"
           tab "Task cards"
           tab "Header" active
         text "The Progress and Activity pills in a page's header" bold
@@ -249,24 +252,51 @@ window "atm, Settings: Customization, Header" device=desktop:
 annotation "Each choice a card with a picture of the header it gives; a click applies it" target="pills" position=bottom
 ```
 
-- **Views**: every tab each view can have, in the default order: a project's ten and All Projects' seven. A new
-  user's projects show Kanban only and All Projects its Overview only; the mock shows a user who also turned on Task
-  List and Code Reviews.
+- **Tabs** (today's *Views*, renamed so the section isn't View › Views): every tab each view can have, in the
+  default order: a project's ten and All Projects' seven. A new user's projects show Kanban only and All Projects its
+  Overview only; the mock shows a user who also turned on Task List and Code Reviews, with Timeline and Agents off
+  in Features.
+- **A feature turned off** shows its tabs here grayed, in their place, neither ticked nor draggable, with *off in
+  Features*, a link to its switch. They keep their place and their tick: turned back on, a tab shows as it did.
 - **Task cards**: the chips a card shows (priority, kind, labels, components), in their order, each as text or as
   color, beside a sample card that shows the choice (today's *Task cards* part, ATM-905). The mock shows priority
   and kind turned on; a new user's cards show priority only, as text.
 - **Header**: how the Progress and Activity pills show, hidden, basic (a new user's) or advanced, each with a
   picture of what it looks like (ATM-906).
+- **Header**: a pill whose feature is off (the Progress pill with Progress, the Activity pill with Activity) is gone
+  from the header, and the tab says so under the cards.
 - *Show everything* and *Back to the defaults* stay at the section's foot and still ask first; they reset the three
-  tabs together, as today.
+  tabs together, as today, and never turn a feature on or off.
 
 ### 3.4 Features
 
-**What a feature is** (to agree, §4.1): a part of atm you may not use at all, such as code reviews, the inbox or
-the timeline. Turned off, it is gone everywhere: its tabs in projects and All Projects, its counts in the sidebar and
-the menu's items. Turned on, its tabs come back, at the end of Customization's views, where you can move them.
+**The master switch** for what the dashboard has (Hakan, CR-336): not only tabs, but what each part of atm adds
+anywhere, a count in the sidebar, a menu item, a chip on a card, a pill. View (§3.3) then chooses how much of what is
+on shows, and in what order.
 
-```wireframe {alt="Features: each feature with a line on what it does and a switch"}
+**Features in groups.** Each group is one part of atm, with a switch for the whole and a switch for each thing in it.
+
+| Group | Its switches | What each brings |
+|---|---|---|
+| **Tasks** (always on: no switch for the group) | Kanban and Task List (always on) | the boards |
+| | Dependencies | the Dependencies tab |
+| | Sprints | the Sprint filter, a card's sprint chip, the sprint markers and table in Progress |
+| | Releases | the release view and its chips |
+| | Components | the Components chip on cards (View's Task cards), the components table in Progress |
+| **Code reviews** | Reviews view | the Code Reviews tab in both views, its count, a card's review chip and its link |
+| | Live reviews | reviewing your working copy as it is being made |
+| | Review metrics (soon) | shown, grayed, *soon* |
+| | Agent reviews (soon) | shown, grayed, *soon* |
+| **Inbox** | Inbox view | the Inbox tab and its count |
+| **Documents** | Documents view | the Documents tab; a link in task text still opens the document viewer |
+| **Timeline** | Project timeline | a project's Timeline tab |
+| | All Projects' timeline | All Projects' Timeline tab, its Overview's timeline strip |
+| **Analysis** | Progress | the Progress tab and the header's Progress pill |
+| | Forecasts | the forecast lines in Progress and on the pill |
+| | Activity | the header's Activity pill and its deep dive |
+| | Agents | the Agents tab in both views |
+
+```wireframe {alt="Features: each group with a switch for the whole, and under it a switch for each thing it brings; Code reviews' two coming ones grayed with soon"}
 window "atm, Settings: Features" device=desktop:
   row:
     col 200:
@@ -274,35 +304,67 @@ window "atm, Settings: Features" device=desktop:
         list:
           item "Look"
           item "Documents"
-          item "Customization"
+          item "View"
           item "Features" chevron
           item "Notifications"
           item "General"
     col fill:
-      section "Features":
+      section "Tasks":
+        text "Kanban and Task List are always on" muted size=small
+        toggle "Dependencies" on
+        toggle "Sprints" on
+        toggle "Releases" on
+        toggle "Components" off
+      section "Code reviews":
         row justify=between:
-          text "Code reviews: review an agent's work, comment and decide"
+          text "Review an agent's work, comment and decide" muted
+          toggle "" on id=group
+        toggle "Reviews view" on
+        toggle "Live reviews" on
+        row:
+          text "Review metrics" muted
+          text "soon" muted size=small
+        row:
+          text "Agent reviews" muted
+          text "soon" muted size=small
+      section "Inbox" id=inbox:
+        row justify=between:
+          text "Notes for later, triaged into tasks" muted
           toggle "" on
+      section "Documents":
         row justify=between:
-          text "Inbox: notes for later, triaged into tasks"
-          toggle "" on id=inbox
-        row justify=between:
-          text "Documents: the project's Markdown files"
+          text "The project's Markdown files" muted
           toggle "" on
+      section "Timeline":
         row justify=between:
-          text "Timeline: sprints and releases over time"
+          text "Sprints and releases over time" muted
           toggle "" off
+        text "Project timeline" muted
+        text "All Projects' timeline" muted
+      section "Analysis":
         row justify=between:
-          text "Progress and analysis: charts and forecasts"
+          text "Charts, forecasts and who is doing what" muted
           toggle "" on
-        row justify=between:
-          text "Agents: what each agent is doing"
-          toggle "" off
-        row justify=between:
-          text "Dependency graph"
-          toggle "" off
-annotation "Off: its tabs, counts and menu items gone everywhere; a link to it still opens it, as a tab not shown does" target="inbox" position=bottom
+        toggle "Progress" on
+        toggle "Forecasts" on
+        toggle "Activity" on
+        toggle "Agents" off
+annotation "The group's switch: off grays its switches and keeps what they were, so on brings them back" target="group" position=right
+annotation "A group of one thing has its switch on the group's line" target="inbox" position=left
 ```
+
+- **The group's switch** turns the whole part off; its own switches gray out and keep their setting, so turning the
+  group on again restores them (Timeline above). A group with one thing (Inbox, Documents) is one switch.
+- **Coming features** are listed grayed with *soon*, so people know they are planned; they can't be turned on.
+- **Off is what the dashboard shows, never what atm does.** No task, review or note is deleted or changed, and agents
+  work as before. Where that matters, the switch says so: turning Reviews view off in a project whose tasks are
+  reviewed warns that its reviews will wait with no place here to decide them.
+- **A link to something turned off** (an address, a review named in a note) still opens it, with a bar: *Code reviews
+  are off · Turn on*.
+- **Turned on**, a feature's tabs are ticked in View and come back where they were in the order; a feature never
+  turned on before puts them at the end.
+- **A new user's** features: every group and switch on, except what is *soon*; View's defaults (Kanban only) keep the
+  first look small. Whether some should start off is §4.1.
 
 ### 3.5 Notifications and General
 
@@ -314,7 +376,7 @@ window "atm, Settings: Notifications" device=desktop:
         list:
           item "Look"
           item "Documents"
-          item "Customization"
+          item "View"
           item "Features"
           item "Notifications" chevron
           item "General"
@@ -341,8 +403,13 @@ annotation "On the web only: the app updates as tasks change" target="refresh" p
 
 ## 4. To decide
 
-1. **Features:** is the list in §3.4 what you mean by features: the parts of atm a user may not use, each switching
-   its tabs off everywhere? If so, Customization's *Views* only orders and hides tabs of the features turned on.
-2. **The sections on the left**, as macOS's and VS Code's settings do, or as tabs across the top?
-3. **The search** at the top of the list: worth it with about fifteen settings, or later?
+1. **Features' groups and switches** (§3.4): the right groups, and the right things in each? Should a new user start
+   with some off (Timeline, Agents, Live reviews), or everything on and View keeping the first look small?
+2. **Per user or per project:** features as drawn are yours, for every project, as View is. A project that never
+   reviews could turn Code reviews off for itself instead; that is a project setting, kept in its task file, for
+   everyone working on it. Per user now, per project later?
+3. **The search** at the top of the list: worth it with about twenty settings, or later?
 4. **On the web**, the same page at `/settings`, or the web keeps the ⋯ popup and only the app gets the page?
+
+Decided: the sections on the left (Hakan, CR-336); Features as the master switch, with View showing a feature turned
+off grayed, and Customization renamed View (Hakan, CR-336).
