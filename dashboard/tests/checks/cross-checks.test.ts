@@ -2,7 +2,7 @@
 // lists in its Rust crates, the skills' rules, the workspace's Cargo.toml and changelog and the built page (the packs
 // the build ships: pack-pins.test.ts). Each is the repository read, so it is a check, not a unit test of the module
 // that assumes it.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildId } from '../../build/build-id';
 import { readPluginInfo } from '../../build/plugin-info.ts';
@@ -43,8 +43,11 @@ describe('the workspace’s Cargo.toml and changelog', () => {
 });
 
 describe('what the build made', () => {
-  it('the built dashboard carries its own build ID', () => {
-    const html = readFileSync(new URL('../../dist/tasks-dashboard.html', import.meta.url), 'utf8');
+  // Only once the page is built: CI's lint job runs the checks before its build (finish-page.test.ts checks the
+  // stamping itself either way)
+  const built = new URL('../../dist/tasks-dashboard.html', import.meta.url);
+  it.skipIf(!existsSync(built))('the built dashboard carries its own build ID', () => {
+    const html = readFileSync(built, 'utf8');
     const id = /<meta name="atm-dashboard-build" content="([0-9a-f]{12})"/.exec(html)?.[1];
     expect(id).toBe(buildId(html));
   });
