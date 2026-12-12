@@ -17134,13 +17134,13 @@
       "description": "The README is written for macOS: its Quick Start is Homebrew only, the app is described for macOS only (with a stale file name, `atm.app`), and Windows and Linux users have no steps. Its Development section lists a few scripts but not the prerequisites per platform, the cargo-make tasks, or how to build and run the app.\n\n- **Getting started:** install steps per platform (macOS, Linux, Windows), then the skills.\n- **The app:** macOS from the cask or the DMG; Linux and Windows built from source (no release for them yet), with what doesn't work there yet (updates, deep links).\n- **Developers:** prerequisites per platform (Rust from `rust-toolchain.toml`, Node.js and pnpm at CI's version, WebKitGTK on Linux, the MSVC build tools on Windows), building atm and the app, the dev server, the tests and the cargo-make tasks, with links to `AGENTS.md` and the guides.\n- **Stale bits found on the way:** the eighth skill (`atm-triage-inbox`), command names that moved (`atm project workflow`, `atm db archive`), the coverage threshold text.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "README.md"
       ],
       "created_at": "2026-12-12T21:43:08Z",
-      "updated_at": "2026-12-12T21:43:10Z",
+      "updated_at": "2026-12-12T21:46:06Z",
       "created_by": "claude:9e6d9d56",
       "updated_by": "claude:9e6d9d56",
       "sprint_history": [
@@ -17155,7 +17155,24 @@
         "docs"
       ],
       "started_at": "2026-12-12T21:43:10Z",
-      "started_by": "claude:9e6d9d56"
+      "started_by": "claude:9e6d9d56",
+      "commit": "6119a3d6f49894d96d9b120f91056dabd8110e04",
+      "code_reviews": [
+        {
+          "id": "01a26c38-6bde-71c6-8ad8-b491214024d0",
+          "ref": "CR-346"
+        }
+      ],
+      "review_requested_at": "2026-12-12T21:46:06Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-12T21:46:06Z",
+          "kind": "review",
+          "text": "CR-346: README: getting started per platform, the app on each, a developer section",
+          "by": "claude:9e6d9d56"
+        }
+      ]
     }
   ]
 }
