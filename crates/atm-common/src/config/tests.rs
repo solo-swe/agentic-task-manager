@@ -1,8 +1,6 @@
 //! The config file's lines, its keys and their variables, where the file is, and what is refused, in a folder of the
 //! test's own (never the user's: a `FakeEnvironment` names no config folder).
 
-use std::path::Path;
-
 use super::{ConfigFile, ConfigValues, valid_key, variable_name};
 use crate::scratch::Scratch;
 use crate::{Error, FakeEnvironment};
@@ -91,7 +89,9 @@ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
     let named = FakeEnvironment::of(&[("ATM_CONFIG", file.to_str().unwrap())]);
     let config = ConfigFile::read_in(&named).unwrap();
     assert_eq!(config.file.as_deref(), Some(file.as_path()));
-    let home = Path::new("/home/ana");
+    // Absolute on every platform (`/home/ana` isn't on Windows)
+    let home = dir.join("home");
+    let home = home.as_path();
     assert_eq!(
         config.path("state.dir", Some(home)),
         Some(dir.join("conf/state")),
