@@ -8,7 +8,7 @@ thing people change often: dark, light or system.
 
 ## 1. In short
 
-- **The small menu** (the ⋯ in the title bar, as today): the mode switch, then *Settings…*. Nothing else.
+- **The small menu** (the ⋯ in the title bar, as today): the mode switch, then *Settings…*, *What's new* and *Help*.
 - **The Settings page**: one page with every setting, sections down a list on its left, each section a column of
   labeled rows on its right, a search at the top. A section that needs room (View) has tabs inside it.
 - **Where it opens:** in the app, a tab in Open, the same one each time (*Settings…* or ⌘, shows it if it is open);
@@ -19,7 +19,7 @@ thing people change often: dark, light or system.
 
 ## 2. The small menu
 
-```wireframe {alt="The ⋯ menu, open under the title bar: the Dark, Light and System switch, then Settings…"}
+```wireframe {alt="The ⋯ menu, open under the title bar: the Dark, Light and System switch, then Settings…, What's new and Help"}
 window "atm, the ⋯ menu" device=desktop:
   header:
     row justify=between:
@@ -35,12 +35,16 @@ window "atm, the ⋯ menu" device=desktop:
           button "▭ System"
         separator
         button "Settings…   ⌘," id=open
+        button "What's new"
+        button "Help" id=help
         text "Updates as tasks change · last loaded 23:14" muted size=small
 annotation "Opens the Settings page in a tab of its own (one only), or shows it" target="open" position=left
 annotation "As today: the title bar's ⋯, in the app and on the web" target="more" position=bottom
+annotation "Opens the Settings page on its Help section (§3.6)" target="help" position=left
 ```
 
 - The mode is the only setting here: people switch it by the time of day, the rest is set once.
+- *What's new* opens today's What's new; *Help* opens the Settings page on Help (Hakan, CR-336).
 - On the web, the *last loaded* line stays here too: it says whether what you see is fresh, which belongs next to the
   page, not in Settings.
 
@@ -64,6 +68,7 @@ window "atm, Settings" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "Help"
     col fill:
       section "Look":
         text "Mode" bold
@@ -108,6 +113,7 @@ window "atm, Settings: Documents" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "Help"
     col fill:
       section "Documents":
         text "How the document viewer and a review's rendered side show a document" muted
@@ -140,6 +146,7 @@ window "atm, Settings: View" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "Help"
     col fill:
       section "View":
         tabs:
@@ -191,6 +198,7 @@ window "atm, Settings: View, Task cards" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "Help"
     col fill:
       section "View":
         tabs:
@@ -234,6 +242,7 @@ window "atm, Settings: View, Header" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "Help"
     col fill:
       section "View":
         tabs:
@@ -308,6 +317,7 @@ window "atm, Settings: Features" device=desktop:
           item "Features" chevron
           item "Notifications"
           item "General"
+          item "Help"
     col fill:
       section "Tasks":
         text "Kanban and Task List are always on" muted size=small
@@ -380,6 +390,7 @@ window "atm, Settings: Notifications" device=desktop:
           item "Features"
           item "Notifications" chevron
           item "General"
+          item "Help"
     col fill:
       section "Notifications":
         text "When a task starts needing you" muted
@@ -389,17 +400,48 @@ window "atm, Settings: Notifications" device=desktop:
         row:
           toggle "Auto-refresh (the web)" on id=refresh
           combo "every" value="5 s"
-        text "atm 0.49.0 · up to date" muted
         row:
-          button "What's new"
+          text "atm 0.49.0 · up to date" muted
           button "About"
-          button "Help"
 annotation "On the web only: the app updates as tasks change" target="refresh" position=bottom
 ```
 
 - **Notifications** shows in the app only; on the web the section says the app does them.
-- **General** keeps the rest: the web's auto-refresh, the version, and what the ⋯ menu's About, Help and What's
-  new lead to.
+- **General** keeps the rest: the web's auto-refresh, the version and About.
+
+### 3.6 Help
+
+```wireframe {alt="Help as a section of its own: its topics down the side of the section, the chosen one's text beside them"}
+window "atm, Settings: Help" device=desktop:
+  row:
+    col 200:
+      panel:
+        list:
+          item "Look"
+          item "Documents"
+          item "View"
+          item "Features"
+          item "Notifications"
+          item "General"
+          item "Help" chevron
+    col fill:
+      section "Help":
+        row:
+          col 180:
+            list id=topics:
+              item "Getting started" chevron
+              item "Tasks and the board"
+              item "Code reviews"
+              item "Keyboard shortcuts"
+          col fill:
+            text "Getting started" bold size=large
+            text "Today's Help, given the room of a page: the same text, its headings as the topics beside it." muted
+annotation "The headings of today's Help, each a topic; the ⋯ menu's Help opens this section" target="topics" position=bottom
+```
+
+- **Help** is a section of the page (Hakan, CR-336), no longer a dialog: today's Help text (`docs/help.md`), its
+  headings listed as topics beside it.
+- **The ⋯ menu** reaches it directly: *Help* opens the Settings page on this section.
 
 ## 4. To decide
 
