@@ -15781,13 +15781,13 @@
       "description": "Asked by Hakan (2026-12-11): Settings and Customization become **one full tab**, properly laid out, instead of the ⋯ popup (the web app), the sheet (the app) and the Customization dialog.\n\n## What stays small\n- A small menu keeps the **mode switch** (Dark | Light | System) and a **Settings…** item.\n- Settings… opens the Settings page as a tab: in the app, a tab in Open (or the one already open); on the web, the page at its own address.\n\n## The Settings page\nEverything else, in one screen with **sections**, and tabs inside it where a section needs room:\n- **Look:** theme, mode, the document style and text size.\n- **Notifications:** what needs you, on the app's icon and as notifications (the app).\n- **Customization:** the views and their tabs, task cards' chips, the pills, Show everything and Back to the defaults (today's Customization dialog, ATM-903, ATM-905, ATM-906).\n- **Features:** enabling and disabling features.\n- The rest of today's settings: auto-refresh on the web, About, the version.\n\n## Start with a UI mock\nA wireframe of the page in the design doc (`docs/ui-simplification-design.md`, or a short design doc of its own), with the small menu and the page's sections. It is reviewed with the user before any code.\n\n## Then\n- The page's address (a route, `lib/address.ts`), and how it opens and stays a single tab in the app.\n- The ⋯ menu and the app's Settings… (⌘,) open it.\n- The Customization dialog and the settings sheet go.\n\n## Tests\n- Unit and component tests for the page's sections and the small menu.\n- e2e: Settings… opens the tab, each section changes what it says, and the mode switch stays in the menu.\n- Screenshots regenerated in the release task.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a264dc-5fa5-71c1-9cc8-ee299b4837b6"
       ],
       "files": [],
       "created_at": "2026-12-11T22:51:42Z",
-      "updated_at": "2026-12-12T08:11:37Z",
+      "updated_at": "2026-12-12T08:17:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15847,6 +15847,18 @@
           "kind": "review",
           "text": "CR-341: ATM-964 finished: the tests on the Settings and Help pages, and the docs",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T08:16:53Z",
+          "kind": "note",
+          "text": "Approved: in CR-341 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T08:17:03Z",
+          "kind": "outcome",
+          "text": "Settings and Help are pages, approved in CR-340 and CR-341. Screenshots get regenerated in the release task, and ATM-969 makes the Sprints, Releases and Forecasts switches work.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-12T07:49:42Z",
@@ -15875,10 +15887,16 @@
           "from": "2026-12-12T07:49:09Z",
           "to": "2026-12-12T07:49:18Z",
           "outcome": "approved"
+        },
+        {
+          "from": "2026-12-12T08:11:37Z",
+          "to": "2026-12-12T08:16:53Z",
+          "outcome": "approved"
         }
       ],
       "review_requested_at": "2026-12-12T08:11:37Z",
-      "review_state": "waiting"
+      "completed_at": "2026-12-12T08:17:03Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26772-25fe-702b-9f99-f3d00a8b39d0",

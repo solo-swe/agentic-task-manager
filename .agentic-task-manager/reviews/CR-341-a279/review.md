@@ -2,12 +2,12 @@
 id = "01a2694e-bb2e-702b-9d47-2b3f8b8aa279"
 number = 341
 title = "ATM-964 finished: the tests on the Settings and Help pages, and the docs"
-status = "open"
+status = "approved"
 tasks = ["ATM-964"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-12T08:11:37Z
-updated = 2026-12-12T08:11:37Z
+updated = 2026-12-12T08:16:53Z
 +++
 
 The rest of ATM-964 after CR-340's approval: the tests moved to the Settings and Help pages, and the docs.
