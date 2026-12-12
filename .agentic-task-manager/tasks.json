@@ -15580,7 +15580,7 @@
       ],
       "files": [],
       "created_at": "2026-12-11T22:51:42Z",
-      "updated_at": "2026-12-12T04:05:41Z",
+      "updated_at": "2026-12-12T04:09:11Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15591,7 +15591,7 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 964,
-      "commit": "c9736b7ee9b90c38eefae7a2b8fe7da0278bdc51",
+      "commit": "8bf50bc148e35cf010637cac1d8ca41d3480f1b3",
       "notes": [
         {
           "at": "2026-12-11T23:24:43Z",
@@ -15603,6 +15603,12 @@
           "at": "2026-12-12T02:04:01Z",
           "kind": "review",
           "text": "CR-336: Settings as a page (ATM-964): the mock, to review before any code",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T04:09:11Z",
+          "kind": "note",
+          "text": "Scope grew in CR-336: Help becomes a page of its own at /help, opened as a tab like Settings, and the Help dialog goes. Features are master switches with finer ones, and Customization is renamed View. See docs/settings-page-design.md.",
           "by": "claude:04883633"
         }
       ],

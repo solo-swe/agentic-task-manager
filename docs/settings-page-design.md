@@ -16,7 +16,7 @@ thing people change often: dark, light or system.
 - **Changes apply at once**, as they do today: no Save button. *Show everything* and *Back to the defaults* still ask
   first.
 - **Help** becomes a page of its own too, opened as a tab the same way (§4).
-- **Gone:** the ⋯ popup's controls, the settings sheet, the Customization dialog and the Help dialog.
+- **Gone:** the ⋯ popup's controls, the settings sheet, the Customization dialog, and the Help and About dialogs.
 
 ## 2. The small menu
 
@@ -69,6 +69,7 @@ window "atm, Settings" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "About"
     col fill:
       section "Look":
         text "Mode" bold
@@ -113,6 +114,7 @@ window "atm, Settings: Documents" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "About"
     col fill:
       section "Documents":
         text "How the document viewer and a review's rendered side show a document" muted
@@ -145,6 +147,7 @@ window "atm, Settings: View" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "About"
     col fill:
       section "View":
         tabs:
@@ -196,6 +199,7 @@ window "atm, Settings: View, Task cards" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "About"
     col fill:
       section "View":
         tabs:
@@ -239,6 +243,7 @@ window "atm, Settings: View, Header" device=desktop:
           item "Features"
           item "Notifications"
           item "General"
+          item "About"
     col fill:
       section "View":
         tabs:
@@ -313,6 +318,7 @@ window "atm, Settings: Features" device=desktop:
           item "Features" chevron
           item "Notifications"
           item "General"
+          item "About"
     col fill:
       section "Tasks":
         text "Kanban and Task List are always on" muted size=small
@@ -373,7 +379,7 @@ annotation "A group of one thing has its switch on the group's line" target="inb
 
 ### 3.5 Notifications and General
 
-```wireframe {alt="Notifications in the app: the count on the icon and the notifications; General: auto-refresh on the web, and About"}
+```wireframe {alt="Notifications in the app: the count on the icon and the notifications; General: auto-refresh on the web"}
 window "atm, Settings: Notifications" device=desktop:
   row:
     col 200:
@@ -385,6 +391,7 @@ window "atm, Settings: Notifications" device=desktop:
           item "Features"
           item "Notifications" chevron
           item "General"
+          item "About"
     col fill:
       section "Notifications":
         text "When a task starts needing you" muted
@@ -394,14 +401,38 @@ window "atm, Settings: Notifications" device=desktop:
         row:
           toggle "Auto-refresh (the web)" on id=refresh
           combo "every" value="5 s"
-        row:
-          text "atm 0.49.0 · up to date" muted
-          button "About"
 annotation "On the web only: the app updates as tasks change" target="refresh" position=bottom
 ```
 
 - **Notifications** shows in the app only; on the web the section says the app does them.
-- **General** keeps the rest: the web's auto-refresh, the version and About.
+- **General** keeps the rest: the web's auto-refresh.
+
+### 3.6 About
+
+```wireframe {alt="About as a section of its own: atm's name and version, whether it is up to date, and what today's About dialog shows"}
+window "atm, Settings: About" device=desktop:
+  row:
+    col 200:
+      panel:
+        list:
+          item "Look"
+          item "Documents"
+          item "View"
+          item "Features"
+          item "Notifications"
+          item "General"
+          item "About" chevron
+    col fill:
+      section "About":
+        text "atm" bold size=large
+        text "0.49.0 · up to date" muted id=version
+        text "What today's About dialog shows: the description, author, license and repository"
+        button "What's new"
+annotation "In the app: an update, when there is one, with its button" target="version" position=right
+```
+
+- **About** is a section of its own, last on the left (Hakan, CR-336): today's About dialog, with the version, which
+  leaves General. The About dialog goes.
 
 ## 4. The Help page
 
@@ -442,4 +473,4 @@ annotation "The headings of today's Help, each a topic, laid out as Settings' se
 Decided: the sections on the left (Hakan, CR-336); Features as the master switch, with View showing a feature turned
 off grayed, and Customization renamed View (Hakan, CR-336); the same page on the web and in the app, the web's at
 `/settings` (Hakan, CR-336); Help a page of its own, opened as a tab like Settings, and What's new and Help in the ⋯
-menu (Hakan, CR-336).
+menu (Hakan, CR-336); About a section of its own on the left (Hakan, CR-336).
