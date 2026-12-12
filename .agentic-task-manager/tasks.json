@@ -8434,7 +8434,7 @@
       "description": "From [atm over corridor](docs/remote-bridge-design.md) §2 and §6.\n\n## Change\n- `crates/atm-corridor-protocol`, on `atm-common`'s types: `AtmProtocol` implementing `corridor::Protocol` (`NAME` `atm`, `VERSION` 1), and `Call`, `Reply`, `Watch`, `Change` with one variant per row of §6 (projects, search, tasks, stats, timeline, claims, worktrees, logo, documents and files, reviews and their changes, the inbox and its changes, live changes). A reply is the JSON view the matching route answers with.\n- The corridor dependency: by git, pinned to a commit, until corridor 0.1.0 is on crates.io; `cargo deny` approves it.\n\n## Tests\nSerialization round trips for every variant; a test that every row of §6 has its variant.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "f74be132:01a23587-2d96-73e1-9956-ae9ca920b0d4",
         "f74be132:01a23587-2d96-73e1-9956-ae9d7df338bf"
@@ -8445,9 +8445,9 @@
         "deny.toml"
       ],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:18Z",
+      "updated_at": "2026-12-12T10:50:38Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -8456,7 +8456,16 @@
       ],
       "sprint": "Remote Projects",
       "review": "async",
-      "number": 857
+      "number": 857,
+      "skipped_at": "2026-12-12T10:50:38Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:38Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-6617ad1ef2fe",
@@ -8469,7 +8478,7 @@
       "description": "From [atm over corridor](docs/remote-bridge-design.md) §3 and §6.\n\n## Change\n- `atm corridor`: a CLI command that calls `corridor::host::run` with atm's `Handler`, a stdio program, never a server.\n- The handler maps each `Call` to the atm-lib function behind the matching REST route or app command, with the same checks (documents' path refusals, the review rules, the inbox's agent rule); changes act as the SSH user, never an agent.\n- Subscriptions from atm-lib's watcher: tasks, reviews, inbox and claims per project, and the machine's project list.\n- `docs/agent/` lists the command as one agents never run.\n\n## Tests\nThe handler with a fake atm-lib behind a trait: each call, each refusal, the recorded author on changes. The CLI suite (`tests/scripts/`): `atm corridor` started as corridor starts it (preamble, HELLO, exit codes).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-66166f09ece9",
         "f74be132:01a23587-2d96-73e1-9956-ae9f8282d4bc"
@@ -8481,9 +8490,9 @@
         "docs/agent/"
       ],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:53:18Z",
+      "updated_at": "2026-12-12T10:50:38Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -8496,6 +8505,15 @@
       "components": [
         "cli",
         "docs"
+      ],
+      "skipped_at": "2026-12-12T10:50:38Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:38Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -8509,7 +8527,7 @@
       "description": "From [atm over corridor](docs/remote-bridge-design.md) §1 and §3.3.\n\n## Change\n- One `corridor::Client<AtmProtocol>` per remote machine in the app; the app's commands answer from it when the project is remote, with the same views as for a local project.\n- Remote builds of `atm` from atm's release on first need, checked against `SHA256SUMS` and cached (`HostProgram::release`).\n- The connection's state exposed to the page as an event, for ATM-822's screens.\n\n## Tests\nThrough corridor's `Local` transport on a temporary project: each use case of §6 once, a subscription told of a task change, a reconnect yielding `Resubscribed`.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-6617ad1ef2fe"
       ],
@@ -8517,9 +8535,9 @@
         "app/src-tauri/src/"
       ],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:28Z",
+      "updated_at": "2026-12-12T10:50:38Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -8528,7 +8546,16 @@
       ],
       "sprint": "Remote Projects",
       "review": "async",
-      "number": 859
+      "number": 859,
+      "skipped_at": "2026-12-12T10:50:38Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:38Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a2357e-6ea4-7030-a464-661914ab01a3",
@@ -8541,7 +8568,7 @@
       "description": "From [atm over corridor](docs/remote-bridge-design.md) §5: the entry *remote projects over corridor* in `docs/security-architecture.md`, with its checks pointing at the handler's tests (refusals, the recorded author) and the strict decoding of replies (malformed and oversized refused); corridor's own checks referenced to its README.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a2357e-6ea4-7030-a464-6617ad1ef2fe",
         "01a2357e-6ea4-7030-a464-661847b72354"
@@ -8550,9 +8577,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-02T06:43:28Z",
-      "updated_at": "2026-12-02T06:43:33Z",
+      "updated_at": "2026-12-12T10:50:39Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -8564,6 +8591,15 @@
       "number": 860,
       "components": [
         "docs"
+      ],
+      "skipped_at": "2026-12-12T10:50:39Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:39Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9073,7 +9109,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §2.\n\n## Change\n- `machines.json` in atm's state folder: `id` (letters, digits, `-`, at most 32, unique), `name`, `host`, optional `user` and `port`, the `route` found (`ssh` or `tailscale`), `added_at`; written atomically under the folder's lock. No credentials, no host keys.\n- A workspace's `projects` gain two entry kinds: one remote project (`machine`, `id`, `name`, `path`, keyed by machine and path) and all of a machine's (`machine`, `all: true`).\n- atm-lib operations to list, add, rename and remove machines and remote entries; removing a machine removes its entries from every workspace.\n- The schemas, multi-project-api.md §5 and a note in ADR-003.\n\n## Tests\nUnit tests for each check (an ID outside the pattern, a duplicate, a host, user or port that isn't one), each entry kind, removing a machine with entries in several workspaces. An older atm's reading of a file with the new entries skips them (checked against the current reader before the change).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/",
@@ -9082,9 +9118,9 @@
         "docs/adr/ADR-003-workspaces.md"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:43Z",
+      "updated_at": "2026-12-12T10:50:39Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9097,6 +9133,15 @@
       "components": [
         "api",
         "docs"
+      ],
+      "skipped_at": "2026-12-12T10:50:39Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:39Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9110,7 +9155,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §7.\n\n## Change\n- Tauri commands `list_machines`, `add_machine`, `rename_machine`, `remove_machine`, `machine_projects`, `add_remote_projects`, each an atm-lib call on the user's action (I27's row in `docs/security-architecture.md`); `build.rs`'s manifest and the bindings.\n- The project commands (`project_tasks`, `document`, reviews, inbox, …) answer for a remote project through its machine's corridor client (ATM-859), with the same views.\n- The connection's state as an event per machine.\n\n## Tests\nEach command with a fake atm-lib and a fake client: each answer and refusal; a remote project's command routed to its machine.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-14058415bf1c",
         "01a2357e-6ea4-7030-a464-661847b72354"
@@ -9120,9 +9165,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:44Z",
+      "updated_at": "2026-12-12T10:50:39Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9134,6 +9179,15 @@
       "number": 868,
       "components": [
         "docs"
+      ],
+      "skipped_at": "2026-12-12T10:50:39Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:39Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9148,7 +9202,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §3.2 and §3.3.\n\n## Change\n- Host, user (optional) and port (optional); suggestions under the host field from the tailnet and `~/.ssh/config`, each asked once with a limit of about 300 ms, left out silently when missing or slow.\n- The route found by corridor's `Target::host` (corridor's COR-IN-1), never chosen by the user.\n- The first connection's steps in place: confirming an unknown host key's fingerprint, the approval page for Tailscale's check mode, setting atm up with its progress; each failure with what to do.\n- Bits UI dialog, design tokens.\n\n## Tests\nComponent tests for each step and failure with a stubbed app API; suggestions arriving late or never.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-14065d6104bd"
       ],
@@ -9156,9 +9210,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:44Z",
+      "updated_at": "2026-12-12T10:50:39Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9170,6 +9224,15 @@
       "number": 869,
       "components": [
         "dashboard"
+      ],
+      "skipped_at": "2026-12-12T10:50:39Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:39Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9184,7 +9247,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §3.1 and §3.4.\n\n## Change\n- *Add project…* (the Workspaces screen's popover, ATM-844) gains *From another machine…* and the list of machines already added, in the app only.\n- Choosing projects: *All projects on <machine>, now and later*, or a checklist of its projects (one already in the workspace shown checked and disabled); a machine with none says how atm registers one there.\n\n## Tests\nComponent tests: all, some, none to choose, one already there; the webapp without the entry.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-1407b1ae9c01",
         "01a2353b-14d9-76fc-ad62-95b9d2ecfef3"
@@ -9193,9 +9256,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:45Z",
+      "updated_at": "2026-12-12T10:50:39Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9207,6 +9270,15 @@
       "number": 870,
       "components": [
         "dashboard"
+      ],
+      "skipped_at": "2026-12-12T10:50:39Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:39Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9221,7 +9293,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §5.1 and §5.2.\n\n## Change\n- `ATM @ build-box` with the machine's icon wherever a project's name shows (tabs, the project chooser, cards, lanes, search).\n- The states: a quiet *Connecting…* line, the approval banner, *offline · retrying in N s* with *Retry now*, the failure page; the last answer kept in memory only, dimmed and read-only; a change in flight that may not have been made says so and reloads.\n- *Show in Finder* and *Open in editor* become *Copy path on <machine>*; a link to a file outside the project doesn't open.\n\n## Tests\nComponent tests for each state; an e2e spec with the app API stubbed for a remote project.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-14065d6104bd"
       ],
@@ -9229,9 +9301,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:45Z",
+      "updated_at": "2026-12-12T10:50:39Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9243,6 +9315,15 @@
       "number": 871,
       "components": [
         "dashboard"
+      ],
+      "skipped_at": "2026-12-12T10:50:39Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:39Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9256,7 +9337,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §5.3: `/projects/<id>@<machine>/…` read and written by `dashboard/src/lib/address.ts` (`PAGE_PATH`), and accepted by atm-api's `pages.rs`; multi-project-api.md §2.7 updated. A link to a machine that isn't listed opens a page saying so, with *Add a machine*.\n\n## Tests\nUnit tests of reading and writing the addresses (with and without a workspace prefix, a machine ID outside the pattern refused); `pages.rs` tests; an e2e spec following such a link.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-140962f608c8"
       ],
@@ -9266,9 +9347,9 @@
         "docs/multi-project-api.md"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:46Z",
+      "updated_at": "2026-12-12T10:50:40Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9282,6 +9363,15 @@
         "dashboard",
         "api",
         "docs"
+      ],
+      "skipped_at": "2026-12-12T10:50:40Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:40Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9295,7 +9385,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §5.4: the Projects overview, the Board, Agents, Progress, the timeline and search merge each machine's answers with the local projects; an offline machine's projects are left out with a line saying so.\n\n## Tests\nComponent and e2e tests with one local and two remote projects, one machine offline.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-140962f608c8"
       ],
@@ -9303,9 +9393,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:46Z",
+      "updated_at": "2026-12-12T10:50:40Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9317,6 +9407,15 @@
       "number": 873,
       "components": [
         "dashboard"
+      ],
+      "skipped_at": "2026-12-12T10:50:40Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:40Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9332,7 +9431,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §4 and §6: a *Machines* section under the workspaces on the Workspaces screen (ATM-844), each machine's connection (route, atm version, platform), *Reconnect* (which finds the route again), *Rename*, the workspaces using it, and *Remove machine…* with its confirmation (its entries leave every workspace, its host key is forgotten, and it says how to delete atm's files on the machine).\n\n## Tests\nComponent tests for each part; removing a machine used in two workspaces.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-14065d6104bd",
         "01a2353b-14d9-76fc-ad62-95b9d2ecfef3"
@@ -9341,9 +9440,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:47Z",
+      "updated_at": "2026-12-12T10:50:40Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9355,6 +9454,15 @@
       "number": 874,
       "components": [
         "dashboard"
+      ],
+      "skipped_at": "2026-12-12T10:50:40Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:40Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9368,7 +9476,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §8: `atm serve` lists a workspace's remote entries as *on <machine>: open it in the app*, without their pages, and connects nowhere. The workspace routes' answers carry the entry's machine.\n\n## Tests\nRoute tests with a workspace holding remote entries; an e2e spec in the webapp.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-14058415bf1c"
       ],
@@ -9377,9 +9485,9 @@
         "dashboard/src/lib/"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:48Z",
+      "updated_at": "2026-12-12T10:50:40Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9392,6 +9500,15 @@
       "components": [
         "dashboard",
         "api"
+      ],
+      "skipped_at": "2026-12-12T10:50:40Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:40Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9406,7 +9523,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §8.\n\n## Change\n- `atm machine list [--json]`, `atm machine add <host> [--user] [--port] [--name]` (connects, finds the route, confirms an unknown host key's fingerprint on the terminal, sets atm up, prints a check-mode approval URL), `atm machine projects <machine>`, `atm machine rename`, `atm machine remove`.\n- `atm workspace add-project --machine <machine> (<id> | --all) [<workspace>]`; `atm workspace projects` lists remote entries with their machine.\n- The same atm-lib calls as the app's commands. `docs/agent/` lists them as the user's to run (no skill pre-approves them).\n\n## Tests\nCLI scenarios for list, rename, remove and the workspace commands (with a fake connection for add and projects); unit tests of the argument checks.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-14058415bf1c",
         "01a2357e-6ea4-7030-a464-661847b72354"
@@ -9417,9 +9534,9 @@
         "tests/scripts/"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:48Z",
+      "updated_at": "2026-12-12T10:50:40Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9432,6 +9549,15 @@
       "components": [
         "cli",
         "docs"
+      ],
+      "skipped_at": "2026-12-12T10:50:40Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:40Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -9445,7 +9571,7 @@
       "description": "From [the remote projects design](docs/remote-projects-design.md) §9: the entry *machines and remote projects* in `docs/security-architecture.md`, with its checks: host, user and port validated and passed to `ssh` as separate arguments; nothing remote written to disk; remote document links staying in their project; suggestions as data.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [
         "01a235ab-7bcf-73fc-8f49-14065d6104bd",
         "01a235ab-7bcf-73fc-8f49-140962f608c8",
@@ -9455,9 +9581,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-02T07:32:40Z",
-      "updated_at": "2026-12-02T07:32:49Z",
+      "updated_at": "2026-12-12T10:50:40Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -9469,6 +9595,15 @@
       "number": 877,
       "components": [
         "docs"
+      ],
+      "skipped_at": "2026-12-12T10:50:40Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:40Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Stale: corridor is now implemented in part, and ATM-973 designs remote access anew.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
@@ -16409,13 +16544,28 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-12T09:45:42Z",
-      "updated_at": "2026-12-12T09:45:42Z",
+      "updated_at": "2026-12-12T10:50:41Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
       "number": 973,
       "from": [
         "IN-50"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-12T10:48:26Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "notes": [
+        {
+          "at": "2026-12-12T10:50:41Z",
+          "kind": "note",
+          "text": "Hakan, 2026-12-12: corridor is now implemented in part, so the old remote projects tasks (ATM-857 to ATM-877) are skipped as stale. This design starts from what corridor is today, and proposes the new build tasks for both directions.",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
