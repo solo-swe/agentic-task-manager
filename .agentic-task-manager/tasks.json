@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 971,
+    "next_number": 975,
     "review": "async"
   },
   "tasks": [
@@ -16220,7 +16220,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-12T08:34:23Z",
-      "updated_at": "2026-12-12T09:12:28Z",
+      "updated_at": "2026-12-12T09:34:54Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16233,7 +16233,112 @@
       "number": 970,
       "started_at": "2026-12-12T08:34:25Z",
       "started_by": "claude:04883633",
-      "commit": "bbbc72f20ae88c847569e0c11afe82027956758a"
+      "commit": "7633474223f93847740eec7638a5eccc377620fe"
+    },
+    {
+      "id": "01a2699e-f91d-7123-9dfd-8182d21457a3",
+      "name": "`atm db init --dry-run` says what the real run would do",
+      "type": "bugfix",
+      "priority": "P3",
+      "labels": [
+        "cli"
+      ],
+      "description": "Reported by FIG's agent with atm 0.48.0, on a fresh clone whose `tasks.json` already had a `meta.id`. `atm db init --dry-run` said it would give `tasks.json` a `meta.id` and register the merge driver. The real run only registered the merge driver, and said `.gitattributes` was already set.\n\n## Change\n- The dry run decides each step the same way the real run does.\n- It lists only the steps that would change something.\n- It names what is already in place: the `meta.id` and `.gitattributes`.\n\n## Tests\nOne table-driven test in `crates/atm-cli/src/commands/db/tests.rs`. For each starting state (fresh; a `meta.id`; `.gitattributes` set; both), it runs the dry run and then the real run on the same folder. It checks that the steps the dry run announced are the ones the real run took.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-cli/src/commands/db.rs",
+        "crates/atm-cli/src/commands/db/tests.rs"
+      ],
+      "created_at": "2026-12-12T09:39:15Z",
+      "updated_at": "2026-12-12T09:39:15Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 971,
+      "from": [
+        "IN-52"
+      ]
+    },
+    {
+      "id": "01a269a1-4a6f-7334-a8a8-f7c358bd4dc7",
+      "name": "The task folder tells agents to use atm through its skills",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "skills"
+      ],
+      "description": "Agents sometimes read or edit the files in `.agentic-task-manager/` themselves instead of using atm. The folder should tell them not to.\n\n## Change\n- `atm db init` and `atm db migrate` write `.agentic-task-manager/README.md`, rewritten whenever its text is out of date.\n- The file says the folder's files are atm's, never read or edited directly.\n- It lists atm's skills and what each is for, then `atm docs` for reference.\n- The text comes from atm's embedded skill list, so it can't go stale.\n- `atm doctor` warns when the file is missing or out of date.\n\n## Security\nThis is a new task-folder file, so `docs/security-architecture.md` gets an entry. The file holds only atm's own text: atm never reads it back.\n\n## Tests\nUnit tests: the README's text is written on init and on migrate, it is rewritten when out of date and left alone when current, and doctor warns about each case.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-12T09:41:47Z",
+      "updated_at": "2026-12-12T09:41:47Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 972,
+      "from": [
+        "IN-51"
+      ]
+    },
+    {
+      "id": "01a269a4-e092-7189-a052-a3cbca95edd2",
+      "name": "Design: remote access, both ways",
+      "type": "docs",
+      "priority": "P0",
+      "labels": [
+        "remote",
+        "security"
+      ],
+      "description": "Remote access comes in two directions. Both have to stay as safe as atm on localhost is today. One design covers both before any remote work is built.\n\n## The two directions\n1. **A project on another machine, in my local atm.** The corridor plan: a host program on the remote machine, reached over SSH or Tailscale ([remote projects](docs/remote-projects-design.md), [remote bridge](docs/remote-bridge-design.md); its tasks ATM-848 to ATM-856 were skipped).\n2. **A remotely served atm, in my browser.** `atm service` on one machine, opened from another on the LAN, Tailscale or a VPN (ATM-IN-50). Start with a `--dangerously-accept-remote-connections` flag, then add authentication in layers: the logged-in user for local connections, a password store, OAuth.\n\nThey may be two answers to the same need. The design says where they share parts (identity, transport, encryption) and where they differ.\n\n## The design covers\n- The threat model of each: today the server is safe because it listens only on localhost (`docs/security-architecture.md`). What a non-local listener exposes, every write route included.\n- What the flag protects even as a first step: read-only by default? Host and Origin checks? Which network interfaces it binds?\n- The authentication layers, and how a remote caller becomes a person or an agent for atm's rules (I23).\n- Transport: TLS, or relying on SSH's or Tailscale's encryption.\n- Whether the corridor tunnel already covers direction 2, keeping the server on localhost.\n- The build tasks each direction splits into, in order.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed. Nothing is built before then: this design blocks the other remote work.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/remote-access-design.md",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-12T09:45:42Z",
+      "updated_at": "2026-12-12T09:45:42Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "with": "user",
+      "number": 973,
+      "from": [
+        "IN-50"
+      ]
+    },
+    {
+      "id": "01a269aa-e40e-7798-a17f-b083e78a5d19",
+      "name": "Design: reviews and approvals that survive sessions, machines and people",
+      "type": "docs",
+      "priority": "P0",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Getting a reviewed task to done keeps getting stuck. The user has had to work around it 3 to 5 times in a few days, using todo, review and approve again for work that was already approved. This task starts with a deep analysis of the causes, then a design, before anything is built.\n\n## The cases to analyze\n1. **A review outlives its agent's session** (ATM-IN-49).\n   - Authorship ends with the session: CR-415 and CR-413 belonged to `claude:b9a31f8c`, so the next session's watch ignored them. Even taking the task left its review naming the old author.\n   - No one is told a review is orphaned, although atm knows from the watch's lease whether anyone is listening.\n   - The watch reminder fires only for one's own reviews, so it never fired.\n   - Ideas from the item: `atm review adopt` (and `--orphaned`), recorded in the review's history, carrying over the read position. Starting a task adopts its open review. Status, the stderr nudge and the dashboard say which open reviews have no one listening.\n2. **Several people.** A task goes into review on one machine and is pushed. Another person pulls, reviews it and pushes. Whose decision is it, how does it reach the first machine's agent, and what happens to claims, leases and the watch across clones? It builds on ATM-900's shared branch.\n3. **An approval stays valid.** When an approved review is the task's only code review, the task counts as approved. Taking it back to in progress for work that isn't code, or that moved to another task, never needs a new review. A commit after the approval makes it stale. This overlaps ATM-IN-45 and ATM-IN-46, still in the inbox.\n4. **User-defined workflows (later, food for thought).** The user is thinking of replacing the built-in state machine with workflows a project defines. The design shouldn't make that harder, and should say what it would change.\n\n## The design covers\n- Where each case gets stuck today, traced through the code and the skills, with the CMD incidents as examples.\n- One model of who owns a review, who may decide it, and when a decision counts for its task: across sessions, clones and people, under I23 (only a person decides).\n- What each front end shows (CLI, status, dashboard), and what the skills and `docs/agent/` say.\n- The build tasks it splits into, in order.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/review-ownership-design.md"
+      ],
+      "created_at": "2026-12-12T09:52:16Z",
+      "updated_at": "2026-12-12T09:52:16Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "with": "user",
+      "number": 974,
+      "from": [
+        "IN-49"
+      ]
     }
   ]
 }

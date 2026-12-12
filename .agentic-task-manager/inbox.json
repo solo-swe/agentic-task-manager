@@ -706,35 +706,91 @@
     {
       "id": "IN-49",
       "text": "Agent in IN-48 situation, explained the review watch issue:\n\n2. The review watch\n\nThere are three causes, and each has a fix on the atm side:\n\n- Authorship dies with the session.\n  - Cause: CR-415 and CR-413 belong to claude:b9a31f8c. I am claude:310896f7, so nothing counted as mine.\n  - Fix: add atm review adopt CR-415 (and --orphaned for all of them), recorded in the review's history. The previous agent's read position carries over, so the new watch catches up on what went unread.\n  - Also: starting a task should adopt its open review automatically. I took CMD-332 today and its review still names the old author.\n- Nobody is told a review is orphaned.\n  - Cause: atm already knows whether an agent's watch is running (its lease). It doesn't use that for reviews whose author is gone.\n  - Fix: atm project status and the stderr nudge would say \"2 open reviews have no one listening: CR-415, CR-413\".\n  - Fix: the dashboard would show the same to you as reviewer, so you know before approving that nothing will act on it.\n- Starting the watch depends on the agent remembering.\n  - Cause: the reminder only fires for reviews that are mine, so it never fired.\n  - Fix: adoption makes the existing reminder work. The atm-resume skill and the hook from atm agents hooks install would start the watch without relying on me.\n  - I saw no sign that hook is installed here.\n\n\nWe will fix this as well.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-09T21:59:25Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-09T21:59:25Z"
+      "updated_at": "2026-12-12T09:52:20Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T09:52:20Z",
+          "body": "Became ATM-974, a P0 analysis and design held with Hakan. It covers orphaned reviews (this item), reviews across machines and people, an approved review counting for its task, and room for user-defined workflows later."
+        }
+      ],
+      "tasks": [
+        "ATM-974"
+      ],
+      "decided_at": "2026-12-12T09:52:20Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-50",
       "text": "I would like to be able to use atm service from local area network or tailscale/vpn from another machine. We can start with a --dangerously-accept-remote-connections flag, and then add auth into the mixture. For the second one, we can support auth via multiple methods: local connections auths currently logged in user, we can have a password store, and oauth as layers of oauth mechanisms.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-10T07:20:40Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-10T07:20:40Z"
+      "updated_at": "2026-12-12T09:45:47Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T09:45:47Z",
+          "body": "Became ATM-973, a P0 design held with Hakan. One doc covers both directions of remote access: a remote project in the local atm (the corridor plan), and a remotely served atm in the browser (this item: the flag first, then layered authentication). Nothing remote is built before it is approved."
+        }
+      ],
+      "tasks": [
+        "ATM-973"
+      ],
+      "decided_at": "2026-12-12T09:45:47Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-51",
       "text": "Add a note in the beginning of the tasks.json document, or a file in the .agentic-task-manager folder which tells the agents to never read/write this folder directly and instead load atm skills (list them maybe) and use atm through the skills. Otherwise, whatever we do, a rougue agent sometimes goes in and starts reading the files themselves.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-12T09:11:14Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-12T09:11:14Z"
+      "updated_at": "2026-12-12T09:41:51Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T09:41:51Z",
+          "body": "Became ATM-972: init and migrate write `.agentic-task-manager/README.md`, which tells agents to use atm through its skills and lists them. A file rather than a note in tasks.json, which can't hold a comment. Kept separate from IN-48's skill work."
+        }
+      ],
+      "tasks": [
+        "ATM-972"
+      ],
+      "decided_at": "2026-12-12T09:41:51Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-52",
       "text": "`atm db init --dry-run` reports changes it would not make\n\nSeen with atm 0.48.0 on a fresh clone whose tasks.json already has a `meta.id`.\n\n- `atm db init --dry-run` printed: `[dry-run] would give tasks.json a meta.id and register the merge driver`\n- `atm db init` then printed: `Registered the tasks.json merge driver (git config merge.atm); .gitattributes already set.` It left tasks.json unchanged, since its `meta.id` was already there.\n\nExpected: the dry run says what the real run would do. Here that means registering the merge driver only, and saying that the `meta.id` and `.gitattributes` are already set.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-12T09:13:09Z",
       "created_by": "claude:9fe60669",
-      "updated_at": "2026-12-12T09:13:09Z",
-      "from_project": "FIG"
+      "updated_at": "2026-12-12T09:39:19Z",
+      "from_project": "FIG",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T09:39:19Z",
+          "body": "Became ATM-971, a P3 bugfix in the backlog: the dry run decides each step the way the real run does, and names what is already in place."
+        }
+      ],
+      "tasks": [
+        "ATM-971"
+      ],
+      "decided_at": "2026-12-12T09:39:19Z",
+      "decided_by": "claude:04883633"
     }
   ]
 }
