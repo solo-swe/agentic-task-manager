@@ -1,0 +1,17 @@
+{
+  "number": 4,
+  "kind": {
+    "kind": "range",
+    "base": "3cf549eb35101d388e37ffae19819fb1efe79f63",
+    "head": "773640cdc0704904e399ee78050cc87cdd6207c1"
+  },
+  "files": [
+    {
+      "path": "crates/atm-common/src/config/tests.rs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-12T21:21:49Z"
+}
