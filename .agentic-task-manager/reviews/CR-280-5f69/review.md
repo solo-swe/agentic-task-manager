@@ -2,12 +2,12 @@
 id = "01a24daf-25e2-73f2-a80f-0b2de54b5f69"
 number = 280
 title = "Flat tabs: one row of views, Kanban first"
-status = "open"
+status = "approved"
 tasks = ["ATM-902"]
 author = "claude:04f0ee31"
 reviewers = []
 created = 2026-12-06T23:27:33Z
-updated = 2026-12-06T23:27:33Z
+updated = 2026-12-11T00:25:22Z
 +++
 
 Flat tabs, the first build task of `docs/ui-simplification-design.md` (§2):

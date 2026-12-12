@@ -1,0 +1,80 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "commits",
+    "base": "d4a84e7992b7b1bec798d03d726350035bdcfc65",
+    "head": "454efd6bd041a5a4b8376811653c839378f8052b",
+    "commits": [
+      "454efd6bd041a5a4b8376811653c839378f8052b"
+    ]
+  },
+  "files": [
+    {
+      "path": "app/src-tauri/src/commands/state.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "app/src-tauri/src/commands/windows.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-cli/src/commands/agents.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/agents.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/agents/install.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/agents/status.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/agents/status/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/agents/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/runtime.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/atm-918-abstractions.comp.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/atm-918-handoff.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/security-architecture.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-10T17:26:28Z"
+}

@@ -1,0 +1,1981 @@
+diff --git a/crates/atm-api/src/routes/tests.rs b/crates/atm-api/src/routes/tests.rs
+index f766b424..73315967 100644
+--- a/crates/atm-api/src/routes/tests.rs
++++ b/crates/atm-api/src/routes/tests.rs
+@@ -109,7 +109,7 @@ fn each_refusal_of_atm_lib_is_its_http_status_with_its_message() {
+ /// beside it
+ #[test]
+ fn a_usage_error_is_400_an_unknown_task_404_and_a_claim_held_by_another_409() {
+-    let too_long = atm_common::edits::check_note(&"x".repeat(501)).unwrap_err();
++    let too_long = atm_common::task::check_note(&"x".repeat(501)).unwrap_err();
+     let record =
+         atm_common::ProjectRecord::from_value(json!({"meta": {}, "tasks": [{"id": "T-1"}]}))
+             .unwrap();
+diff --git a/crates/atm-common/src/edits.rs b/crates/atm-common/src/edits.rs
+deleted file mode 100644
+index 94cf8db7..00000000
+--- a/crates/atm-common/src/edits.rs
++++ /dev/null
+@@ -1,406 +0,0 @@
+-//! What a change writes on a task (the Python atm's `common/model.py`): notes, who changed it and when, the way back
+-//! to to do, the intervals of blocks and reviews, and the status a task moving to a kind gets. Each keeps the key
+-//! order the Python atm writes, so a task file written by either diffs cleanly.
+-
+-use serde_json::{Map, Value, json};
+-
+-use crate::Task;
+-use crate::error::{Error, Result};
+-use crate::vocabulary::{Kind, Vocabulary};
+-
+-/// The longest note: anything longer belongs in a file in the repository.
+-pub const MAX_NOTE: usize = 500;
+-
+-/// A note's text, checked: at most 500 characters.
+-///
+-/// # Errors
+-/// A longer one (exit code 2), with how many characters it has.
+-pub fn check_note(text: &str) -> Result<&str> {
+-    let n = text.chars().count();
+-    if n > MAX_NOTE {
+-        return Err(Error::Invalid(format!(
+-            "a note is at most {MAX_NOTE} characters (this one has {n}); put longer text in a file in the repository and mention it in the note"
+-        )));
+-    }
+-    Ok(text)
+-}
+-
+-/// Append a note (DM-4): `{at, kind, text[, by]}`. `checked` false for a note built from parts already checked one by
+-/// one (an unblock's questions and answers).
+-///
+-/// # Errors
+-/// A note too long, when `checked`.
+-pub fn add_note(
+-    task: &mut Task,
+-    kind: &str,
+-    text: &str,
+-    by: Option<&str>,
+-    stamp: &str,
+-    checked: bool,
+-) -> Result<()> {
+-    let text = if checked { check_note(text)? } else { text };
+-    let mut note = Map::new();
+-    note.insert("at".into(), json!(stamp));
+-    note.insert("kind".into(), json!(kind));
+-    note.insert("text".into(), json!(text));
+-    if let Some(by) = by.filter(|b| !b.is_empty()) {
+-        note.insert("by".into(), json!(by));
+-    }
+-    let notes = task.entry("notes").or_insert_with(|| json!([]));
+-    if !notes.is_array() {
+-        *notes = json!([]);
+-    }
+-    if let Value::Array(list) = notes {
+-        list.push(Value::Object(note));
+-    }
+-    Ok(())
+-}
+-
+-/// Every change records when and by whom (CLI-3.5).
+-pub fn touch(task: &mut Task, actor: Option<&str>, stamp: &str) {
+-    task.insert("updated_at".into(), json!(stamp));
+-    if let Some(actor) = actor.filter(|a| !a.is_empty()) {
+-        task.insert("updated_by".into(), json!(actor));
+-    }
+-}
+-
+-/// The statuses of a kind, in the project's order.
+-#[must_use]
+-pub fn statuses_of(vocab: &Vocabulary, kind: Kind) -> Vec<&str> {
+-    vocab
+-        .statuses
+-        .iter()
+-        .filter(|s| s.kind == kind)
+-        .map(|s| s.id.as_str())
+-        .collect()
+-}
+-
+-/// The status a task moving to `kind` gets: `chosen` (`--status`), which must be of that kind, else the first status
+-/// of that kind the project lists.
+-///
+-/// # Errors
+-/// A chosen status of another kind, or none the project has (exit code 2).
+-pub fn status_for(vocab: &Vocabulary, kind: Kind, chosen: Option<&str>) -> Result<String> {
+-    let options = statuses_of(vocab, kind);
+-    let Some(chosen) = chosen else {
+-        return Ok(options
+-            .first()
+-            .map(|s| (*s).to_string())
+-            .unwrap_or_default());
+-    };
+-    if options.contains(&chosen) {
+-        return Ok(chosen.to_string());
+-    }
+-    let what = match vocab.kind_of(Some(&json!(chosen))) {
+-        Some(known) => format!("its kind is {}", known.as_str()),
+-        None => "the project has no such status".into(),
+-    };
+-    Err(Error::Invalid(format!(
+-        "--status {chosen} is not one of the {} statuses ({what}); use {}",
+-        kind.as_str(),
+-        options.join(" or ")
+-    )))
+-}
+-
+-/// The fields an attempt at a task leaves, which going back to to do clears (DM-4.4).
+-const ATTEMPT_FIELDS: [&str; 13] = [
+-    "started_at",
+-    "completed_at",
+-    "skipped_at",
+-    "started_by",
+-    "completed_by",
+-    "agent",
+-    "review_requested_at",
+-    "waiting_on",
+-    "questions",
+-    "blocked_at",
+-    "sprint_review",
+-    "resolution",
+-    "duplicate_of",
+-];
+-
+-/// The task returns to the first todo-kind status, and its attempt's timestamps and actors go. The commit goes too,
+-/// unless `keep_commit`: an expired lease or a release leaves the work in git, to be finished later.
+-pub fn back_to_todo(
+-    task: &mut Task,
+-    vocab: &Vocabulary,
+-    actor: Option<&str>,
+-    stamp: &str,
+-    keep_commit: bool,
+-) {
+-    let todo = statuses_of(vocab, Kind::Todo)
+-        .first()
+-        .map_or_else(|| "todo".into(), |s| (*s).to_string());
+-    // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `stamp`
+-    // while an agent was still at it
+-    let stopped = match vocab.kind_of(task.get("status")) {
+-        Some(Kind::Done) => "completed_at",
+-        Some(Kind::Skipped) => "skipped_at",
+-        Some(Kind::Review) => "review_requested_at",
+-        Some(Kind::Blocked) => "blocked_at",
+-        _ => "",
+-    };
+-    let end = task
+-        .get(stopped)
+-        .and_then(Value::as_str)
+-        .filter(|t| !t.is_empty())
+-        .unwrap_or(stamp)
+-        .to_string();
+-    end_attempt(task, &end, None);
+-    task.insert("status".into(), json!(todo));
+-    touch(task, actor, stamp);
+-    for field in ATTEMPT_FIELDS {
+-        task.shift_remove(field);
+-    }
+-    if !keep_commit {
+-        task.shift_remove("commit");
+-    }
+-}
+-
+-/// Record the task's attempt as it ends (ATM-721): `{from, to, by[, outcome]}` in `attempts`, from its `started_at` to
+-/// `to`, by who started it, so its work still counts once going back to to do clears the attempt's fields. A task never
+-/// started records none, nor one already recorded (a lapse ends it at its last update, before `back_to_todo`).
+-pub fn end_attempt(task: &mut Task, to: &str, outcome: Option<&str>) {
+-    let Some(from) = task
+-        .get("started_at")
+-        .filter(|v| crate::py::truthy(v))
+-        .cloned()
+-    else {
+-        return;
+-    };
+-    let recorded = task
+-        .get("attempts")
+-        .and_then(Value::as_array)
+-        .is_some_and(|list| list.iter().any(|a| a.get("from") == Some(&from)));
+-    if recorded {
+-        return;
+-    }
+-    let by = task
+-        .get("started_by")
+-        .or_else(|| task.get("agent"))
+-        .filter(|v| crate::py::truthy(v))
+-        .cloned();
+-    let to = if from.as_str().is_some_and(|f| f > to) {
+-        from.clone()
+-    } else {
+-        json!(to)
+-    };
+-    add_interval(task, "attempts", &from, &to, None, outcome);
+-    if let (Some(by), Some(Value::Array(list))) = (by, task.get_mut("attempts"))
+-        && let Some(Value::Object(last)) = list.last_mut()
+-    {
+-        last.insert("by".into(), by);
+-    }
+-}
+-
+-/// Append `{from, to[, on][, outcome]}` to the task's list `field`: `blocks` (with who it waited on), `reviews` (with
+-/// what the review decided) or `attempts` (how the attempt ended).
+-pub(crate) fn add_interval(
+-    task: &mut Task,
+-    field: &str,
+-    start: &Value,
+-    end: &Value,
+-    on: Option<&Value>,
+-    outcome: Option<&str>,
+-) {
+-    let mut interval = Map::new();
+-    interval.insert("from".into(), start.clone());
+-    interval.insert("to".into(), end.clone());
+-    if let Some(on) = on.filter(|v| crate::py::truthy(v)) {
+-        interval.insert("on".into(), on.clone());
+-    }
+-    if let Some(outcome) = outcome {
+-        interval.insert("outcome".into(), json!(outcome));
+-    }
+-    let list = task.entry(field).or_insert_with(|| json!([]));
+-    if !list.is_array() {
+-        *list = json!([]);
+-    }
+-    if let Value::Array(items) = list {
+-        items.push(Value::Object(interval));
+-    }
+-}
+-
+-/// One note for an unblocked task: each question with its answer.
+-#[must_use]
+-pub fn answer_note(questions: &[String], answers: &[String]) -> String {
+-    (0..questions.len().max(answers.len()))
+-        .map(|i| {
+-            match (
+-                questions.get(i).filter(|q| !q.is_empty()),
+-                answers.get(i).filter(|a| !a.is_empty()),
+-            ) {
+-                (Some(q), Some(a)) => format!("{q} → {a}"),
+-                (Some(q), None) => format!("{q} → (no answer)"),
+-                (None, Some(a)) => a.clone(),
+-                (None, None) => answers.get(i).cloned().unwrap_or_default(),
+-            }
+-        })
+-        .collect::<Vec<_>>()
+-        .join("; ")
+-}
+-
+-/// Put `task` in `sprint` (a sprint's ID), or in the backlog (`None`). Every change ends the open `sprint_history`
+-/// entry and, for a sprint, starts a new one (SR-2.5). Returns whether anything changed.
+-pub fn set_sprint(task: &mut Task, sprint: Option<&str>, stamp: &str) -> bool {
+-    if task.get("sprint").and_then(Value::as_str) == sprint
+-        && (sprint.is_some() || task.get("sprint").is_none_or(Value::is_null))
+-    {
+-        return false;
+-    }
+-    let history = task.entry("sprint_history").or_insert_with(|| json!([]));
+-    if !history.is_array() {
+-        *history = json!([]);
+-    }
+-    if let Value::Array(entries) = history {
+-        for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
+-            if !entry.contains_key("to") {
+-                entry.insert("to".into(), json!(stamp));
+-            }
+-        }
+-    }
+-    match sprint {
+-        None => {
+-            task.shift_remove("sprint");
+-        }
+-        Some(sprint) => {
+-            task.insert("sprint".into(), json!(sprint));
+-            if let Some(Value::Array(entries)) = task.get_mut("sprint_history") {
+-                entries.push(json!({"sprint": sprint, "from": stamp}));
+-            }
+-        }
+-    }
+-    if task
+-        .get("sprint_history")
+-        .and_then(Value::as_array)
+-        .is_some_and(Vec::is_empty)
+-    {
+-        task.shift_remove("sprint_history");
+-    }
+-    true
+-}
+-
+-pub use crate::actor::is_agent;
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    fn task(v: Value) -> Task {
+-        Task::from_value(v).expect("a task")
+-    }
+-
+-    #[test]
+-    fn notes_are_short_and_say_who_wrote_them() {
+-        let mut t = task(json!({"id": "T-1"}));
+-        add_note(
+-            &mut t,
+-            "outcome",
+-            "Shipped",
+-            Some("alice"),
+-            "2026-01-01T00:00:00Z",
+-            true,
+-        )
+-        .unwrap();
+-        add_note(&mut t, "note", "x", None, "2026-01-01T00:00:01Z", true).unwrap();
+-        assert_eq!(
+-            t.to_value()["notes"],
+-            json!([
+-                {"at": "2026-01-01T00:00:00Z", "kind": "outcome", "text": "Shipped", "by": "alice"},
+-                {"at": "2026-01-01T00:00:01Z", "kind": "note", "text": "x"}
+-            ])
+-        );
+-        let long = "a".repeat(501);
+-        let error = add_note(&mut t, "note", &long, None, "x", true).unwrap_err();
+-        assert_eq!(error.code(), 2);
+-        assert!(
+-            error
+-                .to_string()
+-                .starts_with("a note is at most 500 characters (this one has 501)")
+-        );
+-        assert!(add_note(&mut t, "answer", &long, None, "x", false).is_ok());
+-    }
+-
+-    #[test]
+-    fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
+-        let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+-        let (start, now) = ("2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z");
+-        let mut t = task(
+-            json!({"id": "T-1", "status": "in_progress", "started_at": start, "started_by": "a", "commit": "abc"}),
+-        );
+-        back_to_todo(&mut t, &vocab, Some("bob"), now, true);
+-        // The attempt is kept, so its work still counts (ATM-721)
+-        assert_eq!(
+-            t.to_value(),
+-            json!({"id": "T-1", "status": "todo", "commit": "abc",
+-                   "attempts": [{"from": start, "to": now, "by": "a"}],
+-                   "updated_at": now, "updated_by": "bob"})
+-        );
+-        // A task not started records no attempt
+-        back_to_todo(&mut t, &vocab, None, "2026-01-01T02:00:00Z", false);
+-        assert!(t.get("commit").is_none());
+-        assert_eq!(t.to_value()["attempts"].as_array().unwrap().len(), 1);
+-    }
+-
+-    #[test]
+-    fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
+-        let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
+-        assert_eq!(
+-            status_for(&vocab, Kind::Active, None).unwrap(),
+-            "in_progress"
+-        );
+-        assert_eq!(
+-            status_for(&vocab, Kind::Done, Some("done")).unwrap(),
+-            "done"
+-        );
+-        assert_eq!(
+-            status_for(&vocab, Kind::Done, Some("todo"))
+-                .unwrap_err()
+-                .to_string(),
+-            "--status todo is not one of the done statuses (its kind is todo); use done"
+-        );
+-        assert_eq!(
+-            status_for(&vocab, Kind::Done, Some("x"))
+-                .unwrap_err()
+-                .to_string(),
+-            "--status x is not one of the done statuses (the project has no such status); use done"
+-        );
+-    }
+-
+-    #[test]
+-    fn answers_pair_with_their_questions() {
+-        let q = vec!["Which?".to_string(), "When?".to_string()];
+-        assert_eq!(
+-            answer_note(&q, &["A".into()]),
+-            "Which? → A; When? → (no answer)"
+-        );
+-        assert_eq!(answer_note(&[], &["Just this".into()]), "Just this");
+-    }
+-
+-    #[test]
+-    fn intervals_and_agents() {
+-        let mut t = task(json!({}));
+-        add_interval(
+-            &mut t,
+-            "blocks",
+-            &json!("a"),
+-            &json!("b"),
+-            Some(&json!("user")),
+-            None,
+-        );
+-        add_interval(
+-            &mut t,
+-            "reviews",
+-            &json!("c"),
+-            &json!("d"),
+-            None,
+-            Some("approved"),
+-        );
+-        let t = t.to_value();
+-        assert_eq!(t["blocks"], json!([{"from": "a", "to": "b", "on": "user"}]));
+-        assert_eq!(
+-            t["reviews"],
+-            json!([{"from": "c", "to": "d", "outcome": "approved"}])
+-        );
+-    }
+-}
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 6ba4e951..d83e4199 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -13,7 +13,6 @@ pub mod config;
+ pub mod coordination;
+ pub mod dashboard;
+ pub mod document;
+-pub mod edits;
+ pub mod environment;
+ pub mod error;
+ pub mod home;
+diff --git a/crates/atm-common/src/task.rs b/crates/atm-common/src/task.rs
+index afb973cb..9ae2f2e5 100644
+--- a/crates/atm-common/src/task.rs
++++ b/crates/atm-common/src/task.rs
+@@ -5,11 +5,13 @@
+ 
+ mod editing;
+ mod history_entry;
++mod notes;
+ mod reading;
+ mod writing;
+ 
+ pub use editing::{ListField, TextField};
+ pub use history_entry::HistoryEntry;
++pub use notes::{MAX_NOTE, NoteKind, check_note};
+ 
+ use serde::{Deserialize, Serialize};
+ use serde_json::{Map, Value};
+diff --git a/crates/atm-common/src/task/editing.rs b/crates/atm-common/src/task/editing.rs
+index 3c34ce85..62ab0fdb 100644
+--- a/crates/atm-common/src/task/editing.rs
++++ b/crates/atm-common/src/task/editing.rs
+@@ -256,6 +256,46 @@ impl Task {
+         changed
+     }
+ 
++    /// In `sprint` (a sprint's ID), or in the backlog (`None`), from `at`. Every change ends the open `sprint_history`
++    /// entry and, for a sprint, starts a new one (SR-2.5). Whether anything changed.
++    pub fn set_sprint(&mut self, sprint: Option<&str>, at: &str) -> bool {
++        if self.get("sprint").and_then(Value::as_str) == sprint
++            && (sprint.is_some() || self.get("sprint").is_none_or(Value::is_null))
++        {
++            return false;
++        }
++        let history = self.entry("sprint_history").or_insert_with(|| json!([]));
++        if !history.is_array() {
++            *history = json!([]);
++        }
++        if let Value::Array(entries) = history {
++            for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
++                if !entry.contains_key("to") {
++                    entry.insert("to".into(), json!(at));
++                }
++            }
++        }
++        match sprint {
++            None => {
++                self.shift_remove("sprint");
++            }
++            Some(sprint) => {
++                self.insert("sprint".into(), json!(sprint));
++                if let Some(Value::Array(entries)) = self.get_mut("sprint_history") {
++                    entries.push(json!({"sprint": sprint, "from": at}));
++                }
++            }
++        }
++        if self
++            .get("sprint_history")
++            .and_then(Value::as_array)
++            .is_some_and(Vec::is_empty)
++        {
++            self.shift_remove("sprint_history");
++        }
++        true
++    }
++
+     /// The list field goes when it holds nothing (an empty list isn't stored for the fields a task may do without).
+     pub fn drop_empty_list(&mut self, field: ListField) {
+         if self.get(field.name()).is_some_and(|v| !truthy(v)) {
+diff --git a/crates/atm-common/src/task/editing/tests.rs b/crates/atm-common/src/task/editing/tests.rs
+index 93baead3..f68ad6ae 100644
+--- a/crates/atm-common/src/task/editing/tests.rs
++++ b/crates/atm-common/src/task/editing/tests.rs
+@@ -249,3 +249,49 @@ fn an_entry_removed_goes_everywhere_and_takes_the_emptied_field_with_it() {
+     assert!(!task.remove_from(ListField::Related, "T-1"), "not a list");
+     assert!(!task.remove_from(ListField::UseCases, "u"), "not there");
+ }
++
++#[test]
++fn a_sprint_change_ends_the_open_history_entry_and_starts_the_next() {
++    let mut task = Task::from_value(json!({"id": "T-1"})).unwrap();
++    // In the backlog already: nothing
++    assert!(!task.set_sprint(None, "t0"));
++    assert_eq!(task.to_value(), json!({"id": "T-1"}));
++    assert!(task.set_sprint(Some("S1"), "t1"));
++    // In it already: nothing
++    assert!(!task.set_sprint(Some("S1"), "t2"));
++    assert!(task.set_sprint(Some("S2"), "t3"));
++    assert_eq!(
++        task.to_value(),
++        json!({"id": "T-1", "sprint": "S2", "sprint_history": [
++            {"sprint": "S1", "from": "t1", "to": "t3"},
++            {"sprint": "S2", "from": "t3"}
++        ]})
++    );
++    // Back to the backlog: the sprint goes, its entry ends
++    assert!(task.set_sprint(None, "t4"));
++    assert_eq!(
++        task.to_value(),
++        json!({"id": "T-1", "sprint_history": [
++            {"sprint": "S1", "from": "t1", "to": "t3"},
++            {"sprint": "S2", "from": "t3", "to": "t4"}
++        ]})
++    );
++}
++
++#[test]
++fn a_sprint_set_on_a_damaged_or_null_one_starts_clean() {
++    // A null sprint is the backlog
++    let mut null = Task::from_value(json!({"sprint": null})).unwrap();
++    assert!(!null.set_sprint(None, "t"));
++    // A history that isn't a list starts again
++    let mut broken = Task::from_value(json!({"sprint_history": "x"})).unwrap();
++    assert!(broken.set_sprint(Some("S1"), "t"));
++    assert_eq!(
++        broken.to_value(),
++        json!({"sprint_history": [{"sprint": "S1", "from": "t"}], "sprint": "S1"})
++    );
++    // A sprint that isn't text, to the backlog: gone, and no empty history left
++    let mut odd = Task::from_value(json!({"sprint": 3})).unwrap();
++    assert!(odd.set_sprint(None, "t"));
++    assert_eq!(odd.to_value(), json!({}));
++}
+diff --git a/crates/atm-common/src/task/notes.rs b/crates/atm-common/src/task/notes.rs
+new file mode 100644
+index 00000000..f8806794
+--- /dev/null
++++ b/crates/atm-common/src/task/notes.rs
+@@ -0,0 +1,131 @@
++//! A task's notes (DM-4): what a person or an agent says about it as its status changes, or at any time. Each is
++//! `{at, kind, text[, by]}`, appended to `notes` in the order the task file has always had them.
++
++use serde_json::{Map, Value, json};
++
++use super::Task;
++use crate::Actor;
++use crate::error::{Error, Result};
++
++/// The longest note: anything longer belongs in a file in the repository.
++pub const MAX_NOTE: usize = 500;
++
++/// What a note says of the task, as the task file's schema lists them (`notes[].kind`).
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum NoteKind {
++    /// What is done and what is left, for whoever takes the task next.
++    Handoff,
++    /// How the work ended.
++    Outcome,
++    /// What a reviewer should check.
++    Review,
++    /// What a reviewer wants changed.
++    Rejection,
++    /// Why an attempt failed.
++    Failure,
++    /// A block's questions with their answers.
++    Answer,
++    Note,
++}
++
++impl NoteKind {
++    /// Its name in the task file.
++    #[must_use]
++    pub fn as_str(self) -> &'static str {
++        match self {
++            Self::Handoff => "handoff",
++            Self::Outcome => "outcome",
++            Self::Review => "review",
++            Self::Rejection => "rejection",
++            Self::Failure => "failure",
++            Self::Answer => "answer",
++            Self::Note => "note",
++        }
++    }
++}
++
++/// A note's text, checked: at most [`MAX_NOTE`] characters.
++///
++/// # Errors
++/// A longer one (exit code 2), with how many characters it has.
++pub fn check_note(text: &str) -> Result<&str> {
++    let n = text.chars().count();
++    if n > MAX_NOTE {
++        return Err(Error::Invalid(format!(
++            "a note is at most {MAX_NOTE} characters (this one has {n}); put longer text in a file in the repository and mention it in the note"
++        )));
++    }
++    Ok(text)
++}
++
++/// One note for an unblocked task: each question with its answer, `; ` between them.
++fn answer_note(questions: &[String], answers: &[String]) -> String {
++    (0..questions.len().max(answers.len()))
++        .map(|i| {
++            match (
++                questions.get(i).filter(|q| !q.is_empty()),
++                answers.get(i).filter(|a| !a.is_empty()),
++            ) {
++                (Some(q), Some(a)) => format!("{q} → {a}"),
++                (Some(q), None) => format!("{q} → (no answer)"),
++                (None, Some(a)) => a.clone(),
++                (None, None) => answers.get(i).cloned().unwrap_or_default(),
++            }
++        })
++        .collect::<Vec<_>>()
++        .join("; ")
++}
++
++impl Task {
++    /// A note of `kind` saying `text`, at `at`, by `by` when someone is named.
++    ///
++    /// # Errors
++    /// A text longer than [`MAX_NOTE`] characters; nothing is written then.
++    pub fn add_note(
++        &mut self,
++        kind: NoteKind,
++        text: &str,
++        by: Option<&Actor>,
++        at: &str,
++    ) -> Result<()> {
++        check_note(text)?;
++        self.push_note(kind, text, by, at);
++        Ok(())
++    }
++
++    /// The answers to its block's `questions`, in one note, at `at`, by `by` when someone is named; none when there is
++    /// nothing to say. Each question was checked when the task was blocked, each answer when it is given: together they
++    /// may be longer than one note, and are recorded still, or the task could never be unblocked.
++    pub fn add_answers(
++        &mut self,
++        questions: &[String],
++        answers: &[String],
++        by: Option<&Actor>,
++        at: &str,
++    ) {
++        let text = answer_note(questions, answers);
++        if !text.is_empty() {
++            self.push_note(NoteKind::Answer, &text, by, at);
++        }
++    }
++
++    fn push_note(&mut self, kind: NoteKind, text: &str, by: Option<&Actor>, at: &str) {
++        let mut note = Map::new();
++        note.insert("at".into(), json!(at));
++        note.insert("kind".into(), json!(kind.as_str()));
++        note.insert("text".into(), json!(text));
++        if let Some(by) = by.map(ToString::to_string).filter(|b| !b.is_empty()) {
++            note.insert("by".into(), json!(by));
++        }
++        let notes = self.entry("notes").or_insert_with(|| json!([]));
++        if !notes.is_array() {
++            *notes = json!([]);
++        }
++        if let Value::Array(list) = notes {
++            list.push(Value::Object(note));
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-common/src/task/notes/tests.rs b/crates/atm-common/src/task/notes/tests.rs
+new file mode 100644
+index 00000000..ac3f0e23
+--- /dev/null
++++ b/crates/atm-common/src/task/notes/tests.rs
+@@ -0,0 +1,111 @@
++//! A task's notes: each with when, its kind, its text and who wrote it; at most 500 characters; a block's answers in
++//! one note, however long.
++
++use serde_json::{Value, json};
++
++use super::{MAX_NOTE, NoteKind, check_note};
++use crate::{Actor, Task};
++
++fn task(stored: Value) -> Task {
++    Task::from_value(stored).expect("a task")
++}
++
++#[test]
++fn notes_are_short_and_say_who_wrote_them() {
++    let mut t = task(json!({"id": "T-1"}));
++    let alice = Actor::named("alice");
++    t.add_note(
++        NoteKind::Outcome,
++        "Shipped",
++        Some(&alice),
++        "2026-01-01T00:00:00Z",
++    )
++    .unwrap();
++    t.add_note(NoteKind::Note, "x", None, "2026-01-01T00:00:01Z")
++        .unwrap();
++    // No one named: no `by`
++    t.add_note(
++        NoteKind::Note,
++        "y",
++        Some(&Actor::named("")),
++        "2026-01-01T00:00:02Z",
++    )
++    .unwrap();
++    assert_eq!(
++        t.to_value()["notes"],
++        json!([
++            {"at": "2026-01-01T00:00:00Z", "kind": "outcome", "text": "Shipped", "by": "alice"},
++            {"at": "2026-01-01T00:00:01Z", "kind": "note", "text": "x"},
++            {"at": "2026-01-01T00:00:02Z", "kind": "note", "text": "y"}
++        ])
++    );
++    // At the limit, kept; past it, refused and nothing written
++    assert!(check_note(&"a".repeat(MAX_NOTE)).is_ok());
++    let long = "a".repeat(MAX_NOTE + 1);
++    let error = t.add_note(NoteKind::Note, &long, None, "x").unwrap_err();
++    assert_eq!(error.code(), 2);
++    assert!(
++        error
++            .to_string()
++            .starts_with("a note is at most 500 characters (this one has 501)")
++    );
++    assert_eq!(t.to_value()["notes"].as_array().unwrap().len(), 3);
++}
++
++#[test]
++fn a_note_on_notes_that_arent_a_list_starts_the_list() {
++    let mut t = task(json!({"id": "T-1", "notes": "broken"}));
++    t.add_note(NoteKind::Handoff, "Left", None, "t").unwrap();
++    assert_eq!(
++        t.to_value()["notes"],
++        json!([{"at": "t", "kind": "handoff", "text": "Left"}])
++    );
++}
++
++#[test]
++fn each_kind_is_stored_by_its_schema_name() {
++    let names: Vec<&str> = [
++        NoteKind::Handoff,
++        NoteKind::Outcome,
++        NoteKind::Review,
++        NoteKind::Rejection,
++        NoteKind::Failure,
++        NoteKind::Answer,
++        NoteKind::Note,
++    ]
++    .map(NoteKind::as_str)
++    .to_vec();
++    assert_eq!(
++        names,
++        [
++            "handoff",
++            "outcome",
++            "review",
++            "rejection",
++            "failure",
++            "answer",
++            "note"
++        ]
++    );
++}
++
++#[test]
++fn answers_pair_with_their_questions_in_one_note_however_long() {
++    let answers = |questions: &[&str], answers: &[&str]| {
++        let mut t = task(json!({"id": "T-1"}));
++        let q: Vec<String> = questions.iter().map(|s| (*s).to_owned()).collect();
++        let a: Vec<String> = answers.iter().map(|s| (*s).to_owned()).collect();
++        t.add_answers(&q, &a, None, "t");
++        t.to_value()["notes"][0]["text"].clone()
++    };
++    assert_eq!(
++        answers(&["Which?", "When?"], &["A"]),
++        json!("Which? → A; When? → (no answer)")
++    );
++    assert_eq!(answers(&[], &["Just this"]), json!("Just this"));
++    // Nothing asked or answered: no note
++    assert_eq!(answers(&[], &[]), Value::Null);
++    let long = "q".repeat(MAX_NOTE);
++    let text = answers(&[&long, &long], &["a", "b"]);
++    assert!(text.as_str().unwrap().chars().count() > MAX_NOTE);
++}
+diff --git a/crates/atm-common/src/task/writing.rs b/crates/atm-common/src/task/writing.rs
+index 0d05cb73..13fe1604 100644
+--- a/crates/atm-common/src/task/writing.rs
++++ b/crates/atm-common/src/task/writing.rs
+@@ -2,14 +2,141 @@
+ //! skipped) as one change, its fields written in the order the task file has always had them. Whether a step may
+ //! happen is the state machine's to say (atm-lib's `state`); these only record it.
+ 
+-use serde_json::{Value, json};
++use serde_json::{Map, Value, json};
+ 
+ use super::Task;
++use crate::Actor;
+ use crate::coordination::WaitingEntry;
+-use crate::edits::add_interval;
+ use crate::py::truthy;
++use crate::vocabulary::{Kind, Vocabulary};
++
++/// The fields an attempt at a task leaves, which going back to to do clears (DM-4.4).
++const ATTEMPT_FIELDS: [&str; 13] = [
++    "started_at",
++    "completed_at",
++    "skipped_at",
++    "started_by",
++    "completed_by",
++    "agent",
++    "review_requested_at",
++    "waiting_on",
++    "questions",
++    "blocked_at",
++    "sprint_review",
++    "resolution",
++    "duplicate_of",
++];
+ 
+ impl Task {
++    /// Every change records when, and by whom when someone is named (CLI-3.5).
++    pub fn touch(&mut self, by: Option<&Actor>, at: &str) {
++        self.insert("updated_at".into(), json!(at));
++        if let Some(by) = by.map(ToString::to_string).filter(|b| !b.is_empty()) {
++            self.insert("updated_by".into(), json!(by));
++        }
++    }
++
++    /// Back to the project's first to-do status at `at`, by `by`: its attempt is kept in `attempts`, ended where its
++    /// work stopped, and the attempt's timestamps and actors go. Its commit goes too, unless `keep_commit`: an expired
++    /// lease or a release leaves the work in git, to be finished later.
++    pub fn back_to_todo(
++        &mut self,
++        vocab: &Vocabulary,
++        by: Option<&Actor>,
++        at: &str,
++        keep_commit: bool,
++    ) {
++        let todo = vocab
++            .statuses_of(Kind::Todo)
++            .first()
++            .map_or_else(|| "todo".into(), |s| (*s).to_string());
++        // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `at`
++        // while an agent was still at it
++        let stopped = match vocab.kind_of(self.get("status")) {
++            Some(Kind::Done) => "completed_at",
++            Some(Kind::Skipped) => "skipped_at",
++            Some(Kind::Review) => "review_requested_at",
++            Some(Kind::Blocked) => "blocked_at",
++            _ => "",
++        };
++        let end = self
++            .get(stopped)
++            .and_then(Value::as_str)
++            .filter(|t| !t.is_empty())
++            .unwrap_or(at)
++            .to_string();
++        self.end_attempt(&end, None);
++        self.insert("status".into(), json!(todo));
++        self.touch(by, at);
++        for field in ATTEMPT_FIELDS {
++            self.shift_remove(field);
++        }
++        if !keep_commit {
++            self.shift_remove("commit");
++        }
++    }
++
++    /// Its attempt as it ends (ATM-721): `{from, to, by[, outcome]}` in `attempts`, from its `started_at` to `to`, by
++    /// who started it, so its work still counts once going back to to do clears the attempt's fields. A task never
++    /// started records none, nor one already recorded (a lapse ends it at its last update, before
++    /// [`Task::back_to_todo`]).
++    pub fn end_attempt(&mut self, to: &str, outcome: Option<&str>) {
++        let Some(from) = self.get("started_at").filter(|v| truthy(v)).cloned() else {
++            return;
++        };
++        let recorded = self
++            .get("attempts")
++            .and_then(Value::as_array)
++            .is_some_and(|list| list.iter().any(|a| a.get("from") == Some(&from)));
++        if recorded {
++            return;
++        }
++        let by = self
++            .get("started_by")
++            .or_else(|| self.get("agent"))
++            .filter(|v| truthy(v))
++            .cloned();
++        let to = if from.as_str().is_some_and(|f| f > to) {
++            from.clone()
++        } else {
++            json!(to)
++        };
++        self.add_interval("attempts", &from, &to, None, outcome);
++        if let (Some(by), Some(Value::Array(list))) = (by, self.get_mut("attempts"))
++            && let Some(Value::Object(last)) = list.last_mut()
++        {
++            last.insert("by".into(), by);
++        }
++    }
++
++    /// `{from, to[, on][, outcome]}` appended to its list `field`: `blocks` (with who it waited on), `reviews` (with
++    /// what the review decided) or `attempts` (how the attempt ended).
++    fn add_interval(
++        &mut self,
++        field: &str,
++        start: &Value,
++        end: &Value,
++        on: Option<&Value>,
++        outcome: Option<&str>,
++    ) {
++        let mut interval = Map::new();
++        interval.insert("from".into(), start.clone());
++        interval.insert("to".into(), end.clone());
++        if let Some(on) = on.filter(|v| truthy(v)) {
++            interval.insert("on".into(), on.clone());
++        }
++        if let Some(outcome) = outcome {
++            interval.insert("outcome".into(), json!(outcome));
++        }
++        let list = self.entry(field).or_insert_with(|| json!([]));
++        if !list.is_array() {
++            *list = json!([]);
++        }
++        if let Value::Array(items) = list {
++            items.push(Value::Object(interval));
++        }
++    }
++
+     /// Its status becomes `status` (one of the project's own).
+     pub fn set_status(&mut self, status: &str) {
+         self.insert("status".into(), json!(status));
+@@ -22,7 +149,7 @@ impl Task {
+             return;
+         };
+         let on = self.get("waiting_on").cloned();
+-        add_interval(self, "blocks", &from, &json!(at), on.as_ref(), None);
++        self.add_interval("blocks", &from, &json!(at), on.as_ref(), None);
+     }
+ 
+     /// Its round of review ended: kept in `reviews`, from when it was asked for to when it was decided (`at` for one
+@@ -44,7 +171,7 @@ impl Task {
+             .filter(|v| truthy(v))
+             .cloned()
+             .unwrap_or_else(|| json!(at));
+-        add_interval(self, "reviews", &from, &to, None, decided.as_deref());
++        self.add_interval("reviews", &from, &to, None, decided.as_deref());
+     }
+ 
+     /// The last review's decision goes: a new round, or work, starts without it.
+diff --git a/crates/atm-common/src/task/writing/tests.rs b/crates/atm-common/src/task/writing/tests.rs
+index 02a83f32..6f2a6394 100644
+--- a/crates/atm-common/src/task/writing/tests.rs
++++ b/crates/atm-common/src/task/writing/tests.rs
+@@ -1,10 +1,10 @@
+ //! Each step of a task's life as it is written on the task: the fields it sets and takes away, in the file's order,
+ //! and nothing for a step with nothing to record.
+ 
+-use serde_json::{Value, json};
++use serde_json::{Map, Value, json};
+ 
+-use crate::Task;
+ use crate::coordination::WaitingEntry;
++use crate::{Actor, Task, Vocabulary};
+ 
+ fn task(stored: Value) -> Task {
+     Task::from_value(stored).expect("a task")
+@@ -222,3 +222,104 @@ fn a_task_waits_as_another_working_copy_recorded_it() {
+     bare.wait_as(&WaitingEntry::default());
+     assert_eq!(bare.to_value(), json!({"status": null}));
+ }
++
++#[test]
++fn a_change_records_when_and_by_whom_when_someone_is_named() {
++    let mut t = task(json!({"id": "T-1"}));
++    t.touch(None, EARLIER);
++    assert_eq!(t.to_value(), json!({"id": "T-1", "updated_at": EARLIER}));
++    t.touch(Some(&Actor::named("")), EARLIER);
++    assert_eq!(t.to_value(), json!({"id": "T-1", "updated_at": EARLIER}));
++    t.touch(Some(&Actor::named("claude:a")), AT);
++    assert_eq!(
++        t.to_value(),
++        json!({"id": "T-1", "updated_at": AT, "updated_by": "claude:a"})
++    );
++}
++
++#[test]
++fn back_to_todo_clears_the_attempt_and_keeps_the_commit_when_asked() {
++    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
++    let (start, now) = ("2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z");
++    let mut t = task(
++        json!({"id": "T-1", "status": "in_progress", "started_at": start, "started_by": "a", "commit": "abc"}),
++    );
++    t.back_to_todo(&vocab, Some(&Actor::named("bob")), now, true);
++    // The attempt is kept, so its work still counts (ATM-721)
++    assert_eq!(
++        t.to_value(),
++        json!({"id": "T-1", "status": "todo", "commit": "abc",
++               "attempts": [{"from": start, "to": now, "by": "a"}],
++               "updated_at": now, "updated_by": "bob"})
++    );
++    // A task not started records no attempt
++    t.back_to_todo(&vocab, None, "2026-01-01T02:00:00Z", false);
++    assert!(t.get("commit").is_none());
++    assert_eq!(t.to_value()["attempts"].as_array().unwrap().len(), 1);
++}
++
++#[test]
++fn back_to_todo_ends_the_attempt_where_its_work_stopped() {
++    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
++    for (status, stopped) in [
++        ("done", "completed_at"),
++        ("skipped", "skipped_at"),
++        ("in_review", "review_requested_at"),
++        ("blocked", "blocked_at"),
++    ] {
++        let mut t =
++            task(json!({"id": "T-1", "status": status, "started_at": EARLIER, stopped: EARLIER}));
++        t.back_to_todo(&vocab, None, AT, true);
++        assert_eq!(
++            t.to_value()["attempts"],
++            json!([{"from": EARLIER, "to": EARLIER}]),
++            "{status}"
++        );
++    }
++    // A project's own first to-do status
++    let own = Vocabulary::of_meta(
++        json!({"statuses": [
++            {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
++        ]})
++        .as_object()
++        .unwrap(),
++    )
++    .unwrap();
++    let mut t = task(json!({"id": "T-1", "status": "doing"}));
++    t.back_to_todo(&own, None, AT, true);
++    assert_eq!(t.to_value()["status"], json!("backlog"));
++}
++
++#[test]
++fn an_attempt_ends_once_never_before_it_started_by_who_started_it() {
++    let mut t = task(json!({"id": "T-1", "started_at": AT, "agent": "claude:a"}));
++    // Ended before it started (a clock behind): at its start
++    t.end_attempt(EARLIER, Some("lapsed"));
++    t.end_attempt("2026-05-01T09:00:00Z", None);
++    assert_eq!(
++        t.to_value()["attempts"],
++        json!([{"from": AT, "to": AT, "outcome": "lapsed", "by": "claude:a"}])
++    );
++    let mut never = task(json!({"id": "T-2"}));
++    never.end_attempt(AT, None);
++    assert_eq!(never.to_value(), json!({"id": "T-2"}));
++}
++
++#[test]
++fn intervals_say_who_was_waited_on_and_what_was_decided() {
++    let mut t = task(json!({"blocks": "broken"}));
++    t.add_interval(
++        "blocks",
++        &json!("a"),
++        &json!("b"),
++        Some(&json!("user")),
++        None,
++    );
++    t.add_interval("reviews", &json!("c"), &json!("d"), None, Some("approved"));
++    let t = t.to_value();
++    assert_eq!(t["blocks"], json!([{"from": "a", "to": "b", "on": "user"}]));
++    assert_eq!(
++        t["reviews"],
++        json!([{"from": "c", "to": "d", "outcome": "approved"}])
++    );
++}
+diff --git a/crates/atm-common/src/vocabulary.rs b/crates/atm-common/src/vocabulary.rs
+index 720f5768..2aaa41bf 100644
+--- a/crates/atm-common/src/vocabulary.rs
++++ b/crates/atm-common/src/vocabulary.rs
+@@ -771,6 +771,43 @@ impl Vocabulary {
+             _ => self.default_priority.clone(),
+         }
+     }
++
++    /// The statuses of a kind, in the project's order.
++    #[must_use]
++    pub fn statuses_of(&self, kind: Kind) -> Vec<&str> {
++        self.statuses
++            .iter()
++            .filter(|s| s.kind == kind)
++            .map(|s| s.id.as_str())
++            .collect()
++    }
++
++    /// The status a task moving to `kind` gets: `chosen` (`--status`), which must be of that kind, else the first
++    /// status of that kind the project lists.
++    ///
++    /// # Errors
++    /// A chosen status of another kind, or none the project has (exit code 2).
++    pub fn status_for(&self, kind: Kind, chosen: Option<&str>) -> Result<String> {
++        let options = self.statuses_of(kind);
++        let Some(chosen) = chosen else {
++            return Ok(options
++                .first()
++                .map(|s| (*s).to_string())
++                .unwrap_or_default());
++        };
++        if options.contains(&chosen) {
++            return Ok(chosen.to_string());
++        }
++        let what = match self.kind_of_name(chosen) {
++            Some(known) => format!("its kind is {}", known.as_str()),
++            None => "the project has no such status".into(),
++        };
++        Err(Error::Invalid(format!(
++            "--status {chosen} is not one of the {} statuses ({what}); use {}",
++            kind.as_str(),
++            options.join(" or ")
++        )))
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/atm-common/src/vocabulary/tests.rs b/crates/atm-common/src/vocabulary/tests.rs
+index 5bd275e2..fef7aedf 100644
+--- a/crates/atm-common/src/vocabulary/tests.rs
++++ b/crates/atm-common/src/vocabulary/tests.rs
+@@ -277,3 +277,41 @@ fn settings_must_be_one_of_their_choices() {
+         "meta.sprint_names must be one of people, time"
+     );
+ }
++
++#[test]
++fn the_statuses_of_a_kind_are_in_the_projects_order() {
++    let own = Vocabulary::of_meta(&meta(json!({"statuses": [
++        {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"},
++        {"id": "ready", "kind": "todo"}, {"id": "shipped", "kind": "done"}
++    ]})))
++    .unwrap();
++    assert_eq!(own.statuses_of(Kind::Todo), ["backlog", "ready"]);
++    assert_eq!(own.statuses_of(Kind::Review), Vec::<&str>::new());
++}
++
++#[test]
++fn the_status_of_a_kind_is_the_first_or_the_one_chosen() {
++    let vocab = Vocabulary::of_meta(&Map::new()).unwrap();
++    assert_eq!(vocab.status_for(Kind::Active, None).unwrap(), "in_progress");
++    assert_eq!(vocab.status_for(Kind::Done, Some("done")).unwrap(), "done");
++    assert_eq!(
++        vocab
++            .status_for(Kind::Done, Some("todo"))
++            .unwrap_err()
++            .to_string(),
++        "--status todo is not one of the done statuses (its kind is todo); use done"
++    );
++    assert_eq!(
++        vocab
++            .status_for(Kind::Done, Some("x"))
++            .unwrap_err()
++            .to_string(),
++        "--status x is not one of the done statuses (the project has no such status); use done"
++    );
++    // A kind the project has no status of: none
++    let own = Vocabulary::of_meta(&meta(json!({"statuses": [
++        {"id": "backlog", "kind": "todo"}, {"id": "doing", "kind": "active"}, {"id": "shipped", "kind": "done"}
++    ]})))
++    .unwrap();
++    assert_eq!(own.status_for(Kind::Review, None).unwrap(), "");
++}
+diff --git a/crates/atm-lib/src/changes.rs b/crates/atm-lib/src/changes.rs
+index ae47f66d..d5c7651a 100644
+--- a/crates/atm-lib/src/changes.rs
++++ b/crates/atm-lib/src/changes.rs
+@@ -124,8 +124,9 @@ pub(crate) fn move_task_status(
+     task_id: &str,
+     options: &Options,
+ ) -> Result<StatusChange> {
+-    let agent = project.actor().map(ToString::to_string);
+-    let agent = agent.as_deref();
++    let actor = project.actor().cloned();
++    let name = actor.as_ref().map(ToString::to_string);
++    let agent = name.as_deref();
+     let now = project.now();
+     let stamp = format_iso(now);
+     // None where the change deferred its error: the store returns that error instead
+@@ -174,7 +175,7 @@ pub(crate) fn move_task_status(
+             options,
+             &vocab,
+             &others,
+-            agent,
++            actor.as_ref(),
+             &stamp,
+             &archived_of,
+         )?;
+diff --git a/crates/atm-lib/src/changes/next.rs b/crates/atm-lib/src/changes/next.rs
+index caeef262..4ae5e22d 100644
+--- a/crates/atm-lib/src/changes/next.rs
++++ b/crates/atm-lib/src/changes/next.rs
+@@ -39,8 +39,9 @@ pub fn next_task_for(
+     claim: bool,
+     status: Option<&str>,
+ ) -> Result<NextTask> {
+-    let agent = project.actor().map(ToString::to_string);
+-    let agent = agent.as_deref();
++    let actor = project.actor().cloned();
++    let name = actor.as_ref().map(ToString::to_string);
++    let agent = name.as_deref();
+     let now = project.now();
+     project.change(|work: &mut ChangeData| {
+         let vocab = Vocabulary::of_record(&work.record)?;
+@@ -77,7 +78,7 @@ pub fn next_task_for(
+                 &options,
+                 &vocab,
+                 &refs,
+-                agent,
++                actor.as_ref(),
+                 &format_iso(now),
+                 &in_archive,
+             )?;
+diff --git a/crates/atm-lib/src/changes/note.rs b/crates/atm-lib/src/changes/note.rs
+index b88f4b18..eb467321 100644
+--- a/crates/atm-lib/src/changes/note.rs
++++ b/crates/atm-lib/src/changes/note.rs
+@@ -1,5 +1,6 @@
+ //! `atm task note`: a note on a task, whatever its status.
+ 
++use atm_common::task::NoteKind;
+ use atm_common::{Result, Task, task_id as id_of};
+ use atm_db::working::ChangeData;
+ 
+@@ -11,7 +12,7 @@ use crate::project::Project;
+ /// # Errors
+ /// An unknown task (it says when the task is archived), a note too long, a store error.
+ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result<Task> {
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let stamp = project.now_iso();
+     project.change(|work: &mut ChangeData| {
+         let (tasks, at) = snapshot(&work.record, task_id);
+@@ -22,8 +23,8 @@ pub fn add_task_note(project: &mut Project, task_id: &str, text: &str) -> Result
+             return Err(crate::lookup::no_task(task_id, archived));
+         };
+         let mut task = tasks[at].clone();
+-        atm_common::edits::add_note(&mut task, "note", text, actor.as_deref(), &stamp, true)?;
+-        atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
++        task.add_note(NoteKind::Note, text, actor.as_ref(), &stamp)?;
++        task.touch(actor.as_ref(), &stamp);
+         work.tasks()[at] = task.clone();
+         Ok(task)
+     })
+diff --git a/crates/atm-lib/src/changes/worktrees.rs b/crates/atm-lib/src/changes/worktrees.rs
+index cbfbab2c..b18300f2 100644
+--- a/crates/atm-lib/src/changes/worktrees.rs
++++ b/crates/atm-lib/src/changes/worktrees.rs
+@@ -4,7 +4,7 @@
+ use atm_common::coordination::{Resolution, WaitingEntry};
+ use atm_common::rules::ArchivedTask;
+ use atm_common::time::format_iso;
+-use atm_common::{CoordinationRecord, Kind, Task, Vocabulary, task_id as id_of};
++use atm_common::{Actor, CoordinationRecord, Kind, Task, Vocabulary, task_id as id_of};
+ use atm_db::working::ChangeData;
+ 
+ use super::snapshot;
+@@ -51,14 +51,14 @@ pub(super) fn apply_resolutions(
+         };
+         let mut task = tasks[at].clone();
+         let others: Vec<&Task> = tasks.iter().collect();
+-        let by = record.by();
++        let by = record.by().map(Actor::named);
+         if change_status(
+             &mut task,
+             command,
+             &options,
+             vocab,
+             &others,
+-            by,
++            by.as_ref(),
+             &format_iso(now),
+             archived,
+         )
+diff --git a/crates/atm-lib/src/code/commit.rs b/crates/atm-lib/src/code/commit.rs
+index f9495f92..6baf0b9c 100644
+--- a/crates/atm-lib/src/code/commit.rs
++++ b/crates/atm-lib/src/code/commit.rs
+@@ -1,7 +1,6 @@
+ //! Committing a task's files (`atm vcs commit`): exactly the files named, with tasks.json (and the inbox, when git has
+ //! it), under the workflow's message, then the commit recorded on the task.
+ 
+-use atm_common::edits::touch;
+ use atm_common::py::{py_str, strip};
+ use atm_common::{Actor, Claim, Error, Result, TASK_DIR, TASKS_FILE, Task};
+ use atm_db::working::ChangeData;
+@@ -49,13 +48,13 @@ fn commit_message(text: &str, trailers: Option<&Value>) -> String {
+ 
+ /// The task's commit is `sha` (known only once the commit exists: a change for the next commit). Returns the task.
+ pub(super) fn record_on_task(project: &mut Project, task_id: &str, sha: &str) -> Result<Task> {
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let stamp = project.now_iso();
+     project.change(|work: &mut ChangeData| {
+         let at = task_at(work, task_id)?;
+         let task = &mut work.tasks()[at];
+         task.record_commit(sha);
+-        touch(task, actor.as_deref(), &stamp);
++        task.touch(actor.as_ref(), &stamp);
+         Ok(task.clone())
+     })
+ }
+diff --git a/crates/atm-lib/src/code/pull_requests.rs b/crates/atm-lib/src/code/pull_requests.rs
+index 6a80d1a6..78e3182a 100644
+--- a/crates/atm-lib/src/code/pull_requests.rs
++++ b/crates/atm-lib/src/code/pull_requests.rs
+@@ -1,7 +1,6 @@
+ //! A task's pull request (`atm vcs pr`), its merge (`atm vcs pushed`), and the releases a merge completes (DM-4.3,
+ //! SR-3.7): tasks are In PR, then Merged, and a planned release is released once all its tasks are merged.
+ 
+-use atm_common::edits::touch;
+ use atm_common::py::repr_str;
+ use atm_common::repository::web_address;
+ use atm_common::time::parse_iso;
+@@ -36,7 +35,7 @@ pub fn record_pr(
+             repr_str(url)
+         )));
+     }
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let stamp = project.now_iso();
+     project.change(|work: &mut ChangeData| {
+         let found = ids
+@@ -47,7 +46,7 @@ pub fn record_pr(
+         for at in found {
+             let task = &mut work.tasks()[at];
+             task.record_pull_request(number, url);
+-            touch(task, actor.as_deref(), &stamp);
++            task.touch(actor.as_ref(), &stamp);
+             recorded.push(task.id().unwrap_or_default().to_string());
+         }
+         Ok(recorded)
+@@ -165,7 +164,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
+             repr_str(at)
+         )));
+     }
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let stamp = project.now_iso();
+     project.change(|work: &mut ChangeData| {
+         let in_pr: Vec<usize> = work
+@@ -190,7 +189,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<&str>) -> Result<
+                 already.push(id);
+             } else {
+                 task.record_merge(&when);
+-                touch(task, actor.as_deref(), &stamp);
++                task.touch(actor.as_ref(), &stamp);
+                 changed.push(id);
+             }
+         }
+diff --git a/crates/atm-lib/src/edit.rs b/crates/atm-lib/src/edit.rs
+index 9dbe8225..0682ea74 100644
+--- a/crates/atm-lib/src/edit.rs
++++ b/crates/atm-lib/src/edit.rs
+@@ -5,7 +5,6 @@
+ use std::collections::{HashMap, HashSet};
+ 
+ use atm_common::components::{component_ids, suggest_components};
+-use atm_common::edits::{set_sprint, status_for};
+ use atm_common::ids::{new_task_uuid, task_key};
+ use atm_common::keys::{key_of, keys_format, next_task_number, project_key, resolve};
+ use atm_common::py::{py_list, py_repr, py_str, repr_str, truthy};
+@@ -218,13 +217,13 @@ fn new_task(
+     for field in [ListField::Requirements, ListField::UseCases] {
+         task.set_list(field, list(field)?);
+     }
+-    task.set_status(&status_for(vocab, Kind::Todo, None)?);
++    task.set_status(&vocab.status_for(Kind::Todo, None)?);
+     for field in [ListField::Dependencies, ListField::Files] {
+         task.set_list(field, list(field)?);
+     }
+     task.mark_created(stamp, actor.filter(|a| !a.is_empty()));
+     if let Some(sprint) = fields.get("sprint").filter(|s| truthy(s)) {
+-        set_sprint(&mut task, Some(&open_sprint(vocab, sprint)?), stamp);
++        task.set_sprint(Some(&open_sprint(vocab, sprint)?), stamp);
+     }
+     if let Some(release) = fields.get("release").filter(|r| truthy(r)) {
+         let release = py_str(release);
+@@ -653,7 +652,7 @@ fn edit_task(
+             (_, true) | (None, _) => None,
+             (Some(name), false) => Some(open_sprint(&vocab, &json!(name))?),
+         };
+-        if set_sprint(task, sprint.as_deref(), stamp) {
++        if task.set_sprint(sprint.as_deref(), stamp) {
+             changed.push("sprint".into());
+         }
+     }
+@@ -815,7 +814,7 @@ pub fn edit_existing_task(
+     task_id: &str,
+     edit: &TaskEdit,
+ ) -> Result<TaskEditReport> {
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let stamp = project.now_iso();
+     project.change(|work: &mut ChangeData| {
+         let mut archived = ArchiveIndex::default();
+@@ -832,7 +831,7 @@ pub fn edit_existing_task(
+             )));
+         }
+         if !changed.is_empty() {
+-            atm_common::edits::touch(&mut task, actor.as_deref(), &stamp);
++            task.touch(actor.as_ref(), &stamp);
+             work.tasks()[at] = task.clone();
+         }
+         let vocab = Vocabulary::of_record(&work.record)?;
+diff --git a/crates/atm-lib/src/lifecycle.rs b/crates/atm-lib/src/lifecycle.rs
+index 2a6db120..c90ee9fa 100644
+--- a/crates/atm-lib/src/lifecycle.rs
++++ b/crates/atm-lib/src/lifecycle.rs
+@@ -6,6 +6,7 @@
+ 
+ use std::collections::BTreeMap;
+ 
++use atm_common::task::NoteKind;
+ use atm_common::{Error, Kind, Result};
+ use atm_review::rules::{ReviewEvent, review_next};
+ use serde_json::Value;
+@@ -58,7 +59,6 @@ fn check_moves(
+     let vocab = project.store().vocabulary()?;
+     let tasks = project.store().list_tasks()?;
+     let stamp = project.now_iso();
+-    let actor = project.actor().map(ToString::to_string);
+     for (id, commands) in moves {
+         let Some(task) = project.store().get_task(id)? else {
+             return Err(Error::NotFound(format!("no task {id}")));
+@@ -71,7 +71,7 @@ fn check_moves(
+                 options,
+                 vocab,
+                 &tasks,
+-                actor.as_deref(),
++                project.actor(),
+                 &stamp,
+                 &|id| crate::query::archived_task(project.store(), id),
+             )
+@@ -308,11 +308,11 @@ pub fn lapse(
+         .or_else(|| claim.lease_expires_at())
+         .unwrap_or(&stamp)
+         .to_string();
+-    atm_common::edits::end_attempt(task, &last, Some("lapsed"));
+-    atm_common::edits::back_to_todo(task, vocab, None, &stamp, true);
++    task.end_attempt(&last, Some("lapsed"));
++    task.back_to_todo(vocab, None, &stamp, true);
+     let text = format!("lease expired ({})", claim.agent().unwrap_or("None"));
+-    // A note built by atm, short by construction
+-    let _ = atm_common::edits::add_note(task, "failure", &text, None, &stamp, false);
++    // A note built by atm, short by construction: an agent's name past a note's length goes without one
++    let _ = task.add_note(NoteKind::Failure, &text, None, &stamp);
+ }
+ 
+ /// The actions the review page offers (§5.2): each one's [`check`] for `by`, `Ok` when it may, else the refusal whose
+diff --git a/crates/atm-lib/src/reviews/commands.rs b/crates/atm-lib/src/reviews/commands.rs
+index ea5295f8..649319a7 100644
+--- a/crates/atm-lib/src/reviews/commands.rs
++++ b/crates/atm-lib/src/reviews/commands.rs
+@@ -203,7 +203,6 @@ pub(crate) fn check_decision(
+     let vocab: &Vocabulary = project.store().vocabulary()?;
+     let tasks = project.store().list_tasks()?;
+     let stamp = project.now_iso();
+-    let actor = project.actor().map(ToString::to_string);
+     for id in ids {
+         let Some(task) = project.store().get_task(id)? else {
+             return Err(Error::NotFound(format!("no task {id}")));
+@@ -218,7 +217,7 @@ pub(crate) fn check_decision(
+             options,
+             vocab,
+             &tasks,
+-            actor.as_deref(),
++            project.actor(),
+             &stamp,
+             &|id| crate::query::archived_task(project.store(), id),
+         )
+diff --git a/crates/atm-lib/src/sprints.rs b/crates/atm-lib/src/sprints.rs
+index 07ffe0b5..ff1829cd 100644
+--- a/crates/atm-lib/src/sprints.rs
++++ b/crates/atm-lib/src/sprints.rs
+@@ -1,15 +1,15 @@
+ //! Sprints and the backlog (the Python atm's `lib/sprints.py`; docs/sprints-and-releases-design.md §3.1): list, add,
+ //! edit, start, close and delete sprints (`meta.sprints`), move tasks between sprints and the backlog, list the
+-//! backlog. Each write is one store change; a task's sprint changes only through `set_sprint`, which keeps its history.
++//! backlog. Each write is one store change; a task's sprint changes only through `Task::set_sprint`, which keeps its
++//! history.
+ 
+-use atm_common::edits::{set_sprint, touch};
+ use atm_common::py::{py_repr, repr_str};
+ use atm_common::sprint_names::generate_sprint_name;
+ use atm_common::task::HistoryEntry;
+ use atm_common::time::format_iso;
+ use atm_common::vocabulary::{MAX_SPRINT_NAME, is_date};
+ use atm_common::{
+-    CoordinationRecord, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField,
++    Actor, CoordinationRecord, Error, Kind, KindCounts, ProjectRecord, Result, Sprint, SprintField,
+     SprintReport, SprintState, Task, Vocabulary,
+ };
+ use atm_db::working::ChangeData;
+@@ -531,14 +531,14 @@ fn move_task(
+     record: &mut ProjectRecord,
+     at: usize,
+     target: Option<&str>,
+-    actor: Option<&str>,
++    actor: Option<&Actor>,
+     stamp: &str,
+     always_touch: bool,
+ ) -> bool {
+     let task = &mut record.tasks_mut()[at];
+-    let moved = set_sprint(task, target, stamp);
++    let moved = task.set_sprint(target, stamp);
+     if moved || always_touch {
+-        touch(task, actor, stamp);
++        task.touch(actor, stamp);
+     }
+     moved
+ }
+@@ -558,7 +558,7 @@ pub fn close_sprint(
+     new_sprint: Option<&str>,
+     reviewed: bool,
+ ) -> Result<SprintClosure> {
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let when = project.now();
+     let seed = project.var("ATM_SEED");
+     let stamp = format_iso(when);
+@@ -667,12 +667,12 @@ pub fn close_sprint(
+             report.to = Some(target.clone().unwrap_or_else(|| "backlog".into()));
+         }
+         for i in &unfinished {
+-            move_task(&mut work.record, *i, target.as_deref(), actor.as_deref(), &stamp, true);
++            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), &stamp, true);
+         }
+         for i in &pending {
+             let task = &mut work.tasks()[*i];
+             task.pass_sprint_review();
+-            touch(task, actor.as_deref(), &stamp);
++            task.touch(actor.as_ref(), &stamp);
+         }
+         // The new sprint, if any, came after the closing one: its position didn't change
+         let was_active = sprint.state() == SprintState::Active;
+@@ -709,7 +709,7 @@ pub fn delete_sprint(
+     move_to: Option<&str>,
+     force: bool,
+ ) -> Result<SprintDeletion> {
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let when = project.now();
+     let stamp = format_iso(when);
+     project.change(|work: &mut ChangeData| {
+@@ -775,7 +775,7 @@ pub fn delete_sprint(
+         let moving = if force { own.clone() } else { unfinished };
+         let moved = task_ids_of(&moving, record);
+         for i in &moving {
+-            move_task(&mut work.record, *i, target.as_deref(), actor.as_deref(), &stamp, true);
++            move_task(&mut work.record, *i, target.as_deref(), actor.as_ref(), &stamp, true);
+         }
+         sprints.remove(at);
+         store_sprints(work, &sprints)?;
+@@ -843,7 +843,7 @@ pub struct TaskMove {
+ /// # Errors
+ /// An unknown task, one in progress or finished, a target that can't take it.
+ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec<TaskMove>> {
+-    let actor = project.actor().map(ToString::to_string);
++    let actor = project.actor().cloned();
+     let now = project.now();
+     let stamp = format_iso(now);
+     project.change(|work: &mut ChangeData| {
+@@ -874,7 +874,7 @@ pub fn move_tasks(project: &mut Project, ids: &[String], to: &str) -> Result<Vec
+                     &mut work.record,
+                     at,
+                     target.as_deref(),
+-                    actor.as_deref(),
++                    actor.as_ref(),
+                     &stamp,
+                     false,
+                 );
+diff --git a/crates/atm-lib/src/state.rs b/crates/atm-lib/src/state.rs
+index 68a84ca5..79d57829 100644
+--- a/crates/atm-lib/src/state.rs
++++ b/crates/atm-lib/src/state.rs
+@@ -5,11 +5,9 @@
+ //! The order of checks: the resolution (skip), then whether the command applies to the task's kind, then its guards,
+ //! then its arguments. Only then does anything change, in one place ([`apply`]).
+ 
+-use atm_common::edits::{
+-    add_note, back_to_todo, check_note, is_agent, status_for, statuses_of, touch,
+-};
+ use atm_common::rules::unfinished_dependencies;
+-use atm_common::{Error, Kind, Result, Task, Vocabulary};
++use atm_common::task::{NoteKind, check_note};
++use atm_common::{Actor, Error, Kind, Result, Task, Vocabulary};
+ 
+ /// A status command.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -229,7 +227,7 @@ fn check_guards(
+     task: &Task,
+     vocab: &Vocabulary,
+     tasks: &[&Task],
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     archived: &atm_common::rules::ArchivedTask,
+ ) -> Result<()> {
+     let id = task.id().unwrap_or_default().to_string();
+@@ -257,7 +255,10 @@ fn check_guards(
+         Command::Done => {
+             // An agent finishing a `blocker` or `async` task asks for the review instead (SR-3.8)
+             let mode = vocab.effective_review(task);
+-            if (mode == "blocker" || mode == "async") && is_agent(agent) && kind == Kind::Active {
++            if (mode == "blocker" || mode == "async")
++                && agent.is_some_and(Actor::is_agent)
++                && kind == Kind::Active
++            {
+                 return Err(usage(format!(
+                     "{id} is reviewed ({mode}): open its code review with atm review create --task {id} --range \
+                      BASE..HEAD --summary-file F (atm docs reviews)"
+@@ -308,19 +309,15 @@ pub fn change_status(
+     options: &Options,
+     vocab: &Vocabulary,
+     tasks: &[&Task],
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     stamp: &str,
+     archived: &atm_common::rules::ArchivedTask,
+ ) -> Result<Option<String>> {
+     let id = task.id().unwrap_or_default().to_string();
+     let current = task.status().map(String::from);
+     let kind = task.kind(vocab).unwrap_or(Kind::Todo);
+-    // Each question was checked when the task was blocked, each answer when it is given: together they may be longer
+-    // than one note, and must still be recordable, or the task could never be unblocked
++    // The questions an unblock answers, read before going back to to do clears them
+     let asked: Vec<String> = task.questions().map(String::from).collect();
+-    let answered = (command == Command::Unblock
+-        && (!asked.is_empty() || !options.answers.is_empty()))
+-    .then(|| atm_common::edits::answer_note(&asked, &options.answers));
+     let resolution = if command == Command::Skip {
+         Some(check_resolution(&id, options)?)
+     } else {
+@@ -330,7 +327,7 @@ pub fn change_status(
+         let expected: Vec<&str> = command
+             .sources()
+             .iter()
+-            .flat_map(|k| statuses_of(vocab, *k))
++            .flat_map(|k| vocab.statuses_of(*k))
+             .collect();
+         return Err(fail(format!(
+             "can't {} {id}: it is {}, not {}",
+@@ -350,7 +347,7 @@ pub fn change_status(
+         agent,
+         stamp,
+         current.as_deref(),
+-        answered.as_deref(),
++        &asked,
+         resolution.as_deref(),
+     )?;
+     Ok(current)
+@@ -364,10 +361,10 @@ fn apply(
+     old: Kind,
+     options: &Options,
+     vocab: &Vocabulary,
+-    agent: Option<&str>,
++    agent: Option<&Actor>,
+     stamp: &str,
+     current: Option<&str>,
+-    answered: Option<&str>,
++    asked: &[String],
+     resolution: Option<&str>,
+ ) -> Result<()> {
+     let new = command.destination();
+@@ -388,33 +385,24 @@ fn apply(
+     if new == Kind::Todo {
+         // Reopening, dropping a rejected task or failing one undoes its work; releasing or unblocking it doesn't
+         let keep_commit = !matches!(command, Command::Reopen | Command::Drop | Command::Fail);
+-        back_to_todo(task, vocab, agent, stamp, keep_commit);
+-        if let Some(answered) = answered.filter(|a| !a.is_empty()) {
+-            add_note(task, "answer", answered, agent, stamp, false)?;
++        task.back_to_todo(vocab, agent, stamp, keep_commit);
++        if command == Command::Unblock {
++            task.add_answers(asked, &options.answers, agent, stamp);
+         }
+         match command {
+-            Command::Fail => add_note(
+-                task,
+-                "failure",
++            Command::Fail => task.add_note(
++                NoteKind::Failure,
+                 reason.unwrap_or("verification failed"),
+                 agent,
+                 stamp,
+-                true,
+             )?,
+             Command::Reopen => {
+                 let given = options.reason.as_deref().unwrap_or("None");
+-                add_note(
+-                    task,
+-                    "note",
+-                    &format!("Reopened: {given}"),
+-                    agent,
+-                    stamp,
+-                    true,
+-                )?;
++                task.add_note(NoteKind::Note, &format!("Reopened: {given}"), agent, stamp)?;
+             }
+             _ => {
+                 if let Some(note) = note {
+-                    add_note(task, "handoff", note, agent, stamp, true)?;
++                    task.add_note(NoteKind::Handoff, note, agent, stamp)?;
+                 }
+             }
+         }
+@@ -425,25 +413,26 @@ fn apply(
+         // It stays in its review status (a project may have several)
+         current.unwrap_or_default().to_string()
+     } else {
+-        status_for(vocab, new, options.status.as_deref())?
++        vocab.status_for(new, options.status.as_deref())?
+     };
+     task.set_status(&status);
+-    touch(task, agent, stamp);
+-    let named = agent.filter(|a| !a.is_empty());
++    task.touch(agent, stamp);
++    let name = agent.map(ToString::to_string);
++    let named = name.as_deref().filter(|a| !a.is_empty());
+ 
+     match command {
+         Command::Block => {
+             // Who started it stays visible while it waits; unblock returns it to to-do and clears the attempt
+             task.block(options.waiting_on.as_deref(), &options.questions, stamp);
+             if let Some(reason) = reason {
+-                add_note(task, "note", reason, agent, stamp, true)?;
++                task.add_note(NoteKind::Note, reason, agent, stamp)?;
+             }
+         }
+         Command::Review => {
+             // The work ends here: the review isn't agent work (DM-4.1); done keeps this timestamp
+             task.request_review(stamp);
+             if let Some(note) = note {
+-                add_note(task, "review", note, agent, stamp, true)?;
++                task.add_note(NoteKind::Review, note, agent, stamp)?;
+             }
+         }
+         Command::Approve | Command::RequestChanges | Command::Reject => {
+@@ -451,16 +440,9 @@ fn apply(
+             if command == Command::Approve {
+                 let text =
+                     note.map_or_else(|| "Approved".to_string(), |n| format!("Approved: {n}"));
+-                add_note(task, "note", &text, agent, stamp, true)?;
++                task.add_note(NoteKind::Note, &text, agent, stamp)?;
+             } else {
+-                add_note(
+-                    task,
+-                    "rejection",
+-                    reason.unwrap_or("None"),
+-                    agent,
+-                    stamp,
+-                    true,
+-                )?;
++                task.add_note(NoteKind::Rejection, reason.unwrap_or("None"), agent, stamp)?;
+             }
+         }
+         Command::Skip => {
+@@ -470,13 +452,11 @@ fn apply(
+                 resolution.filter(|r| *r != "wont_do"),
+                 options.duplicate_of.as_deref().filter(|d| !d.is_empty()),
+             );
+-            add_note(
+-                task,
+-                "note",
++            task.add_note(
++                NoteKind::Note,
+                 &format!("Skipped: {}", options.reason.as_deref().unwrap_or("None")),
+                 agent,
+                 stamp,
+-                true,
+             )?;
+         }
+         Command::Start => {
+@@ -489,20 +469,19 @@ fn apply(
+                 options.commit.as_deref().filter(|c| !c.is_empty()),
+             );
+             // A batch task an agent finishes waits for the end-of-sprint review (SR-4.4): its note is what to check
+-            let batch =
+-                old == Kind::Active && is_agent(agent) && vocab.effective_review(task) == "batch";
++            let batch = old == Kind::Active
++                && agent.is_some_and(Actor::is_agent)
++                && vocab.effective_review(task) == "batch";
+             if batch {
+                 task.await_sprint_review();
+             }
+             if let Some(note) = note {
+-                add_note(
+-                    task,
+-                    if batch { "review" } else { "outcome" },
+-                    note,
+-                    agent,
+-                    stamp,
+-                    true,
+-                )?;
++                let kind = if batch {
++                    NoteKind::Review
++                } else {
++                    NoteKind::Outcome
++                };
++                task.add_note(kind, note, agent, stamp)?;
+             }
+         }
+         Command::Fail | Command::Release | Command::Drop | Command::Unblock | Command::Reopen => {}
+diff --git a/crates/atm-lib/src/state/tests.rs b/crates/atm-lib/src/state/tests.rs
+index b56c1fd8..75f07f1f 100644
+--- a/crates/atm-lib/src/state/tests.rs
++++ b/crates/atm-lib/src/state/tests.rs
+@@ -28,7 +28,7 @@ fn run(
+         options,
+         &vocab(),
+         &[],
+-        agent,
++        agent.map(Actor::named).as_ref(),
+         "2026-01-01T00:00:00Z",
+         &none,
+     )
+@@ -395,7 +395,8 @@ fn run_in(
+     agent: Option<&str>,
+ ) -> Result<Option<String>> {
+     let none = |_: &str| Ok(None);
+-    change_status(t, command, options, vocab, &[], agent, "S", &none)
++    let agent = agent.map(Actor::named);
++    change_status(t, command, options, vocab, &[], agent.as_ref(), "S", &none)
+ }
+ 
+ #[test]
+@@ -858,8 +859,8 @@ fn fail_notes_the_reason_given() {
+ 
+ #[test]
+ fn every_text_is_at_most_a_note_long_and_a_refusal_changes_nothing() {
+-    let long = "x".repeat(atm_common::edits::MAX_NOTE + 1);
+-    let at_limit = "x".repeat(atm_common::edits::MAX_NOTE);
++    let long = "x".repeat(atm_common::task::MAX_NOTE + 1);
++    let at_limit = "x".repeat(atm_common::task::MAX_NOTE);
+     let cases: [(Command, &str, Options); 5] = [
+         (
+             Command::Release,
+diff --git a/crates/atm-lib/src/stats/people.rs b/crates/atm-lib/src/stats/people.rs
+index c14b556e..ba7cf76b 100644
+--- a/crates/atm-lib/src/stats/people.rs
++++ b/crates/atm-lib/src/stats/people.rs
+@@ -5,7 +5,7 @@
+ use std::collections::{BTreeMap, HashSet};
+ 
+ use atm_common::Kind;
+-use atm_common::edits::is_agent;
++use atm_common::actor::is_agent;
+ use serde::Serialize;
+ 
+ use super::Item;
+diff --git a/crates/atm-lib/src/stats/time.rs b/crates/atm-lib/src/stats/time.rs
+index 1c6658b1..29605047 100644
+--- a/crates/atm-lib/src/stats/time.rs
++++ b/crates/atm-lib/src/stats/time.rs
+@@ -4,7 +4,7 @@
+ 
+ use std::collections::HashMap;
+ 
+-use atm_common::edits::is_agent;
++use atm_common::actor::is_agent;
+ use atm_common::{Kind, ProjectRecord, Vocabulary};
+ use serde::Serialize;
+ use serde_json::Value;
+diff --git a/crates/atm-lib/src/summary.rs b/crates/atm-lib/src/summary.rs
+index 03c73c87..7e9201a6 100644
+--- a/crates/atm-lib/src/summary.rs
++++ b/crates/atm-lib/src/summary.rs
+@@ -5,7 +5,7 @@
+ 
+ use std::collections::HashMap;
+ 
+-use atm_common::edits::is_agent;
++use atm_common::actor::is_agent;
+ use atm_common::keys::{key_of, keys_format, label_of, number_of, project_key, with_key};
+ use atm_common::py::strip;
+ use atm_common::rules::{natural_cmp, unfinished_dependencies};
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 080542c3..3b614352 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -23,7 +23,7 @@ flowchart TB
+     Review["Review / Document"]:::done
+     Coordination["CoordinationRecord: Claim, Completion, WaitingEntry, Resolution"]:::done
+     HistoryEntry:::done
+-    EditsAsMethods["edits.rs free functions as Task methods (ATM-923)"]:::todo
++    EditsAsMethods["a task's edits as methods: Task (notes, touch, back to to do, attempts, sprint), Vocabulary (statuses of a kind); NoteKind, Actor (ATM-923)"]:::done
+     StoredMeta["stored_meta() still public (ATM-924)"]:::todo
+   end
+ 
+@@ -148,7 +148,9 @@ flowchart TB
+   what comes out, not which calls were made.
+ - **ATM-922 done (in review):** one `TestDir`, atm-common's behind its `test-dir` feature; the six copies and the
+   unit tests' hand-made folders gone.
+-  **Next:** the follow-ups, each its own task (ATM-923, ATM-924, ATM-926 to ATM-928), each typing the strings it
++- **ATM-923 done (in review):** `edits.rs` gone: its functions are methods of `Task` and `Vocabulary`, a note's kind
++  is `NoteKind`, who changes a task an `Actor`; time stamps, sprint and status IDs left for ATM-925.
++  **Next:** the follow-ups, each its own task (ATM-924, ATM-926 to ATM-928), each typing the strings it
+   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
+   unit coverage of the front ends, the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 20806dd3..adc7fd6c 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+ | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-922 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
++| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-923 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+ 
+ ## What exists now (atm-common)
+@@ -326,6 +326,35 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
+ - Typed strings: `with_file`'s path is a `&str` relative to the folder; a test helper, left as it is.
+ - Behavior: none (test code only).
+ 
++## ATM-923: a task's edits as methods
++
++- `atm_common::edits` is gone. What it did is now done by the type it changes:
++  - `Task` (`task/writing.rs`): `touch`, `back_to_todo`, `end_attempt`, and the private `add_interval` the block,
++    review and attempt intervals share;
++  - `Task` (`task/editing.rs`): `set_sprint`;
++  - `Task` (`task/notes.rs`, new): `add_note` and `add_answers`, beside `MAX_NOTE`, `check_note` and the answer
++    note they build;
++  - `Vocabulary`: `statuses_of` and `status_for`.
++- The `checked: bool` argument of `add_note` is gone. A note is always checked; a block's answers (`add_answers`)
++  never are, since their parts were checked one by one. atm-lib's callers (`state`, `lifecycle`, `edit`, `sprints`,
++  `changes`, `code`) use the methods. The `is_agent` re-export went too; its callers name `atm_common::actor`.
++- Tests moved with the code, every case kept: `notes/tests.rs`, `writing/tests.rs` and `vocabulary/tests.rs`. New
++  cases: a change by no one named, the end of an attempt by status, a project's own to-do status, an attempt ended
++  once and never before it started, and notes that aren't a list. `set_sprint` had no test; `editing/tests.rs` now
++  covers each move.
++- Typed strings:
++  - a note's kind is `NoteKind`, the seven kinds the schema lists;
++  - who changed a task is an `Actor` in `add_note`, `add_answers`, `touch`, `back_to_todo` and the state machine's
++    `change_status`. Callers pass `project.actor()`; a worktree's record parses its stored name with `Actor::named`.
++- Typed strings left for ATM-925's audit, because each runs through `Task`'s whole writing API (`start`, `complete`,
++  `block`, `skip`, `mark_created`, …) and needs a type of its own first:
++  - the time stamps (`at: &str`);
++  - a sprint's ID in `set_sprint`;
++  - a status's ID from `status_for`;
++  - `start` and `complete`'s `by` (`Option<&str>`).
++- Behavior: one edge case. A lapse's failure note naming an agent whose name is over 500 characters is now left out,
++  where it was written whole before. The CLI suite passes unchanged.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

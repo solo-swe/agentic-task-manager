@@ -1,0 +1,1926 @@
+diff --git a/crates/atm-api/src/routes/inbox/tests.rs b/crates/atm-api/src/routes/inbox/tests.rs
+index c4ffdf96..0900ef3b 100644
+--- a/crates/atm-api/src/routes/inbox/tests.rs
++++ b/crates/atm-api/src/routes/inbox/tests.rs
+@@ -26,7 +26,7 @@ fn with_items() -> MemoryRuntime {
+     let mut user = fixture.member("p1").project_as_user().unwrap();
+     inbox::add(&mut user, "Open one", None).unwrap();
+     let old = inbox::add(&mut user, "Old one", None).unwrap();
+-    let old = inbox::item_reference(old.item.id()).unwrap();
++    let old = inbox::item_reference(old.item.id().unwrap().as_str()).unwrap();
+     inbox::discard(&mut user, &old, "Done already").unwrap();
+     fixture
+ }
+diff --git a/crates/atm-cli/src/commands/inbox.rs b/crates/atm-cli/src/commands/inbox.rs
+index d82ab776..2c2df46d 100644
+--- a/crates/atm-cli/src/commands/inbox.rs
++++ b/crates/atm-cli/src/commands/inbox.rs
+@@ -169,6 +169,19 @@ fn title(item: &InboxItem) -> String {
+     title
+ }
+ 
++/// A value as a line shows it: blank when there is none
++fn or_blank(value: Option<impl std::fmt::Display>) -> String {
++    value.map(|v| v.to_string()).unwrap_or_default()
++}
++
++/// The keys of an injected item's tasks, as a line lists them: `ATM-760, ATM-761`
++fn task_keys(item: &InboxItem) -> String {
++    item.tasks()
++        .map(ToString::to_string)
++        .collect::<Vec<_>>()
++        .join(", ")
++}
++
+ /// What an injected item's tasks are now, as one line's end: `ATM-760 (done), ATM-761 (in_progress)`; a task not
+ /// found says so (ATM-773). Without their states, their keys.
+ fn tasks_line(shown: &ShownItem) -> String {
+@@ -178,7 +191,7 @@ fn tasks_line(shown: &ShownItem) -> String {
+             .map(|s| {
+                 let key = s.key();
+                 if s.found() {
+-                    format!("{key} ({})", s.status().unwrap_or_default())
++                    format!("{key} ({})", or_blank(s.status()))
+                 } else {
+                     format!("{key} (not found)")
+                 }
+@@ -186,7 +199,7 @@ fn tasks_line(shown: &ShownItem) -> String {
+             .collect::<Vec<_>>()
+             .join(", ");
+     }
+-    shown.item.tasks().collect::<Vec<_>>().join(", ")
++    task_keys(&shown.item)
+ }
+ 
+ /// One line per item: its ID, its state, its title, what became of it, and its thread's state (ATM-810): a question
+@@ -223,20 +236,20 @@ fn print_thread(item: &InboxItem) {
+     for reply in item.thread() {
+         let kind = match reply.kind {
+             Some(ReplyKind::Answer) => {
+-                format!("answer to {}", reply.answers.as_deref().unwrap_or_default())
++                format!("answer to {}", or_blank(reply.answers.as_ref()))
+             }
+             Some(ReplyKind::Question) if reply.open => "question (open)".into(),
+             Some(kind) => kind.as_str().to_string(),
+             None => String::new(),
+         };
+-        let from = match reply.from_project.as_deref() {
+-            None | Some("") => String::new(),
++        let from = match &reply.from_project {
++            None => String::new(),
+             Some(project) => format!(", from {project}"),
+         };
+         println!(
+             "  {}  {kind} · {}{from} · {}",
+-            reply.id,
+-            reply.by,
++            or_blank(reply.id.as_ref()),
++            or_blank(reply.by.as_ref()),
+             time_text(reply.at)
+         );
+         for text in reply.body.lines() {
+@@ -376,24 +389,21 @@ fn show(ctx: Context, folder: &mut WorkingFolder, item: &str, project: Option<&s
+     println!(
+         "  created {} by {}{}",
+         time_text(item.created_at()),
+-        item.created_by().unwrap_or_default(),
++        or_blank(item.created_by()),
+         match item.from_project() {
+-            None | Some("") => String::new(),
++            None => String::new(),
+             Some(from) => format!(", from {from}"),
+         }
+     );
+     if let Some(decided_at) = item.decided_at() {
+-        println!(
+-            "  decided {decided_at} by {}",
+-            item.decided_by().unwrap_or_default()
+-        );
++        println!("  decided {decided_at} by {}", or_blank(item.decided_by()));
+     }
+     for state in shown.task_states.iter().flatten() {
+         if state.found() {
+             println!(
+                 "  {}  {}  {}{}",
+                 state.key(),
+-                state.status().unwrap_or_default(),
++                or_blank(state.status()),
+                 state.name().unwrap_or_default(),
+                 if state.archived() { " (archived)" } else { "" }
+             );
+@@ -550,7 +560,7 @@ fn inject(
+         .map(|t| project.working_task(t))
+         .collect::<Result<Vec<_>>>()?;
+     let item = inbox::inject(project, &item, &tasks, note)?;
+-    let keys = item.item.tasks().collect::<Vec<_>>().join(", ");
++    let keys = task_keys(&item.item);
+     report(ctx, &item, &format!("injected → {keys}"));
+     Ok(())
+ }
+diff --git a/crates/atm-common/src/ids.rs b/crates/atm-common/src/ids.rs
+index ed005a4a..78080a8c 100644
+--- a/crates/atm-common/src/ids.rs
++++ b/crates/atm-common/src/ids.rs
+@@ -174,6 +174,18 @@ impl ItemId {
+             )))
+         }
+     }
++
++    /// The ID of item number `number` (from 1): `IN-12`.
++    #[must_use]
++    pub fn numbered(number: u64) -> Self {
++        Self(format!("{}{number}", crate::inbox::ITEM_PREFIX))
++    }
++
++    /// The number it names.
++    #[must_use]
++    pub fn number(&self) -> u64 {
++        crate::inbox::item_number(&self.0).unwrap_or_default()
++    }
+ }
+ 
+ /// A reply's ID in its item's thread, as an answer names the question it answers (`answers`): `r<n>`
+@@ -196,6 +208,18 @@ impl ReplyId {
+             )))
+         }
+     }
++
++    /// The ID of reply number `number` (from 1) in its thread: `r3`.
++    #[must_use]
++    pub fn numbered(number: u64) -> Self {
++        Self(format!("{}{number}", crate::inbox::REPLY_PREFIX))
++    }
++
++    /// The number it names.
++    #[must_use]
++    pub fn number(&self) -> u64 {
++        crate::inbox::reply_number(&self.0).unwrap_or_default()
++    }
+ }
+ 
+ /// A commit a task's work is in (`commit`, `--commit`): its SHA, short or full, as given; hexadecimal digits.
+@@ -411,6 +435,12 @@ impl ProjectReference {
+             Self::Uid(uid) => uid.as_str(),
+         }
+     }
++
++    /// Whether it and `other` are the same reference: their texts in any case, as a key is compared.
++    #[must_use]
++    pub fn is(&self, other: &Self) -> bool {
++        self.as_str().eq_ignore_ascii_case(other.as_str())
++    }
+ }
+ 
+ impl fmt::Display for ProjectReference {
+@@ -565,6 +595,44 @@ impl fmt::Display for TaskKey {
+ }
+ 
+ text_form!(TaskKey);
++text_form!(ProjectReference);
++
++/// How a task is named where a record keeps it for people (an inbox item's `tasks`): its key, or its ID in a project
++/// without keys.
++#[derive(Debug, Clone, PartialEq, Eq, Hash)]
++pub enum TaskHandle {
++    Key(TaskKey),
++    Id(TaskId),
++}
++
++impl TaskHandle {
++    /// `handle` as a task's key when it can be one, else as its ID.
++    ///
++    /// # Errors
++    /// `Invalid` when it is neither.
++    pub fn parse(handle: &str) -> crate::Result<Self> {
++        TaskKey::parse(handle)
++            .map(Self::Key)
++            .or_else(|_| TaskId::parse(handle).map(Self::Id))
++    }
++
++    /// Whether `name` names it: in any case, as a task's key is typed.
++    #[must_use]
++    pub fn is_named(&self, name: &str) -> bool {
++        self.to_string().eq_ignore_ascii_case(name)
++    }
++}
++
++impl fmt::Display for TaskHandle {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Key(key) => key.fmt(f),
++            Self::Id(id) => id.fmt(f),
++        }
++    }
++}
++
++text_form!(TaskHandle);
+ 
+ /// A task another task names where it may be another project's (ADR-007 §7): what it waits for (`dependencies`), what
+ /// it duplicates (`duplicate_of`). One of its project's by ID, or another project's ([`ForeignReference`]).
+@@ -864,6 +932,35 @@ mod tests {
+         assert_eq!(by_id.to_string(), "0193-a");
+     }
+ 
++    #[test]
++    fn a_project_reference_is_another_with_the_same_text_in_any_case() {
++        let reference = |r: &str| ProjectReference::parse(r).unwrap();
++        assert!(reference("LFB").is(&reference("lfb")));
++        assert!(reference("0193-a").is(&reference("0193-A")));
++        assert!(!reference("LFB").is(&reference("ATM")));
++    }
++
++    /// A task's key where it can be one, else its ID, written back as it was read, and named in any case
++    #[test]
++    fn a_task_handle_is_a_key_when_it_can_be_one_else_an_id() {
++        let handle = |h: &str| TaskHandle::parse(h).unwrap();
++        assert_eq!(
++            handle("ATM-7"),
++            TaskHandle::Key(TaskKey::parse("ATM-7").unwrap())
++        );
++        for id in ["T-1", "atm-007", "0193-a"] {
++            assert_eq!(handle(id), TaskHandle::Id(TaskId::parse(id).unwrap()), "{id}");
++        }
++        for text in ["ATM-7", "atm-7", "T-1"] {
++            assert_eq!(handle(text).to_string(), text);
++            assert_eq!(serde_json::to_value(handle(text)).unwrap(), text);
++        }
++        assert!(TaskHandle::parse("").is_err());
++        assert!(handle("ATM-7").is_named("atm-7"));
++        assert!(handle("T-1").is_named("t-1"));
++        assert!(!handle("ATM-7").is_named("ATM-8"));
++    }
++
+     #[test]
+     fn an_object_id_is_40_or_64_hexadecimal_digits_in_either_case() {
+         let (sha1, sha256) = (
+diff --git a/crates/atm-common/src/inbox.rs b/crates/atm-common/src/inbox.rs
+index 0fd2e5dd..58fd9935 100644
+--- a/crates/atm-common/src/inbox.rs
++++ b/crates/atm-common/src/inbox.rs
+@@ -4,7 +4,7 @@
+ //! no store or rule needs: the files' names, the shape of an ID, the limits, the states. The rules (who may move an
+ //! item, from which state) are atm-lib's `inbox`; the files, atm-db's.
+ 
+-use crate::{Error, ProjectKey, Result};
++use crate::{Error, ItemId, ProjectKey, Result};
+ 
+ mod item;
+ mod record;
+@@ -25,11 +25,11 @@ pub const MAX_TEXT: usize = 20_000;
+ /// A discard's reason, at most (characters), as a note is.
+ pub const MAX_REASON: usize = 500;
+ /// An item's ID prefix: `IN-12`.
+-const PREFIX: &str = "IN-";
++pub(crate) const ITEM_PREFIX: &str = "IN-";
+ /// An item's replies, at most (docs/inbox-replies-design.md §2, ATM-810).
+ pub const MAX_REPLIES: usize = 200;
+ /// A reply's ID prefix, per item: `r3`.
+-const REPLY_PREFIX: &str = "r";
++pub(crate) const REPLY_PREFIX: &str = "r";
+ 
+ /// What a reply on an item is (docs/inbox-replies-design.md §1).
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+@@ -66,12 +66,6 @@ impl ReplyKind {
+     }
+ }
+ 
+-/// The ID of an item's reply number `n`: `r3`.
+-#[must_use]
+-pub fn reply_id(n: u64) -> String {
+-    format!("{REPLY_PREFIX}{n}")
+-}
+-
+ /// The number a reply ID names (`r3`), or none for anything else (`r0`, `R3`, `r`, `3`).
+ #[must_use]
+ pub fn reply_number(id: &str) -> Option<u64> {
+@@ -141,19 +135,13 @@ impl InboxState {
+     }
+ }
+ 
+-/// The ID of item number `n`: `IN-12`.
+-#[must_use]
+-pub fn item_id(n: u64) -> String {
+-    format!("{PREFIX}{n}")
+-}
+-
+ /// The number an item ID names (`IN-12`, `in-12`), or none for anything else (`IN-0`, `IN-x`, `T-12`).
+ #[must_use]
+ pub fn item_number(id: &str) -> Option<u64> {
+     let rest = id
+-        .get(..PREFIX.len())?
+-        .eq_ignore_ascii_case(PREFIX)
+-        .then(|| &id[PREFIX.len()..])?;
++        .get(..ITEM_PREFIX.len())?
++        .eq_ignore_ascii_case(ITEM_PREFIX)
++        .then(|| &id[ITEM_PREFIX.len()..])?;
+     if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) || rest.starts_with('0') {
+         return None;
+     }
+@@ -165,8 +153,8 @@ pub fn item_number(id: &str) -> Option<u64> {
+ #[must_use]
+ pub fn item_key(project_key: Option<&ProjectKey>, n: u64) -> String {
+     match project_key {
+-        Some(key) => format!("{}-{PREFIX}{n}", key.as_str()),
+-        None => item_id(n),
++        Some(key) => format!("{}-{ITEM_PREFIX}{n}", key.as_str()),
++        None => ItemId::numbered(n).to_string(),
+     }
+ }
+ 
+@@ -242,7 +230,8 @@ mod tests {
+ 
+     #[test]
+     fn an_item_id_is_in_and_a_number_from_one_in_any_case() {
+-        assert_eq!(item_id(12), "IN-12");
++        assert_eq!(ItemId::numbered(12), "IN-12");
++        assert_eq!(ItemId::parse("in-12").unwrap().number(), 12);
+         for (id, n) in [("IN-12", Some(12)), ("in-3", Some(3)), ("In-1", Some(1))] {
+             assert_eq!(item_number(id), n, "{id}");
+         }
+@@ -307,7 +296,8 @@ mod tests {
+ 
+     #[test]
+     fn reply_ids_kinds_and_bodies() {
+-        assert_eq!(reply_id(3), "r3");
++        assert_eq!(crate::ReplyId::numbered(3), "r3");
++        assert_eq!(crate::ReplyId::parse("r12").unwrap().number(), 12);
+         for (id, n) in [("r1", Some(1)), ("r12", Some(12))] {
+             assert_eq!(reply_number(id), n, "{id}");
+         }
+diff --git a/crates/atm-common/src/inbox/item.rs b/crates/atm-common/src/inbox/item.rs
+index b9e1be18..5a5c22cf 100644
+--- a/crates/atm-common/src/inbox/item.rs
++++ b/crates/atm-common/src/inbox/item.rs
+@@ -5,36 +5,36 @@
+ 
+ use serde::{Deserialize, Deserializer, Serialize, Serializer};
+ 
+-use super::{InboxState, ReplyKind, ThreadReply, item_id, item_number, reply_id, reply_number};
++use super::{InboxState, ReplyKind, ThreadReply};
+ use crate::json_record::{Layout, json_record, lenient, lenient_each, lenient_list};
+-use crate::{Instant, MalformedField, ReplyId};
++use crate::{Actor, Instant, ItemId, MalformedField, ProjectReference, ReplyId, TaskHandle};
+ 
+ /// A reply to add to an item's thread: what it is, who wrote it and when, and what it says.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct NewReply<'a> {
+     pub kind: ReplyKind,
+-    pub by: &'a str,
++    pub by: &'a Actor,
+     pub at: Instant,
+     pub body: &'a str,
+     /// The question an answer answers (`r3`).
+     pub answers: Option<&'a ReplyId>,
+     /// The project it comes from, when that isn't the item's own.
+-    pub from_project: Option<&'a str>,
++    pub from_project: Option<&'a ProjectReference>,
+ }
+ 
+ /// A reply as an item's thread stores it, once added: never changed after.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct InboxReply {
+     /// Its ID in the thread: `r3`.
+-    pub id: String,
++    pub id: ReplyId,
+     pub kind: ReplyKind,
+-    pub by: String,
++    pub by: Actor,
+     pub at: Instant,
+     pub body: String,
+     /// The question an answer answers.
+-    pub answers: Option<String>,
++    pub answers: Option<ReplyId>,
+     /// The project it came from, when that isn't the item's own.
+-    pub from_project: Option<String>,
++    pub from_project: Option<ProjectReference>,
+ }
+ 
+ /// The reply as the file keeps it and atm serves it: `answers` and `from_project` only when it has them.
+@@ -53,7 +53,7 @@ struct ReplyRecord {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    id: Option<String>,
++    id: Option<ReplyId>,
+     /// None for a kind this atm doesn't know.
+     #[serde(
+         default,
+@@ -66,7 +66,7 @@ struct ReplyRecord {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    by: Option<String>,
++    by: Option<Actor>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -84,13 +84,13 @@ struct ReplyRecord {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    answers: Option<String>,
++    answers: Option<ReplyId>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    from_project: Option<String>,
++    from_project: Option<ProjectReference>,
+     /// For a question where the item is shown: whether no answer names it yet. Derived, never stored.
+     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+     open: Option<bool>,
+@@ -130,7 +130,7 @@ pub struct InboxItem {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    id: Option<String>,
++    id: Option<ItemId>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -155,7 +155,7 @@ pub struct InboxItem {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    created_by: Option<String>,
++    created_by: Option<Actor>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -167,13 +167,13 @@ pub struct InboxItem {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    from_project: Option<String>,
++    from_project: Option<ProjectReference>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    updated_by: Option<String>,
++    updated_by: Option<Actor>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -186,7 +186,7 @@ pub struct InboxItem {
+         deserialize_with = "lenient_list",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    tasks: Option<Vec<String>>,
++    tasks: Option<Vec<TaskHandle>>,
+     #[serde(
+         default,
+         deserialize_with = "lenient",
+@@ -198,7 +198,7 @@ pub struct InboxItem {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    decided_by: Option<String>,
++    decided_by: Option<Actor>,
+     /// Each of the thread's entries, one that isn't a reply object read as a reply with no fields.
+     #[serde(
+         default,
+@@ -230,15 +230,21 @@ impl InboxItem {
+     /// A new, open item number `number`: `text` as `by` noted it at `at`; `from` the project it comes from, when that
+     /// isn't the inbox's own (ATM-772).
+     #[must_use]
+-    pub fn new(number: u64, text: &str, by: &str, at: Instant, from: Option<&str>) -> Self {
++    pub fn new(
++        number: u64,
++        text: &str,
++        by: &Actor,
++        at: Instant,
++        from: Option<&ProjectReference>,
++    ) -> Self {
+         Self {
+-            id: Some(item_id(number)),
++            id: Some(ItemId::numbered(number)),
+             text: Some(text.to_string()),
+             state: Some(InboxState::Created),
+             created_at: Some(at),
+-            created_by: Some(by.to_string()),
++            created_by: Some(by.clone()),
+             updated_at: Some(at),
+-            from_project: from.map(String::from),
++            from_project: from.cloned(),
+             updated_by: None,
+             reason: None,
+             tasks: None,
+@@ -249,12 +255,6 @@ impl InboxItem {
+         }
+     }
+ 
+-    /// Its ID in its project, as the file keeps it: `IN-12`.
+-    #[must_use]
+-    pub fn id(&self) -> &str {
+-        self.id.as_deref().unwrap_or_default()
+-    }
+-
+     /// The fields its thread's replies have but couldn't read ([`MalformedField`]), each with its reply's place in the
+     /// thread, from 1, in the thread's order.
+     #[must_use]
+@@ -272,9 +272,18 @@ impl InboxItem {
+             .collect()
+     }
+ 
+-    /// Its ID, none when the file gives none that is a text: what the inbox's check reads.
+-    pub(super) fn given_id(&self) -> Option<&str> {
+-        self.id.as_deref()
++    /// Its ID in its project (`IN-12`), as the file keeps it: one in every item of a checked inbox
++    /// ([`super::Inbox::read`]), none where the file gives none that is one.
++    #[must_use]
++    pub fn id(&self) -> Option<&ItemId> {
++        self.id.as_ref()
++    }
++
++    /// The text the file gives as its ID when that is no item's ID: what the inbox's check names.
++    pub(super) fn refused_id(&self) -> Option<&str> {
++        self.layout
++            .refused("id")
++            .and_then(serde_json::Value::as_str)
+     }
+ 
+     /// Its state, none when the file gives none atm knows: what the inbox's check reads.
+@@ -285,7 +294,7 @@ impl InboxItem {
+     /// The number its ID names.
+     #[must_use]
+     pub fn number(&self) -> u64 {
+-        item_number(self.id()).unwrap_or(0)
++        self.id.as_ref().map_or(0, ItemId::number)
+     }
+ 
+     /// Where it is: open, discarded or injected.
+@@ -308,8 +317,8 @@ impl InboxItem {
+ 
+     /// Who discarded or injected it.
+     #[must_use]
+-    pub fn decided_by(&self) -> Option<&str> {
+-        self.decided_by.as_deref()
++    pub fn decided_by(&self) -> Option<&Actor> {
++        self.decided_by.as_ref()
+     }
+ 
+     /// Its thread as it reads now, oldest first: each reply, a question with whether it is still open.
+@@ -319,12 +328,12 @@ impl InboxItem {
+         self.replies()
+             .iter()
+             .map(|reply| {
+-                let id = reply.id.clone().unwrap_or_default();
++                let id = reply.id.clone();
+                 ThreadReply {
+-                    open: open.contains(&id),
++                    open: id.as_ref().is_some_and(|id| open.contains(id)),
+                     id,
+                     kind: reply.kind,
+-                    by: reply.by.clone().unwrap_or_default(),
++                    by: reply.by.clone(),
+                     at: reply.at,
+                     body: reply.body.clone().unwrap_or_default(),
+                     answers: reply.answers.clone(),
+@@ -342,14 +351,14 @@ impl InboxItem {
+ 
+     /// Who noted it.
+     #[must_use]
+-    pub fn created_by(&self) -> Option<&str> {
+-        self.created_by.as_deref()
++    pub fn created_by(&self) -> Option<&Actor> {
++        self.created_by.as_ref()
+     }
+ 
+     /// The project it came from, when that isn't the inbox's own.
+     #[must_use]
+-    pub fn from_project(&self) -> Option<&str> {
+-        self.from_project.as_deref()
++    pub fn from_project(&self) -> Option<&ProjectReference> {
++        self.from_project.as_ref()
+     }
+ 
+     /// When it was discarded or injected; none when the file's stamp isn't a time.
+@@ -359,8 +368,8 @@ impl InboxItem {
+     }
+ 
+     /// The keys of the tasks it became, once injected.
+-    pub fn tasks(&self) -> impl Iterator<Item = &str> {
+-        self.tasks.iter().flatten().map(String::as_str)
++    pub fn tasks(&self) -> impl Iterator<Item = &TaskHandle> {
++        self.tasks.iter().flatten()
+     }
+ 
+     fn replies(&self) -> &[ReplyRecord] {
+@@ -378,24 +387,24 @@ impl InboxItem {
+     pub fn asks(&self, id: &ReplyId) -> bool {
+         self.replies()
+             .iter()
+-            .any(|r| r.id.as_deref() == Some(id.as_str()) && r.is(ReplyKind::Question))
++            .any(|r| r.id.as_ref() == Some(id) && r.is(ReplyKind::Question))
+     }
+ 
+     /// The IDs of its questions no answer names yet, oldest first (derived: nothing is stored for it).
+     #[must_use]
+-    pub fn open_questions(&self) -> Vec<String> {
++    pub fn open_questions(&self) -> Vec<ReplyId> {
+         let replies = self.replies();
+-        let answered = |id: &str| {
++        let answered = |id: &ReplyId| {
+             replies
+                 .iter()
+-                .any(|r| r.is(ReplyKind::Answer) && r.answers.as_deref() == Some(id))
++                .any(|r| r.is(ReplyKind::Answer) && r.answers.as_ref() == Some(id))
+         };
+         replies
+             .iter()
+             .filter(|r| r.is(ReplyKind::Question))
+-            .filter_map(|r| r.id.as_deref())
++            .filter_map(|r| r.id.as_ref())
+             .filter(|id| !answered(id))
+-            .map(String::from)
++            .cloned()
+             .collect()
+     }
+ 
+@@ -406,38 +415,38 @@ impl InboxItem {
+     }
+ 
+     /// Its text is `text` from now on, as `by` changed it at `at`.
+-    pub fn edit(&mut self, text: &str, by: &str, at: Instant) {
++    pub fn edit(&mut self, text: &str, by: &Actor, at: Instant) {
+         self.text = Some(text.to_string());
+         self.updated_at = Some(at);
+-        self.updated_by = Some(by.to_string());
++        self.updated_by = Some(by.clone());
+     }
+ 
+     /// It is discarded: not to be done, for `reason`, as `by` decided at `at`.
+-    pub fn discard(&mut self, reason: &str, by: &str, at: Instant) {
++    pub fn discard(&mut self, reason: &str, by: &Actor, at: Instant) {
+         self.state = Some(InboxState::Discarded);
+         self.reason = Some(reason.to_string());
+         self.decided_at = Some(at);
+-        self.decided_by = Some(by.to_string());
++        self.decided_by = Some(by.clone());
+         self.updated_at = Some(at);
+     }
+ 
+     /// It is open again, as `by` brought it back at `at`: its reason and its decision go.
+-    pub fn restore(&mut self, by: &str, at: Instant) {
++    pub fn restore(&mut self, by: &Actor, at: Instant) {
+         (self.reason, self.decided_at, self.decided_by) = (None, None, None);
+         for gone in ["reason", "decided_at", "decided_by"] {
+             self.layout.forget(gone);
+         }
+         self.state = Some(InboxState::Created);
+         self.updated_at = Some(at);
+-        self.updated_by = Some(by.to_string());
++        self.updated_by = Some(by.clone());
+     }
+ 
+     /// It became the tasks `keys`, as `by` recorded at `at`: injected, for good.
+-    pub fn inject(&mut self, keys: &[String], by: &str, at: Instant) {
++    pub fn inject(&mut self, keys: &[TaskHandle], by: &Actor, at: Instant) {
+         self.state = Some(InboxState::Injected);
+         self.tasks = Some(keys.to_vec());
+         self.decided_at = Some(at);
+-        self.decided_by = Some(by.to_string());
++        self.decided_by = Some(by.clone());
+         self.updated_at = Some(at);
+     }
+ 
+@@ -447,17 +456,17 @@ impl InboxItem {
+         let number = self
+             .replies()
+             .iter()
+-            .filter_map(|r| r.id.as_deref().and_then(reply_number))
++            .filter_map(|r| r.id.as_ref().map(ReplyId::number))
+             .max()
+             .map_or(1, |n| n + 1);
+         let added = InboxReply {
+-            id: reply_id(number),
++            id: ReplyId::numbered(number),
+             kind: reply.kind,
+-            by: reply.by.to_string(),
++            by: reply.by.clone(),
+             at: reply.at,
+             body: reply.body.to_string(),
+-            answers: reply.answers.map(ToString::to_string),
+-            from_project: reply.from_project.map(String::from),
++            answers: reply.answers.cloned(),
++            from_project: reply.from_project.cloned(),
+         };
+         self.replies
+             .get_or_insert_with(Vec::new)
+@@ -472,8 +481,7 @@ impl InboxItem {
+         let mut shown = self.clone();
+         for reply in shown.replies.iter_mut().flatten() {
+             if reply.is(ReplyKind::Question) {
+-                let id = reply.id.as_deref().unwrap_or_default();
+-                reply.open = Some(open.iter().any(|o| o == id));
++                reply.open = Some(reply.id.as_ref().is_some_and(|id| open.contains(id)));
+             }
+         }
+         shown
+diff --git a/crates/atm-common/src/inbox/item/tests.rs b/crates/atm-common/src/inbox/item/tests.rs
+index 05924b56..3bfea027 100644
+--- a/crates/atm-common/src/inbox/item/tests.rs
++++ b/crates/atm-common/src/inbox/item/tests.rs
+@@ -1,19 +1,39 @@
+ //! An item read by what it is, moved between its states by what each move records, its thread of replies, and what
+ //! atm serves of it beside what the file keeps.
+ 
++use std::sync::LazyLock;
++
+ use serde_json::{Value, json};
+ 
+ use super::{InboxItem, InboxReply, NewReply};
+-use crate::Instant;
+ use crate::inbox::{InboxState, ReplyKind, ShownItem, TaskState};
++use crate::{Actor, Instant, ItemId, ProjectReference, ReplyId, TaskHandle};
+ 
+ const AT: &str = "2026-12-09T10:00:00Z";
+ const LATER: &str = "2026-12-10T10:00:00Z";
+ 
++static ADA: LazyLock<Actor> = LazyLock::new(|| actor("Ada"));
++
+ fn at(text: &str) -> Instant {
+     Instant::parse(text).unwrap()
+ }
+ 
++fn actor(name: &str) -> Actor {
++    Actor::named(name)
++}
++
++fn project(reference: &str) -> ProjectReference {
++    ProjectReference::parse(reference).unwrap()
++}
++
++fn task(handle: &str) -> TaskHandle {
++    TaskHandle::parse(handle).unwrap()
++}
++
++fn reply(id: &str) -> ReplyId {
++    ReplyId::parse(id).unwrap()
++}
++
+ fn item(stored: Value) -> InboxItem {
+     serde_json::from_value(stored).expect("an object")
+ }
+@@ -52,7 +72,7 @@ fn with_thread(state: &str) -> InboxItem {
+ fn note(body: &str) -> NewReply<'_> {
+     NewReply {
+         kind: ReplyKind::Note,
+-        by: "Ada",
++        by: &ADA,
+         at: at(LATER),
+         body,
+         answers: None,
+@@ -62,7 +82,7 @@ fn note(body: &str) -> NewReply<'_> {
+ 
+ #[test]
+ fn a_new_item_is_open_with_who_noted_it_when_and_where_it_came_from() {
+-    let own = InboxItem::new(12, "an idea", "Ada", at(AT), None);
++    let own = InboxItem::new(12, "an idea", &actor("Ada"), at(AT), None);
+     assert_eq!(
+         serde_json::to_string(&own).unwrap(),
+         r#"{"id":"IN-12","text":"an idea","state":"created","created_at":"2026-12-09T10:00:00Z","created_by":"Ada","updated_at":"2026-12-09T10:00:00Z"}"#
+@@ -75,10 +95,22 @@ fn a_new_item_is_open_with_who_noted_it_when_and_where_it_came_from() {
+             own.created_by(),
+             own.from_project()
+         ),
+-        ("IN-12", 12, InboxState::Created, Some("Ada"), None)
++        (
++            Some(&ItemId::numbered(12)),
++            12,
++            InboxState::Created,
++            Some(&*ADA),
++            None
++        )
+     );
+-    let foreign = InboxItem::new(3, "a finding", "claude:1", at(AT), Some("LFB"));
+-    assert_eq!(foreign.from_project(), Some("LFB"));
++    let foreign = InboxItem::new(
++        3,
++        "a finding",
++        &actor("claude:1"),
++        at(AT),
++        Some(&project("LFB")),
++    );
++    assert_eq!(foreign.from_project(), Some(&project("LFB")));
+     assert_eq!(stored(&foreign)["from_project"], "LFB");
+ }
+ 
+@@ -96,8 +128,8 @@ fn what_an_item_doesnt_have_is_absent() {
+ 
+ #[test]
+ fn an_edit_changes_the_text_and_records_who_and_when() {
+-    let mut open = InboxItem::new(1, "an idea", "Ada", at(AT), None);
+-    open.edit("a better idea", "Grace", at(LATER));
++    let mut open = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), None);
++    open.edit("a better idea", &actor("Grace"), at(LATER));
+     assert_eq!(
+         stored(&open),
+         json!({
+@@ -109,8 +141,8 @@ fn an_edit_changes_the_text_and_records_who_and_when() {
+ 
+ #[test]
+ fn a_discard_records_its_reason_and_a_restore_takes_the_decision_away() {
+-    let mut open = InboxItem::new(1, "an idea", "Ada", at(AT), None);
+-    open.discard("a duplicate", "claude:1", at(LATER));
++    let mut open = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), None);
++    open.discard("a duplicate", &actor("claude:1"), at(LATER));
+     assert_eq!(open.state(), InboxState::Discarded);
+     assert_eq!(open.decided_at(), Some(at(LATER)));
+     let written = stored(&open);
+@@ -122,7 +154,7 @@ fn a_discard_records_its_reason_and_a_restore_takes_the_decision_away() {
+         ),
+         (&json!("a duplicate"), &json!("claude:1"), &json!(LATER))
+     );
+-    open.restore("Ada", at(AT));
++    open.restore(&actor("Ada"), at(AT));
+     assert_eq!(
+         stored(&open),
+         json!({
+@@ -134,10 +166,17 @@ fn a_discard_records_its_reason_and_a_restore_takes_the_decision_away() {
+ 
+ #[test]
+ fn an_injection_records_the_tasks_the_item_became() {
+-    let mut open = InboxItem::new(1, "an idea", "Ada", at(AT), None);
+-    open.inject(&["ATM-7".into(), "ATM-8".into()], "claude:1", at(LATER));
++    let mut open = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), None);
++    open.inject(
++        &[task("ATM-7"), task("ATM-8")],
++        &actor("claude:1"),
++        at(LATER),
++    );
+     assert_eq!(open.state(), InboxState::Injected);
+-    assert_eq!(open.tasks().collect::<Vec<_>>(), ["ATM-7", "ATM-8"]);
++    assert_eq!(
++        open.tasks().collect::<Vec<_>>(),
++        [&task("ATM-7"), &task("ATM-8")]
++    );
+     let written = stored(&open);
+     assert_eq!(
+         (
+@@ -152,7 +191,7 @@ fn an_injection_records_the_tasks_the_item_became() {
+ #[test]
+ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
+     let open = with_thread("created");
+-    assert_eq!(open.open_questions(), ["r3"]);
++    assert_eq!(open.open_questions(), [reply("r3")]);
+     assert!(open.waits_on_requester());
+     assert_eq!(open.reply_count(), 4);
+     for (id, asked) in [
+@@ -162,20 +201,16 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
+         ("r4", false),
+         ("r9", false),
+     ] {
+-        assert_eq!(
+-            open.asks(&crate::ReplyId::parse(id).unwrap()),
+-            asked,
+-            "{id}"
+-        );
++        assert_eq!(open.asks(&reply(id)), asked, "{id}");
+     }
+     // Decided, the question stays open but nothing waits; none asked, nothing waits
+     for decided in ["injected", "discarded"] {
+         let item = with_thread(decided);
+-        assert_eq!(item.open_questions(), ["r3"]);
++        assert_eq!(item.open_questions(), [reply("r3")]);
+         assert!(!item.waits_on_requester(), "{decided}");
+     }
+     let quiet = item(json!({"id": "IN-2", "state": "created"}));
+-    assert_eq!(quiet.open_questions(), Vec::<String>::new());
++    assert_eq!(quiet.open_questions(), Vec::<ReplyId>::new());
+     assert!(!quiet.waits_on_requester());
+     // Two answers to one question: answered once is enough
+     let twice = item(json!({"id": "IN-1", "state": "created", "replies": [
+@@ -183,19 +218,19 @@ fn open_questions_are_those_no_answer_names_and_an_open_item_with_one_waits() {
+         {"id": "r2", "kind": "answer", "answers": "r1"},
+         {"id": "r3", "kind": "answer", "answers": "r1"},
+     ]}));
+-    assert_eq!(twice.open_questions(), Vec::<String>::new());
++    assert_eq!(twice.open_questions(), Vec::<ReplyId>::new());
+ }
+ 
+ #[test]
+ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
+-    let mut quiet = InboxItem::new(1, "an idea", "Ada", at(AT), None);
++    let mut quiet = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), None);
+     let first = quiet.add_reply(&note("looked at it"));
+     assert_eq!(
+         first,
+         InboxReply {
+-            id: "r1".into(),
++            id: reply("r1"),
+             kind: ReplyKind::Note,
+-            by: "Ada".into(),
++            by: actor("Ada"),
+             at: at(LATER),
+             body: "looked at it".into(),
+             answers: None,
+@@ -215,11 +250,11 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
+     ]}));
+     let answer = gapped.add_reply(&NewReply {
+         kind: ReplyKind::Answer,
+-        by: "claude:2",
++        by: &actor("claude:2"),
+         at: at(LATER),
+         body: "yes",
+-        answers: Some(&crate::ReplyId::parse("r7").unwrap()),
+-        from_project: Some("LFB"),
++        answers: Some(&reply("r7")),
++        from_project: Some(&project("LFB")),
+     });
+     assert_eq!(
+         json!(answer),
+@@ -230,16 +265,16 @@ fn a_reply_is_numbered_past_the_threads_highest_and_goes_last() {
+     );
+     assert_eq!(stored(&gapped)["replies"][3], json!(answer));
+     assert_eq!(gapped.reply_count(), 4);
+-    assert_eq!(gapped.open_questions(), Vec::<String>::new());
++    assert_eq!(gapped.open_questions(), Vec::<ReplyId>::new());
+ }
+ 
+ #[test]
+ fn an_item_atm_wrote_is_written_back_byte_for_byte() {
+-    let mut item = InboxItem::new(1, "an idea", "Ada", at(AT), Some("LFB"));
++    let mut item = InboxItem::new(1, "an idea", &actor("Ada"), at(AT), Some(&project("LFB")));
+     item.add_reply(&note("looked at it"));
+-    item.discard("a duplicate", "claude:1", at(LATER));
+-    item.restore("Ada", at(LATER));
+-    item.edit("a better idea", "Grace", at(LATER));
++    item.discard("a duplicate", &actor("claude:1"), at(LATER));
++    item.restore(&actor("Ada"), at(LATER));
++    item.edit("a better idea", &actor("Grace"), at(LATER));
+     let text = serde_json::to_string(&item).unwrap();
+     let read: InboxItem = serde_json::from_str(&text).unwrap();
+     assert_eq!(serde_json::to_string(&read).unwrap(), text);
+@@ -267,7 +302,7 @@ fn a_malformed_field_reads_as_absent_and_is_kept_until_it_is_changed() {
+     );
+     assert_eq!(read.thread()[0].kind, None, "a kind atm doesn't know");
+     assert_eq!(serde_json::to_string(&read).unwrap(), text);
+-    read.restore("Ada", at(AT));
++    read.restore(&actor("Ada"), at(AT));
+     assert_eq!(
+         serde_json::to_string(&read).unwrap(),
+         format!(
+@@ -305,9 +340,9 @@ fn an_item_is_served_with_its_name_and_where_its_thread_stands() {
+ 
+ #[test]
+ fn what_its_tasks_are_now_is_served_after_its_name_when_it_was_read() {
+-    let mut done = InboxItem::new(4, "an idea", "Ada", at(AT), None);
+-    done.inject(&["ATM-7".into()], "Ada", at(LATER));
+-    let states = vec![TaskState::missing("ATM-7")];
++    let mut done = InboxItem::new(4, "an idea", &actor("Ada"), at(AT), None);
++    done.inject(&[task("ATM-7")], &actor("Ada"), at(LATER));
++    let states = vec![TaskState::missing(&task("ATM-7"))];
+     let served = served(&done, Some("ATM"), Some(states));
+     assert_eq!(
+         served["task_states"],
+diff --git a/crates/atm-common/src/inbox/record.rs b/crates/atm-common/src/inbox/record.rs
+index f06475c0..5f505f44 100644
+--- a/crates/atm-common/src/inbox/record.rs
++++ b/crates/atm-common/src/inbox/record.rs
+@@ -5,7 +5,7 @@
+ 
+ use serde::{Deserialize, Deserializer, Serialize};
+ 
+-use super::{INBOX_VERSION, InboxItem, item_number};
++use super::{INBOX_VERSION, InboxItem};
+ use crate::json_record::{Layout, json_record, lenient, lenient_list};
+ use crate::{Error, Result};
+ 
+@@ -89,13 +89,13 @@ impl Inbox {
+         };
+         let mut seen = std::collections::HashSet::new();
+         for item in items {
+-            let Some(id) = item.given_id() else {
+-                return Err(Self::refusal("an item without an ID"));
++            let Some(id) = item.id() else {
++                return Err(Self::refusal(&match item.refused_id() {
++                    Some(given) => format!("{given:?} is no item ID (IN-<n>)"),
++                    None => "an item without an ID".to_owned(),
++                }));
+             };
+-            if item_number(id).is_none() {
+-                return Err(Self::refusal(&format!("{id:?} is no item ID (IN-<n>)")));
+-            }
+-            if !seen.insert(id.to_ascii_uppercase()) {
++            if !seen.insert(id.number()) {
+                 return Err(Self::refusal(&format!("{id} twice")));
+             }
+             if item.given_state().is_none() {
+diff --git a/crates/atm-common/src/inbox/record/tests.rs b/crates/atm-common/src/inbox/record/tests.rs
+index 461d9ab9..f1211c42 100644
+--- a/crates/atm-common/src/inbox/record/tests.rs
++++ b/crates/atm-common/src/inbox/record/tests.rs
+@@ -114,7 +114,7 @@ fn an_item_added_is_the_last_and_the_next_number_is_past_it() {
+     read.add(InboxItem::new(
+         number,
+         "an idea",
+-        "Ada",
++        &crate::Actor::named("Ada"),
+         Instant::parse("2026-12-09T10:00:00Z").unwrap(),
+         None,
+     ));
+@@ -125,9 +125,11 @@ fn an_item_added_is_the_last_and_the_next_number_is_past_it() {
+         (&written["version"], &written["next"]),
+         (&json!(1), &json!(3))
+     );
+-    read.item_mut(2)
+-        .expect("the new one")
+-        .discard("no", "Ada", Instant::EPOCH);
++    read.item_mut(2).expect("the new one").discard(
++        "no",
++        &crate::Actor::named("Ada"),
++        Instant::EPOCH,
++    );
+     assert_eq!(read.items()[1].state(), InboxState::Discarded);
+     assert!(read.item_mut(7).is_none());
+ }
+diff --git a/crates/atm-common/src/inbox/view.rs b/crates/atm-common/src/inbox/view.rs
+index 3bd2ee16..7789c591 100644
+--- a/crates/atm-common/src/inbox/view.rs
++++ b/crates/atm-common/src/inbox/view.rs
+@@ -5,7 +5,10 @@
+ use serde::{Serialize, Serializer};
+ 
+ use super::{InboxItem, ReplyKind, item_key};
+-use crate::{Instant, ProjectKey};
++use crate::vocabulary::Kind;
++use crate::{
++    Actor, Instant, ProjectKey, ProjectReference, ReplyId, SprintId, StatusId, TaskHandle,
++};
+ 
+ /// What a task an injected item became is now (ATM-773).
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+@@ -13,45 +16,45 @@ use crate::{Instant, ProjectKey};
+ pub enum TaskState {
+     /// A task of the item's own project, its archive included.
+     Own {
+-        key: String,
++        key: TaskHandle,
+         found: bool,
+         name: String,
+-        status: Option<String>,
++        status: Option<StatusId>,
+         /// Its status's kind; an archived task is done, unless skipped.
+-        kind: Option<String>,
++        kind: Option<Kind>,
+         archived: bool,
+         /// Its sprint, when it is in one (ATM-798).
+         #[serde(skip_serializing_if = "Option::is_none")]
+-        sprint: Option<String>,
++        sprint: Option<SprintId>,
+     },
+     /// A task of another registered project, read as that project has it (ADR-007 §7).
+     Elsewhere {
+-        key: String,
++        key: TaskHandle,
+         found: bool,
+         /// That project's name.
+         project: Option<String>,
+         name: Option<String>,
+-        status: Option<String>,
+-        kind: Option<String>,
++        status: Option<StatusId>,
++        kind: Option<Kind>,
+         archived: bool,
+     },
+     /// No task atm can find by that key.
+-    Missing { key: String, found: bool },
++    Missing { key: TaskHandle, found: bool },
+ }
+ 
+ impl TaskState {
+     /// A key no task is found by.
+     #[must_use]
+-    pub fn missing(key: &str) -> Self {
++    pub fn missing(key: &TaskHandle) -> Self {
+         Self::Missing {
+-            key: key.to_string(),
++            key: key.clone(),
+             found: false,
+         }
+     }
+ 
+     /// The key the item names the task by.
+     #[must_use]
+-    pub fn key(&self) -> &str {
++    pub fn key(&self) -> &TaskHandle {
+         match self {
+             Self::Own { key, .. } | Self::Elsewhere { key, .. } | Self::Missing { key, .. } => key,
+         }
+@@ -65,9 +68,9 @@ impl TaskState {
+ 
+     /// The task's status, when it was found and has one.
+     #[must_use]
+-    pub fn status(&self) -> Option<&str> {
++    pub fn status(&self) -> Option<&StatusId> {
+         match self {
+-            Self::Own { status, .. } | Self::Elsewhere { status, .. } => status.as_deref(),
++            Self::Own { status, .. } | Self::Elsewhere { status, .. } => status.as_ref(),
+             Self::Missing { .. } => None,
+         }
+     }
+@@ -95,18 +98,18 @@ impl TaskState {
+ /// One reply of an item's thread, as it reads now.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct ThreadReply {
+-    /// Its ID in the thread: `r3`.
+-    pub id: String,
++    /// Its ID in the thread (`r3`); none when the file gives none that is one.
++    pub id: Option<ReplyId>,
+     /// What it is; none for a kind this atm doesn't know.
+     pub kind: Option<ReplyKind>,
+-    pub by: String,
++    pub by: Option<Actor>,
+     /// When it was written; none when the file's stamp isn't a time.
+     pub at: Option<Instant>,
+     pub body: String,
+     /// The question an answer answers.
+-    pub answers: Option<String>,
++    pub answers: Option<ReplyId>,
+     /// The project it came from, when that isn't the item's own.
+-    pub from_project: Option<String>,
++    pub from_project: Option<ProjectReference>,
+     /// For a question: whether no answer names it yet.
+     pub open: bool,
+ }
+@@ -175,7 +178,7 @@ struct ItemPage<'a> {
+     #[serde(skip_serializing_if = "Option::is_none")]
+     task_states: Option<&'a [TaskState]>,
+     waiting_on_requester: bool,
+-    open_questions: Vec<String>,
++    open_questions: Vec<ReplyId>,
+ }
+ 
+ impl Serialize for ShownItem {
+diff --git a/crates/atm-common/src/inbox/view/tests.rs b/crates/atm-common/src/inbox/view/tests.rs
+index e263688c..8277c148 100644
+--- a/crates/atm-common/src/inbox/view/tests.rs
++++ b/crates/atm-common/src/inbox/view/tests.rs
+@@ -3,8 +3,9 @@
+ use serde_json::{Value, json};
+ 
+ use super::{ChangedItem, ShownItem, TaskState};
+-use crate::Instant;
+ use crate::inbox::{Inbox, InboxItem, ReplyKind};
++use crate::vocabulary::Kind;
++use crate::{Actor, Instant, ProjectReference, ReplyId, SprintId, StatusId, TaskHandle};
+ 
+ const AT: &str = "2026-12-09T10:00:00Z";
+ 
+@@ -12,6 +13,18 @@ fn at() -> Instant {
+     Instant::parse(AT).unwrap()
+ }
+ 
++fn actor(name: &str) -> Actor {
++    Actor::named(name)
++}
++
++fn task(handle: &str) -> TaskHandle {
++    TaskHandle::parse(handle).unwrap()
++}
++
++fn status(id: &str) -> StatusId {
++    StatusId::parse(id).unwrap()
++}
++
+ fn item(stored: &Value) -> InboxItem {
+     let inbox = Inbox::read(json!({"items": [stored]})).expect("an inbox");
+     inbox.items()[0].clone()
+@@ -19,11 +32,11 @@ fn item(stored: &Value) -> InboxItem {
+ 
+ fn own() -> TaskState {
+     TaskState::Own {
+-        key: "ATM-7".into(),
++        key: task("ATM-7"),
+         found: true,
+         name: "Seven".into(),
+-        status: Some("done".into()),
+-        kind: Some("done".into()),
++        status: Some(status("done")),
++        kind: Some(Kind::Done),
+         archived: true,
+         sprint: None,
+     }
+@@ -31,11 +44,11 @@ fn own() -> TaskState {
+ 
+ fn elsewhere() -> TaskState {
+     TaskState::Elsewhere {
+-        key: "LFB-2".into(),
++        key: task("LFB-2"),
+         found: true,
+         project: Some("Library".into()),
+         name: None,
+-        status: Some("todo".into()),
++        status: Some(status("todo")),
+         kind: None,
+         archived: false,
+     }
+@@ -51,13 +64,13 @@ fn a_tasks_state_is_served_by_where_it_was_found() {
+         })
+     );
+     let in_sprint = TaskState::Own {
+-        key: "ATM-8".into(),
++        key: task("ATM-8"),
+         found: true,
+         name: "Eight".into(),
+         status: None,
+         kind: None,
+         archived: false,
+-        sprint: Some("S1".into()),
++        sprint: Some(SprintId::parse("S1").unwrap()),
+     };
+     let served = serde_json::to_value(in_sprint).unwrap();
+     assert_eq!(
+@@ -72,14 +85,14 @@ fn a_tasks_state_is_served_by_where_it_was_found() {
+         })
+     );
+     assert_eq!(
+-        serde_json::to_value(TaskState::missing("ATM-9")).unwrap(),
++        serde_json::to_value(TaskState::missing(&task("ATM-9"))).unwrap(),
+         json!({"key": "ATM-9", "found": false})
+     );
+ }
+ 
+ #[test]
+ fn a_tasks_state_is_read_whatever_it_is() {
+-    let missing = TaskState::missing("ATM-9");
++    let missing = TaskState::missing(&task("ATM-9"));
+     for (state, key, found, status, name, archived) in [
+         (own(), "ATM-7", true, Some("done"), Some("Seven"), true),
+         (elsewhere(), "LFB-2", true, Some("todo"), None, false),
+@@ -89,11 +102,11 @@ fn a_tasks_state_is_read_whatever_it_is() {
+             (
+                 state.key(),
+                 state.found(),
+-                state.status(),
++                state.status().map(StatusId::as_str),
+                 state.name(),
+                 state.archived()
+             ),
+-            (key, found, status, name, archived)
++            (&task(key), found, status, name, archived)
+         );
+     }
+ }
+@@ -101,7 +114,7 @@ fn a_tasks_state_is_read_whatever_it_is() {
+ #[test]
+ fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
+     let changed = ChangedItem {
+-        item: InboxItem::new(3, "an idea", "Ada", at(), None),
++        item: InboxItem::new(3, "an idea", &actor("Ada"), at(), None),
+         project_key: Some(crate::ProjectKey::parse("ATM").unwrap()),
+     };
+     assert_eq!(changed.key(), "ATM-IN-3");
+@@ -131,12 +144,12 @@ fn an_item_after_a_move_is_served_as_the_file_has_it_with_its_name() {
+ 
+ #[test]
+ fn a_shown_item_is_served_with_its_tasks_states_and_where_its_thread_stands() {
+-    let mut injected = InboxItem::new(4, "an idea", "Ada", at(), None);
+-    injected.inject(&["ATM-7".into(), "ATM-9".into()], "Ada", at());
++    let mut injected = InboxItem::new(4, "an idea", &actor("Ada"), at(), None);
++    injected.inject(&[task("ATM-7"), task("ATM-9")], &actor("Ada"), at());
+     let shown = ShownItem {
+         item: injected,
+         project_key: None,
+-        task_states: Some(vec![own(), TaskState::missing("ATM-9")]),
++        task_states: Some(vec![own(), TaskState::missing(&task("ATM-9"))]),
+     };
+     assert_eq!(shown.key(), "IN-4");
+     let served = serde_json::to_value(&shown).unwrap();
+@@ -178,26 +191,32 @@ fn a_thread_reads_each_reply_with_whether_a_question_is_still_open() {
+     assert_eq!(
+         thread
+             .iter()
+-            .map(|r| (r.id.as_str(), r.kind, r.open))
++            .map(|r| (r.id.as_ref().map(ReplyId::as_str), r.kind, r.open))
+             .collect::<Vec<_>>(),
+         [
+-            ("r1", Some(ReplyKind::Question), false),
+-            ("r2", Some(ReplyKind::Answer), false),
+-            ("r3", Some(ReplyKind::Question), true),
+-            ("r4", None, false),
+-            ("", None, false),
++            (Some("r1"), Some(ReplyKind::Question), false),
++            (Some("r2"), Some(ReplyKind::Answer), false),
++            (Some("r3"), Some(ReplyKind::Question), true),
++            (Some("r4"), None, false),
++            (None, None, false),
+         ]
+     );
+     let answer = &thread[1];
+     assert_eq!(
+         (
+-            answer.by.as_str(),
++            answer.by.as_ref(),
+             answer.at,
+             answer.body.as_str(),
+-            answer.answers.as_deref(),
+-            answer.from_project.as_deref()
++            answer.answers.as_ref().map(ReplyId::as_str),
++            answer.from_project.as_ref()
+         ),
+-        ("Ada", Some(at()), "a", Some("r1"), Some("LFB"))
++        (
++            Some(&actor("Ada")),
++            Some(at()),
++            "a",
++            Some("r1"),
++            Some(&ProjectReference::parse("LFB").unwrap())
++        )
+     );
+     // A reply without a time, or with text that isn't one, has none
+     assert_eq!((thread[3].at, thread[4].at), (None, None));
+@@ -209,10 +228,10 @@ fn a_thread_reads_each_reply_with_whether_a_question_is_still_open() {
+         ("t", None, None)
+     );
+     let mut discarded = asked.clone();
+-    discarded.discard("no", "Ada", at());
++    discarded.discard("no", &actor("Ada"), at());
+     assert_eq!(
+         (discarded.reason(), discarded.decided_by()),
+-        (Some("no"), Some("Ada"))
++        (Some("no"), Some(&actor("Ada")))
+     );
+     assert_eq!(
+         item(&json!({"id": "IN-2", "state": "created"})).thread(),
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 300814f0..941d51c2 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -69,7 +69,7 @@ pub use field_change::FieldChange;
+ pub use ids::{
+     CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId, PriorityId,
+     ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId, SprintId, StatusId,
+-    TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
++    TaskAlias, TaskHandle, TaskId, TaskKey, TaskReference, TypeId,
+ };
+ pub use instant::{Instant, InvalidInstant};
+ pub use json_record::MalformedField;
+diff --git a/crates/atm-db/src/interface/tests.rs b/crates/atm-db/src/interface/tests.rs
+index 4cfb0d15..08f3149b 100644
+--- a/crates/atm-db/src/interface/tests.rs
++++ b/crates/atm-db/src/interface/tests.rs
+@@ -81,14 +81,19 @@ fn claimed(store: &dyn Store) -> Vec<String> {
+ 
+ fn inbox_ids(store: &dyn Store, archived: bool) -> Vec<String> {
+     let inbox = store.inbox(archived).unwrap();
+-    inbox.items().iter().map(|i| i.id().to_string()).collect()
++    inbox
++        .items()
++        .iter()
++        .filter_map(|i| i.id().map(ToString::to_string))
++        .collect()
+ }
+ 
+ /// A discarded item, so it may be moved into the inbox's archive.
+ fn discarded(number: u64) -> InboxItem {
+     let at = atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap();
+-    let mut item = InboxItem::new(number, "x", "Ada", at, None);
+-    item.discard("no", "Ada", at);
++    let ada = atm_common::Actor::named("Ada");
++    let mut item = InboxItem::new(number, "x", &ada, at, None);
++    item.discard("no", &ada, at);
+     item
+ }
+ 
+@@ -282,7 +287,7 @@ fn the_inbox_and_its_archive_are_kept_and_read_back(store: &mut dyn Store) {
+     // Moved into the archive: in it, and out of the inbox
+     store
+         .change(&mut |work| {
+-            let moving = work.inbox()?.take(|item| item.id() == "IN-1");
++            let moving = work.inbox()?.take(|item| item.number() == 1);
+             work.moving_into_inbox_archive();
+             work.inbox_archive()?.take_in(moving);
+             Ok(())
+diff --git a/crates/atm-db/src/jsongit/inbox_merge.rs b/crates/atm-db/src/jsongit/inbox_merge.rs
+index f367c60d..20ebdd11 100644
+--- a/crates/atm-db/src/jsongit/inbox_merge.rs
++++ b/crates/atm-db/src/jsongit/inbox_merge.rs
+@@ -11,7 +11,8 @@
+ //!   still names the old number). As the tasks' renumbering, it is no conflict: the merge goes on.
+ //! - `next` is past every item kept.
+ 
+-use atm_common::inbox::{INBOX_VERSION, InboxState, item_id, item_number, reply_id, reply_number};
++use atm_common::inbox::{INBOX_VERSION, InboxState, item_number, reply_number};
++use atm_common::{ItemId, ReplyId};
+ use serde_json::{Map, Value, json};
+ 
+ /// The next free number of a version git handed over, which may be no inbox atm would read: its `next`, or past
+@@ -106,7 +107,7 @@ fn merged_replies(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Opt
+         .max()
+         .map_or(1, |n| n + 1);
+     for (number, mut reply) in (next..).zip(later) {
+-        reply["id"] = json!(reply_id(number));
++        reply["id"] = json!(ReplyId::numbered(number));
+         merged.push(reply);
+     }
+     // Oldest first, as written
+@@ -199,7 +200,7 @@ pub fn merge_inbox(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<St
+         .unwrap_or(1);
+     for mut item in moved {
+         let old = text(&item, "id");
+-        let new = item_id(next);
++        let new = ItemId::numbered(next).to_string();
+         next += 1;
+         notes.push(format!(
+             "{old} was added on both branches: theirs is now {new}"
+diff --git a/crates/atm-db/src/jsongit/tests.rs b/crates/atm-db/src/jsongit/tests.rs
+index e3223c7b..9769abd8 100644
+--- a/crates/atm-db/src/jsongit/tests.rs
++++ b/crates/atm-db/src/jsongit/tests.rs
+@@ -131,13 +131,14 @@ fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
+     store
+         .change(&mut |work| {
+             let at = atm_common::Instant::parse("2026-12-09T10:00:00Z").unwrap();
+-            let mut item = InboxItem::new(1, "x", "Ada", at, None);
+-            item.discard("no", "Ada", at);
++            let ada = atm_common::Actor::named("Ada");
++            let mut item = InboxItem::new(1, "x", &ada, at, None);
++            item.discard("no", &ada, at);
+             work.inbox()?.add(item);
+             Ok(())
+         })
+         .unwrap();
+-    assert_eq!(store.inbox(false).unwrap().items()[0].id(), "IN-1");
++    assert_eq!(store.inbox(false).unwrap().items()[0].number(), 1);
+     // Moved into the archive: in it, and out of the inbox
+     store
+         .change(&mut |work| {
+@@ -148,7 +149,7 @@ fn the_inbox_and_its_archive_are_written_when_a_change_changed_them() {
+         })
+         .unwrap();
+     assert_eq!(store.inbox(false).unwrap().items(), []);
+-    assert_eq!(store.inbox(true).unwrap().items()[0].id(), "IN-1");
++    assert_eq!(store.inbox(true).unwrap().items()[0].number(), 1);
+     assert!(store.paths().inbox_archive().is_file());
+ }
+ 
+diff --git a/crates/atm-lib/src/check/malformed.rs b/crates/atm-lib/src/check/malformed.rs
+index e8a04db0..915294a5 100644
+--- a/crates/atm-lib/src/check/malformed.rs
++++ b/crates/atm-lib/src/check/malformed.rs
+@@ -7,7 +7,7 @@
+ use atm_common::inbox::Inbox;
+ use atm_common::quote::quoted;
+ use atm_common::{
+-    CoordinationRecord, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
++    CoordinationRecord, ItemId, MalformedField, MalformedSetting, ProjectInfo, ProjectRecord,
+     SettingsPlace, Task, Vocabulary,
+ };
+ 
+@@ -123,7 +123,7 @@ pub(super) fn check_task(record: &str, task: &Task, errors: &mut Vec<String>) {
+ pub(super) fn check_inbox(inbox: &Inbox, errors: &mut Vec<String>) {
+     report("the inbox", &inbox.malformed_fields(), errors);
+     for item in inbox.items() {
+-        let record = format!("the inbox's {}", item.id());
++        let record = format!("the inbox's {}", ItemId::numbered(item.number()));
+         report(&record, &item.malformed_fields(), errors);
+         for (at, field) in item.malformed_reply_fields() {
+             report(&format!("{record}, reply {at}"), [&field], errors);
+diff --git a/crates/atm-lib/src/check/required.rs b/crates/atm-lib/src/check/required.rs
+index 791c067d..ab8ff252 100644
+--- a/crates/atm-lib/src/check/required.rs
++++ b/crates/atm-lib/src/check/required.rs
+@@ -5,7 +5,7 @@
+ //! ([`atm_common::inbox::Inbox::read`]) and a workspace's entry its address.
+ 
+ use atm_common::inbox::Inbox;
+-use atm_common::{CoordinationRecord, MalformedField, StatusId, Task, TaskId, TypeId};
++use atm_common::{CoordinationRecord, ItemId, MalformedField, StatusId, Task, TaskId, TypeId};
+ 
+ use super::malformed::coordination_entry;
+ 
+@@ -50,7 +50,7 @@ pub(super) fn check_inbox(inbox: &Inbox, errors: &mut Vec<String>) {
+         if lacks(Some(item.text()), "text", &item.malformed_fields()) {
+             errors.push(format!(
+                 "the inbox's {}: needs a 'text' (a non-empty string)",
+-                item.id()
++                ItemId::numbered(item.number())
+             ));
+         }
+     }
+diff --git a/crates/atm-lib/src/inbox.rs b/crates/atm-lib/src/inbox.rs
+index 0663dcaa..56bc5611 100644
+--- a/crates/atm-lib/src/inbox.rs
++++ b/crates/atm-lib/src/inbox.rs
+@@ -25,11 +25,12 @@ use atm_common::Task;
+ use atm_common::archive::recent_since;
+ use atm_common::inbox::{
+     ChangedItem, Inbox, InboxItem, InboxReply, InboxState, ItemReference, MAX_REPLIES, NewReply,
+-    ReplyKind, ShownItem, TaskState, checked_body, checked_reason, checked_text, item_id, item_key,
++    ReplyKind, ShownItem, TaskState, checked_body, checked_reason, checked_text, item_key,
+ };
+ use atm_common::vocabulary::Kind;
+ use atm_common::{
+-    Actor, Error, ItemId, ProjectKey, ProjectReference, ProjectUid, ReplyId, Result, TaskId,
++    Actor, Error, ItemId, ProjectKey, ProjectReference, ProjectUid, ReplyId, Result, TaskHandle,
++    TaskId,
+ };
+ use atm_db::working::ChangeData;
+ use serde::{Deserialize, Serialize};
+@@ -63,7 +64,7 @@ pub struct InboxPage {
+ /// one (ATM-798); a key of another registered project's task as ADR-007 §7 reads one (`foreign`), with its `project`
+ /// and no sprint (only those fields are read from another project). None for an item with no tasks.
+ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskState>>> {
+-    let keys: Vec<&str> = item.tasks().collect();
++    let keys: Vec<&TaskHandle> = item.tasks().collect();
+     if keys.is_empty() {
+         return Ok(None);
+     }
+@@ -81,7 +82,7 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
+     let states: Vec<TaskState> = keys
+         .iter()
+         .map(|key| {
+-            let named = |task: &&&Task| refs_of(task).iter().any(|n| n.eq_ignore_ascii_case(key));
++            let named = |task: &&&Task| refs_of(task).iter().any(|n| key.is_named(n));
+             let own = working
+                 .iter()
+                 .find(named)
+@@ -94,19 +95,21 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
+                     (false, kind) => kind,
+                 };
+                 return TaskState::Own {
+-                    key: (*key).to_string(),
++                    key: (*key).clone(),
+                     found: true,
+                     name: task.name().unwrap_or_default().to_string(),
+-                    status: task.status().map(ToString::to_string),
+-                    kind: kind.map(|k| k.as_str().to_string()),
++                    status: task.status().cloned(),
++                    kind,
+                     archived,
+                     // Its sprint, when it is in one: the inbox page tells planned work from work not planned yet
+                     // (ATM-798)
+-                    sprint: task.sprint().map(ToString::to_string),
++                    sprint: task.sprint().cloned(),
+                 };
+             }
+             // Another registered project's task, by its key
+-            let Ok(Some(reference)) = crate::foreign::resolve_in_other_project(project, key) else {
++            let Ok(Some(reference)) =
++                crate::foreign::resolve_in_other_project(project, &key.to_string())
++            else {
+                 return TaskState::missing(key);
+             };
+             let view = lookup.view(&reference);
+@@ -114,12 +117,12 @@ fn task_states(project: &Project, item: &InboxItem) -> Result<Option<Vec<TaskSta
+                 return TaskState::missing(key);
+             };
+             TaskState::Elsewhere {
+-                key: (*key).to_string(),
++                key: (*key).clone(),
+                 found: true,
+                 project: registration.name.clone(),
+                 name: Some(facts.name.clone()),
+-                status: facts.status.as_ref().map(ToString::to_string),
+-                kind: facts.kind.map(|k| k.as_str().to_string()),
++                status: facts.status.clone(),
++                kind: facts.kind,
+                 archived: facts.archived,
+             }
+         })
+@@ -175,10 +178,13 @@ pub fn list(project: &Project, which: Listing, archived: bool) -> Result<InboxPa
+ /// `who` added. The counts stay the whole inbox's.
+ #[must_use]
+ pub fn added_by(mut listed: InboxPage, who: &Actor, from: Option<&ProjectReference>) -> InboxPage {
+-    let (who, from) = (who.to_string(), from.map(ProjectReference::as_str));
+-    listed
+-        .items
+-        .retain(|i| i.item.created_by() == Some(who.as_str()) && i.item.from_project() == from);
++    listed.items.retain(|i| {
++        i.item.created_by() == Some(who)
++            && match (i.item.from_project(), from) {
++                (Some(came), Some(asked)) => came == asked,
++                (came, asked) => came.is_none() && asked.is_none(),
++            }
++    });
+     listed
+ }
+ 
+@@ -249,18 +255,18 @@ fn no_item(name: &str) -> Error {
+ }
+ 
+ /// Who is acting, refused if it is an agent, for the moves that are a person's
+-fn person(project: &Project, doing: &str) -> Result<String> {
++fn person(project: &Project, doing: &str) -> Result<Actor> {
+     let actor = project.review_actor();
+     if actor.is_agent() {
+         return Err(Error::Refused(format!(
+             "only a person {doing} (the inbox is the user's input; {actor} is an agent)"
+         )));
+     }
+-    Ok(actor.to_string())
++    Ok(actor)
+ }
+ 
+-fn actor(project: &Project) -> String {
+-    project.review_actor().to_string()
++fn actor(project: &Project) -> Actor {
++    project.review_actor()
+ }
+ 
+ /// The item numbered `number` (named `name`) in the change's inbox, in state `from` (one of them), to change in place
+@@ -315,7 +321,6 @@ pub fn add(
+     text: &str,
+     from: Option<&ProjectReference>,
+ ) -> Result<ChangedItem> {
+-    let from = from.map(ProjectReference::as_str);
+     let by = match from {
+         None => person(project, "adds to its project's inbox")?,
+         Some(_) => actor(project),
+@@ -424,7 +429,6 @@ pub fn reply(
+         }
+         _ => {}
+     }
+-    let from = from.map(ProjectReference::as_str);
+     if from.is_some() && kind != ReplyKind::Answer {
+         return Err(Error::Refused(format!(
+             "from another project a reply only answers a question (a {} is this project's)",
+@@ -480,9 +484,9 @@ pub fn reply(
+ 
+ /// Who answers a question: who, whether an agent, and from which project (none: this one); and the item's name
+ struct Answerer<'a> {
+-    by: &'a str,
++    by: &'a Actor,
+     agent: bool,
+-    from: Option<&'a str>,
++    from: Option<&'a ProjectReference>,
+     name: &'a str,
+ }
+ 
+@@ -497,7 +501,7 @@ fn may_answer(item: &InboxItem, question: &ReplyId, who: &Answerer) -> Result<()
+     let came_from = item.from_project();
+     match who.from {
+         // From the project the item came from: anyone there (as anyone there may add to it)
+-        Some(name) if came_from.is_some_and(|c| c.eq_ignore_ascii_case(name)) => Ok(()),
++        Some(name) if came_from.is_some_and(|c| c.is(name)) => Ok(()),
+         Some(name) => Err(Error::Refused(format!(
+             "{id} didn't come from {name}: only its requester's project answers from there"
+         ))),
+@@ -540,20 +544,19 @@ pub fn inject(
+             ids.push(task.clone());
+         }
+     }
+-    let keys: Vec<String> = ids
++    let keys: Vec<TaskHandle> = ids
+         .iter()
+         .map(|id| {
+-            project
++            let key = project
+                 .store()
+-                .get_task(id)
+-                .ok()
+-                .flatten()
+-                .map_or_else(|| id.to_string(), |t| project.task_key(t))
++                .get_task(id)?
++                .and_then(|t| atm_common::keys::key_of(project.store().record().ok()?, t));
++            Ok(key.map_or_else(|| TaskHandle::Id(id.clone()), TaskHandle::Key))
+         })
+-        .collect();
++        .collect::<Result<_>>()?;
+     let by = actor(project);
+     // A task's `from` keeps the item's ID in its project (`IN-3`), as the file does
+-    let item_name = ItemId::parse(&item_id(number))?;
++    let item_name = ItemId::numbered(number);
+     let now = project.now();
+     let item = project.change(|work| {
+         // The item first: a refusal (not open) changes no task
+@@ -601,8 +604,8 @@ pub fn archive(project: &mut Project, keep_days: Option<f64>) -> Result<Vec<Item
+         }
+         let moved: Vec<ItemId> = moving
+             .iter()
+-            .map(|i| ItemId::parse(&item_id(i.number())))
+-            .collect::<Result<_>>()?;
++            .map(|i| ItemId::numbered(i.number()))
++            .collect();
+         work.moving_into_inbox_archive();
+         let archive = work.inbox_archive()?;
+         archive.mark_version();
+@@ -632,10 +635,7 @@ pub fn unarchive(project: &mut Project, ids: &[ItemReference]) -> Result<Vec<Ite
+         // The numbers given so far, the archive's included, before the items move
+         let past_archive = archive.next_number();
+         let back = archive.take(|i| numbers.contains(&i.number()));
+-        let names = back
+-            .iter()
+-            .map(|i| ItemId::parse(&item_id(i.number())))
+-            .collect::<Result<_>>()?;
++        let names = back.iter().map(|i| ItemId::numbered(i.number())).collect();
+         let inbox = work.inbox()?;
+         inbox.take_in(back);
+         let next = inbox.next_number().max(past_archive);
+@@ -792,9 +792,7 @@ pub fn asked_elsewhere(project: &Project) -> Result<Vec<(ProjectReference, usize
+ 
+ /// Whether `item` is one the project named `name` left there, with a question waiting on it
+ fn asked_of_requester(item: &InboxItem, name: &ProjectReference) -> bool {
+-    item.from_project()
+-        .is_some_and(|f| f.eq_ignore_ascii_case(name.as_str()))
+-        && item.waits_on_requester()
++    item.from_project().is_some_and(|f| f.is(name)) && item.waits_on_requester()
+ }
+ 
+ /// An item this project left in another's inbox, with a question waiting on it (ATM-814, the requester's *Asked of
+@@ -804,7 +802,7 @@ pub struct AskedItem {
+     /// The ID of the project whose inbox it is in.
+     pub project: ProjectUid,
+     /// What that project is called: its key, else its ID.
+-    pub project_name: String,
++    pub project_name: ProjectReference,
+     /// The item, with its thread and its name there (ATM-831); what its tasks are isn't read.
+     pub item: ShownItem,
+ }
+@@ -824,7 +822,7 @@ pub fn asked_in(
+         .filter(|i| asked_of_requester(i, name))
+         .map(|i| AskedItem {
+             project: there.0.clone(),
+-            project_name: there.1.to_string(),
++            project_name: there.1.clone(),
+             item: ShownItem {
+                 item: i.clone(),
+                 project_key: there_key.cloned(),
+diff --git a/crates/atm-lib/src/inbox/tests.rs b/crates/atm-lib/src/inbox/tests.rs
+index 1ca0a52b..866fa18c 100644
+--- a/crates/atm-lib/src/inbox/tests.rs
++++ b/crates/atm-lib/src/inbox/tests.rs
+@@ -77,7 +77,7 @@ fn ids(listed: &InboxPage) -> Vec<String> {
+     listed
+         .items
+         .iter()
+-        .map(|i| i.item.id().to_string())
++        .filter_map(|i| i.item.id().map(ToString::to_string))
+         .collect()
+ }
+ 
+@@ -913,7 +913,10 @@ fn a_thread_note_question_answer_numbered_and_its_open_questions_derived() {
+     )
+     .unwrap();
+     assert_eq!(
+-        (answer.id.as_str(), answer.answers.as_deref()),
++        (
++            answer.id.as_str(),
++            answer.answers.as_ref().map(ReplyId::as_str)
++        ),
+         ("r3", Some("r2"))
+     );
+     let shown = show(&requester, "IN-1").unwrap();
+@@ -1109,11 +1112,12 @@ fn who_may_reply_and_when_as_the_design_says() {
+ /// The project's one item moved to `state`, as a decision would leave it
+ fn set_state(p: &mut Project, state: &str) {
+     let at = atm_common::Instant::parse("2026-11-24T10:00:00Z").unwrap();
++    let person = atm_common::Actor::named(PERSON);
+     p.change(|work| {
+         let item = work.inbox()?.item_mut(1).expect("the one item");
+         match state {
+-            "discarded" => item.discard("no", PERSON, at),
+-            "injected" => item.inject(&["T-1".to_string()], PERSON, at),
++            "discarded" => item.discard("no", &person, at),
++            "injected" => item.inject(&[TaskHandle::parse("T-1")?], &person, at),
+             other => panic!("no decision leaves an item {other}"),
+         }
+         Ok(())
+@@ -1340,8 +1344,8 @@ fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
+         .map(|a| {
+             (
+                 a.project.to_string(),
+-                a.project_name,
+-                a.item.item.id().to_string(),
++                a.project_name.to_string(),
++                ItemId::numbered(a.item.item.number()).to_string(),
+             )
+         })
+         .collect();
+@@ -1422,7 +1426,7 @@ fn the_page_s_reply_is_a_reply_of_the_kind_named_as_the_one_acting_here() {
+         ("r1", ReplyKind::Question)
+     );
+     let answer = reply_to(&mut p, "IN-1", &new("answer", Some("r1"))).unwrap();
+-    assert_eq!(answer.answers.as_deref(), Some("r1"));
++    assert_eq!(answer.answers.as_ref().map(ReplyId::as_str), Some("r1"));
+     assert_eq!(
+         answer.from_project, None,
+         "the page answers from this project, never as the item's origin"
+diff --git a/crates/atm-lib/src/timeline.rs b/crates/atm-lib/src/timeline.rs
+index b07d05de..8d664587 100644
+--- a/crates/atm-lib/src/timeline.rs
++++ b/crates/atm-lib/src/timeline.rs
+@@ -16,7 +16,7 @@ use std::time::Duration;
+ use atm_common::inbox::{InboxItem, item_key};
+ use atm_common::vocabulary::Kind;
+ use atm_common::{
+-    Date, Error, Instant, ProjectId, ProjectKey, Release, Result, Sprint, SprintState, Task,
++    Date, Error, Instant, ItemId, ProjectId, ProjectKey, Release, Result, Sprint, SprintState, Task,
+ };
+ use serde::Serialize;
+ 
+@@ -220,7 +220,7 @@ pub struct InboxEvent {
+     pub at: Instant,
+     /// `added`, or the state it was decided into.
+     pub kind: &'static str,
+-    pub id: String,
++    pub id: ItemId,
+     /// Its name (`ATM-IN-3`, ATM-831).
+     pub key: String,
+ }
+@@ -469,7 +469,7 @@ fn inbox_in(
+     let event = |at: Instant, kind: &'static str, item: &InboxItem| InboxEvent {
+         at,
+         kind,
+-        id: item.id().to_string(),
++        id: ItemId::numbered(item.number()),
+         key: item_key(project_key, item.number()),
+     };
+     let within = |time: Option<Instant>| time.filter(|t| window.holds(*t));
+@@ -693,7 +693,7 @@ pub fn lines(timeline: &Timeline) -> Vec<(Instant, String)> {
+         // By its name (ATM-831), else its ID
+         let name = Some(item.key.as_str())
+             .filter(|k| !k.is_empty())
+-            .unwrap_or(&item.id);
++            .unwrap_or(item.id.as_str());
+         lines.push((item.at, format!("inbox {}: {name}", item.kind)));
+     }
+     // The window's own events only: a sprint or a review that began before it is drawn across it, but its start isn't
+diff --git a/crates/atm-lib/src/timeline/tests.rs b/crates/atm-lib/src/timeline/tests.rs
+index 727fed70..9fd33419 100644
+--- a/crates/atm-lib/src/timeline/tests.rs
++++ b/crates/atm-lib/src/timeline/tests.rs
+@@ -582,7 +582,7 @@ fn inbox_event(at: &str, id: &str, key: &str) -> InboxEvent {
+     InboxEvent {
+         at: t(at),
+         kind: "added",
+-        id: id.into(),
++        id: atm_common::ItemId::parse(id).unwrap(),
+         key: key.into(),
+     }
+ }
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 2be4bccf..e72a3638 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -102,7 +102,8 @@ flowchart TB
+     MalformedFields["a json_record tells its malformed fields (MalformedField) from those atm doesn't know by its own declaration's field names (serde's FIELDS, asked by a FieldNameProbe); atm db doctor names each with its record: the settings, sprints, releases, components, tasks, the archive, the inbox, the coordination record, this project's workspace entries (ATM-936); the one route for a wrongly typed field (CR-298): an error in every record, the settings the vocabulary can't use first (MalformedSetting, SettingsPlace, from Vocabulary::of_info_lenient, which reads on without it), the task list's strays (ProjectRecord::malformed_task_entries); an optional field's empty text none; a required field missing or empty an error too (check/required.rs: a task's id, name, type, status; an inbox item's text; a decision's command)"]:::done
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925): StatusId, ProjectKey through every keyed lookup, ProjectUid for meta.id and other projects, ProjectId and WorkspaceId in the lists and the timeline, an Actor for who started, finished or made a task, a renamed release's and component's new ID, a new release's ID, the sprints' SprintId (lookups, new names, what a rename, close, delete or move gives) and SprintNumbers, an inbox item's ItemReference; CR-299: every Task field typed (TaskId, TaskReference, TaskKey, StatusId, TypeId, PriorityId, Label, ProjectPath, ComponentId, CommitSha, and enums for review, with, review_state, sprint_review, resolution, waiting_on), a SprintDestination (parsed with its option's words), a ProjectReference, a vocabulary entry's TermId, a task edit's sprint a FieldChange of SprintId, the viewer's DocumentPath (its checks atm-common's) and ObjectId revisions; round 3: the app's commands, state, badge, menus and session on WorkspaceId and ProjectId, a workspace's timeline atm-lib's, the list's TaskRow; only what a person writes stays text"]:::done
+     NoPython["the port's py module retired (ATM-943): json_text (to_json, as_text) and quote (quoted, quoted_value, invisible_format) in atm-common, Python's helpers replaced by Rust's own and by the check each caller means, no comment naming the Python atm"]:::done
+-    TypedLeft["typed strings left, each a task: the inbox model (ATM-939), code review IDs, statuses and drafts (ATM-940), the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
++    TypedInbox["the inbox model typed (ATM-939): an item's ItemId, Actors, ProjectReference and TaskHandles (a task's key, or its ID without keys), a reply's ReplyIds, Actor and ProjectReference, a task state's StatusId, Kind and SprintId, ItemId::numbered and ReplyId::numbered for the merge driver"]:::done
++    TypedLeft["typed strings left, each a task: code review IDs, statuses and drafts (ATM-940), the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
+   end
+ 
+   subgraph finish["closing ATM-918"]
+@@ -228,10 +229,13 @@ flowchart TB
+   CLI's edge, a new name by `sprints::sprint_name`), `SprintNumbers` is typed, `add_release` takes a `ReleaseId`, and
+   an inbox item's reference is an `ItemReference`. Left (the handoff's ATM-925 section): `RenamedTerm`'s IDs, and
+   atm-lib's inbox commands still parse the reference inside.
+-- **ATM-943 done (in review):** `atm_common::py` is gone: `json_text` and `quote` keep what atm writes and quotes,
++- **ATM-943 done:** `atm_common::py` is gone: `json_text` and `quote` keep what atm writes and quotes,
+   Rust's own `trim`/`lines` and each caller's own check replace Python's helpers, and no comment names the Python
+   atm. Messages naming a value that isn't text show its JSON (`null`, `true`, `{"a":1}`); the handoff's ATM-943
+   section lists each change. ATM-944 (no `serde_json::Value` in production code) follows it.
++- **ATM-939 done (in review):** the inbox model holds no ID or reference as text: an item's `ItemId`, `Actor`s,
++  `ProjectReference` and `TaskHandle`s (a task's key, or its ID in a project without keys), a reply's `ReplyId`s;
++  REST and `--json` output unchanged. The handoff's ATM-939 section.
+   **Next:** ATM-918's final steps: the unit coverage of the front ends, the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+   in a `WorkingFolder`, which opens the folder's project the first time a command asks for it (a refusal or a dry
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index d74a841e..d5387832 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -1007,7 +1007,7 @@ was looked at; what names something got its type, the existing ones reused, and
+   `Member::head` an `ObjectId`. The REST routes and the app parse the path at their edge (before the `ETag`, so a
+   path that isn't one is refused, never a 304).
+ - Left, each a task of its own (the same kind of change, each as big as `Task`'s was): the inbox model's `by`,
+-  `created_by` and `from_project`, `AskedItem.project_name` (ATM-939); a code review's ID, reference and status
++  `created_by` and `from_project`, `AskedItem.project_name` (ATM-939, done: its section below); a code review's ID, reference and status
+   (`CodeReviewLink`, `CodeReviewStatuses`, the review store's task keys, a draft's ID; ATM-940); the coordination
+   record's task, agent, branch and worktree, and branch names (ATM-941); version control's revisions and paths
+   (`VersionControl`, `record_commit`'s `rev`, `commit_task`'s paths; ATM-942); the port's `atm_common::py` helpers,
+@@ -1084,6 +1084,27 @@ gone, with every comment that named the Python atm or a Python function as the s
+   Unicode whitespace (Python's `strip` did too). `None` printed for a field a line lacks (task, claim, sprint and
+   release lines) is unchanged.
+ 
++## ATM-939: the inbox model typed
++
++From ATM-925's audit: no ID or reference in the inbox model kept as text.
++- `InboxItem`'s `id` is an `ItemId`; `created_by`, `updated_by` and `decided_by` are `Actor`s; `from_project` is a
++  `ProjectReference`; `tasks` are `TaskHandle`s. A reply's `id` and `answers` are `ReplyId`s, `by` an `Actor`, and
++  `from_project` a `ProjectReference` (`InboxReply`, its stored `ReplyRecord`, `ThreadReply`). `NewReply` borrows an
++  `Actor` and a `ProjectReference`; `edit`, `discard`, `restore` and `inject` take an `Actor`; `open_questions` gives
++  `ReplyId`s; `TaskState`'s key is a `TaskHandle`, its status a `StatusId`, its kind a `Kind`, its sprint a `SprintId`;
++  atm-lib's `AskedItem.project_name` is a `ProjectReference`, the timeline's `InboxEvent.id` an `ItemId`.
++- `TaskHandle` (atm-common's `ids.rs`): how a record keeps a task for people, its key (`TaskKey`), or its ID in a
++  project without keys (`TaskId`); written back as it was read (a key's case is kept), named in any case
++  (`is_named`). `ProjectReference::is` compares two references as a key is compared, in any case.
++- `ItemId::numbered`/`number` and `ReplyId::numbered`/`number` replace `inbox::item_id` and `reply_id` (gone), and
++  the merge driver's renumbering uses them. `InboxItem::id()` gives `Option<&ItemId>`: an item of a checked inbox
++  always has one; doctor and the timeline name an item by its number. `refused_id` keeps the inbox check's message
++  for a stored ID that isn't one (`"T-1" is no item ID (IN-<n>)`).
++- Read leniently as every record is: a stored value that isn't its type reads as absent (an actor, an origin or a
++  task's name that isn't one) and is written back as it was, and doctor names it (ATM-936).
++- The CLI prints an absent actor or status blank, as it did an empty one (`or_blank`); REST and `--json` output are
++  unchanged (each type serializes as its text).
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

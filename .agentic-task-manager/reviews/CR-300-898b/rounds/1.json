@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "2d10f437d6142f1966dee7b667d5145b968adcd6",
+    "head": "5e84953d53ee59238821179445220aa54e9b9635"
+  },
+  "files": [
+    {
+      "path": "dashboard/pnpm-lock.yaml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/pnpm-workspace.yaml",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-10T22:46:34Z"
+}

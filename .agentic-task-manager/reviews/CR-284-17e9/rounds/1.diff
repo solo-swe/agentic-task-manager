@@ -1,0 +1,3100 @@
+diff --git a/crates/atm-lib/src/code/commit/tests.rs b/crates/atm-lib/src/code/commit/tests.rs
+index cf1bb99c..c28710f4 100644
+--- a/crates/atm-lib/src/code/commit/tests.rs
++++ b/crates/atm-lib/src/code/commit/tests.rs
+@@ -3,12 +3,31 @@
+ 
+ use atm_common::TASK_DIR;
+ use atm_vcs::Vcs;
++use atm_vcs::fake::{FakeRepository, MadeCommit};
+ use serde_json::{Value, json};
+ 
+-use super::super::test_support::{FakeRepository, NOW, project, stored};
++use super::super::test_support::{NOW, project, stored};
+ use super::{TaskCommit, commit_message, commit_task, folder_changes};
+ use crate::project::Project;
+ 
++/// A working copy of the task file, `a` and `src/a.rs`, tracked
++fn repository() -> FakeRepository {
++    FakeRepository::with_files(&[
++        (&format!("{TASK_DIR}/tasks.json"), "{}"),
++        ("a", "a"),
++        ("src/a.rs", "fn a() {}"),
++    ])
++}
++
++/// The files and message of each commit made in `repository`
++fn committed(repository: &FakeRepository) -> Vec<(Vec<String>, String)> {
++    repository
++        .made_commits()
++        .into_iter()
++        .map(|MadeCommit { files, message, .. }| (files, message))
++        .collect()
++}
++
+ /// T-1 in progress, T-2 another agent's (its files a folder), T-0 archived; `meta` and `claims` as given
+ fn with(meta: Value, claims: Value, actor: &str) -> Project {
+     project(
+@@ -54,11 +73,10 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
+         format!("{TASK_DIR}/inbox.json"),
+         format!("{TASK_DIR}/inbox-archive.json"),
+     );
+-    let vcs = FakeRepository {
+-        tracked: vec![inbox.clone()],
+-        present: vec![archive.clone()],
+-        ..FakeRepository::default()
+-    };
++    // The inbox tracked, its archive there but not yet tracked
++    let mut vcs = repository();
++    vcs.file(&inbox).tracked = true;
++    vcs.file(&archive);
+     let made = commit_task(
+         &mut p,
+         Some(&vcs.handle()),
+@@ -67,7 +85,7 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
+         None,
+     )
+     .unwrap();
+-    let (files, message) = vcs.committed()[0].clone();
++    let (files, message) = committed(&vcs)[0].clone();
+     assert_eq!(
+         files,
+         [
+@@ -84,10 +102,19 @@ fn a_commit_is_the_files_named_with_the_task_file_and_the_inbox_when_git_has_it(
+         json!({"task": "T-1", "commit": made.commit, "message": "feat(T-1): Fix it", "files": files})
+             .to_string()
+     );
+-    // Recorded on the task, as the project's actor, at its clock's time
++    // Recorded on the task, as the project's actor, at its clock's time; the commit is the repository's HEAD now
+     let task = stored(&p, "T-1");
+     assert_eq!(task["commit"], json!(made.commit));
+     assert_eq!(task["updated_at"], json!(NOW));
++    assert_eq!(vcs.made_commits()[0].sha, made.commit);
++    // Without an inbox there, only the task file goes with the files
++    let mut p = plain();
++    let bare = repository();
++    commit_task(&mut p, Some(&bare.handle()), "T-1", &["a".into()], None).unwrap();
++    assert_eq!(
++        committed(&bare)[0].0,
++        ["a".to_string(), format!("{TASK_DIR}/tasks.json")]
++    );
+ }
+ 
+ #[test]
+@@ -109,7 +136,7 @@ fn a_commit_says_its_task_short_id_and_its_messages_first_line() {
+ #[test]
+ fn the_task_file_named_among_the_files_goes_in_once() {
+     let mut p = plain();
+-    let vcs = FakeRepository::default();
++    let vcs = repository();
+     let task_file = format!("{TASK_DIR}/tasks.json");
+     commit_task(
+         &mut p,
+@@ -119,16 +146,16 @@ fn the_task_file_named_among_the_files_goes_in_once() {
+         None,
+     )
+     .unwrap();
+-    assert_eq!(vcs.committed()[0].0, [task_file]);
++    assert_eq!(committed(&vcs)[0].0, [task_file]);
+ }
+ 
+ #[test]
+ fn the_workflows_template_and_trailer_rule_make_the_message() {
+     let meta = json!({"workflow": {"type": "direct", "commit_template": "{type}({id}): {name}\n\nCo-Authored-By: x", "trailers": "forbid"}});
+     let mut p = with(meta, json!({}), "claude:me");
+-    let vcs = FakeRepository::default();
++    let vcs = repository();
+     commit_task(&mut p, Some(&vcs.handle()), "T-1", &["a".into()], None).unwrap();
+-    assert_eq!(vcs.committed()[0].1, "bugfix(T-1): Fix it");
++    assert_eq!(committed(&vcs)[0].1, "bugfix(T-1): Fix it");
+     // A message given replaces the template, its fields filled the same way
+     commit_task(
+         &mut p,
+@@ -138,7 +165,7 @@ fn the_workflows_template_and_trailer_rule_make_the_message() {
+         Some("{name} ({uuid})"),
+     )
+     .unwrap();
+-    assert_eq!(vcs.committed()[1].1, "Fix it (T-1)");
++    assert_eq!(committed(&vcs)[1].1, "Fix it (T-1)");
+ }
+ 
+ #[test]
+@@ -150,7 +177,7 @@ fn with_task_keys_the_id_in_a_message_is_the_tasks_key() {
+         json!({}),
+         "claude:me",
+     );
+-    let vcs = FakeRepository::default();
++    let vcs = repository();
+     commit_task(
+         &mut p,
+         Some(&vcs.handle()),
+@@ -160,18 +187,16 @@ fn with_task_keys_the_id_in_a_message_is_the_tasks_key() {
+     )
+     .unwrap();
+     assert_eq!(
+-        vcs.committed()[0].1,
++        committed(&vcs)[0].1,
+         "ATM-7 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+     );
+ }
+ 
+ #[test]
+ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
+-    let vcs = FakeRepository::default();
+-    let outside = FakeRepository {
+-        not_a_repository: true,
+-        ..FakeRepository::default()
+-    };
++    let vcs = repository();
++    let mut outside = repository();
++    outside.not_a_repository = true;
+     let refused = |p: &mut Project, vcs: Option<&Vcs>, id: &str, files: &[String], message| {
+         commit_task(p, vcs, id, files, message)
+             .unwrap_err()
+@@ -200,12 +225,20 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
+     assert!(
+         refused(&mut p, Some(&vcs.handle()), "T-1", &["../x".into()], None).contains("outside")
+     );
+-    assert!(vcs.committed().is_empty(), "nothing committed");
++    assert!(
++        refused(
++            &mut p,
++            Some(&vcs.handle()),
++            "T-1",
++            &["nope.rs".into()],
++            None
++        )
++        .contains("no such file")
++    );
++    assert_eq!(committed(&vcs), [], "nothing committed");
+     // What git refuses, and the task left as it was
+-    let hooked = FakeRepository {
+-        refuse_commit: Some("the pre-commit hook said no".into()),
+-        ..FakeRepository::default()
+-    };
++    let mut hooked = repository();
++    hooked.refusing_hook = Some("the pre-commit hook said no".into());
+     assert_eq!(
+         refused(&mut p, Some(&hooked.handle()), "T-1", &a, None),
+         "the pre-commit hook said no"
+@@ -216,10 +249,8 @@ fn a_commit_is_refused_without_git_files_a_live_task_or_a_message() {
+ #[test]
+ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
+     let claims = json!({"T-2": {"task": "T-2", "agent": "claude:other", "lease_expires_at": "2099-01-01T00:00:00Z"}});
+-    let vcs = FakeRepository {
+-        changed: vec!["src/mine.rs".into(), "src/shared/x.rs".into()],
+-        ..FakeRepository::default()
+-    };
++    // New files under src, one in the folder T-2 lists
++    let vcs = FakeRepository::with_files(&[("src/mine.rs", "m"), ("src/shared/x.rs", "x")]);
+     let changes = |p: &Project, vcs: &FakeRepository, task: &str| {
+         folder_changes(
+             p,
+@@ -238,10 +269,7 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
+     let mine = with(json!({}), claims.clone(), "claude:other");
+     assert!(changes(&mine, &vcs, "T-1").is_ok());
+     assert!(changes(&p, &vcs, "T-2").is_ok());
+-    let elsewhere = FakeRepository {
+-        changed: vec!["src/shared.rs".into()],
+-        ..FakeRepository::default()
+-    };
++    let elsewhere = FakeRepository::with_files(&[("src/shared.rs", "s")]);
+     assert_eq!(changes(&p, &elsewhere, "T-1").unwrap(), ["src/shared.rs"]);
+     // Without git, nothing is looked at
+     assert_eq!(
+diff --git a/crates/atm-lib/src/code/commit_record/tests.rs b/crates/atm-lib/src/code/commit_record/tests.rs
+index 83de8947..1973a573 100644
+--- a/crates/atm-lib/src/code/commit_record/tests.rs
++++ b/crates/atm-lib/src/code/commit_record/tests.rs
+@@ -2,12 +2,32 @@
+ //! recorded, and the hint when one's message names the task by none of its names.
+ 
+ use atm_common::Error;
++use atm_vcs::fake::{FakeRepository, id};
+ use serde_json::json;
+ 
+-use super::super::test_support::{FakeRepository, SHA, project, stored};
++use super::super::test_support::{project, stored};
+ use super::{RecordedCommit, mentions, record_commit};
+ use crate::project::Project;
+ 
++/// A repository with one commit, named `name`, with `message`: on `HEAD`'s history, or on no branch
++fn with_commit(name: &str, message: &str, on_head: bool) -> FakeRepository {
++    let mut repository = FakeRepository::default();
++    if on_head {
++        repository.commit_on_head(name, message, &[]);
++    } else {
++        repository.commit_on_head("main", "the branch", &[]);
++        repository.commit(name, &[]);
++    }
++    repository
++}
++
++/// The ID of the commit named `abc1234`, whole and as atm shortens it
++fn sha() -> (String, String) {
++    let sha = id("abc1234");
++    let short = sha[..7].to_owned();
++    (sha, short)
++}
++
+ fn plain() -> Project {
+     project(
+         json!({}),
+@@ -20,7 +40,7 @@ fn plain() -> Project {
+ 
+ /// The hint recording a commit with `message` gives
+ fn hint_for(p: &mut Project, task: &str, message: &str) -> Option<String> {
+-    let vcs = FakeRepository::with_commit("abc1234", message, true);
++    let vcs = with_commit("abc1234", message, true);
+     record_commit(p, Some(&vcs.handle()), task, "abc1234")
+         .unwrap()
+         .hint
+@@ -41,19 +61,23 @@ fn a_task_id_is_mentioned_only_as_a_whole_word() {
+ #[test]
+ fn a_commit_on_the_branch_is_recorded_with_its_summary() {
+     let mut p = plain();
+-    let named = FakeRepository::with_commit("abc1234", "fix(T-1): the fix\n\nbody", true);
++    let (sha, short) = sha();
++    let named = with_commit("abc1234", "fix(T-1): the fix\n\nbody", true);
+     let recorded = record_commit(&mut p, Some(&named.handle()), "T-1", "abc1234").unwrap();
+     // Served in this order, every field there, the hint null without one
+     assert_eq!(
+         json!(recorded).to_string(),
+-        json!({"task": "T-1", "commit": SHA, "summary": "fix(T-1): the fix", "recorded": true, "hint": null})
++        json!({"task": "T-1", "commit": sha, "summary": "fix(T-1): the fix", "recorded": true, "hint": null})
+             .to_string()
+     );
+     assert_eq!(
+         recorded.lines(),
+-        ["T-1: recorded 0123456 fix(T-1): the fix"]
++        [format!("T-1: recorded {short} fix(T-1): the fix")]
+     );
+-    assert_eq!(stored(&p, "T-1")["commit"], json!(SHA));
++    assert_eq!(stored(&p, "T-1")["commit"], json!(sha));
++    // By its ID's start, too
++    let mut p = plain();
++    assert!(record_commit(&mut p, Some(&named.handle()), "T-1", &short).is_ok());
+ }
+ 
+ #[test]
+@@ -69,7 +93,7 @@ fn a_commit_whose_message_names_another_task_is_recorded_with_a_hint() {
+ fn a_recorded_commit_says_its_hint_under_it_and_no_trailing_space_without_a_summary() {
+     let recorded = RecordedCommit {
+         task: "T-1".into(),
+-        commit: SHA.into(),
++        commit: "0123456789abcdef0123456789abcdef01234567".into(),
+         summary: String::new(),
+         recorded: true,
+         hint: Some(HINT.into()),
+@@ -108,7 +132,7 @@ fn with_task_keys_the_key_an_earlier_prefixs_key_or_an_alias_names_the_task() {
+ #[test]
+ fn a_commit_is_recorded_only_when_it_is_one_on_the_current_branch() {
+     let mut p = plain();
+-    let off_branch = FakeRepository::with_commit("abc1234", "fix(T-1)", false);
++    let off_branch = with_commit("abc1234", "fix(T-1)", false);
+     let refused = |vcs: &FakeRepository, rev: &str, p: &mut Project| {
+         record_commit(p, Some(&vcs.handle()), "T-1", rev).unwrap_err()
+     };
+@@ -124,7 +148,10 @@ fn a_commit_is_recorded_only_when_it_is_one_on_the_current_branch() {
+     );
+     assert_eq!(
+         refused(&off_branch, "abc1234", &mut p).to_string(),
+-        "0123456 is not on the current branch (an ancestor of HEAD)"
++        format!(
++            "{} is not on the current branch (an ancestor of HEAD)",
++            sha().1
++        )
+     );
+     assert_eq!(
+         record_commit(&mut p, None, "T-1", "abc1234")
+diff --git a/crates/atm-lib/src/code/repository/tests.rs b/crates/atm-lib/src/code/repository/tests.rs
+index 31c308a3..70b3a049 100644
+--- a/crates/atm-lib/src/code/repository/tests.rs
++++ b/crates/atm-lib/src/code/repository/tests.rs
+@@ -3,7 +3,9 @@
+ 
+ use serde_json::{Value, json};
+ 
+-use super::super::test_support::{FakeRepository, project, stored};
++use atm_vcs::fake::FakeRepository;
++
++use super::super::test_support::{project, stored};
+ use super::{RepositoryMove, default_base, ensure_repository, get_repository, set_repository};
+ use crate::project::Project;
+ 
+@@ -133,10 +135,8 @@ fn an_address_that_isnt_one_is_refused() {
+ 
+ #[test]
+ fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
+-    let vcs = FakeRepository {
+-        remote: Some("git@github.com:solo/atm.git".into()),
+-        ..FakeRepository::default()
+-    };
++    let mut vcs = FakeRepository::default();
++    vcs.remote = Some("git@github.com:solo/atm.git".into());
+     let mut p = bare(json!({}));
+     assert_eq!(
+         ensure_repository(&mut p, Some(&vcs.handle()))
+@@ -154,10 +154,8 @@ fn the_address_is_filled_from_the_remote_only_when_there_is_none() {
+         None
+     );
+     // No version control, no remote, or a remote that isn't a web address: nothing set
+-    let local = FakeRepository {
+-        remote: Some("/srv/git/atm".into()),
+-        ..FakeRepository::default()
+-    };
++    let mut local = FakeRepository::default();
++    local.remote = Some("/srv/git/atm".into());
+     for nothing in [
+         None,
+         Some(&FakeRepository::default().handle()),
+diff --git a/crates/atm-lib/src/code/test_support.rs b/crates/atm-lib/src/code/test_support.rs
+index b24b82ac..7088744d 100644
+--- a/crates/atm-lib/src/code/test_support.rs
++++ b/crates/atm-lib/src/code/test_support.rs
+@@ -1,12 +1,10 @@
+-//! What the code module's tests share (ATM-918): a project on the in-memory store at a fixed time, and a repository
+-//! whose mock version control answers from what it holds.
++//! What the code module's tests share (ATM-918): a project on the in-memory store at a fixed time. Their repository is
++//! atm-vcs's `FakeRepository`.
+ 
+-use std::collections::HashMap;
+-use std::sync::{Arc, Mutex};
++use std::sync::Arc;
+ 
+-use atm_common::{Error, FixedClock, Task};
++use atm_common::{FixedClock, Task};
+ use atm_db::MemoryStore;
+-use atm_vcs::{MockVersionControl, Vcs};
+ use serde_json::{Map, Value, json};
+ 
+ use crate::project::Project;
+@@ -14,9 +12,6 @@ use crate::project::Project;
+ /// The tests' now: 2026-05-01T08:00:00Z
+ pub(super) const NOW: &str = "2026-05-01T08:00:00Z";
+ 
+-/// A commit's full object ID
+-pub(super) const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+-
+ /// A project with `tasks` and `archived` (JSON lists), its `meta` and `claims`, worked on by `actor` at [`NOW`].
+ #[allow(clippy::needless_pass_by_value)] // reason: the tests build the values inline, with json!
+ pub(super) fn project(
+@@ -49,101 +44,3 @@ pub(super) fn project(
+ pub(super) fn stored(project: &Project, id: &str) -> Value {
+     project.store().get_task(id).unwrap().unwrap().to_value()
+ }
+-
+-/// A commit asked of the repository: its files and its message
+-pub(super) type CommitRequest = (Vec<String>, String);
+-
+-/// What a test's repository holds; [`FakeRepository::handle`] is a mock answering from it, which commits nothing and
+-/// records each commit asked of it.
+-#[derive(Clone, Default)]
+-pub(super) struct FakeRepository {
+-    pub(super) not_a_repository: bool,
+-    /// Files git knows: tracked ones, and others there
+-    pub(super) tracked: Vec<String>,
+-    pub(super) present: Vec<String>,
+-    /// What `changes_under` finds
+-    pub(super) changed: Vec<String>,
+-    /// Commits by name (a branch, a short SHA) to their SHA, each with its message and whether `HEAD` has it
+-    pub(super) commits: HashMap<String, (String, String, bool)>,
+-    pub(super) remote: Option<String>,
+-    pub(super) refuse_commit: Option<String>,
+-    pub(super) committed: Arc<Mutex<Vec<CommitRequest>>>,
+-}
+-
+-impl FakeRepository {
+-    /// A repository holding one commit, by `name`, with `message`; `on_head` when `HEAD` has it.
+-    pub(super) fn with_commit(name: &str, message: &str, on_head: bool) -> Self {
+-        Self {
+-            commits: HashMap::from([(
+-                name.to_owned(),
+-                (SHA.to_owned(), message.to_owned(), on_head),
+-            )]),
+-            ..Self::default()
+-        }
+-    }
+-
+-    pub(super) fn committed(&self) -> Vec<CommitRequest> {
+-        self.committed.lock().unwrap().clone()
+-    }
+-
+-    pub(super) fn handle(&self) -> Vcs {
+-        let mut git = MockVersionControl::new();
+-        let held = self.clone();
+-        git.expect_in_repository()
+-            .return_const(!held.not_a_repository);
+-        git.expect_paths().returning(|files, _| {
+-            match files.iter().find(|f| f.starts_with("../")) {
+-                Some(outside) => Err(Error::Invalid(format!(
+-                    "{outside} is outside the repository"
+-                ))),
+-                None => Ok(files.to_vec()),
+-            }
+-        });
+-        let changed = held.changed.clone();
+-        git.expect_changes_under()
+-            .returning(move |_, _| Ok(changed.clone()));
+-        let tracked = held.tracked.clone();
+-        git.expect_tracked()
+-            .returning(move |relative| Some(tracked.iter().any(|t| t == relative)));
+-        let present = held.present.clone();
+-        git.expect_file_stamp().returning(move |relative| {
+-            present
+-                .iter()
+-                .any(|p| p == relative)
+-                .then_some(atm_common::FileStamp {
+-                    size: 1,
+-                    modified: 1,
+-                })
+-        });
+-        let (refuse, committed) = (held.refuse_commit.clone(), held.committed.clone());
+-        git.expect_commit().returning(move |files, message| {
+-            if let Some(why) = &refuse {
+-                return Err(Error::failed(why.clone()));
+-            }
+-            committed
+-                .lock()
+-                .unwrap()
+-                .push((files.to_vec(), message.to_owned()));
+-            Ok("c0ffee".repeat(6) + "c0ff")
+-        });
+-        let commits = held.commits.clone();
+-        git.expect_resolve()
+-            .returning(move |rev| commits.get(rev.as_str()).map(|(sha, _, _)| sha.clone()));
+-        let commits = held.commits.clone();
+-        git.expect_in_history().returning(move |sha| {
+-            commits
+-                .values()
+-                .any(|(s, _, on_head)| s == sha.as_str() && *on_head)
+-        });
+-        let commits = held.commits.clone();
+-        git.expect_message().returning(move |sha| {
+-            commits
+-                .values()
+-                .find(|(s, _, _)| s == sha.as_str())
+-                .map(|(_, message, _)| message.clone())
+-                .ok_or_else(|| Error::NotFound(sha.to_string()))
+-        });
+-        git.expect_remote_url().return_const(held.remote);
+-        Vcs::new(Arc::new(git))
+-    }
+-}
+diff --git a/crates/atm-review/src/rounds/tests/repository.rs b/crates/atm-review/src/rounds/tests/repository.rs
+index 945244e2..c395281f 100644
+--- a/crates/atm-review/src/rounds/tests/repository.rs
++++ b/crates/atm-review/src/rounds/tests/repository.rs
+@@ -1,12 +1,12 @@
+-//! The rounds' rules on a mock repository (ATM-918): which repository a round is in, what a round records, how a
+-//! round's tree is had, what a view spans, a new round as its increment, and an anchor placed. Git itself is
+-//! `integration_tests`'.
++//! The rounds' rules on a repository in memory (ATM-918, ATM-921: atm-vcs's `FakeRepository`, which works out diffs and
++//! trees from its files): which repository a round is in, what a round records, how a round's tree is had, what a view
++//! spans, a new round as its increment, and an anchor placed. Git itself is `integration_tests`'.
+ 
+ use std::collections::HashMap;
+-use std::sync::{Arc, Mutex};
+ 
+ use atm_common::{Error, Result, TASK_DIR};
+-use atm_vcs::{ChangedFile, Diff, MockVersionControl, Rev, Vcs};
++use atm_vcs::fake::{FakeRepository, id, tree_id};
++use atm_vcs::{Rev, Vcs};
+ 
+ use super::super::{
+     Placement, RoundDiffs, RoundStart, TaskNames, as_increment, between, from_files, from_range,
+@@ -18,143 +18,42 @@ use crate::model::{
+ };
+ use crate::store::NewRound;
+ 
+-/// A full object ID made from `name`: the fake's commits and trees.
+-fn id(name: &str) -> String {
+-    atm_common::sha1::sha1_hex(name.as_bytes())
+-}
+-
+ fn short(sha: &str) -> String {
+     sha.chars().take(12).collect()
+ }
+ 
+-/// What a test's repository holds; [`FakeRepository::handle`] is a mock answering from it, which records what it was
+-/// asked and works out trees by name: a commit's tree is `id("tree <commit>")`, a patch applied `id("<base> + <patch>")`.
+-#[derive(Debug, Clone, Default)]
+-struct FakeRepository {
+-    shown: Option<String>,
+-    /// Revisions by name, to their commits
+-    commits: HashMap<String, String>,
+-    submodules: HashMap<String, FakeRepository>,
+-    /// `diff_range`'s answers, by (base, head) as asked
+-    ranges: HashMap<(String, String), Diff>,
+-    /// `diff_working`'s answers, by base
+-    working: HashMap<String, Diff>,
+-    /// `diff_files`' answer
+-    files: Diff,
+-    /// Patches that don't apply
+-    failing: Vec<String>,
+-    /// `commits_between`'s answers, by (base, head)
+-    histories: HashMap<(String, String), Vec<(String, String)>>,
+-    /// `diff_trees`' answers, by (from, to)
+-    tree_diffs: HashMap<(String, String), String>,
+-    /// `file_in`'s answers, by (tree, path)
+-    texts: HashMap<(String, String), String>,
+-    asked: Arc<Mutex<Vec<String>>>,
++fn rev(text: &str) -> Rev {
++    Rev::new(text).unwrap()
+ }
+ 
+-impl FakeRepository {
+-    fn with_commits(names: &[&str]) -> Self {
+-        Self {
+-            commits: names.iter().map(|n| ((*n).to_owned(), id(n))).collect(),
+-            ..Self::default()
+-        }
+-    }
+-
+-    fn asked(&self) -> Vec<String> {
+-        self.asked.lock().unwrap().clone()
+-    }
+-
+-    fn tree_name(commit: &str) -> String {
+-        id(&format!("tree {commit}"))
+-    }
++fn task_file() -> String {
++    format!("{TASK_DIR}/tasks.json")
++}
+ 
+-    /// The version control a round is made with: a mock answering from what this holds.
+-    fn handle(&self) -> Vcs {
+-        let mut git = MockVersionControl::new();
+-        let held = self.clone();
+-        git.expect_shown_folder().return_const(held.shown.clone());
+-        let submodules = held.submodules.clone();
+-        git.expect_submodule_at()
+-            .returning(move |folder| submodules.get(folder).map(FakeRepository::handle));
+-        let commits = held.commits.clone();
+-        git.expect_resolve().returning(move |rev| {
+-            let name = rev.as_str();
+-            commits
+-                .get(name)
+-                .cloned()
+-                .or_else(|| commits.values().find(|sha| *sha == name).cloned())
+-        });
+-        let (asked, ranges) = (held.asked.clone(), held.ranges.clone());
+-        git.expect_diff_range()
+-            .returning(move |base, head, leave_out| {
+-                asked
+-                    .lock()
+-                    .unwrap()
+-                    .push(format!("diff_range {base} {head} {leave_out:?}"));
+-                ranges
+-                    .get(&(base.to_string(), head.to_string()))
+-                    .cloned()
+-                    .ok_or_else(|| Error::failed(format!("no diff {base}..{head}")))
+-            });
+-        let (asked, working) = (held.asked.clone(), held.working.clone());
+-        git.expect_diff_working().returning(move |base, leave_out| {
+-            asked
+-                .lock()
+-                .unwrap()
+-                .push(format!("diff_working {base} {leave_out:?}"));
+-            Ok(working.get(base.as_str()).cloned().unwrap_or_default())
+-        });
+-        let (asked, files) = (held.asked.clone(), held.files.clone());
+-        git.expect_diff_files().returning(move |paths| {
+-            asked.lock().unwrap().push(format!("diff_files {paths:?}"));
+-            Ok(files.clone())
+-        });
+-        git.expect_tree_of()
+-            .returning(|commit| Ok(Self::tree_name(commit.as_str())));
+-        let (asked, failing) = (held.asked.clone(), held.failing.clone());
+-        git.expect_tree_after().returning(move |base, patch, skip| {
+-            asked
+-                .lock()
+-                .unwrap()
+-                .push(format!("tree_after {base:?} {patch} {skip:?}"));
+-            if failing.iter().any(|p| p == patch) {
+-                return Err(Error::failed(format!("{patch} doesn't apply")));
+-            }
+-            let base = base.map_or("empty", Rev::as_str);
+-            Ok(id(&format!("{base} + {patch}")))
+-        });
+-        git.expect_empty_tree().returning(|| Ok(id("empty tree")));
+-        let asked = held.asked.clone();
+-        git.expect_diff_between()
+-            .returning(move |from, to, only, leave_out| {
+-                asked
+-                    .lock()
+-                    .unwrap()
+-                    .push(format!("diff_between {from} {to} {only:?} {leave_out:?}"));
+-                Ok(Diff {
+-                    patch: format!("{from}..{to}"),
+-                    files: Vec::new(),
+-                })
+-            });
+-        let histories = held.histories.clone();
+-        git.expect_commits_between().returning(move |base, head| {
+-            histories
+-                .get(&(base.to_string(), head.to_string()))
+-                .cloned()
+-                .ok_or_else(|| Error::failed("no history"))
+-        });
+-        let tree_diffs = held.tree_diffs.clone();
+-        git.expect_diff_trees().returning(move |from, to, _| {
+-            Ok(tree_diffs
+-                .get(&(from.to_string(), to.to_string()))
+-                .cloned()
+-                .unwrap_or_default())
+-        });
+-        let texts = held.texts;
+-        git.expect_file_in()
+-            .returning(move |tree, path| texts.get(&(tree.to_string(), path.to_owned())).cloned());
+-        Vcs::new(Arc::new(git))
+-    }
++/// `HEAD`'s history: a (a.rs, and atm's task file), b (a.rs's first line and the task file changed), c (b.rs added);
++/// x on no branch
++fn history() -> FakeRepository {
++    let mut repo = FakeRepository::default();
++    let tasks = task_file();
++    repo.commit_on_head(
++        "a",
++        "feat(ATM-1): a",
++        &[
++            ("a.rs", Some(b"1\n2\n3\n4\nfive\n")),
++            (&tasks, Some(b"{}\n")),
++        ],
++    );
++    repo.commit_on_head(
++        "b",
++        "feat(ATM-1): b",
++        &[
++            ("a.rs", Some(b"one\n2\n3\n4\nfive\n")),
++            (&tasks, Some(b"{\"b\": 1}\n")),
++        ],
++    );
++    repo.commit_on_head("c", "feat(ATM-1): c", &[("b.rs", Some(b"b\n"))]);
++    repo.commit("x", &[("x.rs", b"x\n")]);
++    repo
+ }
+ 
+ /// A store's rounds' diffs, faked
+@@ -173,6 +72,11 @@ fn no_diffs() -> FakeDiffs {
+     FakeDiffs(HashMap::new())
+ }
+ 
++/// Each round's diff an empty patch, for rounds 1 to `rounds`
++fn empty_diffs(rounds: u32) -> FakeDiffs {
++    FakeDiffs((1..=rounds).map(|n| (n, Patch::default())).collect())
++}
++
+ fn by() -> Actor {
+     Actor::from("claude:A")
+ }
+@@ -188,10 +92,19 @@ fn round(number: u32, kind: RoundKind) -> Round {
+     }
+ }
+ 
+-fn file(path: &str, binary: bool) -> FileChange {
++/// The round a new one is recorded as
++fn recorded(number: u32, new: &NewRound) -> Round {
++    Round {
++        files: new.files.clone(),
++        submodule: new.submodule.clone(),
++        ..round(number, new.kind.clone())
++    }
++}
++
++fn file(path: &str, status: FileStatus, binary: bool) -> FileChange {
+     FileChange {
+         path: path.into(),
+-        status: FileStatus::Modified,
++        status,
+         binary,
+     }
+ }
+@@ -223,26 +136,16 @@ fn review(rounds: Vec<Round>) -> Review {
+     }
+ }
+ 
+-fn diff_of(changed: &str, patch: &str) -> Diff {
+-    Diff {
+-        patch: patch.into(),
+-        files: vec![ChangedFile {
+-            path: changed.into(),
+-            status: 'M',
+-            from: None,
+-            binary: false,
+-        }],
+-    }
++fn text(vcs: &Vcs, tree: &Rev, path: &str) -> Option<String> {
++    vcs.file_in(tree, path)
+ }
+ 
+ #[test]
+ fn a_round_is_in_the_projects_repository_or_the_submodule_it_names() {
+     let mut vcs = FakeRepository::default();
+-    let lib = FakeRepository {
+-        shown: Some("lib".into()),
+-        ..FakeRepository::default()
+-    };
+-    vcs.submodules.insert("lib".into(), lib);
++    let mut lib = FakeRepository::default();
++    lib.shown_folder = Some("lib".into());
++    vcs.submodules.push(("lib".into(), Some(lib)));
+     let mine = round(1, RoundKind::Files);
+     assert_eq!(
+         repository(&vcs.handle(), &mine).unwrap().shown_folder(),
+@@ -272,93 +175,95 @@ fn a_round_is_in_the_projects_repository_or_the_submodule_it_names() {
+ 
+ #[test]
+ fn a_range_round_records_its_commits_by_sha_without_atms_folder() {
+-    let mut vcs = FakeRepository::with_commits(&["main", "HEAD"]);
+-    vcs.ranges
+-        .insert((id("main"), id("HEAD")), diff_of("a.rs", "p"));
+-    let made = from_range(&vcs.handle(), "main", "HEAD", &by()).unwrap();
+-    assert_eq!(made.kind, range("main", "HEAD"));
++    let vcs = history().handle();
++    let made = from_range(&vcs, "a", "b", &by()).unwrap();
++    assert_eq!(made.kind, range("a", "b"));
+     assert_eq!(made.submodule, None);
+-    assert_eq!(made.patch, Patch("p".into()));
+-    assert_eq!(made.files, [file("a.rs", false)]);
+-    assert_eq!(
+-        vcs.asked(),
+-        [format!(
+-            "diff_range {} {} [{TASK_DIR:?}]",
+-            id("main"),
+-            id("HEAD")
+-        )]
+-    );
++    // The task file changed too, and is left out
++    assert_eq!(made.files, [file("a.rs", FileStatus::Modified, false)]);
++    assert!(made.patch.0.contains("-1\n+one\n"), "{}", made.patch.0);
++    assert!(!made.patch.0.contains(TASK_DIR), "{}", made.patch.0);
+     // A revision that isn't a commit here
+-    let refused = from_range(&vcs.handle(), "main", "nope", &by()).unwrap_err();
++    let refused = from_range(&vcs, "a", "nope", &by()).unwrap_err();
+     assert_eq!(refused.to_string(), "nope isn't a commit here");
+     assert_eq!(refused.code(), 2);
+ }
+ 
+ #[test]
+-fn a_submodules_round_records_its_folder() {
+-    let mut vcs = FakeRepository::with_commits(&["HEAD"]);
+-    vcs.shown = Some("lib".into());
+-    let made = from_working(&vcs.handle(), "HEAD", &by()).unwrap();
++fn a_working_round_is_the_working_copy_against_its_base_and_a_submodules_records_its_folder() {
++    let mut repo = history();
++    repo.working = FakeRepository::with_files(&[
++        ("a.rs", "one\n2\n3\n4\nfive\n"),
++        ("b.rs", "b\n"),
++        ("new.rs", "n\n"),
++        (&task_file(), "{\"now\": 1}\n"),
++    ])
++    .working;
++    let made = from_working(&repo.handle(), "HEAD", &by()).unwrap();
++    assert_eq!(made.kind, RoundKind::Working { base: id("c") });
++    assert_eq!(made.submodule, None);
++    assert_eq!(made.files, [file("new.rs", FileStatus::Added, false)]);
++    // In a submodule: its folder recorded
++    repo.shown_folder = Some("lib".into());
++    let made = from_working(&repo.handle(), "HEAD", &by()).unwrap();
+     assert_eq!(made.submodule.as_deref(), Some("lib"));
+-    assert_eq!(made.kind, RoundKind::Working { base: id("HEAD") });
+-    assert_eq!(
+-        vcs.asked(),
+-        [format!("diff_working {} [{TASK_DIR:?}]", id("HEAD"))]
+-    );
+ }
+ 
+ #[test]
+-fn a_files_round_needs_a_file() {
+-    let vcs = FakeRepository {
+-        files: diff_of("plan.md", "+plan"),
+-        ..FakeRepository::default()
+-    };
+-    let refused = from_files(&vcs.handle(), &[], &by()).unwrap_err();
++fn a_files_round_needs_a_file_there() {
++    let vcs = FakeRepository::with_files(&[("plan.md", "plan\n")]).handle();
++    let refused = from_files(&vcs, &[], &by()).unwrap_err();
+     assert_eq!(refused.to_string(), "name at least one file to review");
+-    assert!(vcs.asked().is_empty(), "git isn't asked");
+-    let made = from_files(&vcs.handle(), &["plan.md".into()], &by()).unwrap();
++    let made = from_files(&vcs, &["plan.md".into()], &by()).unwrap();
+     assert_eq!(made.kind, RoundKind::Files);
+-    assert_eq!(made.files, [file("plan.md", false)]);
++    assert_eq!(made.files, [file("plan.md", FileStatus::Added, false)]);
++    assert!(from_files(&vcs, &["gone.md".into()], &by()).is_err());
+ }
+ 
+ #[test]
+ fn a_rounds_tree_is_its_heads_or_its_files_rebuilt_without_binaries() {
+-    let vcs = FakeRepository::default();
+-    let patch = Patch("p".into());
++    let mut repo = history();
++    let patch = Patch::default();
++    // A range's: its head's tree
+     assert_eq!(
+-        tree(&vcs.handle(), &round(1, range("a", "b")), &patch)
++        tree(&repo.handle(), &round(1, range("a", "b")), &patch)
+             .unwrap()
+             .as_str(),
+-        FakeRepository::tree_name(&id("b"))
++        tree_id(&id("b"))
+     );
+-    let working = Round {
+-        files: vec![file("a.rs", false), file("logo.png", true)],
+-        ..round(1, RoundKind::Working { base: id("a") })
+-    };
+-    assert_eq!(
+-        tree(&vcs.handle(), &working, &patch).unwrap().as_str(),
+-        id(&format!("{} + p", id("a")))
+-    );
+-    assert_eq!(
+-        tree(&vcs.handle(), &round(1, RoundKind::Files), &patch)
+-            .unwrap()
+-            .as_str(),
+-        id("empty + p")
++    // A working round's: its base with its patch, its binary files left out
++    repo.working =
++        FakeRepository::with_files(&[("a.rs", "ONE\nTWO\n3\n4\nfive\n"), ("b.rs", "b\n")]).working;
++    repo.file("logo.png").data = vec![0x89, b'P', 0];
++    let vcs = repo.handle();
++    let working = from_working(&vcs, "c", &by()).unwrap();
++    assert!(
++        working
++            .files
++            .iter()
++            .any(|f| f.path == "logo.png" && f.binary)
+     );
++    let rebuilt = tree(&vcs, &recorded(1, &working), &working.patch).unwrap();
+     assert_eq!(
+-        vcs.asked(),
+-        [
+-            format!("tree_after Some(Rev({:?})) p [\"logo.png\"]", id("a")),
+-            "tree_after None p []".to_string()
+-        ]
++        text(&vcs, &rebuilt, "a.rs").as_deref(),
++        Some("ONE\nTWO\n3\n4\nfive\n")
+     );
++    assert_eq!(text(&vcs, &rebuilt, "logo.png"), None);
++    // Files reviewed whole: on the empty tree
++    let whole = from_files(&vcs, &["b.rs".into()], &by()).unwrap();
++    let rebuilt = tree(&vcs, &recorded(1, &whole), &whole.patch).unwrap();
++    assert_eq!(text(&vcs, &rebuilt, "b.rs").as_deref(), Some("b\n"));
++    assert_eq!(text(&vcs, &rebuilt, "a.rs"), None);
++    // A patch that doesn't apply to its base (a's first line isn't c's): refused
++    let elsewhere = round(1, RoundKind::Working { base: id("a") });
++    assert!(tree(&vcs, &elsewhere, &working.patch).is_err());
+     // A round of own commits is rebuilt from the one before, not here
+     let commits = RoundKind::Commits {
+         base: id("a"),
+         head: id("b"),
+         commits: Vec::new(),
+     };
+-    let refused = tree(&vcs.handle(), &round(2, commits), &patch).unwrap_err();
++    let refused = tree(&vcs, &round(2, commits), &patch).unwrap_err();
+     assert!(refused.to_string().contains("read it with round_tree"));
+     // A recorded commit that isn't a full object ID is refused before git
+     let bad = round(
+@@ -367,126 +272,113 @@ fn a_rounds_tree_is_its_heads_or_its_files_rebuilt_without_binaries() {
+             base: "HEAD".into(),
+         },
+     );
+-    assert!(tree(&vcs.handle(), &bad, &patch).is_err());
++    assert!(tree(&vcs, &bad, &patch).is_err());
+ }
+ 
+ #[test]
+ fn a_round_of_own_commits_is_the_round_befores_tree_with_its_diff() {
+-    let vcs = FakeRepository::default();
++    let vcs = history().handle();
++    let own = Patch(
++        vcs.diff_range(&rev("b"), &rev("c"), &[TASK_DIR])
++            .unwrap()
++            .patch,
++    );
+     let commits = RoundKind::Commits {
+         base: id("b"),
+         head: id("c"),
+         commits: vec![id("c")],
+     };
+     let r = review(vec![round(1, range("a", "b")), round(2, commits.clone())]);
+-    let diffs = FakeDiffs(HashMap::from([
+-        (1, Patch("p1".into())),
+-        (2, Patch("p2".into())),
+-    ]));
+-    let before = FakeRepository::tree_name(&id("b"));
++    let diffs = FakeDiffs(HashMap::from([(1, Patch::default()), (2, own)]));
++    let made = round_tree(&vcs, &diffs, &r, 2).unwrap();
++    assert_eq!(text(&vcs, &made, "b.rs").as_deref(), Some("b\n"));
+     assert_eq!(
+-        round_tree(&vcs.handle(), &diffs, &r, 2).unwrap().as_str(),
+-        id(&format!("{before} + p2"))
++        text(&vcs, &made, "a.rs").as_deref(),
++        Some("one\n2\n3\n4\nfive\n")
+     );
+     // None before it
+     let alone = review(vec![round(1, commits)]);
+-    let refused = round_tree(
+-        &vcs.handle(),
+-        &FakeDiffs(HashMap::from([(1, Patch::default())])),
+-        &alone,
+-        1,
+-    )
+-    .unwrap_err();
++    let refused = round_tree(&vcs, &empty_diffs(1), &alone, 1).unwrap_err();
+     assert!(refused.to_string().contains("there is none"), "{refused}");
+     // No such round
+     assert!(matches!(
+-        round_tree(&vcs.handle(), &diffs, &r, 9),
++        round_tree(&vcs, &diffs, &r, 9),
+         Err(Error::NotFound(_))
+     ));
+ }
+ 
+ #[test]
+ fn a_view_from_the_base_starts_at_the_first_rounds_base_or_the_empty_tree() {
+-    let vcs = FakeRepository::default();
+-    let diffs = FakeDiffs(HashMap::from([(1, Patch::default())]));
++    let mut repo = history();
+     let ranged = review(vec![round(1, range("a", "b"))]);
+-    let view = between(&vcs.handle(), &diffs, &ranged, RoundStart::Base, 1).unwrap();
++    let view = between(
++        &repo.handle(),
++        &empty_diffs(1),
++        &ranged,
++        RoundStart::Base,
++        1,
++    )
++    .unwrap();
+     assert_eq!(view.before.as_str(), id("a"));
+-    assert_eq!(view.after.as_str(), FakeRepository::tree_name(&id("b")));
+-    assert_eq!(
+-        vcs.asked().last().unwrap(),
+-        &format!(
+-            "diff_between {} {} [] [{TASK_DIR:?}]",
+-            view.before, view.after
+-        )
+-    );
+-    let whole = review(vec![round(1, RoundKind::Files)]);
+-    let view = between(&vcs.handle(), &diffs, &whole, RoundStart::Base, 1).unwrap();
+-    assert_eq!(view.before.as_str(), id("empty tree"));
++    assert_eq!(view.after.as_str(), tree_id(&id("b")));
++    // What the two differ in, atm's task folder left out
++    let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
++    assert_eq!(paths, ["a.rs"]);
++    // Files reviewed whole: from the empty tree
++    repo.working = FakeRepository::with_files(&[("plan.md", "plan\n")]).working;
++    let vcs = repo.handle();
++    let plan = from_files(&vcs, &["plan.md".into()], &by()).unwrap();
++    let whole = review(vec![recorded(1, &plan)]);
++    let diffs = FakeDiffs(HashMap::from([(1, plan.patch.clone())]));
++    let view = between(&vcs, &diffs, &whole, RoundStart::Base, 1).unwrap();
++    assert_eq!(view.before.as_str(), vcs.empty_tree().unwrap());
++    assert_eq!(view.diff.patch, plan.patch.0);
+ }
+ 
+ #[test]
+ fn a_view_with_a_files_round_spans_only_the_files_it_names() {
+-    let vcs = FakeRepository::default();
+-    let diffs = FakeDiffs(HashMap::from([
+-        (1, Patch("p1".into())),
+-        (2, Patch("p2".into())),
+-    ]));
+-    let first = Round {
+-        files: vec![file("a.md", false), file("b.md", false)],
+-        ..round(1, RoundKind::Files)
+-    };
+-    let second = Round {
+-        files: vec![file("a.md", false)],
+-        ..round(2, RoundKind::Files)
+-    };
+-    let r = review(vec![first, second]);
+-    between(&vcs.handle(), &diffs, &r, RoundStart::Base, 2).unwrap();
+-    assert!(
+-        vcs.asked()
+-            .last()
+-            .unwrap()
+-            .ends_with(&format!("[\"a.md\"] [{TASK_DIR:?}]")),
+-        "{:?}",
+-        vcs.asked()
+-    );
++    let mut repo = FakeRepository::with_files(&[("a.md", "a\n"), ("b.md", "b\n")]);
++    let first = from_files(&repo.handle(), &["a.md".into(), "b.md".into()], &by()).unwrap();
++    repo.file("a.md").data = b"A\n".to_vec();
++    let vcs = repo.handle();
++    let second = from_files(&vcs, &["a.md".into()], &by()).unwrap();
++    let r = review(vec![recorded(1, &first), recorded(2, &second)]);
++    let diffs = FakeDiffs(HashMap::from([(1, first.patch), (2, second.patch)]));
++    // Round 2 names a.md only: b.md, which its tree hasn't, isn't shown deleted
++    let view = between(&vcs, &diffs, &r, RoundStart::Base, 2).unwrap();
++    let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
++    assert_eq!(paths, ["a.md"]);
++    assert!(view.diff.patch.contains("+A\n"), "{}", view.diff.patch);
+ }
+ 
+ #[test]
+ fn a_view_since_a_round_needs_an_earlier_round_of_the_same_repository() {
+-    let vcs = FakeRepository::default();
+-    let diffs = FakeDiffs(HashMap::from([
+-        (1, Patch::default()),
+-        (2, Patch::default()),
+-    ]));
++    let vcs = history().handle();
++    let diffs = empty_diffs(2);
+     let r = review(vec![round(1, range("a", "b")), round(2, range("b", "c"))]);
+     for m in [2, 3] {
+-        let refused = between(&vcs.handle(), &diffs, &r, RoundStart::Round(m), 2).unwrap_err();
++        let refused = between(&vcs, &diffs, &r, RoundStart::Round(m), 2).unwrap_err();
+         assert_eq!(
+             refused.to_string(),
+             format!("round 2 since round {m}: name an earlier round")
+         );
+     }
+-    let view = between(&vcs.handle(), &diffs, &r, RoundStart::Round(1), 2).unwrap();
+-    assert_eq!(view.before.as_str(), FakeRepository::tree_name(&id("b")));
++    let view = between(&vcs, &diffs, &r, RoundStart::Round(1), 2).unwrap();
++    assert_eq!(view.before.as_str(), tree_id(&id("b")));
++    let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
++    assert_eq!(paths, ["b.rs"]);
+     let of_lib = Round {
+         submodule: Some("lib".into()),
+         ..round(2, range("b", "c"))
+     };
+     let mixed = review(vec![round(1, range("a", "b")), of_lib]);
+-    let refused = between(&vcs.handle(), &diffs, &mixed, RoundStart::Round(1), 2).unwrap_err();
++    let refused = between(&vcs, &diffs, &mixed, RoundStart::Round(1), 2).unwrap_err();
+     assert_eq!(
+         refused.to_string(),
+         "round 1 is of the project and round 2 of the submodule lib: rounds of different repositories don't compare"
+     );
+     assert!(matches!(
+-        between(
+-            &vcs.handle(),
+-            &diffs,
+-            &review(Vec::new()),
+-            RoundStart::Base,
+-            1
+-        ),
++        between(&vcs, &diffs, &review(Vec::new()), RoundStart::Base, 1),
+         Err(Error::NotFound(_))
+     ));
+ }
+@@ -502,17 +394,9 @@ fn next_range(base: &str) -> NewRound {
+     }
+ }
+ 
+-/// A repository with commits a, b, c and x, and the diff b..c
+-fn three_commits() -> FakeRepository {
+-    let mut vcs = FakeRepository::with_commits(&["a", "b", "c", "x"]);
+-    vcs.ranges
+-        .insert((id("b"), id("c")), diff_of("a.rs", "b..c"));
+-    vcs
+-}
+-
+ #[test]
+ fn a_new_round_that_doesnt_follow_on_is_kept_as_it_is() {
+-    let vcs = three_commits();
++    let vcs = history().handle();
+     let tasks = TaskNames::default();
+     // No round before, a working round before, a files round now, another repository
+     let cases = [
+@@ -537,24 +421,24 @@ fn a_new_round_that_doesnt_follow_on_is_kept_as_it_is() {
+         ),
+     ];
+     for (r, new) in cases {
+-        let (kept, said) = as_increment(&vcs.handle(), &no_diffs(), &r, new.clone(), &tasks);
++        let (kept, said) = as_increment(&vcs, &no_diffs(), &r, new.clone(), &tasks);
+         assert_eq!((kept, said), (new, None));
+     }
+ }
+ 
+ #[test]
+ fn a_range_from_elsewhere_is_recorded_from_where_the_round_before_ended() {
+-    let vcs = three_commits();
++    let vcs = history().handle();
+     let r = review(vec![round(1, range("a", "b"))]);
+     let (made, said) = as_increment(
+-        &vcs.handle(),
++        &vcs,
+         &no_diffs(),
+         &r,
+         next_range("x"),
+         &TaskNames::default(),
+     );
+     assert_eq!(made.kind, range("b", "c"));
+-    assert_eq!(made.patch, Patch("b..c".into()));
++    assert_eq!(made.files, [file("b.rs", FileStatus::Added, false)]);
+     assert_eq!(
+         said.unwrap(),
+         format!(
+@@ -565,7 +449,7 @@ fn a_range_from_elsewhere_is_recorded_from_where_the_round_before_ended() {
+     );
+     // Following on: no words
+     let (made, said) = as_increment(
+-        &vcs.handle(),
++        &vcs,
+         &no_diffs(),
+         &r,
+         next_range("b"),
+@@ -575,7 +459,7 @@ fn a_range_from_elsewhere_is_recorded_from_where_the_round_before_ended() {
+     // The round before's head not here: kept as given
+     let elsewhere = review(vec![round(1, range("a", "gone"))]);
+     let (made, said) = as_increment(
+-        &vcs.handle(),
++        &vcs,
+         &no_diffs(),
+         &elsewhere,
+         next_range("x"),
+@@ -584,31 +468,34 @@ fn a_range_from_elsewhere_is_recorded_from_where_the_round_before_ended() {
+     assert_eq!((made, said), (next_range("x"), None));
+ }
+ 
+-/// A review of ATM-1 whose round 1 is `a..b`, with b..c holding commits `mine` (ATM-1's) and `other` (ATM-2's)
+-fn with_other_work() -> (FakeRepository, Review, FakeDiffs, TaskNames) {
+-    let mut vcs = three_commits();
+-    let (mine, other) = (id("mine"), id("other"));
+-    vcs.histories.insert(
+-        (id("b"), id("c")),
+-        vec![
+-            (mine.clone(), "feat(ATM-1): mine\n\nbody".into()),
+-            (other.clone(), "feat(ATM-2): other".into()),
+-        ],
+-    );
+-    vcs.ranges
+-        .insert((format!("{mine}^"), mine), diff_of("a.rs", "mine's"));
++/// A review of ATM-1 whose round 1 is `a..b`, and the repository after it: `commits` on b, each (name, message, a.rs
++/// then), the last named c
++fn after_round_one(commits: &[(&str, &str, &str)]) -> (Vcs, Review, TaskNames) {
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
++    repo.commit_on_head("b", "feat(ATM-1): b", &[("a.rs", Some(b"one\n2\n3\n"))]);
++    for (name, message, a) in commits {
++        repo.commit_on_head(name, message, &[("a.rs", Some(a.as_bytes()))]);
++    }
+     let tasks = TaskNames {
+         own: vec!["ATM-1".into()],
+         others: vec!["ATM-2".into()],
+     };
+-    let diffs = FakeDiffs(HashMap::from([(1, Patch("p1".into()))]));
+-    (vcs, review(vec![round(1, range("a", "b"))]), diffs, tasks)
++    (
++        repo.handle(),
++        review(vec![round(1, range("a", "b"))]),
++        tasks,
++    )
+ }
+ 
+ #[test]
+ fn other_work_in_the_range_is_left_out_of_the_round() {
+-    let (vcs, r, diffs, tasks) = with_other_work();
+-    let (made, said) = as_increment(&vcs.handle(), &diffs, &r, next_range("b"), &tasks);
++    // Mine changes line 2, the other work (ATM-2's, after it) line 3
++    let (vcs, r, tasks) = after_round_one(&[
++        ("mine", "feat(ATM-1): mine\n\nbody", "one\ntwo\n3\n"),
++        ("c", "feat(ATM-2): other", "one\ntwo\nthree\n"),
++    ]);
++    let (made, said) = as_increment(&vcs, &empty_diffs(1), &r, next_range("b"), &tasks);
+     assert_eq!(
+         made.kind,
+         RoundKind::Commits {
+@@ -617,23 +504,26 @@ fn other_work_in_the_range_is_left_out_of_the_round() {
+             commits: vec![id("mine")]
+         }
+     );
+-    let start = FakeRepository::tree_name(&id("b"));
+-    let applied = id(&format!("{start} + mine's"));
+-    assert_eq!(made.patch, Patch(format!("{start}..{applied}")));
++    // Round 1's files with mine applied: line 2 changed, line 3 not
++    assert!(made.patch.0.contains("-2\n+two\n"), "{}", made.patch.0);
++    assert!(!made.patch.0.contains("three"), "{}", made.patch.0);
+     assert_eq!(
+         said.unwrap(),
+         format!(
+             "left out 1 commit(s) of other work, made meanwhile: {} (feat(ATM-2): other)",
+-            short(&id("other"))
++            short(&id("c"))
+         )
+     );
+ }
+ 
+ #[test]
+ fn own_commits_that_dont_apply_alone_keep_the_range_whole() {
+-    let (mut vcs, r, diffs, tasks) = with_other_work();
+-    vcs.failing.push("mine's".into());
+-    let (made, said) = as_increment(&vcs.handle(), &diffs, &r, next_range("b"), &tasks);
++    // The other work changes line 2 first; mine changes it again
++    let (vcs, r, tasks) = after_round_one(&[
++        ("other", "feat(ATM-2): other", "one\nTWO\n3\n"),
++        ("c", "feat(ATM-1): mine", "one\nmine\n3\n"),
++    ]);
++    let (made, said) = as_increment(&vcs, &empty_diffs(1), &r, next_range("b"), &tasks);
+     assert_eq!(made.kind, range("b", "c"));
+     assert_eq!(
+         said.unwrap(),
+@@ -646,37 +536,22 @@ fn own_commits_that_dont_apply_alone_keep_the_range_whole() {
+ 
+ #[test]
+ fn a_range_of_only_the_reviews_own_commits_is_kept() {
+-    let (mut vcs, r, diffs, tasks) = with_other_work();
+-    vcs.histories.insert(
+-        (id("b"), id("c")),
+-        vec![
+-            (id("mine"), "feat(ATM-1): mine".into()),
+-            (id("loose"), "a commit naming no task".into()),
+-        ],
+-    );
+-    let (made, said) = as_increment(&vcs.handle(), &diffs, &r, next_range("b"), &tasks);
++    let (vcs, r, tasks) = after_round_one(&[
++        ("mine", "feat(ATM-1): mine", "one\ntwo\n3\n"),
++        ("c", "a commit naming no task", "one\ntwo\nthree\n"),
++    ]);
++    let (made, said) = as_increment(&vcs, &empty_diffs(1), &r, next_range("b"), &tasks);
+     assert_eq!((made.kind, said), (range("b", "c"), None));
+ }
+ 
+ #[test]
+ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_trees() {
+-    let mut vcs = FakeRepository::default();
+-    let (tree_1, tree_2) = (
+-        FakeRepository::tree_name(&id("b")),
+-        FakeRepository::tree_name(&id("c")),
+-    );
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n4\n5\n"))]);
++    repo.commit_on_head("b", "b", &[("a.rs", Some(b"1\n2\n3\n4\nfive\n"))]);
+     // Two lines added above line 5
+-    vcs.tree_diffs.insert(
+-        (tree_1.clone(), tree_2.clone()),
+-        "@@ -1,0 +1,2 @@\n+x\n+y\n".into(),
+-    );
+-    vcs.texts
+-        .insert((tree_2, "a.rs".into()), "x\ny\n1\n2\n3\n4\nfive\n".into());
++    repo.commit_on_head("c", "c", &[("a.rs", Some(b"x\ny\n1\n2\n3\n4\nfive\n"))]);
+     let r = review(vec![round(1, range("a", "b")), round(2, range("b", "c"))]);
+-    let diffs = FakeDiffs(HashMap::from([
+-        (1, Patch::default()),
+-        (2, Patch::default()),
+-    ]));
+     let anchor = Anchor {
+         round: 1,
+         path: Some("a.rs".into()),
+@@ -685,7 +560,12 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
+         ..Anchor::default()
+     };
+     assert_eq!(
+-        place(&vcs.handle(), &diffs, &r, &anchor, 2).unwrap(),
++        place(&repo.handle(), &empty_diffs(2), &r, &anchor, 2).unwrap(),
+         Placement::At((7, 7))
+     );
++    // The same round: where it was
++    assert_eq!(
++        place(&repo.handle(), &empty_diffs(2), &r, &anchor, 1).unwrap(),
++        Placement::At((5, 5))
++    );
+ }
+diff --git a/crates/atm-vcs/src/fake.rs b/crates/atm-vcs/src/fake.rs
+index 31f30b72..b4c686f3 100644
+--- a/crates/atm-vcs/src/fake.rs
++++ b/crates/atm-vcs/src/fake.rs
+@@ -1,17 +1,19 @@
+-//! A repository for other crates' unit tests (ATM-918): files in a working copy and in commits, held in memory, with
+-//! what git would say of each (ignored, tracked, its submodule); [`FakeRepository::handle`] is a mock version control
+-//! answering from them. atm-docs' tests read files through it, atm-api's routes' fixtures serve them.
++//! A repository for other crates' unit tests (ATM-918, ATM-921): held in memory, with what git would say of it. Its
++//! working copy (each file's bytes, time, and whether git tracks or ignores it), its commits (each its files, message
++//! and parent; `HEAD`'s history is its parents'), its revision names, trees, submodules and remote. Its
++//! [`FakeRepository::handle`] is a version control answering from what it holds, as git would: a diff is worked out
++//! from the files ([`patch`]), a patch applied to a tree is refused where it doesn't fit, a commit made through it
++//! moves its `HEAD`. Every handle shares the trees and commits made through any of them.
+ 
+-use std::collections::HashMap;
+-use std::fmt::Write as _;
+-use std::sync::{Arc, Mutex};
++pub mod patch;
++mod version_control;
+ 
+-use atm_common::document::DocumentSubmodule;
+-use atm_common::{Error, FileStamp, Result};
++use std::collections::{BTreeMap, HashMap};
++use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+ 
+-use crate::{
+-    ChangedFile, Diff, ListedFile, ListedSubmodule, Listing, MockVersionControl, Rev, Vcs,
+-};
++use patch::Files;
++
++use crate::Vcs;
+ 
+ /// A full object ID made from `name`.
+ #[must_use]
+@@ -19,6 +21,12 @@ pub fn id(name: &str) -> String {
+     atm_common::sha1::sha1_hex(name.as_bytes())
+ }
+ 
++/// The ID of the tree of the commit `sha`.
++#[must_use]
++pub fn tree_id(sha: &str) -> String {
++    id(&format!("tree {sha}"))
++}
++
+ /// A file of the working copy: its bytes, mtime (seconds) and what git says of it.
+ #[derive(Debug, Clone, Default)]
+ pub struct WorkingFile {
+@@ -30,21 +38,50 @@ pub struct WorkingFile {
+     pub not_regular: bool,
+ }
+ 
++/// A commit: its files, its message and the commit before it.
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
++pub struct FakeCommit {
++    pub files: Files,
++    pub message: String,
++    pub parent: Option<String>,
++}
++
++/// A commit made through a handle: its ID, the files named and its message.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct MadeCommit {
++    pub sha: String,
++    pub files: Vec<String>,
++    pub message: String,
++}
++
++/// What every handle of one repository shares: the trees made from a patch, the commits made.
++#[derive(Debug, Default)]
++struct Made {
++    trees: HashMap<String, Files>,
++    commits: Vec<MadeCommit>,
++}
++
+ #[derive(Debug, Clone, Default)]
+ pub struct FakeRepository {
+     pub not_a_repository: bool,
++    /// What `HEAD` is: a commit's ID, or one the repository holds no commit of (its history then empty)
+     pub head: Option<String>,
+     pub working: HashMap<String, WorkingFile>,
+-    /// Commits by SHA, each its files
+-    pub commits: HashMap<String, HashMap<String, Vec<u8>>>,
+-    /// Revision names (a tag, `HEAD`) to their commits' SHAs
++    /// Commits by ID
++    pub commits: HashMap<String, FakeCommit>,
++    /// Revision names (a branch, a tag, `HEAD`) to their commits' IDs
+     pub names: HashMap<String, String>,
+     /// Trees by their object ID, each its files
+-    pub trees: HashMap<String, HashMap<String, Vec<u8>>>,
++    pub trees: HashMap<String, Files>,
+     /// Submodules by folder: checked out ones are repositories of their own
+     pub submodules: Vec<(String, Option<FakeRepository>)>,
+-    /// The trees made from a patch (a review's round of files): each its patch, shared by every handle
+-    made: Arc<Mutex<HashMap<String, String>>>,
++    /// The folder a submodule's repository is shown at in the project; none for the project's own
++    pub shown_folder: Option<String>,
++    /// The `origin` remote's address
++    pub remote: Option<String>,
++    /// A hook refusing every commit, with what it says
++    pub refusing_hook: Option<String>,
++    made: Arc<Mutex<Made>>,
+ }
+ 
+ impl FakeRepository {
+@@ -76,310 +113,109 @@ impl FakeRepository {
+         self.working.entry(path.to_owned()).or_default()
+     }
+ 
+-    /// A commit named `name` (its SHA is `id(name)`) holding `files`.
++    /// A commit named `name` (its ID is `id(name)`) holding `files`, its message `name`, on no branch: `HEAD` stays.
+     pub fn commit(&mut self, name: &str, files: &[(&str, &[u8])]) {
+         self.commits.insert(
+             id(name),
+-            files
+-                .iter()
+-                .map(|(p, d)| ((*p).to_owned(), d.to_vec()))
+-                .collect(),
++            FakeCommit {
++                files: as_files(files),
++                message: name.to_owned(),
++                parent: None,
++            },
+         );
+         self.names.insert(name.to_owned(), id(name));
+     }
+ 
+-    /// The submodule a path is in, and the path in it.
+-    fn submodule_part(&self, relative: &str) -> Option<(&str, String)> {
+-        self.submodules.iter().find_map(|(folder, _)| {
+-            relative
+-                .strip_prefix(&format!("{folder}/"))
+-                .map(|inside| (folder.as_str(), inside.to_owned()))
+-        })
++    /// A commit named `name` (its ID is `id(name)`) on `HEAD`, which moves to it: `HEAD`'s files with `files` changed
++    /// (none: removed), with `message`. Its ID.
++    pub fn commit_on_head(
++        &mut self,
++        name: &str,
++        message: &str,
++        files: &[(&str, Option<&[u8]>)],
++    ) -> String {
++        let parent = self.head_commit().map(String::from);
++        let mut tree = self.head_files();
++        for (path, data) in files {
++            match data {
++                Some(data) => tree.insert((*path).to_owned(), data.to_vec()),
++                None => tree.remove(*path),
++            };
++        }
++        let sha = id(name);
++        self.commits.insert(
++            sha.clone(),
++            FakeCommit {
++                files: tree,
++                message: message.to_owned(),
++                parent,
++            },
++        );
++        self.names.insert(name.to_owned(), sha.clone());
++        self.head = Some(sha.clone());
++        sha
+     }
+-}
+ 
+-impl FakeRepository {
+-    /// The version control the viewer reads it through: a mock answering from what it holds.
++    /// The commits made through its handles, in order.
+     #[must_use]
+-    pub fn handle(&self) -> Vcs {
+-        let mut git = MockVersionControl::new();
+-        let held = self.clone();
+-        let it = held.clone();
+-        git.expect_in_repository()
+-            .returning(move || it.in_repository());
+-        let it = held.clone();
+-        git.expect_file_stamp().returning(move |p| it.file_stamp(p));
+-        let it = held.clone();
+-        git.expect_ignored().returning(move |p| it.ignored(p));
+-        let it = held.clone();
+-        git.expect_read_file().returning(move |p| it.read_file(p));
+-        let it = held.clone();
+-        git.expect_read_file_start()
+-            .returning(move |p, limit| it.read_file_start(p, limit));
+-        let it = held.clone();
+-        git.expect_tracked().returning(move |p| Some(it.tracked(p)));
+-        git.expect_head().return_const(held.head.clone());
+-        let it = held.clone();
+-        git.expect_submodule_of()
+-            .returning(move |p| it.submodule_of(p));
+-        let it = held.clone();
+-        git.expect_resolve().returning(move |rev| it.resolve(rev));
+-        let it = held.clone();
+-        git.expect_resolve_tree()
+-            .returning(move |rev| it.resolve_tree(rev));
+-        let it = held.clone();
+-        git.expect_in_submodule().returning(move |p| {
+-            it.in_submodule(p)
+-                .map(|(sub, inside)| (sub.handle(), inside))
+-        });
+-        let it = held.clone();
+-        git.expect_blob_in()
+-            .returning(move |object, p| it.blob_in(object, p));
+-        let it = held.clone();
+-        git.expect_blob_bytes()
+-            .returning(move |blob| it.blob_bytes(blob));
+-        let it = held.clone();
+-        git.expect_listed_files()
+-            .returning(move || it.listed_files());
+-        let it = held.clone();
+-        git.expect_submodule_at()
+-            .returning(move |folder| it.submodule_at(folder).map(|s| s.handle()));
+-        // A review of files: its paths, its diff, the tree it makes, what it is seen against
+-        git.expect_shown_folder().return_const(None);
+-        git.expect_remote_url().return_const(None);
+-        git.expect_paths().returning(|files, _| paths(files));
+-        let it = held.clone();
+-        git.expect_diff_files().returning(move |p| it.diff_files(p));
+-        let it = held.clone();
+-        git.expect_diff_working()
+-            .returning(move |base, _| Ok(it.diff_working(base)));
+-        let it = held.clone();
+-        git.expect_tree_after()
+-            .returning(move |_, patch, _| Ok(it.tree_after(patch)));
+-        git.expect_empty_tree().returning(|| Ok(id("empty tree")));
+-        let it = held.clone();
+-        git.expect_diff_between()
+-            .returning(move |_, after, _, _| Ok(it.diff_to(after)));
+-        git.expect_working_state()
+-            .returning(move || held.working_state());
+-        Vcs::new(Arc::new(git))
++    pub fn made_commits(&self) -> Vec<MadeCommit> {
++        self.made().commits.clone()
+     }
+ 
+-    fn in_repository(&self) -> bool {
+-        !self.not_a_repository
+-    }
+-    fn file_stamp(&self, relative: &str) -> Option<FileStamp> {
+-        let file = self.working.get(relative).filter(|f| !f.not_regular)?;
+-        Some(FileStamp {
+-            size: file.data.len() as u64,
+-            modified: u128::from(file.modified) * 1_000_000_000,
+-        })
+-    }
+-    fn ignored(&self, relative: &str) -> bool {
+-        self.working.get(relative).is_some_and(|f| f.ignored)
+-    }
+-    fn read_file(&self, relative: &str) -> Result<Vec<u8>> {
+-        self.working
+-            .get(relative)
+-            .map(|f| f.data.clone())
+-            .ok_or_else(|| Error::NotFound(relative.to_owned()))
+-    }
+-    fn read_file_start(&self, relative: &str, limit: usize) -> Option<Vec<u8>> {
+-        let data = &self.working.get(relative)?.data;
+-        Some(data[..data.len().min(limit)].to_vec())
+-    }
+-    fn tracked(&self, relative: &str) -> bool {
+-        self.working.get(relative).is_some_and(|f| f.tracked)
+-    }
+-    fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule> {
+-        self.submodule_part(relative)
+-            .map(|(folder, _)| DocumentSubmodule {
+-                path: folder.to_owned(),
+-                commit: Some(id(folder)),
+-                repository: None,
+-            })
+-    }
+-    fn resolve(&self, rev: &Rev) -> Option<String> {
+-        let name = rev.as_str();
+-        if (name == "HEAD" && !self.names.contains_key(name)) || self.head.as_deref() == Some(name)
+-        {
+-            return self.head.clone();
+-        }
+-        self.names
+-            .get(name)
+-            .cloned()
+-            .or_else(|| self.commits.contains_key(name).then(|| name.to_owned()))
+-    }
+-    fn resolve_tree(&self, rev: &Rev) -> Option<String> {
+-        self.trees
+-            .contains_key(rev.as_str())
+-            .then(|| rev.as_str().to_owned())
+-    }
+-    fn in_submodule(&self, relative: &str) -> Option<(FakeRepository, String)> {
+-        let (folder, inside) = self.submodule_part(relative)?;
+-        let sub = self
+-            .submodules
+-            .iter()
+-            .find(|(f, _)| f == folder)?
+-            .1
+-            .clone()?;
+-        Some((sub, inside))
+-    }
+-    fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, String)> {
+-        let files = self
+-            .commits
+-            .get(object.as_str())
+-            .or_else(|| self.trees.get(object.as_str()))?;
+-        let data = files.get(relative)?;
+-        Some((
+-            data.len() as u64,
+-            id(&format!("blob {}", String::from_utf8_lossy(data))),
+-        ))
+-    }
+-    fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>> {
+-        self.commits
+-            .values()
+-            .chain(self.trees.values())
+-            .flat_map(HashMap::values)
+-            .find(|data| id(&format!("blob {}", String::from_utf8_lossy(data))) == blob.as_str())
+-            .cloned()
+-            .ok_or_else(|| Error::NotFound(blob.to_string()))
+-    }
+-    fn listed_files(&self) -> Option<Listing> {
+-        if self.not_a_repository {
+-            return None;
+-        }
+-        let mut files: Vec<ListedFile> = self
+-            .working
+-            .iter()
+-            .filter(|(_, f)| !f.ignored)
+-            .map(|(path, f)| ListedFile {
+-                path: path.clone(),
+-                tracked: f.tracked,
+-            })
+-            .collect();
+-        files.sort_by(|a, b| a.path.cmp(&b.path));
+-        Some(Listing {
+-            files,
+-            submodules: self
+-                .submodules
+-                .iter()
+-                .map(|(path, sub)| ListedSubmodule {
+-                    path: path.clone(),
+-                    checked_out: sub.is_some(),
+-                })
+-                .collect(),
+-        })
+-    }
+-    fn submodule_at(&self, folder: &str) -> Option<FakeRepository> {
+-        self.submodules
+-            .iter()
+-            .find(|(f, _)| f == folder)
+-            .and_then(|(_, sub)| sub.clone())
+-    }
+-    /// The working copy's files, each added whole: git's patch of them, as `git diff --no-index /dev/null` makes it.
+-    fn diff_files(&self, paths: &[String]) -> Result<Diff> {
+-        let mut diff = Diff::default();
+-        for path in paths {
+-            let file = self
+-                .working
+-                .get(path)
+-                .ok_or_else(|| Error::NotFound(format!("{path}: not in the working copy")))?;
+-            added(&mut diff, path, &file.data);
+-        }
+-        Ok(diff)
++    /// The version control that reads and writes it: what it holds now, with what every handle made.
++    #[must_use]
++    pub fn handle(&self) -> Vcs {
++        Vcs::new(Arc::new(version_control::FakeGit::of(self.clone())))
+     }
+-    /// The working copy's files that `base`'s commit doesn't have as they are now, each as added whole (the fake keeps
+-    /// no history to diff a line against).
+-    fn diff_working(&self, base: &Rev) -> Diff {
+-        let had = self.commits.get(base.as_str());
+-        let mut paths: Vec<&String> = self
+-            .working
+-            .iter()
+-            .filter(|(path, f)| !f.ignored && had.and_then(|h| h.get(*path)) != Some(&f.data))
+-            .map(|(path, _)| path)
+-            .collect();
+-        paths.sort();
+-        let mut diff = Diff::default();
+-        for path in paths {
+-            added(&mut diff, path, &self.working[path].data);
+-        }
+-        diff
++
++    fn made(&self) -> MutexGuard<'_, Made> {
++        self.made.lock().unwrap_or_else(PoisonError::into_inner)
+     }
+-    fn tree_after(&self, patch: &str) -> String {
+-        let tree = id(&format!("tree {patch}"));
+-        self.made
+-            .lock()
+-            .expect("the trees made")
+-            .insert(tree.clone(), patch.to_owned());
+-        tree
++
++    /// `HEAD`'s commit, when the repository holds it.
++    fn head_commit(&self) -> Option<&str> {
++        self.head
++            .as_deref()
++            .filter(|sha| self.commits.contains_key(*sha))
+     }
+-    /// From the empty tree (or anything else) to a tree made from a patch: that patch; to any other, nothing.
+-    fn diff_to(&self, after: &Rev) -> Diff {
+-        let made = self.made.lock().expect("the trees made");
+-        let Some(patch) = made.get(after.as_str()) else {
+-            return Diff::default();
+-        };
+-        let files = patch
+-            .lines()
+-            .filter_map(|l| l.strip_prefix("+++ b/"))
+-            .map(|path| ChangedFile {
+-                path: path.to_owned(),
+-                status: 'A',
+-                from: None,
+-                binary: false,
+-            })
+-            .collect();
+-        Diff {
+-            patch: patch.clone(),
+-            files,
+-        }
++
++    /// `HEAD`'s files: none without its commit.
++    fn head_files(&self) -> Files {
++        self.head_commit()
++            .map(|sha| self.commits[sha].files.clone())
++            .unwrap_or_default()
+     }
+-    /// What the working copy is now: `HEAD` and each file's path, size and time.
+-    fn working_state(&self) -> Option<String> {
+-        if self.not_a_repository {
+-            return None;
++
++    /// The commits `sha` has in its history, itself first.
++    fn ancestors(&self, sha: &str) -> Vec<String> {
++        let mut out: Vec<String> = Vec::new();
++        let mut at = Some(sha.to_owned());
++        while let Some(sha) = at.take() {
++            let Some(commit) = self.commits.get(&sha).filter(|_| !out.contains(&sha)) else {
++                break;
++            };
++            at.clone_from(&commit.parent);
++            out.push(sha);
+         }
+-        let mut files: Vec<String> = self
+-            .working
+-            .iter()
+-            .map(|(path, f)| format!("{path} {}:{}", f.data.len(), f.modified))
+-            .collect();
+-        files.sort();
+-        Some(format!("{:?}\n{}", self.head, files.join("\n")))
++        out
+     }
+-}
+ 
+-/// `path`, holding `data`, added to `diff` whole.
+-fn added(diff: &mut Diff, path: &str, data: &[u8]) {
+-    let text = String::from_utf8_lossy(data);
+-    let lines: Vec<&str> = text.lines().collect();
+-    let _ = write!(
+-        diff.patch,
+-        "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{} @@\n",
+-        lines.len()
+-    );
+-    for line in lines {
+-        let _ = writeln!(diff.patch, "+{line}");
++    /// The submodule a path is in, and the path in it.
++    fn submodule_part(&self, relative: &str) -> Option<(&str, String)> {
++        self.submodules.iter().find_map(|(folder, _)| {
++            relative
++                .strip_prefix(&format!("{folder}/"))
++                .map(|inside| (folder.as_str(), inside.to_owned()))
++        })
+     }
+-    diff.files.push(ChangedFile {
+-        path: path.to_owned(),
+-        status: 'A',
+-        from: None,
+-        binary: false,
+-    });
+ }
+ 
+-/// Paths named from the project's root, `./` dropped; one outside it refused.
+-fn paths(files: &[String]) -> Result<Vec<String>> {
++fn as_files(files: &[(&str, &[u8])]) -> Files {
+     files
+         .iter()
+-        .map(|f| {
+-            if f.starts_with("../") || f.starts_with('/') {
+-                Err(Error::Invalid(format!("{f} is outside the repository")))
+-            } else {
+-                Ok(f.trim_start_matches("./").to_owned())
+-            }
+-        })
+-        .collect()
++        .map(|(p, d)| ((*p).to_owned(), d.to_vec()))
++        .collect::<BTreeMap<_, _>>()
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-vcs/src/fake/patch.rs b/crates/atm-vcs/src/fake/patch.rs
+new file mode 100644
+index 00000000..c691151e
+--- /dev/null
++++ b/crates/atm-vcs/src/fake/patch.rs
+@@ -0,0 +1,299 @@
++//! The fake repository's diffs and their application: git's patch of one set of files to another, with no lines of
++//! context (`git diff -U0`), and a patch applied to files as `git apply` does, refused where a hunk's lines aren't
++//! there. A file without a last newline says so (`\ No newline at end of file`); a binary file (a NUL, or not UTF-8)
++//! is listed, never in the patch.
++
++use std::collections::BTreeMap;
++use std::fmt::Write as _;
++
++use atm_common::{Error, Result};
++
++use crate::{ChangedFile, Diff};
++
++/// Files by path, their bytes.
++pub type Files = BTreeMap<String, Vec<u8>>;
++
++const NO_NEWLINE: &str = "\\ No newline at end of file";
++
++/// A text file's lines; the last marked when it has no newline after it, so that a newline added or taken away is a
++/// change of that line.
++fn lines(data: &[u8]) -> Option<Vec<String>> {
++    if data.contains(&0) {
++        return None;
++    }
++    let text = std::str::from_utf8(data).ok()?;
++    let mut lines: Vec<String> = text.split_inclusive('\n').map(String::from).collect();
++    if let Some(last) = lines.last_mut()
++        && !last.ends_with('\n')
++    {
++        last.push('\0');
++    }
++    for line in &mut lines {
++        if line.ends_with('\n') {
++            line.pop();
++        }
++    }
++    Some(lines)
++}
++
++/// The bytes of `lines` ([`lines`]'s).
++fn text(lines: &[String]) -> Vec<u8> {
++    let mut out = String::new();
++    for line in lines {
++        if let Some(last) = line.strip_suffix('\0') {
++            out.push_str(last);
++        } else {
++            out.push_str(line);
++            out.push('\n');
++        }
++    }
++    out.into_bytes()
++}
++
++fn write_line(patch: &mut String, sign: char, line: &str) {
++    match line.strip_suffix('\0') {
++        Some(last) => {
++            let _ = writeln!(patch, "{sign}{last}\n{NO_NEWLINE}");
++        }
++        None => {
++            let _ = writeln!(patch, "{sign}{line}");
++        }
++    }
++}
++
++/// A hunk's start as git writes it: the line before for none.
++fn start(at: usize, count: usize) -> usize {
++    if count == 0 { at } else { at + 1 }
++}
++
++/// The hunks from `old` to `new`, each with no line of context: a longest common subsequence's gaps.
++fn hunks(patch: &mut String, old: &[String], new: &[String]) {
++    let (n, m) = (old.len(), new.len());
++    let mut common = vec![vec![0usize; m + 1]; n + 1];
++    for i in (0..n).rev() {
++        for j in (0..m).rev() {
++            common[i][j] = if old[i] == new[j] {
++                common[i + 1][j + 1] + 1
++            } else {
++                common[i + 1][j].max(common[i][j + 1])
++            };
++        }
++    }
++    let (mut i, mut j) = (0, 0);
++    while i < n || j < m {
++        if i < n && j < m && old[i] == new[j] {
++            i += 1;
++            j += 1;
++            continue;
++        }
++        let (from, to) = (i, j);
++        while (i < n || j < m) && !(i < n && j < m && old[i] == new[j]) {
++            if j == m || (i < n && common[i + 1][j] >= common[i][j + 1]) {
++                i += 1;
++            } else {
++                j += 1;
++            }
++        }
++        let _ = writeln!(
++            patch,
++            "@@ -{},{} +{},{} @@",
++            start(from, i - from),
++            i - from,
++            start(to, j - to),
++            j - to
++        );
++        for line in &old[from..i] {
++            write_line(patch, '-', line);
++        }
++        for line in &new[to..j] {
++            write_line(patch, '+', line);
++        }
++    }
++}
++
++/// Whether `path` is in one of the folders `leave_out`.
++#[must_use]
++pub fn left_out(path: &str, leave_out: &[&str]) -> bool {
++    leave_out
++        .iter()
++        .any(|folder| path == *folder || path.starts_with(&format!("{folder}/")))
++}
++
++/// The diff from `before` to `after`: each path that differs, in order.
++#[must_use]
++pub fn diff(before: &Files, after: &Files) -> Diff {
++    let mut paths: Vec<&String> = before.keys().chain(after.keys()).collect();
++    paths.sort();
++    paths.dedup();
++    let mut diff = Diff::default();
++    for path in paths {
++        let (old, new) = (before.get(path), after.get(path));
++        if old == new {
++            continue;
++        }
++        let status = match (old, new) {
++            (None, _) => 'A',
++            (_, None) => 'D',
++            _ => 'M',
++        };
++        let (old_lines, new_lines) = (
++            old.map_or(Some(Vec::new()), |d| lines(d)),
++            new.map_or(Some(Vec::new()), |d| lines(d)),
++        );
++        let (Some(old_lines), Some(new_lines)) = (old_lines, new_lines) else {
++            diff.files.push(ChangedFile {
++                path: path.clone(),
++                status,
++                from: None,
++                binary: true,
++            });
++            continue;
++        };
++        let _ = writeln!(diff.patch, "diff --git a/{path} b/{path}");
++        match status {
++            'A' => {
++                let _ = writeln!(
++                    diff.patch,
++                    "new file mode 100644\n--- /dev/null\n+++ b/{path}"
++                );
++            }
++            'D' => {
++                let _ = writeln!(
++                    diff.patch,
++                    "deleted file mode 100644\n--- a/{path}\n+++ /dev/null"
++                );
++            }
++            _ => {
++                let _ = writeln!(diff.patch, "--- a/{path}\n+++ b/{path}");
++            }
++        }
++        hunks(&mut diff.patch, &old_lines, &new_lines);
++        diff.files.push(ChangedFile {
++            path: path.clone(),
++            status,
++            from: None,
++            binary: false,
++        });
++    }
++    diff
++}
++
++/// One file's part of a patch: its path before and after (none for `/dev/null`) and its hunks' lines.
++struct FilePatch {
++    before: Option<String>,
++    after: Option<String>,
++    hunks: Vec<(usize, usize, Vec<String>, Vec<String>)>,
++}
++
++fn path_of(line: &str, prefix: &str) -> Option<String> {
++    let path = line.strip_prefix(prefix)?;
++    (path != "/dev/null").then(|| {
++        path.split_once('/')
++            .map_or(path, |(_, rest)| rest)
++            .to_owned()
++    })
++}
++
++fn count(text: &str) -> Option<(usize, usize)> {
++    let (at, len) = text.split_once(',').unwrap_or((text, "1"));
++    Some((at.parse().ok()?, len.parse().ok()?))
++}
++
++fn parse(patch: &str) -> Result<Vec<FilePatch>> {
++    let refuse = |line: &str| Error::failed(format!("corrupt patch at: {line}"));
++    let mut files: Vec<FilePatch> = Vec::new();
++    for line in patch.lines() {
++        if line.starts_with("diff --git ") {
++            files.push(FilePatch {
++                before: None,
++                after: None,
++                hunks: Vec::new(),
++            });
++            continue;
++        }
++        let Some(file) = files.last_mut() else {
++            return Err(refuse(line));
++        };
++        if line.starts_with("--- ") {
++            file.before = path_of(line, "--- ");
++        } else if line.starts_with("+++ ") {
++            file.after = path_of(line, "+++ ");
++        } else if let Some(header) = line.strip_prefix("@@ -") {
++            let mut parts = header.split(' ');
++            let old = parts.next().and_then(count).ok_or_else(|| refuse(line))?;
++            parts
++                .next()
++                .and_then(|p| p.strip_prefix('+'))
++                .and_then(count)
++                .ok_or_else(|| refuse(line))?;
++            file.hunks.push((old.0, old.1, Vec::new(), Vec::new()));
++        } else if line == NO_NEWLINE {
++            let hunk = file.hunks.last_mut().ok_or_else(|| refuse(line))?;
++            let last = if hunk.3.is_empty() {
++                &mut hunk.2
++            } else {
++                &mut hunk.3
++            };
++            last.last_mut().ok_or_else(|| refuse(line))?.push('\0');
++        } else if let Some(hunk) = file.hunks.last_mut() {
++            match line.split_at_checked(1) {
++                Some(("-", rest)) => hunk.2.push(rest.to_owned()),
++                Some(("+", rest)) => hunk.3.push(rest.to_owned()),
++                _ => {}
++            }
++        }
++    }
++    Ok(files)
++}
++
++/// `files` with `patch` applied, the paths `skip` left as they are: refused where a file it changes isn't there as
++/// its hunks say.
++///
++/// # Errors
++/// A hunk whose lines aren't in the file, a file added that is there, one changed that isn't, a patch it can't read.
++pub fn apply(files: &Files, patch: &str, skip: &[String]) -> Result<Files> {
++    let mut out = files.clone();
++    for file in parse(patch)? {
++        let named = file
++            .after
++            .clone()
++            .or_else(|| file.before.clone())
++            .unwrap_or_default();
++        if skip.contains(&named) {
++            continue;
++        }
++        let refuse = |why: &str| Error::failed(format!("error: {named}: {why}"));
++        let mut old = match &file.before {
++            None if out.contains_key(&named) => return Err(refuse("already exists in index")),
++            None => Vec::new(),
++            Some(before) => {
++                let data = out
++                    .get(before)
++                    .ok_or_else(|| refuse("does not exist in index"))?;
++                lines(data).ok_or_else(|| refuse("binary"))?
++            }
++        };
++        let mut shift: isize = 0;
++        for (at, len, minus, plus) in &file.hunks {
++            let from = if *len == 0 { *at } else { at - 1 };
++            let from = from
++                .checked_add_signed(shift)
++                .ok_or_else(|| refuse("patch does not apply"))?;
++            if old.get(from..from + len) != Some(minus.as_slice()) {
++                return Err(refuse("patch does not apply"));
++            }
++            old.splice(from..from + len, plus.iter().cloned());
++            shift += plus.len().cast_signed() - len.cast_signed();
++        }
++        if let Some(before) = &file.before {
++            out.remove(before);
++        }
++        if let Some(after) = &file.after {
++            out.insert(after.clone(), text(&old));
++        }
++    }
++    Ok(out)
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-vcs/src/fake/patch/tests.rs b/crates/atm-vcs/src/fake/patch/tests.rs
+new file mode 100644
+index 00000000..0e1ac486
+--- /dev/null
++++ b/crates/atm-vcs/src/fake/patch/tests.rs
+@@ -0,0 +1,140 @@
++//! The fake's patches: what a diff of two sets of files is, and that applying it to the first makes the second.
++
++use super::{Files, apply, diff, left_out};
++
++fn files(of: &[(&str, &str)]) -> Files {
++    of.iter()
++        .map(|(p, t)| ((*p).to_owned(), t.as_bytes().to_vec()))
++        .collect()
++}
++
++#[test]
++fn a_diff_has_no_context_and_lists_each_changed_file_in_order() {
++    let before = files(&[
++        ("a.md", "1\n2\n3\n4\n5\n"),
++        ("gone.md", "x\n"),
++        ("same.md", "s\n"),
++    ]);
++    let after = files(&[
++        ("a.md", "x\ny\n1\n2\n3\n4\nfive\n"),
++        ("new.md", "n\n"),
++        ("same.md", "s\n"),
++    ]);
++    let made = diff(&before, &after);
++    assert_eq!(
++        made.patch,
++        concat!(
++            "diff --git a/a.md b/a.md\n--- a/a.md\n+++ b/a.md\n",
++            "@@ -0,0 +1,2 @@\n+x\n+y\n",
++            "@@ -5,1 +7,1 @@\n-5\n+five\n",
++            "diff --git a/gone.md b/gone.md\ndeleted file mode 100644\n--- a/gone.md\n+++ /dev/null\n",
++            "@@ -1,1 +0,0 @@\n-x\n",
++            "diff --git a/new.md b/new.md\nnew file mode 100644\n--- /dev/null\n+++ b/new.md\n",
++            "@@ -0,0 +1,1 @@\n+n\n",
++        )
++    );
++    let listed: Vec<(&str, char, bool)> = made
++        .files
++        .iter()
++        .map(|f| (f.path.as_str(), f.status, f.binary))
++        .collect();
++    assert_eq!(
++        listed,
++        [
++            ("a.md", 'M', false),
++            ("gone.md", 'D', false),
++            ("new.md", 'A', false)
++        ]
++    );
++    // Nothing changed: nothing
++    assert_eq!(diff(&before, &before), crate::Diff::default());
++}
++
++#[test]
++fn a_binary_file_is_listed_never_in_the_patch() {
++    let before = Files::new();
++    let mut after = files(&[("a.md", "a\n")]);
++    after.insert("logo.png".into(), vec![0x89, b'P', 0, 1]);
++    let made = diff(&before, &after);
++    assert!(!made.patch.contains("logo.png"), "{}", made.patch);
++    assert_eq!(
++        made.files
++            .iter()
++            .map(|f| (f.path.as_str(), f.binary))
++            .collect::<Vec<_>>(),
++        [("a.md", false), ("logo.png", true)]
++    );
++}
++
++#[test]
++fn a_patch_applied_to_its_before_makes_its_after() {
++    let cases = [
++        (vec![], vec![("a.md", "one\n")]),
++        (vec![("a.md", "one\n")], vec![]),
++        (vec![("a.md", "1\n2\n3\n")], vec![("a.md", "0\n1\n3\n4\n")]),
++        // A last newline added, then taken away
++        (vec![("a.md", "1\n2")], vec![("a.md", "1\n2\n")]),
++        (vec![("a.md", "1\n2\n")], vec![("a.md", "1\n2")]),
++        (
++            vec![("a.md", "a\n"), ("b.md", "b\n")],
++            vec![("b.md", "B\n"), ("c.md", "c\n")],
++        ),
++    ];
++    for (before, after) in cases {
++        let (before, after) = (files(&before), files(&after));
++        let made = diff(&before, &after);
++        assert_eq!(
++            apply(&before, &made.patch, &[]).unwrap(),
++            after,
++            "{}",
++            made.patch
++        );
++    }
++    // An empty patch changes nothing
++    let some = files(&[("a.md", "a\n")]);
++    assert_eq!(apply(&some, "", &[]).unwrap(), some);
++}
++
++#[test]
++fn a_patch_that_doesnt_fit_is_refused_and_a_skipped_file_left_as_it_is() {
++    let before = files(&[("a.md", "1\n2\n")]);
++    let patch = diff(&before, &files(&[("a.md", "1\nTWO\n")])).patch;
++    // Its lines aren't there
++    let other = files(&[("a.md", "1\n3\n")]);
++    assert!(
++        apply(&other, &patch, &[])
++            .unwrap_err()
++            .to_string()
++            .contains("does not apply")
++    );
++    // The file isn't there, or an added one is
++    assert!(
++        apply(&Files::new(), &patch, &[])
++            .unwrap_err()
++            .to_string()
++            .contains("does not exist")
++    );
++    let added = diff(&Files::new(), &before).patch;
++    assert!(
++        apply(&before, &added, &[])
++            .unwrap_err()
++            .to_string()
++            .contains("already exists")
++    );
++    // Skipped: as it was
++    assert_eq!(apply(&other, &patch, &["a.md".into()]).unwrap(), other);
++    // Not a patch
++    assert!(apply(&before, "@@ -1 +1 @@\n", &[]).is_err());
++}
++
++#[test]
++fn a_path_is_left_out_when_it_is_a_folder_named_or_under_one() {
++    for (path, out) in [
++        (".agentic-task-manager/tasks.json", true),
++        (".agentic-task-manager", true),
++        (".agentic-task-manager-x/a", false),
++        ("src/a.rs", false),
++    ] {
++        assert_eq!(left_out(path, &[".agentic-task-manager"]), out, "{path}");
++    }
++}
+diff --git a/crates/atm-vcs/src/fake/tests.rs b/crates/atm-vcs/src/fake/tests.rs
+new file mode 100644
+index 00000000..216a7b4a
+--- /dev/null
++++ b/crates/atm-vcs/src/fake/tests.rs
+@@ -0,0 +1,260 @@
++//! The fake repository answers as git would of what it holds: its history, commits made through it, the diffs and
++//! trees worked out from its files, and its working copy's changes.
++
++use atm_common::TASK_DIR;
++
++use super::{FakeRepository, MadeCommit, id, tree_id};
++use crate::Rev;
++
++fn rev(text: &str) -> Rev {
++    Rev::new(text).unwrap()
++}
++
++/// a, then b on it, then c on it, `HEAD` at c; x on no branch
++fn history() -> FakeRepository {
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("a", "feat(T-1): a", &[("a.md", Some(b"1\n2\n"))]);
++    repo.commit_on_head("b", "feat(T-2): b", &[("b.md", Some(b"b\n"))]);
++    repo.commit_on_head(
++        "c",
++        "fix: c\n\nbody\n",
++        &[("a.md", Some(b"1\nTWO\n")), ("b.md", None)],
++    );
++    repo.commit("x", &[("x.md", b"x\n")]);
++    repo
++}
++
++#[test]
++fn revisions_resolve_by_head_name_id_its_start_or_parent() {
++    let vcs = history().handle();
++    for (name, to) in [
++        ("HEAD", Some(id("c"))),
++        ("b", Some(id("b"))),
++        (id("a").as_str(), Some(id("a"))),
++        (&id("b")[..7], Some(id("b"))),
++        ("c^", Some(id("b"))),
++        ("nope", None),
++        ("abc", None),
++    ] {
++        assert_eq!(vcs.resolve(&rev(name)), to, "{name}");
++    }
++    assert_eq!(vcs.head(), Some(id("c")));
++}
++
++#[test]
++fn heads_history_is_its_parents_oldest_first_between_two_commits() {
++    let vcs = history().handle();
++    assert!(vcs.in_history(&rev(&id("a"))));
++    assert!(!vcs.in_history(&rev(&id("x"))), "on no branch");
++    assert_eq!(vcs.message(&rev("c")).unwrap(), "fix: c\n\nbody\n");
++    assert!(vcs.message(&rev("nope")).is_err());
++    assert_eq!(
++        vcs.commits_between(&rev("a"), &rev("c")).unwrap(),
++        [
++            (id("b"), "feat(T-2): b".to_string()),
++            (id("c"), "fix: c\n\nbody".to_string())
++        ]
++    );
++    assert_eq!(vcs.commits_between(&rev("c"), &rev("c")).unwrap(), []);
++    assert!(vcs.commits_between(&rev("a"), &rev("nope")).is_err());
++    assert_eq!(vcs.first_commit_adding("b.md"), Some(id("b")));
++    assert_eq!(vcs.first_commit_adding("a.md"), Some(id("a")));
++    assert_eq!(vcs.first_commit_adding("x.md"), None);
++}
++
++#[test]
++fn a_range_is_diffed_from_its_commits_files_the_folders_left_out() {
++    let mut repo = history();
++    repo.commit_on_head(
++        "d",
++        "atm",
++        &[(&format!("{TASK_DIR}/tasks.json"), Some(b"{}\n"))],
++    );
++    let vcs = repo.handle();
++    let diff = vcs.diff_range(&rev("b"), &rev("d"), &[TASK_DIR]).unwrap();
++    let files: Vec<(&str, char)> = diff
++        .files
++        .iter()
++        .map(|f| (f.path.as_str(), f.status))
++        .collect();
++    assert_eq!(files, [("a.md", 'M'), ("b.md", 'D')]);
++    assert!(diff.patch.contains("-2\n+TWO\n"), "{}", diff.patch);
++    // Not left out: in it
++    let all = vcs.diff_range(&rev("b"), &rev("d"), &[]).unwrap();
++    assert_eq!(all.files.len(), 3);
++    assert!(vcs.diff_range(&rev("b"), &rev("nope"), &[]).is_err());
++}
++
++#[test]
++fn a_tree_from_a_patch_is_refused_where_it_doesnt_apply_and_diffs_as_its_files() {
++    let repo = history();
++    let vcs = repo.handle();
++    let patch = vcs.diff_range(&rev("a"), &rev("c"), &[]).unwrap().patch;
++    // On the commit it was made from: c's files
++    let tree_of_a = vcs.tree_of(&rev("a")).unwrap();
++    assert_eq!(tree_of_a, tree_id(&id("a")));
++    let made = vcs.tree_after(Some(&rev(&tree_of_a)), &patch, &[]).unwrap();
++    assert_eq!(
++        vcs.file_in(&rev(&made), "a.md").as_deref(),
++        Some("1\nTWO\n")
++    );
++    assert_eq!(
++        vcs.diff_between(&rev(&made), &rev("c"), &[], &[]).unwrap(),
++        crate::Diff::default()
++    );
++    // On the empty tree, it doesn't apply
++    let refused = vcs.tree_after(None, &patch, &[]).unwrap_err();
++    assert!(refused.to_string().contains("does not exist"), "{refused}");
++    // The empty tree to it: every file added; only those named
++    let empty = vcs.empty_tree().unwrap();
++    let from_empty = vcs
++        .diff_between(&rev(&empty), &rev(&made), &["a.md".into()], &[])
++        .unwrap();
++    assert_eq!(from_empty.files.len(), 1);
++    assert!(vcs.tree_of(&rev("nope")).is_err());
++    // A tree made through one handle is known to another of the same repository, not to another repository
++    assert_eq!(
++        repo.handle().file_in(&rev(&made), "a.md").as_deref(),
++        Some("1\nTWO\n")
++    );
++    assert_eq!(history().handle().file_in(&rev(&made), "a.md"), None);
++}
++
++#[test]
++fn the_working_copy_is_diffed_against_a_commit_new_files_in_ignored_ones_not() {
++    let mut repo = history();
++    repo.working = FakeRepository::with_files(&[("a.md", "1\nTWO\n"), ("new.md", "n\n")]).working;
++    repo.file("cache.md").ignored = true;
++    let diff = repo.handle().diff_working(&rev("c"), &[]).unwrap();
++    assert_eq!(
++        diff.files
++            .iter()
++            .map(|f| f.path.as_str())
++            .collect::<Vec<_>>(),
++        ["new.md"]
++    );
++    let whole = repo.handle().diff_files(&["a.md".into()]).unwrap();
++    assert!(whole.patch.contains("new file mode"));
++    assert!(repo.handle().diff_files(&["nope.md".into()]).is_err());
++}
++
++#[test]
++fn a_commit_through_a_handle_moves_its_head_and_is_recorded() {
++    let mut repo = history();
++    repo.working = FakeRepository::with_files(&[("a.md", "new\n"), ("c.md", "c\n")]).working;
++    repo.file("c.md").tracked = false;
++    let vcs = repo.handle();
++    let paths = vcs.paths(&["./c.md".into(), "c.md".into()], None).unwrap();
++    assert_eq!(paths, ["c.md"]);
++    let sha = vcs.commit(&paths, "feat(T-3): c").unwrap();
++    assert_eq!(vcs.head(), Some(sha.clone()));
++    assert!(vcs.in_history(&rev(&id("c"))));
++    assert_eq!(vcs.tracked("c.md"), Some(true));
++    assert_eq!(
++        repo.made_commits(),
++        [MadeCommit {
++            sha: sha.clone(),
++            files: vec!["c.md".into()],
++            message: "feat(T-3): c".into()
++        }]
++    );
++    // What it holds: c's files and the one named, not a.md's change
++    assert_eq!(vcs.file_in(&rev(&sha), "a.md").as_deref(), Some("1\nTWO\n"));
++    assert_eq!(vcs.file_in(&rev(&sha), "c.md").as_deref(), Some("c\n"));
++}
++
++#[test]
++fn a_commit_or_its_files_is_refused_as_git_refuses_it() {
++    let mut repo = history();
++    repo.working = FakeRepository::with_files(&[("a.md", "x\n")]).working;
++    let vcs = repo.handle();
++    for (name, says) in [
++        (".", "whole tree"),
++        ("../x", "outside the repository"),
++        ("/etc/x", "outside the repository"),
++        ("nope.md", "no such file"),
++    ] {
++        let refused = vcs.paths(&[name.into()], None).unwrap_err();
++        assert!(refused.to_string().contains(says), "{name}: {refused}");
++    }
++    // A file HEAD has, gone from the working copy, can be named (its removal committed)
++    repo.working.clear();
++    assert_eq!(
++        repo.handle().paths(&["a.md".into()], None).unwrap(),
++        ["a.md"]
++    );
++    let hooked = FakeRepository {
++        refusing_hook: Some("the hook said no".into()),
++        ..history()
++    };
++    assert_eq!(
++        hooked.handle().commit(&[], "x").unwrap_err().to_string(),
++        "the hook said no"
++    );
++    let outside = FakeRepository {
++        not_a_repository: true,
++        ..FakeRepository::default()
++    };
++    assert!(outside.handle().commit(&[], "x").is_err());
++    assert_eq!(hooked.made_commits(), []);
++}
++
++#[test]
++fn changes_under_a_folder_are_its_new_changed_and_gone_files() {
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head(
++        "base",
++        "base",
++        &[
++            ("src/kept.rs", Some(b"k\n")),
++            ("src/gone.rs", Some(b"g\n")),
++            ("src/same.rs", Some(b"s\n")),
++        ],
++    );
++    repo.working = FakeRepository::with_files(&[
++        ("src/kept.rs", "changed\n"),
++        ("src/same.rs", "s\n"),
++        ("src/new.rs", "n\n"),
++        ("docs/a.md", "a\n"),
++    ])
++    .working;
++    repo.file("src/ignored.rs").ignored = true;
++    let vcs = repo.handle();
++    assert_eq!(
++        vcs.changes_under(&["src".into()], None).unwrap(),
++        ["src/gone.rs", "src/kept.rs", "src/new.rs"]
++    );
++    for (folder, says) in [
++        (".", "not the repository itself"),
++        ("..", "not the repository itself"),
++        (TASK_DIR, "the task folder"),
++        ("docs/a.md", "is a file"),
++        ("lib", "nothing changed"),
++    ] {
++        let refused = vcs.changes_under(&[folder.into()], None).unwrap_err();
++        assert!(refused.to_string().contains(says), "{folder}: {refused}");
++    }
++}
++
++#[test]
++fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
++    let mut lib = FakeRepository::with_files(&[("a.md", "in lib\n")]);
++    lib.shown_folder = Some("lib".into());
++    let mut repo = FakeRepository::default();
++    repo.submodules.push(("lib".into(), Some(lib)));
++    repo.submodules.push(("vendor".into(), None));
++    let vcs = repo.handle();
++    assert_eq!(
++        vcs.submodule_at("lib").unwrap().shown_folder().as_deref(),
++        Some("lib")
++    );
++    assert!(vcs.submodule_at("vendor").is_none());
++    let (sub, inside) = vcs.in_submodule("lib/a.md").unwrap();
++    assert_eq!(
++        (sub.read_file(&inside).unwrap(), inside),
++        (b"in lib\n".to_vec(), "a.md".to_string())
++    );
++    assert_eq!(vcs.gitlink_in(&rev("HEAD"), "lib"), Some(id("lib")));
++    assert_eq!(vcs.gitlink_in(&rev("HEAD"), "src"), None);
++    assert_eq!(vcs.listed_files().unwrap().submodules.len(), 2);
++}
+diff --git a/crates/atm-vcs/src/fake/version_control.rs b/crates/atm-vcs/src/fake/version_control.rs
+new file mode 100644
+index 00000000..12f0122c
+--- /dev/null
++++ b/crates/atm-vcs/src/fake/version_control.rs
+@@ -0,0 +1,520 @@
++//! The fake repository as a version control: each question answered from what it holds, as git answers it; a commit
++//! made through it moves its `HEAD`.
++
++use std::path::Path;
++use std::sync::{Mutex, MutexGuard, PoisonError};
++
++use atm_common::document::DocumentSubmodule;
++use atm_common::{Error, FileStamp, Result};
++
++use super::patch::{self, Files};
++use super::{FakeCommit, FakeRepository, MadeCommit, id, tree_id};
++use crate::{Diff, ListedFile, ListedSubmodule, Listing, Rev, Vcs, VersionControl, WHOLE_TREE};
++
++/// The version control of a [`FakeRepository`].
++#[derive(Debug)]
++pub(super) struct FakeGit(Mutex<FakeRepository>);
++
++impl FakeGit {
++    pub(super) fn of(repository: FakeRepository) -> Self {
++        Self(Mutex::new(repository))
++    }
++
++    fn repo(&self) -> MutexGuard<'_, FakeRepository> {
++        self.0.lock().unwrap_or_else(PoisonError::into_inner)
++    }
++}
++
++/// The ID of the empty tree.
++fn empty_tree() -> String {
++    id("empty tree")
++}
++
++impl FakeRepository {
++    /// The commit `rev` names: `HEAD`, a name, a commit's ID or an unambiguous start of one (four characters at
++    /// least).
++    fn resolve_commit(&self, rev: &str) -> Option<String> {
++        if rev == "HEAD" && !self.names.contains_key(rev) || self.head.as_deref() == Some(rev) {
++            return self.head.clone();
++        }
++        if let Some(sha) = self.names.get(rev) {
++            return Some(sha.clone());
++        }
++        if self.commits.contains_key(rev) {
++            return Some(rev.to_owned());
++        }
++        let parent = rev.strip_suffix('^');
++        if let Some(child) = parent.and_then(|c| self.resolve_commit(c)) {
++            return self.commits.get(&child)?.parent.clone();
++        }
++        let started: Vec<&String> = self
++            .commits
++            .keys()
++            .filter(|sha| rev.len() >= 4 && sha.starts_with(rev))
++            .collect();
++        match started.as_slice() {
++            [one] => Some((*one).clone()),
++            _ => None,
++        }
++    }
++
++    /// The files of a commit or a tree `rev` names: none when it names neither.
++    fn files_of(&self, rev: &str) -> Option<Files> {
++        if rev == empty_tree() {
++            return Some(Files::new());
++        }
++        if let Some(files) = self.trees.get(rev) {
++            return Some(files.clone());
++        }
++        if let Some(files) = self.made().trees.get(rev) {
++            return Some(files.clone());
++        }
++        if let Some(sha) = self.commits.keys().find(|sha| tree_id(sha) == rev) {
++            return Some(self.commits[sha].files.clone());
++        }
++        let sha = self.resolve_commit(rev)?;
++        match self.commits.get(&sha) {
++            Some(commit) => Some(commit.files.clone()),
++            // `HEAD` with no commit held: an empty history
++            None => (self.head.as_deref() == Some(sha.as_str())).then(Files::new),
++        }
++    }
++
++    fn files_or_refuse(&self, rev: &Rev) -> Result<Files> {
++        self.files_of(rev.as_str())
++            .ok_or_else(|| Error::failed(format!("{rev} isn't a commit or a tree here")))
++    }
++
++    /// The working copy's files git sees: those it doesn't ignore.
++    fn working_files(&self) -> Files {
++        self.working
++            .iter()
++            .filter(|(_, f)| !f.ignored)
++            .map(|(p, f)| (p.clone(), f.data.clone()))
++            .collect()
++    }
++}
++
++/// `files` but those in the folders `leave_out`.
++fn without(mut files: Files, leave_out: &[&str]) -> Files {
++    files.retain(|p, _| !patch::left_out(p, leave_out));
++    files
++}
++
++impl VersionControl for FakeGit {
++    fn in_repository(&self) -> bool {
++        !self.repo().not_a_repository
++    }
++    fn shown_folder(&self) -> Option<String> {
++        self.repo().shown_folder.clone()
++    }
++    fn submodule_at(&self, folder: &str) -> Option<Vcs> {
++        let repo = self.repo();
++        let (_, sub) = repo.submodules.iter().find(|(f, _)| f == folder)?;
++        sub.as_ref().map(FakeRepository::handle)
++    }
++    /// The fake has no folders on disk: no folder is in a submodule.
++    fn submodule_containing(&self, _: &Path) -> Option<String> {
++        None
++    }
++    fn in_submodule(&self, relative: &str) -> Option<(Vcs, String)> {
++        let repo = self.repo();
++        let (folder, inside) = repo.submodule_part(relative)?;
++        let (_, sub) = repo.submodules.iter().find(|(f, _)| f == folder)?;
++        Some((sub.as_ref()?.handle(), inside))
++    }
++    fn submodule_of(&self, relative: &str) -> Option<DocumentSubmodule> {
++        self.repo()
++            .submodule_part(relative)
++            .map(|(folder, _)| DocumentSubmodule {
++                path: folder.to_owned(),
++                commit: Some(id(folder)),
++                repository: None,
++            })
++    }
++    fn file_stamp(&self, relative: &str) -> Option<FileStamp> {
++        let repo = self.repo();
++        let file = repo.working.get(relative).filter(|f| !f.not_regular)?;
++        Some(FileStamp {
++            size: file.data.len() as u64,
++            modified: u128::from(file.modified) * 1_000_000_000,
++        })
++    }
++    fn read_file(&self, relative: &str) -> Result<Vec<u8>> {
++        self.repo()
++            .working
++            .get(relative)
++            .map(|f| f.data.clone())
++            .ok_or_else(|| Error::NotFound(relative.to_owned()))
++    }
++    fn read_file_start(&self, relative: &str, limit: usize) -> Option<Vec<u8>> {
++        let repo = self.repo();
++        let data = &repo.working.get(relative)?.data;
++        Some(data[..data.len().min(limit)].to_vec())
++    }
++    fn ignored(&self, relative: &str) -> bool {
++        self.repo().working.get(relative).is_some_and(|f| f.ignored)
++    }
++    fn any_not_ignored(&self, relative: &[String]) -> bool {
++        relative.iter().any(|p| !self.ignored(p))
++    }
++    fn tracked(&self, relative: &str) -> Option<bool> {
++        let repo = self.repo();
++        Some(
++            repo.working.get(relative).is_some_and(|f| f.tracked)
++                || repo.head_files().contains_key(relative),
++        )
++    }
++    /// What the working copy is now: `HEAD` and each file's path, size and time.
++    fn working_state(&self) -> Option<String> {
++        let repo = self.repo();
++        if repo.not_a_repository {
++            return None;
++        }
++        let mut files: Vec<String> = repo
++            .working
++            .iter()
++            .map(|(path, f)| format!("{path} {}:{}", f.data.len(), f.modified))
++            .collect();
++        files.sort();
++        Some(format!("{:?}\n{}", repo.head, files.join("\n")))
++    }
++    fn listed_files(&self) -> Option<Listing> {
++        let repo = self.repo();
++        if repo.not_a_repository {
++            return None;
++        }
++        let mut files: Vec<ListedFile> = repo
++            .working
++            .iter()
++            .filter(|(_, f)| !f.ignored)
++            .map(|(path, f)| ListedFile {
++                path: path.clone(),
++                tracked: f.tracked,
++            })
++            .collect();
++        files.sort_by(|a, b| a.path.cmp(&b.path));
++        Some(Listing {
++            files,
++            submodules: repo
++                .submodules
++                .iter()
++                .map(|(path, sub)| ListedSubmodule {
++                    path: path.clone(),
++                    checked_out: sub.is_some(),
++                })
++                .collect(),
++        })
++    }
++    /// Paths named from the repository's root, `./` dropped: one outside it, one staging the whole tree, or one git
++    /// neither has nor tracks, refused.
++    fn paths(&self, files: &[String], _: Option<&Path>) -> Result<Vec<String>> {
++        let repo = self.repo();
++        let head = repo.head_files();
++        let mut picked: Vec<String> = Vec::new();
++        for name in files {
++            if WHOLE_TREE.contains(&name.as_str()) || name.starts_with(':') {
++                return Err(Error::Invalid(format!(
++                    "atm vcs commit stages only the files you name; '{name}' would stage the whole tree"
++                )));
++            }
++            if name.starts_with("../") || name.starts_with('/') {
++                return Err(Error::Invalid(format!("{name} is outside the repository")));
++            }
++            let path = name.trim_start_matches("./").to_owned();
++            if !repo.working.contains_key(&path) && !head.contains_key(&path) {
++                return Err(Error::failed(format!(
++                    "{name}: no such file, and git doesn't track it"
++                )));
++            }
++            if !picked.contains(&path) {
++                picked.push(path);
++            }
++        }
++        Ok(picked)
++    }
++    /// Every change under each folder: the working copy's files git doesn't ignore that `HEAD` hasn't as they are, and
++    /// those `HEAD` has that are gone.
++    fn changes_under(&self, folders: &[String], _: Option<&Path>) -> Result<Vec<String>> {
++        let repo = self.repo();
++        let (head, now) = (repo.head_files(), repo.working_files());
++        let mut picked: Vec<String> = Vec::new();
++        for name in folders {
++            let folder = name.trim_start_matches("./").trim_end_matches('/');
++            if folder.is_empty()
++                || folder == "."
++                || folder.starts_with("..")
++                || folder.starts_with('/')
++            {
++                return Err(Error::Invalid(format!(
++                    "--dir {name}: name a folder inside the repository, not the repository itself or above it"
++                )));
++            }
++            if patch::left_out(folder, &[atm_common::TASK_DIR]) {
++                return Err(Error::Invalid(format!(
++                    "--dir {name}: the task folder isn't committed this way (tasks.json goes with every commit)"
++                )));
++            }
++            if now.contains_key(folder) {
++                return Err(Error::Invalid(format!(
++                    "--dir {name} is a file: name it with --file"
++                )));
++            }
++            let under = |p: &&String| patch::left_out(p, &[folder]);
++            let changed = now
++                .iter()
++                .filter(|(p, d)| head.get(*p) != Some(*d))
++                .map(|(p, _)| p);
++            let gone = head.keys().filter(|p| !now.contains_key(*p));
++            let mut found: Vec<String> = changed.chain(gone).filter(under).cloned().collect();
++            found.sort();
++            if found.is_empty() {
++                return Err(Error::failed(format!(
++                    "--dir {name}: nothing changed under it"
++                )));
++            }
++            for path in found {
++                if !picked.contains(&path) {
++                    picked.push(path);
++                }
++            }
++        }
++        Ok(picked)
++    }
++    /// A commit on `HEAD` of `HEAD`'s files with `files` as the working copy has them (one gone: removed); refused
++    /// outside a repository and by a refusing hook.
++    fn commit(&self, files: &[String], message: &str) -> Result<String> {
++        let mut repo = self.repo();
++        if repo.not_a_repository {
++            return Err(Error::failed("not a git repository"));
++        }
++        if let Some(said) = &repo.refusing_hook {
++            return Err(Error::failed(said.clone()));
++        }
++        let parent = repo.head_commit().map(String::from);
++        let mut tree = repo.head_files();
++        for path in files {
++            match repo.working.get_mut(path) {
++                Some(file) => {
++                    file.tracked = true;
++                    tree.insert(path.clone(), file.data.clone());
++                }
++                None => {
++                    tree.remove(path);
++                }
++            }
++        }
++        let sha = id(&format!("commit {parent:?} {message} {tree:?}"));
++        repo.commits.insert(
++            sha.clone(),
++            FakeCommit {
++                files: tree,
++                message: message.to_owned(),
++                parent,
++            },
++        );
++        repo.head = Some(sha.clone());
++        repo.made().commits.push(MadeCommit {
++            sha: sha.clone(),
++            files: files.to_vec(),
++            message: message.to_owned(),
++        });
++        Ok(sha)
++    }
++    fn remote_url(&self) -> Option<String> {
++        self.repo().remote.clone()
++    }
++    fn default_base(&self) -> String {
++        "main".into()
++    }
++    fn head(&self) -> Option<String> {
++        self.repo().head.clone()
++    }
++    fn resolve(&self, rev: &Rev) -> Option<String> {
++        self.repo().resolve_commit(rev.as_str())
++    }
++    fn resolve_tree(&self, rev: &Rev) -> Option<String> {
++        let repo = self.repo();
++        let rev = rev.as_str();
++        (repo.trees.contains_key(rev) || repo.made().trees.contains_key(rev) || rev == empty_tree())
++            .then(|| rev.to_owned())
++    }
++    fn in_history(&self, sha: &Rev) -> bool {
++        let repo = self.repo();
++        repo.head
++            .as_deref()
++            .is_some_and(|head| repo.ancestors(head).iter().any(|a| a == sha.as_str()))
++    }
++    fn message(&self, sha: &Rev) -> Result<String> {
++        let repo = self.repo();
++        repo.resolve_commit(sha.as_str())
++            .and_then(|sha| repo.commits.get(&sha))
++            .map(|c| c.message.clone())
++            .ok_or_else(|| Error::NotFound(sha.to_string()))
++    }
++    /// The commits of `base..head`, oldest first, each with its message.
++    fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(String, String)>> {
++        let repo = self.repo();
++        let commit = |rev: &Rev| {
++            repo.resolve_commit(rev.as_str())
++                .filter(|sha| repo.commits.contains_key(sha))
++                .ok_or_else(|| Error::failed(format!("{rev} isn't a commit")))
++        };
++        let (base, head) = (commit(base)?, commit(head)?);
++        let in_base = repo.ancestors(&base);
++        let mut out: Vec<(String, String)> = repo
++            .ancestors(&head)
++            .into_iter()
++            .filter(|sha| !in_base.contains(sha))
++            .map(|sha| {
++                let message = repo.commits[&sha].message.trim().to_owned();
++                (sha, message)
++            })
++            .collect();
++        out.reverse();
++        Ok(out)
++    }
++    fn first_commit_adding(&self, relative: &str) -> Option<String> {
++        let repo = self.repo();
++        let history = repo.ancestors(repo.head.as_deref()?);
++        history.into_iter().rev().find(|sha| {
++            let commit = &repo.commits[sha];
++            commit.files.contains_key(relative)
++                && !commit
++                    .parent
++                    .as_ref()
++                    .and_then(|p| repo.commits.get(p))
++                    .is_some_and(|p| p.files.contains_key(relative))
++        })
++    }
++    fn blob_in(&self, object: &Rev, relative: &str) -> Option<(u64, String)> {
++        let files = self.repo().files_of(object.as_str())?;
++        let data = files.get(relative)?;
++        Some((data.len() as u64, blob_id(data)))
++    }
++    fn blob_bytes(&self, blob: &Rev) -> Result<Vec<u8>> {
++        let repo = self.repo();
++        let made = repo.made().trees.values().cloned().collect::<Vec<_>>();
++        repo.commits
++            .values()
++            .map(|c| &c.files)
++            .chain(repo.trees.values())
++            .chain(made.iter())
++            .flat_map(Files::values)
++            .find(|data| blob_id(data) == blob.as_str())
++            .cloned()
++            .ok_or_else(|| Error::NotFound(blob.to_string()))
++    }
++    fn gitlink_in(&self, _: &Rev, relative: &str) -> Option<String> {
++        let repo = self.repo();
++        repo.submodules
++            .iter()
++            .any(|(folder, _)| folder == relative)
++            .then(|| id(relative))
++    }
++    fn diff_range(&self, base: &Rev, head: &Rev, leave_out: &[&str]) -> Result<Diff> {
++        let repo = self.repo();
++        let commit = |rev: &Rev| {
++            repo.resolve_commit(rev.as_str())
++                .and_then(|sha| repo.files_of(&sha))
++                .ok_or_else(|| Error::failed(format!("{rev} isn't a commit")))
++        };
++        Ok(patch::diff(
++            &without(commit(base)?, leave_out),
++            &without(commit(head)?, leave_out),
++        ))
++    }
++    /// The working copy's changes against `base`, as if all were staged: new files git doesn't ignore included.
++    fn diff_working(&self, base: &Rev, leave_out: &[&str]) -> Result<Diff> {
++        let repo = self.repo();
++        let before = repo
++            .resolve_commit(base.as_str())
++            .and_then(|sha| repo.files_of(&sha))
++            .ok_or_else(|| Error::failed(format!("{base} isn't a commit")))?;
++        Ok(patch::diff(
++            &without(before, leave_out),
++            &without(repo.working_files(), leave_out),
++        ))
++    }
++    /// The working copy's files, each as added.
++    fn diff_files(&self, paths: &[String]) -> Result<Diff> {
++        let repo = self.repo();
++        let mut after = Files::new();
++        for path in paths {
++            let file = repo
++                .working
++                .get(path)
++                .ok_or_else(|| Error::NotFound(format!("{path}: not in the working copy")))?;
++            after.insert(path.clone(), file.data.clone());
++        }
++        Ok(patch::diff(&Files::new(), &after))
++    }
++    fn diff_between(
++        &self,
++        from: &Rev,
++        to: &Rev,
++        only: &[String],
++        leave_out: &[&str],
++    ) -> Result<Diff> {
++        let repo = self.repo();
++        let pick = |files: Files| {
++            if only.is_empty() {
++                without(files, leave_out)
++            } else {
++                files
++                    .into_iter()
++                    .filter(|(p, _)| only.contains(p))
++                    .collect()
++            }
++        };
++        Ok(patch::diff(
++            &pick(repo.files_or_refuse(from)?),
++            &pick(repo.files_or_refuse(to)?),
++        ))
++    }
++    fn diff_trees(&self, from: &Rev, to: &Rev, paths: &[String]) -> Result<String> {
++        let repo = self.repo();
++        let pick = |files: Files| -> Files {
++            files
++                .into_iter()
++                .filter(|(p, _)| paths.is_empty() || paths.contains(p))
++                .collect()
++        };
++        Ok(patch::diff(
++            &pick(repo.files_or_refuse(from)?),
++            &pick(repo.files_or_refuse(to)?),
++        )
++        .patch)
++    }
++    fn empty_tree(&self) -> Result<String> {
++        Ok(empty_tree())
++    }
++    fn tree_of(&self, commit: &Rev) -> Result<String> {
++        let repo = self.repo();
++        repo.resolve_commit(commit.as_str())
++            .filter(|sha| repo.commits.contains_key(sha))
++            .map(|sha| tree_id(&sha))
++            .ok_or_else(|| Error::failed(format!("{commit} isn't a commit")))
++    }
++    /// The tree `patch` makes of `base` (none: the empty tree), `skip` left out: refused where it doesn't apply.
++    fn tree_after(&self, base: Option<&Rev>, patch: &str, skip: &[String]) -> Result<String> {
++        let repo = self.repo();
++        let before = match base {
++            Some(base) => repo.files_or_refuse(base)?,
++            None => Files::new(),
++        };
++        let after = patch::apply(&before, patch, skip)?;
++        let tree = id(&format!("tree {after:?}"));
++        repo.made().trees.insert(tree.clone(), after);
++        Ok(tree)
++    }
++    fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
++        let files = self.repo().files_of(tree.as_str())?;
++        String::from_utf8(files.get(path)?.clone()).ok()
++    }
++}
++
++/// A blob's ID: made from its bytes.
++fn blob_id(data: &[u8]) -> String {
++    id(&format!("blob {}", String::from_utf8_lossy(data)))
++}
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 25b21fc6..386b6a46 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -87,7 +87,8 @@ flowchart TB
+     AppCli["the server, the app and the CLI on AtmRuntime (AtmRuntime::of_project for a project's own); atm-lib's workspace API on WorkspaceId and ProjectId, parsed at each front end's edge"]:::done
+     OtherProjects["other projects through the runtime: a Project keeps the AtmRuntime that opened it and its ProjectAddress; foreign::other_projects and registered_project list its workspaces (ATM-919)"]:::done
+     OneClock["one clock per runtime: Workspace reads its runtime's (ATM-920)"]:::done
+-    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928); one FakeRepository (ATM-921) and one TestDir (ATM-922)"]:::todo
++    OneFake["one FakeRepository (atm-vcs): a VersionControl over a repository's data, diffs and trees worked out from its files; atm-review's and atm-lib's copies gone (ATM-921)"]:::done
++    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928); one TestDir (ATM-922)"]:::todo
+     Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927)"]:::todo
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+   end
+@@ -141,7 +142,10 @@ flowchart TB
+   wait for, `atm inbox add --project`) are those its workspaces list, opened by their schemes, so they work, and are
+   unit-tested, on `MemoryRuntime`. The rest of `foreign` still reads the registry: ATM-928.
+ - **ATM-920 done (in review):** `Workspace` reads the time from its runtime; its own clock is gone.
+-  **Next:** the follow-ups, each its own task (ATM-921 to ATM-924, ATM-926 to ATM-928), each typing the strings it
++- **ATM-921 done (in review):** one `FakeRepository`, atm-vcs's, a hand-written `VersionControl` that works diffs,
++  trees and commits out of the repository's files as git would; the rounds' and the code module's tests on it check
++  what comes out, not which calls were made.
++  **Next:** the follow-ups, each its own task (ATM-922 to ATM-924, ATM-926 to ATM-928), each typing the strings it
+   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
+   unit coverage of the front ends, the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 4602cf25..e6d47d2f 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+ | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 and ATM-920 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
++| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919, ATM-920 and ATM-921 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+ 
+ ## What exists now (atm-common)
+@@ -289,6 +289,26 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
+   each listing (`listing/tests.rs`: a new day is a new stamp). One clock per runtime.
+ - Behavior: none. Left: nothing.
+ 
++## ATM-921: one FakeRepository
++
++- atm-vcs's `FakeRepository` (`fake`, its `mock` feature) is the one repository of the unit tests: a hand-written
++  `VersionControl` (`fake/version_control.rs`) over plain data, no more mock closures. It holds a working copy, commits
++  (each its files, message and parent: `HEAD`'s history is its parents'; `commit_on_head` adds one, `commit` one on no
++  branch), names, trees, submodules, the folder a submodule is shown at, a remote and a hook refusing commits. It
++  answers as git does from what it holds: a revision by `HEAD`, name, ID, a unique start of one or `<rev>^`; a range's,
++  the working copy's or two trees' diff worked out from their files with no context lines (`fake/patch.rs`: a line
++  diff, a binary file listed and never in the patch, a missing last newline marked); a patch applied to a tree, refused
++  where its lines aren't there; a commit made through a handle moves its `HEAD` and is recorded (`made_commits`); a path
++  git neither has nor tracks refused. Its own tests are in `fake/tests.rs` and `fake/patch/tests.rs`.
++- atm-review's rounds tests (`rounds/tests/repository.rs`) and atm-lib's code tests (commit, commit record,
++  repository) run on it; their two copies are gone (`code/test_support.rs` keeps the project builder only). The
++  rounds tests now check what a round holds (its files, its patch, the files of the tree it rebuilds, the view's
++  files) where they checked which git calls were made with which arguments; the commit tests name files the working
++  copy has, as git needs.
++- Typed strings: the fake answers the `VersionControl` trait, whose revisions, IDs and paths are `String`s and `&str`s
++  (a revision a `Rev`); typing them is the trait's change, for ATM-925's audit.
++- Behavior: none (test code only).
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

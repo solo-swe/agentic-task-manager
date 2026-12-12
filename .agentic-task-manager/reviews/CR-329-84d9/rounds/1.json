@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "1b29caa36d847ab51c71aa857ddf459414a2b051",
+    "head": "934a532c4c8a098884f5fc9fb903f94e023b3b97"
+  },
+  "files": [
+    {
+      "path": "crates/atm-lib/src/timeline/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/e2e/timeline.spec.ts",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-11T15:22:18Z"
+}

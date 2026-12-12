@@ -1,0 +1,170 @@
+diff --git a/crates/atm-common/src/project_record.rs b/crates/atm-common/src/project_record.rs
+index 0b5283c6..bcb74be0 100644
+--- a/crates/atm-common/src/project_record.rs
++++ b/crates/atm-common/src/project_record.rs
+@@ -105,9 +105,11 @@ impl ProjectRecord {
+         self.tasks.iter().find(|t| t.id() == Some(id))
+     }
+ 
+-    /// The settings (`meta`), none when the record has none that are an object.
++    /// The settings (`meta`) whole, none when the record has none that are an object. For what passes them on as
++    /// they are: the REST API's snapshot, which the dashboard reads. A rule reads the setting it needs through the
++    /// record's own methods.
+     #[must_use]
+-    pub(crate) fn meta(&self) -> Option<&Map<String, Value>> {
++    pub fn meta(&self) -> Option<&Map<String, Value>> {
+         self.fields.get(META).and_then(Value::as_object)
+     }
+ 
+@@ -131,9 +133,8 @@ impl ProjectRecord {
+             .expect("meta was made an object just above")
+     }
+ 
+-    /// The settings as the stored value, whatever it is (`atm doctor` reads it so).
+-    #[must_use]
+-    pub fn stored_meta(&self) -> Option<&Value> {
++    /// The settings as the stored value, whatever it is: what the record's own reads start from.
++    fn stored_meta(&self) -> Option<&Value> {
+         self.fields.get(META)
+     }
+ 
+@@ -141,7 +142,7 @@ impl ProjectRecord {
+     /// number of at least 1.
+     #[must_use]
+     pub fn format(&self) -> Option<u64> {
+-        match self.fields.get(META).and_then(|m| m.get("format")) {
++        match self.stored_meta().and_then(|m| m.get("format")) {
+             None => Some(LEGACY_FORMAT),
+             Some(v) => v.as_u64().filter(|n| *n >= 1),
+         }
+@@ -156,8 +157,7 @@ impl ProjectRecord {
+     /// The project's short name (`meta.key`), if it has one.
+     #[must_use]
+     pub fn key(&self) -> Option<&str> {
+-        self.fields
+-            .get(META)
++        self.stored_meta()
+             .and_then(|m| m.get("key"))
+             .and_then(Value::as_str)
+     }
+diff --git a/crates/atm-lib/src/archive/test_support.rs b/crates/atm-lib/src/archive/test_support.rs
+index 181e23fa..16ce6143 100644
+--- a/crates/atm-lib/src/archive/test_support.rs
++++ b/crates/atm-lib/src/archive/test_support.rs
+@@ -69,10 +69,5 @@ pub(super) fn archived_ids(p: &Project) -> Vec<ArchivedId> {
+ 
+ /// The project's `meta` as stored now
+ pub(super) fn meta(p: &Project) -> Value {
+-    p.store()
+-        .record()
+-        .unwrap()
+-        .stored_meta()
+-        .cloned()
+-        .unwrap_or(Value::Null)
++    p.store().record().unwrap().to_value()["meta"].clone()
+ }
+diff --git a/crates/atm-lib/src/snapshot.rs b/crates/atm-lib/src/snapshot.rs
+index 9b072630..e2960ed0 100644
+--- a/crates/atm-lib/src/snapshot.rs
++++ b/crates/atm-lib/src/snapshot.rs
+@@ -65,13 +65,7 @@ impl Default for TaskSnapshot {
+ /// A filter naming no such sprint or release (exit code 2), task data that can't be read.
+ pub fn task_snapshot(project: &Project, filters: &crate::query::Filters) -> Result<TaskSnapshot> {
+     let store = project.store();
+-    let meta = store
+-        .record()?
+-        .stored_meta()
+-        .filter(|m| atm_common::py::truthy(m))
+-        .and_then(Value::as_object)
+-        .cloned()
+-        .unwrap_or_default();
++    let meta = store.record()?.meta().cloned().unwrap_or_default();
+     let archive_hint = if filters.archived {
+         None
+     } else {
+diff --git a/crates/atm-lib/src/sprints/views.rs b/crates/atm-lib/src/sprints/views.rs
+index d8ca6566..a75a65c0 100644
+--- a/crates/atm-lib/src/sprints/views.rs
++++ b/crates/atm-lib/src/sprints/views.rs
+@@ -7,7 +7,7 @@ use std::collections::HashMap;
+ use atm_common::time::{days_until, end_of_day};
+ use atm_common::{Kind, Result, Sprint, SprintState, Task, Vocabulary};
+ use serde::Serialize;
+-use serde_json::{Value, json};
++use serde_json::Value;
+ 
+ use super::in_backlog;
+ use crate::project::Project;
+@@ -157,10 +157,8 @@ fn with_planned<T>(
+     if !phased {
+         return Ok(f(vocab, &working, &archived, false));
+     }
+-    let mut document = json!({
+-        "meta": store.record()?.stored_meta().cloned().unwrap_or_else(|| json!({})),
+-        "tasks": working.iter().map(|t| t.to_value()).collect::<Vec<_>>(),
+-    });
++    // The migration works on the stored document: the record's own, its working tasks included
++    let mut document = store.record()?.to_value();
+     let mut archive: Vec<Value> = archived.iter().map(|t| t.to_value()).collect();
+     atm_db::jsongit::migrate::phases_to_sprints(
+         &mut document,
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 3b614352..62af6781 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -24,7 +24,7 @@ flowchart TB
+     Coordination["CoordinationRecord: Claim, Completion, WaitingEntry, Resolution"]:::done
+     HistoryEntry:::done
+     EditsAsMethods["a task's edits as methods: Task (notes, touch, back to to do, attempts, sprint), Vocabulary (statuses of a kind); NoteKind, Actor (ATM-923)"]:::done
+-    StoredMeta["stored_meta() still public (ATM-924)"]:::todo
++    StoredMeta["stored_meta private to ProjectRecord; meta() whole only for the REST snapshot (ATM-924)"]:::done
+   end
+ 
+   subgraph db["atm-db: the stores"]
+@@ -150,7 +150,9 @@ flowchart TB
+   unit tests' hand-made folders gone.
+ - **ATM-923 done (in review):** `edits.rs` gone: its functions are methods of `Task` and `Vocabulary`, a note's kind
+   is `NoteKind`, who changes a task an `Actor`; time stamps, sprint and status IDs left for ATM-925.
+-  **Next:** the follow-ups, each its own task (ATM-924, ATM-926 to ATM-928), each typing the strings it
++- **ATM-924 done (in review):** `stored_meta` private to the record; the REST snapshot reads `meta()` whole on
++  purpose, the phases view migrates the record's own document.
++  **Next:** the follow-ups, each its own task (ATM-926 to ATM-928), each typing the strings it
+   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
+   unit coverage of the front ends, the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index adc7fd6c..b248ef25 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+ | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-923 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
++| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-924 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+ 
+ ## What exists now (atm-common)
+@@ -355,6 +355,22 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
+ - Behavior: one edge case. A lapse's failure note naming an agent whose name is over 500 characters is now left out,
+   where it was written whole before. The CLI suite passes unchanged.
+ 
++## ATM-924: the project's meta, private to the record
++
++- `ProjectRecord::stored_meta` (the stored value, whatever it is) is private: the record's own reads (`format`, `key`)
++  start from it.
++- Its two readers outside:
++  - The REST snapshot (`snapshot.rs`) passes `meta` on whole, as the dashboard reads it. That is kept on purpose,
++    through `ProjectRecord::meta()`, now public and documented for that use: the settings when they are an object,
++    and an empty object otherwise, as before.
++  - The sprints' view of an unmigrated project (`sprints/views.rs`) runs the phases migration on a copy of the stored
++    document. The copy is now the record's own (`to_value()`) instead of a document rebuilt from `meta` and the
++    working tasks. Both stores list exactly the record's tasks, so it is the same document.
++- atm-lib's archive test support reads what is stored through `to_value()`, as the CLI's test project does.
++- Typed strings: nothing new. The project's key (`key()`, `Option<&str>`) runs through every keyed lookup, so it is
++  left for ATM-925's audit, with the other IDs.
++- Behavior: none.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

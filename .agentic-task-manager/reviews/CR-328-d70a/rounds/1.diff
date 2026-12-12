@@ -1,0 +1,242 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index eb157e25..b2ad1653 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -47,6 +47,11 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+   `not_updatable` with the running version), and a latest release whose version isn't a release's is an error rather
+   than an offer the install would refuse. The check reads the latest GitHub release's `latest.json`, never Homebrew's
+   formula; checked on its own (at the start, then every few hours) it still says nothing unless it finds an update.
++- **A review's Final view no longer flickers** (ATM-910): each time the page read the review again (every few seconds
++  on a live review, and after a reply or a comment), a file longer than 100 lines was cut back to its first 100 and
++  drawn again a chunk at a time, its Markdown blank meanwhile. `DiffView` started its drawing over whenever its `path`
++  prop was given again, which a new file entry for the same file does in Svelte 5; it now starts over only for
++  another file. What is drawn stays as it is when the review's text hasn't changed, and a change redraws only itself.
+ 
+ ## [0.48.0] - 2026-12-04
+ 
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index f3991b87..7359414f 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -9,6 +9,7 @@ The short version, for people using atm. The full list of changes, for developer
+ - Your choice follows you: the same in the app and every browser.
+ - Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.
+ - Check for Updates always answers now, and offers an update even if you said Not now to it before.
++- A review's Final view holds still: long files no longer blink and redraw while the review updates.
+ 
+ ## [0.48.0] - 2026-12-04
+ 
+diff --git a/dashboard/src/lib/reviews/DiffView.svelte b/dashboard/src/lib/reviews/DiffView.svelte
+index 31f5dd9c..6eb42af6 100644
+--- a/dashboard/src/lib/reviews/DiffView.svelte
++++ b/dashboard/src/lib/reviews/DiffView.svelte
+@@ -142,12 +142,14 @@
+   const newText = $derived(newDoc?.text ?? oldDoc?.text ?? null);
+ 
+   let expanded = $state(new Set<number>());
+-  // Another file: its folds start closed, nothing picked (the same file given again, a refresh, keeps them)
++  // Another file: its folds start closed, nothing picked, drawn from its first chunk (the same file given again, a
++  // refresh, keeps them)
+   let shownPath = untrack(() => path);
+   $effect(() => {
+     if (path === shownPath) return;
+     shownPath = path;
+     untrack(() => {
++      limit = CHUNK;
+       expanded = new Set();
+       picked = null;
+       renderedPick = null;
+@@ -219,11 +221,10 @@
+     });
+     return { out, total: start };
+   });
++  // Back to the first chunk for another file only (above, with its folds), never for the same one given again: a
++  // refresh gives a new `file`, so `path` notifies with the same text, and a reset then dropped every row past the first
++  // chunk and drew them again, a long file's flicker in Final (ATM-910)
+   let limit = $state(CHUNK);
+-  $effect(() => {
+-    void path;
+-    untrack(() => (limit = CHUNK));
+-  });
+   $effect(() => {
+     const total = items.total;
+     if (limit >= total) return;
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index eadb80b1..6435685c 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -196,6 +196,33 @@ async function openDiffs(page: Page, tasksServer: TasksServer, rest = '') {
+   await drawn(diffOf(page, 'src/a.rs'));
+ }
+ 
++/** What a refresh did to each file's diff (ATM-910): the DOM changes in its text (its chains aside), whether one of its
++ * CompMD blocks went back to loading (a blank), its lines when watched and the fewest it showed meanwhile */
++type Redraws = Record<string, { changes: number; blank: boolean; lines: number; fewest: number }>;
++
++/** Start watching `paths`' diffs for redraws, read with `redraws` */
++async function watchRedraws(page: Page, paths: string[]) {
++  await page.evaluate((ps) => {
++    const outside = (n: Node | null) =>
++      !(n instanceof Element ? n : n?.parentElement)?.closest('[data-chain], .diff-elsewhere');
++    const seen: Redraws = {};
++    (window as unknown as { __redraws: Redraws }).__redraws = seen;
++    for (const p of ps) {
++      const view = document.querySelector(`.diff-view[data-path="${CSS.escape(p)}"]`)!;
++      const count = () => view.querySelectorAll('.diff-line').length;
++      const mine: Redraws[string] = { changes: 0, blank: false, lines: count(), fewest: count() };
++      seen[p] = mine;
++      new MutationObserver((records) => {
++        mine.changes += records.filter((r) => outside(r.target)).length;
++        mine.fewest = Math.min(mine.fewest, count());
++        if ([...view.querySelectorAll('.compmd:not([data-compmd="ready"])')].some(outside)) mine.blank = true;
++      }).observe(view, { childList: true, subtree: true, characterData: true, attributes: true });
++    }
++  }, paths);
++}
++
++const redraws = (page: Page) => page.evaluate(() => (window as unknown as { __redraws: Redraws }).__redraws);
++
+ /** CompMD done drawing what `within` holds (ATM-780, ATM-781): until then its lines still move, and a test that measures
+  * a line first and points at it after can point at another. A text that changes (more lines shown) goes back to
+  * `loading` before it is drawn again, so this waits for that drawing too */
+@@ -1843,6 +1870,102 @@ test.describe('the diff viewer on a review’s page', () => {
+     await expect(page.getByRole('button', { name: 'Final' })).toHaveAttribute('aria-pressed', 'true');
+   });
+ 
++  // ATM-910: Final flickered now and then, as the page asked for the review again
++  test('Final across refreshes: the same review redraws nothing; a reply redraws only its chain', async ({
++    page,
++    tasksServer,
++  }) => {
++    await page.clock.install();
++    await openDiffs(page, tasksServer);
++    await page.getByRole('button', { name: 'Final' }).click();
++    const paths = ['src/a.rs', 'docs/b.md', 'README.md'];
++    for (const p of paths) await drawn(diffOf(page, p));
++    // Settled first: what is drawn when the page is idle drawn
++    await page.clock.runFor(2000);
++    for (const p of paths) await drawn(diffOf(page, p));
++    const nothing = { changes: 0, blank: false, lines: 0, fewest: 0 };
++    await watchRedraws(page, paths);
++    await page.clock.runFor(10_000);
++    for (const [p, seen] of Object.entries(await redraws(page)))
++      expect(seen, p).toEqual({ ...nothing, lines: seen.lines, fewest: seen.lines });
++    // A reply on the chain at line 3: shown, the file's text untouched
++    const replied = reviewPage();
++    replied.chains[0].comments[0].replies.push(comment('c9', 'Because.'));
++    tasksServer.setReview('CR-2', replied);
++    await watchRedraws(page, paths);
++    await page.clock.runFor(10_000);
++    await expect(diffOf(page, 'src/a.rs').locator('[data-chain="t1"]').getByText('Because.')).toBeVisible();
++    for (const [p, seen] of Object.entries(await redraws(page)))
++      expect(seen, p).toEqual({ ...nothing, lines: seen.lines, fewest: seen.lines });
++  });
++
++  // ATM-910: a live review's every refresh is a new revision of each file; a file longer than a chunk (Final shows each
++  // whole) was drawn again from its first chunk each time, its CompMD blocks blank until drawn
++  for (const view of ['source', 'rendered'] as const)
++    test(
++      `Final on a live review (${view}): a new revision of the same long text redraws nothing`,
++      WEBKIT_TOO,
++      async ({ page, tasksServer }) => {
++        await page.clock.install();
++        const code = Array.from({ length: 300 }, (_, k) => `let value_${k} = ${k};`);
++        // Short, so the long file after it is in view and made
++        const plan = Array.from({ length: 60 }, (_, k) =>
++          k % 3 === 0 ? `## Part ${k}` : `Paragraph ${k} of the plan.`,
++        );
++        /** A file grown from one line to `lines`, its after side the revision `rev` */
++        const entry = (
++          path: string,
++          lines: string[],
++          rev: string,
++          doc: (text: string) => ReturnType<typeof projectDocument>,
++        ) => {
++          const added = lines.map((l) => `+${l}`).join('\n');
++          const patch = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1,${lines.length} @@\n-old\n${added}\n`;
++          tasksServer
++            .setRevisionDocument(`base-${path}`, doc('old\n'))
++            .setRevisionDocument(rev, doc(lines.join('\n') + '\n'));
++          return { ...file(path, patch, 'modified', `base-${path}`), after: rev };
++        };
++        const rust = { kind: 'code', language: 'rust', line_offset: 1 } as const;
++        const live = (rev: string) =>
++          reviewPage({
++            review: header(5, 'live'),
++            rounds: [{ number: 1, kind: { kind: 'working' }, files: [], by: 'claude:a', at: '' }],
++            chains: [],
++            view: {
++              round: 2,
++              against: null,
++              now: true,
++              files: [
++                entry('src/long.rs', code, `${rev}-rs`, (t) => projectDocument('src/long.rs', t, rust)),
++                entry('docs/plan.md', plan, `${rev}-md`, (t) => projectDocument('docs/plan.md', t)),
++              ],
++            },
++            needs_you: false,
++          });
++        tasksServer.setReview('CR-5', live('a'));
++        await openReviews(page, tasksServer, 'CR-5');
++        await page.getByRole('tab', { name: /^Diffs/ }).click();
++        await page.getByRole('button', { name: 'Final' }).click();
++        if (view === 'rendered') await page.getByRole('button', { name: 'Rendered', exact: true }).click();
++        const paths = ['src/long.rs', 'docs/plan.md'];
++        for (const p of paths) await drawn(diffOf(page, p));
++        // Every chunk drawn first
++        await page.clock.runFor(2000);
++        await expect(diffOf(page, 'src/long.rs').locator('.diff-line')).toHaveCount(300);
++        for (const rev of ['b', 'c', 'd']) {
++          tasksServer.setReview('CR-5', live(rev));
++          await watchRedraws(page, paths);
++          await page.clock.runFor(5000);
++          // The new revision read (the refresh happened), then time for what it would draw a chunk at a time
++          await expect.poll(() => tasksServer.documentRequests, rev).toContain(`src/long.rs@${rev}-rs`);
++          await page.clock.runFor(2000);
++          for (const [p, seen] of Object.entries(await redraws(page)))
++            expect(seen, `${rev}: ${p}`).toEqual({ changes: 0, blank: false, lines: seen.lines, fewest: seen.lines });
++        }
++      },
++    );
++
+   test('Rendered: a Markdown file on the document viewer’s page, with its line numbers; Unified shows one side', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/unit/ReviewFile.component.test.ts b/dashboard/tests/unit/ReviewFile.component.test.ts
+index bec15381..cc7e66a4 100644
+--- a/dashboard/tests/unit/ReviewFile.component.test.ts
++++ b/dashboard/tests/unit/ReviewFile.component.test.ts
+@@ -444,6 +444,33 @@ describe('ReviewFile: its diff, made when near the view', () => {
+     expect(binary.container.querySelector('.review-file-card')).not.toHaveAttribute('data-pending');
+   });
+ 
++  // ATM-910: a refresh gives the card a new file entry for the same file; Final shows a long file whole
++  it('a refresh keeps a long file’s rows as drawn: the same text redraws nothing, a changed line only itself', async () => {
++    const lines = Array.from({ length: 250 }, (_, i) => `line ${i + 1}`);
++    const added = (all: string[]) =>
++      file({ before: null, patch: `@@ -0,0 +1,250 @@\n${all.map((l) => `+${l}`).join('\n')}\n` });
++    const { container, rerender } = show({
++      file: added(lines),
++      before: null,
++      after: side(lines.join('\n') + '\n'),
++      mode: 'final',
++    });
++    const rows = () => [...container.querySelectorAll('.diff-line')];
++    await vi.waitFor(() => expect(rows()).toHaveLength(250));
++    const [first, last] = [rows()[0], rows()[249]];
++    // The same file again, as a refresh gives it: a new entry, a new revision of the same text
++    await rerender({ file: { ...added(lines), after: 'a2' }, after: side(lines.join('\n') + '\n') });
++    expect(rows()).toHaveLength(250);
++    await vi.waitFor(() => expect(rows()[249]).toBe(last));
++    expect(rows()[0]).toBe(first);
++    // Its last line changed: that line shows it, the first stays as drawn
++    const changed = [...lines.slice(0, 249), 'line 250, changed'];
++    await rerender({ file: { ...added(changed), after: 'a3' }, after: side(changed.join('\n') + '\n') });
++    await vi.waitFor(() => expect(container.querySelector('.diff-view')).toHaveTextContent('line 250, changed'));
++    expect(rows()).toHaveLength(250);
++    expect(rows()[0]).toBe(first);
++  });
++
+   it('gives its diff the page’s layout and view, no header and no keys of its own; a comment goes up with its lines', async () => {
+     const { container, oncomment } = show({ mode: 'unified' });
+     await vi.waitFor(() => expect(container.querySelector('.diff-view')).toHaveAttribute('data-mode', 'unified'));

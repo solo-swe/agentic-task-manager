@@ -1,0 +1,3211 @@
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index e7c9f762..35abc151 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -166,150 +166,106 @@ pub(crate) fn mock_commands() -> tauri_specta::Builder<tauri::test::MockRuntime>
+     app_commands!(tauri::test::MockRuntime)
+ }
+ 
+-/// Start the app: one instance (opening it again focuses the window in front), the user's registry in its state, the
+-/// `atm://` links it is opened with sent to the page of the window in front (T-459, T-511).
+-///
+-/// When atm's configuration can't be read, it says why instead, and stops ([`say_unreadable_configuration`]).
+-///
+-/// # Panics
+-/// When Tauri can't start (no window system, a broken build).
+-pub fn run() {
+-    let workspaces = match atm_lib::Workspaces::open() {
+-        Ok(workspaces) => workspaces,
+-        Err(error) => return say_unreadable_configuration(&error),
+-    };
+-    let commands = commands();
+-    // The single instance first, so a second instance stops before it sets anything up
+-    let first =
+-        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+-            if let Some(window) = windows::front_or_new(app) {
+-                windows::focus(&window);
+-            }
+-        }));
+-    let app = with_plugins(first)
++pub use start::run;
++
++/// The app on `base` (the single instance's, in the real app): its plugins and schemes, `workspaces` in its state,
++/// `commands` answered for the app's page only. What the real app's windows and menus tell it is handed to
++/// [`page_started`], [`started`], [`window_focused`] and the others below by its start.
++fn app<R: tauri::Runtime>(
++    base: tauri::Builder<R>,
++    workspaces: atm_lib::Workspaces,
++    commands: &tauri_specta::Builder<R>,
++) -> tauri::Builder<R> {
++    with_plugins(base)
+         .manage(AppState::new(workspaces))
+         // Only the app's page calls the commands (ATM-677, audit A6): Tauri counts CompMD's frames as local too
+         .invoke_handler(navigation::guarded(commands.invoke_handler()))
+-        // A window's page loading again (a reload) ends that page's subscriptions (T-506, T-511): it can't say so
+-        // itself; other windows' stay. Its links and menu channels too (ATM-677, audit A8), so a link sent meanwhile
+-        // waits for the new page
+-        .on_page_load(|webview, payload| {
+-            if payload.event() == tauri::webview::PageLoadEvent::Started {
+-                let state = webview.state::<AppState>();
+-                state.unwatch_window(webview.label());
+-                state.links().page_started(webview.label());
+-                state.menus().page_started(webview.label());
+-            }
+-        })
+-        .setup(move |app| {
+-            commands.mount_events(app);
+-            // The menus (T-512): macOS's menu bar; on Windows and Linux hidden, for the page to draw
+-            menu::refresh(app.handle());
+-            // The main window's frame for the page's title bar (T-513); new windows get theirs as they are made
+-            if let Some(window) = app.get_webview_window(windows::MAIN) {
+-                windows::dress(&window);
+-                app.state::<AppState>().session().opened(window.label());
+-            }
+-            // The windows as they were when the app last quit, with their tabs (T-518), from the app's data folder
+-            if let Ok(folder) = app.path().app_data_dir() {
+-                let screens: Vec<session::Screen> = app
+-                    .available_monitors()
+-                    .unwrap_or_default()
+-                    .iter()
+-                    .map(|m| session::Screen {
+-                        x: m.position().x,
+-                        y: m.position().y,
+-                        width: m.size().width,
+-                        height: m.size().height,
+-                    })
+-                    .collect();
+-                session::restore(app.handle(), folder.join(session::FILE), &screens);
+-            }
+-            Ok(())
+-        })
+-        .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()))
+-        .build(context())
+-        .expect("the atm app");
+-    app.run(|app, event| match event {
+-        // The window in front is the one links, a second instance and the menu go to; a closed one's subscriptions end
+-        tauri::RunEvent::WindowEvent { label, event, .. } => {
+-            let state = app.state::<AppState>();
+-            match event {
+-                tauri::WindowEvent::Focused(true) => {
+-                    let changed = state.front().as_deref() != Some(label.as_str());
+-                    state.focused(&label);
+-                    if changed {
+-                        menu::refresh(app);
+-                    }
+-                }
+-                // A window closed by the user (or its page's last tab) is forgotten; one destroyed as the app quits
+-                // is kept, to come back (T-518)
+-                tauri::WindowEvent::CloseRequested { .. } => state.session().closing(&label),
+-                tauri::WindowEvent::Destroyed => {
+-                    state.window_closed(&label);
+-                    if state.session().destroyed(&label) {
+-                        let _ = state.session().write();
+-                    }
+-                }
+-                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+-                    if let Some(frame) = app
+-                        .get_webview_window(&label)
+-                        .as_ref()
+-                        .and_then(session::frame_of)
+-                    {
+-                        state.session().framed(&label, frame);
+-                    }
+-                }
+-                _ => {}
+-            }
+-        }
+-        // The windows' last frames, as the app quits
+-        tauri::RunEvent::Exit => {
+-            let _ = app.state::<AppState>().session().write();
+-        }
+-        // macOS hands the app the links it is opened with (the scheme is in Info.plist), started by one or running
+-        #[cfg(target_os = "macos")]
+-        tauri::RunEvent::Opened { urls } => {
+-            let Some(window) = windows::front_or_new(app) else {
+-                return;
+-            };
+-            let state = app.state::<AppState>();
+-            if urls
+-                .iter()
+-                .any(|url| state.links().open(window.label(), url.as_str()))
+-            {
+-                windows::focus(&window);
+-            }
+-        }
+-        _ => {}
+-    });
+ }
+ 
+-/// atm's configuration can't be read (ADR-013): every command reads the workspaces it keeps, so the app opens no
+-/// window. It says why in the system's message box, and stops when that is dismissed.
+-fn say_unreadable_configuration(error: &atm_common::Error) {
+-    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+-    eprintln!("atm-app: {error}");
+-    let message = format!("atm's configuration can't be read, so the app can't start.\n\n{error}");
+-    let mut context = context();
+-    context.config_mut().app.windows.clear();
+-    let shown = tauri::Builder::default()
+-        .plugin(tauri_plugin_dialog::init())
+-        .setup(move |app| {
+-            let handle = app.handle().clone();
+-            app.dialog()
+-                .message(message)
+-                .title("Agentic Task Manager")
+-                .kind(MessageDialogKind::Error)
+-                .show(move |_| handle.exit(1));
+-            Ok(())
+-        })
+-        .run(context);
+-    if let Err(error) = shown {
+-        eprintln!("atm-app: {error}");
++/// A window's page loading again (a reload) ends that page's subscriptions (T-506, T-511): it can't say so itself;
++/// other windows' stay. Its links and menu channels too (ATM-677, audit A8), so a link sent meanwhile waits for the new
++/// page.
++fn page_started<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) {
++    let state = app.state::<AppState>();
++    state.unwatch_window(window);
++    state.links().page_started(window);
++    state.menus().page_started(window);
++}
++
++/// The app as it starts (its menus, T-512, set by the real app's start, as only it has a menu bar): the main window's
++/// frame for the page's title bar (T-513; new windows get theirs as they are made), and the windows as they were when
++/// the app last quit, with their tabs (T-518), from the app's data folder `data` (none when the system names none), on
++/// the `screens` it has now.
++fn started<R: tauri::Runtime>(
++    app: &tauri::AppHandle<R>,
++    data: Option<std::path::PathBuf>,
++    screens: &[session::Screen],
++) {
++    if let Some(window) = app.get_webview_window(windows::MAIN) {
++        windows::dress(&window);
++        app.state::<AppState>().session().opened(window.label());
++    }
++    if let Some(folder) = data {
++        session::restore(app, folder.join(session::FILE), screens);
++    }
++}
++
++/// `window` in front: links, a second instance and the menu go to it. Whether it wasn't before, so the menu bar,
++/// the window in front's, changes.
++fn window_focused<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) -> bool {
++    let state = app.state::<AppState>();
++    let changed = state.front().as_deref() != Some(window);
++    state.focused(window);
++    changed
++}
++
++/// `window` gone: its subscriptions end; the session written when it was the last one's to keep (T-518).
++fn window_destroyed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) {
++    let state = app.state::<AppState>();
++    state.window_closed(window);
++    if state.session().destroyed(window) {
++        let _ = state.session().write();
+     }
+ }
+ 
++/// `window` moved or resized: its frame kept for the session.
++fn window_framed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str) {
++    if let Some(frame) = app
++        .get_webview_window(window)
++        .as_ref()
++        .and_then(session::frame_of)
++    {
++        app.state::<AppState>().session().framed(window, frame);
++    }
++}
++
++/// The `atm://` links the app is opened with (macOS hands them to it, started by one or running), to the page of
++/// `window`, the one in front. Whether one was a link the app opens, so that the window comes to the front.
++#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
++fn opened_with<R: tauri::Runtime>(app: &tauri::AppHandle<R>, window: &str, links: &[&str]) -> bool {
++    let state = app.state::<AppState>();
++    links.iter().any(|link| state.links().open(window, link))
++}
++
++/// What the app answers on its own `atm:` scheme ([`assets`]), a request it can't answer told on stderr.
++fn served_asset(
++    request: &tauri::http::Request<Vec<u8>>,
++) -> tauri::http::Response<std::borrow::Cow<'static, [u8]>> {
++    let response = assets::respond(ATM_ASSETS, request.method(), request.uri().path());
++    if !response.status().is_success() {
++        eprintln!(
++            "atm-app: {} {} {}",
++            response.status().as_u16(),
++            request.method(),
++            request.uri().path()
++        );
++    }
++    response
++}
++
++mod start;
++mod unreadable;
++
+ /// The plugins and schemes the app starts with, after the single instance: the same in the tests, which build the
+ /// app's context with them, so a plugin that can't start (its configuration, T-483) fails a test, not the app.
+ fn with_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+@@ -322,18 +278,7 @@ fn with_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
+             tauri_plugin_compmd::include_bundle!(),
+         ))
+         // What atm ships for its page itself (CompMD's processor and its WebAssembly) on `atm:`
+-        .register_uri_scheme_protocol(assets::SCHEME, |_context, request| {
+-            let response = assets::respond(ATM_ASSETS, request.method(), request.uri().path());
+-            if !response.status().is_success() {
+-                eprintln!(
+-                    "atm-app: {} {} {}",
+-                    response.status().as_u16(),
+-                    request.method(),
+-                    request.uri().path()
+-                );
+-            }
+-            response
+-        })
++        .register_uri_scheme_protocol(assets::SCHEME, |_context, request| served_asset(&request))
+         // Its own updates (T-483), through the two commands in `updates`: the page has no permission of the plugin's.
+         // The plugin reads `plugins.updater` in tauri.conf.json when it starts (the key, as `updates.rs` has it)
+         .plugin(tauri_plugin_updater::Builder::new().build())
+diff --git a/app/src-tauri/src/start.rs b/app/src-tauri/src/start.rs
+new file mode 100644
+index 00000000..cefbdd98
+--- /dev/null
++++ b/app/src-tauri/src/start.rs
+@@ -0,0 +1,44 @@
++//! The real app's start: Tauri on the system's windows, one instance, what its windows and menus tell it handed to the
++//! app's functions (`super::app`, `started`, `page_started`, …, each tested on Tauri's mock runtime; its events in
++//! `events`). Only the real app runs this.
++
++use tauri::Manager;
++
++use super::{app, commands, context, menu, page_started, session, started, unreadable, windows};
++
++mod events;
++
++/// Start the app: one instance (opening it again focuses the window in front), the user's workspaces in its state, the
++/// `atm://` links it is opened with sent to the page of the window in front (T-459, T-511). When atm's configuration
++/// can't be read, it says why instead, and stops.
++///
++/// # Panics
++/// When Tauri can't start (no window system, a broken build).
++pub fn run() {
++    let workspaces = match atm_lib::Workspaces::open() {
++        Ok(workspaces) => workspaces,
++        Err(error) => return unreadable::say(&error),
++    };
++    // The single instance first, so a second instance stops before it sets anything up
++    let one = tauri_plugin_single_instance::init(|app, _args, _cwd| {
++        windows::front_or_new(app).inspect(windows::focus);
++    });
++    let commands = commands();
++    let built = app(tauri::Builder::default().plugin(one), workspaces, &commands)
++        .on_page_load(|webview, payload| {
++            if payload.event() == tauri::webview::PageLoadEvent::Started {
++                page_started(webview.app_handle(), webview.label());
++            }
++        })
++        .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()))
++        .setup(move |app| {
++            commands.mount_events(app);
++            menu::refresh(app.handle());
++            let monitors = app.available_monitors().unwrap_or_default();
++            let screens: Vec<session::Screen> = monitors.iter().map(events::screen).collect();
++            started(app.handle(), app.path().app_data_dir().ok(), &screens);
++            Ok(())
++        })
++        .build(context());
++    built.expect("the atm app").run(events::on_event);
++}
+diff --git a/app/src-tauri/src/start/events.rs b/app/src-tauri/src/start/events.rs
+new file mode 100644
+index 00000000..bf0fc1be
+--- /dev/null
++++ b/app/src-tauri/src/start/events.rs
+@@ -0,0 +1,51 @@
++//! What the real app's windows tell it, handed to the app's functions (`window_focused`, `window_destroyed`, …, each
++//! tested on Tauri's mock runtime). Only the real app runs this.
++
++use tauri::{AppHandle, Manager, RunEvent, WindowEvent, Wry};
++
++use crate::{AppState, menu, session};
++use crate::{window_destroyed, window_focused, window_framed};
++
++/// The part of the desktop `monitor` shows.
++pub fn screen(monitor: &tauri::Monitor) -> session::Screen {
++    let (place, size) = (monitor.position(), monitor.size());
++    session::Screen {
++        x: place.x,
++        y: place.y,
++        width: size.width,
++        height: size.height,
++    }
++}
++
++/// The window in front is the one links, a second instance and the menu go to; a closed one's subscriptions end. A
++/// window closed by the user (or its page's last tab) is forgotten; one destroyed as the app quits is kept, to come
++/// back (T-518): the windows' last frames are written as it quits.
++pub fn on_event(app: &AppHandle<Wry>, event: RunEvent) {
++    match event {
++        RunEvent::WindowEvent { label, event, .. } => match event {
++            WindowEvent::Focused(true) => {
++                if window_focused(app, &label) {
++                    menu::refresh(app);
++                }
++            }
++            WindowEvent::CloseRequested { .. } => app.state::<AppState>().session().closing(&label),
++            WindowEvent::Destroyed => window_destroyed(app, &label),
++            WindowEvent::Moved(_) | WindowEvent::Resized(_) => window_framed(app, &label),
++            _ => {}
++        },
++        RunEvent::Exit => {
++            let _ = app.state::<AppState>().session().write();
++        }
++        // macOS hands the app the links it is opened with (the scheme is in Info.plist)
++        #[cfg(target_os = "macos")]
++        RunEvent::Opened { urls } => {
++            let links: Vec<&str> = urls.iter().map(tauri::Url::as_str).collect();
++            if let Some(window) = crate::windows::front_or_new(app) {
++                if crate::opened_with(app, window.label(), &links) {
++                    crate::windows::focus(&window);
++                }
++            }
++        }
++        _ => {}
++    }
++}
+diff --git a/app/src-tauri/src/tests.rs b/app/src-tauri/src/tests.rs
+index c1042834..53cbcb4a 100644
+--- a/app/src-tauri/src/tests.rs
++++ b/app/src-tauri/src/tests.rs
+@@ -6,6 +6,7 @@ use super::*;
+ use serde_json::{Value, json};
+ 
+ mod ipc;
++mod lifecycle;
+ 
+ /// I25 (T-461): the main window's capability allows exactly the app's own commands (the manifest in build.rs), one
+ /// permission each, and no core or plugin API
+diff --git a/app/src-tauri/src/tests/lifecycle.rs b/app/src-tauri/src/tests/lifecycle.rs
+new file mode 100644
+index 00000000..4c84d792
+--- /dev/null
++++ b/app/src-tauri/src/tests/lifecycle.rs
+@@ -0,0 +1,146 @@
++//! The app as its start makes it and as its windows' events change it, on Tauri's mock runtime: what the real app's
++//! start (`start.rs`, run only by the real app) hands the functions tested here.
++
++use atm_common::test_dir::TestDir;
++use atm_lib::runtime::MemoryRuntime;
++use tauri::ipc::Channel;
++use tauri::test::MockRuntime;
++use tauri::{App, Manager, WebviewUrl, WebviewWindowBuilder};
++
++use crate::commands::AppState;
++use crate::session::{self, Tabs};
++
++/// The app on the mock runtime, as the real app's start builds it, with its main window
++fn mock_app() -> App<MockRuntime> {
++    let store = atm_lib::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new())
++        .expect("task data");
++    let workspaces = MemoryRuntime::of(store).workspaces();
++    let app = crate::app(
++        tauri::test::mock_builder(),
++        workspaces,
++        &crate::mock_commands(),
++    )
++    .build(crate::context())
++    .expect("the mock app");
++    WebviewWindowBuilder::new(&app, crate::windows::MAIN, WebviewUrl::default())
++        .build()
++        .expect("the main window");
++    app
++}
++
++/// A page's tabs: the board
++fn board() -> Tabs {
++    serde_json::from_value(serde_json::json!({"addresses": ["/board"], "active": 0})).expect("tabs")
++}
++
++/// As it starts, the app keeps its windows in its data folder's file, bringing back those kept there; with no data
++/// folder, nowhere
++#[test]
++fn the_app_starts_keeping_its_windows_in_its_data_folder() {
++    let dir = TestDir::new();
++    let before = mock_app();
++    let last = before.state::<AppState>();
++    last.session().keep_in(dir.path().join(session::FILE));
++    last.session().show(crate::windows::MAIN, board());
++    last.session().write().unwrap();
++    let app = mock_app();
++    crate::started(app.handle(), Some(dir.path().to_path_buf()), &[]);
++    let state = app.state::<AppState>();
++    assert_eq!(
++        state.session().restored(crate::windows::MAIN),
++        Some(board())
++    );
++    let elsewhere = mock_app();
++    crate::started(elsewhere.handle(), None, &[]);
++    let session = elsewhere.state::<AppState>();
++    session.session().show(crate::windows::MAIN, board());
++    assert!(session.session().write().is_ok(), "nowhere to write");
++}
++
++/// The window in front is the one focused last; a window's frame is kept as it moves; a window closed last is kept
++/// and written
++#[test]
++fn the_windows_events_change_what_the_app_keeps() {
++    let dir = TestDir::new();
++    let app = mock_app();
++    let handle = app.handle();
++    crate::started(handle, Some(dir.path().to_path_buf()), &[]);
++    let state = app.state::<AppState>();
++    assert!(
++        crate::window_focused(handle, crate::windows::MAIN),
++        "now in front"
++    );
++    assert!(
++        !crate::window_focused(handle, crate::windows::MAIN),
++        "in front already"
++    );
++    assert_eq!(state.front().as_deref(), Some(crate::windows::MAIN));
++    state.session().show(crate::windows::MAIN, board());
++    crate::window_framed(handle, crate::windows::MAIN);
++    crate::window_framed(handle, "no-such-window");
++    assert!(state.session().saved()[0].frame.is_some(), "its frame kept");
++    state.session().closing(crate::windows::MAIN);
++    crate::window_destroyed(handle, crate::windows::MAIN);
++    let written = std::fs::read_to_string(dir.path().join(session::FILE)).unwrap();
++    assert!(written.contains("/board"), "{written}");
++    // A window that wasn't closed by the user (the app quitting) is kept, unwritten until the app quits
++    crate::window_destroyed(handle, "window-2");
++}
++
++/// A link the app is opened with goes to the window in front's page, waiting for it while it loads again
++#[test]
++fn a_link_waits_for_the_page_of_the_window_in_front() {
++    let app = mock_app();
++    let handle = app.handle();
++    let state = app.state::<AppState>();
++    let page = Channel::<String>::new(|_| Ok(()));
++    assert_eq!(state.links().subscribe(crate::windows::MAIN, page), None);
++    crate::page_started(handle, crate::windows::MAIN);
++    let links = ["https://example.com", "atm://projects/abc/list?task=T-1"];
++    assert!(crate::opened_with(handle, crate::windows::MAIN, &links));
++    let again = Channel::<String>::new(|_| Ok(()));
++    assert_eq!(
++        state
++            .links()
++            .subscribe(crate::windows::MAIN, again)
++            .as_deref(),
++        Some("/projects/abc/list?task=T-1"),
++        "kept for the page loading again"
++    );
++    assert!(!crate::opened_with(
++        handle,
++        crate::windows::MAIN,
++        &["not a link"]
++    ));
++}
++
++/// The real app's commands are those the IPC tests call on the mock: one list, the same TypeScript for both runtimes
++#[test]
++fn the_real_app_has_the_commands_of_the_mock() {
++    let dir = TestDir::new();
++    let types = |path: &std::path::Path| std::fs::read_to_string(path).expect("the types written");
++    let (real, mock) = (dir.path().join("real.ts"), dir.path().join("mock.ts"));
++    crate::commands()
++        .export(specta_typescript::Typescript::default(), &real)
++        .expect("the real app's types");
++    crate::mock_commands()
++        .export(specta_typescript::Typescript::default(), &mock)
++        .expect("the mock's types");
++    assert!(types(&real).contains("listWorkspaces"));
++    assert_eq!(types(&real), types(&mock));
++}
++
++/// The app's `atm:` scheme answers its files, and refuses what isn't one, saying so
++#[test]
++fn the_apps_scheme_answers_its_files() {
++    let request = |method: &str, path: &str| {
++        tauri::http::Request::builder()
++            .method(method)
++            .uri(format!("atm://localhost{path}"))
++            .body(Vec::new())
++            .unwrap()
++    };
++    let missing = crate::served_asset(&request("GET", "/assets/no-such-file.js"));
++    assert_eq!(missing.status(), 404);
++    assert_eq!(crate::served_asset(&request("POST", "/")).status(), 405);
++}
+diff --git a/app/src-tauri/src/unreadable.rs b/app/src-tauri/src/unreadable.rs
+new file mode 100644
+index 00000000..58246c3c
+--- /dev/null
++++ b/app/src-tauri/src/unreadable.rs
+@@ -0,0 +1,28 @@
++//! The real app when atm's configuration can't be read (ADR-013): every command reads the workspaces it keeps, so the
++//! app opens no window, and says why in the system's message box. Only the real app runs this.
++
++use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
++
++use super::context;
++
++/// Say `error` in the system's message box, and stop when that is dismissed.
++pub fn say(error: &atm_common::Error) {
++    eprintln!("atm-app: {error}");
++    let message = format!("atm's configuration can't be read, so the app can't start.\n\n{error}");
++    let mut context = context();
++    context.config_mut().app.windows.clear();
++    let shown = tauri::Builder::default()
++        .plugin(tauri_plugin_dialog::init())
++        .setup(move |app| {
++            let handle = app.handle().clone();
++            let dialog = app.dialog().message(message).title("Agentic Task Manager");
++            dialog
++                .kind(MessageDialogKind::Error)
++                .show(move |_| handle.exit(1));
++            Ok(())
++        })
++        .run(context);
++    if let Err(error) = shown {
++        eprintln!("atm-app: {error}");
++    }
++}
+diff --git a/crates/atm-cli/src/cli.rs b/crates/atm-cli/src/cli.rs
+new file mode 100644
+index 00000000..cc9c6b71
+--- /dev/null
++++ b/crates/atm-cli/src/cli.rs
+@@ -0,0 +1,497 @@
++//! atm's command line: the command tree of docs/improving-atm-cli-ergonomics.md, parsed with clap, rendered as text or
++//! `--json`, with atm's exit codes. Its commands call atm-lib (which opens the project), never the store.
++//!
++//! Its layout is docs/porting-to-rust.md's (T-415). This file holds the root of the tree, the options of the whole
++//! tree, the dispatch and the exit codes (§2); the commands are in `commands/`, and the process (its thread, arguments,
++//! current folder and output's settings) is `main.rs`'s.
++
++use std::ffi::{OsStr, OsString};
++use std::path::PathBuf;
++
++use atm_common::Error;
++use atm_common::json_text::to_json;
++use clap::error::ErrorKind;
++use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
++
++use crate::commands::{
++    self, Context,
++    agents::AgentsCommand,
++    claim::{ClaimCommand, WatchArgs},
++    component::ComponentCommand,
++    db::DbCommand,
++    inbox::InboxCommand,
++    label::LabelCommand,
++    loop_::LoopCommand,
++    project::ProjectCommand,
++    release::ReleaseCommand,
++    review::ReviewCommand,
++    sprint::SprintCommand,
++    task::TaskCommand,
++    vcs::VcsCommand,
++    workspace::WorkspaceCommand,
++};
++use crate::output;
++
++/// atm, the Agentic Task Manager's command line: its commands, by group. `atm <command> --help` describes one.
++///
++/// Every command takes --json (-j) and --dry-run (-n), anywhere on the line. atm --dir PATH <command> runs as if
++/// started in PATH.
++#[derive(Debug, Parser)]
++#[command(
++    name = "atm",
++    disable_version_flag = true,
++    disable_help_subcommand = true
++)]
++pub struct Cli {
++    /// Print result as JSON
++    #[arg(short = 'j', long = "json", global = true)]
++    pub json: bool,
++
++    /// Don't execute, just show what would be done
++    #[arg(short = 'n', long = "dry-run", global = true)]
++    dry_run: bool,
++
++    /// When to style the output: auto (on a terminal, without NO_COLOR), always or never
++    #[arg(
++        long = "color",
++        global = true,
++        value_enum,
++        default_value_t,
++        value_name = "WHEN",
++        hide_possible_values = true,
++        hide_default_value = true
++    )]
++    pub color: output::ColorMode,
++
++    #[command(subcommand)]
++    command: Command,
++}
++
++#[derive(Debug, Subcommand)]
++#[allow(clippy::large_enum_variant)] // reason: the command line is parsed once per process, so its size doesn't matter
++enum Command {
++    /// Task lifecycle commands
++    #[command(subcommand)]
++    Task(TaskCommand),
++    /// The work loop
++    #[command(subcommand)]
++    Loop(LoopCommand),
++    /// Claim lifecycle
++    #[command(subcommand)]
++    Claim(ClaimCommand),
++    /// Code reviews recorded in the project (CR-1, CR-2, …): open, comment, reply, decide
++    #[command(subcommand)]
++    Review(ReviewCommand),
++    /// Version control integration
++    #[command(subcommand)]
++    Vcs(VcsCommand),
++    /// Release management
++    #[command(subcommand)]
++    Release(ReleaseCommand),
++    /// Component management
++    #[command(subcommand)]
++    Component(ComponentCommand),
++    /// The tasks' labels
++    #[command(subcommand)]
++    Label(LabelCommand),
++    /// The project's inbox: what a person notes for later, triaged into tasks (IN-1, IN-2, …)
++    #[command(subcommand)]
++    Inbox(InboxCommand),
++    /// Project-level config
++    #[command(subcommand)]
++    Project(ProjectCommand),
++    /// Sprint management
++    #[command(subcommand)]
++    Sprint(SprintCommand),
++    /// The workspaces: named lists of projects the dashboard shows
++    #[command(subcommand)]
++    Workspace(WorkspaceCommand),
++    /// The task files' maintenance
++    #[command(subcommand)]
++    Db(DbCommand),
++    /// Validate tasks.json: schema, vocabularies, dependencies.
++    Doctor {
++        /// Also warn about missing files
++        #[arg(long)]
++        files: bool,
++    },
++    /// Run the dashboard server in the background.
++    Service {
++        /// start, stop or status
++        #[arg(default_value = "start", value_parser = ["start", "stop", "status"])]
++        action: String,
++        /// Also open the dashboard in the browser
++        #[arg(long)]
++        open: bool,
++        /// Show all projects overview
++        #[arg(long)]
++        all: bool,
++        /// The port to try first
++        #[arg(long, default_value_t = atm_common::dashboard::DEFAULT_PORT)]
++        port: u16,
++        /// The project to show
++        #[arg(long)]
++        dir: Option<String>,
++        /// Only restart if dashboard is older
++        #[arg(long)]
++        refresh: bool,
++    },
++    /// The dashboard server itself (what `atm service` starts).
++    #[command(name = "_serve", hide = true)]
++    Serve {
++        /// The user's atm folder
++        home: PathBuf,
++        /// The first port to try
++        port: u16,
++    },
++    /// Print the line that turns on shell completion (add it to your shell's startup file).
++    Completion {
++        /// bash, zsh, fish or powershell
++        #[arg(value_enum)]
++        shell: commands::completion::Shell,
++    },
++    /// Install atm's skills where your agent harnesses read them (Claude Code, Codex, Copilot, Cursor, OpenCode,
++    /// Gemini CLI, Antigravity)
++    #[command(subcommand)]
++    Agents(AgentsCommand),
++    /// Show the list of commands.
++    Help,
++    /// Reference for agents, for this version of atm: the rules, the commands, the states, claims, the task fields.
++    Docs {
++        /// The topic to print; without one, the list of topics
++        topic: Option<String>,
++    },
++    /// Print atm's version.
++    Version,
++    /// Hold the task folder's lock for a while (for the lock's tests).
++    #[command(name = "_lock-test", hide = true)]
++    LockTest {
++        /// How long to hold it, in seconds
++        #[arg(default_value_t = 0.0)]
++        seconds: f64,
++    },
++    /// Renew a claim while a shell lives (what `atm claim hold` leaves behind).
++    #[command(name = "_claim-watch", hide = true)]
++    ClaimWatch(WatchArgs),
++}
++
++impl Command {
++    /// Whether its `--agent` is a filter, not who runs it (ATM-679, audit C13): `task list --agent`, the old name of
++    /// `--started-by`. Its caller is the one running it, whose claims it renews.
++    fn agent_is_a_filter(&self) -> bool {
++        matches!(self, Command::Task(commands::task::TaskCommand::List(_)))
++    }
++
++    /// Whether running it renews the caller's own claims (T-439): not the commands that work on no project, nor the
++    /// heartbeat and the watcher, which renew their own.
++    fn renews_claims(&self) -> bool {
++        self.refreshes_server() && !matches!(self, Command::Claim(ClaimCommand::Heartbeat { .. }))
++    }
++
++    /// Whether an agent running it is reminded that it isn't watching its reviews (ATM-642): the commands it works
++    /// with, not the watch or a wait on a review (they are the watching), nor the hook's heartbeat.
++    fn reminds_to_watch(&self) -> bool {
++        self.renews_claims() && !matches!(self, Command::Review(ReviewCommand::Listen(_)))
++    }
++
++    /// Whether running it first brings an outdated dashboard server along (after an update, the first atm command
++    /// restarts it on the new dashboard): every command that works on a project, the hook's heartbeat too.
++    fn refreshes_server(&self) -> bool {
++        !matches!(
++            self,
++            Command::Docs { .. }
++                | Command::Version
++                | Command::Help
++                | Command::Completion { .. }
++                | Command::LockTest { .. }
++                | Command::ClaimWatch(_)
++                | Command::Service { .. }
++                | Command::Serve { .. }
++                | Command::Db(DbCommand::MergeDriver { .. })
++        )
++    }
++}
++
++/// Every atm command an agent runs renews that agent's live claims, so they last while it works, in any harness, with
++/// no hook (T-439, docs/porting-to-rust.md §4). As `claim heartbeat --auto`: only claims whose last renewal is ten
++/// minutes old, so most commands only read. Not for a command run as someone else (`--agent`), and never in the way of
++/// the command itself: in a folder of its own, so the command opens its project afresh.
++fn renew_own_claims(folder: &mut commands::WorkingFolder) {
++    // No project here, or one atm can't read: the command says so itself
++    if let Ok(project) = folder.project_as(None) {
++        let _ = atm_lib::claims::renew_due_claims(project);
++    }
++}
++
++/// An error as `--json` reports it, on stderr.
++#[derive(serde::Serialize)]
++struct ErrorAnswer<'a> {
++    error: &'a str,
++    code: u8,
++}
++
++/// An error as atm reports it: `atm: <message>` on stderr, or `{"error", "code"}` with `--json`.
++fn report(message: &str, code: u8, as_json: bool) {
++    if as_json {
++        // Exactly, as print_json prints
++        output::err(
++            &(to_json(&ErrorAnswer {
++                error: message,
++                code,
++            }) + "\n"),
++        );
++    } else {
++        eprintln!("atm: {message}");
++    }
++}
++
++/// `atm --dir PATH <command> …` (or `--dir=PATH`, T-351): the folder to run in, and the rest. Only before the
++/// command: `atm service --dir PATH` keeps its own meaning.
++pub fn leading_dir(args: &[OsString]) -> (Option<OsString>, &[OsString]) {
++    match args.first() {
++        Some(first) if first == "--dir" => (
++            Some(args.get(1).cloned().unwrap_or_default()),
++            args.get(2..).unwrap_or(&[]),
++        ),
++        Some(first) if first.to_string_lossy().starts_with("--dir=") => (
++            Some(OsString::from(&first.to_string_lossy()["--dir=".len()..])),
++            &args[1..],
++        ),
++        _ => (None, args),
++    }
++}
++
++/// Whether the line asks for JSON (`--json` or `-j` before any `--`): errors are reported as JSON then, even those
++/// clap finds before it knows the options.
++fn wants_json(args: &[OsString]) -> bool {
++    args.iter()
++        .take_while(|a| *a != "--")
++        .any(|a| a == "--json" || a == "-j")
++}
++
++/// What clap found wrong with the line, in clap's words, as atm reports errors: `atm: <message>` and clap's tip and
++/// usage line on stderr, or `{"error", "code"}` with `--json`. Help (`--help`, or a command or group given without
++/// what it needs, `atm` alone) goes to stdout. Returns the exit code: 0 for help, else 2.
++fn parse_error(e: &clap::Error, as_json: bool) -> u8 {
++    match e.kind() {
++        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
++            let _ = e.print();
++            return 0;
++        }
++        ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
++            print!("{}", e.render());
++            return 0;
++        }
++        _ => {}
++    }
++    let rendered = e.render().to_string();
++    let text = rendered.strip_prefix("error: ").unwrap_or(&rendered);
++    if as_json {
++        // The message without the tip and the usage: its first paragraph, on one line
++        let first = text.split("\n\n").next().unwrap_or_default();
++        let message: Vec<&str> = first
++            .lines()
++            .map(str::trim)
++            .filter(|l| !l.is_empty())
++            .collect();
++        report(&message.join(" "), 2, true);
++    } else {
++        eprint!("atm: {text}");
++    }
++    2
++}
++
++/// The command tree, as clap parses it and shell completion reads it: the derived tree, with no `help` subcommand in
++/// any group (`atm help` is atm's own) and atm's values completed (task IDs, sprints, statuses, …).
++pub fn cli_command() -> clap::Command {
++    commands::completion::settle(Cli::command(), "")
++}
++
++/// The folder atm runs in: the current one, `--dir`'s when it gave one (`refused_dir` when it isn't a folder atm could
++/// go into), on Windows in its real, long form (no 8.3 short names), as the project's root is (atm-common's
++/// `pathtext::real`). Else the exit code, the refusal reported.
++///
++/// # Errors
++/// 2 for `--dir` refused, 1 when the current folder can't be read.
++pub fn working_folder(
++    args: &[OsString],
++    refused_dir: Option<&OsStr>,
++    current: std::io::Result<PathBuf>,
++) -> Result<PathBuf, u8> {
++    let as_json = wants_json(args);
++    if let Some(target) = refused_dir {
++        let message = format!("--dir: no folder '{}'", target.to_string_lossy());
++        report(&message, 2, as_json);
++        return Err(2);
++    }
++    current
++        .map(|cwd| atm_common::pathtext::real(&cwd))
++        .map_err(|e| {
++            report(&format!("can't read the current folder: {e}"), 1, as_json);
++            1
++        })
++}
++
++/// The command line `args` as clap reads it, else the exit code, what clap found wrong reported ([`parse_error`]).
++///
++/// # Errors
++/// 0 for help asked for, 2 for a line atm can't read.
++pub fn parse(args: &[OsString]) -> Result<Cli, u8> {
++    cli_command()
++        .try_get_matches_from(std::iter::once(OsString::from("atm")).chain(args.iter().cloned()))
++        .and_then(|matches| Cli::from_arg_matches(&matches))
++        .map_err(|e| parse_error(&e, wants_json(args)))
++}
++
++/// Run `cli`, read from `args`, in `folder`: its exit code. Around the command, never in its way: an outdated dashboard
++/// server brought along, an agent's session refused when it acts as a person, the caller's due claims renewed, and an
++/// agent reminded to watch its reviews.
++pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) -> u8 {
++    let as_json = wants_json(args);
++    let ctx = Context {
++        json: cli.json,
++        dry_run: cli.dry_run,
++    };
++    if cli.command.refreshes_server()
++        && let Ok(runtime) = folder.runtime()
++    {
++        let _ = commands::maintenance::DashboardService::of(runtime).refresh();
++    }
++    // Run as someone else: `--agent`, unless the command's `--agent` is a filter (ATM-679)
++    let other = as_someone_else(args) && !cli.command.agent_is_a_filter();
++    // An agent harness's session never acts as a person (ATM-660): `--agent` (unless it is a filter) or ATM_AGENT
++    let named = agent_arg(args).filter(|_| !cli.command.agent_is_a_filter());
++    if let Ok(runtime) = folder.runtime()
++        && let Err(error) = atm_lib::actor::check_named(runtime, named.as_deref(), folder.path())
++    {
++        report(&error.to_string(), error.code(), as_json);
++        return error.code();
++    }
++    if cli.command.renews_claims() && !other {
++        renew_own_claims(&mut folder.elsewhere(folder.path()));
++    }
++    let reminds = cli.command.reminds_to_watch() && !other;
++    let code = match dispatch(cli.command, ctx, folder) {
++        Ok(code) => code,
++        Err(error) => {
++            let message = folder.elsewhere(folder.path()).labeled(&error.to_string());
++            report(&message, error.code(), as_json);
++            error.code()
++        }
++    };
++    if reminds {
++        remind_to_watch(&mut folder.elsewhere(folder.path()));
++    }
++    code
++}
++
++/// An agent that runs a command with a review of its work open and no watch of its reviews running is told so, once
++/// in a while, on stderr (ATM-642, `review_listen::reminder`): comments, pokes and decisions would go unseen. After
++/// the command, so its own output comes first; never with `--agent` (run as someone else), never in its way.
++fn remind_to_watch(folder: &mut commands::WorkingFolder) {
++    let Ok(me) = folder.actor(None) else {
++        return;
++    };
++    if let Ok(project) = folder.project() {
++        if let Some(line) = atm_lib::review_listen::reminder(project, &me) {
++            eprintln!("atm: {line}");
++        }
++        // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went
++        // to a file it never opened are still in front of it
++        if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
++            eprintln!("atm: {line}");
++        }
++    }
++}
++
++/// Whether a command is run as someone else (`--agent`, before any `--`); the caller decides from the parsed command
++/// whether its `--agent` is a filter instead ([`Command::agent_is_a_filter`]).
++fn as_someone_else(args: &[OsString]) -> bool {
++    agent_arg(args).is_some()
++}
++
++/// The name `--agent` gives (before any `--`): `--agent NAME` or `--agent=NAME`; an empty one when it has none.
++fn agent_arg(args: &[OsString]) -> Option<String> {
++    let args: Vec<String> = args
++        .iter()
++        .take_while(|a| *a != "--")
++        .map(|a| a.to_string_lossy().into_owned())
++        .collect();
++    args.iter().enumerate().find_map(|(i, a)| {
++        if a == "--agent" {
++            Some(args.get(i + 1).cloned().unwrap_or_default())
++        } else {
++            a.strip_prefix("--agent=").map(String::from)
++        }
++    })
++}
++
++/// Run one command in `cwd`: its exit code when it ends without an error (`agents install` ends with 1 when it left a
++/// folder alone, `loop next` with 3 when no task is available).
++fn dispatch(
++    command: Command,
++    ctx: Context,
++    folder: &mut commands::WorkingFolder,
++) -> Result<u8, Error> {
++    match command {
++        Command::Task(command) => commands::task::run(command, ctx, folder).map(|()| 0),
++        Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
++        Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
++        Command::Workspace(command) => commands::workspace::run(command, ctx, folder).map(|()| 0),
++        Command::Release(command) => commands::release::run(command, ctx, folder).map(|()| 0),
++        Command::Component(command) => commands::component::run(command, ctx, folder).map(|()| 0),
++        Command::Label(command) => commands::label::run(command, ctx, folder).map(|()| 0),
++        Command::Inbox(command) => commands::inbox::run(command, ctx, folder).map(|()| 0),
++        Command::Loop(command) => commands::loop_::run(command, ctx, folder),
++        Command::Claim(command) => commands::claim::run(command, ctx, folder).map(|()| 0),
++        Command::Review(command) => commands::review::run(command, ctx, folder),
++        Command::Vcs(command) => commands::vcs::run(command, ctx, folder).map(|()| 0),
++        Command::Db(command) => commands::db::run(command, ctx, folder),
++        Command::Doctor { files } => commands::maintenance::doctor(files, ctx, folder),
++        Command::Service {
++            action,
++            open,
++            all,
++            port,
++            dir,
++            refresh,
++        } => {
++            let args = commands::maintenance::ServiceArgs {
++                action,
++                open,
++                all,
++                port,
++                dir,
++                refresh,
++            };
++            commands::maintenance::service(&args, ctx, folder).map(|()| 0)
++        }
++        Command::Serve { home, port } => Ok(commands::maintenance::serve(&home, port)),
++        Command::Agents(command) => commands::agents::run(command, ctx, folder),
++        Command::Help => {
++            print!("{}", cli_command().render_long_help());
++            Ok(0)
++        }
++        Command::Completion { shell } => {
++            println!("{}", shell.activation());
++            Ok(0)
++        }
++        Command::Docs { topic } => commands::meta::docs(topic.as_deref(), ctx).map(|()| 0),
++        Command::Version => {
++            commands::meta::version(ctx);
++            Ok(0)
++        }
++        Command::LockTest { seconds } => folder
++            .project()
++            .and_then(|p| commands::db::maintenance(p))
++            .and_then(|m| m.hold_lock_for_test(seconds))
++            .map(|()| 0),
++        Command::ClaimWatch(args) => {
++            commands::claim::watch(&args, folder);
++            Ok(0)
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-cli/src/tests.rs b/crates/atm-cli/src/cli/tests.rs
+similarity index 57%
+rename from crates/atm-cli/src/tests.rs
+rename to crates/atm-cli/src/cli/tests.rs
+index 9bac40cd..2a69cba3 100644
+--- a/crates/atm-cli/src/tests.rs
++++ b/crates/atm-cli/src/cli/tests.rs
+@@ -3,6 +3,8 @@
+ //! parse error and an error are reported, and the claims renewed and the reminder given around a command, in a folder
+ //! in memory (ATM-927). The process itself (its arguments, current folder, exit code and stack) is the CLI suite's.
+ 
++use std::path::Path;
++
+ use serde_json::json;
+ 
+ use super::*;
+@@ -219,6 +221,81 @@ fn a_command_renews_its_callers_due_claims() {
+     assert_eq!(printed_err(), "");
+ }
+ 
++/// The folder atm runs in: the current one, in its real form; `--dir` refused, or a current folder that can't be read,
++/// reported (as JSON with `--json`) with its exit code
++#[test]
++fn atm_runs_in_the_current_folder_or_says_why_not() {
++    let here = std::env::temp_dir();
++    assert_eq!(
++        working_folder(&args(&["version"]), None, Ok(here.clone())),
++        Ok(atm_common::pathtext::real(&here))
++    );
++    let refused = working_folder(&args(&["version"]), Some(OsStr::new("x")), Ok(here.clone()));
++    assert_eq!(
++        (refused, printed_err()),
++        (Err(2), "atm: --dir: no folder 'x'\n".into())
++    );
++    let refused = working_folder(&args(&["-j", "version"]), Some(OsStr::new("")), Ok(here));
++    let answer: serde_json::Value = serde_json::from_str(&printed_err()).unwrap();
++    assert_eq!(
++        (refused, answer),
++        (Err(2), json!({"error": "--dir: no folder ''", "code": 2}))
++    );
++    let gone = std::io::Error::from(std::io::ErrorKind::NotFound);
++    assert_eq!(working_folder(&args(&["version"]), None, Err(gone)), Err(1));
++    assert!(printed_err().starts_with("atm: can't read the current folder: "));
++}
++
++/// The line clap reads, else its exit code: 2 for a line atm can't read, 0 for help asked for
++#[test]
++fn a_line_is_parsed_or_ends_with_its_exit_code() {
++    assert!(matches!(parse(&args(&["-j", "version"])), Ok(cli) if cli.json));
++    assert!(matches!(parse(&args(&["nope"])), Err(2)));
++    assert!(printed_err().starts_with("atm: unrecognized subcommand 'nope'"));
++    // Help printed by clap itself, as it is asked for
++    assert!(matches!(parse(&args(&["--help"])), Err(0)));
++}
++
++/// A line run in a folder: its command's exit code, its error reported as text or as JSON with its code
++#[test]
++fn a_command_ends_with_its_exit_code_and_its_error_reported() {
++    let run_line = |words: &[&str], folder: &mut commands::WorkingFolder| {
++        let line = args(words);
++        let cli = parse(&line).unwrap_or_else(|code| panic!("{words:?}: {code}"));
++        run(cli, &line, folder)
++    };
++    let mut f = folder(json!([]), json!([]), json!({}));
++    assert_eq!(run_line(&["version"], &mut f), 0);
++    assert_eq!(printed(), format!("{}\n", atm_common::VERSION));
++    assert_eq!(run_line(&["loop", "next"], &mut f), 3, "no task available");
++    let _ = printed();
++    let code = run_line(&["task", "details", "T-9"], &mut f);
++    assert_ne!(code, 0);
++    assert!(printed_err().starts_with("atm: "));
++    let code = run_line(&["task", "details", "T-9", "--json"], &mut f);
++    let answer: serde_json::Value = serde_json::from_str(&printed_err()).unwrap();
++    assert_eq!(answer["code"], json!(code));
++}
++
++/// An agent harness's session can't run a command as a person (ATM-660), but may filter by one
++#[test]
++fn an_agents_session_is_refused_a_persons_name() {
++    let memory =
++        atm_lib::runtime::MemoryRuntime::of(atm_lib::MemoryStore::without_data()).in_environment(
++            atm_common::FakeEnvironment::of(&[("CLAUDE_CODE_SESSION_ID", "abc")]),
++        );
++    let mut f = commands::WorkingFolder::with(
++        Path::new("/no/project/here"),
++        memory.runtime(),
++        memory.open("p1"),
++    );
++    let line = args(&["task", "state", "T-1", "done", "--agent", "Hakan"]);
++    assert_eq!(run(parse(&line).unwrap(), &line, &mut f), 2);
++    assert!(printed_err().starts_with("atm: claude:abc is an agent's session"));
++    let line = args(&["task", "list", "--agent", "Hakan"]);
++    assert_eq!(run(parse(&line).unwrap(), &line, &mut f), 0, "a filter");
++}
++
+ /// ATM-642: a person is never reminded, nor anyone where there is no project; an agent with nothing open and nothing
+ /// unread is told nothing
+ #[test]
+@@ -234,3 +311,91 @@ fn only_an_agent_with_something_to_watch_is_reminded() {
+     remind_to_watch(&mut folder(json!([]), json!([]), json!({})));
+     assert_eq!(printed_err(), "");
+ }
++
++/// ATM-642, ATM-708: an agent with a review of its work open, and no watch, is reminded after its command, and told
++/// of what a person said that it hasn't read
++#[test]
++fn an_agent_with_an_open_review_and_no_watch_is_reminded() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let mut f = crate::commands::test_project::folder_with_review(&dir);
++    let listing = args(&["task", "list"]);
++    assert_eq!(run(parse(&listing).unwrap(), &listing, &mut f), 0);
++    let told = printed_err();
++    assert!(
++        told.starts_with("atm: you aren't watching your reviews (1 open: CR-1)"),
++        "{told}"
++    );
++    let line = args(&[
++        "review",
++        "comment",
++        "CR-1",
++        "--body",
++        "Why?",
++        "--agent",
++        crate::commands::test_project::PERSON,
++    ]);
++    assert_eq!(run(parse(&line).unwrap(), &line, &mut f), 0);
++    let _ = (printed(), printed_err());
++    assert_eq!(run(parse(&listing).unwrap(), &listing, &mut f), 0);
++    let told = printed_err();
++    assert!(
++        told.starts_with("atm: 1 unread about your work"),
++        "not reminded again so soon: {told}"
++    );
++}
++
++/// Each command group reaches its command: a line of each, read-only, run on a project in memory ends with its exit
++/// code and prints what its command prints, or refuses as it does. Not here: `serve` (a server till it is stopped)
++/// and `_claim-watch` (a watcher till its shell ends), which the CLI suite runs
++#[test]
++fn each_command_reaches_its_own() {
++    let mut f = folder(
++        json!([{"id": "T-1", "name": "One", "type": "feature", "status": "todo"}]),
++        json!([]),
++        json!({}),
++    );
++    for (words, code, prints) in [
++        (&["task", "list"][..], 0, "T-1"),
++        (&["project", "status"], 0, "1"),
++        (&["sprint", "list"], 0, ""),
++        (&["release", "list"], 0, ""),
++        (&["component", "list"], 0, ""),
++        (&["label", "rename", "ui", "web", "--dry-run"], 0, ""),
++        (&["inbox", "list"], 0, ""),
++        (&["loop", "next"], 0, "T-1"),
++        (&["claim", "list"], 0, ""),
++        (&["review", "list"], 0, ""),
++        (&["workspace", "list"], 0, "default"),
++        (
++            &[
++                "vcs",
++                "pr",
++                "T-1",
++                "--number",
++                "3",
++                "--url",
++                "https://example.com/pr/3",
++                "--dry-run",
++            ],
++            0,
++            "",
++        ),
++        (&["db", "archive", "--dry-run"], 0, ""),
++        (&["doctor"], 0, ""),
++        (&["agents", "status"], 0, ""),
++        (&["version"], 0, atm_common::VERSION),
++        (&["service", "status"], 0, ""),
++        (&["_lock-test"], 2, "no task files to maintain"),
++        (&["docs"], 0, "rules"),
++        (&["help"], 0, "Usage"),
++        (&["completion", "zsh"], 0, "atm"),
++    ] {
++        let line = args(words);
++        let cli = parse(&line).unwrap_or_else(|c| panic!("{words:?}: {c}"));
++        let ended = run(cli, &line, &mut f);
++        let (out, err) = crate::output::printed();
++        let out = out + &err;
++        assert_eq!(ended, code, "{words:?}: {out}");
++        assert!(out.contains(prints), "{words:?}: {out}");
++    }
++}
+diff --git a/crates/atm-cli/src/commands.rs b/crates/atm-cli/src/commands.rs
+index dc51410c..f8d44104 100644
+--- a/crates/atm-cli/src/commands.rs
++++ b/crates/atm-cli/src/commands.rs
+@@ -54,12 +54,19 @@ pub struct WorkingFolder<'a> {
+     path: &'a std::path::Path,
+     /// The atm it runs in, as its configuration has it, loaded when first needed; a unit test's
+     runtime: std::cell::OnceCell<atm_lib::AtmRuntime>,
++    /// Where its project is, as its runtime opens it: the folder's, but a unit test's project in memory
++    address: atm_common::ProjectAddress,
+     project: Option<atm_lib::Project>,
+     /// Who runs atm here, once asked: `ATM_AGENT`, the agent harness's session, git's user
+     /// ([`atm_lib::actor::agent_identity`]); in a unit test, its project's actor
+     runner: Option<atm_common::Actor>,
++    /// What the command was given on its standard input, once asked
++    input: std::cell::OnceCell<String>,
+ }
+ 
++/// The most of a command's standard input read (a harness's hook's JSON; ATM-708).
++pub const INPUT_BYTES: u64 = 1024 * 1024;
++
+ impl<'a> WorkingFolder<'a> {
+     /// The folder at `path`, its runtime not loaded and its project not opened yet.
+     #[must_use]
+@@ -67,8 +74,10 @@ impl<'a> WorkingFolder<'a> {
+         Self {
+             path,
+             runtime: std::cell::OnceCell::new(),
++            address: atm_common::ProjectAddress::of_folder(path),
+             project: None,
+             runner: None,
++            input: std::cell::OnceCell::new(),
+         }
+     }
+ 
+@@ -82,8 +91,12 @@ impl<'a> WorkingFolder<'a> {
+         Self {
+             path,
+             runtime: std::cell::OnceCell::from(runtime),
++            address: project
++                .address()
++                .unwrap_or_else(|| atm_common::ProjectAddress::of_folder(path)),
+             runner: project.actor().cloned(),
+             project: Some(project),
++            input: std::cell::OnceCell::new(),
+         }
+     }
+ 
+@@ -97,8 +110,10 @@ impl<'a> WorkingFolder<'a> {
+         Self {
+             path,
+             runtime: std::cell::OnceCell::from(runtime),
++            address: atm_common::ProjectAddress::of_folder(path),
+             project: None,
+             runner: Some(runner),
++            input: std::cell::OnceCell::new(),
+         }
+     }
+ 
+@@ -141,7 +156,7 @@ impl<'a> WorkingFolder<'a> {
+     pub fn project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
+         let project = match self.project.take() {
+             Some(project) => project,
+-            None => self.open(self.path, false)?,
++            None => self.runtime()?.open_project(&self.address, false)?,
+         };
+         Ok(self.project.insert(project))
+     }
+@@ -154,7 +169,7 @@ impl<'a> WorkingFolder<'a> {
+     pub fn tolerant_project(&mut self) -> atm_common::Result<&mut atm_lib::Project> {
+         let project = match self.project.take() {
+             Some(project) => project,
+-            None => self.open(self.path, true)?,
++            None => self.runtime()?.open_project(&self.address, true)?,
+         };
+         Ok(self.project.insert(project))
+     }
+@@ -167,14 +182,57 @@ impl<'a> WorkingFolder<'a> {
+         Ok(self.runtime()?.workspaces())
+     }
+ 
+-    /// Who a command run here works as: `agent` when it names one (`--agent`), else whoever runs atm here.
+-    pub fn actor(&mut self, agent: Option<&str>) -> atm_common::Actor {
++    /// Who a command run here works as: `agent` when it names one (`--agent`), else whoever runs atm here, as its
++    /// runtime's environment and git say.
++    ///
++    /// # Errors
++    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
++    pub fn actor(&mut self, agent: Option<&str>) -> atm_common::Result<atm_common::Actor> {
+         if let Some(agent) = agent.filter(|a| !a.is_empty()) {
+-            return agent.into();
++            return Ok(agent.into());
++        }
++        if let Some(runner) = &self.runner {
++            return Ok(runner.clone());
++        }
++        let runner = atm_lib::actor::agent_identity(self.runtime()?, None, self.path);
++        Ok(self.runner.insert(runner).clone())
++    }
++
++    /// The folder at `path`, in the same atm, given the same input, its project not opened yet: what a command does in
++    /// another folder, or in this one afresh. Its project and who runs atm there are this folder's when it is this
++    /// one, else asked again.
++    #[must_use]
++    pub fn elsewhere<'b>(&self, path: &'b std::path::Path) -> WorkingFolder<'b> {
++        let here = path == self.path;
++        WorkingFolder {
++            path,
++            runtime: self.runtime.clone(),
++            address: if here {
++                self.address.clone()
++            } else {
++                atm_common::ProjectAddress::of_folder(path)
++            },
++            project: None,
++            runner: self.runner.clone().filter(|_| here),
++            input: self.input.clone(),
++        }
++    }
++
++    /// What the command was given on its standard input (a harness's hook's JSON), read the first time it is asked
++    /// for: at most [`INPUT_BYTES`], none from a terminal.
++    pub fn input(&self) -> &str {
++        self.input
++            .get_or_init(|| crate::standard_input::read(INPUT_BYTES))
++    }
++
++    /// The same, given `text` on its standard input.
++    #[cfg(test)]
++    #[must_use]
++    pub fn given_input(self, text: &str) -> Self {
++        Self {
++            input: std::cell::OnceCell::from(text.to_string()),
++            ..self
+         }
+-        self.runner
+-            .get_or_insert_with(|| atm_lib::actor::agent_identity(None, self.path))
+-            .clone()
+     }
+ 
+     /// Its project, opened now if it wasn't yet, worked on by [`Self::actor`].
+@@ -184,9 +242,9 @@ impl<'a> WorkingFolder<'a> {
+     pub fn project_as(&mut self, agent: Option<&str>) -> atm_common::Result<&mut atm_lib::Project> {
+         let project = match self.project.take() {
+             Some(project) => project,
+-            None => self.open(self.path, false)?,
++            None => self.runtime()?.open_project(&self.address, false)?,
+         };
+-        let actor = self.actor(agent);
++        let actor = self.actor(agent)?;
+         Ok(self.project.insert(project.with_actor(Some(actor))))
+     }
+ 
+diff --git a/crates/atm-cli/src/commands/claim.rs b/crates/atm-cli/src/commands/claim.rs
+index 9fb24bf7..b70127d7 100644
+--- a/crates/atm-cli/src/commands/claim.rs
++++ b/crates/atm-cli/src/commands/claim.rs
+@@ -1,7 +1,6 @@
+ //! `atm claim`: claims' lifecycle: list, heartbeat (with `--auto`, the
+ //! plugin's hook), and hold (T-437), whose watcher is this binary started detached (`atm _claim-watch`).
+ 
+-use std::io::{IsTerminal, Read};
+ use std::path::{Path, PathBuf};
+ 
+ use atm_common::{Actor, CommandLine, Error, Instant, Processes, Result, TaskId};
+@@ -159,16 +158,6 @@ struct HookCall {
+ }
+ 
+ impl HookCall {
+-    /// The call this hook's stdin tells of
+-    fn on_stdin() -> Self {
+-        let mut stdin = std::io::stdin();
+-        let mut text = String::new();
+-        if stdin.is_terminal() || stdin.read_to_string(&mut text).is_err() {
+-            return Self::default();
+-        }
+-        Self::read(&text)
+-    }
+-
+     /// The call `text` tells of
+     fn read(text: &str) -> Self {
+         let input = atm_lib::agent_hooks::HookInput::parse(text);
+@@ -181,18 +170,25 @@ impl HookCall {
+ 
+ /// `heartbeat --auto`, for a harness's hook after every tool call (CLI-6.2; the plugin's, before 0.33.0): renew this agent's live claims once
+ /// their last renewal is ten minutes old. It never prints and never fails, so a tool call is never disturbed.
+-fn auto_heartbeat(agent: Option<&str>, cwd: &Path) {
+-    let call = HookCall::on_stdin();
+-    let folder = call.folder.as_deref().filter(|p| p.is_dir()).unwrap_or(cwd);
+-    let env_agent = std::env::var("ATM_AGENT").is_ok_and(|a| !a.is_empty());
++fn auto_heartbeat(agent: Option<&str>, here: &WorkingFolder) {
++    let call = HookCall::read(here.input());
++    let folder = call
++        .folder
++        .as_deref()
++        .filter(|p| p.is_dir())
++        .unwrap_or(here.path());
++    let Ok(runtime) = here.runtime() else {
++        return;
++    };
++    let env_agent = runtime.environment().var("ATM_AGENT").is_some();
+     let actor = match call.session {
+         // The same identity atm commands get in that folder: a subagent in a linked worktree renews its own claims
+         Some(session) if agent.is_none_or(str::is_empty) && !env_agent => {
+-            session_identity(&session, folder)
++            session_identity(runtime, &session, folder)
+         }
+-        _ => agent_identity(agent, cwd),
++        _ => agent_identity(runtime, agent, here.path()),
+     };
+-    renew_due_claims_of(&actor, &mut WorkingFolder::new(folder));
++    renew_due_claims_of(&actor, &mut here.elsewhere(folder));
+ }
+ 
+ /// Renew `actor`'s claims due for it in `folder`'s project, which joins the default workspace if it hasn't. A folder
+@@ -225,7 +221,7 @@ fn heartbeat(
+         return Ok(());
+     }
+     if auto {
+-        auto_heartbeat(agent, folder.path());
++        auto_heartbeat(agent, folder);
+         return Ok(());
+     }
+     let Some(task_id) = task_id else {
+@@ -276,7 +272,7 @@ fn hold(args: &HoldArgs, task_id: &TaskId, ctx: Context, folder: &mut WorkingFol
+         );
+         return Ok(());
+     }
+-    let actor = folder.actor(args.agent.as_deref());
++    let actor = folder.actor(args.agent.as_deref())?;
+     // Renewed now, refused before anything else when it isn't the actor's
+     let renewed = renew_lease(folder.project_as(args.agent.as_deref())?, task_id, true)?;
+     let interval = args
+diff --git a/crates/atm-cli/src/commands/claim/tests.rs b/crates/atm-cli/src/commands/claim/tests.rs
+index f17ac904..69aade29 100644
+--- a/crates/atm-cli/src/commands/claim/tests.rs
++++ b/crates/atm-cli/src/commands/claim/tests.rs
+@@ -1,6 +1,6 @@
+ //! `atm claim` on a project in memory: the live claims and the time left on each, a lease renewed or refused, what a
+ //! hook's call tells and the claims its heartbeat renews, what `hold` checks before it starts a watcher, and the
+-//! watcher's time on the runtime's clock (starting it, a process of its own, and the hook's stdin are the CLI suite's).
++//! watcher's time on the runtime's clock, the hook's input given to the folder (its stdin is the CLI suite's).
+ 
+ use std::path::PathBuf;
+ use std::sync::Arc;
+@@ -327,6 +327,40 @@ fn the_hook_renews_only_its_agents_due_claims() {
+     assert_eq!(printed(), "");
+ }
+ 
++/// `heartbeat --auto` renews the claims of the session its hook's input names, of the agent `--agent` names before it,
++/// in the folder the input names; a folder there without a project renews nothing, and nothing is said
++#[test]
++fn the_hooks_heartbeat_renews_for_the_session_its_input_names() {
++    // Read afresh, as the heartbeat renewed them through a project of its own
++    let renewed = |f: &mut WorkingFolder, task: &str| {
++        f.elsewhere(f.path())
++            .project()
++            .unwrap()
++            .store()
++            .read_coordination()
++            .claim(&TaskId::parse(task).unwrap())
++            .is_some_and(|c| c.renewed_at().is_some())
++    };
++    let session = r#"{"session_id": "a", "hook_event_name": "PostToolUse"}"#;
++    let mut f = three().given_input(session);
++    claims(&mut f, &["heartbeat", "--auto"], TEXT).unwrap();
++    assert!(
++        renewed(&mut f, "T-1") && !renewed(&mut f, "T-2"),
++        "claude:a's"
++    );
++    let mut f = three().given_input(session);
++    claims(&mut f, &["heartbeat", "--auto", "--agent", "codex:b"], TEXT).unwrap();
++    assert!(
++        !renewed(&mut f, "T-1") && renewed(&mut f, "T-2"),
++        "codex:b's"
++    );
++    let elsewhere = atm_common::test_dir::TestDir::new();
++    let input = json!({"session_id": "a", "cwd": elsewhere.path()}).to_string();
++    let mut f = three().given_input(&input);
++    assert_eq!(claims(&mut f, &["heartbeat", "--auto"], TEXT).unwrap(), "");
++    assert!(!renewed(&mut f, "T-1"), "no project where the call ran");
++}
++
+ /// ATM-823: a refused renewal ends the watch; one that failed for another reason (the store busy, git slow) is
+ /// tried again, so a claim doesn't lapse during a long command over a moment's trouble
+ #[test]
+diff --git a/crates/atm-cli/src/commands/completion/tests.rs b/crates/atm-cli/src/commands/completion/tests.rs
+index d2f1b68a..dd1bcf64 100644
+--- a/crates/atm-cli/src/commands/completion/tests.rs
++++ b/crates/atm-cli/src/commands/completion/tests.rs
+@@ -131,7 +131,7 @@ fn candidates_carry_their_help_and_a_failure_is_nothing() {
+ /// `help` subcommands
+ #[test]
+ fn the_tree_is_settled_with_its_completers() {
+-    let tree = crate::cli_command();
++    let tree = crate::cli::cli_command();
+     let state = tree
+         .find_subcommand("task")
+         .and_then(|t| t.find_subcommand("state"))
+diff --git a/crates/atm-cli/src/commands/inbox.rs b/crates/atm-cli/src/commands/inbox.rs
+index fbc46c05..8d257240 100644
+--- a/crates/atm-cli/src/commands/inbox.rs
++++ b/crates/atm-cli/src/commands/inbox.rs
+@@ -321,7 +321,7 @@ struct ListOf<'a> {
+ /// or another registered one; `mine`, those the one asking added (from this project, to another's)
+ fn list(ctx: Context, folder: &mut WorkingFolder, of: &ListOf) -> Result<()> {
+     let listing = inbox::listing_of(of.state)?;
+-    let who = folder.actor(of.agent);
++    let who = folder.actor(of.agent)?;
+     let here = folder.project()?;
+     let from = match of.project {
+         Some(_) => Some(inbox::project_name(here)?),
+@@ -438,7 +438,7 @@ struct ReplyTo {
+ }
+ 
+ fn reply(ctx: Context, folder: &mut WorkingFolder, to: &ReplyTo) -> Result<()> {
+-    let actor = folder.actor(to.agent.as_deref());
++    let actor = folder.actor(to.agent.as_deref())?;
+     let here_key = inbox::key_of(folder.project()?)?;
+     let (id, reference, project) =
+         item_and_project(&to.item, to.project.as_deref(), here_key.as_ref())?;
+@@ -510,7 +510,7 @@ fn add_elsewhere(
+     agent: Option<&str>,
+ ) -> Result<()> {
+     let text = text_of(text, folder.path())?;
+-    let actor = folder.actor(agent);
++    let actor = folder.actor(agent)?;
+     let here = folder.project()?;
+     let from = inbox::project_name(here)?;
+     let mut there = other_project(here, &ProjectReference::parse(name)?)?.with_actor(Some(actor));
+diff --git a/crates/atm-cli/src/commands/review/listen.rs b/crates/atm-cli/src/commands/review/listen.rs
+index 67fbe8dd..c04db854 100644
+--- a/crates/atm-cli/src/commands/review/listen.rs
++++ b/crates/atm-cli/src/commands/review/listen.rs
+@@ -3,7 +3,7 @@
+ use clap::Subcommand;
+ 
+ use super::WaitTimeout;
+-use super::{Context, Error, Path, Result, WorkingFolder, print_json, reference, summary_line};
++use super::{Context, Error, Result, WorkingFolder, print_json, reference, summary_line};
+ 
+ /// The commands that listen to the reviews (in `atm review`'s list, ATM-711).
+ #[derive(Debug, Subcommand)]
+@@ -137,7 +137,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
+             peek: _,
+             hook: true,
+             agent,
+-        } => Ok(hook_inbox(folder.path(), agent.as_deref())),
++        } => Ok(hook_inbox(folder, agent.as_deref())),
+         ListenCommand::Inbox {
+             peek,
+             hook: false,
+@@ -163,24 +163,12 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
+     }
+ }
+ 
+-/// The most of Claude Code's hook input read from stdin.
+-pub(super) const HOOK_INPUT_BYTES: u64 = 1024 * 1024;
+-
+ /// `atm review inbox --hook` (ATM-708): Claude Code's hook. Its input on stdin names the session, its folder and the
+ /// event; the session's unread review events are its answer on stdout, read from then on: context for the agent
+ /// (`UserPromptSubmit`, `PostToolUse`), or its reply held (`Stop`). Always exit code 0 and nothing printed when there
+ /// is nothing to say, the input isn't Claude Code's, or the folder holds no project: a hook never stands in the way.
+-pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
+-    use std::io::Read;
+-    let mut text = String::new();
+-    if std::io::stdin()
+-        .take(HOOK_INPUT_BYTES)
+-        .read_to_string(&mut text)
+-        .is_err()
+-    {
+-        return 0;
+-    }
+-    let input = atm_lib::agent_hooks::HookInput::parse(&text);
++pub(super) fn hook_inbox(here: &WorkingFolder, agent: Option<&str>) -> u8 {
++    let input = atm_lib::agent_hooks::HookInput::parse(here.input());
+     let Some(event) = input.hook_event_name.as_deref() else {
+         return 0;
+     };
+@@ -190,19 +178,20 @@ pub(super) fn hook_inbox(cwd: &Path, agent: Option<&str>) -> u8 {
+     let folder = input
+         .cwd
+         .as_deref()
+-        .map_or_else(|| cwd.to_path_buf(), std::path::PathBuf::from);
+-    let Ok(project) = crate::commands::WorkingFolder::new(&folder).open(&folder, false) else {
++        .map_or_else(|| here.path().to_path_buf(), std::path::PathBuf::from);
++    let mut there = here.elsewhere(&folder);
++    let (Ok(runtime), Ok(project)) = (here.runtime(), there.project()) else {
+         return 0;
+     };
+     // The session's identity, as its own commands have it: from the input, as a hook's environment may not name it
+     let me = match (agent, input.session_id.as_deref()) {
+         (Some(agent), _) if !agent.is_empty() => atm_lib::reviews::Actor::from(agent),
+-        (_, Some(session)) if std::env::var("ATM_AGENT").map_or(true, |a| a.is_empty()) => {
+-            atm_lib::actor::session_identity(session, &folder)
++        (_, Some(session)) if runtime.environment().var("ATM_AGENT").is_none() => {
++            atm_lib::actor::session_identity(runtime, session, &folder)
+         }
+-        _ => atm_lib::actor::agent_identity(None, &folder),
++        _ => atm_lib::actor::agent_identity(runtime, None, &folder),
+     };
+-    let Ok(unread) = atm_lib::review_listen::inbox(&project, &me, true) else {
++    let Ok(unread) = atm_lib::review_listen::inbox(project, &me, true) else {
+         return 0;
+     };
+     if let Some(answer) = atm_lib::agent_hooks::hook_answer(event, &unread) {
+diff --git a/crates/atm-cli/src/commands/review/listen/tests.rs b/crates/atm-cli/src/commands/review/listen/tests.rs
+index c9a24e6f..69208d28 100644
+--- a/crates/atm-cli/src/commands/review/listen/tests.rs
++++ b/crates/atm-cli/src/commands/review/listen/tests.rs
+@@ -189,3 +189,43 @@ fn the_inbox_lists_what_is_unread_until_it_is_read() {
+     assert_eq!(line["body"], json!("Why?"));
+     assert_eq!(listen(&mut f, &["inbox"], JSON).1, "", "read");
+ }
++
++/// Claude Code's hook: what is unread for the session its input names is its answer, once, as context for the agent;
++/// an input that isn't a hook's, or an event the hook isn't for, gets no answer, with exit code 0 always
++#[test]
++fn the_hook_answers_what_is_unread_for_its_session() {
++    let dir = TestDir::new();
++    let (f, clock) = reviewed(&dir);
++    let input = json!({"session_id": "a", "hook_event_name": "PostToolUse"}).to_string();
++    let mut f = f.given_input(&input);
++    assert_eq!(
++        listen(&mut f, &["inbox"], TEXT).1,
++        "Nothing unread about your work.\n"
++    );
++    person_comments_meanwhile(&mut f, &clock, "Why?");
++    clock.pause(std::time::Duration::ZERO);
++    let (code, answer) = listen(&mut f, &["inbox", "--hook"], TEXT);
++    let answer: Value = serde_json::from_str(answer.trim_end()).unwrap();
++    let context = answer["hookSpecificOutput"]["additionalContext"]
++        .as_str()
++        .unwrap();
++    assert!(code == 0 && context.contains("Why?"), "{answer}");
++    assert_eq!(
++        listen(&mut f, &["inbox", "--hook"], TEXT),
++        (0, String::new()),
++        "read"
++    );
++    for input in [
++        "",
++        "not JSON",
++        r#"{"session_id": "a", "hook_event_name": "SessionStart"}"#,
++    ] {
++        let (f, _) = reviewed(&dir);
++        let mut f = f.given_input(input);
++        assert_eq!(
++            listen(&mut f, &["inbox", "--hook"], TEXT),
++            (0, String::new()),
++            "{input}"
++        );
++    }
++}
+diff --git a/crates/atm-cli/src/commands/review/tests.rs b/crates/atm-cli/src/commands/review/tests.rs
+index 02782166..efbaf9af 100644
+--- a/crates/atm-cli/src/commands/review/tests.rs
++++ b/crates/atm-cli/src/commands/review/tests.rs
+@@ -6,12 +6,11 @@
+ use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+-use super::super::test_project::{DRY, JSON, TEXT, command, printed, review_folder_in};
++use super::super::test_project::{
++    AGENT, DRY, JSON, PERSON, TEXT, command, folder_with_review, printed,
++};
+ use super::*;
+ 
+-const PERSON: &str = "Hakan Serce";
+-const AGENT: &str = super::super::test_project::AGENT;
+-
+ fn review(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
+     run(command::<ReviewCommand>(words), ctx, f)?;
+     Ok(printed())
+@@ -24,44 +23,10 @@ fn as_who(f: &mut WorkingFolder, words: &[&str], who: &str, ctx: Context) -> Res
+     review(f, &line, ctx)
+ }
+ 
+-/// A review of T-1 by the agent, waiting on the person: CR-1
+-fn with_review(dir: &TestDir) -> WorkingFolder<'_> {
+-    let mut f = review_folder_in(
+-        dir,
+-        serde_json::json!([
+-            {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT},
+-            {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
+-        ]),
+-    );
+-    let project = f.project().unwrap();
+-    reviews::store(project)
+-        .unwrap()
+-        .create_review(NewReview {
+-            title: "The change".into(),
+-            summary: "What it does.".into(),
+-            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+-            author: Some(Actor::from(AGENT)),
+-            reviewers: vec![Actor::from(PERSON)],
+-            status: Status::Waiting,
+-            first: NewRound {
+-                kind: RoundKind::Range {
+-                    base: "a".repeat(40),
+-                    head: "b".repeat(40),
+-                },
+-                submodule: None,
+-                files: Vec::new(),
+-                patch: reviews::Patch(String::new()),
+-                by: Actor::from(AGENT),
+-            },
+-        })
+-        .unwrap();
+-    f
+-}
+-
+ #[test]
+ fn a_review_shows_its_header_summary_rounds_and_chains() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     assert_eq!(
+         review(&mut f, &["show", "CR-1"], TEXT).unwrap(),
+         format!(
+@@ -87,7 +52,7 @@ fn a_review_shows_its_header_summary_rounds_and_chains() {
+ #[test]
+ fn a_comment_is_replied_to_edited_resolved_and_reopened() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     let said = as_who(
+         &mut f,
+         &["comment", "CR-1", "--body", "Why this?"],
+@@ -145,7 +110,7 @@ fn a_comment_is_replied_to_edited_resolved_and_reopened() {
+ #[test]
+ fn each_move_in_a_review_finds_it_first_so_a_dry_run_refuses_an_unknown_one() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     for (words, would) in [
+         (vec!["comment", "CR-1", "--body", "x"], "comment on CR-1"),
+         (vec!["poke", "CR-1"], "poke CR-1"),
+@@ -185,7 +150,7 @@ fn each_move_in_a_review_finds_it_first_so_a_dry_run_refuses_an_unknown_one() {
+ #[test]
+ fn a_person_s_poke_is_said_with_its_id_and_an_agent_s_refused() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     let poked = as_who(
+         &mut f,
+         &["poke", "CR-1", "--body", "Still there?"],
+@@ -203,7 +168,7 @@ fn a_person_s_poke_is_said_with_its_id_and_an_agent_s_refused() {
+ #[test]
+ fn a_review_names_more_tasks_or_fewer() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     assert_eq!(
+         review(&mut f, &["tasks", "CR-1", "--add", "T-2"], TEXT).unwrap(),
+         "CR-1: T-1, T-2\n"
+@@ -228,7 +193,7 @@ fn answer(text: &str) -> Value {
+ #[test]
+ fn each_move_in_a_review_answers_as_json() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     let commented = as_who(&mut f, &["comment", "CR-1", "--body", "Why?"], PERSON, JSON);
+     let commented = answer(&commented.unwrap());
+     let id = commented["comment"].as_str().unwrap().to_string();
+@@ -254,7 +219,7 @@ fn each_move_in_a_review_answers_as_json() {
+ #[test]
+ fn a_draft_is_said_by_where_it_goes_and_answers_as_json() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     let commented = as_who(&mut f, &["comment", "CR-1", "--body", "Why?"], AGENT, TEXT).unwrap();
+     let comment = commented
+         .trim_end()
+@@ -297,7 +262,7 @@ fn a_draft_is_said_by_where_it_goes_and_answers_as_json() {
+ #[test]
+ fn a_person_s_drafts_are_added_listed_changed_and_removed() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     assert_eq!(
+         as_who(&mut f, &["draft", "list", "CR-1"], PERSON, TEXT).unwrap(),
+         "CR-1: no drafts\n"
+@@ -381,7 +346,7 @@ fn a_person_s_drafts_are_added_listed_changed_and_removed() {
+ #[test]
+ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     assert_eq!(
+         review(&mut f, &["submit", "CR-1"], TEXT)
+             .unwrap_err()
+@@ -417,7 +382,7 @@ fn a_person_approves_or_sends_back_and_an_agent_s_own_review_is_refused() {
+ #[test]
+ fn a_review_closed_with_a_reason_says_so() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     assert_eq!(
+         as_who(
+             &mut f,
+@@ -437,7 +402,7 @@ fn a_review_closed_with_a_reason_says_so() {
+ #[test]
+ fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     let sent = ["submit", "CR-1", "--comment", "--body", "A look so far."];
+     assert_eq!(
+         as_who(&mut f, &sent, PERSON, TEXT).unwrap(),
+@@ -451,7 +416,7 @@ fn a_comment_decision_keeps_the_review_waiting_and_a_close_answers_as_json() {
+ #[test]
+ fn an_agent_s_inbox_of_the_reviews_with_nothing_new_says_so_or_prints_nothing_as_json() {
+     let dir = TestDir::new();
+-    let mut f = with_review(&dir);
++    let mut f = folder_with_review(&dir);
+     assert_eq!(
+         review(&mut f, &["inbox", "--peek"], TEXT).unwrap(),
+         "Nothing unread about your work.\n"
+diff --git a/crates/atm-cli/src/commands/test_project.rs b/crates/atm-cli/src/commands/test_project.rs
+index 978bc0de..5c252c17 100644
+--- a/crates/atm-cli/src/commands/test_project.rs
++++ b/crates/atm-cli/src/commands/test_project.rs
+@@ -245,6 +245,44 @@ pub fn review_folder_in_repository<'a>(
+     )
+ }
+ 
++/// Who reviews a test project's reviews.
++pub const PERSON: &str = "Hakan Serce";
++
++/// [`review_folder_in`], its project's T-1 in review by [`AGENT`] (CR-1, waiting on [`PERSON`]) and T-2 in progress.
++pub fn folder_with_review(dir: &TestDir) -> WorkingFolder<'_> {
++    use atm_lib::reviews::{self, Actor, NewReview, NewRound, RoundKind, Status};
++    let mut f = review_folder_in(
++        dir,
++        json!([
++            {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT},
++            {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
++        ]),
++    );
++    let project = f.project().expect("the project");
++    reviews::store(project)
++        .expect("its reviews")
++        .create_review(NewReview {
++            title: "The change".into(),
++            summary: "What it does.".into(),
++            tasks: vec![atm_common::TaskHandle::parse("T-1").expect("a task")],
++            author: Some(Actor::from(AGENT)),
++            reviewers: vec![Actor::from(PERSON)],
++            status: Status::Waiting,
++            first: NewRound {
++                kind: RoundKind::Range {
++                    base: "a".repeat(40),
++                    head: "b".repeat(40),
++                },
++                submodule: None,
++                files: Vec::new(),
++                patch: reviews::Patch(String::new()),
++                by: Actor::from(AGENT),
++            },
++        })
++        .expect("CR-1");
++    f
++}
++
+ /// An atm whose project `p1` holds `list` and keeps its reviews in memory on the test's clock.
+ fn reviews_in_memory(list: Value) -> MemoryRuntime {
+     let reviews =
+diff --git a/crates/atm-cli/src/commands/tests.rs b/crates/atm-cli/src/commands/tests.rs
+index 29006323..bf58091a 100644
+--- a/crates/atm-cli/src/commands/tests.rs
++++ b/crates/atm-cli/src/commands/tests.rs
+@@ -212,13 +212,13 @@ fn a_reference_resolves_to_its_tasks_id() {
+ #[test]
+ fn a_named_agent_works_on_it_and_otherwise_whoever_runs_atm_here() {
+     let mut f = folder(json!([]), json!([]), json!({}));
+-    assert_eq!(f.actor(None).to_string(), AGENT);
++    assert_eq!(f.actor(None).unwrap().to_string(), AGENT);
+     assert_eq!(
+-        f.actor(Some("")).to_string(),
++        f.actor(Some("")).unwrap().to_string(),
+         AGENT,
+         "an empty name names nobody"
+     );
+-    assert_eq!(f.actor(Some("codex:b")).to_string(), "codex:b");
++    assert_eq!(f.actor(Some("codex:b")).unwrap().to_string(), "codex:b");
+     let as_named = f.project_as(Some("codex:b")).unwrap();
+     assert_eq!(
+         as_named.actor().map(ToString::to_string),
+diff --git a/crates/atm-cli/src/integration_tests.rs b/crates/atm-cli/src/integration_tests.rs
+deleted file mode 100644
+index 5bd923e9..00000000
+--- a/crates/atm-cli/src/integration_tests.rs
++++ /dev/null
+@@ -1,24 +0,0 @@
+-//! The whole command line, run as `atm` runs it: the folder `--dir` names looked at, the output printed.
+-
+-use super::*;
+-
+-fn args(list: &[&str]) -> Vec<OsString> {
+-    list.iter().map(OsString::from).collect()
+-}
+-
+-#[test]
+-fn a_missing_folder_for_dir_is_a_usage_error() {
+-    assert_eq!(run(&args(&["--dir", "/no/such/folder", "version"])), 2);
+-    assert_eq!(run(&args(&["--dir", "", "version"])), 2);
+-}
+-
+-#[test]
+-fn an_unknown_command_is_a_usage_error() {
+-    assert_eq!(run(&args(&["no-such-command"])), 2);
+-    assert_eq!(run(&args(&["no-such-command", "--json"])), 2);
+-}
+-
+-#[test]
+-fn help_exits_zero() {
+-    assert_eq!(run(&args(&["--help"])), 0);
+-}
+diff --git a/crates/atm-cli/src/macros.rs b/crates/atm-cli/src/macros.rs
+new file mode 100644
+index 00000000..baf6e277
+--- /dev/null
++++ b/crates/atm-cli/src/macros.rs
+@@ -0,0 +1,19 @@
++//! Everything atm prints for people goes through `output::for_people`: no control character of task text reaches the
++//! terminal (`clean`, I30), and a task named by its UUID shows by its key (ATM-557). These shadow std's macros in the
++//! whole crate (this module comes first in `main.rs`, as macros are scoped by their place); JSON is printed as it is,
++//! through `output::out` too, which a unit test reads.
++
++macro_rules! println {
++    () => { crate::output::out("\n") };
++    ($($arg:tt)*) => { crate::output::out(&(crate::output::for_people(&::std::format!($($arg)*)) + "\n")) };
++}
++macro_rules! print {
++    ($($arg:tt)*) => { crate::output::out(&crate::output::for_people(&::std::format!($($arg)*))) };
++}
++macro_rules! eprintln {
++    () => { crate::output::err("\n") };
++    ($($arg:tt)*) => { crate::output::err(&(crate::output::for_people(&::std::format!($($arg)*)) + "\n")) };
++}
++macro_rules! eprint {
++    ($($arg:tt)*) => { crate::output::err(&crate::output::for_people(&::std::format!($($arg)*))) };
++}
+diff --git a/crates/atm-cli/src/main.rs b/crates/atm-cli/src/main.rs
+index 057a1219..2b16e3dc 100644
+--- a/crates/atm-cli/src/main.rs
++++ b/crates/atm-cli/src/main.rs
+@@ -1,539 +1,51 @@
+-//! The `atm` binary: the command tree of docs/improving-atm-cli-ergonomics.md, parsed with clap, rendered as text or
+-//! `--json`, with atm's exit codes. Its commands call atm-lib (which opens the project), never the store.
+-//!
+-//! Its layout is docs/porting-to-rust.md's (T-415). This file holds only the root of the tree, the options of the whole tree, the dispatch and the exit codes (§2); the commands are in `commands/`.
++//! The `atm` binary: the process around atm's command line ([`cli`]), its thread, arguments, current folder and
++//! output's settings. What it does with them is `cli`'s, unit-tested; this is the adapter the CLI suite runs.
+ 
+ // The doc comments on the commands, their arguments and options are their help text, shown as written: the lint's
+ // backticks would show too (`in_progress`, `ATM_AGENT`)
+ #![allow(clippy::doc_markdown)]
+ 
+-// Everything atm prints for people goes through `output::for_people`: no control character of task text reaches the
+-// terminal (`clean`, I30), and a task named by its UUID shows by its key (ATM-557). These shadow std's macros in the
+-// whole crate (defined before its modules, as macros are scoped by their place); JSON is printed as it is, through
+-// `output::out` too, which a unit test reads.
+-macro_rules! println {
+-    () => { crate::output::out("\n") };
+-    ($($arg:tt)*) => { crate::output::out(&(crate::output::for_people(&::std::format!($($arg)*)) + "\n")) };
+-}
+-macro_rules! print {
+-    ($($arg:tt)*) => { crate::output::out(&crate::output::for_people(&::std::format!($($arg)*))) };
+-}
+-macro_rules! eprintln {
+-    () => { crate::output::err("\n") };
+-    ($($arg:tt)*) => { crate::output::err(&(crate::output::for_people(&::std::format!($($arg)*)) + "\n")) };
+-}
+-macro_rules! eprint {
+-    ($($arg:tt)*) => { crate::output::err(&crate::output::for_people(&::std::format!($($arg)*))) };
+-}
+-
++#[macro_use]
++mod macros;
++mod cli;
+ mod commands;
+ mod option_file;
+ mod output;
++mod standard_input;
+ 
+ use std::ffi::OsString;
+-use std::path::{Path, PathBuf};
+ use std::process::ExitCode;
+ 
+-use atm_common::Error;
+-use atm_common::json_text::to_json;
+-use clap::error::ErrorKind;
+-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+-use commands::{
+-    Context,
+-    agents::AgentsCommand,
+-    claim::{ClaimCommand, WatchArgs},
+-    component::ComponentCommand,
+-    db::DbCommand,
+-    inbox::InboxCommand,
+-    label::LabelCommand,
+-    loop_::LoopCommand,
+-    project::ProjectCommand,
+-    release::ReleaseCommand,
+-    review::ReviewCommand,
+-    sprint::SprintCommand,
+-    task::TaskCommand,
+-    vcs::VcsCommand,
+-    workspace::WorkspaceCommand,
+-};
+-
+-/// atm, the Agentic Task Manager's command line: its commands, by group. `atm <command> --help` describes one.
+-///
+-/// Every command takes --json (-j) and --dry-run (-n), anywhere on the line. atm --dir PATH <command> runs as if
+-/// started in PATH.
+-#[derive(Debug, Parser)]
+-#[command(
+-    name = "atm",
+-    disable_version_flag = true,
+-    disable_help_subcommand = true
+-)]
+-struct Cli {
+-    /// Print result as JSON
+-    #[arg(short = 'j', long = "json", global = true)]
+-    json: bool,
+-
+-    /// Don't execute, just show what would be done
+-    #[arg(short = 'n', long = "dry-run", global = true)]
+-    dry_run: bool,
+-
+-    /// When to style the output: auto (on a terminal, without NO_COLOR), always or never
+-    #[arg(
+-        long = "color",
+-        global = true,
+-        value_enum,
+-        default_value_t,
+-        value_name = "WHEN",
+-        hide_possible_values = true,
+-        hide_default_value = true
+-    )]
+-    color: output::ColorMode,
+-
+-    #[command(subcommand)]
+-    command: Command,
+-}
+-
+-#[derive(Debug, Subcommand)]
+-#[allow(clippy::large_enum_variant)] // reason: the command line is parsed once per process, so its size doesn't matter
+-enum Command {
+-    /// Task lifecycle commands
+-    #[command(subcommand)]
+-    Task(TaskCommand),
+-    /// The work loop
+-    #[command(subcommand)]
+-    Loop(LoopCommand),
+-    /// Claim lifecycle
+-    #[command(subcommand)]
+-    Claim(ClaimCommand),
+-    /// Code reviews recorded in the project (CR-1, CR-2, …): open, comment, reply, decide
+-    #[command(subcommand)]
+-    Review(ReviewCommand),
+-    /// Version control integration
+-    #[command(subcommand)]
+-    Vcs(VcsCommand),
+-    /// Release management
+-    #[command(subcommand)]
+-    Release(ReleaseCommand),
+-    /// Component management
+-    #[command(subcommand)]
+-    Component(ComponentCommand),
+-    /// The tasks' labels
+-    #[command(subcommand)]
+-    Label(LabelCommand),
+-    /// The project's inbox: what a person notes for later, triaged into tasks (IN-1, IN-2, …)
+-    #[command(subcommand)]
+-    Inbox(InboxCommand),
+-    /// Project-level config
+-    #[command(subcommand)]
+-    Project(ProjectCommand),
+-    /// Sprint management
+-    #[command(subcommand)]
+-    Sprint(SprintCommand),
+-    /// The workspaces: named lists of projects the dashboard shows
+-    #[command(subcommand)]
+-    Workspace(WorkspaceCommand),
+-    /// The task files' maintenance
+-    #[command(subcommand)]
+-    Db(DbCommand),
+-    /// Validate tasks.json: schema, vocabularies, dependencies.
+-    Doctor {
+-        /// Also warn about missing files
+-        #[arg(long)]
+-        files: bool,
+-    },
+-    /// Run the dashboard server in the background.
+-    Service {
+-        /// start, stop or status
+-        #[arg(default_value = "start", value_parser = ["start", "stop", "status"])]
+-        action: String,
+-        /// Also open the dashboard in the browser
+-        #[arg(long)]
+-        open: bool,
+-        /// Show all projects overview
+-        #[arg(long)]
+-        all: bool,
+-        /// The port to try first
+-        #[arg(long, default_value_t = atm_common::dashboard::DEFAULT_PORT)]
+-        port: u16,
+-        /// The project to show
+-        #[arg(long)]
+-        dir: Option<String>,
+-        /// Only restart if dashboard is older
+-        #[arg(long)]
+-        refresh: bool,
+-    },
+-    /// The dashboard server itself (what `atm service` starts).
+-    #[command(name = "_serve", hide = true)]
+-    Serve {
+-        /// The user's atm folder
+-        home: PathBuf,
+-        /// The first port to try
+-        port: u16,
+-    },
+-    /// Print the line that turns on shell completion (add it to your shell's startup file).
+-    Completion {
+-        /// bash, zsh, fish or powershell
+-        #[arg(value_enum)]
+-        shell: commands::completion::Shell,
+-    },
+-    /// Install atm's skills where your agent harnesses read them (Claude Code, Codex, Copilot, Cursor, OpenCode,
+-    /// Gemini CLI, Antigravity)
+-    #[command(subcommand)]
+-    Agents(AgentsCommand),
+-    /// Show the list of commands.
+-    Help,
+-    /// Reference for agents, for this version of atm: the rules, the commands, the states, claims, the task fields.
+-    Docs {
+-        /// The topic to print; without one, the list of topics
+-        topic: Option<String>,
+-    },
+-    /// Print atm's version.
+-    Version,
+-    /// Hold the task folder's lock for a while (for the lock's tests).
+-    #[command(name = "_lock-test", hide = true)]
+-    LockTest {
+-        /// How long to hold it, in seconds
+-        #[arg(default_value_t = 0.0)]
+-        seconds: f64,
+-    },
+-    /// Renew a claim while a shell lives (what `atm claim hold` leaves behind).
+-    #[command(name = "_claim-watch", hide = true)]
+-    ClaimWatch(WatchArgs),
+-}
+-
+-impl Command {
+-    /// Whether its `--agent` is a filter, not who runs it (ATM-679, audit C13): `task list --agent`, the old name of
+-    /// `--started-by`. Its caller is the one running it, whose claims it renews.
+-    fn agent_is_a_filter(&self) -> bool {
+-        matches!(self, Command::Task(commands::task::TaskCommand::List(_)))
+-    }
+-
+-    /// Whether running it renews the caller's own claims (T-439): not the commands that work on no project, nor the
+-    /// heartbeat and the watcher, which renew their own.
+-    fn renews_claims(&self) -> bool {
+-        self.refreshes_server() && !matches!(self, Command::Claim(ClaimCommand::Heartbeat { .. }))
+-    }
+-
+-    /// Whether an agent running it is reminded that it isn't watching its reviews (ATM-642): the commands it works
+-    /// with, not the watch or a wait on a review (they are the watching), nor the hook's heartbeat.
+-    fn reminds_to_watch(&self) -> bool {
+-        self.renews_claims() && !matches!(self, Command::Review(ReviewCommand::Listen(_)))
+-    }
+-
+-    /// Whether running it first brings an outdated dashboard server along (after an update, the first atm command
+-    /// restarts it on the new dashboard): every command that works on a project, the hook's heartbeat too.
+-    fn refreshes_server(&self) -> bool {
+-        !matches!(
+-            self,
+-            Command::Docs { .. }
+-                | Command::Version
+-                | Command::Help
+-                | Command::Completion { .. }
+-                | Command::LockTest { .. }
+-                | Command::ClaimWatch(_)
+-                | Command::Service { .. }
+-                | Command::Serve { .. }
+-                | Command::Db(DbCommand::MergeDriver { .. })
+-        )
+-    }
+-}
+-
+-/// Every atm command an agent runs renews that agent's live claims, so they last while it works, in any harness, with
+-/// no hook (T-439, docs/porting-to-rust.md §4). As `claim heartbeat --auto`: only claims whose last renewal is ten
+-/// minutes old, so most commands only read. Not for a command run as someone else (`--agent`), and never in the way of
+-/// the command itself: in a folder of its own, so the command opens its project afresh.
+-fn renew_own_claims(folder: &mut commands::WorkingFolder) {
+-    // No project here, or one atm can't read: the command says so itself
+-    if let Ok(project) = folder.project_as(None) {
+-        let _ = atm_lib::claims::renew_due_claims(project);
+-    }
+-}
+-
+-/// An error as `--json` reports it, on stderr.
+-#[derive(serde::Serialize)]
+-struct ErrorAnswer<'a> {
+-    error: &'a str,
+-    code: u8,
+-}
+-
+-/// An error as atm reports it: `atm: <message>` on stderr, or `{"error", "code"}` with `--json`.
+-fn report(message: &str, code: u8, as_json: bool) {
+-    if as_json {
+-        // Exactly, as print_json prints
+-        output::err(
+-            &(to_json(&ErrorAnswer {
+-                error: message,
+-                code,
+-            }) + "\n"),
+-        );
+-    } else {
+-        eprintln!("atm: {message}");
+-    }
+-}
+-
+-/// `atm --dir PATH <command> …` (or `--dir=PATH`, T-351): the folder to run in, and the rest. Only before the
+-/// command: `atm service --dir PATH` keeps its own meaning.
+-fn leading_dir(args: &[OsString]) -> (Option<OsString>, &[OsString]) {
+-    match args.first() {
+-        Some(first) if first == "--dir" => (
+-            Some(args.get(1).cloned().unwrap_or_default()),
+-            args.get(2..).unwrap_or(&[]),
+-        ),
+-        Some(first) if first.to_string_lossy().starts_with("--dir=") => (
+-            Some(OsString::from(&first.to_string_lossy()["--dir=".len()..])),
+-            &args[1..],
+-        ),
+-        _ => (None, args),
+-    }
+-}
+-
+-/// Whether the line asks for JSON (`--json` or `-j` before any `--`): errors are reported as JSON then, even those
+-/// clap finds before it knows the options.
+-fn wants_json(args: &[OsString]) -> bool {
+-    args.iter()
+-        .take_while(|a| *a != "--")
+-        .any(|a| a == "--json" || a == "-j")
+-}
+-
+-/// What clap found wrong with the line, in clap's words, as atm reports errors: `atm: <message>` and clap's tip and
+-/// usage line on stderr, or `{"error", "code"}` with `--json`. Help (`--help`, or a command or group given without
+-/// what it needs, `atm` alone) goes to stdout. Returns the exit code: 0 for help, else 2.
+-fn parse_error(e: &clap::Error, as_json: bool) -> u8 {
+-    match e.kind() {
+-        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
+-            let _ = e.print();
+-            return 0;
+-        }
+-        ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+-            print!("{}", e.render());
+-            return 0;
+-        }
+-        _ => {}
+-    }
+-    let rendered = e.render().to_string();
+-    let text = rendered.strip_prefix("error: ").unwrap_or(&rendered);
+-    if as_json {
+-        // The message without the tip and the usage: its first paragraph, on one line
+-        let first = text.split("\n\n").next().unwrap_or_default();
+-        let message: Vec<&str> = first
+-            .lines()
+-            .map(str::trim)
+-            .filter(|l| !l.is_empty())
+-            .collect();
+-        report(&message.join(" "), 2, true);
+-    } else {
+-        eprint!("atm: {text}");
+-    }
+-    2
+-}
+-
+-/// The command tree, as clap parses it and shell completion reads it: the derived tree, with no `help` subcommand in
+-/// any group (`atm help` is atm's own) and atm's values completed (task IDs, sprints, statuses, …).
+-fn cli_command() -> clap::Command {
+-    commands::completion::settle(Cli::command(), "")
+-}
++/// atm's own stack: 8 MiB, what Linux and macOS give a main thread. Windows gives one 1 MiB, which a debug build's
++/// commands outgrew in 0.41.0 (every command overflowed it, in CI's Windows suite); the same everywhere.
++const STACK: usize = 8 * 1024 * 1024;
+ 
+-fn run(args: &[OsString]) -> u8 {
+-    let (target, args) = leading_dir(args);
+-    let as_json = wants_json(args);
+-    if let Some(target) = target {
+-        // As if started in that folder: the project is found from there, and relative paths count from there
+-        let folder = Path::new(&target);
+-        if target.is_empty() || !folder.is_dir() || std::env::set_current_dir(folder).is_err() {
+-            report(
+-                &format!("--dir: no folder '{}'", target.to_string_lossy()),
+-                2,
+-                as_json,
+-            );
+-            return 2;
+-        }
+-    }
+-    let parsed = cli_command()
+-        .try_get_matches_from(std::iter::once(OsString::from("atm")).chain(args.iter().cloned()))
+-        .and_then(|matches| Cli::from_arg_matches(&matches));
+-    let cli = match parsed {
+-        Ok(cli) => cli,
+-        Err(e) => return parse_error(&e, as_json),
++/// The command line run in its folder: `--dir`'s, gone into (relative paths count from there), else the current one.
++fn command_line() -> u8 {
++    // `COMPLETE=<shell> atm …`: the shell asks for completions (`atm completion <shell>` prints the line that does)
++    clap_complete::CompleteEnv::with_factory(cli::cli_command).complete();
++    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
++    let (dir, args) = cli::leading_dir(&args);
++    let refused = dir.filter(|dir| std::env::set_current_dir(dir).is_err());
++    let (cwd, cli) = match cli::working_folder(args, refused.as_deref(), std::env::current_dir())
++        .and_then(|cwd| Ok((cwd, cli::parse(args)?)))
++    {
++        Ok(read) => read,
++        Err(code) => return code,
+     };
+     output::init(cli.color, cli.json);
+-    let ctx = Context {
+-        json: cli.json,
+-        dry_run: cli.dry_run,
+-    };
+-    // On Windows the real, long form (no 8.3 short names), as the project's root is: atm-common's `pathtext::real`
+-    let cwd = match std::env::current_dir() {
+-        Ok(cwd) => atm_common::pathtext::real(&cwd),
+-        Err(e) => {
+-            report(&format!("can't read the current folder: {e}"), 1, as_json);
+-            return 1;
+-        }
+-    };
+     // The project whose task keys the printed lines use for its tasks' UUIDs (ATM-557)
+     output::set_project_dir(&cwd);
+-    if cli.command.refreshes_server() {
+-        // Never in the way of the command itself
+-        if let Ok(runtime) = commands::WorkingFolder::new(&cwd).runtime() {
+-            let _ = commands::maintenance::DashboardService::of(runtime).refresh();
+-        }
+-    }
+-    // Run as someone else: `--agent`, unless the command's `--agent` is a filter (ATM-679)
+-    let other = as_someone_else(args) && !cli.command.agent_is_a_filter();
+-    // An agent harness's session never acts as a person (ATM-660): `--agent` (unless it is a filter) or ATM_AGENT
+-    let named = agent_arg(args).filter(|_| !cli.command.agent_is_a_filter());
+-    if let Err(error) = atm_lib::actor::check_named(named.as_deref(), &cwd) {
+-        report(&error.to_string(), error.code(), as_json);
+-        return error.code();
+-    }
+-    if cli.command.renews_claims() && !other {
+-        renew_own_claims(&mut commands::WorkingFolder::new(&cwd));
+-    }
+-    let reminds = cli.command.reminds_to_watch() && !other;
+-    let code = match dispatch(cli.command, ctx, &cwd) {
+-        Ok(code) => code,
+-        Err(error) => {
+-            report(&labeled(&error.to_string(), &cwd), error.code(), as_json);
+-            error.code()
+-        }
+-    };
+-    if reminds {
+-        remind_to_watch(&mut commands::WorkingFolder::new(&cwd));
+-    }
+-    code
++    cli::run(cli, args, &mut commands::WorkingFolder::new(&cwd))
+ }
+ 
+-/// An agent that runs a command with a review of its work open and no watch of its reviews running is told so, once
+-/// in a while, on stderr (ATM-642, `review_listen::reminder`): comments, pokes and decisions would go unseen. After
+-/// the command, so its own output comes first; never with `--agent` (run as someone else), never in its way.
+-fn remind_to_watch(folder: &mut commands::WorkingFolder) {
+-    let me = folder.actor(None);
+-    if let Ok(project) = folder.project() {
+-        if let Some(line) = atm_lib::review_listen::reminder(project, &me) {
+-            eprintln!("atm: {line}");
+-        }
+-        // What it was told and hasn't read, on every command until it reads it (ATM-708): a watch's lines that went
+-        // to a file it never opened are still in front of it
+-        if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
+-            eprintln!("atm: {line}");
+-        }
+-    }
+-}
+-
+-/// Whether a command is run as someone else (`--agent`, before any `--`); the caller decides from the parsed command
+-/// whether its `--agent` is a filter instead ([`Command::agent_is_a_filter`]).
+-fn as_someone_else(args: &[OsString]) -> bool {
+-    agent_arg(args).is_some()
+-}
+-
+-/// The name `--agent` gives (before any `--`): `--agent NAME` or `--agent=NAME`; an empty one when it has none.
+-fn agent_arg(args: &[OsString]) -> Option<String> {
+-    let args: Vec<String> = args
+-        .iter()
+-        .take_while(|a| *a != "--")
+-        .map(|a| a.to_string_lossy().into_owned())
+-        .collect();
+-    args.iter().enumerate().find_map(|(i, a)| {
+-        if a == "--agent" {
+-            Some(args.get(i + 1).cloned().unwrap_or_default())
+-        } else {
+-            a.strip_prefix("--agent=").map(String::from)
+-        }
+-    })
+-}
+-
+-/// Run one command in `cwd`: its exit code when it ends without an error (`agents install` ends with 1 when it left a
+-/// folder alone, `loop next` with 3 when no task is available).
+-fn dispatch(command: Command, ctx: Context, cwd: &Path) -> Result<u8, Error> {
+-    let cwd = cwd.to_path_buf();
+-    let folder = &mut commands::WorkingFolder::new(&cwd);
+-    match command {
+-        Command::Task(command) => commands::task::run(command, ctx, folder).map(|()| 0),
+-        Command::Project(command) => commands::project::run(command, ctx, folder).map(|()| 0),
+-        Command::Sprint(command) => commands::sprint::run(command, ctx, folder).map(|()| 0),
+-        Command::Workspace(command) => commands::workspace::run(command, ctx, folder).map(|()| 0),
+-        Command::Release(command) => commands::release::run(command, ctx, folder).map(|()| 0),
+-        Command::Component(command) => commands::component::run(command, ctx, folder).map(|()| 0),
+-        Command::Label(command) => commands::label::run(command, ctx, folder).map(|()| 0),
+-        Command::Inbox(command) => commands::inbox::run(command, ctx, folder).map(|()| 0),
+-        Command::Loop(command) => commands::loop_::run(command, ctx, folder),
+-        Command::Claim(command) => commands::claim::run(command, ctx, folder).map(|()| 0),
+-        Command::Review(command) => commands::review::run(command, ctx, folder),
+-        Command::Vcs(command) => commands::vcs::run(command, ctx, folder).map(|()| 0),
+-        Command::Db(command) => commands::db::run(command, ctx, folder),
+-        Command::Doctor { files } => commands::maintenance::doctor(files, ctx, folder),
+-        Command::Service {
+-            action,
+-            open,
+-            all,
+-            port,
+-            dir,
+-            refresh,
+-        } => {
+-            let args = commands::maintenance::ServiceArgs {
+-                action,
+-                open,
+-                all,
+-                port,
+-                dir,
+-                refresh,
+-            };
+-            commands::maintenance::service(&args, ctx, folder).map(|()| 0)
+-        }
+-        Command::Serve { home, port } => Ok(commands::maintenance::serve(&home, port)),
+-        Command::Agents(command) => commands::agents::run(command, ctx, folder),
+-        Command::Help => {
+-            print!("{}", cli_command().render_long_help());
+-            Ok(0)
+-        }
+-        Command::Completion { shell } => {
+-            println!("{}", shell.activation());
+-            Ok(0)
+-        }
+-        Command::Docs { topic } => commands::meta::docs(topic.as_deref(), ctx).map(|()| 0),
+-        Command::Version => {
+-            commands::meta::version(ctx);
+-            Ok(0)
+-        }
+-        Command::LockTest { seconds } => folder
+-            .project()
+-            .and_then(|p| commands::db::maintenance(p))
+-            .and_then(|m| m.hold_lock_for_test(seconds))
+-            .map(|()| 0),
+-        Command::ClaimWatch(args) => {
+-            commands::claim::watch(&args, folder);
+-            Ok(0)
+-        }
+-    }
+-}
+-
+-/// A message as people read it: its task UUIDs as labels (`commands::labeled`).
+-fn labeled(message: &str, cwd: &Path) -> String {
+-    commands::labeled(cwd, message)
+-}
+-
+-/// atm's own stack: 8 MiB, what Linux and macOS give a main thread. Windows gives one 1 MiB, which a debug build's
+-/// commands outgrew in 0.41.0 (every command overflowed it, in CI's Windows suite); the same everywhere, so no platform
+-/// runs out first.
+-const STACK: usize = 8 * 1024 * 1024;
+-
+ fn main() -> ExitCode {
+     let work = std::thread::Builder::new()
+         .name("atm".into())
+-        .stack_size(STACK)
+-        .spawn(|| {
+-            // `COMPLETE=<shell> atm …`: the shell asks for completions (`atm completion <shell>` prints the line that
+-            // does)
+-            clap_complete::CompleteEnv::with_factory(cli_command).complete();
+-            let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+-            run(&args)
+-        });
++        .stack_size(STACK);
+     // A panic was told on stderr by the hook, as before; it fails the command
+-    match work.map(std::thread::JoinHandle::join) {
++    match work.spawn(command_line).map(std::thread::JoinHandle::join) {
+         Ok(Ok(code)) => ExitCode::from(code),
+         _ => ExitCode::FAILURE,
+     }
+ }
+-
+-#[cfg(test)]
+-mod tests;
+-
+-/// The whole command line, run as `atm` runs it
+-#[cfg(test)]
+-mod integration_tests;
+diff --git a/crates/atm-cli/src/standard_input.rs b/crates/atm-cli/src/standard_input.rs
+new file mode 100644
+index 00000000..c7ae515c
+--- /dev/null
++++ b/crates/atm-cli/src/standard_input.rs
+@@ -0,0 +1,14 @@
++//! What atm was given on its standard input: a harness's hook's JSON (`claim heartbeat --auto`, `review inbox --hook`).
++
++use std::io::{IsTerminal, Read};
++
++/// At most `limit` bytes of standard input, as text; none from a terminal (nobody is typing a hook's input) or when it
++/// can't be read.
++pub fn read(limit: u64) -> String {
++    let stdin = std::io::stdin();
++    let mut text = String::new();
++    if stdin.is_terminal() || stdin.take(limit).read_to_string(&mut text).is_err() {
++        return String::new();
++    }
++    text
++}
+diff --git a/crates/atm-lib/Cargo.toml b/crates/atm-lib/Cargo.toml
+index b4177dfa..bc63bfaf 100644
+--- a/crates/atm-lib/Cargo.toml
++++ b/crates/atm-lib/Cargo.toml
+@@ -26,7 +26,7 @@ sysinfo.workspace = true
+ [features]
+ # The in-memory stores and the mock version control, re-exported for a front end's unit tests (ATM-918): only their
+ # dev-dependency turns it on, so a front end's own code still can't reach a store
+-memory = ["atm-vcs/mock"]
++memory = ["atm-vcs/mock", "atm-fs/scripted-git"]
+ 
+ [dev-dependencies]
+ # A folder of a test's own (ATM-922)
+@@ -34,6 +34,8 @@ atm-common = { workspace = true, features = ["test-dir"] }
+ # Rules that read a repository, or reviews, on a mock one (ATM-918)
+ atm-vcs = { workspace = true, features = ["mock"] }
+ atm-review = { workspace = true, features = ["mock"] }
++# The runtime's git scripted, for who runs atm (ATM-955)
++atm-fs = { workspace = true, features = ["scripted-git"] }
+ mockall.workspace = true
+ 
+ [lints]
+diff --git a/crates/atm-lib/src/actor.rs b/crates/atm-lib/src/actor.rs
+index 2b7c4fcf..0a8dfc92 100644
+--- a/crates/atm-lib/src/actor.rs
++++ b/crates/atm-lib/src/actor.rs
+@@ -1,19 +1,22 @@
+ //! Who works on a project (the actor, DM-4.5): the name changes are recorded as.
+ //!
+ //! The rules (which harness's markers win, a name given before a session, an agent never acting as a person) read the
+-//! environment they are given ([`Environment`]); the public functions give them the process's, and add what git says
+-//! (the linked worktree, the user's name).
++//! environment they are given ([`Environment`]); the public functions give them the runtime's, and add what its git
++//! says (the linked worktree, the user's name): a real run's the process's and the machine's, a test's its own.
+ 
+ use std::path::Path;
+ 
+-use atm_common::{Actor, AgentId, Environment, Harness, SystemEnvironment};
++use atm_common::{Actor, AgentId, Environment, Harness};
+ use atm_db::jsongit::paths::{main_worktree, project_root};
++use atm_fs::git::Git;
++
++use crate::project::ProjectRuntime;
+ 
+ /// A Claude Code session's identity: `claude:` and 8 characters of its ID; in a linked git worktree, also
+ /// `@<worktree folder>`, so agents in separate worktrees have identities of their own.
+ #[must_use]
+-pub fn session_identity(session: &str, cwd: &Path) -> Actor {
+-    harness_session(Harness::Claude, session, cwd)
++pub fn session_identity(runtime: &dyn ProjectRuntime, session: &str, cwd: &Path) -> Actor {
++    harness_session(runtime.git(), Harness::Claude, session, cwd)
+ }
+ 
+ /// 8 characters of `session` (letters, digits, `-` and `_` only; `session` when none are left).
+@@ -27,10 +30,10 @@ fn session_part(session: &str) -> String {
+ }
+ 
+ /// A harness's session identity: [`session_part`], and `@<worktree folder>` in a linked git worktree.
+-fn harness_session(harness: Harness, session: &str, cwd: &Path) -> Actor {
++fn harness_session(git: &Git, harness: Harness, session: &str, cwd: &Path) -> Actor {
+     let mut part = session_part(session);
+-    let root = project_root(cwd, &atm_db::git::Git::system());
+-    if main_worktree(&root, &atm_db::git::Git::system()) != root {
++    let root = project_root(cwd, git);
++    if main_worktree(&root, git) != root {
+         part.push('@');
+         part.push_str(
+             &root
+@@ -74,11 +77,12 @@ fn harness_of(env: &dyn Environment) -> Option<(Harness, String)> {
+     env.var("AI_AGENT").map(|name| (Harness::Other, name))
+ }
+ 
+-/// The identity of the agent harness atm runs in ([`harness_of`] the process's environment), `<harness>:<session>`,
++/// The identity of the agent harness atm runs in ([`harness_of`] the runtime's environment), `<harness>:<session>`,
+ /// per linked worktree. None outside one.
+ #[must_use]
+-pub fn harness_identity(cwd: &Path) -> Option<Actor> {
+-    harness_of(&SystemEnvironment).map(|(harness, session)| harness_session(harness, &session, cwd))
++pub fn harness_identity(runtime: &dyn ProjectRuntime, cwd: &Path) -> Option<Actor> {
++    harness_of(runtime.environment().as_ref())
++        .map(|(harness, session)| harness_session(runtime.git(), harness, &session, cwd))
+ }
+ 
+ /// The actor a command was told to act as: `agent` (`--agent`), else `ATM_AGENT`.
+@@ -92,10 +96,10 @@ fn named(agent: Option<&str>, env: &dyn Environment) -> Option<Actor> {
+ /// Who runs a command: `agent` (`--agent`), else `ATM_AGENT`, else the agent harness's session ([`harness_identity`],
+ /// per linked worktree), else git's user name (a person in a terminal), else `user@host`.
+ #[must_use]
+-pub fn agent_identity(agent: Option<&str>, cwd: &Path) -> Actor {
+-    named(agent, &SystemEnvironment)
+-        .or_else(|| harness_identity(cwd))
+-        .unwrap_or_else(|| user_identity(cwd))
++pub fn agent_identity(runtime: &dyn ProjectRuntime, agent: Option<&str>, cwd: &Path) -> Actor {
++    named(agent, runtime.environment().as_ref())
++        .or_else(|| harness_identity(runtime, cwd))
++        .unwrap_or_else(|| user_identity(runtime, cwd))
+ }
+ 
+ /// The refusal when `session`, an agent harness's, acts as `named` and that is a person (ATM-660); none otherwise.
+@@ -116,11 +120,15 @@ fn person_named_in_session(session: &Actor, named: Option<Actor>) -> atm_common:
+ ///
+ /// # Errors
+ /// `Invalid`, naming the person and the session, when a harness's agent names a person.
+-pub fn check_named(agent: Option<&str>, cwd: &Path) -> atm_common::Result<()> {
+-    let Some(session) = harness_identity(cwd) else {
++pub fn check_named(
++    runtime: &dyn ProjectRuntime,
++    agent: Option<&str>,
++    cwd: &Path,
++) -> atm_common::Result<()> {
++    let Some(session) = harness_identity(runtime, cwd) else {
+         return Ok(());
+     };
+-    person_named_in_session(&session, named(agent, &SystemEnvironment))
++    person_named_in_session(&session, named(agent, runtime.environment().as_ref()))
+ }
+ 
+ /// `user@host` for a person git has no name for: `USER`, else `USERNAME`, else `user`.
+@@ -136,15 +144,16 @@ fn account_on(host: &str, env: &dyn Environment) -> String {
+ /// app and the browser act as (docs/code-review-design.md §3.12): a server an agent's shell started must still write
+ /// as the user, never as that agent.
+ #[must_use]
+-pub fn user_identity(cwd: &Path) -> Actor {
+-    let root = project_root(cwd, &atm_db::git::Git::system());
+-    if let Some(name) = atm_db::git::Git::system()
++pub fn user_identity(runtime: &dyn ProjectRuntime, cwd: &Path) -> Actor {
++    let git = runtime.git();
++    let root = project_root(cwd, git);
++    if let Some(name) = git
+         .ask(&["config", "user.name"], &root)
+         .filter(|n| !n.is_empty())
+     {
+         return Actor::from(name);
+     }
+-    machine_user(&SystemEnvironment)
++    machine_user(runtime.environment().as_ref())
+ }
+ 
+ /// The person at the machine as their account names them, `user@host` (`USER`, else `USERNAME`, else `user`, in
+@@ -160,7 +169,118 @@ pub fn machine_user(environment: &dyn Environment) -> Actor {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use crate::AtmRuntime;
++    use crate::runtime::MemoryRuntime;
+     use atm_common::FakeEnvironment;
++    use atm_common::test_dir::TestDir;
++    use atm_fs::git::scripted::ScriptedGit;
++
++    /// An atm in an environment of `vars`, asking `git`
++    fn runtime(vars: &[(&str, &str)], git: ScriptedGit) -> AtmRuntime {
++        MemoryRuntime::default()
++            .in_environment(FakeEnvironment::of(vars))
++            .asking(git)
++            .runtime()
++    }
++
++    /// git placing a folder in the worktree `top`, whose repository's folder is `common`, its user `name`
++    fn placing(top: &Path, common: &str, name: &str) -> ScriptedGit {
++        ScriptedGit::new()
++            .answers(&["rev-parse", "--show-toplevel"], &top.to_string_lossy())
++            .answers(&["rev-parse", "--git-common-dir"], common)
++            .answers(&["config", "user.name"], name)
++    }
++
++    /// A session is its harness's and its ID's first 8 characters; in a linked worktree, `@` and the worktree's folder
++    #[test]
++    fn a_session_in_a_linked_worktree_is_one_of_its_own() {
++        let dir = TestDir::new();
++        let main = atm_common::pathtext::real(&dir.path().join("main"));
++        let linked = atm_common::pathtext::real(&dir.path().join("wt"));
++        for folder in [&main, &linked] {
++            std::fs::create_dir_all(folder.join(atm_common::TASK_DIR)).unwrap();
++        }
++        let in_main = runtime(&[], placing(&main, ".git", ""));
++        assert_eq!(
++            session_identity(&in_main, "04f0ee31-aaaa", &main).to_string(),
++            "claude:04f0ee31"
++        );
++        let common = main.join(".git").to_string_lossy().into_owned();
++        let in_linked = runtime(&[], placing(&linked, &common, ""));
++        assert_eq!(
++            session_identity(&in_linked, "04f0ee31-aaaa", &linked).to_string(),
++            "claude:04f0ee31@wt"
++        );
++        // Another harness's session, by its markers
++        let codex = runtime(&[("CODEX_THREAD_ID", "t-1")], placing(&main, ".git", ""));
++        assert_eq!(
++            harness_identity(&codex, &main).map(|a| a.to_string()),
++            Some("codex:t-1".into())
++        );
++        assert_eq!(
++            harness_identity(&runtime(&[], ScriptedGit::new()), &main),
++            None
++        );
++    }
++
++    /// Who runs a command: the name given, else `ATM_AGENT`, else the harness's session, else git's user, else the
++    /// account on the machine; the person at the machine is git's user or the account, whatever harness atm runs in
++    #[test]
++    fn who_runs_atm_is_the_first_of_what_names_them() {
++        let dir = TestDir::new();
++        let cwd = dir.path();
++        let git = || placing(cwd, ".git", "Ana Lima");
++        let session = [("CLAUDE_CODE_SESSION_ID", "abcdefgh-1")];
++        let named = vec![("ATM_AGENT", "codex:env")];
++        let cases = [
++            (named.clone(), Some("claude:given"), "claude:given"),
++            (named, None, "codex:env"),
++            (session.to_vec(), None, "claude:abcdefgh"),
++            (Vec::new(), None, "Ana Lima"),
++        ];
++        for (vars, agent, expected) in &cases {
++            let atm = runtime(vars, git());
++            assert_eq!(
++                agent_identity(&atm, *agent, cwd).to_string(),
++                *expected,
++                "{vars:?}"
++            );
++        }
++        let in_session = runtime(&session, git());
++        assert_eq!(user_identity(&in_session, cwd).to_string(), "Ana Lima");
++        // No name from git, or an empty one: the account on the machine
++        for nameless in [ScriptedGit::new(), placing(cwd, ".git", "")] {
++            let atm = runtime(&[("USER", "ana")], nameless);
++            assert!(
++                agent_identity(&atm, None, cwd)
++                    .to_string()
++                    .starts_with("ana@")
++            );
++        }
++    }
++
++    /// In a harness's session a person can't be named, by `--agent` or `ATM_AGENT`; outside one anyone can
++    #[test]
++    fn a_session_is_refused_a_persons_name() {
++        let cwd = Path::new("/no/project/here");
++        let session = [("CLAUDE_CODE_SESSION_ID", "abc")];
++        let atm = runtime(&session, ScriptedGit::new());
++        let refused = check_named(&atm, Some("Hakan"), cwd).unwrap_err();
++        assert!(
++            refused
++                .to_string()
++                .starts_with("claude:abc is an agent's session"),
++            "{refused}"
++        );
++        assert!(check_named(&atm, Some("codex:x"), cwd).is_ok());
++        assert!(check_named(&atm, None, cwd).is_ok());
++        let named_person = runtime(
++            &[("CLAUDE_CODE_SESSION_ID", "abc"), ("ATM_AGENT", "Hakan")],
++            ScriptedGit::new(),
++        );
++        assert!(check_named(&named_person, None, cwd).is_err());
++        assert!(check_named(&runtime(&[], ScriptedGit::new()), Some("Hakan"), cwd).is_ok());
++    }
+ 
+     #[test]
+     fn a_session_part_is_eight_safe_characters() {
+diff --git a/crates/atm-lib/src/project/runtime.rs b/crates/atm-lib/src/project/runtime.rs
+index 254feb4a..e55d5865 100644
+--- a/crates/atm-lib/src/project/runtime.rs
++++ b/crates/atm-lib/src/project/runtime.rs
+@@ -35,6 +35,9 @@ pub trait ProjectRuntime: Send + Sync {
+     /// The machine's processes (ATM-954).
+     fn processes(&self) -> &Arc<dyn Processes>;
+ 
++    /// The machine's git, as atm asks it who runs atm (its user's name) and in which worktree (ATM-955).
++    fn git(&self) -> &atm_fs::git::Git;
++
+     /// atm's state folder.
+     fn state_dir(&self) -> &Path;
+ 
+diff --git a/crates/atm-lib/src/review_pages/waiting.rs b/crates/atm-lib/src/review_pages/waiting.rs
+index 540ba242..d93f938e 100644
+--- a/crates/atm-lib/src/review_pages/waiting.rs
++++ b/crates/atm-lib/src/review_pages/waiting.rs
+@@ -64,7 +64,7 @@ pub fn waiting_reviews(project: &Project) -> Vec<(ReviewHeader, &'static str)> {
+         return Vec::new();
+     };
+     // The user at the machine, whatever environment the summary is made in (an agent's shell started the server, say)
+-    let me = crate::actor::user_identity(root);
++    let me = crate::actor::user_identity(project.runtime(), root);
+     let mut waiting: Vec<(ReviewHeader, &'static str)> = store
+         .reviews()
+         .unwrap_or_default()
+diff --git a/crates/atm-lib/src/runtime.rs b/crates/atm-lib/src/runtime.rs
+index d13fdb13..a702ca27 100644
+--- a/crates/atm-lib/src/runtime.rs
++++ b/crates/atm-lib/src/runtime.rs
+@@ -11,6 +11,7 @@ use atm_common::{
+     SystemEnvironment,
+ };
+ use atm_db::{FileWorkspaceStore, WorkspaceStore};
++use atm_fs::git::Git;
+ use atm_fs::processes::SystemProcesses;
+ 
+ use crate::foreign::ForeignProjectCache;
+@@ -33,6 +34,8 @@ pub struct AtmRuntime {
+     clock: Arc<dyn Clock>,
+     environment: Arc<dyn Environment>,
+     processes: Arc<dyn Processes>,
++    /// The machine's git, as atm asks it who runs atm and in which worktree (ATM-955)
++    git: Git,
+     foreign: Arc<ForeignProjectCache>,
+ }
+ 
+@@ -79,10 +82,18 @@ impl AtmRuntime {
+             clock: Arc::new(SystemClock),
+             environment: Arc::new(SystemEnvironment),
+             processes: Arc::new(SystemProcesses),
++            git: Git::system(),
+             foreign: Arc::default(),
+         }
+     }
+ 
++    /// The same, asking `git` who runs atm.
++    #[must_use]
++    pub fn with_git(mut self, git: Git) -> Self {
++        self.git = git;
++        self
++    }
++
+     /// The same, among `processes`.
+     #[must_use]
+     pub fn with_processes(mut self, processes: Arc<dyn Processes>) -> Self {
+@@ -177,6 +188,10 @@ impl ProjectRuntime for AtmRuntime {
+         &self.processes
+     }
+ 
++    fn git(&self) -> &Git {
++        &self.git
++    }
++
+     fn state_dir(&self) -> &Path {
+         self.config.state_dir()
+     }
+diff --git a/crates/atm-lib/src/runtime/memory.rs b/crates/atm-lib/src/runtime/memory.rs
+index 848e3d00..6138211a 100644
+--- a/crates/atm-lib/src/runtime/memory.rs
++++ b/crates/atm-lib/src/runtime/memory.rs
+@@ -1,6 +1,6 @@
+ //! An atm of memory parts (ADR-013 §5), what a front end's unit tests run on: its workspaces in memory, listing
+ //! projects in memory (`memory:` addresses) or in a test's own folders, on a fixed clock, in an empty environment,
+-//! among fake processes (none running unless a test gives them),
++//! among fake processes (none running unless a test gives them), asking a scripted git who runs atm,
+ //! its state folder one that exists only when a test gives it.
+ 
+ use std::path::{Path, PathBuf};
+@@ -11,6 +11,8 @@ use atm_common::{
+     WorkspaceId,
+ };
+ use atm_db::{MemoryStore, MemoryWorkspaceStore};
++use atm_fs::git::Git;
++use atm_fs::git::scripted::ScriptedGit;
+ use atm_review::ReviewStore;
+ use atm_vcs::Vcs;
+ 
+@@ -47,6 +49,8 @@ pub struct MemoryRuntime {
+     clock: Arc<FixedClock>,
+     environment: FakeEnvironment,
+     processes: Arc<FakeProcesses>,
++    /// The git it asks who runs atm: answering nothing unless a test scripts it
++    git: Arc<ScriptedGit>,
+ }
+ 
+ impl Default for MemoryRuntime {
+@@ -58,6 +62,7 @@ impl Default for MemoryRuntime {
+             clock: Arc::new(FixedClock::at(Self::NOW)),
+             environment: FakeEnvironment::default(),
+             processes: Arc::default(),
++            git: Arc::default(),
+         }
+     }
+ }
+@@ -125,6 +130,13 @@ impl MemoryRuntime {
+         &self.processes
+     }
+ 
++    /// The same, asking `git` who runs atm (its user's name) and in which worktree.
++    #[must_use]
++    pub fn asking(mut self, git: ScriptedGit) -> Self {
++        self.git = Arc::new(git);
++        self
++    }
++
+     /// The same, its environment `environment` (an empty one unless a test gives it one).
+     #[must_use]
+     pub fn in_environment(mut self, environment: FakeEnvironment) -> Self {
+@@ -255,6 +267,9 @@ impl MemoryRuntime {
+             .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)
+             .with_environment(Arc::new(self.environment.clone()))
+             .with_processes(Arc::clone(&self.processes) as Arc<dyn atm_common::Processes>)
++            .with_git(Git::of(
++                Arc::clone(&self.git) as Arc<dyn atm_fs::git::GitCommands>
++            ))
+             .with_scheme(Arc::new(scheme))
+     }
+ 
+diff --git a/crates/atm-lib/src/workspaces/member.rs b/crates/atm-lib/src/workspaces/member.rs
+index 58a1177e..8b94734e 100644
+--- a/crates/atm-lib/src/workspaces/member.rs
++++ b/crates/atm-lib/src/workspaces/member.rs
+@@ -60,7 +60,7 @@ impl Member {
+     pub fn project_as_user(&self) -> Result<Project> {
+         let project = self.project()?;
+         let user = match project.root() {
+-            Some(root) => crate::actor::user_identity(root),
++            Some(root) => crate::actor::user_identity(project.runtime(), root),
+             None => crate::actor::machine_user(project.environment().as_ref()),
+         };
+         Ok(project.with_actor(Some(user)))
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index dc1aa8a3..2f78052f 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -126,8 +126,8 @@ flowchart TB
+     CliFull["the CLI's ordinary commands: folder projects in a test folder, Claude Code's hook and a key's other users through the runtime, the labeler and color as functions of what they are given (ATM-951)"]:::done
+     ReviewCli["the CLI's review commands on a fake repository, the reviews' working copies from the task store (ATM-952)"]:::done
+     Waiting["waiting on the runtime's clock: Clock::wait and pause (WakeUp), FixedClock's scripted events; review watch, wait, the inbox's cursor time and the claim watcher on it (ATM-953)"]:::doing
+-    Processes["Processes (atm-common), a part of the runtime: started, exists, command_line, signal, shell, user, start_detached, whoami; ProcessIdentity and CommandLine; FakeProcesses for tests, SystemProcesses (atm-fs adapters) for a real run; atm service's DashboardService, claim hold and migrate's old dashboard cleanup on it; atm-api's ports, server and stop signal adapters of their own (ATM-954)"]:::doing
+-    Mains["a thin main over a tested run, the CLI's and the app's (ATM-955)"]:::todo
++    Processes["Processes (atm-common), a part of the runtime: started, exists, command_line, signal, shell, user, start_detached, whoami; ProcessIdentity and CommandLine; FakeProcesses for tests, SystemProcesses (atm-fs adapters) for a real run; atm service's DashboardService, claim hold and migrate's old dashboard cleanup on it; atm-api's ports, server and stop signal adapters of their own (ATM-954)"]:::done
++    Mains["a thin main over a tested run: the CLI's cli::run on a WorkingFolder (its input, its address, who runs it from the runtime's environment and git), the app's app() and its windows' events on the mock runtime; the real program's start on the allowlist as run_by program (ATM-955)"]:::doing
+     Close["the adapters on the allowlist, every floor at 100%, the review (ATM-956)"]:::todo
+   end
+ 
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 553a5ccb..bfb6371e 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+ | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-952 done; ATM-953 and ATM-954 in review (their sections below); the rest to do |
++| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 to ATM-954 done; ATM-955 in review (its section below); ATM-956 to do |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1503,6 +1503,40 @@ to 99.01% (floors raised to them); atm-fs stays at 96.24% with its new adapters
+ Left: the CLI's remaining lines (`maintenance.rs`'s and `claim.rs`'s edges, `review/listen.rs`, `output.rs`) for the
+ close (ATM-956); the hook's stdin and the mains (ATM-955).
+ 
++## ATM-955: thin mains
++
++Unit line coverage: atm-cli from 95.82% to 98.39%, the app from 91.54% to 96.99%, atm-lib to 99.12% (floors raised to
++them). What was done:
++
++- **The CLI's `main.rs` is thin:** it reads the process's arguments and folder (`--dir`, refused when it can't be
++  entered) and hands them to `cli.rs` (moved from `main.rs`), whose `run(cli, args, folder)` returns the exit code:
++  the server refreshed, `--agent` checked, own claims renewed, the command dispatched, an error labeled, the review
++  reminder given. `cli::working_folder` and `cli::parse` are the two decisions before a folder exists, unit-tested; a
++  table runs a line of every command group through `run` on a project in memory (`serve` and `_claim-watch`, which
++  run until stopped, are the CLI suite's). The print macros moved to `macros.rs`.
++- **Who runs atm, from the runtime:** `actor.rs`'s functions take a `ProjectRuntime` (its environment and its git):
++  `AtmRuntime` has a `git` part (`with_git`; `MemoryRuntime::asking(ScriptedGit)`), so a session in a linked
++  worktree, git's user and the machine's account are unit-tested. `WorkingFolder::actor` and `elsewhere` (the same
++  atm and input for another folder) replace the CLI's own lookups.
++- **The hooks' standard input** is read once, by the adapter `standard_input.rs`, and kept in the `WorkingFolder`
++  (`input()`); the heartbeat hook and the inbox hook read it there, unit-tested with `given_input`.
++- **The app's `lib.rs`** builds the app in `app(base, workspaces, commands)` and hands what its windows tell it to
++  `page_started`, `started` (the main window dressed, the session restored from a data folder on given screens),
++  `window_focused` (whether the menu bar changes), `window_destroyed`, `window_framed`, `opened_with` and
++  `served_asset`, each tested on the mock runtime (`tests/lifecycle.rs`), with the real and mock command lists'
++  TypeScript compared. The real start (`start.rs`, `start/events.rs`), the unreadable configuration's message box
++  (`unreadable.rs`) and the native menu bar (`menu/bar.rs`) are only the real app's.
++- **The gate names code only the real program runs** (the decision the task asked for): an allowlist entry with
++  `"run_by": "program"`, held to the adapter's line limit and listed by `coverage-combined` with what runs it (the
++  CLI suite for atm's, the app started by hand for the app's) rather than required covered, as no test instruments
++  the built program. A smoke run of the built app was left out: it needs a display and a signed bundle on macOS.
++  `report.mjs` no longer counts a `#[tauri::command]` line, which llvm-cov counts for the real runtime's handler the
++  IPC test can't call (as it doesn't a `#[derive(` line).
++
++Left for the close (ATM-956): `commands.rs`'s and `cli.rs`'s last lines (an actor that can't be found, `serve`,
++`_claim-watch`), `output.rs`'s `init` (the terminal's colors, which `main` calls), the app's `updates.rs`, and every
++crate's remaining files.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+diff --git a/docs/layered-architecture.md b/docs/layered-architecture.md
+index 95c3e833..793922e6 100644
+--- a/docs/layered-architecture.md
++++ b/docs/layered-architecture.md
+@@ -141,7 +141,8 @@ flowchart TD
+ - atm-lib depends on the db and vcs **interfaces**, never on an implementation; the implementation is chosen once,
+   when a project is opened, by the factories (`atm_db::open_store`, `atm_vcs::open`, `atm_review::open::open`) that
+   `Project::open` calls, from the project's configuration; and, like them, on atm-fs for the system's parts the
+-  runtime is built of by default (its processes, `SystemProcesses`; ATM-954), each a trait of atm-common's;
++  runtime is built of by default (its processes, `SystemProcesses`, ATM-954; the git who runs atm is asked of,
++  `Git::system()`, ATM-955), each a trait of atm-common's or atm-fs's;
+ - the db and vcs implementations depend on their interfaces;
+ - every Python layer may use common.
+ 
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index 026f1375..bade92b9 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -1,14 +1,14 @@
+ {
+   "adapter_max_lines": 40,
+   "floors": {
+-    "app/src-tauri": 91.54,
++    "app/src-tauri": 96.99,
+     "crates/atm-api": 99.94,
+-    "crates/atm-cli": 95.82,
++    "crates/atm-cli": 98.39,
+     "crates/atm-common": 99.8,
+     "crates/atm-db": 98.12,
+     "crates/atm-docs": 100,
+     "crates/atm-fs": 96.24,
+-    "crates/atm-lib": 99.01,
++    "crates/atm-lib": 99.12,
+     "crates/atm-review": 100,
+     "crates/atm-vcs": 100
+   },
+@@ -73,6 +73,48 @@
+       "why": "Windows only: atm's standard handles kept from a process it starts detached (T-480)",
+       "tested_by": "atm-fs's processes integration_tests on Windows CI, and the CLI suite's claim hold there (ATM-482)",
+       "only_on": "win32"
++    },
++    {
++      "file": "crates/atm-cli/src/main.rs",
++      "why": "atm's start: the process's arguments, folder and stack handed to cli::run, unit-tested on a WorkingFolder (ATM-955)",
++      "tested_by": "the CLI suite (tests/scripts), which runs every command through the built atm",
++      "run_by": "program"
++    },
++    {
++      "file": "crates/atm-cli/src/standard_input.rs",
++      "why": "reads the process's standard input, which an agent hook's call arrives on; the commands read it from their WorkingFolder (ATM-955)",
++      "tested_by": "the CLI suite's hook tests, which pipe a hook's JSON into the built atm",
++      "run_by": "program"
++    },
++    {
++      "file": "app/src-tauri/src/start.rs",
++      "why": "the app's start on the system's windows: Tauri's real runtime, which no test can build, handing its events to functions tested on the mock runtime (ATM-955)",
++      "tested_by": "the app started by hand (cargo tauri dev): its window, its menus, a second instance focusing it",
++      "run_by": "program"
++    },
++    {
++      "file": "app/src-tauri/src/start/events.rs",
++      "why": "what the system's windows tell the real app (focus, close, move, quit, macOS's links), handed to functions tested on the mock runtime (ATM-955)",
++      "tested_by": "the app started by hand (cargo tauri dev): its windows focused, moved, closed, and kept as it quits",
++      "run_by": "program"
++    },
++    {
++      "file": "app/src-tauri/src/main.rs",
++      "why": "the app's program: calls atm_app::run (ATM-955)",
++      "tested_by": "the app started by hand (cargo tauri dev)",
++      "run_by": "program"
++    },
++    {
++      "file": "app/src-tauri/src/unreadable.rs",
++      "why": "the system's message box when atm's configuration can't be read, on Tauri's real runtime (ATM-955)",
++      "tested_by": "the app started by hand on an unreadable configuration",
++      "run_by": "program"
++    },
++    {
++      "file": "app/src-tauri/src/menu/bar.rs",
++      "why": "sets the native menu bar, which Tauri's mock runtime hasn't; the menus it sets are front_menus', unit-tested (ATM-955)",
++      "tested_by": "the app started by hand: its menu bar on macOS, hidden on Linux and Windows",
++      "run_by": "program"
+     }
+   ]
+ }
+diff --git a/tests/coverage/report.mjs b/tests/coverage/report.mjs
+index e7319893..b694204d 100644
+--- a/tests/coverage/report.mjs
++++ b/tests/coverage/report.mjs
+@@ -13,7 +13,10 @@
+ //
+ // A `#[derive(…)]` line is not counted: what a derive generates is the macro's code, not atm's. Derived code mostly
+ // has no coverage regions at all, but serde's `remote = "Self"` derive (the records of `json_record!`) leaves one on
+-// the derive line that llvm-cov reports as never run, though every record written runs it (ATM-947).
++// the derive line that llvm-cov reports as never run, though every record written runs it (ATM-947). Nor is a
++// `#[tauri::command]` line, for the same reason (ATM-955): the attribute generates the command's handler once per
++// runtime, the app's IPC test calls every command through the mock runtime's, and llvm-cov counts the real runtime's
++// apart, on the attribute's line, which only the real app runs.
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
+@@ -44,6 +47,9 @@ for (const entry of config.adapters) {
+     problems.push(`adapter ${JSON.stringify(entry)}: needs "file", "why" and "tested_by"`);
+     continue;
+   }
++  if (entry.run_by !== undefined && entry.run_by !== 'program') {
++    problems.push(`adapter ${entry.file}: "run_by" is "program" or left out`);
++  }
+   const file = path.join(root, entry.file);
+   if (!fs.existsSync(file)) {
+     problems.push(`adapter ${entry.file}: no such file`);
+@@ -74,7 +80,8 @@ function readReport(text) {
+       };
+     } else if (line.startsWith('DA:') && current) {
+       const [number, hits] = line.slice(3).split(',').map(Number);
+-      if ((current.source[number - 1] ?? '').trim().startsWith('#[derive(')) continue;
++      const source = (current.source[number - 1] ?? '').trim();
++      if (source.startsWith('#[derive(') || source.startsWith('#[tauri::command')) continue;
+       current.count += 1;
+       if (hits === 0) current.missedLines.push(number);
+     } else if (line === 'end_of_record' && current) {
+@@ -160,6 +167,12 @@ if (mode === 'unit') {
+     const f = files.find((f) => f.name === name);
+     // An adapter built only on one platform (`only_on`, as Node names it: win32) is run by that platform's CI
+     if (!f && entry.only_on && entry.only_on !== process.platform) continue;
++    // A program's own start (`run_by: "program"`, ATM-955) is run only by the built program, which no test here
++    // instruments: atm's by the CLI suite, the app's by its start by hand; listed, with what runs it
++    if (entry.run_by === 'program') {
++      console.log(`     -   ${name}  (the program: ${entry.tested_by})`);
++      continue;
++    }
+     if (!f) {
+       problems.push(`adapter ${name}: not in the report`);
+       continue;

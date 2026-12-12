@@ -1,0 +1,117 @@
+diff --git a/crates/atm-lib/src/workspaces/listing.rs b/crates/atm-lib/src/workspaces/listing.rs
+index 7c7a2598..62cb177c 100644
+--- a/crates/atm-lib/src/workspaces/listing.rs
++++ b/crates/atm-lib/src/workspaces/listing.rs
+@@ -218,7 +218,7 @@ impl Workspace {
+     #[must_use]
+     pub fn listing(&self) -> Listing<'_> {
+         let entries = self.entries();
+-        let now = self.clock.now();
++        let now = self.runtime().clock().now();
+         // Each project's parts read side by side (ATM-776): its stamp and, when it has data, its working copies, its
+         // logo and the other projects its tasks name (their summaries, waiting and next, show them)
+         let read = par_map(&entries, |e| {
+diff --git a/crates/atm-lib/src/workspaces/listing/tests.rs b/crates/atm-lib/src/workspaces/listing/tests.rs
+index 026838cc..81e098a5 100644
+--- a/crates/atm-lib/src/workspaces/listing/tests.rs
++++ b/crates/atm-lib/src/workspaces/listing/tests.rs
+@@ -137,6 +137,28 @@ fn a_projects_summary_is_worked_out_again_once_its_task_data_changed() {
+     assert_eq!(total(), 2);
+ }
+ 
++/// ATM-920: the day the summaries are counted by is the runtime's clock's, read on each listing: a new day is a new
++/// stamp, though nothing else changed
++#[test]
++fn a_listing_counts_by_its_runtimes_day() {
++    let store = atm_db::MemoryStore::new(Vec::new(), Vec::new(), &serde_json::Map::new()).unwrap();
++    let clock = std::sync::Arc::new(atm_common::FixedClock::at_iso("2026-05-01T23:59:00Z"));
++    let runtime = crate::runtime::MemoryRuntime::of(crate::schemes::MemoryProject::new(store))
++        .runtime()
++        .with_clock(clock.clone());
++    let workspace = Workspaces::of(runtime).default_workspace();
++    let day = || {
++        workspace.listing().stamp.summaries[0]
++            .as_ref()
++            .unwrap()
++            .day
++            .clone()
++    };
++    assert_eq!(day(), "2026-05-01");
++    clock.advance(60);
++    assert_eq!(day(), "2026-05-02");
++}
++
+ #[test]
+ fn a_project_is_shown_by_its_short_name_else_its_name_else_its_id() {
+     let home = TestDir::new();
+diff --git a/crates/atm-lib/src/workspaces/workspace.rs b/crates/atm-lib/src/workspaces/workspace.rs
+index 57b573a7..56c6aa73 100644
+--- a/crates/atm-lib/src/workspaces/workspace.rs
++++ b/crates/atm-lib/src/workspaces/workspace.rs
+@@ -25,8 +25,6 @@ pub struct Workspace {
+     /// What it is kept in, and what its projects are opened with
+     runtime: AtmRuntime,
+     id: WorkspaceId,
+-    /// Where the time comes from: the day its summaries are counted by
+-    pub(super) clock: Arc<dyn atm_common::Clock>,
+     pub(super) summaries: Mutex<HashMap<String, SummaryRecord>>,
+ }
+ 
+@@ -55,7 +53,6 @@ pub struct ProjectStamp {
+ impl Workspace {
+     pub(super) fn new(runtime: AtmRuntime, id: WorkspaceId) -> Self {
+         Self {
+-            clock: Arc::clone(runtime.clock()),
+             runtime,
+             id,
+             summaries: Mutex::new(HashMap::new()),
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 4320046f..25b21fc6 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -86,7 +86,8 @@ flowchart TB
+     NoSource["atm-api on atm-lib's own types (Member, Workspace, Query of a QueryString, ObjectId), no Source traits or AtmLib adapter; routes unit-tested on fixtures: an AtmRuntime of memory projects, FakeRepository (atm-vcs) where git is read"]:::done
+     AppCli["the server, the app and the CLI on AtmRuntime (AtmRuntime::of_project for a project's own); atm-lib's workspace API on WorkspaceId and ProjectId, parsed at each front end's edge"]:::done
+     OtherProjects["other projects through the runtime: a Project keeps the AtmRuntime that opened it and its ProjectAddress; foreign::other_projects and registered_project list its workspaces (ATM-919)"]:::done
+-    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928); Workspace's own clock (ATM-920); one FakeRepository (ATM-921) and one TestDir (ATM-922)"]:::todo
++    OneClock["one clock per runtime: Workspace reads its runtime's (ATM-920)"]:::done
++    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928); one FakeRepository (ATM-921) and one TestDir (ATM-922)"]:::todo
+     Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927)"]:::todo
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+   end
+@@ -139,7 +140,8 @@ flowchart TB
+   (`foreign::other_projects`, `registered_project`: the inbox's asked-of-you, a deletion's check of what other projects
+   wait for, `atm inbox add --project`) are those its workspaces list, opened by their schemes, so they work, and are
+   unit-tested, on `MemoryRuntime`. The rest of `foreign` still reads the registry: ATM-928.
+-  **Next:** the follow-ups, each its own task (ATM-920 to ATM-924, ATM-926 to ATM-928), each typing the strings it
++- **ATM-920 done (in review):** `Workspace` reads the time from its runtime; its own clock is gone.
++  **Next:** the follow-ups, each its own task (ATM-921 to ATM-924, ATM-926 to ATM-928), each typing the strings it
+   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
+   unit coverage of the front ends, the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 6403779e..4602cf25 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+ | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 in review (see "ATM-919" below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
++| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 and ATM-920 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+ 
+ ## What exists now (atm-common)
+@@ -283,6 +283,12 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
+   `Lookup`, `find_uuid`, `resolve_in_other_project`) still reads the file registry of the process's state folder, so
+   a memory project's tasks can't depend on another memory project's task, and their tests use a scratch state folder.
+ 
++## ATM-920: a workspace's time from its runtime
++
++- `Workspace` has no clock of its own: its listing reads the day its summaries count by from its runtime's clock, on
++  each listing (`listing/tests.rs`: a new day is a new stamp). One clock per runtime.
++- Behavior: none. Left: nothing.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

@@ -1,0 +1,579 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8e4c714c..eb157e25 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -38,6 +38,16 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+ - **The web app's project chooser** (ATM-904, §4): the workspace's projects in its order, then All Projects (only with
+   more than one project), then _Configure Workspaces…_; Projects Overview is no longer first.
+ 
++### Fixed
++
++- **The app's Check for Updates always answers** (ATM-908): a version put off with _Not now_ is offered again when
++  asked for (it stayed hidden for good, the menu's check included, so a release could go unseen); otherwise the same
++  line says the app is up to date, that a build doesn't update itself, or why the check failed (it said nothing). The
++  app's `check_update` command answers a `ReleaseStatus` (`available` with the update, `up_to_date` or
++  `not_updatable` with the running version), and a latest release whose version isn't a release's is an error rather
++  than an offer the install would refuse. The check reads the latest GitHub release's `latest.json`, never Homebrew's
++  formula; checked on its own (at the start, then every few hours) it still says nothing unless it finds an update.
++
+ ## [0.48.0] - 2026-12-04
+ 
+ The sprint _UX Improvements_: comments kept as drafts as you type, Lucide workspace icons and their right-click menu,
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index 756ed742..f3991b87 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -8,6 +8,7 @@ The short version, for people using atm. The full list of changes, for developer
+ - A link to a tab you don't show still opens it, with Add to my tabs beside it.
+ - Your choice follows you: the same in the app and every browser.
+ - Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.
++- Check for Updates always answers now, and offers an update even if you said Not now to it before.
+ 
+ ## [0.48.0] - 2026-12-04
+ 
+diff --git a/app/src-tauri/src/updates.rs b/app/src-tauri/src/updates.rs
+index f68fce82..24d6b8eb 100644
+--- a/app/src-tauri/src/updates.rs
++++ b/app/src-tauri/src/updates.rs
+@@ -38,6 +38,55 @@ pub struct UpdateInfo {
+     pub notes: Option<String>,
+ }
+ 
++/// Where the running app stands against the latest published release (ATM-908): what `check_update` answers, so a
++/// check always says something, the menu's Check for Updates included.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
++#[serde(tag = "status", rename_all = "snake_case")]
++pub enum ReleaseStatus {
++    /// A newer release, which the app can install.
++    Available {
++        /// The release.
++        update: UpdateInfo,
++    },
++    /// The running version is the latest release (or newer).
++    UpToDate {
++        /// The running version.
++        current_version: String,
++    },
++    /// A build that doesn't update itself (a debug build): never offered a release.
++    NotUpdatable {
++        /// The running version.
++        current_version: String,
++    },
++}
++
++/// What the latest release the updater `found` (none: none newer than the running one) means for the app running
++/// `current`: available only when it is a release of atm's form newer than the running one, up to date when not newer.
++/// A version that isn't a release's, the latest's or the running one's, is an error, so the check says so rather than
++/// offer what the install would refuse (`installable`).
++fn status_of(current: &str, found: Option<UpdateInfo>) -> Result<ReleaseStatus, String> {
++    let up_to_date = || ReleaseStatus::UpToDate {
++        current_version: current.to_string(),
++    };
++    let Some(update) = found else {
++        return Ok(up_to_date());
++    };
++    let Some(offered) = release_of(&update.version) else {
++        return Err(format!(
++            "the latest release's version {:?} isn't a release's",
++            update.version
++        ));
++    };
++    let Some(running) = release_of(current) else {
++        return Err(format!("this app's version {current:?} isn't a release's"));
++    };
++    Ok(if offered > running {
++        ReleaseStatus::Available { update }
++    } else {
++        up_to_date()
++    })
++}
++
+ /// A version as atm's releases have them, `MAJOR.MINOR.PATCH` (a leading `v` allowed): its numbers, or none.
+ fn release_of(version: &str) -> Option<(u64, u64, u64)> {
+     let mut parts = version.strip_prefix('v').unwrap_or(version).split('.');
+diff --git a/app/src-tauri/src/updates/check.rs b/app/src-tauri/src/updates/check.rs
+index 0676fc47..341fadc9 100644
+--- a/app/src-tauri/src/updates/check.rs
++++ b/app/src-tauri/src/updates/check.rs
+@@ -1,10 +1,11 @@
+ //! Tauri's updater, as a release build has it (a debug build has none): built on the endpoint and the key of
+-//! `updates.rs`, and asked whether a newer version is published. What may be installed is `updates.rs`'s, unit-tested.
++//! `updates.rs`, and asked for the latest published release. What its answer means is `updates.rs`'s
++//! (`status_of`), unit-tested.
+ 
+ use tauri::{AppHandle, Runtime, Url};
+ use tauri_plugin_updater::{Updater, UpdaterExt};
+ 
+-use super::{ENDPOINT, PUBKEY, UpdateInfo};
++use super::{ENDPOINT, PUBKEY, ReleaseStatus, UpdateInfo, status_of};
+ use crate::commands::AppError;
+ 
+ /// The updater, when this build has one: a release build with the public key. A debug build never offers to replace
+@@ -25,23 +26,26 @@ pub(super) fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Updater>,
+     Ok(Some(updater))
+ }
+ 
+-/// Whether a newer version is published: it, or nothing (up to date, or a build without updates).
++/// Where the running app stands against the latest published release (ATM-908): a newer one to install, up to date,
++/// or a build that doesn't update itself.
+ ///
+ /// # Errors
+-/// The manifest can't be fetched or read.
++/// The latest release's manifest can't be fetched or read, or its version isn't a release's.
+ #[tauri::command]
+ #[specta::specta]
+-pub async fn check_update<R: Runtime>(app: AppHandle<R>) -> Result<Option<UpdateInfo>, AppError> {
++pub async fn check_update<R: Runtime>(app: AppHandle<R>) -> Result<ReleaseStatus, AppError> {
++    let current_version = app.package_info().version.to_string();
+     let Some(updater) = updater(&app)? else {
+-        return Ok(None);
++        return Ok(ReleaseStatus::NotUpdatable { current_version });
+     };
+-    let update = updater
++    let found = updater
+         .check()
+         .await
+-        .map_err(|e| AppError::Failed(e.to_string()))?;
+-    Ok(update.map(|u| UpdateInfo {
++        .map_err(|e| AppError::Failed(format!("the latest release couldn’t be read: {e}")))?;
++    let found = found.map(|u| UpdateInfo {
+         version: u.version,
+         current_version: u.current_version,
+         notes: u.body,
+-    }))
++    });
++    status_of(&current_version, found).map_err(AppError::Failed)
+ }
+diff --git a/app/src-tauri/src/updates/tests.rs b/app/src-tauri/src/updates/tests.rs
+index adab369a..87f3add6 100644
+--- a/app/src-tauri/src/updates/tests.rs
++++ b/app/src-tauri/src/updates/tests.rs
+@@ -129,6 +129,92 @@ fn only_a_newer_release_is_installable() {
+     }
+ }
+ 
++/// A release the updater found, at `version`, for an app running 0.46.0
++fn release(version: &str) -> UpdateInfo {
++    UpdateInfo {
++        version: version.into(),
++        current_version: "0.46.0".into(),
++        notes: Some("New things".into()),
++    }
++}
++
++/// ATM-908: a newer release is available, with its notes; none found, the same or an older one is up to date
++#[test]
++fn the_check_says_available_or_up_to_date() {
++    for version in ["0.48.0", "v0.46.1", "1.0.0"] {
++        assert_eq!(
++            status_of("0.46.0", Some(release(version))),
++            Ok(ReleaseStatus::Available {
++                update: release(version)
++            }),
++            "{version}"
++        );
++    }
++    let up_to_date = Ok(ReleaseStatus::UpToDate {
++        current_version: "0.46.0".into(),
++    });
++    assert_eq!(status_of("0.46.0", None), up_to_date, "none found");
++    for version in ["0.46.0", "0.45.9", "v0.9.0"] {
++        assert_eq!(
++            status_of("0.46.0", Some(release(version))),
++            up_to_date,
++            "{version}"
++        );
++    }
++}
++
++/// ATM-908: a version that isn't a release's, the latest's or the running app's, is an error the check reports,
++/// never an update offered that the install would refuse
++#[test]
++fn a_malformed_version_is_an_error() {
++    for (current, version, why) in [
++        (
++            "0.46.0",
++            "0.48.0-rc.1",
++            "the latest release's version \"0.48.0-rc.1\"",
++        ),
++        ("0.46.0", "0.48", "the latest release's version \"0.48\""),
++        ("0.46.0", "", "the latest release's version \"\""),
++        ("dev", "0.48.0", "this app's version \"dev\""),
++    ] {
++        let error = status_of(current, Some(release(version))).expect_err(version);
++        assert!(error.starts_with(why), "{current} → {version}: {error}");
++    }
++    // None found needs no version: a dev build is up to date with nothing newer
++    assert!(status_of("dev", None).is_ok());
++}
++
++/// What the page reads: `status`, and the update or the running version
++#[test]
++fn the_status_is_tagged() {
++    let available = ReleaseStatus::Available {
++        update: release("0.48.0"),
++    };
++    assert_eq!(
++        serde_json::to_value(available).unwrap(),
++        serde_json::json!({"status": "available", "update": {"version": "0.48.0", "current_version": "0.46.0", "notes": "New things"}})
++    );
++    for (status, name) in [
++        (
++            ReleaseStatus::UpToDate {
++                current_version: "0.46.0".into(),
++            },
++            "up_to_date",
++        ),
++        (
++            ReleaseStatus::NotUpdatable {
++                current_version: "0.46.0".into(),
++            },
++            "not_updatable",
++        ),
++    ] {
++        assert_eq!(
++            serde_json::to_value(status).unwrap(),
++            serde_json::json!({"status": name, "current_version": "0.46.0"})
++        );
++    }
++}
++
+ /// What the check answers the page: the versions and the notes, by these names
+ #[test]
+ fn an_update_is_its_version_the_running_one_and_its_notes() {
+diff --git a/dashboard/src/lib/api/updates.ts b/dashboard/src/lib/api/updates.ts
+index 4d266c1f..f395f04d 100644
+--- a/dashboard/src/lib/api/updates.ts
++++ b/dashboard/src/lib/api/updates.ts
+@@ -3,7 +3,7 @@
+ // isn't the page's.
+ import { Channel, invoke } from '@tauri-apps/api/core';
+ 
+-/** An update the app can install: what `check_update` answers */
++/** An update the app can install */
+ export interface AppUpdate {
+   version: string;
+   current_version: string;
+@@ -19,13 +19,23 @@ export const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
+  * two; a page still here after this the restart didn't take) */
+ export const RESTART_WAIT_MS = 10_000;
+ 
+-/** A newer published version, or null (up to date, a build without updates, or the check failed: logged only) */
+-export async function checkAppUpdate(): Promise<AppUpdate | null> {
++/** Where the running app stands against the latest release (ATM-908): `check_update`'s answer (a newer release to
++ * install, up to date, or a build that doesn't update itself), or unknown when the check failed, with why */
++export type ReleaseStatus =
++  | { status: 'available'; update: AppUpdate }
++  | { status: 'up_to_date'; current_version: string }
++  | { status: 'not_updatable'; current_version: string }
++  | { status: 'unknown'; error: string };
++
++/** Ask the app where it stands against the latest release; a failed check is logged and answered as unknown, with
++ * why */
++export async function checkAppUpdate(): Promise<ReleaseStatus> {
+   try {
+-    return await invoke<AppUpdate | null>('check_update');
++    return await invoke<ReleaseStatus>('check_update');
+   } catch (e) {
+     console.error('Checking for an update failed:', e);
+-    return null;
++    const error = e as { message?: unknown };
++    return { status: 'unknown', error: typeof error?.message === 'string' ? error.message : String(e) };
+   }
+ }
+ 
+diff --git a/dashboard/src/lib/shell/UpdateNotice.svelte b/dashboard/src/lib/shell/UpdateNotice.svelte
+index 80441eb9..1dc067e1 100644
+--- a/dashboard/src/lib/shell/UpdateNotice.svelte
++++ b/dashboard/src/lib/shell/UpdateNotice.svelte
+@@ -7,7 +7,7 @@
+   //
+   // One line at the window's bottom, in the theme's colors (ATM-891): the message, an Update pill, What's new and ×.
+   // While it updates, the step, a thin bar and an error stay on the same line. At phone width it wraps, two lines at
+-  // most.
++  // most. Check for Updates always answers on the same line (ATM-908): the update, or up to date, or why it couldn't.
+   import { dashboard } from '../state.svelte';
+   import { pluginInfo } from '../plugin-info';
+   import { dashboardVersion } from '../release-notes';
+@@ -39,6 +39,7 @@
+   const app = $derived(dashboard.appUpdate);
+   const busy = $derived(dashboard.installingUpdate);
+   const installed = $derived(dashboard.updateStep === 'installed');
++  const answer = $derived(dashboard.updateAnswer);
+ </script>
+ 
+ {#snippet whatsNew(version: string | null, notes: string | null)}
+@@ -102,6 +103,19 @@
+       onclick={() => dashboard.dismissAppUpdate()}><Icon name="x" size={14} /></button
+     >
+   </div>
++{:else if answer}
++  <div class="update-notice update-answer" id="update-answer" role="status">
++    {#if answer.status === 'unknown'}
++      <span class="update-message app-update-error">Couldn’t check for updates: {answer.error}</span>
++    {:else if answer.status === 'up_to_date'}
++      <span class="update-message">atm {answer.current_version} is up to date</span>
++    {:else}
++      <span class="update-message">This build of atm {answer.current_version} doesn’t update itself</span>
++    {/if}
++    <button class="update-dismiss" aria-label="Close" title="Close" onclick={() => dashboard.dismissUpdateAnswer()}
++      ><Icon name="x" size={14} /></button
++    >
++  </div>
+ {:else if dashboard.newVersionReady}
+   <div class="update-notice" id="update-notice" role="status">
+     <span class="update-message" title={dashboardVersion() ? `You have ${dashboardVersion()}` : undefined}>
+diff --git a/dashboard/src/lib/state.svelte.ts b/dashboard/src/lib/state.svelte.ts
+index ec696b61..2bed169b 100644
+--- a/dashboard/src/lib/state.svelte.ts
++++ b/dashboard/src/lib/state.svelte.ts
+@@ -7,6 +7,7 @@ import {
+   restartApp,
+   UPDATE_CHECK_MS,
+   type AppUpdate,
++  type ReleaseStatus,
+ } from './api/updates';
+ import { apiWorkspace, DEFAULT_WORKSPACE, setApiWorkspace } from './api/workspace';
+ import { loadClaims, type ClaimMap } from './claims';
+@@ -180,6 +181,9 @@ export class DashboardState {
+   newVersion = $state<string | null>(null);
+   /** In the atm app, a newer version of the app it can install (T-483): a bar offers it, never installs by itself */
+   appUpdate = $state.raw<AppUpdate | null>(null);
++  /** What Check for Updates found, when it offers nothing (ATM-908): up to date, a build that doesn't update itself,
++   * or why the check failed; until it is closed or an update is offered */
++  updateAnswer = $state.raw<Exclude<ReleaseStatus, { status: 'available' }> | null>(null);
+   /** Where the offered update's install is (T-526): downloading, installing, restarting, or installed and waiting for
+    * Restart Now (the app didn't restart by itself); null before the click and after a failure */
+   updateStep = $state<'downloading' | 'installing' | 'restarting' | 'installed' | null>(null);
+@@ -847,13 +851,26 @@ export class DashboardState {
+   }
+ 
+   /** In the atm app (T-483): look for a newer version of the app, at most every UPDATE_CHECK_MS (now, `force`d by
+-   * the menu's Check for Updates, T-512); one put off ("Not now") isn't offered again, a newer one is */
++   * the menu's Check for Updates, T-512). One put off ("Not now") isn't offered again on its own, a newer one is; asked
++   * for, it is (ATM-908). Asked for, the check always answers: the update, or `updateAnswer` (up to date, a build
++   * that doesn't update itself, or why it failed). A failed check on its own keeps what it offered, and says nothing */
+   async checkAppUpdate(now = Date.now(), force = false) {
+     if (!this.live || (!force && now - this.#updateCheckedAt < UPDATE_CHECK_MS)) return;
+     this.#updateCheckedAt = now;
+-    const update = await checkAppUpdate();
+-    const dismissed = getPref('dismissedAppUpdate', '');
+-    this.appUpdate = update && update.version !== dismissed ? update : null;
++    const found = await checkAppUpdate();
++    if (found.status === 'available') {
++      const dismissed = force ? '' : getPref('dismissedAppUpdate', '');
++      this.appUpdate = found.update.version !== dismissed ? found.update : null;
++      if (this.appUpdate) this.updateAnswer = null;
++      return;
++    }
++    if (found.status !== 'unknown') this.appUpdate = null;
++    if (force) this.updateAnswer = found;
++  }
++
++  /** The answer to Check for Updates closed */
++  dismissUpdateAnswer() {
++    this.updateAnswer = null;
+   }
+ 
+   /** Install the offered update, on the user's click, showing how it goes: the app restarts into it, or the bar says
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 71549ef0..fd3d3d90 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -3181,6 +3181,22 @@ test.describe('the dashboard in the atm app', () => {
+     await expect(page.locator('#dashboard-title')).toHaveText(/^Standard Project - /);
+     await expect.poll(() => tasksServer.updateCalls.filter((c) => c === 'check_update').length).toBe(2);
+     await expect(bar).toHaveCount(0);
++
++    // ATM-908: the menu's Check for Updates always answers: the version put off, offered again
++    await tasksServer.chooseMenu({ kind: 'check_for_updates' });
++    await expect(bar.locator('.update-message')).toHaveText('atm 9.9.9 is ready');
++    // Up to date, said so, until closed
++    tasksServer.update = null;
++    await tasksServer.chooseMenu({ kind: 'check_for_updates' });
++    await expect(bar).toHaveCount(0);
++    const answer = page.locator('#update-answer');
++    await expect(answer).toHaveText('atm 0.34.0 is up to date');
++    await answer.getByRole('button', { name: 'Close' }).click();
++    await expect(answer).toHaveCount(0);
++    // A check that fails says why
++    tasksServer.updateCheckFails = 'the latest release couldn’t be read: offline';
++    await tasksServer.chooseMenu({ kind: 'check_for_updates' });
++    await expect(answer).toHaveText('Couldn’t check for updates: the latest release couldn’t be read: offline');
+   });
+ 
+   // ATM-891: the same one line in the tab-focused layout, inside the window, over the status bar, not covering it
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 673d2eeb..4b4cd756 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1354,8 +1354,10 @@ export class TasksServer {
+     }
+   }
+ 
+-  /** The update the app's `check_update` finds (T-483), and why `install_update` fails, if it should */
++  /** The update the app's `check_update` finds (T-483; none: up to date), and why `check_update` (ATM-908) and
++   * `install_update` fail, if they should */
+   update: { version: string; current_version: string; notes: string | null } | null = null;
++  updateCheckFails: string | null = null;
+   updateFails: string | null = null;
+   /** What `install_update` sends on its progress channel before it returns (T-526) */
+   updateProgress: unknown[] = [];
+@@ -1718,7 +1720,12 @@ export class TasksServer {
+         return { ok: this.subscriptions.delete(Number(args.id)) };
+       case 'check_update':
+         this.updateCalls.push(command);
+-        return { ok: this.update };
++        if (this.updateCheckFails) return { error: { kind: 'failed', message: this.updateCheckFails } };
++        return {
++          ok: this.update
++            ? { status: 'available', update: this.update }
++            : { status: 'up_to_date', current_version: '0.34.0' },
++        };
+       case 'restart_app':
+         this.updateCalls.push(command);
+         return { ok: null };
+diff --git a/dashboard/tests/unit/state.test.ts b/dashboard/tests/unit/state.test.ts
+index 7ff1d36a..ea20abad 100644
+--- a/dashboard/tests/unit/state.test.ts
++++ b/dashboard/tests/unit/state.test.ts
+@@ -191,7 +191,7 @@ beforeEach(() => {
+   f.loadProjectSources.mockReset().mockResolvedValue([]);
+   f.keptProjects.mockReset().mockReturnValue(null);
+   f.keepProjects.mockReset();
+-  f.checkAppUpdate.mockReset().mockResolvedValue(null);
++  f.checkAppUpdate.mockReset().mockResolvedValue({ status: 'up_to_date', current_version: '1.0.0' });
+   f.installAppUpdate.mockReset();
+   f.restartApp.mockReset().mockResolvedValue(undefined);
+   f.readView.mockReset().mockImplementation(() => defaultView());
+@@ -877,12 +877,16 @@ describe('a newer dashboard on the server', () => {
+ });
+ 
+ describe('the app’s updates (T-483)', () => {
+-  it('looked for in the app only, at most every so often unless forced; a version put off isn’t offered', async () => {
++  const available = (version: string) => ({ status: 'available', update: { version } });
++  /** How often the app looks on its own, as the stubbed module says */
++  const UPDATE_CHECK_MS = 1000;
++
++  it('looked for in the app only, at most every so often unless forced; a version put off isn’t offered on its own', async () => {
+     const browser = new DashboardState();
+     await browser.checkAppUpdate(0, true);
+     expect(f.checkAppUpdate).not.toHaveBeenCalled();
+     f.inApp = true;
+-    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
++    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
+     const s = new DashboardState();
+     await s.checkAppUpdate(5000);
+     await s.checkAppUpdate(5500);
+@@ -890,15 +894,57 @@ describe('the app’s updates (T-483)', () => {
+     expect(s.appUpdate).toEqual({ version: '2.0.0' });
+     s.dismissAppUpdate();
+     expect([s.appUpdate, f.prefs.dismissedAppUpdate]).toEqual([null, '2.0.0']);
+-    await s.checkAppUpdate(5600, true);
++    // On its own (the next check, after a while), it stays put off; a newer one is offered
++    await s.checkAppUpdate(5000 + UPDATE_CHECK_MS);
+     expect(s.appUpdate).toBeNull();
+-    s.dismissAppUpdate();
++    f.checkAppUpdate.mockResolvedValue(available('2.1.0'));
++    await s.checkAppUpdate(5000 + 2 * UPDATE_CHECK_MS);
++    expect(s.appUpdate).toEqual({ version: '2.1.0' });
++  });
++
++  // ATM-908: the menu's Check for Updates did nothing, with a version put off or none newer
++  it('asked for, a version put off is offered again, and any earlier answer closes', async () => {
++    f.inApp = true;
++    f.prefs.dismissedAppUpdate = '2.0.0';
++    const s = new DashboardState();
++    s.updateAnswer = { status: 'up_to_date', current_version: '1.0.0' };
++    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
++    await s.checkAppUpdate(0, true);
++    expect([s.appUpdate, s.updateAnswer]).toEqual([{ version: '2.0.0' }, null]);
++  });
++
++  it.each([
++    [{ status: 'up_to_date', current_version: '1.0.0' }, 'up to date'],
++    [{ status: 'not_updatable', current_version: '1.0.0' }, 'a build that doesn’t update itself'],
++    [{ status: 'unknown', error: 'offline' }, 'the check failed'],
++  ])('asked for, %j is the answer (%s), until closed', async (found, what) => {
++    f.inApp = true;
++    f.checkAppUpdate.mockResolvedValue(found);
++    const s = new DashboardState();
++    await s.checkAppUpdate(0, true);
++    expect([s.appUpdate, s.updateAnswer], what).toEqual([null, found]);
++    s.dismissUpdateAnswer();
++    expect(s.updateAnswer).toBeNull();
++  });
++
++  it('on its own, a check answers nothing; up to date drops an offer, a failed check keeps it', async () => {
++    f.inApp = true;
++    const s = new DashboardState();
++    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
++    await s.checkAppUpdate(5000);
++    f.checkAppUpdate.mockResolvedValue({ status: 'unknown', error: 'offline' });
++    await s.checkAppUpdate(5000 + UPDATE_CHECK_MS);
++    expect(f.checkAppUpdate).toHaveBeenCalledTimes(2);
++    expect([s.appUpdate, s.updateAnswer]).toEqual([{ version: '2.0.0' }, null]);
++    f.checkAppUpdate.mockResolvedValue({ status: 'up_to_date', current_version: '2.0.0' });
++    await s.checkAppUpdate(5000 + 2 * UPDATE_CHECK_MS);
++    expect([s.appUpdate, s.updateAnswer]).toEqual([null, null]);
+   });
+ 
+   it('installed: its download shown, then installing, then the restart; a page still here offers Restart Now', async () => {
+     vi.useFakeTimers();
+     f.inApp = true;
+-    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
++    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
+     f.installAppUpdate.mockImplementation(async (progress: (p: unknown) => void) => {
+       progress({ step: 'downloading', downloaded: 5, total: 10 });
+       progress({ step: 'installing' });
+@@ -918,7 +964,7 @@ describe('the app’s updates (T-483)', () => {
+     const s = new DashboardState();
+     await s.installAppUpdate();
+     expect(f.installAppUpdate).not.toHaveBeenCalled();
+-    f.checkAppUpdate.mockResolvedValue({ version: '2.0.0' });
++    f.checkAppUpdate.mockResolvedValue(available('2.0.0'));
+     await s.checkAppUpdate(0, true);
+     f.installAppUpdate.mockResolvedValueOnce({ error: 'no space' });
+     await s.installAppUpdate();
+diff --git a/dashboard/tests/unit/updates.test.ts b/dashboard/tests/unit/updates.test.ts
+index ad2ab341..0faeb867 100644
+--- a/dashboard/tests/unit/updates.test.ts
++++ b/dashboard/tests/unit/updates.test.ts
+@@ -14,20 +14,27 @@ const { checkAppUpdate, installAppUpdate, restartApp } = await import('../../src
+ describe('the app’s update check (T-483)', () => {
+   beforeEach(() => invoke.mockReset());
+ 
+-  it('a newer version is the app’s answer; up to date is null', async () => {
+-    const update = { version: '0.42.0', current_version: '0.41.0', notes: 'New things' };
+-    invoke.mockResolvedValueOnce(update);
+-    expect(await checkAppUpdate()).toEqual(update);
++  // ATM-908: where the app stands, as the app answers it
++  it.each([
++    { status: 'available', update: { version: '0.42.0', current_version: '0.41.0', notes: 'New things' } },
++    { status: 'up_to_date', current_version: '0.41.0' },
++    { status: 'not_updatable', current_version: '0.41.0' },
++  ])('the app’s answer as it is: $status', async (answer) => {
++    invoke.mockResolvedValueOnce(answer);
++    expect(await checkAppUpdate()).toEqual(answer);
+     expect(invoke).toHaveBeenLastCalledWith('check_update');
+-    invoke.mockResolvedValueOnce(null);
+-    expect(await checkAppUpdate()).toBeNull();
+   });
+ 
+-  it('a failed check is null, only logged', async () => {
++  it('a failed check is unknown, with why (its message, or as text), and logged', async () => {
+     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+-    invoke.mockRejectedValueOnce({ kind: 'failed', message: 'offline' });
+-    expect(await checkAppUpdate()).toBeNull();
+-    expect(log).toHaveBeenCalledTimes(1);
++    invoke.mockRejectedValueOnce({ kind: 'failed', message: 'the latest release couldn’t be read: offline' });
++    expect(await checkAppUpdate()).toEqual({
++      status: 'unknown',
++      error: 'the latest release couldn’t be read: offline',
++    });
++    invoke.mockRejectedValueOnce('no app');
++    expect(await checkAppUpdate()).toEqual({ status: 'unknown', error: 'no app' });
++    expect(log).toHaveBeenCalledTimes(2);
+     log.mockRestore();
+   });
+ });

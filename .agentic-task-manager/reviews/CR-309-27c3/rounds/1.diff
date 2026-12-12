@@ -1,0 +1,299 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 225a6ec9..32ccea15 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -152,6 +152,16 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain
+ - **cargo-make** (`Makefile.toml`) runs them: `cargo make dev` while developing (clippy, then the unit tests with
+   their coverage), `cargo make unit` for the unit tests alone, `cargo make integration` and `cargo make e2e` for the
+   rest, `cargo make ci` for every check CI runs. `cargo make dashboard` builds the dashboard atm embeds.
++- **Rust coverage's gate (ATM-946).** `cargo make coverage-rust` fails when a crate's unit line coverage is under its
++  floor in `tests/coverage/floors.json` (`tests/coverage/report.mjs`), and lists the files with lines missed, most
++  first. A floor only goes up: raise it when the report says a crate is above it, in the commit that got it there.
++  The goal is 100%. Left out of it are only the **adapters** on that file's allowlist: the thin code that talks to the
++  operating system (starts a process, watches a folder, serves a port, runs git) that no unit test can run without the
++  real thing. An adapter is a file of its own, of at most `adapter_max_lines` lines of code, with no rule in it (a
++  decision it would make is a function elsewhere, unit-tested), and its entry says why and which integration tests
++  run it; `cargo make coverage-combined` checks that the unit and integration tests together run every line of every
++  adapter. A file with logic is never an adapter: give it a seam (a part of the runtime, a trait that names something
++  real) instead.
+ - **What to test: every case, not a coverage number.** A unit's tests cover each case it has, judged from what it
+   promises, not from which lines ran: the happy paths, each failure mode and refusal, each class of input (empty,
+   one, many; missing, malformed, too large; at and past each limit), each state it can be in (a task free, claimed by
+diff --git a/Makefile.toml b/Makefile.toml
+index 106acb00..04e68ca9 100644
+--- a/Makefile.toml
++++ b/Makefile.toml
+@@ -21,6 +21,8 @@ default_to_workspace = false
+ # named `integration_tests`; every other `src/` test is a unit test
+ UNIT_TESTS = "(kind(lib) | kind(bin)) & not test(/(^|::)integration_tests::/)"
+ INTEGRATION_TESTS = "kind(test) | test(/(^|::)integration_tests::/)"
++# What coverage leaves out: the tests' own code and helpers
++TEST_CODE = "(integration_tests|test_dir|test_support|/tests)(\\.rs|/)"
+ # While developing
+ 
+ [tasks.dev]
+@@ -89,7 +91,9 @@ clear = true
+ # instruments the workspace's crates. `clean --workspace` removes the workspace's own builds first, every time: on CI,
+ # whose cache may hold artifacts built without the instrumentation, and locally, where a test binary from before a
+ # dependency or a feature changed is still in the folder and the report would count its old code too (ATM-918).
+-# Dependencies stay built.
++# Dependencies stay built. Then the gate (ATM-946, `tests/coverage/report.mjs`): each crate at its floor in
++# `tests/coverage/floors.json`, which only goes up, the adapters on its allowlist left out; it lists the files with
++# lines missed, most first, and the floors to raise.
+ script = '''
+ set -e
+ export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
+@@ -99,7 +103,23 @@ cargo llvm-cov clean --workspace
+ ATM_STATE_DIR=/dev/null/atm-unit-tests cargo nextest run --locked --workspace -E "$UNIT_TESTS"
+ # atm's code, all of it, and nothing else: not the tests' own code and helpers (the unit tests' `tests` files and their
+ # `test_support`, the integration tests', which a unit run never runs, and the test folders)
+-cargo llvm-cov report --show-missing-lines --ignore-filename-regex '(integration_tests|test_dir|test_support|/tests)(\.rs|/)'
++cargo llvm-cov report --show-missing-lines --ignore-filename-regex "$TEST_CODE"
++cargo llvm-cov report --json --summary-only --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/unit-coverage.json"
++node tests/coverage/report.mjs unit "$CARGO_TARGET_DIR/unit-coverage.json"
++'''
++
++[tasks.coverage-combined]
++description = "The adapters on the allowlist (`tests/coverage/floors.json`) covered whole by the unit and integration tests together, on coverage's build"
++clear = true
++# The thin code that talks to the operating system is left out of the unit coverage; the integration tests run it.
++# Their runs add to the unit tests' on the same build, so after both, every adapter's every line has run (ATM-946).
++dependencies = ["coverage-rust", "integration-rust"]
++script = '''
++set -e
++export CARGO_TARGET_DIR="$PWD/target/llvm-cov-target"
++eval "$(cargo llvm-cov show-env --sh)"
++cargo llvm-cov report --json --summary-only --ignore-filename-regex "$TEST_CODE" --output-path "$CARGO_TARGET_DIR/combined-coverage.json"
++node tests/coverage/report.mjs combined "$CARGO_TARGET_DIR/combined-coverage.json"
+ '''
+ 
+ [tasks.coverage-dashboard]
+@@ -189,5 +209,6 @@ dependencies = [
+   "dashboard-check",
+   "coverage",
+   "integration",
++  "coverage-combined",
+   "e2e",
+ ]
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 83828554..df6a228f 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -117,7 +117,21 @@ flowchart TB
+     CodeReview["the code review of ATM-918"]:::doing
+   end
+ 
+-  common --> db --> lib --> fronts --> redesign --> finish
++  subgraph full["to 100% unit coverage (option A: the adapters on an allowlist)"]
++    Gate["the gate (ATM-946): a floor per crate in tests/coverage/floors.json that only goes up, the files with lines missed, the adapters' allowlist, coverage-combined"]:::done
++    Pure["atm-common, atm-vcs, atm-review, atm-api, atm-docs at 100% (ATM-947)"]:::todo
++    LibFull["atm-lib at 100% (ATM-948)"]:::todo
++    DbFull["atm-db and atm-fs, the watcher's rules out of its adapter (ATM-949)"]:::todo
++    AppFull["the app, the menu's what-to-show out of refresh (ATM-950)"]:::todo
++    CliFull["the CLI's ordinary commands (ATM-951)"]:::todo
++    ReviewCli["the CLI's review commands on mocked version control (ATM-952)"]:::todo
++    Waiting["waiting on the runtime's clock: review watch, wait, the claim watcher (ATM-953)"]:::todo
++    Processes["Processes, a part of the runtime: atm service, claim hold (ATM-954)"]:::todo
++    Mains["a thin main over a tested run, the CLI's and the app's (ATM-955)"]:::todo
++    Close["the adapters on the allowlist, every floor at 100%, the review (ATM-956)"]:::todo
++  end
++
++  common --> db --> lib --> fronts --> redesign --> finish --> full
+ ```
+ 
+ ## Where the work is
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 26fe45e4..a2a296e7 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -40,6 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+ | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
++| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); the rest to do |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1250,6 +1251,21 @@ edit, lifecycle) and atm-common's vocabulary. Seen while testing, not changed: `
+ 5.6 s with nextest; the CLI suite's 959 in 34 s (`cargo make integration-cli`, 0 failing); the dashboard's checks
+ (`pnpm run check`, 838 tests) pass. Clippy is clean.
+ 
++## ATM-946: the coverage gate
++
++`cargo make coverage-rust` now ends with `node tests/coverage/report.mjs unit`, on cargo-llvm-cov's JSON summary:
++each crate's unit line coverage against its floor in `tests/coverage/floors.json` (fails under it, or for a crate
++with no floor), every crate's together, the files with lines missed (most first, 40 of them; `ATM_COVERAGE_FILES`
++for more), and the floors a crate is now above, to raise. The floors are each crate's coverage at `9f5544c`, in
++hundredths of a percent cut down, so the gate passes today; each task of the plan raises its crates'.
++
++The allowlist (`adapters` there, empty for now) is for option A's adapters: a file of its own, at most 40 lines of
++code, with no rule in it, its entry naming why and the integration tests that run it. They are left out of the unit
++coverage and its floors; `cargo make coverage-combined` (in `ci`, after `integration-rust` on the same instrumented
++build) checks that the unit and integration tests together run every line of each. Each later task puts its adapters
++there as it splits them out (the watcher's in ATM-949, the system `Processes` in ATM-954, …). The gate runs in
++`cargo make dev` and `ci`; GitHub's CI runs `cargo test`, not coverage, so it doesn't run there yet.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+new file mode 100644
+index 00000000..a9f3fb37
+--- /dev/null
++++ b/tests/coverage/floors.json
+@@ -0,0 +1,16 @@
++{
++  "adapter_max_lines": 40,
++  "floors": {
++    "app/src-tauri": 89.53,
++    "crates/atm-api": 93.35,
++    "crates/atm-cli": 77.95,
++    "crates/atm-common": 98.0,
++    "crates/atm-db": 93.67,
++    "crates/atm-docs": 99.0,
++    "crates/atm-fs": 71.76,
++    "crates/atm-lib": 96.05,
++    "crates/atm-review": 98.34,
++    "crates/atm-vcs": 95.59
++  },
++  "adapters": []
++}
+diff --git a/tests/coverage/report.mjs b/tests/coverage/report.mjs
+new file mode 100644
+index 00000000..575ea097
+--- /dev/null
++++ b/tests/coverage/report.mjs
+@@ -0,0 +1,133 @@
++// The Rust line coverage's report and gate (ATM-946), from `cargo llvm-cov report --json --summary-only`.
++//
++//   node tests/coverage/report.mjs unit <report.json>      the unit tests' coverage: per crate, the files with lines
++//                                                           missed, and each crate held at its floor
++//   node tests/coverage/report.mjs combined <report.json>  the unit and integration tests together: each adapter on
++//                                                           the allowlist covered whole
++//
++// `floors.json` beside it holds each crate's floor (a percentage of its lines, the adapters left out; it only goes up)
++// and the allowlist of adapters: the thin code that talks to the operating system (starts a process, watches a folder,
++// serves a port) and that no unit test can run without the real thing. An adapter is a file of its own, of at most
++// `adapter_max_lines` lines of code, with no rule in it: the rules it would hold are functions elsewhere, unit-tested.
++// Both modes check the allowlist and exit 1 on what is wrong, naming it.
++import fs from 'node:fs';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
++
++const here = path.dirname(fileURLToPath(import.meta.url));
++const root = path.resolve(here, '..', '..');
++const config = JSON.parse(fs.readFileSync(path.join(here, 'floors.json'), 'utf8'));
++
++const [mode, reportPath] = process.argv.slice(2);
++if (!['unit', 'combined'].includes(mode) || !reportPath) {
++  console.error('usage: report.mjs unit|combined <cargo llvm-cov report --json --summary-only>');
++  process.exit(2);
++}
++
++const problems = [];
++
++/** A file's lines of code: not blank, not a comment. */
++function codeLines(text) {
++  return text.split('\n').filter((line) => {
++    const t = line.trim();
++    return t !== '' && !t.startsWith('//');
++  }).length;
++}
++
++const adapters = new Map();
++for (const entry of config.adapters) {
++  if (!entry.file || !entry.why || !entry.tested_by) {
++    problems.push(`adapter ${JSON.stringify(entry)}: needs "file", "why" and "tested_by"`);
++    continue;
++  }
++  const file = path.join(root, entry.file);
++  if (!fs.existsSync(file)) {
++    problems.push(`adapter ${entry.file}: no such file`);
++    continue;
++  }
++  const lines = codeLines(fs.readFileSync(file, 'utf8'));
++  if (lines > config.adapter_max_lines) {
++    problems.push(
++      `adapter ${entry.file}: ${lines} lines of code, over ${config.adapter_max_lines}: move its rules out, unit-tested`,
++    );
++  }
++  adapters.set(entry.file, entry);
++}
++
++const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
++const files = report.data[0].files.map((f) => {
++  const name = path.relative(root, f.filename).split(path.sep).join('/');
++  const { count, covered } = f.summary.lines;
++  return { name, count, missed: count - covered };
++});
++
++/** The crate a file is in: its first two folders (`crates/atm-lib`, `app/src-tauri`). */
++const crateOf = (name) => name.split('/').slice(0, 2).join('/');
++const percent = (missed, count) => (count === 0 ? 100 : 100 - (100 * missed) / count);
++const shown = (p) => `${p.toFixed(2).padStart(6)}%`;
++
++if (mode === 'unit') {
++  const crates = new Map();
++  for (const f of files.filter((f) => !adapters.has(f.name))) {
++    const c = crates.get(crateOf(f.name)) ?? { count: 0, missed: 0 };
++    c.count += f.count;
++    c.missed += f.missed;
++    crates.set(crateOf(f.name), c);
++  }
++  const total = [...crates.values()].reduce((a, c) => ({ count: a.count + c.count, missed: a.missed + c.missed }), {
++    count: 0,
++    missed: 0,
++  });
++  const raise = [];
++  console.log('Unit line coverage by crate (the adapters left out), against its floor:');
++  for (const [name, c] of [...crates].sort((a, b) => a[0].localeCompare(b[0]))) {
++    // Floors are in hundredths of a percent, cut down: so is what a crate reached
++    const reached = Math.floor(percent(c.missed, c.count) * 100 + 1e-6) / 100;
++    const floor = config.floors[name];
++    let note = '';
++    if (floor === undefined) {
++      problems.push(`${name}: no floor in tests/coverage/floors.json (it is at ${reached}%)`);
++      note = 'no floor';
++    } else if (reached < floor) {
++      problems.push(`${name}: ${reached}% of its lines, under its floor of ${floor}%`);
++      note = `UNDER ${floor}%`;
++    } else {
++      note = `floor ${floor}%`;
++      if (reached > floor) raise.push(`${name}: ${floor} -> ${reached}`);
++    }
++    console.log(`${shown(reached)}  ${String(c.missed).padStart(5)} of ${String(c.count).padStart(6)} missed  ${name}  (${note})`);
++  }
++  console.log(`${shown(percent(total.missed, total.count))}  ${String(total.missed).padStart(5)} of ${String(total.count).padStart(6)} missed  every crate`);
++  for (const name of Object.keys(config.floors)) {
++    if (!crates.has(name)) problems.push(`${name}: a floor, but no such crate in the report`);
++  }
++
++  const missing = files.filter((f) => f.missed > 0 && !adapters.has(f.name)).sort((a, b) => b.missed - a.missed);
++  if (missing.length > 0) {
++    console.log(`\nFiles with lines missed (${missing.length}), most first:`);
++    for (const f of missing.slice(0, Number(process.env.ATM_COVERAGE_FILES ?? 40))) {
++      console.log(`${String(f.missed).padStart(5)} of ${String(f.count).padStart(5)}  ${f.name}`);
++    }
++  }
++  if (raise.length > 0) {
++    console.log('\nAbove their floors: raise them in tests/coverage/floors.json (a floor only goes up):');
++    for (const r of raise) console.log(`  ${r}`);
++  }
++} else {
++  console.log('The adapters, by the unit and integration tests together:');
++  for (const [name, entry] of adapters) {
++    const f = files.find((f) => f.name === name);
++    if (!f) {
++      problems.push(`adapter ${name}: not in the report`);
++      continue;
++    }
++    console.log(`${shown(percent(f.missed, f.count))}  ${name}  (${entry.tested_by})`);
++    if (f.missed > 0) problems.push(`adapter ${name}: ${f.missed} lines no test ran (${entry.tested_by})`);
++  }
++}
++
++if (problems.length > 0) {
++  console.error('\nCoverage:');
++  for (const p of problems) console.error(`  ${p}`);
++  process.exit(1);
++}

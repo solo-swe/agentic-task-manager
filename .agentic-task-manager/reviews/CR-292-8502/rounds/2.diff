@@ -1,0 +1,121 @@
+diff --git a/crates/atm-common/src/instant.rs b/crates/atm-common/src/instant.rs
+index 55a66b3b..81fff109 100644
+--- a/crates/atm-common/src/instant.rs
++++ b/crates/atm-common/src/instant.rs
+@@ -29,6 +29,20 @@ impl Instant {
+         Self { seconds }
+     }
+ 
++    /// The time `millis` milliseconds after 1970-01-01T00:00:00Z (or before, negative), to the second: the fraction
++    /// of one is dropped, towards the earlier second.
++    #[must_use]
++    pub const fn from_unix_millis(millis: i64) -> Self {
++        Self::from_unix_seconds(millis.div_euclid(1000))
++    }
++
++    /// The time `nanos` nanoseconds after 1970-01-01T00:00:00Z, to the second (a file stamp's modification time); the
++    /// latest time there is past `i64`'s seconds.
++    #[must_use]
++    pub fn from_unix_nanos(nanos: u128) -> Self {
++        Self::from_unix_seconds(i64::try_from(nanos / 1_000_000_000).unwrap_or(i64::MAX))
++    }
++
+     /// Seconds since 1970-01-01T00:00:00Z, for what counts time that way (the system's file times, a lock file's
+     /// stamp, a time zone's offset).
+     #[must_use]
+@@ -36,6 +50,12 @@ impl Instant {
+         self.seconds
+     }
+ 
++    /// Milliseconds since 1970-01-01T00:00:00Z, as the dashboard counts time (its statistics' periods).
++    #[must_use]
++    pub const fn unix_millis(self) -> i64 {
++        self.seconds.saturating_mul(1000)
++    }
++
+     /// The current time; in a debug build, `ATM_NOW` (a time as atm writes one) replaces it, for the CLI suite and
+     /// the e2e suite, never in a release (ATM-665/666, audit C4).
+     #[must_use]
+diff --git a/crates/atm-common/src/instant/tests.rs b/crates/atm-common/src/instant/tests.rs
+index acaea007..b6694818 100644
+--- a/crates/atm-common/src/instant/tests.rs
++++ b/crates/atm-common/src/instant/tests.rs
+@@ -116,6 +116,30 @@ fn a_system_time_is_the_time_it_says_to_the_second() {
+     assert_eq!(Instant::from(before).to_string(), "1969-12-31T23:59:00Z");
+ }
+ 
++/// Milliseconds (the dashboard's) and nanoseconds (a file stamp's) since 1970 are read to the second, a fraction of
++/// one dropped towards the earlier second; a time is given back in milliseconds whole
++#[test]
++fn milliseconds_and_nanoseconds_since_1970_are_read_to_the_second() {
++    let half_past = at("2026-05-01T08:30:00Z");
++    assert_eq!(Instant::from_unix_millis(1_777_624_200_900), half_past);
++    assert_eq!(Instant::from_unix_millis(-1), at("1969-12-31T23:59:59Z"));
++    assert_eq!(half_past.unix_millis(), 1_777_624_200_000);
++    assert_eq!(
++        Instant::from_unix_millis(half_past.unix_millis()),
++        half_past
++    );
++    assert_eq!(
++        Instant::from_unix_nanos(1_777_624_200_999_999_999),
++        half_past
++    );
++    assert_eq!(Instant::from_unix_nanos(0), Instant::EPOCH);
++    assert_eq!(
++        Instant::from_unix_nanos(u128::MAX),
++        Instant::from_unix_seconds(i64::MAX),
++        "past i64's seconds, the latest time"
++    );
++}
++
+ #[test]
+ fn now_is_a_time_after_atms_first() {
+     assert!(Instant::now() > at("2023-11-14T22:13:20Z"));
+diff --git a/crates/atm-common/src/stamp.rs b/crates/atm-common/src/stamp.rs
+index 1d7e39db..271a3b0b 100644
+--- a/crates/atm-common/src/stamp.rs
++++ b/crates/atm-common/src/stamp.rs
+@@ -3,7 +3,6 @@
+ //! changed. Compared for equality, and served only as part of an `ETag`'s input.
+ 
+ use std::path::Path;
+-use std::time::Duration;
+ 
+ use serde::{Serialize, Serializer};
+ 
+@@ -38,8 +37,7 @@ impl FileStamp {
+     /// When the file was last written, to the second (1970 on a file system that gives no modification time).
+     #[must_use]
+     pub fn modified_at(&self) -> Instant {
+-        let seconds = u64::try_from(self.modified / 1_000_000_000).unwrap_or(u64::MAX);
+-        Instant::EPOCH + Duration::from_secs(seconds)
++        Instant::from_unix_nanos(self.modified)
+     }
+ }
+ 
+diff --git a/crates/atm-lib/src/stats.rs b/crates/atm-lib/src/stats.rs
+index ba2a9b34..77ad836c 100644
+--- a/crates/atm-lib/src/stats.rs
++++ b/crates/atm-lib/src/stats.rs
+@@ -61,7 +61,7 @@ pub(crate) struct Item {
+ 
+ /// A time in ms since 1970, as the page counts time (and the period it asks for).
+ pub(crate) fn millis(at: Instant) -> i64 {
+-    at.unix_seconds().saturating_mul(1000)
++    at.unix_millis()
+ }
+ 
+ /// A time written on a task, in ms.
+diff --git a/crates/atm-lib/src/stats/tests.rs b/crates/atm-lib/src/stats/tests.rs
+index 51b386af..1ebcf1cd 100644
+--- a/crates/atm-lib/src/stats/tests.rs
++++ b/crates/atm-lib/src/stats/tests.rs
+@@ -10,7 +10,7 @@ use crate::schemes::MemoryProject;
+ /// 2026-11-01T00:00:00Z in ms (the stats' unit), and n minutes after it
+ const T0: i64 = 1_793_491_200_000;
+ fn at(minutes: i64) -> atm_common::Instant {
+-    atm_common::Instant::from_unix_seconds((T0 + minutes * 60_000) / 1000)
++    atm_common::Instant::from_unix_millis(T0 + minutes * 60_000)
+ }
+ 
+ #[test]

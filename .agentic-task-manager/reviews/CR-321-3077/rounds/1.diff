@@ -1,0 +1,665 @@
+diff --git a/crates/atm-cli/src/commands/task.rs b/crates/atm-cli/src/commands/task.rs
+index 536bd0db..d83427bb 100644
+--- a/crates/atm-cli/src/commands/task.rs
++++ b/crates/atm-cli/src/commands/task.rs
+@@ -433,7 +433,10 @@ pub fn render_task(view: &TaskDetails, palette: &crate::output::Palette) -> Stri
+     for (title, items) in [
+         ("requirements", listed(task.requirements().collect())),
+         ("use cases", listed(task.use_cases().collect())),
+-        ("files", task.files().map(ToString::to_string).collect()),
++        (
++            "files",
++            task.files().iter().map(ToString::to_string).collect(),
++        ),
+     ] {
+         if !items.is_empty() {
+             fields.push((title, items));
+diff --git a/crates/atm-cli/src/commands/task/add.rs b/crates/atm-cli/src/commands/task/add.rs
+index 10b8c50b..162c7d40 100644
+--- a/crates/atm-cli/src/commands/task/add.rs
++++ b/crates/atm-cli/src/commands/task/add.rs
+@@ -82,7 +82,7 @@ pub struct AddArgs {
+ /// as a line with the command that sets them; none when there are none (or the project has no components).
+ pub fn suggestion_line(vocab: &Vocabulary, task: &Task) -> Option<String> {
+     let has = |c: &ComponentId| task.components().any(|own| own == c);
+-    let missing: Vec<ComponentId> = suggest_components(vocab, task.files())
++    let missing: Vec<ComponentId> = suggest_components(vocab, &task.files())
+         .into_iter()
+         .filter(|c| !has(c))
+         .collect();
+diff --git a/crates/atm-cli/src/commands/task/tests.rs b/crates/atm-cli/src/commands/task/tests.rs
+index 7aa72022..615b0285 100644
+--- a/crates/atm-cli/src/commands/task/tests.rs
++++ b/crates/atm-cli/src/commands/task/tests.rs
+@@ -226,16 +226,17 @@ fn a_task_in_full_its_facts_in_a_column_then_its_description_and_notes() {
+         "id": "T-1", "name": "One", "type": "feature", "status": "done", "labels": ["api"],
+         "description": "First line.\nSecond line.", "started_at": "2026-05-01T08:00:00Z",
+         "completed_at": "2026-05-01T08:30:00Z", "completed_by": "alice", "commit": "abc1234", "files": ["src/a.ts"],
+-        "notes": [{"at": "2026-05-01T08:30:00Z", "by": "alice", "kind": "outcome", "text": "Shipped"}]
++        "notes": [{"at": "2026-05-01T08:30:00Z", "by": "alice", "kind": "outcome", "text": "Shipped `src/b.ts`"}]
+     }));
+     v.priority = priority("P1");
+     v.started_by = Some("alice".into());
++    // Its files: those listed, then those its text mentions
+     assert_eq!(
+         render(&v),
+-        "T-1  One\n  done · backlog · feature · P1\n\n  labels     api\n  files      src/a.ts\n  started    \
+-         2026-05-01T08:00:00Z by alice\n  completed  2026-05-01T08:30:00Z by alice\n  commit     abc1234\n\n  \
++        "T-1  One\n  done · backlog · feature · P1\n\n  labels     api\n  files      src/a.ts\n             src/b.ts\n  \
++         started    2026-05-01T08:00:00Z by alice\n  completed  2026-05-01T08:30:00Z by alice\n  commit     abc1234\n\n  \
+          description\n    First line.\n    Second line.\n\n  notes\n    2026-05-01T08:30:00Z  outcome  alice\n      \
+-         Shipped"
++         Shipped `src/b.ts`"
+     );
+ }
+ 
+diff --git a/crates/atm-common/src/task.rs b/crates/atm-common/src/task.rs
+index b6eb4901..1575461d 100644
+--- a/crates/atm-common/src/task.rs
++++ b/crates/atm-common/src/task.rs
+@@ -8,6 +8,7 @@
+ mod code_review_link;
+ mod editing;
+ mod history_entry;
++mod mentions;
+ mod notes;
+ mod reading;
+ mod values;
+diff --git a/crates/atm-common/src/task/editing/tests.rs b/crates/atm-common/src/task/editing/tests.rs
+index a51ee341..bca1ad8f 100644
+--- a/crates/atm-common/src/task/editing/tests.rs
++++ b/crates/atm-common/src/task/editing/tests.rs
+@@ -245,7 +245,7 @@ fn a_list_field_is_read_and_set_whole() {
+         (
+             "files",
+             |t| t.set_files(vec![path("a")]),
+-            |t| t.files().map(ToString::to_string).collect(),
++            |t| t.listed_files().map(ToString::to_string).collect(),
+         ),
+         (
+             "labels",
+diff --git a/crates/atm-common/src/task/mentions.rs b/crates/atm-common/src/task/mentions.rs
+new file mode 100644
+index 00000000..16c269e6
+--- /dev/null
++++ b/crates/atm-common/src/task/mentions.rs
+@@ -0,0 +1,77 @@
++//! The paths of the project a task's text mentions, as task text links files (`atm docs tasks`): in inline code
++//! (`` `docs/x.md` ``) or as a Markdown link's target (`[routes](docs/x.md#routes)`). Fenced code blocks are left
++//! out: they hold commands, output and diagrams, not references to the task's files.
++
++use crate::ids::ProjectPath;
++
++/// The paths `text` mentions, in the order they appear, each as often as it does.
++pub(super) fn mentioned_paths(text: &str) -> Vec<ProjectPath> {
++    let mut paths = Vec::new();
++    // The marker of the fenced block the line is in
++    let mut fence: Option<&str> = None;
++    for line in text.lines() {
++        let trimmed = line.trim_start();
++        let marker = ["```", "~~~"].into_iter().find(|m| trimmed.starts_with(m));
++        match (fence, marker) {
++            (None, Some(opening)) => fence = Some(opening),
++            (Some(open), Some(closing)) if open == closing => fence = None,
++            (None, None) => paths.extend(candidates(line).into_iter().filter_map(as_project_path)),
++            // A line inside a block, or another marker there
++            _ => {}
++        }
++    }
++    paths
++}
++
++/// What one line's inline code spans hold, and its links' targets, in order: a link written inside code is code.
++fn candidates(line: &str) -> Vec<&str> {
++    let mut found = Vec::new();
++    let mut rest = line;
++    while let Some(at) = rest.find(['`', ']']) {
++        let from = &rest[at..];
++        let ticks = from.len() - from.trim_start_matches('`').len();
++        if ticks > 0 {
++            // A span closes at the next run of as many backticks; without one, they are text
++            let (run, inside) = from.split_at(ticks);
++            let end = inside.find(run);
++            found.extend(end.map(|end| inside[..end].trim()));
++            rest = end.map_or(inside, |end| &inside[end + ticks..]);
++        } else if let Some(target) = from.strip_prefix("](") {
++            // The target ends at its closing parenthesis; a title after it is not part of it
++            let end = target.find(')').unwrap_or(target.len());
++            let written = target[..end].split_whitespace().next().unwrap_or_default();
++            found.push(written.trim_start_matches('<').trim_end_matches('>'));
++            rest = &target[end..];
++        } else {
++            rest = &from[1..];
++        }
++    }
++    found
++}
++
++/// `candidate` as a path in the project, when it reads as one: from the root, a folder's path or a file with an
++/// extension, its place in the file (`#routes`, `:40`) left off. Not a command, a URL, a version, a name in code or a
++/// path outside the project.
++fn as_project_path(candidate: &str) -> Option<ProjectPath> {
++    let path = candidate.split([':', '#', '?']).next().unwrap_or_default();
++    let path = path.strip_prefix("./").unwrap_or(path);
++    let allowed = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/');
++    let shaped = path.chars().all(allowed)
++        && !path.starts_with('-')
++        && !path.contains("//")
++        && (path.contains('/') && path.chars().any(char::is_alphabetic) || has_extension(path));
++    shaped.then(|| ProjectPath::parse(path).ok()).flatten()
++}
++
++/// Whether the last part of `path` is a file name with an extension (`a.rs`, `.gitignore`): one that starts with a
++/// letter, so a version (`0.41.0`) is not one.
++fn has_extension(path: &str) -> bool {
++    let name = path.rsplit('/').next().unwrap_or_default();
++    name.rsplit_once('.').is_some_and(|(_, extension)| {
++        extension.starts_with(|c: char| c.is_ascii_alphabetic())
++            && extension.chars().all(char::is_alphanumeric)
++    })
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-common/src/task/mentions/tests.rs b/crates/atm-common/src/task/mentions/tests.rs
+new file mode 100644
+index 00000000..f16c672b
+--- /dev/null
++++ b/crates/atm-common/src/task/mentions/tests.rs
+@@ -0,0 +1,99 @@
++//! Which paths task text mentions: in inline code or as a link's target, outside fenced blocks, and only what reads
++//! as a path in the project.
++
++use super::mentioned_paths;
++
++fn mentioned(text: &str) -> Vec<String> {
++    mentioned_paths(text)
++        .iter()
++        .map(ToString::to_string)
++        .collect()
++}
++
++#[test]
++fn text_without_code_or_links_mentions_nothing() {
++    assert_eq!(mentioned(""), Vec::<String>::new());
++    assert_eq!(
++        mentioned("Change docs/x.md and src/a.rs as before."),
++        Vec::<String>::new()
++    );
++}
++
++#[test]
++fn inline_code_and_link_targets_are_mentions_in_the_order_written() {
++    assert_eq!(
++        mentioned(
++            "See [the routes](docs/x.md#routes), then `src/app.ts#L40` and `Cargo.toml`.\n\
++             Also [here](<docs/a.md> \"A title\") and `a.rs` again: `a.rs`."
++        ),
++        [
++            "docs/x.md",
++            "src/app.ts",
++            "Cargo.toml",
++            "docs/a.md",
++            "a.rs",
++            "a.rs"
++        ]
++    );
++}
++
++#[test]
++fn a_place_in_the_file_is_left_off() {
++    assert_eq!(
++        mentioned(
++            "`src/a.rs:40`, `src/b.rs:40:2`, [it](docs/x.md#:~:text=SR%2D2.1), [q](docs/y.md?plain=1), `./c/d.md`"
++        ),
++        ["src/a.rs", "src/b.rs", "docs/x.md", "docs/y.md", "c/d.md"]
++    );
++}
++
++#[test]
++fn folders_and_dotfiles_are_paths() {
++    assert_eq!(
++        mentioned("`docs/agent/`, `.gitignore`, `.agentic-task-manager/tasks.json`"),
++        [
++            "docs/agent/",
++            ".gitignore",
++            ".agentic-task-manager/tasks.json"
++        ]
++    );
++}
++
++#[test]
++fn what_doesnt_read_as_a_path_in_the_project_is_left_out() {
++    // A command, a flag, a key, a version, a name in code, a pattern, a URL, a mail address, a path outside the
++    // project, one that is empty, one with an empty part, a number pair, a home path and an anchor in the page
++    let text = "`atm task state`, `--dir`, `-p/x.md`, `ATM-956`, `0.41.0`, `v1.2`, `Task::files()`, `e.g.`, \
++                `*.rs`, [site](https://example.com/a.html), [mail](mailto:a@b.co), `/etc/passwd`, `../out/a.rs`, \
++                `C:\\a.rs`, ` `, [empty](), `a//b.rs`, `1/2`, `~/.ssh`, [top](#routes)";
++    assert_eq!(mentioned(text), Vec::<String>::new());
++}
++
++#[test]
++fn paths_in_a_fenced_block_are_left_out() {
++    let text = "Before `a.rs`.\n\
++                ```sh\n\
++                cat `b.rs`\n\
++                ~~~\n\
++                [c](c.rs)\n\
++                ```\n\
++                ~~~\n\
++                `d.rs`\n\
++                ~~~\n\
++                After `e.rs`.";
++    assert_eq!(mentioned(text), ["a.rs", "e.rs"]);
++}
++
++#[test]
++fn backticks_close_on_a_run_as_long_and_without_one_are_text() {
++    assert_eq!(
++        mentioned("``a.rs`` and `` `b.rs` ``, an open ` then [x](x.md) and a lone ] bracket"),
++        ["a.rs", "x.md"]
++    );
++    assert_eq!(mentioned("[unclosed](docs/u.md"), ["docs/u.md"]);
++}
++
++#[test]
++fn a_link_in_code_is_code() {
++    assert_eq!(mentioned("`[x](a.rs)`"), Vec::<String>::new());
++}
+diff --git a/crates/atm-common/src/task/reading.rs b/crates/atm-common/src/task/reading.rs
+index 88706069..b8048fcf 100644
+--- a/crates/atm-common/src/task/reading.rs
++++ b/crates/atm-common/src/task/reading.rs
+@@ -1,6 +1,7 @@
+ //! What atm reads of a task, field by field: each as its own type, absent when the task doesn't have it or holds
+ //! something else there (`atm doctor` says so). The rules read a task through these.
+ 
++use super::mentions::mentioned_paths;
+ use super::{
+     BlockedOn, CodeReviewLink, Collaborator, HistoryEntry, Note, Question, ReviewMode, ReviewState,
+     SprintReviewState, Task, TaskResolution,
+@@ -195,11 +196,29 @@ impl Task {
+         entries(self.components.as_ref())
+     }
+ 
+-    /// The files its work touches.
+-    pub fn files(&self) -> std::slice::Iter<'_, ProjectPath> {
++    /// The files listed on it (its `files`), as written: what editing it changes and `atm doctor` checks.
++    pub fn listed_files(&self) -> std::slice::Iter<'_, ProjectPath> {
+         entries(self.files.as_ref())
+     }
+ 
++    /// The files its work touches: those listed on it, then the paths of the project its description and its notes
++    /// mention (in inline code or as a link's target, `atm docs tasks`) in the order they first appear; each once.
++    #[must_use]
++    pub fn files(&self) -> Vec<ProjectPath> {
++        let texts = self
++            .description()
++            .into_iter()
++            .chain(self.notes().filter_map(Note::text));
++        let mentioned = texts.flat_map(mentioned_paths);
++        let mut files: Vec<ProjectPath> = Vec::new();
++        for path in self.listed_files().cloned().chain(mentioned) {
++            if !files.contains(&path) {
++                files.push(path);
++            }
++        }
++        files
++    }
++
+     /// The keys and IDs it had before (a number that moved at a merge, an ID from before task keys).
+     pub fn aliases(&self) -> std::slice::Iter<'_, TaskAlias> {
+         entries(self.aliases.as_ref())
+diff --git a/crates/atm-common/src/task/reading/tests.rs b/crates/atm-common/src/task/reading/tests.rs
+index 2fc2a0ea..d0612369 100644
+--- a/crates/atm-common/src/task/reading/tests.rs
++++ b/crates/atm-common/src/task/reading/tests.rs
+@@ -235,7 +235,7 @@ fn list_fields_give_the_entries_of_their_type_and_nothing_for_anything_else() {
+     assert_eq!(texts(t.dependencies()), ["T-1", "T-3"]);
+     assert_eq!(t.labels().collect::<Vec<_>>(), ["ux"]);
+     assert_eq!(t.components().collect::<Vec<_>>(), ["cli"]);
+-    assert_eq!(t.files().collect::<Vec<_>>(), ["a.rs"]);
++    assert_eq!(t.listed_files().collect::<Vec<_>>(), ["a.rs"]);
+     assert_eq!(t.aliases().collect::<Vec<_>>(), ["T-9"]);
+     assert_eq!(texts(t.related()), ["T-4"]);
+     assert_eq!(
+@@ -246,7 +246,75 @@ fn list_fields_give_the_entries_of_their_type_and_nothing_for_anything_else() {
+     assert_eq!(odd.dependencies().count(), 0);
+     assert_eq!(odd.labels().count(), 0);
+     assert_eq!(odd.components().count(), 0);
+-    assert_eq!(Task::new().files().count(), 0);
++    assert_eq!(Task::new().listed_files().count(), 0);
++}
++
++/// Its files, as text.
++fn files_of(stored: Value) -> Vec<String> {
++    task(stored)
++        .files()
++        .iter()
++        .map(ToString::to_string)
++        .collect()
++}
++
++#[test]
++fn its_files_are_those_listed_then_those_its_text_mentions_each_once() {
++    let none = Vec::<String>::new();
++    for (case, stored, expected) in [
++        (
++            "none",
++            json!({"description": "Nothing named."}),
++            none.clone(),
++        ),
++        ("without any text", json!({}), none.clone()),
++        (
++            "only listed",
++            json!({"files": ["b.rs", "a.rs"]}),
++            vec!["b.rs", "a.rs"].into_iter().map(String::from).collect(),
++        ),
++        (
++            "only mentioned",
++            json!({"description": "Change `src/a.rs`."}),
++            vec!["src/a.rs".to_string()],
++        ),
++        (
++            "both, the listed first",
++            json!({"files": ["z.rs"], "description": "Change [it](src/a.rs)."}),
++            vec!["z.rs".to_string(), "src/a.rs".to_string()],
++        ),
++        (
++            "listed and mentioned once",
++            json!({"files": ["src/a.rs", "src/a.rs"], "description": "`src/a.rs`, `b.rs`, `b.rs`"}),
++            vec!["src/a.rs".to_string(), "b.rs".to_string()],
++        ),
++        (
++            "the description, then each note in order",
++            json!({
++                "description": "`d.rs`",
++                "notes": [
++                    {"kind": "handoff", "text": "`n1.rs` and `d.rs`"}, {"kind": "note"}, {"kind": "note", "text": "`n2.rs`"}
++                ]
++            }),
++            vec!["d.rs", "n1.rs", "n2.rs"]
++                .into_iter()
++                .map(String::from)
++                .collect(),
++        ),
++        (
++            "outside paths and code blocks left out",
++            json!({"description": "`/etc/passwd`, `../x.rs`, [u](https://a.example/b.rs)\n```\n`c.rs`\n```"}),
++            none.clone(),
++        ),
++    ] {
++        assert_eq!(files_of(stored), expected, "{case}");
++    }
++}
++
++#[test]
++fn its_listed_files_are_only_those_written_on_it() {
++    let t = task(json!({"files": ["a.rs"], "description": "`b.rs`"}));
++    assert_eq!(t.listed_files().collect::<Vec<_>>(), ["a.rs"]);
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/check/task.rs b/crates/atm-lib/src/check/task.rs
+index 017ceb09..9b3ee6bb 100644
+--- a/crates/atm-lib/src/check/task.rs
++++ b/crates/atm-lib/src/check/task.rs
+@@ -76,9 +76,10 @@ pub(super) fn check_task(
+             "{task_id}: \"sprint_history\" must be a list of {{\"sprint\", \"from\", \"to\"}}"
+         ));
+     }
++    // Of the files listed on it, as the message says: a path its text only mentions may be anywhere
+     if !vocab.components.is_empty()
+-        && task.files().next().is_some()
+-        && suggest_components(vocab, task.files()).is_empty()
++        && task.listed_files().next().is_some()
++        && suggest_components(vocab, task.listed_files()).is_empty()
+     {
+         warnings.push(format!(
+             "{task_id}: its files match no component (meta.components' paths)"
+@@ -108,7 +109,8 @@ pub(super) fn check_task(
+         && task.kind(vocab) == Some(Kind::Done)
+         && let Some(root) = root
+     {
+-        for f in task.files() {
++        // The listed ones: a path its text mentions may name a file the task removed or only wrote about
++        for f in task.listed_files() {
+             if !root.join(f.as_str()).exists() {
+                 warnings.push(format!("{task_id}: the file {f} doesn't exist"));
+             }
+diff --git a/crates/atm-lib/src/check/task/tests.rs b/crates/atm-lib/src/check/task/tests.rs
+index 364c5cf8..44a0c4f5 100644
+--- a/crates/atm-lib/src/check/task/tests.rs
++++ b/crates/atm-lib/src/check/task/tests.rs
+@@ -193,6 +193,8 @@ fn files_matching_no_component_are_warned_about_only_in_a_project_with_component
+         json!({"files": ["cli/a.rs"]}),
+         json!({}),
+         json!({"files": []}),
++        // Only the listed files are checked: a path its text mentions may be anywhere
++        json!({"description": "Read `docs/x.md`."}),
+     ] {
+         assert_eq!(warnings(&components, &fine), Vec::<String>::new(), "{fine}");
+     }
+diff --git a/crates/atm-lib/src/check/tests.rs b/crates/atm-lib/src/check/tests.rs
+index 3e45931e..47612d46 100644
+--- a/crates/atm-lib/src/check/tests.rs
++++ b/crates/atm-lib/src/check/tests.rs
+@@ -29,7 +29,12 @@ fn a_finished_tasks_files_that_dont_exist_are_warned_about_when_asked() {
+             "T-1",
+             &json!({"status": "done", "files": ["src/here.rs", "src/gone.rs"]})
+         ),
+-        task("T-2", &json!({"files": ["src/gone.rs"]}))
++        task("T-2", &json!({"files": ["src/gone.rs"]})),
++        // A path its text only mentions is not looked for: it may name a file the task removed
++        task(
++            "T-3",
++            &json!({"status": "done", "description": "Removed `src/old.rs`."})
++        )
+     ]);
+     let data = record(&json!({}), &tasks);
+     let (_, warnings) = check_data(&data, Some(dir.path()), true, &[], &no_other);
+diff --git a/crates/atm-lib/src/code/commit.rs b/crates/atm-lib/src/code/commit.rs
+index 71b74fa1..0db10f0f 100644
+--- a/crates/atm-lib/src/code/commit.rs
++++ b/crates/atm-lib/src/code/commit.rs
+@@ -98,9 +98,10 @@ pub fn folder_changes(
+             continue;
+         }
+         let other = project.store().get_task(owner_task)?;
++        // Only the files it lists: a path its text only mentions (a document it reads) doesn't stop a commit
+         let listed: Vec<&str> = other
+             .into_iter()
+-            .flat_map(Task::files)
++            .flat_map(Task::listed_files)
+             .map(ProjectPath::as_str)
+             .collect();
+         for path in &changed {
+diff --git a/crates/atm-lib/src/code/commit/tests.rs b/crates/atm-lib/src/code/commit/tests.rs
+index 4f226473..4883ef8b 100644
+--- a/crates/atm-lib/src/code/commit/tests.rs
++++ b/crates/atm-lib/src/code/commit/tests.rs
+@@ -39,7 +39,10 @@ fn with(meta: Value, claims: Value, actor: &str) -> Project {
+         meta,
+         json!([
+             {"id": "T-1", "name": "Fix it", "type": "bugfix", "status": "in_progress"},
+-            {"id": "T-2", "name": "Other", "status": "in_progress", "files": ["src/shared/"]}
++            {
++                "id": "T-2", "name": "Other", "status": "in_progress", "files": ["src/shared/"],
++                "description": "Like `src/mine.rs`."
++            }
+         ]),
+         json!([{"id": "T-0", "status": "done"}]),
+         claims,
+@@ -276,6 +279,9 @@ fn a_folder_with_a_file_another_agents_claimed_task_lists_is_refused() {
+     assert!(changes(&p, &vcs, "T-2").is_ok());
+     let elsewhere = FakeRepository::with_files(&[("src/shared.rs", "s")]);
+     assert_eq!(changes(&p, &elsewhere, "T-1").unwrap(), ["src/shared.rs"]);
++    // A file its text only mentions is not its: taken
++    let mentioned = FakeRepository::with_files(&[("src/mine.rs", "m")]);
++    assert_eq!(changes(&p, &mentioned, "T-1").unwrap(), ["src/mine.rs"]);
+     // Without git, nothing is looked at
+     assert_eq!(
+         folder_changes(&p, None, &tid("T-1"), &[], std::path::Path::new("."))
+diff --git a/crates/atm-lib/src/components/moving.rs b/crates/atm-lib/src/components/moving.rs
+index a63ff9e1..f176b0f7 100644
+--- a/crates/atm-lib/src/components/moving.rs
++++ b/crates/atm-lib/src/components/moving.rs
+@@ -27,7 +27,7 @@ fn move_one(
+ ) -> (bool, bool) {
+     let moved = label.filter(|l| task.labels().any(|x| x == *l));
+     let held = task.components().any(|c| component.id() == c);
+-    let matched = assign && !held && task.files().any(|f| component.holds(f));
++    let matched = assign && !held && task.files().iter().any(|f| component.holds(f));
+     if moved.is_none() && !matched {
+         return (false, false);
+     }
+diff --git a/crates/atm-lib/src/components/moving/tests.rs b/crates/atm-lib/src/components/moving/tests.rs
+index 27ee87c3..76f5224b 100644
+--- a/crates/atm-lib/src/components/moving/tests.rs
++++ b/crates/atm-lib/src/components/moving/tests.rs
+@@ -117,7 +117,9 @@ fn assign_gives_the_component_to_the_tasks_whose_files_its_globs_match() {
+             {"id": "T-1", "files": ["dashboard/a.ts", "README.md"]},
+             {"id": "T-2", "files": ["crates/x.rs"]},
+             {"id": "T-3"},
+-            {"id": "T-4", "files": ["dashboard/b.ts"], "components": ["ui"]}
++            {"id": "T-4", "files": ["dashboard/b.ts"], "components": ["ui"]},
++            // A file its text mentions is one of its files too
++            {"id": "T-5", "notes": [{"kind": "handoff", "text": "Left: `dashboard/c.ts`."}]}
+         ]),
+         &json!([{"id": "T-0", "files": ["dashboard/old.ts"]}]),
+         &json!({}),
+@@ -132,7 +134,11 @@ fn assign_gives_the_component_to_the_tasks_whose_files_its_globs_match() {
+         true,
+     )
+     .unwrap();
+-    assert_eq!(moved.by_files, ids(&["T-1", "T-0"]), "T-4 has it already");
++    assert_eq!(
++        moved.by_files,
++        ids(&["T-1", "T-5", "T-0"]),
++        "T-4 has it already"
++    );
+     let doc = document(&p);
+     assert_eq!(doc["tasks"][0]["components"], json!(["ui"]));
+     assert_eq!(doc["tasks"][1].get("components"), None);
+diff --git a/crates/atm-lib/src/edit.rs b/crates/atm-lib/src/edit.rs
+index 8d277815..06aad532 100644
+--- a/crates/atm-lib/src/edit.rs
++++ b/crates/atm-lib/src/edit.rs
+@@ -196,7 +196,7 @@ fn new_task(
+     }
+     // Auto (--components auto): the components its files are in (SR-2.7)
+     let components: Vec<ComponentId> = match &given.components {
+-        ComponentChoice::Auto => suggest_components(vocab, task.files()),
++        ComponentChoice::Auto => suggest_components(vocab, &task.files()),
+         ComponentChoice::Listed(ids) => {
+             check_components(vocab, ids)?;
+             ids.clone()
+@@ -674,7 +674,7 @@ fn edit_task(
+         FieldChange::Keep => {}
+     }
+     if edit.components_auto {
+-        let suggested = suggest_components(&vocab, task.files());
++        let suggested = suggest_components(&vocab, &task.files());
+         note("components", task.edit_components(&suggested, &[]));
+     }
+     check_components(&vocab, &edit.add_components)?;
+diff --git a/crates/atm-lib/src/edit/tests.rs b/crates/atm-lib/src/edit/tests.rs
+index ac39149d..86293b21 100644
+--- a/crates/atm-lib/src/edit/tests.rs
++++ b/crates/atm-lib/src/edit/tests.rs
+@@ -1036,6 +1036,32 @@ fn a_sprint_starts_its_history_and_auto_components_come_from_the_files() {
+     assert_eq!(t["components"], json!(["ui"]));
+ }
+ 
++#[test]
++fn auto_components_come_from_the_files_its_text_mentions_too_which_arent_written_as_its_files() {
++    let meta = json!({"components": [{"id": "ui", "paths": ["dashboard/**"]}, {"id": "cli", "paths": ["crates/**"]}]});
++    let mut p = project(json!([]), meta);
++    let added = add_new_tasks(
++        &mut p,
++        &[entry(json!({
++            "name": "a", "type": "feature", "files": ["crates/a.rs"], "components": "auto",
++            "description": "As [the page](dashboard/x.ts) does."
++        }))],
++    )
++    .unwrap();
++    let t = &json!(added.tasks[0]);
++    assert_eq!(t["components"], json!(["ui", "cli"]));
++    assert_eq!(t["files"], json!(["crates/a.rs"]));
++    // And on an edit
++    let mut q = project(
++        json!([{"id": "T-1", "name": "a", "status": "todo", "description": "See `dashboard/y.ts`."}]),
++        json!({"components": [{"id": "ui", "paths": ["dashboard/**"]}]}),
++    );
++    let edited =
++        edit_existing_task(&mut q, &tid("T-1"), &edit_of(|e| e.components_auto = true)).unwrap();
++    assert_eq!(json!(edited.task)["components"], json!(["ui"]));
++    assert!(json!(edited.task).get("files").is_none());
++}
++
+ #[test]
+ fn an_edit_says_what_changed_and_writes_nothing_when_it_fails() {
+     let mut p = project(
+diff --git a/crates/atm-lib/src/review_listen/tests/work.rs b/crates/atm-lib/src/review_listen/tests/work.rs
+index ab0820a8..634a5375 100644
+--- a/crates/atm-lib/src/review_listen/tests/work.rs
++++ b/crates/atm-lib/src/review_listen/tests/work.rs
+@@ -53,10 +53,11 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
+     let list = tasks(&[
+         serde_json::json!({"id": "T-1", "name": "a", "type": "feature", "status": "in_progress",
+             "started_by": AGENT, "commit": c1, "files": ["src/a.rs"]}),
+-        // A commit git doesn't have: its declared files only
++        // A commit git doesn't have: its declared files only, those its text mentions among them
+         serde_json::json!({"id": "T-2", "name": "b", "type": "feature", "status": "done",
+-            "completed_by": AGENT, "commit": "abc1234"}),
+-        serde_json::json!({"id": "T-3", "name": "c", "type": "feature", "status": "todo", "files": ["docs/"]}),
++            "completed_by": AGENT, "commit": "abc1234", "description": "Change `src/e.rs`."}),
++        serde_json::json!({"id": "T-3", "name": "c", "type": "feature", "status": "todo", "files": ["docs/"],
++            "notes": [{"kind": "note", "text": "And [this](ui/f.ts)."}]}),
+         // One without an ID: no review can name it
+         serde_json::json!({"name": "d", "type": "feature", "status": "todo", "files": ["d/"]}),
+     ]);
+@@ -77,10 +78,13 @@ fn the_agents_work_is_its_tasks_and_their_commits_files_learned_once_and_its_cop
+         named(&work.tasks),
+         [
+             ("T-1".into(), files(&["src/a.rs", "src/b.rs"])),
+-            ("T-2".into(), Vec::new())
++            ("T-2".into(), files(&["src/e.rs"]))
+         ]
+     );
+-    assert_eq!(named(&work.others), [("T-3".into(), files(&["docs/"]))]);
++    assert_eq!(
++        named(&work.others),
++        [("T-3".into(), files(&["docs/", "ui/f.ts"]))]
++    );
+     assert!(
+         work.uncommitted.contains(&"src/dirty.rs".to_owned()),
+         "{:?}",
+diff --git a/crates/atm-lib/src/review_listen/work.rs b/crates/atm-lib/src/review_listen/work.rs
+index 6ea6721d..612f7f5c 100644
+--- a/crates/atm-lib/src/review_listen/work.rs
++++ b/crates/atm-lib/src/review_listen/work.rs
+@@ -20,7 +20,10 @@ pub(super) struct Work {
+ 
+ pub(super) fn declared_files(task: &atm_common::Task) -> Vec<String> {
+     // Compared with git's paths, and with a review's: text, as those are
+-    task.files().map(|f| f.as_str().to_string()).collect()
++    task.files()
++        .iter()
++        .map(|f| f.as_str().to_string())
++        .collect()
+ }
+ 
+ /// The files each commit changed, as git said once (ATM-708): a commit never changes, and asking git again for every
+diff --git a/docs/agent/tasks.md b/docs/agent/tasks.md
+index 3f036971..f60d1428 100644
+--- a/docs/agent/tasks.md
++++ b/docs/agent/tasks.md
+@@ -34,4 +34,6 @@ diagrams, ` ```wireframe ` screen sketches, cards and columns (`atm docs packs`)
+ own data as `md.data.task`; never write a frontmatter of your own. Link a file of the project
+ with a relative link from its root (`docs/x.md#routes`, `src/app.ts#L40`), and a requirement or a place in a document
+ with a text fragment (`docs/x.md#:~:text=SR%2D2.1`, with `-`, `,` and `&` in the text as `%2D`, `%2C`, `%26`); the
+-dashboard opens them in its document viewer.
++dashboard opens them in its document viewer. A path of the project written in inline code or as a link's target (not in
++a fenced code block) counts among the task's files: `atm task details` lists it after its `files`, and atm suggests
++components and tells whose a file is in a review by it; `--json`'s `files` stays the list as written.

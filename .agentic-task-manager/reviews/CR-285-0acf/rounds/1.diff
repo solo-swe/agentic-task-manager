@@ -1,0 +1,2272 @@
+diff --git a/crates/atm-api/Cargo.toml b/crates/atm-api/Cargo.toml
+index 05fd5704..dbe82f4e 100644
+--- a/crates/atm-api/Cargo.toml
++++ b/crates/atm-api/Cargo.toml
+@@ -21,6 +21,8 @@ serde_json.workspace = true
+ uuid = { workspace = true, features = ["v4"] }
+ 
+ [dev-dependencies]
++# A folder of a test's own (ATM-922)
++atm-common = { workspace = true, features = ["test-dir"] }
+ # The routes' unit tests run on a runtime of memory parts (ADR-013 §5): workspaces and projects in memory, version
+ # control mocked
+ atm-lib = { workspace = true, features = ["memory"] }
+diff --git a/crates/atm-api/src/lib.rs b/crates/atm-api/src/lib.rs
+index b91190d4..6b0a4234 100644
+--- a/crates/atm-api/src/lib.rs
++++ b/crates/atm-api/src/lib.rs
+@@ -14,8 +14,6 @@ mod assets;
+ mod pages;
+ /// The read API's routes: public so the app's tests can check its commands answer the same (ADR-003 §5).
+ pub mod routes;
+-#[cfg(test)]
+-mod test_dir;
+ 
+ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+ 
+diff --git a/crates/atm-api/src/routes/logo/tests.rs b/crates/atm-api/src/routes/logo/tests.rs
+index 51bd834a..3b7bf593 100644
+--- a/crates/atm-api/src/routes/logo/tests.rs
++++ b/crates/atm-api/src/routes/logo/tests.rs
+@@ -8,7 +8,7 @@ use super::*;
+ use atm_lib::runtime::MemoryRuntime;
+ 
+ use crate::routes::test_support::{answer, folder_project, having, plain, project};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+ 
+diff --git a/crates/atm-api/src/routes/reviews/tests.rs b/crates/atm-api/src/routes/reviews/tests.rs
+index bb332ccf..fd38f408 100644
+--- a/crates/atm-api/src/routes/reviews/tests.rs
++++ b/crates/atm-api/src/routes/reviews/tests.rs
+@@ -12,7 +12,7 @@ use atm_lib::runtime::MemoryRuntime;
+ 
+ use super::super::test_support::{Answer, answer, having, plain, project_with, query};
+ use super::*;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ const REVIEWS: &str = "/api/v2/workspaces/default/projects/p1/reviews";
+ 
+diff --git a/crates/atm-api/src/routes/test_support.rs b/crates/atm-api/src/routes/test_support.rs
+index e99caa48..bebf335c 100644
+--- a/crates/atm-api/src/routes/test_support.rs
++++ b/crates/atm-api/src/routes/test_support.rs
+@@ -44,7 +44,7 @@ pub(super) fn project(tasks: &Value) -> MemoryProject {
+ 
+ /// A project in the folder `name` of `dir`, its task data `{meta, tasks: []}`, not in git: its folder.
+ pub(super) fn folder_project(
+-    dir: &crate::test_dir::TestDir,
++    dir: &atm_common::test_dir::TestDir,
+     name: &str,
+     meta: &Value,
+ ) -> std::path::PathBuf {
+diff --git a/crates/atm-api/src/routes/tests.rs b/crates/atm-api/src/routes/tests.rs
+index 23f5f7a9..f766b424 100644
+--- a/crates/atm-api/src/routes/tests.rs
++++ b/crates/atm-api/src/routes/tests.rs
+@@ -137,7 +137,7 @@ fn full(name: &str) -> MemoryProject {
+ }
+ 
+ /// `work` and `default` each listing their own `p1`, called `Work` and `Default`.
+-fn two_workspaces(dir: &crate::test_dir::TestDir) -> MemoryRuntime {
++fn two_workspaces(dir: &atm_common::test_dir::TestDir) -> MemoryRuntime {
+     MemoryRuntime::default()
+         .listing("default", "p1", full("Default"))
+         .listing("work", "p1", full("Work"))
+@@ -166,7 +166,7 @@ fn assert_same(got: &Answer, expected: &Answer, what: &str) {
+ #[test]
+ fn each_project_path_answers_its_read_of_its_workspaces_project() {
+     type Read = fn(&Member, &Query, &HeaderMap) -> Response;
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let fixture = two_workspaces(&dir);
+     let projects = Projects::of(fixture.workspaces());
+     let reads: [(&str, &str, &str, Read); 13] = [
+@@ -239,7 +239,7 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
+ /// The workspaces' reads: v2's in any workspace, v1's `default`'s
+ #[test]
+ fn each_workspace_path_answers_its_read_of_that_workspace() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let fixture = two_workspaces(&dir);
+     let projects = Projects::of(fixture.workspaces());
+     let workspace = |id: &str| projects.workspaces.get(&workspace_named(id)).unwrap();
+@@ -313,7 +313,7 @@ fn each_workspace_path_answers_its_read_of_that_workspace() {
+ /// Opening a workspace's list (v2's or v1's) is opening the workspace: the last opened; no other read opens one
+ #[test]
+ fn only_listing_a_workspaces_projects_opens_it() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let fixture = two_workspaces(&dir);
+     let projects = Projects::of(fixture.workspaces());
+     let recent = || projects.workspaces.summary().recent;
+@@ -338,7 +338,7 @@ fn only_listing_a_workspaces_projects_opens_it() {
+ /// Anything that isn't a read is 404
+ #[test]
+ fn a_path_no_read_has_is_not_found() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let fixture = two_workspaces(&dir);
+     let projects = Projects::of(fixture.workspaces());
+     for (path, error) in [
+@@ -381,7 +381,7 @@ fn a_path_no_read_has_is_not_found() {
+ /// A project the workspace doesn't list, or one listed whose address no scheme opens: its refusal
+ #[test]
+ fn an_unknown_or_unopenable_project_is_atm_libs_refusal() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let fixture = two_workspaces(&dir).listing_folder("work", "gone", &dir.path().join("gone"));
+     let projects = Projects::of(fixture.workspaces());
+     for path in [
+@@ -407,7 +407,7 @@ fn an_unknown_or_unopenable_project_is_atm_libs_refusal() {
+ /// A project in one workspace isn't found through another
+ #[test]
+ fn a_read_looks_in_its_own_workspace_only() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let fixture = MemoryRuntime::default()
+         .listing("work", "p1", full("Work"))
+         .with_state_dir(dir.path());
+diff --git a/crates/atm-api/src/routes/timeline/tests.rs b/crates/atm-api/src/routes/timeline/tests.rs
+index 64b526c8..3ac69109 100644
+--- a/crates/atm-api/src/routes/timeline/tests.rs
++++ b/crates/atm-api/src/routes/timeline/tests.rs
+@@ -136,7 +136,7 @@ fn the_timeline_is_a_304_until_its_data_or_the_minute_changes() {
+ 
+ /// A workspace listing `p1` and `p2` (in memory), `gone` (its folder missing) and `broken` (a folder whose task file
+ /// isn't one)
+-fn workspace(dir: &crate::test_dir::TestDir) -> MemoryRuntime {
++fn workspace(dir: &atm_common::test_dir::TestDir) -> MemoryRuntime {
+     dir.with_file(
+         &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
+         "not JSON",
+@@ -155,7 +155,7 @@ fn workspace(dir: &crate::test_dir::TestDir) -> MemoryRuntime {
+ #[test]
+ fn all_projects_have_each_listed_projects_sprints_and_releases_the_missing_and_unreadable_left_out()
+ {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let fixture = workspace(&dir);
+     let text = "from=2026-04-01&to=2026-05-31";
+     let got = get_all(&fixture, text, &plain());
+diff --git a/crates/atm-api/src/routes/workspaces/tests.rs b/crates/atm-api/src/routes/workspaces/tests.rs
+index 1b0fcfaa..c36c85cc 100644
+--- a/crates/atm-api/src/routes/workspaces/tests.rs
++++ b/crates/atm-api/src/routes/workspaces/tests.rs
+@@ -198,7 +198,7 @@ fn a_workspaces_members_are_listed_a_304_until_they_change() {
+ #[test]
+ fn each_change_writes_and_answers_its_status_and_body() {
+     // A project joins another workspace by its folder, read again: `default` lists one in a folder as `app` too
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let app = folder_project(&dir, "app", &json!({"project": "App", "id": "app"}));
+     let (fixture, _) = two_projects();
+     let fixture = fixture.listing_folder("default", "app", &app);
+diff --git a/crates/atm-api/src/test_dir.rs b/crates/atm-api/src/test_dir.rs
+deleted file mode 100644
+index 55a1a861..00000000
+--- a/crates/atm-api/src/test_dir.rs
++++ /dev/null
+@@ -1,41 +0,0 @@
+-//! A folder of its own for each test of what is kept in files (ATM-918): a project's logo, found in its working copy.
+-//! Removed when the test ends.
+-
+-use std::path::{Path, PathBuf};
+-use std::sync::atomic::{AtomicU32, Ordering};
+-
+-static NEXT: AtomicU32 = AtomicU32::new(0);
+-
+-pub(crate) struct TestDir(PathBuf);
+-
+-impl TestDir {
+-    pub(crate) fn new() -> Self {
+-        let path = std::env::temp_dir().join(format!(
+-            "atm-api-test-{}-{}",
+-            std::process::id(),
+-            NEXT.fetch_add(1, Ordering::Relaxed)
+-        ));
+-        let _ = std::fs::remove_dir_all(&path);
+-        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
+-        // Without Windows' `\\?\` prefix, as atm and git name the folder
+-        Self(atm_common::pathtext::canonical(&path).expect("the folder was just made"))
+-    }
+-
+-    pub(crate) fn path(&self) -> &Path {
+-        &self.0
+-    }
+-
+-    /// File `rest` in it with `content`, its folders made.
+-    pub(crate) fn with_file(&self, rest: &str, content: impl AsRef<[u8]>) -> PathBuf {
+-        let file = self.0.join(rest);
+-        std::fs::create_dir_all(file.parent().expect("a file in the folder")).unwrap();
+-        std::fs::write(&file, content).unwrap();
+-        file
+-    }
+-}
+-
+-impl Drop for TestDir {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
+-}
+diff --git a/crates/atm-cli/Cargo.toml b/crates/atm-cli/Cargo.toml
+index eae6f77a..8dbe86c4 100644
+--- a/crates/atm-cli/Cargo.toml
++++ b/crates/atm-cli/Cargo.toml
+@@ -28,6 +28,8 @@ serde_json.workspace = true
+ sysinfo.workspace = true
+ 
+ [dev-dependencies]
++# A folder of a test's own (ATM-922)
++atm-common = { workspace = true, features = ["test-dir"] }
+ # The commands run on a project in memory in their unit tests (ATM-918)
+ atm-lib = { workspace = true, features = ["memory"] }
+ 
+diff --git a/crates/atm-cli/src/commands/agents/tests.rs b/crates/atm-cli/src/commands/agents/tests.rs
+index ab12c751..f17a19aa 100644
+--- a/crates/atm-cli/src/commands/agents/tests.rs
++++ b/crates/atm-cli/src/commands/agents/tests.rs
+@@ -4,9 +4,10 @@
+ //! of what it wrote is in the test folder's state folder, as its project's environment names it.
+ 
+ use atm_common::Result;
++use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+-use super::super::test_project::{JSON, TEXT, TestDir, command, printed, printed_err};
++use super::super::test_project::{JSON, TEXT, command, folder_in, printed, printed_err};
+ use super::{AgentsCommand, run};
+ use crate::commands::{Context, WorkingFolder};
+ 
+@@ -18,7 +19,7 @@ fn agents(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<(u8, St
+ #[test]
+ fn the_skills_are_copied_into_the_project_once_and_removed_exactly() {
+     let dir = TestDir::new();
+-    let mut f = dir.folder(json!([]));
++    let mut f = folder_in(&dir, json!([]));
+     let install = ["install", "--project", "--harness", "claude"];
+     let (code, out) = agents(&mut f, &install, TEXT).unwrap();
+     assert_eq!(code, 0, "{out}");
+@@ -64,7 +65,7 @@ fn the_skills_are_copied_into_the_project_once_and_removed_exactly() {
+ #[test]
+ fn the_status_says_each_folder_and_each_skill_s_state() {
+     let dir = TestDir::new();
+-    let mut f = dir.folder(json!([]));
++    let mut f = folder_in(&dir, json!([]));
+     let (code, out) = agents(&mut f, &["status", "--project"], TEXT).unwrap();
+     assert_eq!(code, 0);
+     assert!(out.contains(", project: "), "{out}");
+@@ -89,7 +90,7 @@ fn the_status_says_each_folder_and_each_skill_s_state() {
+ #[test]
+ fn installed_as_json_names_what_was_written_and_an_unknown_harness_is_refused() {
+     let dir = TestDir::new();
+-    let mut f = dir.folder(json!([]));
++    let mut f = folder_in(&dir, json!([]));
+     let (_, out) = agents(
+         &mut f,
+         &["install", "--project", "--harness", "claude"],
+@@ -109,7 +110,7 @@ fn installed_as_json_names_what_was_written_and_an_unknown_harness_is_refused()
+ #[test]
+ fn claude_code_s_hook_is_added_reported_and_removed_in_the_project_s_settings() {
+     let dir = TestDir::new();
+-    let mut f = dir.folder(json!([]));
++    let mut f = folder_in(&dir, json!([]));
+     let (_, none) = agents(&mut f, &["hooks", "status", "--project"], TEXT).unwrap();
+     assert!(none.starts_with("atm's hook isn't in "), "{none}");
+     let (_, added) = agents(&mut f, &["hooks", "install", "--project"], TEXT).unwrap();
+diff --git a/crates/atm-cli/src/commands/db/tests.rs b/crates/atm-cli/src/commands/db/tests.rs
+index a42a058c..b25848b9 100644
+--- a/crates/atm-cli/src/commands/db/tests.rs
++++ b/crates/atm-cli/src/commands/db/tests.rs
+@@ -3,10 +3,11 @@
+ //! store's, through git: the CLI suite's.
+ 
+ use atm_common::Result;
++use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+ use super::super::test_project::{
+-    DRY, JSON, TEXT, TestDir, archived_tasks, command, folder, nowhere, printed, printed_err,
++    DRY, JSON, TEXT, archived_tasks, command, folder, folder_in, nowhere, printed, printed_err,
+     stored_tasks,
+ };
+ use super::{DbCommand, describe_ids, run};
+@@ -149,10 +150,11 @@ fn init_refuses_a_meta_file_that_isnt_an_object_and_a_dry_run_does_nothing() {
+         db(&mut nowhere(), &["init"], DRY).unwrap(),
+         "[dry-run] would give tasks.json a meta.id and register the merge driver\n"
+     );
+-    let dir = TestDir::new().with_file("meta.json", "[1]");
++    let dir = TestDir::new();
++    dir.with_file("meta.json", "[1]");
+     assert_eq!(
+         db(
+-            &mut dir.folder(json!([])),
++            &mut folder_in(&dir, json!([])),
+             &["init", "--meta-file", "meta.json"],
+             TEXT
+         )
+@@ -166,12 +168,12 @@ fn init_refuses_a_meta_file_that_isnt_an_object_and_a_dry_run_does_nothing() {
+ fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
+     let version =
+         |name: &str| json!({"meta": {}, "tasks": [{"id": "T-1", "name": name}]}).to_string();
+-    let dir = TestDir::new()
+-        .with_file("base", &version("a"))
+-        .with_file("ours", &version("a"))
+-        .with_file("theirs", &version("b"))
+-        .with_file("ours2", &version("c"));
+-    let mut f = dir.folder(json!([]));
++    let dir = TestDir::new();
++    dir.with_file("base", version("a"));
++    dir.with_file("ours", version("a"));
++    dir.with_file("theirs", version("b"));
++    dir.with_file("ours2", version("c"));
++    let mut f = folder_in(&dir, json!([]));
+     let merge = |f: &mut WorkingFolder, ours: &str| {
+         run(command(&["merge-driver", "base", ours, "theirs"]), TEXT, f).unwrap()
+     };
+diff --git a/crates/atm-cli/src/commands/inbox/tests.rs b/crates/atm-cli/src/commands/inbox/tests.rs
+index c9f04048..018ce152 100644
+--- a/crates/atm-cli/src/commands/inbox/tests.rs
++++ b/crates/atm-cli/src/commands/inbox/tests.rs
+@@ -5,7 +5,9 @@
+ use atm_common::Result;
+ use serde_json::{Value, json};
+ 
+-use super::super::test_project::{DRY, JSON, TEXT, TestDir, command, folder_with_inbox, printed};
++use atm_common::test_dir::TestDir;
++
++use super::super::test_project::{DRY, JSON, TEXT, command, folder_in, folder_with_inbox, printed};
+ use super::{InboxCommand, item_and_project, run};
+ use crate::commands::{Context, WorkingFolder};
+ 
+@@ -57,8 +59,9 @@ fn a_person_adds_an_item_and_an_agent_is_refused() {
+ 
+ #[test]
+ fn an_item_s_text_is_given_or_read_from_a_file_and_a_dry_run_adds_nothing() {
+-    let dir = TestDir::new().with_file("note.md", "From a file");
+-    let mut f = dir.folder(json!([]));
++    let dir = TestDir::new();
++    dir.with_file("note.md", "From a file");
++    let mut f = folder_in(&dir, json!([]));
+     assert_eq!(
+         inbox(&mut f, &["add", "--agent", PERSON], TEXT)
+             .unwrap_err()
+diff --git a/crates/atm-cli/src/commands/review/tests.rs b/crates/atm-cli/src/commands/review/tests.rs
+index d76a0d3c..520c03c9 100644
+--- a/crates/atm-cli/src/commands/review/tests.rs
++++ b/crates/atm-cli/src/commands/review/tests.rs
+@@ -3,7 +3,9 @@
+ //! review read, talked in, drafted on and decided, and what each refuses. What makes a round reads git (`create`,
+ //! `live`, `round`, a round's diff), and the list reads every working copy's folder: the CLI suite has those.
+ 
+-use super::super::test_project::{DRY, JSON, TEXT, TestDir, command, printed};
++use atm_common::test_dir::TestDir;
++
++use super::super::test_project::{DRY, JSON, TEXT, command, printed, review_folder_in};
+ use super::*;
+ 
+ const PERSON: &str = "Hakan Serce";
+@@ -23,10 +25,13 @@ fn as_who(f: &mut WorkingFolder, words: &[&str], who: &str, ctx: Context) -> Res
+ 
+ /// A review of T-1 by the agent, waiting on the person: CR-1
+ fn with_review(dir: &TestDir) -> WorkingFolder<'_> {
+-    let mut f = dir.review_folder(serde_json::json!([
+-        {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT},
+-        {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
+-    ]));
++    let mut f = review_folder_in(
++        dir,
++        serde_json::json!([
++            {"id": "T-1", "name": "One", "type": "feature", "status": "in_review", "started_by": AGENT},
++            {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
++        ]),
++    );
+     let project = f.project().unwrap();
+     reviews::store(project)
+         .unwrap()
+@@ -427,17 +432,17 @@ fn a_status_is_one_of_the_reviews() {
+ 
+ #[test]
+ fn a_text_is_given_or_read_and_never_empty() {
+-    let dir = std::env::temp_dir().join(format!("atm-cli-text-of-{}", std::process::id()));
+-    std::fs::create_dir_all(&dir).unwrap();
+-    std::fs::write(dir.join("body.md"), "From the file.\n").unwrap();
+-    std::fs::write(dir.join("blank.md"), " \n\t\n").unwrap();
++    let test_dir = TestDir::new();
++    test_dir.with_file("body.md", "From the file.\n");
++    test_dir.with_file("blank.md", " \n\t\n");
++    let dir = test_dir.path();
+     let body = |text: Option<&str>, file: Option<&str>| Body {
+         body: text.map(String::from),
+         body_file: file.map(String::from),
+     };
+-    assert_eq!(text_of(body(Some("Given"), None), &dir).unwrap(), "Given");
++    assert_eq!(text_of(body(Some("Given"), None), dir).unwrap(), "Given");
+     assert_eq!(
+-        text_of(body(None, Some("body.md")), &dir).unwrap(),
++        text_of(body(None, Some("body.md")), dir).unwrap(),
+         "From the file.\n"
+     );
+     // [body, expected code, the message's start]
+@@ -457,9 +462,8 @@ fn a_text_is_given_or_read_and_never_empty() {
+             "--body-file gone.md: can't read it",
+         ),
+     ] {
+-        let e = text_of(given, &dir).unwrap_err();
++        let e = text_of(given, dir).unwrap_err();
+         assert_eq!(e.code(), code, "{says}");
+         assert!(e.to_string().starts_with(says), "{e}");
+     }
+-    std::fs::remove_dir_all(&dir).unwrap();
+ }
+diff --git a/crates/atm-cli/src/commands/task/add/tests.rs b/crates/atm-cli/src/commands/task/add/tests.rs
+index 149c281e..48d03453 100644
+--- a/crates/atm-cli/src/commands/task/add/tests.rs
++++ b/crates/atm-cli/src/commands/task/add/tests.rs
+@@ -1,10 +1,11 @@
+ //! `atm task add` and `atm task note` on a project in memory: what they read beyond atm-lib (the files options name),
+ //! what they print, and that a refusal or a dry run writes nothing.
+ 
++use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+ use super::super::super::test_project::{
+-    AGENT, DRY, JSON, TEXT, TestDir, command, folder, nowhere, printed, stored_tasks,
++    AGENT, DRY, JSON, TEXT, command, folder, folder_in, nowhere, printed, stored_tasks,
+ };
+ use super::super::{TaskCommand, run};
+ use crate::commands::{Context, WorkingFolder};
+@@ -160,17 +161,17 @@ fn both_descriptions_are_refused_before_anything_else() {
+ 
+ #[test]
+ fn the_description_and_the_tasks_are_read_from_the_files_the_options_name() {
+-    let dir = TestDir::new()
+-        .with_file("d.md", "From a file.")
+-        .with_file(
+-            "list.json",
+-            r#"[{"name": "A", "type": "feature"}, {"name": "B", "type": "bugfix"}]"#,
+-        )
+-        .with_file(
+-            "wrapped.json",
+-            r#"{"tasks": [{"name": "C", "type": "feature"}]}"#,
+-        );
+-    let mut f = dir.folder(json!([]));
++    let dir = TestDir::new();
++    dir.with_file("d.md", "From a file.");
++    dir.with_file(
++        "list.json",
++        r#"[{"name": "A", "type": "feature"}, {"name": "B", "type": "bugfix"}]"#,
++    );
++    dir.with_file(
++        "wrapped.json",
++        r#"{"tasks": [{"name": "C", "type": "feature"}]}"#,
++    );
++    let mut f = folder_in(&dir, json!([]));
+     task(
+         &mut f,
+         &[
+@@ -200,11 +201,11 @@ fn the_description_and_the_tasks_are_read_from_the_files_the_options_name() {
+ 
+ #[test]
+ fn a_json_file_that_isnt_a_list_of_tasks_is_refused_and_adds_nothing() {
+-    let dir = TestDir::new()
+-        .with_file("object.json", r#"{"name": "A"}"#)
+-        .with_file("strings.json", r#"["A"]"#)
+-        .with_file("broken.json", "[");
+-    let mut f = dir.folder(json!([]));
++    let dir = TestDir::new();
++    dir.with_file("object.json", r#"{"name": "A"}"#);
++    dir.with_file("strings.json", r#"["A"]"#);
++    dir.with_file("broken.json", "[");
++    let mut f = folder_in(&dir, json!([]));
+     for file in ["object.json", "strings.json", "broken.json"] {
+         assert_eq!(
+             task(&mut f, &["add", "--json-file", file], TEXT)
+diff --git a/crates/atm-cli/src/commands/task/edit/tests.rs b/crates/atm-cli/src/commands/task/edit/tests.rs
+index 494d0561..c0eea337 100644
+--- a/crates/atm-cli/src/commands/task/edit/tests.rs
++++ b/crates/atm-cli/src/commands/task/edit/tests.rs
+@@ -1,10 +1,11 @@
+ //! `atm task edit` on a project in memory: what it says changed, the options it refuses together, and that a refusal
+ //! or a dry run writes nothing.
+ 
++use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+ use super::super::super::test_project::{
+-    DRY, JSON, TEXT, TestDir, command, folder, nowhere, printed, stored_tasks,
++    DRY, JSON, TEXT, command, folder, folder_in, nowhere, printed, stored_tasks,
+ };
+ use super::super::{TaskCommand, run};
+ use crate::commands::{Context, WorkingFolder};
+@@ -126,8 +127,12 @@ fn a_dry_run_finds_the_task_and_its_references_first_and_writes_nothing() {
+ 
+ #[test]
+ fn the_description_is_read_from_the_file_named() {
+-    let dir = TestDir::new().with_file("d.md", "From a file.");
+-    let mut f = dir.folder(json!([{"id": "T-1", "status": "todo", "type": "feature"}]));
++    let dir = TestDir::new();
++    dir.with_file("d.md", "From a file.");
++    let mut f = folder_in(
++        &dir,
++        json!([{"id": "T-1", "status": "todo", "type": "feature"}]),
++    );
+     task(&mut f, &["edit", "T-1", "--description-file", "d.md"], TEXT).unwrap();
+     assert_eq!(first(&mut f)["description"], json!("From a file."));
+     assert!(
+diff --git a/crates/atm-cli/src/commands/test_project.rs b/crates/atm-cli/src/commands/test_project.rs
+index d267e553..9dd34ee1 100644
+--- a/crates/atm-cli/src/commands/test_project.rs
++++ b/crates/atm-cli/src/commands/test_project.rs
+@@ -8,6 +8,7 @@ use std::sync::Arc;
+ use atm_common::Task;
+ use atm_common::clock::FixedClock;
+ use atm_common::environment::FakeEnvironment;
++use atm_common::test_dir::TestDir;
+ use atm_lib::{MemoryStore, Project};
+ use serde_json::{Map, Value, json};
+ 
+@@ -176,61 +177,28 @@ pub fn command<C: clap::Subcommand>(words: &[&str]) -> C {
+         .command
+ }
+ 
+-/// A folder of the test's own on disk, for what a command reads from its folder (a file an option names), removed
+-/// when the test ends.
+-pub struct TestDir(std::path::PathBuf);
+-
+-impl TestDir {
+-    pub fn new() -> Self {
+-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+-        let path = std::env::temp_dir().join(format!(
+-            "atm-cli-test-{}-{}",
+-            std::process::id(),
+-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+-        ));
+-        let _ = std::fs::remove_dir_all(&path);
+-        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
+-        Self(path)
+-    }
+-
+-    /// The folder, with `text` in the file `name` (a path in it, its folders made).
+-    pub fn with_file(self, name: &str, text: &str) -> Self {
+-        let file = self.0.join(name);
+-        if let Some(parent) = file.parent() {
+-            std::fs::create_dir_all(parent).expect("the folder is writable");
+-        }
+-        std::fs::write(file, text).expect("the folder is writable");
+-        self
+-    }
+-
+-    /// The folder as a command's, its project holding `list`, in an environment whose home folder and atm's state
+-    /// folder are in this one (`home`, `state`), so a command never reads or writes the user's.
+-    pub fn folder(&self, list: Value) -> WorkingFolder<'_> {
+-        WorkingFolder::with(&self.0, self.in_environment(project(list)))
+-    }
+-
+-    /// [`Self::folder`], its project keeping its reviews in memory (a person's drafts, where an agent's review inbox
+-    /// is read to, in the state folder).
+-    pub fn review_folder(&self, list: Value) -> WorkingFolder<'_> {
+-        let reviews: atm_lib::project::GivenReviews = Arc::new(std::sync::Mutex::new(
+-            atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(FixedClock::at_iso(NOW))),
+-        ));
+-        let project = self.in_environment(project(list)).with_reviews(reviews);
+-        WorkingFolder::with(&self.0, project)
+-    }
++/// `dir` as a command's folder (for what a command reads from its folder: a file an option names), its project
++/// holding `list`, in an environment whose home folder and atm's state folder are in `dir` (`home`, `state`), so a
++/// command never reads or writes the user's.
++pub fn folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
++    WorkingFolder::with(dir.path(), in_environment(dir, project(list)))
++}
+ 
+-    fn in_environment(&self, project: Project) -> Project {
+-        let home = self.0.join("home").to_string_lossy().into_owned();
+-        let state = self.0.join("state").to_string_lossy().into_owned();
+-        project.with_environment(Arc::new(FakeEnvironment::of(&[
+-            ("HOME", &home),
+-            ("ATM_STATE_DIR", &state),
+-        ])))
+-    }
++/// [`folder_in`], its project keeping its reviews in memory (a person's drafts, where an agent's review inbox is read
++/// to, in the state folder).
++pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
++    let reviews: atm_lib::project::GivenReviews = Arc::new(std::sync::Mutex::new(
++        atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(FixedClock::at_iso(NOW))),
++    ));
++    let project = in_environment(dir, project(list)).with_reviews(reviews);
++    WorkingFolder::with(dir.path(), project)
+ }
+ 
+-impl Drop for TestDir {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
++fn in_environment(dir: &TestDir, project: Project) -> Project {
++    let home = dir.path().join("home").to_string_lossy().into_owned();
++    let state = dir.path().join("state").to_string_lossy().into_owned();
++    project.with_environment(Arc::new(FakeEnvironment::of(&[
++        ("HOME", &home),
++        ("ATM_STATE_DIR", &state),
++    ])))
+ }
+diff --git a/crates/atm-cli/src/commands/workspace/tests.rs b/crates/atm-cli/src/commands/workspace/tests.rs
+index 39adf0f5..bb13e89c 100644
+--- a/crates/atm-cli/src/commands/workspace/tests.rs
++++ b/crates/atm-cli/src/commands/workspace/tests.rs
+@@ -5,7 +5,9 @@
+ use atm_common::Result;
+ use serde_json::{Value, json};
+ 
+-use super::super::test_project::{DRY, JSON, TEXT, TestDir, command, printed};
++use atm_common::test_dir::TestDir;
++
++use super::super::test_project::{DRY, JSON, TEXT, command, folder_in, printed};
+ use super::{WorkspaceCommand, describe_look, run};
+ use crate::commands::{Context, WorkingFolder};
+ 
+@@ -23,7 +25,7 @@ const TASKS: &str = r#"{"meta": {"project": "Web"}, "tasks": []}"#;
+ #[test]
+ fn a_new_state_folder_has_only_default_with_no_projects() {
+     let dir = TestDir::new();
+-    let f = dir.folder(json!([]));
++    let f = folder_in(&dir, json!([]));
+     assert_eq!(
+         workspace(&f, &["list"], TEXT).unwrap(),
+         "default  0 projects\n"
+@@ -43,7 +45,7 @@ fn a_new_state_folder_has_only_default_with_no_projects() {
+ #[test]
+ fn a_workspace_is_made_renamed_moved_and_deleted() {
+     let dir = TestDir::new();
+-    let f = dir.folder(json!([]));
++    let f = folder_in(&dir, json!([]));
+     assert_eq!(
+         workspace(&f, &["create", "work"], TEXT).unwrap(),
+         "Made the workspace work. `atm workspace add-project work [FOLDER]` adds a project.\n"
+@@ -91,7 +93,7 @@ fn a_workspace_is_made_renamed_moved_and_deleted() {
+ #[test]
+ fn a_workspaces_look_is_changed_and_listed() {
+     let dir = TestDir::new();
+-    let f = dir.folder(json!([]));
++    let f = folder_in(&dir, json!([]));
+     workspace(&f, &["create", "work"], TEXT).unwrap();
+     assert_eq!(
+         workspace(&f, &["edit", "work"], TEXT)
+@@ -152,10 +154,10 @@ fn a_look_in_words_names_what_is_set() {
+ 
+ #[test]
+ fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
+-    let dir = TestDir::new()
+-        .with_file("web/.agentic-task-manager/tasks.json", TASKS)
+-        .with_file("old/.agentic-task-manager/tasks.json", TASKS);
+-    let f = dir.folder(json!([]));
++    let dir = TestDir::new();
++    dir.with_file("web/.agentic-task-manager/tasks.json", TASKS);
++    dir.with_file("old/.agentic-task-manager/tasks.json", TASKS);
++    let f = folder_in(&dir, json!([]));
+     // A project's ID is atm's, made from its folder: the line is its ID, its name, its folder
+     let added = workspace(&f, &["add-project", "default", "web"], TEXT).unwrap();
+     let id = added
+@@ -199,7 +201,7 @@ fn a_project_is_added_listed_and_removed_and_prune_finds_none_gone() {
+ #[test]
+ fn each_change_s_dry_run_says_it_and_changes_nothing() {
+     let dir = TestDir::new();
+-    let f = dir.folder(json!([]));
++    let f = folder_in(&dir, json!([]));
+     workspace(&f, &["create", "work"], TEXT).unwrap();
+     for (words, would) in [
+         (vec!["create", "x"], "make the workspace x"),
+diff --git a/crates/atm-cli/src/option_file/tests.rs b/crates/atm-cli/src/option_file/tests.rs
+index fea13c0e..5e70eeee 100644
+--- a/crates/atm-cli/src/option_file/tests.rs
++++ b/crates/atm-cli/src/option_file/tests.rs
+@@ -1,21 +1,13 @@
+ //! Option files read from a test's own folder: a text file anywhere, keys, environment files and credentials folders
+ //! refused (through a link too), and what isn't a small UTF-8 file refused.
+ 
+-use super::{MAX_OPTION_FILE, read_option_file};
++use std::path::Path;
++
+ use atm_common::Error;
++use atm_common::test_dir::TestDir;
++
++use super::{MAX_OPTION_FILE, read_option_file};
+ 
+-struct Dir(std::path::PathBuf);
+-impl Drop for Dir {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
+-}
+-fn dir(name: &str) -> Dir {
+-    let path = std::env::temp_dir().join(format!("atm-option-file-{name}-{}", std::process::id()));
+-    let _ = std::fs::remove_dir_all(&path);
+-    std::fs::create_dir_all(&path).unwrap();
+-    Dir(path)
+-}
+ fn refusal(result: atm_common::Result<String>) -> String {
+     match result {
+         Err(Error::Invalid(message)) => message,
+@@ -25,41 +17,43 @@ fn refusal(result: atm_common::Result<String>) -> String {
+ 
+ #[test]
+ fn a_text_file_anywhere_is_read_relative_or_absolute() {
+-    let d = dir("ok");
+-    std::fs::write(d.0.join("summary.md"), "Why and what.\n").unwrap();
++    let d = TestDir::new();
++    let file = d.with_file("summary.md", "Why and what.\n");
+     assert_eq!(
+-        read_option_file(&d.0, "summary-file", "summary.md").unwrap(),
++        read_option_file(d.path(), "summary-file", "summary.md").unwrap(),
+         "Why and what.\n"
+     );
+-    let absolute = d.0.join("summary.md").to_string_lossy().into_owned();
++    let absolute = file.to_string_lossy().into_owned();
+     assert_eq!(
+         read_option_file(Path::new("/"), "summary-file", &absolute).unwrap(),
+         "Why and what.\n"
+     );
+ }
+-use std::path::Path;
+ 
+ #[test]
+ fn key_and_environment_files_and_credentials_folders_are_refused() {
+-    let d = dir("keys");
++    let d = TestDir::new();
+     for name in ["id_ed25519", "server.pem", ".env", ".env.local"] {
+-        std::fs::write(d.0.join(name), "secret").unwrap();
++        d.with_file(name, "secret");
+         assert!(
+-            refusal(read_option_file(&d.0, "description-file", name))
++            refusal(read_option_file(d.path(), "description-file", name))
+                 .contains("key or environment"),
+             "{name}"
+         );
+     }
+-    std::fs::create_dir_all(d.0.join(".ssh")).unwrap();
+-    std::fs::write(d.0.join(".ssh/config"), "Host x").unwrap();
++    d.with_file(".ssh/config", "Host x");
+     assert!(
+-        refusal(read_option_file(&d.0, "description-file", ".ssh/config"))
+-            .contains("credentials folder")
++        refusal(read_option_file(
++            d.path(),
++            "description-file",
++            ".ssh/config"
++        ))
++        .contains("credentials folder")
+     );
+     // An example environment file is shared on purpose
+-    std::fs::write(d.0.join(".env.example"), "KEY=").unwrap();
++    d.with_file(".env.example", "KEY=");
+     assert_eq!(
+-        read_option_file(&d.0, "description-file", ".env.example").unwrap(),
++        read_option_file(d.path(), "description-file", ".env.example").unwrap(),
+         "KEY="
+     );
+ }
+@@ -67,36 +61,40 @@ fn key_and_environment_files_and_credentials_folders_are_refused() {
+ #[cfg(unix)]
+ #[test]
+ fn a_symbolic_link_is_judged_by_what_it_points_to() {
+-    let d = dir("link");
+-    std::fs::create_dir_all(d.0.join(".ssh")).unwrap();
+-    std::fs::write(d.0.join(".ssh/id_rsa"), "secret").unwrap();
+-    std::os::unix::fs::symlink(d.0.join(".ssh/id_rsa"), d.0.join("notes.md")).unwrap();
++    let d = TestDir::new();
++    let key = d.with_file(".ssh/id_rsa", "secret");
++    std::os::unix::fs::symlink(key, d.path().join("notes.md")).unwrap();
+     assert!(
+-        refusal(read_option_file(&d.0, "body-file", "notes.md")).contains("key or environment")
++        refusal(read_option_file(d.path(), "body-file", "notes.md")).contains("key or environment")
+     );
+ }
+ 
+ #[test]
+ fn a_missing_file_a_folder_a_device_too_large_or_not_utf8_is_refused() {
+-    let d = dir("bad");
++    let d = TestDir::new();
+     assert!(
+-        refusal(read_option_file(&d.0, "body-file", "gone.md"))
++        refusal(read_option_file(d.path(), "body-file", "gone.md"))
+             .starts_with("--body-file gone.md: can't read it")
+     );
+-    std::fs::create_dir_all(d.0.join("folder")).unwrap();
+-    assert!(refusal(read_option_file(&d.0, "body-file", "folder")).contains("not a regular file"));
++    std::fs::create_dir_all(d.path().join("folder")).unwrap();
++    assert!(
++        refusal(read_option_file(d.path(), "body-file", "folder")).contains("not a regular file")
++    );
+     #[cfg(unix)]
+     assert!(
+-        refusal(read_option_file(&d.0, "body-file", "/dev/zero")).contains("not a regular file")
++        refusal(read_option_file(d.path(), "body-file", "/dev/zero"))
++            .contains("not a regular file")
+     );
+     let big = usize::try_from(MAX_OPTION_FILE).unwrap() + 1;
+-    std::fs::write(d.0.join("big.md"), vec![b'x'; big]).unwrap();
+-    assert!(refusal(read_option_file(&d.0, "body-file", "big.md")).contains("larger than 1 MiB"));
+-    std::fs::write(d.0.join("max.md"), vec![b'x'; big - 1]).unwrap();
++    d.with_file("big.md", vec![b'x'; big]);
++    assert!(
++        refusal(read_option_file(d.path(), "body-file", "big.md")).contains("larger than 1 MiB")
++    );
++    d.with_file("max.md", vec![b'x'; big - 1]);
+     assert!(
+-        read_option_file(&d.0, "body-file", "max.md").is_ok(),
++        read_option_file(d.path(), "body-file", "max.md").is_ok(),
+         "1 MiB exactly is read"
+     );
+-    std::fs::write(d.0.join("latin1.md"), [0xff, 0xfe]).unwrap();
+-    assert!(refusal(read_option_file(&d.0, "body-file", "latin1.md")).contains("not UTF-8"));
++    d.with_file("latin1.md", [0xff, 0xfe]);
++    assert!(refusal(read_option_file(d.path(), "body-file", "latin1.md")).contains("not UTF-8"));
+ }
+diff --git a/crates/atm-common/Cargo.toml b/crates/atm-common/Cargo.toml
+index 1e00fff7..088403c1 100644
+--- a/crates/atm-common/Cargo.toml
++++ b/crates/atm-common/Cargo.toml
+@@ -7,6 +7,10 @@ license.workspace = true
+ repository.workspace = true
+ publish.workspace = true
+ 
++[features]
++# A folder of a test's own (`test_dir::TestDir`, ATM-922), for every crate's tests: turned on in dev-dependencies only
++test-dir = []
++
+ [dependencies]
+ dirs.workspace = true
+ jiff.workspace = true
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 3376a1f7..6ba4e951 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -41,6 +41,8 @@ pub mod sprint_names;
+ pub mod stamp;
+ pub mod subscription;
+ pub mod task;
++#[cfg(any(test, feature = "test-dir"))]
++pub mod test_dir;
+ pub mod time;
+ pub mod vocabulary;
+ pub mod workspace_icons;
+diff --git a/crates/atm-common/src/test_dir.rs b/crates/atm-common/src/test_dir.rs
+new file mode 100644
+index 00000000..6cc35221
+--- /dev/null
++++ b/crates/atm-common/src/test_dir.rs
+@@ -0,0 +1,77 @@
++//! A folder of a test's own (ATM-918, ATM-922): the seam of a unit kept in files (the workspaces' state folder, a
++//! reviewer's drafts, a review folder), never the user's. Removed when the test ends. Every crate's tests share it,
++//! through atm-common's `test-dir` feature, turned on in their dev-dependencies only.
++
++use std::path::{Path, PathBuf};
++use std::sync::atomic::{AtomicU32, Ordering};
++
++static NEXT: AtomicU32 = AtomicU32::new(0);
++
++/// Named by the test process and a count, so tests running at once never share one; a folder a process of the same
++/// number left is emptied first.
++pub struct TestDir(PathBuf);
++
++impl TestDir {
++    /// A new, empty folder in the system's temporary folder.
++    ///
++    /// # Panics
++    /// When the system's temporary folder can't be written.
++    #[expect(
++        clippy::new_without_default,
++        reason = "it makes a folder on disk: not a default value"
++    )]
++    #[must_use]
++    pub fn new() -> Self {
++        let path = std::env::temp_dir().join(format!(
++            "atm-test-{}-{}",
++            std::process::id(),
++            NEXT.fetch_add(1, Ordering::Relaxed)
++        ));
++        let _ = std::fs::remove_dir_all(&path);
++        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
++        // Without Windows' `\\?\` prefix (pathtext::canonical): the form atm and git name the folder by, so a path atm
++        // returns compares equal, and git takes the folder as a submodule's URL
++        Self(crate::pathtext::canonical(&path).expect("the folder was just made"))
++    }
++
++    #[must_use]
++    pub fn path(&self) -> &Path {
++        &self.0
++    }
++
++    /// File `rest` (a path in the folder) with `content`, its folders made; its path.
++    ///
++    /// # Panics
++    /// When the folder can't be written.
++    pub fn with_file(&self, rest: &str, content: impl AsRef<[u8]>) -> PathBuf {
++        let file = self.0.join(rest);
++        std::fs::create_dir_all(file.parent().expect("a file in the folder"))
++            .expect("the folder is writable");
++        std::fs::write(&file, content).expect("the folder is writable");
++        file
++    }
++}
++
++impl Drop for TestDir {
++    fn drop(&mut self) {
++        let _ = std::fs::remove_dir_all(&self.0);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::TestDir;
++
++    #[test]
++    fn a_test_dir_is_its_own_holds_its_files_and_is_gone_when_dropped() {
++        let (one, two) = (TestDir::new(), TestDir::new());
++        assert_ne!(one.path(), two.path());
++        let file = one.with_file("a/b.txt", "text");
++        assert_eq!(file, one.path().join("a/b.txt"));
++        assert_eq!(std::fs::read_to_string(&file).unwrap(), "text");
++        let path = one.path().to_path_buf();
++        drop(one);
++        assert!(!path.exists());
++        assert!(two.path().is_dir());
++    }
++}
+diff --git a/crates/atm-db/Cargo.toml b/crates/atm-db/Cargo.toml
+index c4b1c663..29fad77d 100644
+--- a/crates/atm-db/Cargo.toml
++++ b/crates/atm-db/Cargo.toml
+@@ -16,5 +16,9 @@ serde_json.workspace = true
+ sysinfo.workspace = true
+ uuid.workspace = true
+ 
++[dev-dependencies]
++# A folder of a test's own (ATM-922)
++atm-common = { workspace = true, features = ["test-dir"] }
++
+ [lints]
+ workspace = true
+diff --git a/crates/atm-db/src/interface/tests.rs b/crates/atm-db/src/interface/tests.rs
+index 497577c8..97788a8c 100644
+--- a/crates/atm-db/src/interface/tests.rs
++++ b/crates/atm-db/src/interface/tests.rs
+@@ -10,8 +10,8 @@ use serde_json::{Value, json};
+ 
+ use super::Store;
+ use crate::jsongit::paths;
+-use crate::test_dir::TestDir;
+ use crate::{JsonGitStore, MemoryStore};
++use atm_common::test_dir::TestDir;
+ 
+ /// The data each store holds at first: two working tasks, one archived, and settings of its own.
+ fn held() -> Value {
+@@ -91,7 +91,7 @@ fn discarded(number: u64) -> InboxItem {
+ macro_rules! on_every_store {
+     (held: [$($case:ident),* $(,)?], empty: [$($first:ident),* $(,)?] $(,)?) => {
+         mod files {
+-            use crate::test_dir::TestDir;
++            use atm_common::test_dir::TestDir;
+             $(#[test] fn $case() {
+                 let dir = TestDir::new();
+                 super::$case(&mut super::in_files(&dir));
+diff --git a/crates/atm-db/src/jsongit/claims/tests.rs b/crates/atm-db/src/jsongit/claims/tests.rs
+index 91e787a5..92ccbf24 100644
+--- a/crates/atm-db/src/jsongit/claims/tests.rs
++++ b/crates/atm-db/src/jsongit/claims/tests.rs
+@@ -12,7 +12,7 @@ use super::{
+ };
+ use crate::jsongit::files::read_json;
+ use crate::jsongit::paths::{Paths, find_paths};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn task_folder(dir: &TestDir) -> Paths {
+     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();
+diff --git a/crates/atm-db/src/jsongit/files/tests/folders.rs b/crates/atm-db/src/jsongit/files/tests/folders.rs
+index cece0fcd..922be7c1 100644
+--- a/crates/atm-db/src/jsongit/files/tests/folders.rs
++++ b/crates/atm-db/src/jsongit/files/tests/folders.rs
+@@ -6,7 +6,7 @@ use serde_json::json;
+ 
+ use super::super::{last_with_id, load_archive, load_tasks, load_tasks_tolerant};
+ use crate::jsongit::paths::{Paths, find_paths};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn project(tasks: &str) -> (TestDir, Paths) {
+     let dir = TestDir::new();
+diff --git a/crates/atm-db/src/jsongit/integration_tests.rs b/crates/atm-db/src/jsongit/integration_tests.rs
+index f42dc1ca..1aa1dba6 100644
+--- a/crates/atm-db/src/jsongit/integration_tests.rs
++++ b/crates/atm-db/src/jsongit/integration_tests.rs
+@@ -7,7 +7,7 @@ use atm_common::TASK_DIR;
+ use super::{JsonGitStore, claims, paths};
+ use crate::Store;
+ use crate::subscription::{quiet, told};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ /// T-555: the store watches its own files: a change in its task file and in its claims store (in git's folder,
+ /// shared by the worktrees) is told, and nothing once the subscription is dropped
+diff --git a/crates/atm-db/src/jsongit/logo/tests/folders.rs b/crates/atm-db/src/jsongit/logo/tests/folders.rs
+index 017d3585..d9087df0 100644
+--- a/crates/atm-db/src/jsongit/logo/tests/folders.rs
++++ b/crates/atm-db/src/jsongit/logo/tests/folders.rs
+@@ -6,7 +6,7 @@ use std::path::Path;
+ use serde_json::json;
+ 
+ use super::super::{Logo, find_logo, logo_file};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn put(root: &Path, relative: &str, bytes: usize) {
+     let file = root.join(relative);
+diff --git a/crates/atm-db/src/jsongit/merge/tests/files.rs b/crates/atm-db/src/jsongit/merge/tests/files.rs
+index 583719fd..b2451233 100644
+--- a/crates/atm-db/src/jsongit/merge/tests/files.rs
++++ b/crates/atm-db/src/jsongit/merge/tests/files.rs
+@@ -11,7 +11,7 @@ fn write(dir: &Path, name: &str, text: &str) -> std::path::PathBuf {
+ 
+ #[test]
+ fn the_merge_driver_writes_the_merged_file_over_ours_and_returns_the_conflicts() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let base = write(
+         dir.path(),
+         "base",
+@@ -40,7 +40,7 @@ fn the_merge_driver_writes_the_merged_file_over_ours_and_returns_the_conflicts()
+ 
+ #[test]
+ fn the_merge_driver_reads_an_empty_base_as_a_file_added_on_both_branches() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let base = write(dir.path(), "base", "");
+     let ours = write(dir.path(), "ours", r#"{"tasks": [{"id": "T-1"}]}"#);
+     let theirs = write(dir.path(), "theirs", r#"{"tasks": [{"id": "T-2"}]}"#);
+@@ -63,7 +63,7 @@ fn the_merge_driver_refuses_a_side_that_is_not_task_data_and_leaves_ours_alone()
+         (1, None),
+         (2, None),
+     ] {
+-        let dir = crate::test_dir::TestDir::new();
++        let dir = atm_common::test_dir::TestDir::new();
+         let paths: Vec<_> = ["base", "ours", "theirs"]
+             .iter()
+             .enumerate()
+diff --git a/crates/atm-db/src/jsongit/migrate/tests/files.rs b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+index ae9446e7..93fb8046 100644
+--- a/crates/atm-db/src/jsongit/migrate/tests/files.rs
++++ b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+@@ -3,8 +3,8 @@
+ 
+ use super::*;
+ use crate::jsongit::paths::find_paths;
+-use crate::test_dir::TestDir;
+ use atm_common::TASK_DIR;
++use atm_common::test_dir::TestDir;
+ 
+ fn project(tasks: &str) -> (TestDir, Paths) {
+     let dir = TestDir::new();
+diff --git a/crates/atm-db/src/jsongit/paths/integration_tests.rs b/crates/atm-db/src/jsongit/paths/integration_tests.rs
+index 76427339..3b942336 100644
+--- a/crates/atm-db/src/jsongit/paths/integration_tests.rs
++++ b/crates/atm-db/src/jsongit/paths/integration_tests.rs
+@@ -6,7 +6,7 @@ use std::path::Path;
+ use atm_common::{TASK_DIR, TASKS_FILE};
+ 
+ use super::project_root;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ /// ATM-583: in a submodule, the project is the superproject's, unless the submodule is an atm project itself
+ #[test]
+diff --git a/crates/atm-db/src/jsongit/paths/tests.rs b/crates/atm-db/src/jsongit/paths/tests.rs
+index a50db176..6c39b9d4 100644
+--- a/crates/atm-db/src/jsongit/paths/tests.rs
++++ b/crates/atm-db/src/jsongit/paths/tests.rs
+@@ -9,7 +9,7 @@ use atm_common::{ARCHIVE_FILE, TASK_DIR, TASKS_FILE};
+ use super::{
+     LegacyTaskFile, check_task_folder, find_paths, legacy_files, main_worktree, project_root,
+ };
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ #[test]
+ fn outside_git_the_root_is_the_nearest_folder_with_a_task_folder() {
+diff --git a/crates/atm-db/src/jsongit/setup/integration_tests.rs b/crates/atm-db/src/jsongit/setup/integration_tests.rs
+index 1dad6c93..a95169c3 100644
+--- a/crates/atm-db/src/jsongit/setup/integration_tests.rs
++++ b/crates/atm-db/src/jsongit/setup/integration_tests.rs
+@@ -4,7 +4,7 @@ use super::{ensure_archive_merge, ensure_merge_driver, in_git};
+ 
+ #[test]
+ fn outside_git_there_is_nothing_to_set_up() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let paths = super::super::paths::find_paths(dir.path()).unwrap();
+     if !in_git(dir.path()) {
+         assert!(!ensure_merge_driver(&paths).unwrap());
+diff --git a/crates/atm-db/src/jsongit/tests.rs b/crates/atm-db/src/jsongit/tests.rs
+index 5a87f062..be6234ee 100644
+--- a/crates/atm-db/src/jsongit/tests.rs
++++ b/crates/atm-db/src/jsongit/tests.rs
+@@ -8,7 +8,7 @@ use serde_json::json;
+ 
+ use super::{JsonGitStore, claims, paths};
+ use crate::Store;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn task(stored: serde_json::Value) -> atm_common::Task {
+     atm_common::Task::from_value(stored).expect("a task")
+diff --git a/crates/atm-db/src/jsongit/worktrees/tests.rs b/crates/atm-db/src/jsongit/worktrees/tests.rs
+index 36d04e75..9ceabe5d 100644
+--- a/crates/atm-db/src/jsongit/worktrees/tests.rs
++++ b/crates/atm-db/src/jsongit/worktrees/tests.rs
+@@ -7,8 +7,8 @@ use atm_common::PathText;
+ use serde_json::json;
+ 
+ use super::worktrees;
+-use crate::test_dir::TestDir;
+ use crate::working::WorkingCopy;
++use atm_common::test_dir::TestDir;
+ 
+ fn write(path: &Path, text: &str) {
+     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+diff --git a/crates/atm-db/src/lib.rs b/crates/atm-db/src/lib.rs
+index 324d8e87..596dcfcb 100644
+--- a/crates/atm-db/src/lib.rs
++++ b/crates/atm-db/src/lib.rs
+@@ -15,9 +15,6 @@ pub mod subscription;
+ pub mod working;
+ pub mod workspace_store;
+ 
+-#[cfg(test)]
+-mod test_dir;
+-
+ pub use interface::Store;
+ pub use jsongit::JsonGitStore;
+ pub use memory::{MemoryStore, SharedMemoryStore};
+diff --git a/crates/atm-db/src/open/tests.rs b/crates/atm-db/src/open/tests.rs
+index d2b5dbea..1bcef44c 100644
+--- a/crates/atm-db/src/open/tests.rs
++++ b/crates/atm-db/src/open/tests.rs
+@@ -4,7 +4,7 @@
+ use atm_common::{Error, TASK_DIR};
+ 
+ use super::{CONFIG_FILE, ProjectConfig, config_path, default_config_text, open, read_config};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ /// A project folder in `dir` whose config file says `text`; its task folder
+ fn with_config(dir: &TestDir, text: &str) -> std::path::PathBuf {
+diff --git a/crates/atm-db/src/registry/tests/folders.rs b/crates/atm-db/src/registry/tests/folders.rs
+index 8d31e2e7..5ed085ec 100644
+--- a/crates/atm-db/src/registry/tests/folders.rs
++++ b/crates/atm-db/src/registry/tests/folders.rs
+@@ -6,8 +6,8 @@ use serde_json::json;
+ 
+ use super::super::*;
+ use crate::MemoryWorkspaceStore;
+-use crate::test_dir::TestDir;
+ use crate::workspace_store::files::FileWorkspaceStore;
++use atm_common::test_dir::TestDir;
+ 
+ fn w(id: &str) -> WorkspaceId {
+     WorkspaceId::parse(id).unwrap()
+diff --git a/crates/atm-db/src/test_dir.rs b/crates/atm-db/src/test_dir.rs
+deleted file mode 100644
+index e358ac4c..00000000
+--- a/crates/atm-db/src/test_dir.rs
++++ /dev/null
+@@ -1,36 +0,0 @@
+-//! A folder of its own for each test, removed when the test ends.
+-
+-use std::path::{Path, PathBuf};
+-use std::sync::atomic::{AtomicU32, Ordering};
+-use std::time::{SystemTime, UNIX_EPOCH};
+-
+-static NEXT: AtomicU32 = AtomicU32::new(0);
+-
+-pub(crate) struct TestDir(PathBuf);
+-
+-impl TestDir {
+-    pub(crate) fn new() -> Self {
+-        let nanos = SystemTime::now()
+-            .duration_since(UNIX_EPOCH)
+-            .map_or(0, |d| d.as_nanos());
+-        let path = std::env::temp_dir().join(format!(
+-            "atm-db-test-{}-{}-{nanos}",
+-            std::process::id(),
+-            NEXT.fetch_add(1, Ordering::Relaxed)
+-        ));
+-        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
+-        // Without Windows' `\\?\` prefix (pathtext::canonical): the form atm and git name the folder by, so a path atm
+-        // returns compares equal, and git takes the folder as a submodule's URL
+-        Self(atm_common::pathtext::canonical(&path).expect("the folder was just made"))
+-    }
+-
+-    pub(crate) fn path(&self) -> &Path {
+-        &self.0
+-    }
+-}
+-
+-impl Drop for TestDir {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
+-}
+diff --git a/crates/atm-db/src/workspace_store/files/integration_tests.rs b/crates/atm-db/src/workspace_store/files/integration_tests.rs
+index 0ab5a58e..dcd843f5 100644
+--- a/crates/atm-db/src/workspace_store/files/integration_tests.rs
++++ b/crates/atm-db/src/workspace_store/files/integration_tests.rs
+@@ -7,8 +7,8 @@ use atm_common::{ProjectEntry, WorkspaceId};
+ 
+ use super::FileWorkspaceStore;
+ use crate::subscription::{quiet, told};
+-use crate::test_dir::TestDir;
+ use crate::workspace_store::WorkspaceStore;
++use atm_common::test_dir::TestDir;
+ 
+ /// T-555: the subscription tells when a workspace's list changes, and when a workspace is made; nothing once dropped
+ #[test]
+diff --git a/crates/atm-db/src/workspace_store/files/tests.rs b/crates/atm-db/src/workspace_store/files/tests.rs
+index 19ac91a8..7416447f 100644
+--- a/crates/atm-db/src/workspace_store/files/tests.rs
++++ b/crates/atm-db/src/workspace_store/files/tests.rs
+@@ -12,8 +12,8 @@ use super::{
+     WORKSPACES_DIR, read_record, registry_file, workspace_file,
+ };
+ use crate::jsongit::files::read_json;
+-use crate::test_dir::TestDir;
+ use crate::workspace_store::WorkspaceStore;
++use atm_common::test_dir::TestDir;
+ 
+ fn w(id: &str) -> WorkspaceId {
+     WorkspaceId::parse(id).unwrap()
+diff --git a/crates/atm-db/src/workspace_store/tests.rs b/crates/atm-db/src/workspace_store/tests.rs
+index fb97c6e6..a6af5421 100644
+--- a/crates/atm-db/src/workspace_store/tests.rs
++++ b/crates/atm-db/src/workspace_store/tests.rs
+@@ -9,7 +9,7 @@ use super::{
+     FileWorkspaceStore, LookEdit, MemoryWorkspaceStore, WorkspaceStore, accessed_first,
+     display_order, moved,
+ };
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn w(id: &str) -> WorkspaceId {
+     WorkspaceId::parse(id).unwrap()
+@@ -57,7 +57,7 @@ macro_rules! on_both {
+     ($($case:ident),* $(,)?) => {
+         mod files {
+             $(#[test] fn $case() {
+-                let dir = $crate::test_dir::TestDir::new();
++                let dir = atm_common::test_dir::TestDir::new();
+                 super::$case(&super::FileWorkspaceStore::at(dir.path()));
+             })*
+         }
+diff --git a/crates/atm-fs/Cargo.toml b/crates/atm-fs/Cargo.toml
+index 6b14fefa..e5792538 100644
+--- a/crates/atm-fs/Cargo.toml
++++ b/crates/atm-fs/Cargo.toml
+@@ -19,5 +19,9 @@ sysinfo.workspace = true
+ [target.'cfg(unix)'.dependencies]
+ signal-hook.workspace = true
+ 
++[dev-dependencies]
++# A folder of a test's own (ATM-922)
++atm-common = { workspace = true, features = ["test-dir"] }
++
+ [lints]
+ workspace = true
+diff --git a/crates/atm-fs/src/git/integration_tests.rs b/crates/atm-fs/src/git/integration_tests.rs
+index 45a99784..93574088 100644
+--- a/crates/atm-fs/src/git/integration_tests.rs
++++ b/crates/atm-fs/src/git/integration_tests.rs
+@@ -4,7 +4,7 @@ use super::{git, where_in_git};
+ 
+ #[test]
+ fn where_in_git_answers_as_git_does_and_none_outside_it() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     assert_eq!(where_in_git("--git-common-dir", dir.path()), None);
+     let repo = dir.path().join("repo");
+     std::fs::create_dir(&repo).unwrap();
+diff --git a/crates/atm-fs/src/git/tests.rs b/crates/atm-fs/src/git/tests.rs
+index 04df7556..b7f81b5d 100644
+--- a/crates/atm-fs/src/git/tests.rs
++++ b/crates/atm-fs/src/git/tests.rs
+@@ -5,7 +5,7 @@ use super::{checked_out_branch, head_branch};
+ 
+ #[test]
+ fn the_branch_is_read_from_head() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let dot_git = dir.path().join(".git");
+     std::fs::create_dir(&dot_git).unwrap();
+     std::fs::write(dot_git.join("HEAD"), "ref: refs/heads/dev/1.0\n").unwrap();
+@@ -17,7 +17,7 @@ fn the_branch_is_read_from_head() {
+ 
+ #[test]
+ fn a_head_outside_refs_heads_is_its_whole_reference_and_an_empty_one_is_none() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     for (head, branch) in [
+         (
+             "ref: refs/remotes/origin/main\n",
+@@ -34,7 +34,7 @@ fn a_head_outside_refs_heads_is_its_whole_reference_and_an_empty_one_is_none() {
+ 
+ #[test]
+ fn a_linked_worktrees_branch_is_read_from_the_git_folder_its_dot_git_file_names() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let admin = dir.path().join("repo/.git/worktrees/wt");
+     std::fs::create_dir_all(&admin).unwrap();
+     std::fs::write(admin.join("HEAD"), "ref: refs/heads/feature\n").unwrap();
+diff --git a/crates/atm-fs/src/lib.rs b/crates/atm-fs/src/lib.rs
+index 7b92a7db..0c4dd740 100644
+--- a/crates/atm-fs/src/lib.rs
++++ b/crates/atm-fs/src/lib.rs
+@@ -6,9 +6,6 @@ pub mod git;
+ pub mod lock;
+ pub mod watch;
+ 
+-#[cfg(test)]
+-mod test_dir;
+-
+ use std::path::Path;
+ 
+ use serde_json::Value;
+diff --git a/crates/atm-fs/src/lock/integration_tests.rs b/crates/atm-fs/src/lock/integration_tests.rs
+index b89cd2a0..0581150b 100644
+--- a/crates/atm-fs/src/lock/integration_tests.rs
++++ b/crates/atm-fs/src/lock/integration_tests.rs
+@@ -9,7 +9,7 @@ use atm_common::time::now_iso;
+ use serde_json::json;
+ 
+ use super::{LOCK_DIR, LOCK_OWNER, host_name, lock, owner_of, pid_alive};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ /// Plant a live holding of the lock (this process, now) with this token.
+ fn plant(lock: &Path, token: &str) {
+diff --git a/crates/atm-fs/src/lock/tests/folders.rs b/crates/atm-fs/src/lock/tests/folders.rs
+index bf33310e..3096a0f8 100644
+--- a/crates/atm-fs/src/lock/tests/folders.rs
++++ b/crates/atm-fs/src/lock/tests/folders.rs
+@@ -7,7 +7,7 @@ use std::path::Path;
+ use serde_json::json;
+ 
+ use super::super::{LOCK_DIR, LOCK_OWNER, break_lock, host_name, lock, owner_of};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ use atm_common::time::now_iso;
+ 
+ /// Plant a live holding of the lock (this process, now) with this token.
+diff --git a/crates/atm-fs/src/test_dir.rs b/crates/atm-fs/src/test_dir.rs
+deleted file mode 100644
+index 0e990b05..00000000
+--- a/crates/atm-fs/src/test_dir.rs
++++ /dev/null
+@@ -1,35 +0,0 @@
+-//! A folder of its own for each test, removed when the test ends.
+-
+-use std::path::{Path, PathBuf};
+-use std::sync::atomic::{AtomicU32, Ordering};
+-use std::time::{SystemTime, UNIX_EPOCH};
+-
+-static NEXT: AtomicU32 = AtomicU32::new(0);
+-
+-pub(crate) struct TestDir(PathBuf);
+-
+-impl TestDir {
+-    pub(crate) fn new() -> Self {
+-        let nanos = SystemTime::now()
+-            .duration_since(UNIX_EPOCH)
+-            .map_or(0, |d| d.as_nanos());
+-        let path = std::env::temp_dir().join(format!(
+-            "atm-db-test-{}-{}-{nanos}",
+-            std::process::id(),
+-            NEXT.fetch_add(1, Ordering::Relaxed)
+-        ));
+-        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
+-        // Without Windows' `\\?\` prefix, as atm and git name the folder
+-        Self(atm_common::pathtext::canonical(&path).expect("the folder was just made"))
+-    }
+-
+-    pub(crate) fn path(&self) -> &Path {
+-        &self.0
+-    }
+-}
+-
+-impl Drop for TestDir {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
+-}
+diff --git a/crates/atm-fs/src/watch/integration_tests.rs b/crates/atm-fs/src/watch/integration_tests.rs
+index bad299c3..fa432fc8 100644
+--- a/crates/atm-fs/src/watch/integration_tests.rs
++++ b/crates/atm-fs/src/watch/integration_tests.rs
+@@ -28,7 +28,7 @@ fn quiet_after(received: &mpsc::Receiver<()>, what: &str) {
+ 
+ #[test]
+ fn a_folder_that_isnt_there_is_skipped_and_nothing_is_told() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let (on_change, received) = told();
+     let subscription = watch(&[dir.path().join("missing")], on_change).unwrap();
+     std::fs::write(dir.path().join("a.txt"), "a").unwrap();
+@@ -41,7 +41,7 @@ fn a_folder_that_isnt_there_is_skipped_and_nothing_is_told() {
+ 
+ #[test]
+ fn a_change_in_a_watched_folder_is_told_once_it_settles_until_dropped() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let (on_change, received) = told();
+     let subscription = watch(&[dir.path().to_path_buf()], on_change).unwrap();
+     std::thread::sleep(Duration::from_millis(200));
+@@ -60,7 +60,7 @@ fn a_change_in_a_watched_folder_is_told_once_it_settles_until_dropped() {
+ 
+ #[test]
+ fn a_filtered_tree_watch_tells_only_the_changes_it_keeps() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+     let (on_change, received) = told();
+     let keep: PathFilter = Arc::new(|paths: &[PathBuf]| {
+@@ -87,7 +87,7 @@ fn a_filtered_tree_watch_tells_only_the_changes_it_keeps() {
+ /// and a `keep` that reads files (git checking its ignore rules) doesn't wake its own watch again and again
+ #[test]
+ fn reading_a_watched_file_tells_nothing_and_a_keep_that_reads_never_wakes_itself() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let file = dir.path().join("a.txt");
+     std::fs::write(&file, "a").unwrap();
+     let read = file.clone();
+@@ -118,7 +118,7 @@ fn reading_a_watched_file_tells_nothing_and_a_keep_that_reads_never_wakes_itself
+ 
+ #[test]
+ fn a_tree_watch_tells_a_change_deep_in_a_subfolder() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let deep = dir.path().join("a/b");
+     std::fs::create_dir_all(&deep).unwrap();
+     let (on_change, received) = told();
+diff --git a/crates/atm-lib/Cargo.toml b/crates/atm-lib/Cargo.toml
+index 1849615b..d0132c15 100644
+--- a/crates/atm-lib/Cargo.toml
++++ b/crates/atm-lib/Cargo.toml
+@@ -27,6 +27,8 @@ sysinfo.workspace = true
+ memory = ["atm-vcs/mock"]
+ 
+ [dev-dependencies]
++# A folder of a test's own (ATM-922)
++atm-common = { workspace = true, features = ["test-dir"] }
+ # Rules that read a repository, or reviews, on a mock one (ATM-918)
+ atm-vcs = { workspace = true, features = ["mock"] }
+ atm-review = { workspace = true, features = ["mock"] }
+diff --git a/crates/atm-lib/src/agent_hooks/tests.rs b/crates/atm-lib/src/agent_hooks/tests.rs
+index aace0120..7e83f0d6 100644
+--- a/crates/atm-lib/src/agent_hooks/tests.rs
++++ b/crates/atm-lib/src/agent_hooks/tests.rs
+@@ -9,7 +9,7 @@ use super::{
+     HOOK_COMMAND, HOOK_EVENTS, has_ours, hooks_status, install_hooks, settings_file,
+     uninstall_hooks,
+ };
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ /// No events
+ const NONE: [String; 0] = [];
+diff --git a/crates/atm-lib/src/agents/install/tests.rs b/crates/atm-lib/src/agents/install/tests.rs
+index 7516f67b..a2e25182 100644
+--- a/crates/atm-lib/src/agents/install/tests.rs
++++ b/crates/atm-lib/src/agents/install/tests.rs
+@@ -9,7 +9,7 @@ use serde_json::{Value, json};
+ 
+ use super::super::tests::folders;
+ use super::{RefusedFolder, SkillAction, SkillCopy, install_skills, uninstall_skills};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn record(state: &Path) -> Value {
+     serde_json::from_str(&std::fs::read_to_string(state.join("agents.json")).unwrap()).unwrap()
+diff --git a/crates/atm-lib/src/agents/record/tests.rs b/crates/atm-lib/src/agents/record/tests.rs
+index dda54d56..16ce3a75 100644
+--- a/crates/atm-lib/src/agents/record/tests.rs
++++ b/crates/atm-lib/src/agents/record/tests.rs
+@@ -6,7 +6,7 @@ use serde_json::{Value, json};
+ use super::super::tests::folders;
+ use super::super::{SKILLS, SkillCopy, SkillFolder, SkillScope};
+ use super::{RecordedSkill, SkillRecord};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn entry(path: &str, version: &str) -> RecordedSkill {
+     RecordedSkill::new(
+diff --git a/crates/atm-lib/src/agents/status/tests.rs b/crates/atm-lib/src/agents/status/tests.rs
+index 18564227..d187aa5b 100644
+--- a/crates/atm-lib/src/agents/status/tests.rs
++++ b/crates/atm-lib/src/agents/status/tests.rs
+@@ -9,7 +9,7 @@ use serde_json::json;
+ use super::super::install_skills;
+ use super::super::tests::folders;
+ use super::{FolderSkills, SkillState, skills_status};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn of<'a>(report: &'a [FolderSkills], folder: &str, scope: &str) -> &'a FolderSkills {
+     report
+diff --git a/crates/atm-lib/src/agents/tests.rs b/crates/atm-lib/src/agents/tests.rs
+index 08cfe29b..e8d6f7f5 100644
+--- a/crates/atm-lib/src/agents/tests.rs
++++ b/crates/atm-lib/src/agents/tests.rs
+@@ -12,7 +12,7 @@ use super::{
+     SKILL_FOLDERS, SKILLS, SkillCopy, SkillFolder, SkillScope, UserFolders, harness_ids,
+     to_install, to_uninstall,
+ };
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ pub(super) fn folders(dir: &TestDir) -> UserFolders {
+     UserFolders {
+diff --git a/crates/atm-lib/src/check/tests.rs b/crates/atm-lib/src/check/tests.rs
+index 080a1925..d07caa1c 100644
+--- a/crates/atm-lib/src/check/tests.rs
++++ b/crates/atm-lib/src/check/tests.rs
+@@ -196,7 +196,7 @@ fn a_project_is_checked_as_its_store_holds_it_with_its_count() {
+ 
+ #[test]
+ fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users() {
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     dir.with_file(
+         &format!("{}/tasks.json", atm_common::TASK_DIR),
+         r#"{"meta": {}, "tasks": []}"#,
+diff --git a/crates/atm-lib/src/config/tests.rs b/crates/atm-lib/src/config/tests.rs
+index 584cabc8..80960781 100644
+--- a/crates/atm-lib/src/config/tests.rs
++++ b/crates/atm-lib/src/config/tests.rs
+@@ -5,7 +5,7 @@
+ use atm_common::{ConfigValues, Error, FakeEnvironment};
+ 
+ use super::AtmConfig;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn load(vars: &[(&str, &str)], parameters: &[(&str, &str)]) -> atm_common::Result<AtmConfig> {
+     AtmConfig::load_in(
+diff --git a/crates/atm-lib/src/foreign/tests.rs b/crates/atm-lib/src/foreign/tests.rs
+index c6d8682e..92caea29 100644
+--- a/crates/atm-lib/src/foreign/tests.rs
++++ b/crates/atm-lib/src/foreign/tests.rs
+@@ -14,7 +14,7 @@ use super::*;
+ use crate::query::{Filters, task_views};
+ use crate::runtime::MemoryRuntime;
+ use crate::schemes::MemoryProject;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ const API: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
+ const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
+@@ -22,19 +22,17 @@ const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
+ /// A scratch folder with a state folder and a project B (`meta.id` `id`, key ATM) whose one task, ATM-1, has `status`,
+ /// registered in the `default` workspace; the lookups on this thread use that state folder.
+ struct Scene {
+-    dir: PathBuf,
++    dir: TestDir,
+     b: PathBuf,
+     id: String,
+ }
+ 
+ impl Scene {
+     fn new(name: &str) -> Self {
+-        let dir =
+-            std::env::temp_dir().join(format!("atm-lib-foreign-{name}-{}", std::process::id()));
+-        let _ = std::fs::remove_dir_all(&dir);
+-        let b = dir.join("b");
++        let dir = TestDir::new();
++        let b = dir.path().join("b");
+         std::fs::create_dir_all(b.join(TASK_DIR)).unwrap();
+-        std::fs::create_dir_all(dir.join("home/workspaces")).unwrap();
++        std::fs::create_dir_all(dir.path().join("home/workspaces")).unwrap();
+         let scene = Self {
+             id: format!("{name}-b"),
+             b,
+@@ -42,7 +40,7 @@ impl Scene {
+         };
+         scene.write_b("in_progress");
+         scene.register(true);
+-        TEST_HOME.with(|h| *h.borrow_mut() = Some(scene.dir.join("home")));
++        TEST_HOME.with(|h| *h.borrow_mut() = Some(scene.dir.path().join("home")));
+         TEST_FRESH_FOR.with(|f| f.set(None));
+         install();
+         scene
+@@ -67,7 +65,7 @@ impl Scene {
+             json!([])
+         };
+         std::fs::write(
+-            self.dir.join("home/workspaces/default.json"),
++            self.dir.path().join("home/workspaces/default.json"),
+             json!({"version": 1, "projects": projects}).to_string(),
+         )
+         .unwrap();
+@@ -102,7 +100,6 @@ impl Drop for Scene {
+     fn drop(&mut self) {
+         TEST_HOME.with(|h| *h.borrow_mut() = None);
+         TEST_FRESH_FOR.with(|f| f.set(None));
+-        let _ = std::fs::remove_dir_all(&self.dir);
+     }
+ }
+ 
+diff --git a/crates/atm-lib/src/lib.rs b/crates/atm-lib/src/lib.rs
+index bcf09fc3..f96fde43 100644
+--- a/crates/atm-lib/src/lib.rs
++++ b/crates/atm-lib/src/lib.rs
+@@ -43,8 +43,6 @@ pub mod stats;
+ pub mod status;
+ pub mod summary;
+ pub mod tasks;
+-#[cfg(test)]
+-mod test_dir;
+ pub mod timeline;
+ pub mod vocabulary;
+ pub mod waiting;
+diff --git a/crates/atm-lib/src/maintenance/tests.rs b/crates/atm-lib/src/maintenance/tests.rs
+index d81555aa..be46294b 100644
+--- a/crates/atm-lib/src/maintenance/tests.rs
++++ b/crates/atm-lib/src/maintenance/tests.rs
+@@ -11,7 +11,7 @@ use atm_common::{FixedClock, TASK_DIR};
+ use serde_json::{Value, json};
+ 
+ use super::{RenumberedTask, StoreMaintenance, StoreSetup, merge_versions_on};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn project(dir: &TestDir) -> StoreMaintenance {
+     StoreMaintenance::at(dir.path())
+diff --git a/crates/atm-lib/src/project/folder/tests.rs b/crates/atm-lib/src/project/folder/tests.rs
+index f5547625..4497f73d 100644
+--- a/crates/atm-lib/src/project/folder/tests.rs
++++ b/crates/atm-lib/src/project/folder/tests.rs
+@@ -5,7 +5,7 @@ use atm_common::TASK_DIR;
+ use atm_db::ProjectConfig;
+ 
+ use super::Project;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn project_folder() -> TestDir {
+     let dir = TestDir::new();
+diff --git a/crates/atm-lib/src/project/references/tests.rs b/crates/atm-lib/src/project/references/tests.rs
+index e2e5a87f..2bd1843a 100644
+--- a/crates/atm-lib/src/project/references/tests.rs
++++ b/crates/atm-lib/src/project/references/tests.rs
+@@ -8,7 +8,7 @@ use serde_json::{Value, json};
+ 
+ use super::Project;
+ use crate::foreign::TestStateFolder;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ const ONE: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8001";
+ const TWO: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8002";
+diff --git a/crates/atm-lib/src/review_drafts/tests.rs b/crates/atm-lib/src/review_drafts/tests.rs
+index 005d8d5b..afd44579 100644
+--- a/crates/atm-lib/src/review_drafts/tests.rs
++++ b/crates/atm-lib/src/review_drafts/tests.rs
+@@ -13,7 +13,7 @@ use crate::reviews::test_support::{
+     AGENT, HAKAN, as_actor, in_progress, new_review, project, review, tasks,
+ };
+ use crate::reviews::{ReviewRef, Side, Status, close, create};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn cr1() -> ReviewRef {
+     ReviewRef("CR-1".into())
+diff --git a/crates/atm-lib/src/review_listen/tests/cursor.rs b/crates/atm-lib/src/review_listen/tests/cursor.rs
+index 2e04e815..f08f95a9 100644
+--- a/crates/atm-lib/src/review_listen/tests/cursor.rs
++++ b/crates/atm-lib/src/review_listen/tests/cursor.rs
+@@ -8,9 +8,8 @@ mod integration_tests {
+ 
+     #[test]
+     fn a_watch_cursor_is_read_back_as_written_and_a_missing_or_broken_one_is_none() {
+-        let dir = std::env::temp_dir().join(format!("atm-lib-watch-{}", std::process::id()));
+-        let _ = std::fs::remove_dir_all(&dir);
+-        let file = dir.join("watches").join("x.json");
++        let dir = atm_common::test_dir::TestDir::new();
++        let file = dir.path().join("watches").join("x.json");
+         assert!(read_cursor(&file).is_none());
+         let mut seen: HashSet<String> = ["r1/c2".to_string(), "r1/c1".to_string()].into();
+         let mut statuses: HashMap<String, Status> = [("r1".to_string(), Status::Approved)].into();
+@@ -20,16 +19,14 @@ mod integration_tests {
+         assert_eq!(back.statuses, statuses);
+         std::fs::write(&file, "{ not json").unwrap();
+         assert!(read_cursor(&file).is_none());
+-        let _ = std::fs::remove_dir_all(&dir);
+     }
+ 
+     // ATM-663 (R12): two watches of one agent each wrote their own cursor over the other's
+ 
+     #[test]
+     fn a_watch_cursor_is_merged_with_what_another_watch_kept_meanwhile() {
+-        let dir = std::env::temp_dir().join(format!("atm-lib-watch-merge-{}", std::process::id()));
+-        let _ = std::fs::remove_dir_all(&dir);
+-        let file = dir.join("watches").join("x.json");
++        let dir = atm_common::test_dir::TestDir::new();
++        let file = dir.path().join("watches").join("x.json");
+         // The other watch kept r1/c1 told and r2 approved
+         let mut other: HashSet<String> = ["r1/c1".to_string()].into();
+         let mut its: HashMap<String, Status> = [("r2".to_string(), Status::Approved)].into();
+@@ -48,7 +45,6 @@ mod integration_tests {
+         assert_eq!(seen, ["r1/c1".to_string(), "r1/c2".to_string()].into());
+         assert_eq!(back.statuses, statuses);
+         assert_eq!(statuses["r2"], Status::Waiting);
+-        let _ = std::fs::remove_dir_all(&dir);
+     }
+ }
+ 
+diff --git a/crates/atm-lib/src/review_listen/tests/lease.rs b/crates/atm-lib/src/review_listen/tests/lease.rs
+index bd92cb9a..075724ef 100644
+--- a/crates/atm-lib/src/review_listen/tests/lease.rs
++++ b/crates/atm-lib/src/review_listen/tests/lease.rs
+@@ -23,8 +23,8 @@ mod integration_tests {
+ 
+     #[test]
+     fn a_watch_writes_its_lease_while_it_runs_and_removes_it_when_it_ends() {
+-        let dir = std::env::temp_dir().join(format!("atm-lease-{}", std::process::id()));
+-        let file = dir.join("w.live");
++        let dir = atm_common::test_dir::TestDir::new();
++        let file = dir.path().join("w.live");
+         {
+             let lease = Lease::take(file.clone());
+             let now = atm_common::time::real_now();
+@@ -38,7 +38,6 @@ mod integration_tests {
+             assert!(file.exists());
+         }
+         assert!(!file.exists());
+-        let _ = std::fs::remove_dir_all(dir);
+     }
+ }
+ 
+diff --git a/crates/atm-lib/src/review_listen/tests/listening.rs b/crates/atm-lib/src/review_listen/tests/listening.rs
+index 884924a2..788f4fe9 100644
+--- a/crates/atm-lib/src/review_listen/tests/listening.rs
++++ b/crates/atm-lib/src/review_listen/tests/listening.rs
+@@ -19,7 +19,7 @@ use crate::reviews::test_support::{
+ use crate::reviews::{
+     Actor, Anchor, ReviewRef, ReviewStore, Side, Status, Verdict, create, submit,
+ };
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn cr1() -> ReviewRef {
+     ReviewRef("CR-1".into())
+diff --git a/crates/atm-lib/src/review_requests/tests/operations.rs b/crates/atm-lib/src/review_requests/tests/operations.rs
+index 2882e672..fbf7a787 100644
+--- a/crates/atm-lib/src/review_requests/tests/operations.rs
++++ b/crates/atm-lib/src/review_requests/tests/operations.rs
+@@ -16,7 +16,7 @@ use crate::reviews::test_support::{
+     AGENT, HAKAN, as_actor, in_progress, new_review, project, review, tasks,
+ };
+ use crate::reviews::{CommentId, ReviewRef, RoundKind, Side, Status, create};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn cr1() -> ReviewRef {
+     ReviewRef("CR-1".into())
+diff --git a/crates/atm-lib/src/reviews/tests/folders.rs b/crates/atm-lib/src/reviews/tests/folders.rs
+index 510cd1de..e6a378cf 100644
+--- a/crates/atm-lib/src/reviews/tests/folders.rs
++++ b/crates/atm-lib/src/reviews/tests/folders.rs
+@@ -3,25 +3,11 @@
+ 
+ use std::path::Path;
+ 
++use atm_common::test_dir::TestDir;
+ use serde_json::{Value, json};
+ 
+ use crate::project::Project;
+ 
+-struct Dir(std::path::PathBuf);
+-impl Drop for Dir {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
+-}
+-fn dir() -> Dir {
+-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+-    let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-    let path = std::env::temp_dir().join(format!("atm-lib-reviews-{}-{count}", std::process::id()));
+-    let _ = std::fs::remove_dir_all(&path);
+-    std::fs::create_dir_all(&path).unwrap();
+-    // Without Windows' `\\?\` prefix, as atm and git name the folder
+-    Dir(atm_common::pathtext::canonical(&path).unwrap())
+-}
+ /// A project in git with tasks T-1 and T-2 (in progress, `blocker`), as `actor`.
+ fn project(root: &Path, actor: &str) -> Project {
+     let tasks = json!({
+@@ -47,15 +33,15 @@ fn reopen(root: &Path, actor: &str) -> Project {
+ #[test]
+ fn a_decision_is_checked_on_every_task_before_anything_is_written() {
+     use crate::state::{Command, Options};
+-    let dir = dir();
+-    project(&dir.0, "Hakan");
+-    let file = dir.0.join(".agentic-task-manager/tasks.json");
++    let dir = TestDir::new();
++    project(dir.path(), "Hakan");
++    let file = dir.path().join(".agentic-task-manager/tasks.json");
+     let mut tasks: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+     tasks["tasks"][1]["status"] = json!("in_review");
+     tasks["tasks"][1]["review_state"] = json!("waiting");
+     std::fs::write(&file, tasks.to_string()).unwrap();
+     let before = std::fs::read_to_string(&file).unwrap();
+-    let p = reopen(&dir.0, "Hakan");
++    let p = reopen(dir.path(), "Hakan");
+     let ids = ["T-1".to_string(), "T-2".to_string()];
+     // A request for changes without its reason: refused, naming the task in review it can't reach
+     let refused =
+diff --git a/crates/atm-lib/src/runtime/memory/tests.rs b/crates/atm-lib/src/runtime/memory/tests.rs
+index e391463a..2b4b4417 100644
+--- a/crates/atm-lib/src/runtime/memory/tests.rs
++++ b/crates/atm-lib/src/runtime/memory/tests.rs
+@@ -8,7 +8,7 @@ use serde_json::{Map, json};
+ 
+ use super::MemoryRuntime;
+ use crate::schemes::MemoryProject;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ use atm_db::MemoryStore;
+ 
+ /// A project in memory holding the one task `id`.
+@@ -116,7 +116,7 @@ fn a_folders_project_is_opened_from_the_folder() {
+     let dir = TestDir::new();
+     dir.with_file(
+         &format!("app/{TASK_DIR}/tasks.json"),
+-        &json!({"meta": {}, "tasks": [{"id": "F-1", "name": "In a folder"}]}).to_string(),
++        json!({"meta": {}, "tasks": [{"id": "F-1", "name": "In a folder"}]}).to_string(),
+     );
+     let folder = dir.path().join("app");
+     let runtime = MemoryRuntime::default().listing_folder("default", "app", Path::new(&folder));
+diff --git a/crates/atm-lib/src/runtime/tests.rs b/crates/atm-lib/src/runtime/tests.rs
+index 7db80647..d9d9f449 100644
+--- a/crates/atm-lib/src/runtime/tests.rs
++++ b/crates/atm-lib/src/runtime/tests.rs
+@@ -14,7 +14,7 @@ use serde_json::{Map, json};
+ use super::AtmRuntime;
+ use crate::AtmConfig;
+ use crate::schemes::{MemoryProject, MemoryScheme};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ const AT: &str = "2026-12-10T00:00:00Z";
+ 
+diff --git a/crates/atm-lib/src/settings/logo/tests.rs b/crates/atm-lib/src/settings/logo/tests.rs
+index 684fe7f8..95c46d27 100644
+--- a/crates/atm-lib/src/settings/logo/tests.rs
++++ b/crates/atm-lib/src/settings/logo/tests.rs
+@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
+ use super::super::test_support::{meta, project_with};
+ use super::{get_logo, relative_to, set_logo, unset_logo};
+ use crate::project::Project;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ /// A project whose working copy is `folder`
+ fn in_folder(folder: &Path) -> Project {
+diff --git a/crates/atm-lib/src/test_dir.rs b/crates/atm-lib/src/test_dir.rs
+deleted file mode 100644
+index 0ae410fc..00000000
+--- a/crates/atm-lib/src/test_dir.rs
++++ /dev/null
+@@ -1,40 +0,0 @@
+-//! A folder of its own for each test of a store kept in files (ATM-918), removed when the test ends.
+-
+-use std::path::{Path, PathBuf};
+-use std::sync::atomic::{AtomicU32, Ordering};
+-
+-static NEXT: AtomicU32 = AtomicU32::new(0);
+-
+-pub(crate) struct TestDir(PathBuf);
+-
+-impl TestDir {
+-    pub(crate) fn new() -> Self {
+-        let path = std::env::temp_dir().join(format!(
+-            "atm-lib-test-{}-{}",
+-            std::process::id(),
+-            NEXT.fetch_add(1, Ordering::Relaxed)
+-        ));
+-        let _ = std::fs::remove_dir_all(&path);
+-        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
+-        // Without Windows' `\\?\` prefix, as atm and git name the folder
+-        Self(atm_common::pathtext::canonical(&path).expect("the folder was just made"))
+-    }
+-
+-    pub(crate) fn path(&self) -> &Path {
+-        &self.0
+-    }
+-
+-    /// File `rest` in it with `text`, its folders made.
+-    pub(crate) fn with_file(&self, rest: &str, text: &str) -> PathBuf {
+-        let file = self.0.join(rest);
+-        std::fs::create_dir_all(file.parent().expect("a file in the folder")).unwrap();
+-        std::fs::write(&file, text).unwrap();
+-        file
+-    }
+-}
+-
+-impl Drop for TestDir {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
+-}
+diff --git a/crates/atm-lib/src/workspaces/integration_tests.rs b/crates/atm-lib/src/workspaces/integration_tests.rs
+index f4e48a88..6fedb729 100644
+--- a/crates/atm-lib/src/workspaces/integration_tests.rs
++++ b/crates/atm-lib/src/workspaces/integration_tests.rs
+@@ -10,7 +10,7 @@ use serde_json::json;
+ 
+ use super::Workspaces;
+ use super::test_support::project_named;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ /// Whether nothing more is told for a second, what was told so far dropped first
+ fn quiet(received: &Receiver<()>) -> bool {
+diff --git a/crates/atm-lib/src/workspaces/listing/tests.rs b/crates/atm-lib/src/workspaces/listing/tests.rs
+index 81e098a5..7081b0ee 100644
+--- a/crates/atm-lib/src/workspaces/listing/tests.rs
++++ b/crates/atm-lib/src/workspaces/listing/tests.rs
+@@ -6,7 +6,7 @@ use serde_json::{Value, json};
+ use super::super::test_support::{a_project, a_project_with, listing_in_default, project_named};
+ use super::super::{SEARCH_QUERY_CAP, Workspaces};
+ use super::par_map;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ #[test]
+ fn par_map_keeps_the_order_for_none_one_and_more_than_the_threads() {
+diff --git a/crates/atm-lib/src/workspaces/look/tests.rs b/crates/atm-lib/src/workspaces/look/tests.rs
+index 68b7fac7..03671bf3 100644
+--- a/crates/atm-lib/src/workspaces/look/tests.rs
++++ b/crates/atm-lib/src/workspaces/look/tests.rs
+@@ -7,7 +7,7 @@ use serde_json::json;
+ use super::super::Workspaces;
+ use super::super::test_support::workspace_named;
+ use super::{NewWorkspace, WorkspaceChange, WorkspaceOrder};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn new(id: &str, color: Option<&str>) -> NewWorkspace {
+     NewWorkspace {
+diff --git a/crates/atm-lib/src/workspaces/member/tests.rs b/crates/atm-lib/src/workspaces/member/tests.rs
+index 66ab1ec5..55ef0352 100644
+--- a/crates/atm-lib/src/workspaces/member/tests.rs
++++ b/crates/atm-lib/src/workspaces/member/tests.rs
+@@ -8,8 +8,8 @@ use super::super::{MAX_SERVED_BYTES, StoreStamp, Workspaces, too_large};
+ use super::Member;
+ use crate::query::Filters;
+ use crate::schemes::{MemoryProject, MemoryScheme};
+-use crate::test_dir::TestDir;
+ use crate::{AtmConfig, AtmRuntime};
++use atm_common::test_dir::TestDir;
+ 
+ /// A workspace listing `app`, its tasks T-1 and T-2; and the member
+ fn member(home: &TestDir) -> Member {
+diff --git a/crates/atm-lib/src/workspaces/membership/tests.rs b/crates/atm-lib/src/workspaces/membership/tests.rs
+index da16c5b8..605265ec 100644
+--- a/crates/atm-lib/src/workspaces/membership/tests.rs
++++ b/crates/atm-lib/src/workspaces/membership/tests.rs
+@@ -9,7 +9,7 @@ use serde_json::{Value, json};
+ use super::super::Workspaces;
+ use super::super::test_support::{a_project, ids_in, project_named, workspace_named};
+ use super::FolderAddition;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ #[test]
+ fn a_known_project_joins_another_workspace_by_its_id() {
+diff --git a/crates/atm-lib/src/workspaces/tests.rs b/crates/atm-lib/src/workspaces/tests.rs
+index 9b5c0eda..f0c7a8d2 100644
+--- a/crates/atm-lib/src/workspaces/tests.rs
++++ b/crates/atm-lib/src/workspaces/tests.rs
+@@ -6,7 +6,7 @@ use serde_json::json;
+ 
+ use super::test_support::{a_project, in_memory, workspace_named};
+ use super::workspace_id;
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ #[test]
+ fn default_is_always_there_and_others_once_made() {
+diff --git a/crates/atm-review/Cargo.toml b/crates/atm-review/Cargo.toml
+index 3d6e6fe1..bee91b5f 100644
+--- a/crates/atm-review/Cargo.toml
++++ b/crates/atm-review/Cargo.toml
+@@ -27,6 +27,8 @@ mockall = { workspace = true, optional = true }
+ mock = ["dep:mockall"]
+ 
+ [dev-dependencies]
++# A folder of a test's own (ATM-922)
++atm-common = { workspace = true, features = ["test-dir"] }
+ # The rounds' rules on a mock repository (ATM-918)
+ atm-vcs = { workspace = true, features = ["mock"] }
+ mockall.workspace = true
+diff --git a/crates/atm-review/src/folder/integration_tests.rs b/crates/atm-review/src/folder/integration_tests.rs
+index 83203b16..4b7fe6aa 100644
+--- a/crates/atm-review/src/folder/integration_tests.rs
++++ b/crates/atm-review/src/folder/integration_tests.rs
+@@ -8,7 +8,7 @@ use std::time::Duration;
+ use super::{FileStore, list_everywhere};
+ use crate::model::{Actor, Patch, RoundKind, Status};
+ use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn agent() -> Actor {
+     Actor::from("claude:0f56a916")
+diff --git a/crates/atm-review/src/folder/tests/folders.rs b/crates/atm-review/src/folder/tests/folders.rs
+index 755d1bcd..3ab2a6b0 100644
+--- a/crates/atm-review/src/folder/tests/folders.rs
++++ b/crates/atm-review/src/folder/tests/folders.rs
+@@ -12,7 +12,7 @@ use crate::model::{
+ };
+ use crate::rules::{Reviews, Verdict};
+ use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
+-use crate::test_dir::TestDir;
++use atm_common::test_dir::TestDir;
+ 
+ fn agent() -> Actor {
+     Actor::from("claude:0f56a916")
+diff --git a/crates/atm-review/src/lib.rs b/crates/atm-review/src/lib.rs
+index 4cd181fa..f6256ee0 100644
+--- a/crates/atm-review/src/lib.rs
++++ b/crates/atm-review/src/lib.rs
+@@ -19,8 +19,6 @@ pub mod store;
+ 
+ #[cfg(test)]
+ mod store_contract;
+-#[cfg(test)]
+-mod test_dir;
+ 
+ pub use atm_common::review as model;
+ pub use model::{
+diff --git a/crates/atm-review/src/rounds/integration_tests.rs b/crates/atm-review/src/rounds/integration_tests.rs
+index 0e69c7ae..9b169fe6 100644
+--- a/crates/atm-review/src/rounds/integration_tests.rs
++++ b/crates/atm-review/src/rounds/integration_tests.rs
+@@ -16,7 +16,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
+     use crate::rules::Reviews;
+     use crate::store::{NewReview, ReviewStore};
+ 
+-    let dir = crate::test_dir::TestDir::new();
++    let dir = atm_common::test_dir::TestDir::new();
+     let root = dir.path();
+     let git = |args: &[&str]| {
+         let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+@@ -104,8 +104,8 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
+ }
+ 
+ /// A throwaway repository, its files committed as `base`.
+-fn repo(files: &[(&str, &[u8])]) -> (crate::test_dir::TestDir, atm_vcs::Vcs) {
+-    let dir = crate::test_dir::TestDir::new();
++fn repo(files: &[(&str, &[u8])]) -> (atm_common::test_dir::TestDir, atm_vcs::Vcs) {
++    let dir = atm_common::test_dir::TestDir::new();
+     git(dir.path(), &["init", "-q"]);
+     write(dir.path(), files);
+     git(dir.path(), &["add", "-A"]);
+diff --git a/crates/atm-review/src/rounds/integration_tests/own_commits.rs b/crates/atm-review/src/rounds/integration_tests/own_commits.rs
+index 26c28ad6..030baf92 100644
+--- a/crates/atm-review/src/rounds/integration_tests/own_commits.rs
++++ b/crates/atm-review/src/rounds/integration_tests/own_commits.rs
+@@ -9,7 +9,7 @@ use atm_vcs::Vcs;
+ 
+ /// A repository made of commits, each a message and the files it writes
+ struct Repo {
+-    _dir: crate::test_dir::TestDir,
++    _dir: atm_common::test_dir::TestDir,
+     vcs: Vcs,
+     /// Each commit's SHA, in order
+     commits: Vec<String>,
+@@ -17,7 +17,7 @@ struct Repo {
+ 
+ impl Repo {
+     fn new(steps: &[(&str, &[(&str, &str)])]) -> Self {
+-        let dir = crate::test_dir::TestDir::new();
++        let dir = atm_common::test_dir::TestDir::new();
+         let root = dir.path().to_path_buf();
+         let git = |args: &[&str]| {
+             let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+diff --git a/crates/atm-review/src/rounds/integration_tests/views.rs b/crates/atm-review/src/rounds/integration_tests/views.rs
+index c168a4a9..e8702fc9 100644
+--- a/crates/atm-review/src/rounds/integration_tests/views.rs
++++ b/crates/atm-review/src/rounds/integration_tests/views.rs
+@@ -11,7 +11,7 @@ use atm_vcs::{Rev, Vcs};
+ /// A repository with a base commit and three more, each changing what the one before left; the task folder changes
+ /// too, which no view shows
+ struct Repo {
+-    dir: crate::test_dir::TestDir,
++    dir: atm_common::test_dir::TestDir,
+     vcs: Vcs,
+     /// The base, then the three commits
+     commits: Vec<String>,
+@@ -19,7 +19,7 @@ struct Repo {
+ 
+ impl Repo {
+     fn new() -> Self {
+-        let dir = crate::test_dir::TestDir::new();
++        let dir = atm_common::test_dir::TestDir::new();
+         let root = dir.path().to_path_buf();
+         let git = |args: &[&str]| {
+             let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+diff --git a/crates/atm-review/src/test_dir.rs b/crates/atm-review/src/test_dir.rs
+deleted file mode 100644
+index 0e990b05..00000000
+--- a/crates/atm-review/src/test_dir.rs
++++ /dev/null
+@@ -1,35 +0,0 @@
+-//! A folder of its own for each test, removed when the test ends.
+-
+-use std::path::{Path, PathBuf};
+-use std::sync::atomic::{AtomicU32, Ordering};
+-use std::time::{SystemTime, UNIX_EPOCH};
+-
+-static NEXT: AtomicU32 = AtomicU32::new(0);
+-
+-pub(crate) struct TestDir(PathBuf);
+-
+-impl TestDir {
+-    pub(crate) fn new() -> Self {
+-        let nanos = SystemTime::now()
+-            .duration_since(UNIX_EPOCH)
+-            .map_or(0, |d| d.as_nanos());
+-        let path = std::env::temp_dir().join(format!(
+-            "atm-db-test-{}-{}-{nanos}",
+-            std::process::id(),
+-            NEXT.fetch_add(1, Ordering::Relaxed)
+-        ));
+-        std::fs::create_dir_all(&path).expect("the system's temporary folder is writable");
+-        // Without Windows' `\\?\` prefix, as atm and git name the folder
+-        Self(atm_common::pathtext::canonical(&path).expect("the folder was just made"))
+-    }
+-
+-    pub(crate) fn path(&self) -> &Path {
+-        &self.0
+-    }
+-}
+-
+-impl Drop for TestDir {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
+-}
+diff --git a/crates/atm-vcs/Cargo.toml b/crates/atm-vcs/Cargo.toml
+index 6b35993c..5ac23856 100644
+--- a/crates/atm-vcs/Cargo.toml
++++ b/crates/atm-vcs/Cargo.toml
+@@ -16,5 +16,9 @@ atm-common.workspace = true
+ serde_json.workspace = true
+ mockall = { workspace = true, optional = true }
+ 
++[dev-dependencies]
++# A folder of a test's own (ATM-922)
++atm-common = { workspace = true, features = ["test-dir"] }
++
+ [lints]
+ workspace = true
+diff --git a/crates/atm-vcs/src/commit/tests.rs b/crates/atm-vcs/src/commit/tests.rs
+index 55373d20..2eb0c78c 100644
+--- a/crates/atm-vcs/src/commit/tests.rs
++++ b/crates/atm-vcs/src/commit/tests.rs
+@@ -69,12 +69,11 @@ fn a_missing_file_is_named_only_when_git_knows_it_and_each_once() {
+ 
+ #[test]
+ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
+-    let root = std::env::temp_dir().join(format!("atm-vcs-commit-{}", std::process::id()));
+-    std::fs::create_dir_all(root.join("src")).unwrap();
+-    std::fs::write(root.join("src/a.rs"), "a").unwrap();
+-    let root = atm_common::pathtext::canonical(&root).unwrap();
++    let dir = atm_common::test_dir::TestDir::new();
++    dir.with_file("src/a.rs", "a");
++    let root = dir.path();
+     let git: Arc<dyn GitCommands> = Arc::new(ScriptedGit::new());
+-    let vcs = GitVcs::with_git(&root, git);
++    let vcs = GitVcs::with_git(root, git);
+     let refused = vcs.paths(&["src".into()], None).unwrap_err();
+     assert_eq!(
+         refused.to_string(),
+@@ -91,7 +90,6 @@ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
+         file.to_string(),
+         "--dir src/a.rs is a file: name it with --file"
+     );
+-    std::fs::remove_dir_all(&root).unwrap();
+ }
+ 
+ #[test]
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 386b6a46..080542c3 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -88,7 +88,8 @@ flowchart TB
+     OtherProjects["other projects through the runtime: a Project keeps the AtmRuntime that opened it and its ProjectAddress; foreign::other_projects and registered_project list its workspaces (ATM-919)"]:::done
+     OneClock["one clock per runtime: Workspace reads its runtime's (ATM-920)"]:::done
+     OneFake["one FakeRepository (atm-vcs): a VersionControl over a repository's data, diffs and trees worked out from its files; atm-review's and atm-lib's copies gone (ATM-921)"]:::done
+-    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928); one TestDir (ATM-922)"]:::todo
++    OneTestDir["one TestDir (atm-common, test-dir feature): every crate's tests on it, the six copies gone (ATM-922)"]:::done
++    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928)"]:::todo
+     Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927)"]:::todo
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+   end
+@@ -145,7 +146,9 @@ flowchart TB
+ - **ATM-921 done (in review):** one `FakeRepository`, atm-vcs's, a hand-written `VersionControl` that works diffs,
+   trees and commits out of the repository's files as git would; the rounds' and the code module's tests on it check
+   what comes out, not which calls were made.
+-  **Next:** the follow-ups, each its own task (ATM-922 to ATM-924, ATM-926 to ATM-928), each typing the strings it
++- **ATM-922 done (in review):** one `TestDir`, atm-common's behind its `test-dir` feature; the six copies and the
++  unit tests' hand-made folders gone.
++  **Next:** the follow-ups, each its own task (ATM-923, ATM-924, ATM-926 to ATM-928), each typing the strings it
+   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
+   unit coverage of the front ends, the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index e6d47d2f..20806dd3 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+ | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919, ATM-920 and ATM-921 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
++| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 to ATM-922 in review (see their sections below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+ 
+ ## What exists now (atm-common)
+@@ -309,6 +309,23 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
+   (a revision a `Rev`); typing them is the trait's change, for ATM-925's audit.
+ - Behavior: none (test code only).
+ 
++## ATM-922: one TestDir
++
++- One `TestDir`, atm-common's (`test_dir`, behind its `test-dir` feature, which every crate turns on in its
++  dev-dependencies only): a folder of the test's own, emptied if a process of the same number left it, canonical
++  (without Windows' `\\?\`), removed when dropped; `with_file(path, content)` writes a file, its folders made, and
++  gives its path. Its own test is in the module.
++- The five copies (atm-fs, atm-db, atm-review, atm-lib, atm-api) are gone, their tests on atm-common's. The CLI's
++  copy is gone too: what it added, the folder as a command's (`folder`, `review_folder`), are `test_project`'s
++  `folder_in(&dir, list)` and `review_folder_in(&dir, list)`; its builder `with_file` calls are plain calls.
++- The unit tests that made a folder by hand (option files, a review's text, the watch's cursor and lease, a
++  decision's folders, a commit's paths, other projects' scene) are on it too, and leave nothing behind.
++- Left: a few integration tests still make their own folders (atm-vcs's and atm-docs' `integration_tests`, atm-fs's
++  git ones, atm-lib's `tests/reviews/fixtures.rs` and review keys and drafts, the app's); they can move to it when next
++  touched. The app's unit tests name a folder they never read.
++- Typed strings: `with_file`'s path is a `&str` relative to the folder; a test helper, left as it is.
++- Behavior: none (test code only).
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

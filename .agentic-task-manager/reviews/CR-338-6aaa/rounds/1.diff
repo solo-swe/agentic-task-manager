@@ -1,0 +1,1014 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6a037514..273701ba 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -98,6 +98,13 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+ 
+ ### Fixed
+ 
++- **Relative images show wherever a project's text renders** (ATM-898): each CompMD view resolves its text's
++  relative images, fonts and files itself (CompMD 0.18.0's per-view `resolve`, `documentFolder`), from the
++  document's folder, or a task text's from the project's root, to the files route. A review's rendered sides show
++  theirs at their own revision (they showed alt text), the app reads them through its `file` command and shows them
++  from a `blob:` URL (alt text before), and a task's description, notes and questions show theirs (they loaded
++  against the page's address); a reference and raw `<img>` resolve as Markdown's own images do. `projectTree`'s
++  `localImage` rewrite is gone; a path leaving the project still loads nothing. The create-tasks skill says so.
+ - **The app's Check for Updates always answers** (ATM-908): a version put off with _Not now_ is offered again when
+   asked for (it stayed hidden for good, the menu's check included, so a release could go unseen); otherwise the same
+   line says the app is up to date, that a build doesn't update itself, or why the check failed (it said nothing). The
+diff --git a/dashboard/src/lib/api/images.ts b/dashboard/src/lib/api/images.ts
+index ab1cd37c..16011e75 100644
+--- a/dashboard/src/lib/api/images.ts
++++ b/dashboard/src/lib/api/images.ts
+@@ -16,6 +16,18 @@ function dataUrl(blob: Blob): Promise<string> {
+   });
+ }
+ 
++/** In the app, a file of the server's at `url` (a relative image of a document, ATM-898), read through the app's
++ * commands; undefined in the browser, which loads the address itself, or when it can't be read */
++export async function appFile(url: string): Promise<Blob | undefined> {
++  if (!inApp) return undefined;
++  try {
++    const resp = await ipcFetch(url);
++    return resp.ok ? await resp.blob() : undefined;
++  } catch {
++    return undefined;
++  }
++}
++
+ /** What an <img> loads for `url`: the URL itself, or in the app the image as a `data:` URL (null if it can't be read) */
+ export function imageSource(url: string): Promise<string | null> {
+   if (!inApp) return Promise.resolve(url);
+diff --git a/dashboard/src/lib/compmd.ts b/dashboard/src/lib/compmd.ts
+index 4bf0bbed..5aaff9bf 100644
+--- a/dashboard/src/lib/compmd.ts
++++ b/dashboard/src/lib/compmd.ts
+@@ -9,6 +9,7 @@ import type { Request } from '@compmd/processor';
+ import { version as compmdVersion } from 'virtual:atm-compmd';
+ import type { Task } from './types';
+ import { addressOf, isPagePath } from './address';
++import { resolvePath } from './documents';
+ import { convertFileSrc } from '@tauri-apps/api/core';
+ import { inApp } from './api/http';
+ 
+@@ -301,7 +302,7 @@ export interface CompmdModule {
+   }): {
+     open(
+       container: HTMLElement,
+-      options: { components: readonly unknown[] },
++      options: { components: readonly unknown[] } & Partial<ViewFolder>,
+     ): {
+       render(tree: unknown): void;
+       scheme(): void;
+@@ -380,9 +381,39 @@ export function resetCompmd() {
+   loading = null;
+ }
+ 
+-/** How a project's text reaches the project's files (projectTree) */
++/** What a destination is for, as `@compmd/render` asks its resolver (CompMD 0.18.0) */
++export type DestinationKind = 'link' | 'image' | 'font' | 'file';
++
++/** A view's document's folder, as the sandbox's `open()` takes it (CompMD 0.18.0): the address each relative
++ * destination of the document stands for, and, where the page can't load that address, its file */
++export interface ViewFolder {
++  resolve: (destination: string, kind: DestinationKind) => string;
++  files?: (url: string, kind: Exclude<DestinationKind, 'link'>) => Promise<Blob | undefined>;
++}
++
++/** An address that loads nothing: a relative image outside the project shows its alt text */
++export const NOWHERE = 'data:,';
++
++/**
++ * The folder of a project's text (ATM-898, docs/compmd-viewer-design.md V5): its relative images, fonts and files,
++ * resolved from the document's folder (`from`, its path; the project's root without one), load from `fileUrl`, the
++ * project file's address (the files route, at the working copy or a review's revision); a destination leaving the
++ * project, or one `fileUrl` has no address for, loads nothing. A relative link stays as written: projectTree made the
++ * project's documents viewer links. CompMD never asks it about a fragment, an address with a scheme or a pack's own
++ * file.
++ */
++export function documentFolder(fileUrl: (path: string) => string | null, from?: string): ViewFolder {
++  return {
++    resolve: (destination, kind) => {
++      if (kind === 'link') return destination;
++      const path = resolvePath(destination, from);
++      return (path && fileUrl(path)) || NOWHERE;
++    },
++  };
++}
++
++/** How a project's text links the project (projectTree) */
+ export interface ProjectLinks {
+-  localImage?: (url: string) => string | null;
+   docLink?: (url: string) => string | null;
+   /** A task key written in the text (ATM-593: `ATM-12`, `LFB-5`): whether it names a task the page knows, which then
+    * links to it (`#task=<key>`); a key naming nothing stays text */
+@@ -479,19 +510,13 @@ export function safeDecode(text: string): string | null {
+ 
+ /**
+  * The expanded tree tied to the project, for a project's text (task text, a document in the viewer;
+- * docs/compmd-viewer-design.md): `localImage` gives a relative image's address on this server (the files route), so
+- * it loads from there (V5); `docLink` gives a relative link's viewer link (`#doc=…`), which opens the document viewer
+- * (V1a–V1c); `taskKnown` makes a task key a link to its task (ATM-593). Null from either: the node as CompMD gave it.
+- * Nothing else changes: what the text may show and run is CompMD's to say.
++ * docs/compmd-viewer-design.md): `docLink` gives a relative link's viewer link (`#doc=…`), which opens the
++ * document viewer (V1a–V1c); `taskKnown` makes a task key a link to its task (ATM-593). Null from either: the node as
++ * CompMD gave it. A relative image is the view's to resolve (documentFolder, ATM-898). Nothing else changes: what the
++ * text may show and run is CompMD's to say.
+  */
+-export function projectTree<T>(tree: T, { localImage, docLink, taskKnown }: ProjectLinks = {}): T {
++export function projectTree<T>(tree: T, { docLink, taskKnown }: ProjectLinks = {}): T {
+   const root = tree as TreeNode;
+-  const definitions = new Map<string, string>();
+-  const collect = (node: TreeNode) => {
+-    if (node.type === 'definition' && node.identifier) definitions.set(node.identifier, node.url ?? '');
+-    node.children?.forEach(collect);
+-  };
+-  collect(root);
+   /** A text's task keys that name a task the page knows, as links to it; the rest as it was (ATM-593) */
+   const withKeys = (node: TreeNode): TreeNode[] => {
+     const text = String(node.value ?? '');
+@@ -515,14 +540,6 @@ export function projectTree<T>(tree: T, { localImage, docLink, taskKnown }: Proj
+     switch (node.type) {
+       case 'text':
+         return inLink ? [node] : withKeys(node);
+-      case 'image': {
+-        const local = localImage?.(node.url ?? '');
+-        return [local ? { ...node, url: local } : node];
+-      }
+-      case 'imageReference': {
+-        const local = localImage?.(definitions.get(node.identifier ?? '') ?? '');
+-        return [local ? { type: 'image', url: local, alt: node.alt } : node];
+-      }
+       case 'link': {
+         const inside = (node.children ?? []).flatMap((c) => visit(c, true));
+         const viewer = docLink?.(node.url ?? '');
+diff --git a/dashboard/src/lib/details/TaskDetails.svelte b/dashboard/src/lib/details/TaskDetails.svelte
+index d4353506..37d263f2 100644
+--- a/dashboard/src/lib/details/TaskDetails.svelte
++++ b/dashboard/src/lib/details/TaskDetails.svelte
+@@ -29,7 +29,7 @@
+   import Icon from '../ui/Icon.svelte';
+   import TaskKey from '../ui/TaskKey.svelte';
+   import { movedFrom, parseRef, taskLabel, type RefView } from '../keys';
+-  import { inApp } from '../api/http';
++  import { inApp, v1FileUrl } from '../api/http';
+   import { navigate } from '../navigation';
+   import { tabActions, wantsNewTab } from '../tab-actions';
+   import type { IconName } from '../ui/Icon.svelte';
+@@ -56,6 +56,9 @@
+ 
+   /** A link in a task's text to a document of the project opens the document viewer */
+   const openDocument = (ref: DocumentRef) => dashboard.openDocument(ref);
++  /** A relative image in a task's text loads from the project's working copy, resolved from its root as its links are
++   * (ATM-898) */
++  const imageUrl = (path: string): string | null => (dashboard.projectId ? v1FileUrl(dashboard.projectId, path) : null);
+ 
+   // Another project's task opens in its project (T-549): in the app in a new tab, as the details stay here; in the
+   // browser in this tab, or another for ⌘-click, Ctrl-click or a middle click, as any link
+@@ -326,7 +329,7 @@
+       <div class="label">Description</div>
+       <!-- CompMD (docs/compmd-rendering-design.md), with the task's own data as md.data.task -->
+       <div class="value detail-description" id="detail-description">
+-        <CompMd text={task.description ?? ''} {task} onopen={openDocument} />
++        <CompMd text={task.description ?? ''} {task} {imageUrl} onopen={openDocument} />
+       </div>
+     </div>
+     {#if history.length > 1}
+@@ -424,7 +427,7 @@
+                 <span class="note-meta">{note.by ? `${note.by} · ` : ''}{formatDateTime(note.at)}</span>
+               </div>
+               <div class="note-text">
+-                <CompMd text={note.text} {task} onopen={openDocument} />
++                <CompMd text={note.text} {task} {imageUrl} onopen={openDocument} />
+               </div>
+             </li>
+           {/each}
+@@ -525,7 +528,7 @@
+           <div style="color:var(--text-muted)">Since {formatDateTime(task.derived.waiting.since)}</div>
+         {/if}
+         {#if wait.note}<div class="review-note">
+-            <CompMd text={wait.note.text} {task} onopen={openDocument} />
++            <CompMd text={wait.note.text} {task} {imageUrl} onopen={openDocument} />
+           </div>{/if}
+       </div>
+     </div>
+@@ -553,7 +556,7 @@
+         {#if wait.questions.length}
+           <ol class="block-questions">
+             {#each wait.questions as question, i (i)}<li>
+-                <CompMd text={question} {task} inline onopen={openDocument} />
++                <CompMd text={question} {task} {imageUrl} inline onopen={openDocument} />
+               </li>{/each}
+           </ol>
+           <div style="color:var(--text-muted)">
+@@ -573,7 +576,7 @@
+     <div class="detail-refs">
+       {#each items as item (item)}
+         <div class="detail-ref">
+-          {#if /\]\(/.test(item)}<CompMd text={item} {task} inline onopen={openDocument} />{:else}{item}{/if}
++          {#if /\]\(/.test(item)}<CompMd text={item} {task} {imageUrl} inline onopen={openDocument} />{:else}{item}{/if}
+         </div>{:else}<span style="color:var(--text-muted)">None</span>{/each}
+     </div>
+   </div>
+diff --git a/dashboard/src/lib/documents/CompMd.svelte b/dashboard/src/lib/documents/CompMd.svelte
+index 54432084..e494caf6 100644
+--- a/dashboard/src/lib/documents/CompMd.svelte
++++ b/dashboard/src/lib/documents/CompMd.svelte
+@@ -3,6 +3,7 @@
+   import {
+     blocksIn,
+     dashboardAddress,
++    documentFolder,
+     externalLinks,
+     hrefOf,
+     linkAt,
+@@ -15,10 +16,14 @@
+     taskData,
+     taskOfHref,
+     type CompmdModule,
++    type DestinationKind,
+     type TaskLinks,
++    type ViewFolder,
+     type DrawnLine,
+   } from '../compmd';
+   import { followScheme, sandboxOf } from '../compmd-runtime';
++  import { inApp } from '../api/http';
++  import { appFile } from '../api/images';
+   import { docOf, referenceTo, viewerLink, type DocumentRef } from '../documents';
+   import { navigate } from '../navigation';
+   import { takeTurn } from '../render-turns';
+@@ -33,7 +38,9 @@
+   // CompMD has loaded the place is empty; if it can't load or the text can't be processed, the text shows as written
+   // (R2). CompMD's diagnostics are never shown here (R2a). With `path`, `text` is a file of the project in the document
+   // viewer: a document of its own, under that path, with its own frontmatter (docs/compmd-viewer-design.md §5).
+-  // `localImage`, in the document viewer: a relative image's address on this server (null: shown as its alt text).
++  // `imageUrl`, in the document viewer, a review's rendered side and a task's text: a project file's address, from its
++  // path, which the text's relative images (resolved from the document's folder, task text's from the project's root)
++  // load from (null: shown as its alt text; ATM-898).
+   // `onlines`, in the document viewer: each time the page's layout moved, where each line of the text was drawn
+   // (CompMD's origins and its view's lines(), CompMD 0.5.0; T-406), for the viewer's line numbers, with the element the
+   // lines' boxes are measured from. `onopen`: what a link to a document of the project does (the page showing the
+@@ -42,7 +49,7 @@
+     text,
+     task,
+     path,
+-    localImage,
++    imageUrl,
+     inline = false,
+     plain,
+     only,
+@@ -54,7 +61,7 @@
+     text: string;
+     task?: TextData;
+     path?: string;
+-    localImage?: (url: string) => string | null;
++    imageUrl?: (path: string) => string | null;
+     inline?: boolean;
+     /** Code shown as written until CompMD has drawn the text, which then waits its turn among the page's other such
+      * renders, the one nearest the view first (ATM-587: a review's runs of code, `render-turns.ts`) */
+@@ -93,6 +100,18 @@
+ 
+   type View = ReturnType<ReturnType<CompmdModule['createSandbox']>['open']>;
+ 
++  /** The view's folder (ATM-898): its document's relative images, fonts and files load from `imageUrl`'s addresses,
++   * resolved from the document's folder; the props read each time CompMD asks, so a view kept for another document
++   * resolves from that one's. In the app, which has no server, the page reads each through the app's commands */
++  function folderOptions(): Partial<ViewFolder> {
++    if (!imageUrl) return {};
++    const fileUrl = (file: string) => imageUrl?.(file) ?? null;
++    return {
++      resolve: (destination: string, kind: DestinationKind) => documentFolder(fileUrl, path).resolve(destination, kind),
++      ...(inApp ? { files: appFile } : {}),
++    };
++  }
++
+   /** CompMD's own element: the sandbox's page owns it, Svelte never renders into it */
+   let host: HTMLElement | undefined = $state();
+   let failed = $state(false);
+@@ -211,22 +230,14 @@
+         return;
+       }
+       // Read for its lines (onlines): each node keeps where it came from, so the view can place every line
+-      const processed = processText(
+-        compmd,
+-        text,
+-        task,
+-        path,
+-        { localImage, docLink, taskKnown: tasks?.known },
+-        !!onlines,
+-        request,
+-      );
++      const processed = processText(compmd, text, task, path, { docLink, taskKnown: tasks?.known }, !!onlines, request);
+       const tree = only ? blocksIn(processed.tree, only) : processed.tree;
+       const components = processed.components;
+       if (!view) {
+         // Host mode: the text renders here, in the page; a pack's component (a Mermaid diagram) in a strict frame
+         // of its own. Where the frames and the packs' modules are, with their hashes: sandboxOptions (§3c; in the
+         // app, under the origin CompMD's plugin gives the page, ADR-006). The document's one sandbox (ATM-646)
+-        view = sandboxOf(compmd).open(target, { components });
++        view = sandboxOf(compmd).open(target, { components, ...folderOptions() });
+         opened = true;
+         view.on('rendered', () => {
+           externalLinks(target);
+diff --git a/dashboard/src/lib/documents/DocumentPage.svelte b/dashboard/src/lib/documents/DocumentPage.svelte
+index 3f6566ce..24686795 100644
+--- a/dashboard/src/lib/documents/DocumentPage.svelte
++++ b/dashboard/src/lib/documents/DocumentPage.svelte
+@@ -28,7 +28,7 @@
+     lines,
+     parts,
+     marked,
+-    localImage,
++    imageUrl,
+     onopen,
+     onplaced,
+     onunfold,
+@@ -58,7 +58,8 @@
+     parts?: readonly PagePart[] | null;
+     /** Whether the margin's row for lines `from`–`to` is marked */
+     marked?: (from: number, to: number) => boolean;
+-    localImage?: (url: string) => string | null;
++    /** A project file's address, from its path: what the document's relative images load from (ATM-898) */
++    imageUrl?: (path: string) => string | null;
+     onopen?: (ref: DocumentRef) => void;
+     /** Where the lines were drawn, in the page's coordinates, and the margin's rows, each time they move */
+     onplaced?: (placed: { drawn: DrawnLine[]; rows: GutterRow[] }) => void;
+@@ -236,7 +237,7 @@
+           <CompMd
+             {text}
+             {path}
+-            {localImage}
++            {imageUrl}
+             {onopen}
+             only={folded ? [part.from, part.to] : undefined}
+             onlines={(drawnLines, from) => measure(part, drawnLines, from)}
+diff --git a/dashboard/src/lib/documents/DocumentViewer.svelte b/dashboard/src/lib/documents/DocumentViewer.svelte
+index 3d66d7e6..e5e7a7d5 100644
+--- a/dashboard/src/lib/documents/DocumentViewer.svelte
++++ b/dashboard/src/lib/documents/DocumentViewer.svelte
+@@ -10,7 +10,6 @@
+     isGeometry,
+     parseTextFragment,
+     pathToCopy,
+-    resolvePath,
+     VIEWER_NARROW,
+     type DocumentError,
+     type DocumentRef,
+@@ -165,12 +164,9 @@
+   // Open on GitHub (or the project's host), as the source says
+   const repoFile = $derived(doc && ref && source ? source.repositoryLink(doc, ref) : null);
+ 
+-  /** A relative image in the document, resolved from its folder, loads as the source says (V5); any other image
+-   * shows its alt text */
+-  const localImage = (url: string): string | null => {
+-    const resolved = doc && source ? resolvePath(url, doc.path) : null;
+-    return resolved && source ? source.imageUrl(resolved) : null;
+-  };
++  /** A project file's address as the source gives it: the document's relative images load from it, resolved from its
++   * folder (V5, ATM-898) */
++  const imageUrl = (path: string): string | null => source?.imageUrl(path) ?? null;
+ 
+   // A code or text file's lines (V2a): CompMD renders it as one code block, its lines never wrapping, so the gutter
+   // numbers them at the block's top and line height, measured after each render and on resize. A Markdown document's
+@@ -864,7 +860,7 @@
+               path={doc.path}
+               kind={doc.kind}
+               lines={doc.lines}
+-              {localImage}
++              {imageUrl}
+               {onopen}
+               marked={inLink}
+               onplaced={placedOn}
+diff --git a/dashboard/src/lib/documents/source.ts b/dashboard/src/lib/documents/source.ts
+index e8ed8be7..bb20f31a 100644
+--- a/dashboard/src/lib/documents/source.ts
++++ b/dashboard/src/lib/documents/source.ts
+@@ -9,7 +9,8 @@ export interface DocumentSource {
+   readonly id: string;
+   /** A file, with `since` a conditional request (unchanged: `{ unchanged: true }`) */
+   load(path: string, since?: Validators): Promise<DocumentResult>;
+-  /** A relative image in a document, resolved from the project's root: its address, or null (its alt text shows) */
++  /** A file of the project by its path from the root (a document's relative image, ATM-898): its address on the
++   * files route, or null (an image shows its alt text). In the app, the page reads it through the app's commands */
+   imageUrl(path: string): string | null;
+   /** Where the file is on the repository's host (Open on GitHub), or null */
+   repositoryLink(doc: ProjectDocument, ref: DocumentRef): { href: string; host: string } | null;
+diff --git a/dashboard/src/lib/project-documents.ts b/dashboard/src/lib/project-documents.ts
+index f4e751c0..77b49cee 100644
+--- a/dashboard/src/lib/project-documents.ts
++++ b/dashboard/src/lib/project-documents.ts
+@@ -1,6 +1,6 @@
+ // The task manager's document source (ATM-571): a project's files from its working copy, through the REST API (or
+ // the app's commands), as the document viewer reads them (lib/documents/source.ts).
+-import { browserFetch, inApp, v1FileUrl } from './api/http';
++import { browserFetch, v1FileUrl } from './api/http';
+ import { loadDocument, repositoryFile } from './documents';
+ import type { DocumentSource } from './documents/source';
+ import { fileRef } from './repo';
+@@ -12,8 +12,8 @@ export function projectDocuments(id: string, meta: () => Meta): DocumentSource {
+   return {
+     id,
+     load: (path, since) => loadDocument(id, path, browserFetch, since),
+-    // In the atm app there is no files route to load from: the image shows its alt text for now (T-457's follow-up)
+-    imageUrl: (path) => (inApp ? null : v1FileUrl(id, path)),
++    // The working copy's file; in the app, read through its commands (CompMd's view folder, ATM-898)
++    imageUrl: (path) => v1FileUrl(id, path),
+     repositoryLink: (doc, ref) => {
+       // Only for a file git tracks, at the commit the server named; a file in a submodule in the submodule's own
+       // repository (T-408)
+diff --git a/dashboard/src/lib/review-data.ts b/dashboard/src/lib/review-data.ts
+index c19b5180..46ca203c 100644
+--- a/dashboard/src/lib/review-data.ts
++++ b/dashboard/src/lib/review-data.ts
+@@ -1,7 +1,7 @@
+ // The task manager's side of the review tool (ATM-574): the reviews' reads through the client layer (the REST API, or
+ // the app's commands), a round's sides as the document viewer's sources, and the files' *viewed* ticks, kept in this
+ // browser by review, round and file content (docs/code-review-design.md §3.11).
+-import { type Fetch, browserFetch, reviewUrl, reviewsUrl } from './api/http';
++import { type Fetch, browserFetch, reviewUrl, reviewsUrl, v1FileUrl } from './api/http';
+ import { loadDocument } from './documents';
+ import type { DocumentSource } from './documents/source';
+ import { readStored, writeStored } from './prefs';
+@@ -108,8 +108,8 @@ export function revisionDocuments(project: string, revision: string, fetchFn: Fe
+       }
+       return loading;
+     },
+-    // A rendered side's images show their alt text: the files route reads the working copy, not a revision
+-    imageUrl: () => null,
++    // A rendered side's images as the revision has them (ATM-898)
++    imageUrl: (path) => v1FileUrl(project, path, revision),
+     repositoryLink: () => null,
+   };
+   made.set(id, source);
+diff --git a/dashboard/src/lib/reviews/DiffView.svelte b/dashboard/src/lib/reviews/DiffView.svelte
+index 6eb42af6..68187095 100644
+--- a/dashboard/src/lib/reviews/DiffView.svelte
++++ b/dashboard/src/lib/reviews/DiffView.svelte
+@@ -614,6 +614,7 @@
+           <RenderedSide
+             {doc}
+             side={s}
++            imageUrl={(s === 'old' ? before : after)?.imageUrl}
+             changed={s === 'old' ? changed.old : changed.new}
+             selected={selectedChain?.anchor.side === s ? selectedChain.anchor.lines : null}
+             selectedChain={selectedId}
+diff --git a/dashboard/src/lib/reviews/RenderedSide.svelte b/dashboard/src/lib/reviews/RenderedSide.svelte
+index cdc6043b..14b49f5f 100644
+--- a/dashboard/src/lib/reviews/RenderedSide.svelte
++++ b/dashboard/src/lib/reviews/RenderedSide.svelte
+@@ -29,6 +29,7 @@
+     chains = [],
+     chainBox,
+     composer,
++    imageUrl,
+     onpick,
+   }: {
+     /** The whole document, nothing folded: the final view (ATM-731) */
+@@ -51,6 +52,8 @@
+     picking?: [number, number] | null;
+     label: string;
+     docStyle?: string | null;
++    /** A project file's address at this side's revision: the document's relative images load from it (ATM-898) */
++    imageUrl?: (path: string) => string | null;
+     /** Lines picked, and the bottom of their text on screen (a client y), where the comment box goes */
+     onpick?: (picked: LineSelection, below: number) => void;
+   } = $props();
+@@ -271,6 +274,7 @@
+       <DocumentPage
+         {text}
+         path={doc.path}
++        {imageUrl}
+         kind="markdown"
+         lines={doc.lines}
+         {parts}
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index 59e9b744..54a417ed 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -669,6 +669,59 @@ test.describe('the document viewer: lines, images, refreshing', () => {
+     expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
+   });
+ 
++  // ATM-898: the view resolves every relative image from the document's folder, not only Markdown's own
++  test('a relative image by reference and in raw HTML loads too; one leaving the project loads nothing', async ({
++    page,
++    tasksServer,
++  }) => {
++    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
++    tasksServer.setImage('logo.png', 'image/png', PNG);
++    tasksServer.setDocument(
++      projectDocument(
++        'docs/design.md',
++        '# Design\n\n![by reference][flow]\n\n<img src="../logo.png" alt="raw">\n\n![outside](../../x.png)\n\n' +
++          '[flow]: img/flow.png\n',
++      ),
++    );
++    await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
++    await follow(page, '/projects/fixture/list?doc=docs/design.md');
++    const img = (alt: string) => viewer(page).locator(`.compmd-page img[alt="${alt}"]`);
++    for (const alt of ['by reference', 'raw'])
++      await expect.poll(() => img(alt).evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
++    expect(tasksServer.fileRequests.sort()).toEqual(['docs/img/flow.png', 'logo.png']);
++    // Outside the project: nothing asked for, its alt text in its place
++    await expect(viewer(page).locator('.compmd-page')).toContainText('outside');
++    await expect(img('outside')).toHaveCount(0);
++  });
++
++  // ATM-898: task text's relative images too, resolved from the project's root as its links are
++  test('a relative image in a task’s description loads from the project’s root', async ({ page, tasksServer }) => {
++    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
++    const project = {
++      ...PROJECT,
++      tasks: [{ ...PROJECT.tasks[0], description: 'The flow:\n\n![the flow](docs/img/flow.png)\n' }],
++    };
++    await openDashboard(page, tasksServer, project, { tab: 'list' });
++    await page.locator('.task-card[data-id="T-1"] .task-name').click();
++    const img = page.locator('#detail-overlay .compmd-page img[alt="the flow"]');
++    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
++    expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
++  });
++
++  // ATM-898: the app has no server: the page reads the image through the app's commands, and CompMD shows it from a blob
++  test('in the app, a relative image loads through the app’s commands', async ({ page, tasksServer }) => {
++    await tasksServer.asApp();
++    tasksServer.setImage('docs/img/flow.png', 'image/png', PNG);
++    tasksServer.setDocument(projectDocument('docs/design.md', '# Design\n\n![the flow](img/flow.png)\n'));
++    tasksServer.use(PROJECT);
++    await page.goto('/projects/fixture/documents/docs/design.md');
++    const img = page.locator('#doc-page .compmd-page img[alt="the flow"]');
++    await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1);
++    await expect(img).toHaveAttribute('src', /^blob:/);
++    expect(tasksServer.fileRequests).toEqual(['docs/img/flow.png']);
++    expect(tasksServer.httpRequests.filter((p) => p.includes('/files'))).toEqual([]);
++  });
++
+   // ATM-896: atm lets CompMD decide; its image gate asks the reader about an origin the first time
+   test('an image from elsewhere: CompMD asks the reader about its origin, and shows it once allowed', async ({
+     page,
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index fe73bc17..b7c1bea0 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1681,13 +1681,19 @@ export class TasksServer {
+       case 'document': {
+         // At a revision (a review's sides, ATM-883's specs in the app), as `setRevisionDocument` gave it
+         const path = String(args.path ?? '');
+-        const found =
+-          project !== this.projectId
+-            ? undefined
+-            : typeof args.at === 'string'
+-              ? this.revisionDocuments.get(`${args.at}:${path}`)
+-              : this.documents.get(path);
+-        return found ? { ok: found } : { error: { kind: 'not_found', message: 'not in the project' } };
++        const missing = { error: { kind: 'not_found', message: 'not in the project' } };
++        if (project !== this.projectId) return missing;
++        if (typeof args.at === 'string') {
++          const found = this.revisionDocuments.get(`${args.at}:${path}`);
++          return found ? { ok: found } : missing;
++        }
++        // The working copy's, kept as the documents route answers it: its document, or a refusal as the app's error
++        const found = this.documents.get(path);
++        if (!found) return missing;
++        if (found.status === 200) return { ok: found.body };
++        const kinds: Record<number, string> = { 400: 'invalid', 403: 'refused', 404: 'not_found', 413: 'too_large' };
++        const message = (found.body as { error?: string } | null)?.error ?? 'refused';
++        return { error: { kind: kinds[found.status] ?? 'failed', message } };
+       }
+       case 'inbox_asked':
+         return project === this.projectId ? { ok: { asked: this.askedOfYou } } : unknown;
+@@ -1871,6 +1877,16 @@ export class TasksServer {
+         const svg = this.logos.get(project);
+         return svg ? { ok: { content_type: 'image/svg+xml', data: [...Buffer.from(svg)] } } : { ok: null };
+       }
++      // An image file of the default project, as the files route serves it (ATM-898: a document's relative image)
++      case 'file': {
++        const path = String(args.path ?? '');
++        const at = typeof args.at === 'string' ? args.at : null;
++        this.fileRequests.push(at ? `${path}@${at}` : path);
++        const image = project === this.projectId ? this.images.get(at ? `${at}:${path}` : path) : undefined;
++        return image
++          ? { ok: { content_type: image.contentType, data: [...image.body] } }
++          : { error: { kind: 'not_found', message: 'not in the project' } };
++      }
+       // The Workspaces screen's (ATM-844): a workspace's members, and a removal, applied to the fake as its route is
+       case 'workspace_members':
+         return { ok: { members: this.membersOf(String(args.workspace ?? '')) } };
+diff --git a/dashboard/tests/e2e/reviews.spec.ts b/dashboard/tests/e2e/reviews.spec.ts
+index eadd52f1..8800158f 100644
+--- a/dashboard/tests/e2e/reviews.spec.ts
++++ b/dashboard/tests/e2e/reviews.spec.ts
+@@ -1292,6 +1292,40 @@ test.describe('a review’s page', () => {
+     await expect(sides('bin/tool.wasm')).toHaveCount(0);
+   });
+ 
++  // ATM-898: a rendered side's relative images as its own revision has them, not the working copy's
++  test('Rendered: each side’s relative image loads at that side’s revision', async ({ page, tasksServer }) => {
++    const png = Buffer.from(
++      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
++      'base64',
++    );
++    const doc = 'docs/guide.md';
++    const before = '# Guide\n\n![the old flow](img/flow.png)\n';
++    const after = '# Guide\n\n![the new flow](img/flow.png)\n';
++    tasksServer.setRevisionDocument('base1', projectDocument(doc, before, { kind: 'markdown', line_offset: 1 }));
++    tasksServer.setRevisionDocument('head3', projectDocument(doc, after, { kind: 'markdown', line_offset: 1 }));
++    tasksServer.setImage('docs/img/flow.png', 'image/png', png, 'base1');
++    tasksServer.setImage('docs/img/flow.png', 'image/png', png, 'head3');
++    const patch =
++      `diff --git a/${doc} b/${doc}\n--- a/${doc}\n+++ b/${doc}\n@@ -3,1 +3,1 @@\n` +
++      '-![the old flow](img/flow.png)\n+![the new flow](img/flow.png)\n';
++    await openReviews(page, tasksServer);
++    tasksServer.setReview('CR-2', reviewPage({ view: { round: 3, against: null, files: [file(doc, patch)] } }));
++    await page.goto(reviewPath(tasksServer, '/CR-2'));
++    await page.getByRole('tab', { name: /^Diffs/ }).click();
++    await page.getByRole('button', { name: 'Rendered', exact: true }).click();
++    for (const alt of ['the old flow', 'the new flow'])
++      await expect
++        .poll(() =>
++          diffOf(page, doc)
++            .locator(`.doc-sheet img[alt="${alt}"]`)
++            .evaluate((el) => (el as HTMLImageElement).naturalWidth),
++        )
++        .toBe(1);
++    expect(tasksServer.fileRequests).toEqual(
++      expect.arrayContaining(['docs/img/flow.png@base1', 'docs/img/flow.png@head3']),
++    );
++  });
++
+   // ATM-626 (Hakan, the app): the Rendered view of a new Markdown document showed only about its first page
+   for (const added of [true, false])
+     test(`Rendered: a long ${added ? 'new' : 'changed'} document is drawn to its end`, async ({
+diff --git a/dashboard/tests/unit/CompMd.component.test.ts b/dashboard/tests/unit/CompMd.component.test.ts
+index f70314f6..4554a057 100644
+--- a/dashboard/tests/unit/CompMd.component.test.ts
++++ b/dashboard/tests/unit/CompMd.component.test.ts
+@@ -1,7 +1,8 @@
+ import { render, screen } from '@testing-library/svelte';
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+ import CompMd from '../../src/lib/documents/CompMd.svelte';
+-import type { CompmdModule } from '../../src/lib/compmd';
++import type { CompmdModule, ViewFolder } from '../../src/lib/compmd';
++import { appFile } from '../../src/lib/api/images';
+ import { resetTurns, turnsWaiting } from '../../src/lib/render-turns';
+ import { realCompmd } from './compmd.helpers';
+ 
+@@ -9,6 +10,14 @@ import { realCompmd } from './compmd.helpers';
+ // nothing, the text says so, and the console says why
+ const loadCompmd = vi.hoisted(() => vi.fn());
+ vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
++// Where the page runs: the browser unless a test says the app
++const where = vi.hoisted(() => ({ app: false }));
++vi.mock('../../src/lib/api/http', async (actual) => ({
++  ...(await actual<typeof import('../../src/lib/api/http')>()),
++  get inApp() {
++    return where.app;
++  },
++}));
+ 
+ type Listener = (event: { component: string; reason: string; message: string }) => void;
+ 
+@@ -26,11 +35,14 @@ async function compmdWithView() {
+     lineHeights: vi.fn(),
+   };
+   const compmd = await realCompmd();
+-  const createSandbox = vi.fn(() => ({ open: () => view }));
++  const open = vi.fn<(container: HTMLElement, options: Partial<ViewFolder>) => typeof view>(() => view);
++  const createSandbox = vi.fn(() => ({ open }));
+   loadCompmd.mockResolvedValue({ ...compmd, createSandbox } as unknown as CompmdModule);
+   return {
+     raise: (event: string, data: Parameters<Listener>[0]) => listeners[event]?.forEach((l) => l(data)),
+     createSandbox,
++    /** What the view was opened with: its folder */
++    opened: () => open.mock.calls[0]?.[1],
+     lineHeights: view.lineHeights,
+   };
+ }
+@@ -38,6 +50,7 @@ async function compmdWithView() {
+ afterEach(() => {
+   vi.restoreAllMocks();
+   loadCompmd.mockReset();
++  where.app = false;
+ });
+ 
+ describe('CompMd', () => {
+@@ -81,6 +94,39 @@ describe('CompMd', () => {
+     ]);
+   });
+ 
++  // ATM-898: a document's relative images, resolved from its folder by the view (CompMD 0.18.0's per-view resolver)
++  it('given imageUrl, the view resolves the document’s relative images from its folder, the one shown now', async () => {
++    const { opened } = await compmdWithView();
++    const imageUrl = (path: string) => `/files?path=${path}`;
++    const { rerender } = render(CompMd, { text: 'a', path: 'docs/a.md', imageUrl });
++    await vi.waitFor(() => expect(opened()).toBeDefined());
++    const folder = opened()!;
++    expect(folder.resolve!('img/x.png', 'image')).toBe('/files?path=docs/img/x.png');
++    expect(folder.resolve!('../../out.png', 'image')).toBe('data:,');
++    expect(folder.resolve!('b.md', 'link')).toBe('b.md');
++    // In the browser the page loads each address itself
++    expect(folder.files).toBeUndefined();
++    // The same view, kept for another document, resolves from that one's folder
++    await rerender({ text: 'b', path: 'notes/deep/b.md', imageUrl });
++    expect(folder.resolve!('img/x.png', 'image')).toBe('/files?path=notes/deep/img/x.png');
++  });
++
++  it('in the app, the view reads a document’s files through the app’s commands', async () => {
++    where.app = true;
++    const { opened } = await compmdWithView();
++    render(CompMd, { text: 'a', path: 'docs/a.md', imageUrl: (path: string) => `/files?path=${path}` });
++    await vi.waitFor(() => expect(opened()).toBeDefined());
++    expect(opened()!.files).toBe(appFile);
++  });
++
++  it('without imageUrl (task text, Help), the view has no folder: destinations stay as CompMD gives them', async () => {
++    const { opened } = await compmdWithView();
++    render(CompMd, { text: 'a' });
++    await vi.waitFor(() => expect(opened()).toBeDefined());
++    expect(opened()).not.toHaveProperty('resolve');
++    expect(opened()).not.toHaveProperty('files');
++  });
++
+   it('when CompMD can’t load, the text shows as written, with a note saying why', async () => {
+     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+     loadCompmd.mockRejectedValue(new Error('compmd.js: 404'));
+diff --git a/dashboard/tests/unit/compmd-processor.integration.test.ts b/dashboard/tests/unit/compmd-processor.integration.test.ts
+index f95acb23..c86cfe90 100644
+--- a/dashboard/tests/unit/compmd-processor.integration.test.ts
++++ b/dashboard/tests/unit/compmd-processor.integration.test.ts
+@@ -302,14 +302,13 @@ describe('task text through the real processor', () => {
+     expect(projectTree(tree)).toEqual(tree);
+   });
+ 
+-  it('projectTree for a project’s text: a relative link opens the viewer, a relative image loads from this server', () => {
++  it('projectTree for a project’s text: a relative link opens the viewer, an image stays for the view to resolve', () => {
+     const tree = projectTree(
+       run(
+         '[design](docs/x.md#L3) [out](../../etc) [site](https://example.com) ![flow](img/f.png) ![far](https://e.com/a.png)\n',
+       ).expanded,
+       {
+         docLink: (url) => (url.startsWith('docs/') ? `#doc=${url.split('#')[0]}` : null),
+-        localImage: (url) => (url.startsWith('img/') ? `api/files?path=${url}` : null),
+       },
+     );
+     const urls: string[] = [];
+@@ -318,12 +317,12 @@ describe('task text through the real processor', () => {
+       (node.children as (typeof node)[] | undefined)?.forEach(walk);
+     };
+     walk(tree as never);
+-    // What neither resolves stays as written, for CompMD
++    // What docLink doesn't resolve stays as written, for CompMD; a relative image is the view's (documentFolder)
+     expect(urls).toEqual([
+       'link #doc=docs/x.md',
+       'link ../../etc',
+       'link https://example.com',
+-      'image api/files?path=img/f.png',
++      'image img/f.png',
+       'image https://e.com/a.png',
+     ]);
+   });
+diff --git a/dashboard/tests/unit/compmd.test.ts b/dashboard/tests/unit/compmd.test.ts
+index 10da2558..6f46ee21 100644
+--- a/dashboard/tests/unit/compmd.test.ts
++++ b/dashboard/tests/unit/compmd.test.ts
+@@ -8,6 +8,7 @@ import {
+   compmdOrigin,
+   compmdRequest,
+   dashboardAddress,
++  documentFolder,
+   externalLinks,
+   frontmatter,
+   FRONTMATTER_LINES,
+@@ -17,6 +18,7 @@ import {
+   LINK_SELECTOR,
+   linkAt,
+   loadCompmd,
++  NOWHERE,
+   resetCompmd,
+   safeDecode,
+   sandboxOptions,
+@@ -333,6 +335,43 @@ describe('legibleRows', () => {
+   });
+ });
+ 
++describe('a view’s document folder (ATM-898)', () => {
++  const fileUrl = (path: string) => `/files?path=${path}`;
++
++  it.each([
++    ['img/a.png', 'docs/guide.md', '/files?path=docs/img/a.png'],
++    ['./img/a.png', 'docs/guide.md', '/files?path=docs/img/a.png'],
++    ['../logo.svg', 'docs/guide.md', '/files?path=logo.svg'],
++    ['/branding/logo.png', 'docs/deep/guide.md', '/files?path=branding/logo.png'],
++    ['img/a%20b.png', 'docs/guide.md', '/files?path=docs/img/a b.png'],
++    ['img/a.png?raw#top', 'docs/guide.md', '/files?path=docs/img/a.png'],
++    ['img/a.png', undefined, '/files?path=img/a.png'],
++  ])('an image %s in %s resolves from its folder to the project file’s address', (to, from, url) => {
++    expect(documentFolder(fileUrl, from).resolve(to, 'image')).toBe(url);
++  });
++
++  it('a font and a file param resolve the same way', () => {
++    const folder = documentFolder(fileUrl, 'docs/guide.md');
++    expect(folder.resolve('fonts/a.woff2', 'font')).toBe('/files?path=docs/fonts/a.woff2');
++    expect(folder.resolve('data.csv', 'file')).toBe('/files?path=docs/data.csv');
++  });
++
++  it.each([['../../etc/passwd'], ['..'], ['a\\b.png'], ['%E0.png'], ['']])(
++    'an image leaving the project or malformed (%s) loads nothing',
++    (to) => {
++      expect(documentFolder(fileUrl, 'docs/guide.md').resolve(to, 'image')).toBe(NOWHERE);
++    },
++  );
++
++  it('an image the source has no address for loads nothing', () => {
++    expect(documentFolder(() => null, 'docs/guide.md').resolve('img/a.png', 'image')).toBe(NOWHERE);
++  });
++
++  it('a relative link stays as written: the tree made a project’s documents viewer links', () => {
++    expect(documentFolder(fileUrl, 'docs/guide.md').resolve('other.md', 'link')).toBe('other.md');
++  });
++});
++
+ describe('links', () => {
+   it('a `#` link names a heading by its slug', () => {
+     expect(slug('Statuses and kinds!')).toBe('statuses-and-kinds');
+diff --git a/dashboard/tests/unit/images.test.ts b/dashboard/tests/unit/images.test.ts
+index 006ec928..8436e06e 100644
+--- a/dashboard/tests/unit/images.test.ts
++++ b/dashboard/tests/unit/images.test.ts
+@@ -100,3 +100,33 @@ describe('imageSource', () => {
+     expect(await imageSource('/p/p1/logo')).toBeNull();
+   });
+ });
++
++describe('appFile (ATM-898)', () => {
++  const url = '/api/v1/projects/p1/files?path=docs%2Fa.png';
++
++  it('in the browser is none, asking nothing: the page loads the address', async () => {
++    const { appFile } = await images();
++    expect(await appFile(url)).toBeUndefined();
++    expect(ipcFetch).not.toHaveBeenCalled();
++  });
++
++  it('in the app is the file the app read, with its type', async () => {
++    where.app = true;
++    ipcFetch.mockResolvedValue(png([137, 80]));
++    const { appFile } = await images();
++    const file = await appFile(url);
++    expect(file?.type).toBe('image/png');
++    expect([...new Uint8Array(await file!.arrayBuffer())]).toEqual([137, 80]);
++    expect(ipcFetch).toHaveBeenCalledWith(url);
++  });
++
++  it.each([
++    ['answers an error', () => Promise.resolve(new Response('{}', { status: 404 }))],
++    ['fails', () => Promise.reject(new Error('no app'))],
++  ])('in the app is none when the app %s', async (_, answer) => {
++    where.app = true;
++    ipcFetch.mockImplementation(answer);
++    const { appFile } = await images();
++    expect(await appFile(url)).toBeUndefined();
++  });
++});
+diff --git a/dashboard/tests/unit/project-documents.test.ts b/dashboard/tests/unit/project-documents.test.ts
+index 0f753c4c..a01fe16d 100644
+--- a/dashboard/tests/unit/project-documents.test.ts
++++ b/dashboard/tests/unit/project-documents.test.ts
+@@ -50,11 +50,11 @@ describe('projectDocuments', () => {
+     expect(fakes.asked).toEqual([['load', 'p1', 'docs/a.md', fakes.fetch, { etag: '"e"' }]]);
+   });
+ 
+-  it('its images from the files route, none in the app', () => {
++  it('its images from the files route, in the app too, which reads it through its commands (ATM-898)', () => {
+     const source = projectDocuments('p1', () => ({}));
+     expect(source.imageUrl('docs/x.png')).toBe('files p1 docs/x.png');
+     fakes.inApp = true;
+-    expect(source.imageUrl('docs/x.png')).toBeNull();
++    expect(source.imageUrl('docs/x.png')).toBe('files p1 docs/x.png');
+   });
+ 
+   it('links to the file in its repository at the commit, with the repository read when asked', () => {
+diff --git a/dashboard/tests/unit/review-data.test.ts b/dashboard/tests/unit/review-data.test.ts
+index 28c4acd3..7a5bfc0e 100644
+--- a/dashboard/tests/unit/review-data.test.ts
++++ b/dashboard/tests/unit/review-data.test.ts
+@@ -132,13 +132,13 @@ describe('a tagged page asked for again', () => {
+ describe('a round’s side', () => {
+   const fetch = (() => Promise.resolve(new Response())) as unknown as Fetch;
+ 
+-  it('loads each file at its revision by the client given, with no images and no repository link', async () => {
++  it('loads each file at its revision by the client given, its images at that revision, no repository link', async () => {
+     const side = revisionDocuments('p1', '3fa1', fetch);
+     expect(side.id).toBe('p1@3fa1');
+     expect(side.id).not.toBe(revisionDocuments('p1', '3fa2', fetch).id);
+     expect(await side.load('a.md')).toEqual({ unchanged: false, document: {}, validators: {} });
+     expect(fakes.loads).toEqual([['p1', 'a.md', fetch, undefined, '3fa1']]);
+-    expect(side.imageUrl('img.png')).toBeNull();
++    expect(side.imageUrl('img.png')).toBe('/api/v1/projects/p1/files?path=img.png&at=3fa1');
+     expect(side.repositoryLink({} as never, { path: 'a.md', lines: null } as never)).toBeNull();
+   });
+ 
+diff --git a/docs/compmd-viewer-design.md b/docs/compmd-viewer-design.md
+index 23741897..bc85ab96 100644
+--- a/docs/compmd-viewer-design.md
++++ b/docs/compmd-viewer-design.md
+@@ -42,8 +42,10 @@ backlog tasks of §9.
+   T-284's settings, with no remote data, no packs but the plugin's (Mermaid), no component code from the document,
+   no inputs that change anything.
+ - **V5. Images render** (`![](./diagram.png)`, common in design documents): CompMD renders them as it renders any
+-  image; the dashboard points a relative one at the files route (§4), so it loads from this server. An image from
+-  anywhere else still shows its alt text (V7).
++  image; a relative one (Markdown's, a reference's, raw `<img>`'s, a font's) is resolved by the view, from the
++  document's folder, to the files route (§4), so it loads from this server: the working copy, or a review side's
++  revision; in the app, through its commands (ATM-898). One leaving the project loads nothing and shows its alt text.
++  An image from the web is CompMD's image gate's (ATM-896).
+ - **V6. Fallbacks say what happened:** a missing file ("not in the project"), one the server won't show ("can't be
+   shown here": hidden, ignored, a key file, over the cap), a project whose folder moved (the registry's missing
+   project, as today).
+@@ -143,8 +145,10 @@ layered architecture's rule that the server reads nothing itself.
+   the registry, fetched through atm's proxy under the bundle (`@compmd/registry`'s `resolvePacks` before the
+   document is processed), strict like every pack. Offline or missing, its uses show their fallbacks.
+   ([security-architecture.md](security-architecture.md), ATM-897; ADR-010.)
+-- **Images:** a relative image URL becomes the files route's URL for the resolved path (§3); `data:` stays; any other
+-  image shows its alt text (`safeTree`'s rule for task text, which stays as it is for task text).
++- **Images:** each view gets a resolver (CompMD 0.18.0's `open()` `resolve`, ATM-898): a relative destination
++  becomes the files route's URL for the path resolved from the document's folder (§3), in task text from the
++  project's root; in the app the page reads it through the app's `file` command and gives CompMD the file (`files`).
++  A path leaving the project resolves to `data:,`, which loads nothing. `data:` and web images are CompMD's.
+ - **Links:** a relative link becomes a viewer link (opened by the viewer's click handler, never by the browser);
+   web links as in task text.
+ - **Line numbers (V2a):** CompMD's tree keeps each node's source position. For `markdown`, the gutter shows each
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 1f15e923..8937cf86 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1564,13 +1564,13 @@ allows. At atm's boundary:
+   stripping and `secureLinks`' link stripping (CompMD's renderer follows a link and shows an image only by its
+   `safeUrl`, and keeps raw HTML to its own tags: atm's was the same rule a second time, which each CompMD feature
+   broke); `allowedOrigins: []` (none is CompMD's default). What stays is atm's integration, not a filter:
+-  `projectTree` makes a relative link a `#doc=` viewer link, a relative image in the viewer the files route's, and a
+-  task key a link to its task; `externalLinks` opens links out of the dashboard in a new tab without access to it.
++  `projectTree` makes a relative link a `#doc=` viewer link and a task key a link to its task (a relative image is
++  the view's resolver's since ATM-898); `externalLinks` opens links out of the dashboard in a new tab without access to it.
+ - **Images:** the page's `img-src` is `'self' data: blob: https: http:` (atm serve's, the dev server's and the app's,
+   I13), so a document's images from the web load as CompMD decides: its image gate asks the reader the first time an
+   origin is drawn (*This document wants to show images from …*), shows its alt text and a button until allowed, and
+   keeps the answer. A tracking pixel therefore needs the reader's yes for its origin. A document's relative images are
+-  ATM-898's, waiting for CompMD's per-view resolver.
++  ATM-898's (below).
+ - **Agent-facing text** (`/atm-create-tasks`' list of what renders, and the header of `atm docs compmd`): now says
+   the basics and a text's own components render and that an image from the web shows once the reader allows it.
+   Reviewed in writing (§3.3) in place of a sandbox run: it describes rendering only, asks an agent to run, fetch or
+@@ -1626,6 +1626,28 @@ their newest). No dependency added or removed, on either side. At atm's boundary
+ - **CompMD's guide for agents** is its `spec/llms.txt` at `v0.20.0`, the same as at `v0.17.0`: only the copy's
+   header names the new version.
+ 
++**A text's relative images, resolved by its view (ATM-898).** CompMD 0.18.0's `open()` takes a resolver per view, so
++atm no longer rewrites a relative image in the tree (`projectTree`'s `localImage` is gone): each view of a project's
++text resolves its relative destinations itself (`documentFolder` in `dashboard/src/lib/compmd.ts`). No entry point,
++route, command or field is added. At atm's boundary:
++- **What it reaches:** a relative image, font or file param, resolved from the document's folder (task text: the
++  project's root) by `resolvePath`, which refuses a scheme, `//host`, a backslash, a malformed `%` and a path
++  leaving the project; such a destination resolves to `data:,` and nothing is asked for. The rest go to the files route
++  (`api/v1/projects/<id>/files?path=…`, `&at=<revision>` on a review's side), whose checks are as before (images only,
++  no hidden, ignored or key file, the size cap, a revision only as a full object ID is kept). A relative link stays
++  `projectTree`'s viewer link.
++- **Where:** the document viewer (the working copy), a review's rendered sides (each at its own revision, where they
++  showed alt text), and a task's description, notes and questions (the project's working copy, from its root). Help,
++  What's new, the inbox and a review's comments get no resolver: their destinations stay as CompMD gives them.
++- **In the app:** the address is the same files route, which the page asks of the app's existing `file` command (the
++  one a review's image file uses, ATM-689) through `ipcFetch`; the bytes go to CompMD as a `Blob` (`files`) and show
++  from a `blob:` URL, which `img-src` allows (I13).
++- **The image gate:** every resolved address is on the page's own origin (a path), which CompMD's gate doesn't ask
++  about; a web image is still the gate's (ATM-896).
++- **Agent-facing text:** the create-tasks skill's line on images says a relative image shows the project's file from
++  the root, as a relative link does. It asks an agent to run, fetch or change nothing; the agent sandbox run before
++  the release PR covers it with this sprint's other skill changes.
++
+ **Three more bundled packs (ATM-791).** `@comp-markdown/wireframe` 0.1.1, `@comp-markdown/card` and
+ `@comp-markdown/columns` 0.1.0 join Mermaid in `dashboard/compmd.config.json`: pinned exactly from the lockfile, ambient,
+ strict (the default level; `imports: "listed"` unchanged, so text still imports nothing else). Packs' own release
+@@ -2038,8 +2060,8 @@ Such a PR adds the threat (with its boundary) and, if it needs one, the invarian
+   - **In-app updates** (T-483) will add an entry point that downloads and installs code: its own review when it lands
+     (blocked on the plugin, the key and the Homebrew choice).
+   - **Windows and Linux** (T-482 and later): deep links need the deep-link plugin there; I28's checks are the same.
+-  - **Accepted**: in the app a document's relative images show their alt text (T-457), and a reload on a deep page
+-    has no fallback page yet; neither reaches anything outside the window.
++  - **Accepted**: a reload on a deep page has no fallback page yet; it reaches nothing outside the window. (A
++    document's relative images, alt text in the app until ATM-898, load through the app's `file` command.)
+ - **Dependabot alert #5, `glib` < 0.20 (ATM-560, 2026-11-17):** unsound `Iterator` impls of `glib::VariantStrIter`.
+   `glib` 0.18.5 is in the build only through Tauri's Linux stack (`gtk` 0.18, the GTK 3 bindings tao, wry, webkit2gtk
+   and muda are built on). Nothing
+diff --git a/skills/atm-create-tasks/SKILL.md b/skills/atm-create-tasks/SKILL.md
+index f97981b4..3f67d9b3 100644
+--- a/skills/atm-create-tasks/SKILL.md
++++ b/skills/atm-create-tasks/SKILL.md
+@@ -252,8 +252,8 @@ Rules for task generation:
+   `:value[…]{of=(…)}`) and its basics (`::: tabs` with `::: tab {label=…}`, `::: foldable`, `::: steps`), math
+   (`$x^2$`, and `$$…$$` blocks), and code blocks highlighted by their fence's language. Raw HTML is CompMD's own short
+   list; other tags show as text. An image from the web shows once the reader allows its site (CompMD asks them); a
+-  relative image shows only in a document the viewer opens. Imports, data files and URLs don't render (their fallback
+-  text shows)
++  relative image shows the project's image file, its path from the project's root, as a relative link's is.
++  Imports, data files and URLs don't render (their fallback text shows)
+ - **The task's own data:** the dashboard puts its own frontmatter in front of every text (never write one: a text
+   starting with `---` shows it as text), which gives the text its task as `md.data.task`: its fields and atm's derived
+   values (`{{md.data.task.status}}`, `{{md.data.task.kind}}`). A list can't be written with `{{…}}`: use

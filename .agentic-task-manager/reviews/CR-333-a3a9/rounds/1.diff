@@ -1,0 +1,574 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f4f73aab..0752ea3b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -46,6 +46,13 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+   what it is (without _click for details_), opening nothing; _Advanced_, the buttons that open their details, as
+   before. A new user's are basic; _Show everything_ makes them advanced. Kept with the rest as `pills`, read
+   leniently: a style this atm doesn't name is basic.
++- **Print / Save as PDF from the document viewer** (ATM-909): the viewer's and a document's page's _Print_ opens the
++  system's print dialog, whose Save as PDF makes the file, for the document as CompMD drew it. Its print styles
++  (`@media print`, the viewer marked `data-print-root`, `documents/print.ts`) show the document alone, in its page style,
++  without the shell, the panels or the viewer's toolbar, at its own size whatever the zoom, over as many pages as it
++  takes; diagrams, code, images and table rows aren't cut across pages, nor a heading parted from what follows. The page
++  is in light mode while the dialog is up, so a dark page doesn't print light text, and is put back after. In the app,
++  the new command `print_window` opens the dialog (WKWebView prints nothing for `window.print()`).
+ 
+ ### Changed
+ 
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index 28468418..45fddc72 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -6,8 +6,8 @@ The short version, for people using atm. The full list of changes, for developer
+ 
+ - Choose what you see: Customize… in the ⋯ menu picks the tabs projects and All Projects show, in your order, the
+   chips on task cards, and the header's progress and activity pills.
+-- A link to a tab you don't show still opens it, with Add to my tabs beside it.
+-- Your choice follows you: the same in the app and every browser.
++- Your choices follow you to the app and every browser, and a link to a tab you don't show still opens it.
++- Print a document, or save it as a PDF, from the document viewer.
+ - Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.
+ - Check for Updates always answers now, and offers an update even if you said Not now to it before.
+ - A review's Final view holds still: long files no longer blink and redraw while the review updates.
+diff --git a/app/src-tauri/build.rs b/app/src-tauri/build.rs
+index b6772d97..81f1a2b1 100644
+--- a/app/src-tauri/build.rs
++++ b/app/src-tauri/build.rs
+@@ -78,6 +78,7 @@ fn main() {
+         "menu",
+         "menu_state",
+         "minimize",
++        "print_window",
+         "toggle_maximize",
+         "close_window",
+         "start_dragging",
+diff --git a/app/src-tauri/capabilities/main.json b/app/src-tauri/capabilities/main.json
+index 40bc47ca..af2ab021 100644
+--- a/app/src-tauri/capabilities/main.json
++++ b/app/src-tauri/capabilities/main.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "../gen/schemas/desktop-schema.json",
+   "identifier": "main",
+-  "description": "The app's windows (main, and window-<n> it opens, T-511): the app's own commands, the reads (and their subscriptions), connecting agents, installing an update and writing to a project's reviews (as the user, ATM-572) and its inbox (as the user, ATM-761) and the user's workspaces (ATM-840) and customization (ATM-903) on the user's action, the window's own shell, title and a new window at one of the dashboard's pages, its tabs kept for the next start (and a Reload of its page) and what needs the user (the app's badge and notifications, which the app sends itself) and an external link in the user's browser (open-url, which checks it) and the system's folder dialog (choose-folder), nothing else (no core or plugin APIs: the updater only through the app's two commands, the opener only through open-url, the dialog only through choose-folder)",
++  "description": "The app's windows (main, and window-<n> it opens, T-511): the app's own commands, the reads (and their subscriptions), connecting agents, installing an update and writing to a project's reviews (as the user, ATM-572) and its inbox (as the user, ATM-761) and the user's workspaces (ATM-840) and customization (ATM-903) on the user's action, the window's own shell, title, print dialog (ATM-909) and a new window at one of the dashboard's pages, its tabs kept for the next start (and a Reload of its page) and what needs the user (the app's badge and notifications, which the app sends itself) and an external link in the user's browser (open-url, which checks it) and the system's folder dialog (choose-folder), nothing else (no core or plugin APIs: the updater only through the app's two commands, the opener only through open-url, the dialog only through choose-folder)",
+   "windows": ["main", "window-*"],
+   "permissions": [
+     "allow-version",
+@@ -67,6 +67,7 @@
+     "allow-menu",
+     "allow-menu-state",
+     "allow-minimize",
++    "allow-print-window",
+     "allow-toggle-maximize",
+     "allow-close-window",
+     "allow-start-dragging",
+diff --git a/app/src-tauri/src/integration_tests.rs b/app/src-tauri/src/integration_tests.rs
+index 3781a025..58228614 100644
+--- a/app/src-tauri/src/integration_tests.rs
++++ b/app/src-tauri/src/integration_tests.rs
+@@ -1427,6 +1427,7 @@ fn the_window_commands_act_on_the_calling_window() {
+         tauri::generate_handler![
+             set_title,
+             minimize,
++            print_window,
+             toggle_maximize,
+             start_dragging,
+             close_window
+@@ -1439,6 +1440,7 @@ fn the_window_commands_act_on_the_calling_window() {
+     for (command, args) in [
+         ("set_title", json!({"title": "App\n(2)"})),
+         ("minimize", json!({})),
++        ("print_window", json!({})),
+         ("toggle_maximize", json!({})),
+         ("start_dragging", json!({})),
+         ("close_window", json!({})),
+diff --git a/app/src-tauri/src/lib.rs b/app/src-tauri/src/lib.rs
+index c25990ad..4dbf4780 100644
+--- a/app/src-tauri/src/lib.rs
++++ b/app/src-tauri/src/lib.rs
+@@ -49,7 +49,9 @@ use updates::check::check_update;
+ use updates::install::install_update;
+ use updates::restart::restart_app;
+ use windows::maximize::toggle_maximize;
+-use windows::{close_window, minimize, open_window, set_title, shell, start_dragging};
++use windows::{
++    close_window, minimize, open_window, print_window, set_title, shell, start_dragging,
++};
+ 
+ /// `mutex`, locked: a lock a panicking thread left poisoned is taken as it is, as the app's state is never left half
+ /// changed by a panic (ATM-682: the one way the app locks).
+@@ -144,6 +146,7 @@ macro_rules! app_commands {
+             menu::<$runtime>,
+             menu_state::<$runtime>,
+             minimize::<$runtime>,
++            print_window::<$runtime>,
+             toggle_maximize::<$runtime>,
+             close_window::<$runtime>,
+             start_dragging::<$runtime>,
+diff --git a/app/src-tauri/src/windows.rs b/app/src-tauri/src/windows.rs
+index 78e76954..84886eeb 100644
+--- a/app/src-tauri/src/windows.rs
++++ b/app/src-tauri/src/windows.rs
+@@ -138,6 +138,18 @@ pub async fn close_window<R: Runtime>(window: WebviewWindow<R>) -> Result<(), Ap
+     Ok(window.close()?)
+ }
+ 
++/// Print the calling window's page through the system's print dialog, whose Save as PDF makes a file (the document
++/// viewer's Print / Save as PDF, ATM-909): the page's own `window.print()` does nothing in `WKWebView`, and Tauri's
++/// print is a core permission the page doesn't have (I25). What it prints is the page's to say, by its print styles.
++///
++/// # Errors
++/// When the window can't.
++#[tauri::command]
++#[specta::specta]
++pub async fn print_window<R: Runtime>(window: WebviewWindow<R>) -> Result<(), AppError> {
++    Ok(window.print()?)
++}
++
+ /// Start dragging the calling window (a mouse-down on its bars outside their controls): the app's own command, as
+ /// Tauri's drag region needs a core permission the page doesn't have (I25).
+ ///
+diff --git a/app/src-tauri/src/windows/tests.rs b/app/src-tauri/src/windows/tests.rs
+index fbe2d23b..447ceb74 100644
+--- a/app/src-tauri/src/windows/tests.rs
++++ b/app/src-tauri/src/windows/tests.rs
+@@ -127,6 +127,7 @@ fn the_pages_window_commands_reach_its_window() {
+     let app = app_with(&[MAIN]);
+     let window = app.get_webview_window(MAIN).expect("main");
+     assert_eq!(block_on(minimize(window.clone())), Ok(()));
++    assert_eq!(block_on(print_window(window.clone())), Ok(()));
+     focus(&window);
+     assert_eq!(block_on(maximize::toggle_maximize(window.clone())), Ok(()));
+     assert_eq!(block_on(start_dragging(window.clone())), Ok(()));
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index d86189ca..48a32fb6 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -7471,3 +7471,54 @@ a.project-card-pr {
+ .project-card .muted {
+   color: var(--text-muted);
+ }
++
++/* Print / Save as PDF (ATM-909, documents/print.ts): the document viewer marked data-print-root alone, as CompMD drew
++   it in its page style; everything else, the shell, the panels and the viewer's own toolbar, left out. The viewer and
++   what holds it lose their window: no fixed place, size, scroll or zoom, so the document runs over as many pages as
++   it takes. Diagrams, code, images and table rows aren't cut across pages, nor a heading parted from what follows */
++@media print {
++  :root:has([data-print-root]) body :not(:has([data-print-root]), [data-print-root], [data-print-root] *) {
++    display: none !important;
++  }
++  :root:has([data-print-root]),
++  :root:has([data-print-root]) body,
++  :root:has([data-print-root]) :has([data-print-root]),
++  [data-print-root],
++  [data-print-root] :is(.doc-body, .doc-zoom-frame, .doc-zoom-paper) {
++    display: block !important;
++    position: static !important;
++    inset: auto !important;
++    width: auto !important;
++    max-width: none !important;
++    height: auto !important;
++    min-height: 0 !important;
++    max-height: none !important;
++    margin: 0 !important;
++    padding: 0 !important;
++    overflow: visible !important;
++    transform: none !important;
++    border: none !important;
++    border-radius: 0 !important;
++    box-shadow: none !important;
++  }
++  :root:has([data-print-root]) :has([data-print-root]) {
++    background: none !important;
++  }
++  [data-print-root] :is(.doc-titlebar, .doc-toc, .doc-find, .doc-note, .doc-grip, .doc-line-mark) {
++    display: none !important;
++  }
++  [data-print-root] :is(pre, figure, img, svg, iframe, blockquote, tr) {
++    break-inside: avoid;
++  }
++  [data-print-root] :is(h1, h2, h3, h4, h5, h6) {
++    break-after: avoid;
++    break-inside: avoid;
++  }
++  [data-print-root] thead {
++    display: table-header-group;
++  }
++  [data-print-root] :is(p, li) {
++    orphans: 3;
++    widows: 3;
++  }
++}
+diff --git a/dashboard/src/lib/api/shell.ts b/dashboard/src/lib/api/shell.ts
+index f274c8fd..6fc292f3 100644
+--- a/dashboard/src/lib/api/shell.ts
++++ b/dashboard/src/lib/api/shell.ts
+@@ -41,7 +41,9 @@ export async function setWindowTitle(title: string): Promise<void> {
+ }
+ 
+ /** One of the window commands (T-513): on the calling window; a failure is only logged */
+-async function windowCommand(command: 'minimize' | 'toggle_maximize' | 'close_window' | 'start_dragging') {
++async function windowCommand(
++  command: 'minimize' | 'toggle_maximize' | 'close_window' | 'start_dragging' | 'print_window',
++) {
+   try {
+     await invoke(command);
+   } catch (e) {
+@@ -54,6 +56,8 @@ export const minimizeWindow = () => windowCommand('minimize');
+ export const toggleMaximizeWindow = () => windowCommand('toggle_maximize');
+ export const closeWindow = () => windowCommand('close_window');
+ export const startDragging = () => windowCommand('start_dragging');
++/** The system's print dialog for the window's page (ATM-909): `window.print()` does nothing in the app's WKWebView */
++export const printWindow = () => windowCommand('print_window');
+ 
+ /** What a mouse-down on a bar does: a drag, or a double click maximizing, unless it is on one of the bar's controls or
+  * outside the bar's own band. A popover the bar holds (a review's Submit form, ATM-863) is drawn below it: a press
+diff --git a/dashboard/src/lib/documents/DocumentViewer.svelte b/dashboard/src/lib/documents/DocumentViewer.svelte
+index a2441914..3d66d7e6 100644
+--- a/dashboard/src/lib/documents/DocumentViewer.svelte
++++ b/dashboard/src/lib/documents/DocumentViewer.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { untrack, type Snippet } from 'svelte';
+-  import type { Validators } from '../api/http';
++  import { inApp, type Validators } from '../api/http';
++  import { printWindow } from '../api/shell';
+   import {
+     clampGeometry,
+     defaultGeometry,
+@@ -22,6 +23,7 @@
+   import { latest } from '../latest';
+   import type { DocumentRefresh, DocumentSource } from './source';
+   import DocumentPage from './DocumentPage.svelte';
++  import { printDocument } from './print';
+   import Icon from '../ui/Icon.svelte';
+   import FindBar from '../ui/FindBar.svelte';
+   import { findAll, markMatches, stepped } from '../find';
+@@ -491,6 +493,13 @@
+     foundAt = stepped(foundAt, found.length, step);
+     showFound();
+   }
++  // Print / Save as PDF (ATM-909): this viewer's document alone, as CompMD drew it, through the system's print dialog
++  // (documents/print.ts; in the app its own command, as WKWebView prints nothing for the page)
++  function print() {
++    const viewer = pageEl?.closest<HTMLElement>('.doc-viewer');
++    if (!viewer) return;
++    void printDocument(viewer, { root: document.documentElement, view: window, ...(inApp ? { printWindow } : {}) });
++  }
+   function closeFind() {
+     finding = false;
+     found = [];
+@@ -727,6 +736,15 @@
+             onclick={() => setFit('page')}><Icon name="scan" size={13} /></button
+           >
+         </div>
++        {#if doc}
++          <button
++            class="doc-action"
++            id="doc-print"
++            title="Print the document, or save it as a PDF from the print dialog"
++            aria-label="Print / Save as PDF"
++            onclick={print}><Icon name="printer" size={14} />Print</button
++          >
++        {/if}
+         <button class="doc-action" id="doc-copy" title="Copy the path" onclick={copyPath}
+           ><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Copied' : 'Copy path'}</button
+         >
+diff --git a/dashboard/src/lib/documents/print.ts b/dashboard/src/lib/documents/print.ts
+new file mode 100644
+index 00000000..da649239
+--- /dev/null
++++ b/dashboard/src/lib/documents/print.ts
+@@ -0,0 +1,36 @@
++// Print / Save as PDF from the document viewer (ATM-909): the system's print dialog, whose Save as PDF makes the file,
++// for the document as CompMD drew it. The viewer printed is marked `data-print-root`, and the print styles (app.css,
++// `@media print`) then show it alone: no shell, panels or toolbar, its page style kept. The page is in light mode while
++// the dialog is up (a dark page would print light text on white paper; CompMD's frames follow the mode too), and both
++// are put back once the printing is over: when the page says so (`afterprint`), or at the page's next click or key,
++// which the dialog holds back while it is up (the app's dialog may not say when it closes).
++
++/** What printing reads and changes of the page: its root (the mode) and its window (the dialog, its events) */
++export interface PrintPage {
++  root: HTMLElement;
++  view: Pick<Window, 'print' | 'addEventListener' | 'removeEventListener' | 'requestAnimationFrame'>;
++  /** The app's print command (`print_window`), in the app; the browser's own dialog otherwise */
++  printWindow?: () => Promise<void>;
++}
++
++const OVER = ['afterprint', 'pointerdown', 'keydown'] as const;
++
++/** Print `target`, a document viewer, alone: nothing while another print is being made */
++export async function printDocument(target: HTMLElement, page: PrintPage): Promise<void> {
++  const { root, view } = page;
++  if (root.querySelector('[data-print-root]')) return;
++  const mode = root.dataset.mode;
++  target.dataset.printRoot = '';
++  root.dataset.mode = 'light';
++  const restore = () => {
++    for (const type of OVER) view.removeEventListener(type, restore, true);
++    delete target.dataset.printRoot;
++    if (mode === undefined) delete root.dataset.mode;
++    else root.dataset.mode = mode;
++  };
++  for (const type of OVER) view.addEventListener(type, restore, true);
++  // The light mode drawn (and told to CompMD's frames) before the dialog takes its picture
++  await new Promise<void>((done) => view.requestAnimationFrame(() => view.requestAnimationFrame(() => done())));
++  if (page.printWindow) await page.printWindow();
++  else view.print();
++}
+diff --git a/dashboard/src/lib/ui/Icon.svelte b/dashboard/src/lib/ui/Icon.svelte
+index aeebcc84..565a26d5 100644
+--- a/dashboard/src/lib/ui/Icon.svelte
++++ b/dashboard/src/lib/ui/Icon.svelte
+@@ -50,6 +50,7 @@
+     Pencil,
+     Play,
+     Plus,
++    Printer,
+     Radio,
+     RefreshCw,
+     Reply,
+@@ -118,6 +119,7 @@
+     pause: Pause,
+     pencil: Pencil,
+     play: Play,
++    printer: Printer,
+     plus: Plus,
+     radio: Radio,
+     'refresh-cw': RefreshCw,
+diff --git a/dashboard/tests/e2e/documents.spec.ts b/dashboard/tests/e2e/documents.spec.ts
+index 1091a42e..f31447c6 100644
+--- a/dashboard/tests/e2e/documents.spec.ts
++++ b/dashboard/tests/e2e/documents.spec.ts
+@@ -156,6 +156,55 @@ test.describe('the document viewer', () => {
+     expect([Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]).toEqual([0, 0, 600, 700]);
+   });
+ 
++  // ATM-909: the print styles show the document alone, in light mode, as wide as the paper and at its own size; the
++  // dialog itself is the browser's (stubbed here: what the page was when it opened is recorded)
++  test(
++    'Print / Save as PDF: the document alone, light, unzoomed; after printing the page is as it was',
++    { tag: '@webkit' },
++    async ({ page, tasksServer }) => {
++      await openWithDocument(page, tasksServer);
++      await page.evaluate(() => {
++        document.documentElement.dataset.mode = 'dark';
++        window.print = () => {
++          (window as unknown as { printedAs: unknown }).printedAs = {
++            mode: document.documentElement.dataset.mode,
++            marked: !!document.querySelector('#doc-viewer[data-print-root]'),
++          };
++        };
++      });
++      await page.locator('#doc-zoom-in').click();
++      await page.getByRole('button', { name: 'Print / Save as PDF' }).click();
++      await expect
++        .poll(() => page.evaluate(() => (window as unknown as { printedAs: unknown }).printedAs))
++        .toEqual({ mode: 'light', marked: true });
++
++      await page.emulateMedia({ media: 'print' });
++      // The document's text, nothing of the shell, the task list or the viewer's toolbar
++      await expect(viewer(page).locator('.compmd-page h2')).toBeVisible();
++      for (const hidden of ['header.topbar', '#graph-section', '#doc-titlebar, .doc-titlebar', '#doc-grip'])
++        await expect(page.locator(hidden).first(), hidden).toBeHidden();
++      const shown = await page.evaluate(() => {
++        const viewer = document.querySelector<HTMLElement>('#doc-viewer')!;
++        const paper = viewer.querySelector<HTMLElement>('.doc-zoom-paper')!;
++        return {
++          position: getComputedStyle(viewer).position,
++          overflow: getComputedStyle(viewer.querySelector('.doc-body')!).overflowY,
++          transform: getComputedStyle(paper).transform,
++          // Its height its own: not the window's
++          tall:
++            viewer.getBoundingClientRect().height >= viewer.querySelector('.doc-page')!.getBoundingClientRect().height,
++        };
++      });
++      expect(shown).toEqual({ position: 'static', overflow: 'visible', transform: 'none', tall: true });
++
++      // Printed: the page as it was
++      await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
++      await expect(viewer(page)).not.toHaveAttribute('data-print-root');
++      expect(await page.evaluate(() => document.documentElement.dataset.mode)).toBe('dark');
++      await expect(page.locator('header.topbar')).toBeVisible();
++    },
++  );
++
+   test('Copy path copies the path, with the lines from the link', async ({ page, tasksServer, context }) => {
+     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+     await openWithDocument(page, tasksServer, 'doc=docs/design.md:L3-L5');
+diff --git a/dashboard/tests/unit/DocumentViewer.component.test.ts b/dashboard/tests/unit/DocumentViewer.component.test.ts
+index 873113d5..0e085cd6 100644
+--- a/dashboard/tests/unit/DocumentViewer.component.test.ts
++++ b/dashboard/tests/unit/DocumentViewer.component.test.ts
+@@ -9,6 +9,15 @@ import type { DocumentSource } from '../../src/lib/documents/source';
+ // document link do through its handlers
+ const loadCompmd = vi.hoisted(() => vi.fn());
+ vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
++// Printing is its own module's (documents/print.ts): recorded, with whether the page is the app's
++const printing = vi.hoisted(() => ({ inApp: false, printDocument: vi.fn(async () => {}) }));
++vi.mock('../../src/lib/documents/print', () => ({ printDocument: printing.printDocument }));
++vi.mock('../../src/lib/api/http', async (actual) => ({
++  ...(await actual()),
++  get inApp() {
++    return printing.inApp;
++  },
++}));
+ 
+ const file = (path: string, text: string): ProjectDocument => ({
+   path,
+@@ -75,6 +84,43 @@ describe('DocumentViewer, with a source of its own', () => {
+     expect(on.onclose).toHaveBeenCalledOnce();
+   });
+ 
++  // ATM-909: Print / Save as PDF prints this viewer, through the browser's dialog or, in the app, its own command
++  it('Print / Save as PDF prints this viewer: the browser’s dialog, or the app’s print command', async () => {
++    vi.spyOn(console, 'error').mockImplementation(() => {});
++    loadCompmd.mockRejectedValue(new Error('no CompMD in this test'));
++    for (const app of [false, true]) {
++      printing.inApp = app;
++      printing.printDocument.mockClear();
++      const { unmount } = render(DocumentViewer, {
++        source: roundSource({ 'docs/plan.md': '# The plan\n\nShip it.' }),
++        ref: { path: 'docs/plan.md' },
++        refresh: { every: null, reloadedAt: 0 },
++        ...handlers(),
++      });
++      await screen.findByText(/Ship it\./);
++      const button = screen.getByRole('button', { name: 'Print / Save as PDF' });
++      await fireEvent.click(button);
++      expect(printing.printDocument).toHaveBeenCalledOnce();
++      const [viewer, page] = printing.printDocument.mock.calls[0] as unknown as [HTMLElement, Record<string, unknown>];
++      expect(viewer).toBe(document.querySelector('#doc-viewer'));
++      expect(page.root).toBe(document.documentElement);
++      expect(page.view).toBe(window);
++      expect(typeof page.printWindow, `in the app: ${app}`).toBe(app ? 'function' : 'undefined');
++      unmount();
++    }
++    printing.inApp = false;
++  });
++
++  it('nothing to print before the document is there', () => {
++    render(DocumentViewer, {
++      source: { ...roundSource({}), load: () => new Promise<DocumentResult>(() => {}) },
++      ref: { path: 'docs/plan.md' },
++      refresh: { every: null, reloadedAt: 0 },
++      ...handlers(),
++    });
++    expect(document.querySelector('#doc-print')).toBeNull();
++  });
++
+   // Hakan, CR-228: in the app every reload answers the document whole (the viewer keeps the one shown when it is the
+   // same, so the page isn't drawn again; jsdom draws no layout, so that part is the app's to see)
+   it('a reload answering the same document keeps it shown; a changed one is shown', async () => {
+diff --git a/dashboard/tests/unit/print.test.ts b/dashboard/tests/unit/print.test.ts
+new file mode 100644
+index 00000000..5ae85e91
+--- /dev/null
++++ b/dashboard/tests/unit/print.test.ts
+@@ -0,0 +1,85 @@
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import { printDocument, type PrintPage } from '../../src/lib/documents/print';
++
++// Print / Save as PDF (lib/documents/print.ts, ATM-909): the page's root, the viewer printed and the window are fakes:
++// what printing marks, which dialog it opens, and that it puts the page back when the printing is over
++
++/** An element as printing reads it: its data attributes */
++const element = () => ({ dataset: {} as DOMStringMap });
++type Fake = ReturnType<typeof element>;
++
++let root: Fake & { querySelector: (s: string) => Fake | null };
++let viewer: Fake;
++let view: EventTarget & { print: ReturnType<typeof vi.fn>; requestAnimationFrame: (f: FrameRequestCallback) => number };
++/** What the page showed when the dialog opened */
++let atDialog: { mode: string | undefined; marked: boolean } | null;
++
++function page(extra: Partial<PrintPage> = {}): PrintPage {
++  return { root: root as unknown as HTMLElement, view: view as unknown as PrintPage['view'], ...extra };
++}
++const opened = () => ({ mode: root.dataset.mode, marked: viewer.dataset.printRoot !== undefined });
++
++beforeEach(() => {
++  viewer = element();
++  root = Object.assign(element(), {
++    querySelector: (selector: string) =>
++      selector === '[data-print-root]' && viewer.dataset.printRoot !== undefined ? viewer : null,
++  });
++  root.dataset.mode = 'dark';
++  atDialog = null;
++  view = Object.assign(new EventTarget(), {
++    print: vi.fn(() => {
++      atDialog = opened();
++    }),
++    requestAnimationFrame: (f: FrameRequestCallback) => {
++      queueMicrotask(() => f(0));
++      return 0;
++    },
++  });
++});
++
++describe('printDocument', () => {
++  it('opens the browser’s dialog with the viewer marked and the page light, then puts it back after printing', async () => {
++    await printDocument(viewer as unknown as HTMLElement, page());
++    expect(view.print).toHaveBeenCalledOnce();
++    expect(atDialog).toEqual({ mode: 'light', marked: true });
++    // Until the page says the printing is over
++    expect(opened()).toEqual({ mode: 'light', marked: true });
++    view.dispatchEvent(new Event('afterprint'));
++    expect(opened()).toEqual({ mode: 'dark', marked: false });
++  });
++
++  it('in the app, its own print command, not the page’s; put back at the next click or key', async () => {
++    for (const next of ['pointerdown', 'keydown']) {
++      const printWindow = vi.fn(async () => {
++        atDialog = opened();
++      });
++      await printDocument(viewer as unknown as HTMLElement, page({ printWindow }));
++      expect(printWindow).toHaveBeenCalledOnce();
++      expect(view.print).not.toHaveBeenCalled();
++      expect(atDialog).toEqual({ mode: 'light', marked: true });
++      view.dispatchEvent(new Event(next));
++      expect(opened(), next).toEqual({ mode: 'dark', marked: false });
++    }
++  });
++
++  it('a page without a mode set is left without one', async () => {
++    delete root.dataset.mode;
++    await printDocument(viewer as unknown as HTMLElement, page());
++    view.dispatchEvent(new Event('afterprint'));
++    expect('mode' in root.dataset).toBe(false);
++  });
++
++  it('nothing while another print is being made; once put back, the next one prints', async () => {
++    await printDocument(viewer as unknown as HTMLElement, page());
++    await printDocument(viewer as unknown as HTMLElement, page());
++    expect(view.print).toHaveBeenCalledOnce();
++    view.dispatchEvent(new Event('afterprint'));
++    // Put back once: a later event changes nothing
++    root.dataset.mode = 'dark';
++    view.dispatchEvent(new Event('keydown'));
++    expect(root.dataset.mode).toBe('dark');
++    await printDocument(viewer as unknown as HTMLElement, page());
++    expect(view.print).toHaveBeenCalledTimes(2);
++  });
++});
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index ca548f18..06c7ddf0 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1003,6 +1003,14 @@ from the menu or the app. The Go menu's names are the workspace's projects' (fro
+ and the page draws their buttons and the menus (from `menu`); on macOS the configuration's overlay title bar keeps the
+ system's buttons.
+ 
++**Print / Save as PDF (ATM-909).** One new command, **`print_window`**, on the calling window only and taking nothing
++(I25): it opens the system's print dialog for the window's page (Tauri's `print`, whose core permission the page
++doesn't get; WKWebView prints nothing for the page's own `window.print()`). What is printed is the page as its print
++styles show it (the document viewer's document alone); the file a Save as PDF makes is written by the system's dialog,
++where the user chooses, never by atm or the page. The browser's dashboard prints through the browser's own dialog.
++Checked by `the_window_commands_act_on_the_calling_window` (`app/src-tauri/src/integration_tests.rs`) and the
++capability's test.
++
+ **Windows come back, the badge and notifications (T-518, T-520, `app/src-tauri/src/session.rs`, `badge.rs`).**
+ Three new commands, each on the calling window only (I25), one new file, the app's own, and one new plugin:
+ 

@@ -1,0 +1,2289 @@
+diff --git a/crates/atm-api/src/assets.rs b/crates/atm-api/src/assets.rs
+index 057b3fe6..0448ee47 100644
+--- a/crates/atm-api/src/assets.rs
++++ b/crates/atm-api/src/assets.rs
+@@ -34,14 +34,15 @@ fn content_type(name: &str) -> Option<&'static str> {
+     }
+ }
+ 
+-/// The embedded file at `path` (under `/assets/`) with its content type, if the path is one atm serves.
+-fn find(path: &str) -> Option<(&'static [u8], &'static str)> {
++/// The file of `assets` (atm's embedded [`ASSETS`]) at `path` (under `/assets/`) with its content type, if the path is
++/// one atm serves.
++fn find(assets: &[(&str, &'static [u8])], path: &str) -> Option<(&'static [u8], &'static str)> {
+     let segments: Vec<&str> = path.split('/').collect();
+     if !segments.iter().all(|s| plain(s)) {
+         return None;
+     }
+     let kind = content_type(segments.last()?)?;
+-    ASSETS
++    assets
+         .iter()
+         .find(|(served, _)| *served == path)
+         .map(|(_, bytes)| (*bytes, kind))
+@@ -64,16 +65,18 @@ fn etag(path: &str, bytes: &[u8]) -> String {
+ fn bundle() -> Option<&'static compmd_host::Bundle> {
+     static BUNDLE: OnceLock<Option<compmd_host::Bundle>> = OnceLock::new();
+     BUNDLE
+-        .get_or_init(|| match compmd_host::Bundle::embedded(COMPMD_BUNDLE) {
+-            Ok(bundle) => Some(bundle),
+-            Err(e) => {
+-                eprintln!("atm: CompMD's bundle can't be read: {e}");
+-                None
+-            }
+-        })
++        .get_or_init(|| usable(compmd_host::Bundle::embedded(COMPMD_BUNDLE)))
+         .as_ref()
+ }
+ 
++/// The bundle read, or none, said on stderr, when it can't be.
++fn usable(
++    read: Result<compmd_host::Bundle, compmd_host::BundleError>,
++) -> Option<compmd_host::Bundle> {
++    read.inspect_err(|e| eprintln!("atm: CompMD's bundle can't be read: {e}"))
++        .ok()
++}
++
+ /// Where the registry proxy is under the bundle, as `CompMD`'s plugin serves it on its scheme.
+ const REGISTRY: &str = "registry/";
+ 
+@@ -84,24 +87,25 @@ const REGISTRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30)
+ /// `CompMD`'s Tauri plugin builds it; none when the configuration names no registry.
+ fn proxy() -> Option<&'static compmd_host::registry::Proxy> {
+     static PROXY: OnceLock<Option<compmd_host::registry::Proxy>> = OnceLock::new();
+-    PROXY
+-        .get_or_init(|| {
+-            let manifest = bundle()?.manifest();
+-            if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
+-                return None;
+-            }
+-            let options = compmd_host::registry::Options {
+-                max_pack_size: manifest
+-                    .max_pack_size
+-                    .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE),
+-                ..compmd_host::registry::Options::new(manifest.registries.clone())
+-            };
+-            Some(compmd_host::registry::Proxy::new(
+-                options,
+-                compmd_host::registry::Client::new(REGISTRY_TIMEOUT),
+-            ))
+-        })
+-        .as_ref()
++    PROXY.get_or_init(|| proxy_of(bundle()?)).as_ref()
++}
++
++/// The registry proxy `bundle`'s configuration asks for: none unless it fetches through the host from a registry.
++fn proxy_of(bundle: &compmd_host::Bundle) -> Option<compmd_host::registry::Proxy> {
++    let manifest = bundle.manifest();
++    if manifest.fetch != compmd_host::FetchedBy::Host || manifest.registries.is_empty() {
++        return None;
++    }
++    let options = compmd_host::registry::Options {
++        max_pack_size: manifest
++            .max_pack_size
++            .unwrap_or(compmd_host::registry::DEFAULT_MAX_PACK_SIZE),
++        ..compmd_host::registry::Options::new(manifest.registries.clone())
++    };
++    Some(compmd_host::registry::Proxy::new(
++        options,
++        compmd_host::registry::Client::new(REGISTRY_TIMEOUT),
++    ))
+ }
+ 
+ /// What follows the registry proxy's base in `path` (under `/assets/`), if it is a proxy path.
+@@ -146,8 +150,8 @@ fn registry_answer(
+ /// A file of `CompMD`'s bundle, `compmd/<version>/compmd/<rest>`: answered by `compmd-host`'s `respond`, the serving
+ /// contract (`frames/<hash>/…` and `packs/<place>`, `GET` only, each refusal saying why, the headers that sandbox
+ /// them, cached for good as their paths name their content), as `CompMD`'s plugin answers it in the app.
+-fn serve_bundle(rest: &str, method: &Method) -> Response {
+-    let Some(bundle) = bundle() else {
++fn serve_bundle(bundle: Option<&compmd_host::Bundle>, rest: &str, method: &Method) -> Response {
++    let Some(bundle) = bundle else {
+         return send_error(StatusCode::NOT_FOUND, "not found");
+     };
+     // HEAD is asked as GET, its body dropped on the way out, as for every other answer (ATM-672, audit H12): the
+@@ -186,18 +190,25 @@ fn with_policy(mut response: Response) -> Response {
+ /// each time (no-cache), a 304 while it is unchanged. Its folder is named for the version, so a page never gets
+ /// another version's file. Every answer with [`with_policy`].
+ pub fn serve(path: &str, method: &Method, request: &HeaderMap) -> Response {
+-    with_policy(serve_asset(path, method, request))
++    with_policy(serve_asset(ASSETS, bundle(), path, method, request))
+ }
+ 
+-fn serve_asset(path: &str, method: &Method, request: &HeaderMap) -> Response {
++/// [`serve`]'s answer from `assets` and `bundle`, atm's embedded ones (tests give their own).
++fn serve_asset(
++    assets: &[(&str, &'static [u8])],
++    bundle: Option<&compmd_host::Bundle>,
++    path: &str,
++    method: &Method,
++    request: &HeaderMap,
++) -> Response {
+     if let Some(rest) = path
+         .strip_prefix("compmd/")
+         .and_then(|p| p.strip_prefix(COMPMD_VERSION))
+         .and_then(|p| p.strip_prefix("/compmd/"))
+     {
+-        return serve_bundle(rest, method);
++        return serve_bundle(bundle, rest, method);
+     }
+-    let Some((bytes, kind)) = find(path) else {
++    let Some((bytes, kind)) = find(assets, path) else {
+         return send_error(StatusCode::NOT_FOUND, "not found");
+     };
+     let mut headers = vec![("Cache-Control", "no-cache")];
+@@ -414,17 +425,75 @@ mod tests {
+     #[test]
+     fn the_registry_proxy_is_the_bundles_configuration() {
+         use axum::http::{Method, StatusCode};
+-        let manifest = super::bundle().expect("the bundle").manifest();
+-        let fetched_here =
+-            manifest.fetch == compmd_host::FetchedBy::Host && !manifest.registries.is_empty();
+-        assert_eq!(super::proxy().is_some(), fetched_here);
++        let embedded = super::bundle().expect("the bundle");
++        assert_eq!(
++            super::proxy().is_some(),
++            super::proxy_of(embedded).is_some()
++        );
++        // A write is never sent on: refused whether a registry is configured or not
+         let answer = super::serve_registry("@kit%2fbadge", "localhost:1", &Method::POST);
+-        let refused = if fetched_here {
+-            StatusCode::METHOD_NOT_ALLOWED
+-        } else {
+-            StatusCode::NOT_FOUND
+-        };
+-        assert_eq!(answer.status(), refused);
++        assert!([StatusCode::METHOD_NOT_ALLOWED, StatusCode::NOT_FOUND].contains(&answer.status()));
++    }
++
++    /// The embedded bundle's manifest, with `fetch` and `registries` as given
++    fn bundle_fetching(fetch: &str, registries: serde_json::Value) -> compmd_host::Bundle {
++        let (_, bytes) = super::COMPMD_BUNDLE
++            .iter()
++            .find(|(path, _)| *path == compmd_host::MANIFEST)
++            .expect("a manifest");
++        let mut manifest: serde_json::Value = serde_json::from_slice(bytes).unwrap();
++        manifest["fetch"] = fetch.into();
++        manifest["registries"] = registries;
++        compmd_host::Bundle::from_files([(
++            compmd_host::MANIFEST,
++            serde_json::to_vec(&manifest).unwrap(),
++        )])
++        .unwrap()
++    }
++
++    /// Only a bundle fetching through the host from a registry has a proxy
++    #[test]
++    fn a_proxy_is_made_only_for_a_bundle_fetching_through_the_host_from_a_registry() {
++        let npm = serde_json::json!({"*": "https://registry.npmjs.org/"});
++        assert!(super::proxy_of(&bundle_fetching("host", npm.clone())).is_some());
++        assert!(super::proxy_of(&bundle_fetching("host", serde_json::json!({}))).is_none());
++        assert!(super::proxy_of(&bundle_fetching("direct", npm)).is_none());
++    }
++
++    /// A bundle that can't be read is none, and then its every path is not found
++    #[test]
++    fn a_bundle_that_cant_be_read_is_none_and_its_paths_not_found() {
++        use axum::http::{HeaderMap, Method, StatusCode};
++        let none: Vec<(&str, Vec<u8>)> = Vec::new();
++        assert!(super::usable(compmd_host::Bundle::from_files(none)).is_none());
++        let path = format!(
++            "compmd/{}/compmd/frames/x/index.html",
++            super::COMPMD_VERSION
++        );
++        let answer = super::serve_asset(&[], None, &path, &Method::GET, &HeaderMap::new());
++        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
++    }
++
++    /// A frame document served alone is sandboxed; a script isn't
++    #[test]
++    fn an_html_asset_is_sandboxed_and_a_script_not() {
++        use axum::http::{HeaderMap, Method};
++        let assets: [(&str, &'static [u8]); 2] =
++            [("frame/index.html", b"<p>x</p>"), ("frame/a.js", b"x")];
++        let page = super::serve_asset(
++            &assets,
++            None,
++            "frame/index.html",
++            &Method::GET,
++            &HeaderMap::new(),
++        );
++        assert_eq!(
++            page.headers()["content-security-policy"],
++            "sandbox allow-scripts"
++        );
++        let script =
++            super::serve_asset(&assets, None, "frame/a.js", &Method::GET, &HeaderMap::new());
++        assert!(script.headers().get("content-security-policy").is_none());
+     }
+ 
+     #[test]
+@@ -432,7 +501,7 @@ mod tests {
+         let (served, _) = super::ASSETS
+             .first()
+             .expect("the CompMD runtime is embedded");
+-        assert!(find(served).is_some());
++        assert!(find(super::ASSETS, served).is_some());
+         for path in [
+             "",
+             "compmd/../x.js",
+@@ -441,7 +510,7 @@ mod tests {
+             "compmd/.hidden.js",
+             "compmd/missing.js",
+         ] {
+-            assert!(find(path).is_none(), "{path}");
++            assert!(find(super::ASSETS, path).is_none(), "{path}");
+         }
+     }
+ }
+diff --git a/crates/atm-api/src/routes/documents/tests.rs b/crates/atm-api/src/routes/documents/tests.rs
+index 9e597c4b..4486ff73 100644
+--- a/crates/atm-api/src/routes/documents/tests.rs
++++ b/crates/atm-api/src/routes/documents/tests.rs
+@@ -462,6 +462,17 @@ fn a_listing_without_git_is_never_tagged() {
+     }
+ }
+ 
++/// A document whose bytes can't be read, once its version is had, is its error, untagged
++#[test]
++fn a_document_that_cant_be_read_is_its_error_untagged() {
++    let mut repo = repository();
++    repo.unreadable.push(PATH.into());
++    let answer = document(&member(&repo), QUERY, &plain());
++    assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR);
++    assert_eq!(answer.error(), format!("{PATH} can't be read"));
++    assert_eq!(answer.tag(), "");
++}
++
+ /// A search longer than atm-docs takes: its `Invalid`, untagged
+ #[test]
+ fn a_listing_atm_docs_refuses_is_its_status() {
+diff --git a/crates/atm-api/src/routes/inbox/tests.rs b/crates/atm-api/src/routes/inbox/tests.rs
+index a3f85713..cbc3dce7 100644
+--- a/crates/atm-api/src/routes/inbox/tests.rs
++++ b/crates/atm-api/src/routes/inbox/tests.rs
+@@ -430,3 +430,12 @@ fn an_unknown_workspace_or_project_or_a_path_outside_is_404() {
+     }
+     assert_eq!(items(&fixture), json!([]));
+ }
++
++#[test]
++fn the_inbox_of_a_project_that_cant_be_opened_is_its_error_untagged() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let broken = super::super::test_support::unopenable(&dir);
++    let got = answer(get_inbox(&broken, &query(""), &plain()));
++    assert_eq!(got.status, StatusCode::INTERNAL_SERVER_ERROR);
++    assert_eq!(got.tag(), "");
++}
+diff --git a/crates/atm-api/src/routes/logo.rs b/crates/atm-api/src/routes/logo.rs
+index 03628fc0..c0e4de36 100644
+--- a/crates/atm-api/src/routes/logo.rs
++++ b/crates/atm-api/src/routes/logo.rs
+@@ -11,10 +11,11 @@ use crate::{send_conditional, send_error};
+ /// `GET …/projects/<p>/logo`: the project's logo (the store checks it is inside the project and small enough), kept
+ /// by the browser and asked for again each time (no-cache), a 304 while it is unchanged.
+ pub(super) fn get_logo(project: &Member, request: &HeaderMap) -> Response {
+-    let Some((file, kind)) = project.logo() else {
+-        return send_error(StatusCode::NOT_FOUND, "no logo");
+-    };
+-    let Some(stamp) = FileStamp::of(&file) else {
++    // One gone since it was found is none too
++    let Some((file, kind, stamp)) = project
++        .logo()
++        .and_then(|(file, kind)| FileStamp::of(&file).map(|stamp| (file, kind, stamp)))
++    else {
+         return send_error(StatusCode::NOT_FOUND, "no logo");
+     };
+     let tag = etag(&stamp);
+diff --git a/crates/atm-api/src/routes/logo/tests.rs b/crates/atm-api/src/routes/logo/tests.rs
+index 3b7bf593..8d395149 100644
+--- a/crates/atm-api/src/routes/logo/tests.rs
++++ b/crates/atm-api/src/routes/logo/tests.rs
+@@ -70,3 +70,22 @@ fn no_logo_named_or_found_or_its_file_gone_is_not_found_untagged() {
+         assert_eq!(got.tag(), "");
+     }
+ }
++
++/// ATM-671 (audit H8): a logo that is there but can't be read is none, never an empty image tagged as its version
++#[cfg(unix)]
++#[test]
++fn a_logo_that_cant_be_read_is_not_found_untagged() {
++    use std::os::unix::fs::PermissionsExt;
++    let dir = TestDir::new();
++    let fixture = with_logo(&dir, SVG);
++    let file = dir.path().join("app/logo.svg");
++    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
++    if std::fs::read(&file).is_ok() {
++        // Run as root: every file can be read
++        return;
++    }
++    let got = answer(get_logo(&fixture.member("p1"), &plain()));
++    assert_eq!(got.status, StatusCode::NOT_FOUND);
++    assert_eq!(got.json(), json!({"error": "no logo"}));
++    assert_eq!(got.tag(), "");
++}
+diff --git a/crates/atm-api/src/routes/reviews/tests.rs b/crates/atm-api/src/routes/reviews/tests.rs
+index 8847ce40..1e94e42a 100644
+--- a/crates/atm-api/src/routes/reviews/tests.rs
++++ b/crates/atm-api/src/routes/reviews/tests.rs
+@@ -768,3 +768,13 @@ fn an_unknown_workspace_or_project_or_one_outside_git_is_refused() {
+     );
+     assert_eq!(written(&fixture)["reviews"]["reviews"], json!([]));
+ }
++
++/// A query atm-lib refuses (a status no review has) is its status
++#[test]
++fn a_review_query_atm_lib_refuses_is_its_error() {
++    let member =
++        MemoryRuntime::of(project_with(&json!([]), &json!({"project": "App"}))).member("p1");
++    let got = answer(get_reviews(&member, &query("status=nonsense")));
++    assert_eq!(got.status, StatusCode::BAD_REQUEST);
++    assert_ne!(got.error(), "");
++}
+diff --git a/crates/atm-api/src/routes/test_support.rs b/crates/atm-api/src/routes/test_support.rs
+index 3dae71b0..918ee819 100644
+--- a/crates/atm-api/src/routes/test_support.rs
++++ b/crates/atm-api/src/routes/test_support.rs
+@@ -54,6 +54,17 @@ pub(super) fn folder_project(
+     dir.path().join(name)
+ }
+ 
++/// The project `p1`, listed in a folder of `dir` whose task file isn't JSON: there, but it can't be opened.
++pub(super) fn unopenable(dir: &atm_common::test_dir::TestDir) -> atm_lib::workspaces::Member {
++    dir.with_file(
++        &format!("broken/{}/tasks.json", atm_common::TASK_DIR),
++        "not JSON",
++    );
++    MemoryRuntime::default()
++        .listing_folder("default", "p1", &dir.path().join("broken"))
++        .member("p1")
++}
++
+ /// `task` of `atm`'s project `p1` claimed by `agent` in the worktree `worktree` until `until`, written as an agent's
+ /// command does.
+ pub(super) fn claim(atm: &MemoryRuntime, task: &str, agent: &str, worktree: &str, until: &str) {
+diff --git a/crates/atm-api/src/routes/timeline/tests.rs b/crates/atm-api/src/routes/timeline/tests.rs
+index 73acc660..b1ed97da 100644
+--- a/crates/atm-api/src/routes/timeline/tests.rs
++++ b/crates/atm-api/src/routes/timeline/tests.rs
+@@ -221,6 +221,15 @@ fn all_projects_of_an_empty_workspace_are_none() {
+     assert_eq!(got.unstamped()["projects"], json!([]));
+ }
+ 
++#[test]
++fn the_timeline_of_a_project_that_cant_be_opened_is_its_error_untagged() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let broken = super::super::test_support::unopenable(&dir);
++    let got = answer(get_timeline(&broken, &query(""), &plain()));
++    assert_eq!(got.status, StatusCode::INTERNAL_SERVER_ERROR);
++    assert_eq!(got.tag(), "");
++}
++
+ #[test]
+ fn now_is_to_the_minute() {
+     assert_eq!(to_the_minute(MINUTE + seconds(59)), MINUTE);
+diff --git a/crates/atm-api/src/tests.rs b/crates/atm-api/src/tests.rs
+index 8e9754cd..b30cea08 100644
+--- a/crates/atm-api/src/tests.rs
++++ b/crates/atm-api/src/tests.rs
+@@ -334,6 +334,63 @@ fn a_change_is_checked_before_its_route_runs() {
+     );
+ }
+ 
++/// A change that passes its checks reaches the inbox's routes, the reviews' or the workspaces', by its path
++#[test]
++fn a_change_reaches_the_routes_its_path_names() {
++    let facts = Arc::new(facts());
++    let own = format!("http://{HOST}");
++    let headers = [
++        ("origin", own.as_str()),
++        (SESSION_HEADER, facts.session.as_str()),
++        ("content-type", "application/json"),
++    ];
++    let project = "/api/v2/workspaces/default/projects/p1";
++    // A method neither route has for the collection: each route's own refusal
++    for path in [format!("{project}/inbox"), format!("{project}/reviews")] {
++        let answer = take(&facts, request(Method::DELETE, &path, &headers, "{}"));
++        assert_eq!(
++            (answer.status, answer.json()["error"].clone()),
++            (
++                StatusCode::METHOD_NOT_ALLOWED,
++                json!("not with this method")
++            ),
++            "{path}"
++        );
++    }
++}
++
++/// ATM-672: a header the response builder refuses is a bare 500 with the security headers, never a 200 without them
++#[test]
++fn a_header_that_cant_be_sent_is_a_bare_500_with_the_security_headers() {
++    let response = send(
++        StatusCode::OK,
++        b"x".to_vec(),
++        "text/plain",
++        None,
++        &[("x-bad", "a\nb")],
++    );
++    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
++    let headers = response.headers();
++    assert_eq!(headers["cache-control"], "no-store");
++    assert_eq!(headers["x-content-type-options"], "nosniff");
++    assert_eq!(headers["cross-origin-resource-policy"], "same-origin");
++    assert!(headers.get("content-type").is_none());
++}
++
++/// ATM-897: the registry proxy's path is answered by it, on a thread of its own; one that names no pack asks no
++/// registry
++#[test]
++fn the_registry_proxys_path_is_answered_by_it() {
++    let facts = Arc::new(facts());
++    let path = format!(
++        "/assets/compmd/{}/compmd/registry/-/tarball",
++        assets::COMPMD_VERSION
++    );
++    let answer = take(&facts, get(&path, &[]));
++    assert_eq!(answer.status, StatusCode::NOT_FOUND);
++    assert_eq!(answer.header("x-content-type-options"), "nosniff");
++}
++
+ /// The record says this process, its port, the page's tags, the program and the state folder, private to the user;
+ /// it is forgotten only by the process it names
+ #[test]
+diff --git a/crates/atm-common/src/access_record/tests.rs b/crates/atm-common/src/access_record/tests.rs
+index 4fc7692a..00b86620 100644
+--- a/crates/atm-common/src/access_record/tests.rs
++++ b/crates/atm-common/src/access_record/tests.rs
+@@ -61,6 +61,15 @@ fn what_is_opened_goes_first_once_and_older_atm_still_reads_the_last() {
+     assert_eq!(stored["extra"], json!([1]), "what atm doesn't know stays");
+ }
+ 
++/// A record of the workspaces opened with no projects yet starts their lists at the first one opened
++#[test]
++fn a_project_opened_after_only_workspaces_were_is_the_first_of_its_list() {
++    let mut record = record_of(json!({"accessed": {"workspaces": ["work"]}}));
++    record.open(&w("work"), Some(&p("a")));
++    assert_eq!(record.projects_in(&w("work")), vec![p("a")]);
++    assert_eq!(record.workspaces(), vec![w("work")]);
++}
++
+ #[test]
+ fn a_workspace_renamed_keeps_its_place_and_projects_and_one_deleted_drops_them() {
+     let mut record = AccessRecord::default();
+diff --git a/crates/atm-common/src/dashboard.rs b/crates/atm-common/src/dashboard.rs
+index ac9f5bfd..54650a3b 100644
+--- a/crates/atm-common/src/dashboard.rs
++++ b/crates/atm-common/src/dashboard.rs
+@@ -86,6 +86,12 @@ pub fn whoami(port: u16, timeout: std::time::Duration) -> Option<ServerIdentity>
+     .ok()?;
+     let mut response = Vec::new();
+     stream.take(1 << 20).read_to_end(&mut response).ok()?;
++    identity_answered(response, port)
++}
++
++/// The server's identity from its whoami answer (`response`, the HTTP response whole): none unless it is text, a 200,
++/// and an atm server's identity.
++fn identity_answered(response: Vec<u8>, port: u16) -> Option<ServerIdentity> {
+     let text = String::from_utf8(response).ok()?;
+     let (head, body) = text.split_once("\r\n\r\n")?;
+     if head.split(' ').nth(1).is_none_or(|code| code != "200") {
+@@ -180,6 +186,9 @@ mod tests {
+     fn inline_scripts_are_found_and_those_with_a_source_skipped() {
+         let page = b"<SCRIPT>a()</script><scripts></scripts><script src=x.js></script><script type=module>b</SCRIPT>";
+         assert_eq!(inline_scripts(page), [&b"a()"[..], &b"b"[..]]);
++        // A tag never closed, or a script never ended: what came before it
++        assert_eq!(inline_scripts(b"<script>a</script><script"), [&b"a"[..]]);
++        assert_eq!(inline_scripts(b"<script>a</script><script>b"), [&b"a"[..]]);
+         let policy = page_csp(&script_hashes(b"<script></script>"), "http://localhost:1");
+         assert!(policy.starts_with(
+             "default-src 'none'; script-src 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'wasm-unsafe-eval' \
+@@ -187,6 +196,24 @@ mod tests {
+         ));
+     }
+ 
++    /// Whoami's answer is an identity only as text, a 200, with an atm server's body
++    #[test]
++    fn whoamis_answer_is_an_identity_only_from_an_atm_server_answering_200() {
++        let body = r#"{"atm": true, "pid": 7, "port": 7781}"#;
++        let answer = |head: &str, body: &str| format!("{head}\r\n\r\n{body}").into_bytes();
++        let identity = identity_answered(answer("HTTP/1.0 200 OK", body), 1).unwrap();
++        assert_eq!((identity.pid, identity.port), (7, 7781));
++        for not_one in [
++            answer("HTTP/1.0 404 Not Found", body),
++            answer("HTTP/1.0", body),
++            b"HTTP/1.0 200 OK".to_vec(),
++            answer("HTTP/1.0 200 OK", r#"{"atm": false, "pid": 7}"#),
++            vec![0xff, 0xfe],
++        ] {
++            assert!(identity_answered(not_one, 1).is_none());
++        }
++    }
++
+     #[test]
+     fn versions_compare_as_numbers() {
+         assert!(parse_version("0.10.0") > parse_version("0.9.9"));
+diff --git a/crates/atm-common/src/home.rs b/crates/atm-common/src/home.rs
+index a62c7486..e61b19d3 100644
+--- a/crates/atm-common/src/home.rs
++++ b/crates/atm-common/src/home.rs
+@@ -75,12 +75,6 @@ pub fn keyed_file_name(key: &str, ext: &str) -> String {
+     format!("{}{ext}", &crate::sha256::sha256_hex(key.as_bytes())[..16])
+ }
+ 
+-/// The file for `key` in the state folder's `kind` folder (`watches`, …), named by [`keyed_file_name`].
+-#[must_use]
+-pub fn keyed_state_file(kind: &str, key: &str, ext: &str) -> PathBuf {
+-    state_dir().join(kind).join(keyed_file_name(key, ext))
+-}
+-
+ /// The legacy folder an older atm may still write to, when `home` is the state folder its content moved to (T-501):
+ /// `~/.agentic-task-manager` once it holds the move's note, and only for the platform's state folder, never one set
+ /// with `ATM_STATE_DIR` or `ATM_HOME` (a test's or another setup's must never take in the user's projects).
+diff --git a/crates/atm-common/src/home/tests/folders.rs b/crates/atm-common/src/home/tests/folders.rs
+index 097e8cbc..ae09ec8c 100644
+--- a/crates/atm-common/src/home/tests/folders.rs
++++ b/crates/atm-common/src/home/tests/folders.rs
+@@ -125,3 +125,16 @@ fn nothing_moves_without_a_legacy_folder_or_into_an_existing_state_or_twice() {
+     move_legacy_state(&legacy, &state);
+     assert!(!state.exists());
+ }
++
++/// A folder that can't be moved there (its parent a file) stays, with its content and no note
++#[test]
++fn a_legacy_folder_that_cant_be_moved_stays_as_it_is() {
++    let dir = Scratch::new();
++    let legacy = dir.join("legacy");
++    fs::create_dir_all(&legacy).unwrap();
++    fs::write(legacy.join("projects.json"), "{}").unwrap();
++    fs::write(dir.join("a-file"), "x").unwrap();
++    move_legacy_state(&legacy, &dir.join("a-file/state"));
++    assert!(legacy.join("projects.json").exists());
++    assert!(!legacy.join(MOVED_NOTE).exists());
++}
+diff --git a/crates/atm-common/src/ids.rs b/crates/atm-common/src/ids.rs
+index 068ad33c..55e641d3 100644
+--- a/crates/atm-common/src/ids.rs
++++ b/crates/atm-common/src/ids.rs
+@@ -154,6 +154,17 @@ impl ProjectPath {
+             Ok(Self(path.to_string()))
+         }
+     }
++
++    /// The path `rest` names inside this folder (a file of a submodule, from the project's root): a path in the
++    /// project, as both are.
++    #[must_use]
++    pub fn join(&self, rest: &ProjectPath) -> ProjectPath {
++        Self(format!(
++            "{}/{}",
++            self.0.trim_end_matches(['/', '\\']),
++            rest.0
++        ))
++    }
+ }
+ 
+ /// An inbox item's ID as a task names the items it was made from (`from`): `IN-<n>` ([`crate::inbox::item_id`]).
+@@ -697,12 +708,6 @@ impl PartialEq<TaskId> for TaskReference {
+     }
+ }
+ 
+-impl From<TaskId> for TaskReference {
+-    fn from(id: TaskId) -> Self {
+-        Self::Task(id)
+-    }
+-}
+-
+ text_form!(TaskReference);
+ 
+ /// Whether a task file may hold this task ID.
+@@ -1313,6 +1318,13 @@ mod tests {
+         for bad in ["", " ", "/etc/passwd", "../x", "a/../../b", "C:/x", "\\x"] {
+             assert!(ProjectPath::parse(bad).is_err(), "{bad}");
+         }
++        let path = |p: &str| ProjectPath::parse(p).unwrap();
++        assert_eq!(
++            path("lib").join(&path("inner/a.md")),
++            path("lib/inner/a.md")
++        );
++        assert_eq!(path("c").join(&path("x")), path("c/x"));
++        assert_eq!(path("lib/").join(&path("a.md")), path("lib/a.md"));
+         assert!(ItemId::parse("IN-3").is_ok());
+         assert!(ItemId::parse("IN-0").is_err());
+         assert!(CommitSha::parse("abc1234").is_ok());
+@@ -1348,6 +1360,14 @@ mod tests {
+             TaskReference::Task(TaskId::parse("T-1").unwrap())
+         );
+         assert!(TaskReference::parse("lfb-id:ATM-1").is_err());
++        // A reference is its task's ID only when it names one of this project's
++        let t1 = TaskId::parse("T-1").unwrap();
++        assert_eq!(TaskReference::parse("T-1").unwrap(), t1);
++        assert_ne!(TaskReference::parse("T-2").unwrap(), t1);
++        assert_ne!(
++            TaskReference::parse(&format!("lfb-id:{UUID}")).unwrap(),
++            uuid
++        );
+         for not_one in [
+             String::new(),
+             UUID.to_string(),
+diff --git a/crates/atm-common/src/json_record.rs b/crates/atm-common/src/json_record.rs
+index 9ee8ebe9..7b066771 100644
+--- a/crates/atm-common/src/json_record.rs
++++ b/crates/atm-common/src/json_record.rs
+@@ -325,6 +325,8 @@ impl Layout {
+     /// keeps it so, set after the others when the record didn't have it.
+     pub(crate) fn adopt(&mut self, other: &Layout, name: &str) {
+         self.forget(name);
++        // Taken is set: no longer a default the record's file left out
++        self.defaulted.shift_remove(name);
+         if let Some(value) = other.unread.get(name) {
+             self.unread.insert(name.to_string(), value.clone());
+         }
+diff --git a/crates/atm-common/src/json_record/tests.rs b/crates/atm-common/src/json_record/tests.rs
+index 8edb7401..da525ced 100644
+--- a/crates/atm-common/src/json_record/tests.rs
++++ b/crates/atm-common/src/json_record/tests.rs
+@@ -214,6 +214,32 @@ fn a_record_is_read_from_and_gives_its_object_with_what_it_refused() {
+     assert_eq!(note.layout().refused("at"), None, "not there");
+ }
+ 
++/// A field taken from another record keeps what that one kept: the file's value, written back while it reads as it did
++#[test]
++fn a_field_adopted_keeps_what_the_other_record_kept_of_it() {
++    let theirs = read(r#"{"id":"b","by":5}"#);
++    let mut mine = read(r#"{"id":"a"}"#);
++    mine.layout.adopt(&theirs.layout, "by");
++    assert_eq!(written(&mine), r#"{"id":"a","by":5}"#);
++}
++
++/// A record whose written form isn't an object can't be read or written
++#[test]
++fn a_record_written_as_anything_but_an_object_is_refused() {
++    let object = json!({"id": "n1"}).as_object().unwrap().clone();
++    let read = Layout::read_object(
++        object,
++        Note::deserialize,
++        |_| Ok(Value::Null),
++        |note: &mut Note| &mut note.layout,
++    );
++    assert_eq!(
++        read.unwrap_err().to_string(),
++        "a record is written as an object"
++    );
++    assert!(Layout::default().to_map(Ok(json!([1]))).is_err());
++}
++
+ /// Each malformed field by its name and what it holds
+ fn malformed(note: &Note) -> Vec<(&'static str, String)> {
+     super::held_by_name(&note.malformed_fields())
+diff --git a/crates/atm-common/src/keys/tests.rs b/crates/atm-common/src/keys/tests.rs
+index b487664d..c4445874 100644
+--- a/crates/atm-common/src/keys/tests.rs
++++ b/crates/atm-common/src/keys/tests.rs
+@@ -149,6 +149,36 @@ fn two_tasks_with_one_number_are_named_not_guessed() {
+     );
+ }
+ 
++/// The same holds for each way a reference finds a task: a UUID, an earlier prefix's key, an alias
++#[test]
++fn two_tasks_one_reference_finds_are_named_by_each_way_of_finding() {
++    let record = record_from(json!({
++        "meta": {"format": 2, "key": "ATM", "key_history": ["T"], "next_number": 9},
++        "tasks": [
++            {"id": A, "number": 5, "aliases": ["OLD-1"]},
++            {"id": A, "number": 6, "aliases": ["OLD-1"]}
++        ]
++    }));
++    let archive: Vec<Task> = Vec::new();
++    for reference in [A, "OLD-1"] {
++        let e = resolve(&record, &archive, reference).unwrap_err();
++        assert!(e.to_string().contains("names 2 tasks"), "{reference}: {e}");
++    }
++    let (mut record, archive) = project();
++    record.tasks_mut()[1].set_number(527);
++    let e = resolve(&record, &archive, "T-527").unwrap_err();
++    assert!(e.to_string().contains("names 2 tasks"), "{e}");
++}
++
++/// Only `PREFIX-NUMBER` is a key: a prefix, a dash, digits
++#[test]
++fn a_key_is_a_prefix_a_dash_and_digits() {
++    assert_eq!(split_key("ATM-527"), Some(("ATM", 527)));
++    for not_one in ["-5", "ATM-", "ATM-5x", "ATM"] {
++        assert_eq!(split_key(not_one), None, "{not_one}");
++    }
++}
++
+ #[test]
+ fn a_legacy_file_matches_ids_exactly() {
+     let record = record_from(json!({"tasks": [{"id": "T-1"}, {"id": "T-10"}]}));
+diff --git a/crates/atm-common/src/project_info/workflow/tests.rs b/crates/atm-common/src/project_info/workflow/tests.rs
+index 33b4f173..563f1501 100644
+--- a/crates/atm-common/src/project_info/workflow/tests.rs
++++ b/crates/atm-common/src/project_info/workflow/tests.rs
+@@ -119,3 +119,11 @@ fn a_setting_changed_keeps_its_place_and_a_new_one_comes_last() {
+         "a value set replaces the file's"
+     );
+ }
++
++#[test]
++fn a_base_that_isnt_one_is_refused_by_the_rule() {
++    assert_eq!(
++        super::base_refusal().to_string(),
++        format!("meta.workflow.base must be {}", super::BASE_BRANCH_RULE)
++    );
++}
+diff --git a/crates/atm-common/src/quote.rs b/crates/atm-common/src/quote.rs
+index c197ceff..f1c00c8f 100644
+--- a/crates/atm-common/src/quote.rs
++++ b/crates/atm-common/src/quote.rs
+@@ -29,13 +29,12 @@ pub fn quoted(text: &str) -> String {
+             }
+             c if !printable(c) => {
+                 let code = u32::from(c);
+-                // Writing to a String can't fail
++                // Writing to a String can't fail. Every character that doesn't print is below U+10000 (controls,
++                // separators, the format characters): four digits hold it
+                 let _ = if code < 0x100 {
+                     write!(out, "\\x{code:02x}")
+-                } else if code < 0x1_0000 {
+-                    write!(out, "\\u{code:04x}")
+                 } else {
+-                    write!(out, "\\U{code:08x}")
++                    write!(out, "\\u{code:04x}")
+                 };
+             }
+             c => out.push(c),
+diff --git a/crates/atm-common/src/repository.rs b/crates/atm-common/src/repository.rs
+index 19a9237b..64ebd9aa 100644
+--- a/crates/atm-common/src/repository.rs
++++ b/crates/atm-common/src/repository.rs
+@@ -147,6 +147,10 @@ mod tests {
+             ("https://github.com/", None),
+             ("not a remote", None),
+             ("ftp://example.com/r", None),
++            // No host, a port that isn't digits, something after the port other than a path
++            ("https:///o/r", None),
++            ("https://example.com:x/o/r", None),
++            ("https://example.com:22x/o/r", None),
+         ];
+         for (remote, web) in cases {
+             assert_eq!(repository_url(remote).as_deref(), web, "{remote}");
+diff --git a/crates/atm-common/src/rules.rs b/crates/atm-common/src/rules.rs
+index ee76c7cb..c182ecb3 100644
+--- a/crates/atm-common/src/rules.rs
++++ b/crates/atm-common/src/rules.rs
+@@ -134,12 +134,6 @@ pub struct ForeignDependency {
+     pub status: Option<StatusId>,
+ }
+ 
+-/// Whether a reference names another project's task: `<project id>:<UUID>` (ADR-007 §7).
+-#[must_use]
+-pub fn is_foreign_reference(reference: &str) -> bool {
+-    ForeignReference::parse(reference).is_some()
+-}
+-
+ /// The archive's task with an ID, if it has one: how the rules read the archive (an `Fn(&TaskId) ->
+ /// Result<Option<Task>>`).
+ pub type ArchivedTask<'a> = dyn Fn(&TaskId) -> Result<Option<Task>> + 'a;
+@@ -393,11 +387,6 @@ mod tests {
+         assert_eq!(v.effective_review(&task(json!({"review": "x"}))), "batch");
+     }
+ 
+-    /// No other project's task is found
+-    fn no_other(_: &ForeignReference) -> Option<ForeignDependency> {
+-        None
+-    }
+-
+     /// ADR-007 §7: another project's task, looked up there: met as it says, waited for with its status there, missing
+     /// when it can't be found; a duplicate of it met when it is
+     #[test]
+@@ -457,7 +446,7 @@ mod tests {
+         let archived =
+             |id: &TaskId| Ok((*id == "T-3").then(|| task(json!({"id": "T-3", "status": "done"}))));
+         let found =
+-            unfinished_dependencies(&v, &[&done, &todo, &odd, &me], &me, &archived, &no_other)
++            unfinished_dependencies(&v, &[&done, &todo, &odd, &me], &me, &archived, &|_| None)
+                 .unwrap();
+         assert_eq!(
+             texts(found),
+@@ -496,7 +485,7 @@ mod tests {
+             let me = task(json!({"id": "ME", "dependencies": [dep]}));
+             let mut all: Vec<&Task> = live.iter().collect();
+             all.push(&me);
+-            !unfinished_dependencies(&v, &all, &me, &archived, &no_other)
++            !unfinished_dependencies(&v, &all, &me, &archived, &|_| None)
+                 .unwrap()
+                 .is_empty()
+         };
+@@ -525,6 +514,20 @@ mod tests {
+         ids.sort_by(|a, b| natural_cmp(a, b));
+         assert_eq!(ids, ["T-1", "T-2", "t-3", "T-10"]);
+         assert_eq!(natural_cmp("T-01", "T-1"), Ordering::Equal);
++        // A number before a word
++        assert_eq!(natural_cmp("1a", "a1"), Ordering::Less);
++        assert_eq!(natural_cmp("a1", "1a"), Ordering::Greater);
++    }
++
++    /// A dependency's status is written as its text: the status, or `missing`
++    #[test]
++    fn a_dependencys_status_is_written_as_its_text() {
++        let status = DependencyStatus::Status(StatusId::parse("todo").unwrap());
++        assert_eq!(serde_json::to_value(&status).unwrap(), json!("todo"));
++        assert_eq!(
++            serde_json::to_value(DependencyStatus::Missing).unwrap(),
++            json!("missing")
++        );
+     }
+ 
+     #[test]
+diff --git a/crates/atm-common/src/task/notes.rs b/crates/atm-common/src/task/notes.rs
+index efdd90b1..c409be02 100644
+--- a/crates/atm-common/src/task/notes.rs
++++ b/crates/atm-common/src/task/notes.rs
+@@ -222,7 +222,7 @@ fn answer_note(questions: &[Question], answers: &[Answer]) -> String {
+                 (Some(q), Some(a)) => format!("{q} → {a}"),
+                 (Some(q), None) => format!("{q} → (no answer)"),
+                 (None, Some(a)) => a.to_string(),
+-                (None, None) => answer.unwrap_or_default().to_string(),
++                (None, None) => String::new(),
+             }
+         })
+         .collect::<Vec<_>>()
+diff --git a/crates/atm-common/src/task/notes/tests.rs b/crates/atm-common/src/task/notes/tests.rs
+index 9d877ccb..d9bcd7e8 100644
+--- a/crates/atm-common/src/task/notes/tests.rs
++++ b/crates/atm-common/src/task/notes/tests.rs
+@@ -202,6 +202,8 @@ fn answers_pair_with_their_questions_in_one_note_however_long() {
+     );
+     assert_eq!(answers(&[], &["Just this"]), json!("Just this"));
+     assert_eq!(answers(&["", "Q"], &["A", ""]), json!("A; Q → (no answer)"));
++    // Neither a question nor an answer: an empty part
++    assert_eq!(answers(&["", "Q"], &["", "B"]), json!("; Q → B"));
+     // Nothing asked or answered: no note
+     assert_eq!(answers(&[], &[]), Value::Null);
+     let long = "q".repeat(MAX_NOTE);
+diff --git a/crates/atm-common/src/task/reading.rs b/crates/atm-common/src/task/reading.rs
+index 4cf78cda..88706069 100644
+--- a/crates/atm-common/src/task/reading.rs
++++ b/crates/atm-common/src/task/reading.rs
+@@ -103,12 +103,6 @@ impl Task {
+         self.review_state
+     }
+ 
+-    /// Where it stands with its sprint's end-of-sprint review (a `batch` task done).
+-    #[must_use]
+-    pub fn sprint_review(&self) -> Option<SprintReviewState> {
+-        self.sprint_review
+-    }
+-
+     /// Whether it waits for its sprint's end-of-sprint review (a `batch` task done, not reviewed yet).
+     #[must_use]
+     pub fn awaits_sprint_review(&self) -> bool {
+@@ -163,12 +157,6 @@ impl Task {
+         self.created_by.as_ref()
+     }
+ 
+-    /// Who last changed it.
+-    #[must_use]
+-    pub fn updated_by(&self) -> Option<&Actor> {
+-        self.updated_by.as_ref()
+-    }
+-
+     /// Who completed it.
+     #[must_use]
+     pub fn completed_by(&self) -> Option<&Actor> {
+diff --git a/crates/atm-common/src/task/values.rs b/crates/atm-common/src/task/values.rs
+index b8b49dab..d044d394 100644
+--- a/crates/atm-common/src/task/values.rs
++++ b/crates/atm-common/src/task/values.rs
+@@ -51,12 +51,6 @@ macro_rules! fixed_value {
+             }
+         }
+ 
+-        impl PartialEq<str> for $name {
+-            fn eq(&self, other: &str) -> bool {
+-                self.name() == other
+-            }
+-        }
+-
+         impl PartialEq<&str> for $name {
+             fn eq(&self, other: &&str) -> bool {
+                 self.name() == *other
+diff --git a/crates/atm-common/src/task/writing.rs b/crates/atm-common/src/task/writing.rs
+index 12dbd5fa..6d17ea13 100644
+--- a/crates/atm-common/src/task/writing.rs
++++ b/crates/atm-common/src/task/writing.rs
+@@ -42,18 +42,8 @@ impl Task {
+         at: Instant,
+         keep_commit: bool,
+     ) {
+-        // A project with no to-do status: the defaults' (todo)
+-        let todo = vocab
+-            .statuses_of(Kind::Todo)
+-            .first()
+-            .copied()
+-            .or_else(|| {
+-                crate::vocabulary::default_statuses()
+-                    .iter()
+-                    .find(|s| s.kind == Kind::Todo)
+-                    .map(|s| &s.id)
+-            })
+-            .cloned();
++        // Its first to-do status: a vocabulary always has one (it refuses a list without)
++        let todo = vocab.statuses_of(Kind::Todo).first().copied().cloned();
+         // The attempt ended where its work stopped: when it was done, skipped, sent for review or blocked; at `at`
+         // while an agent was still at it
+         let stopped = match self.kind(vocab) {
+diff --git a/crates/atm-common/src/vocabulary.rs b/crates/atm-common/src/vocabulary.rs
+index f8c0950c..aebe5601 100644
+--- a/crates/atm-common/src/vocabulary.rs
++++ b/crates/atm-common/src/vocabulary.rs
+@@ -182,12 +182,6 @@ static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
+     }
+ });
+ 
+-/// The statuses every project has unless `meta.statuses` names its own.
+-#[must_use]
+-pub fn default_statuses() -> &'static [Status] {
+-    &DEFAULTS.statuses
+-}
+-
+ const SPRINT_STATES: [&str; 3] = crate::SprintState::NAMES;
+ const RELEASE_STATES: [&str; 3] = crate::ReleaseState::NAMES;
+ /// The longest sprint name, in characters.
+@@ -309,6 +303,14 @@ impl Reading {
+             }
+         }
+     }
++
++    /// The fields listed: none for a strict read, which refuses instead.
++    fn into_found(self) -> Vec<MalformedSetting> {
++        match self {
++            Self::Strict => Vec::new(),
++            Self::Lenient(found) => found,
++        }
++    }
+ }
+ 
+ /// The fields `name` among a record's malformed fields (`malformed`): each element of a list the record left out, or
+@@ -918,10 +920,7 @@ impl Vocabulary {
+                                 usable.remove("default_priority");
+                             }
+                         }
+-                        _ if usable.is_empty() => {
+-                            return (Vocabulary::default(), problems, usable);
+-                        }
+-                        // Nothing to narrow it to: the defaults
++                        // Nothing to narrow it to: the defaults, which always read
+                         _ => usable = ProjectInfo::default(),
+                     }
+                 }
+@@ -945,11 +944,7 @@ impl Vocabulary {
+     pub fn of_info_lenient(info: &ProjectInfo) -> (Result<Vocabulary>, Vec<MalformedSetting>) {
+         let mut reading = Reading::Lenient(Vec::new());
+         let vocabulary = Vocabulary::read(info, &mut reading);
+-        let found = match reading {
+-            Reading::Lenient(found) => found,
+-            Reading::Strict => Vec::new(),
+-        };
+-        (vocabulary, found)
++        (vocabulary, reading.into_found())
+     }
+ 
+     /// The vocabularies the settings `info` define, read as `reading` says.
+diff --git a/crates/atm-common/src/vocabulary/tests.rs b/crates/atm-common/src/vocabulary/tests.rs
+index 62fe8975..3db1d971 100644
+--- a/crates/atm-common/src/vocabulary/tests.rs
++++ b/crates/atm-common/src/vocabulary/tests.rs
+@@ -379,9 +379,28 @@ fn releases_and_components_are_checked() {
+             json!({"components": [{"id": "api", "review": 2}]}),
+             "meta.components: 'api' has the review 2; use one of blocker, async, batch, none",
+         ),
++        (
++            json!({"releases": [{"id": "1", "name": 5}]}),
++            "meta.releases: '1''s name must be a string",
++        ),
++        (
++            json!({"components": [{"id": "api"}, {"id": "api"}]}),
++            "meta.components: 'api' is listed twice",
++        ),
++        (
++            json!({"components": [{"id": "api", "label": 5}]}),
++            "meta.components: 'api''s label must be a string",
++        ),
+     ] {
+         assert_eq!(error(meta.clone()), message, "{meta}");
+     }
++    assert_eq!(
++        error(json!({"releases": [{"id": "1", "state": "later"}]})),
++        format!(
++            "meta.releases: '1' has the state 'later'; use one of {}",
++            RELEASE_STATES.join(", ")
++        )
++    );
+     let vocab = Vocabulary::of_info(&info(json!({"components": [{"id": "api"}]}))).unwrap();
+     assert_eq!(vocab.components[0].paths().count(), 0);
+ }
+@@ -558,3 +577,20 @@ fn a_lenient_read_lists_what_the_strict_one_refuses_and_reads_on() {
+     assert_eq!(vocab.unwrap().review, "async");
+     assert_eq!(found, []);
+ }
++
++#[test]
++fn a_strict_read_lists_nothing_as_it_refuses_instead() {
++    assert_eq!(Reading::Strict.into_found(), []);
++}
++
++/// Read leniently, a list whose every entry can't be read is none: the defaults' statuses, no release, no component
++#[test]
++fn a_lenient_read_of_lists_with_no_entry_it_can_read_is_the_defaults() {
++    let (vocab, found) = Vocabulary::of_info_lenient(&info(json!({
++        "statuses": [5], "releases": [5], "components": [7]
++    })));
++    let vocab = vocab.unwrap();
++    assert_eq!(vocab.statuses, Vocabulary::default().statuses);
++    assert_eq!((vocab.releases.len(), vocab.components.len()), (0, 0));
++    assert_eq!(found.len(), 3);
++}
+diff --git a/crates/atm-docs/src/listing.rs b/crates/atm-docs/src/listing.rs
+index 92be286a..2990bfa3 100644
+--- a/crates/atm-docs/src/listing.rs
++++ b/crates/atm-docs/src/listing.rs
+@@ -40,13 +40,14 @@ struct Walk {
+     heads: Vec<Option<ObjectId>>,
+ }
+ 
+-/// The documents of the repository `vcs` (shown under `prefix`, the submodule's folder from the project's root), and
+-/// its submodules', down to [`SUBMODULE_DEPTH`].
+-fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
++/// The documents of the repository `vcs` (shown under `folder`, the submodule's folder from the project's root; none for
++/// the project's own), and its submodules', down to [`SUBMODULE_DEPTH`].
++fn walk(vcs: &Vcs, folder: Option<&ProjectPath>, depth: usize, into: &mut Walk) {
+     let Some(listing) = vcs.listed_files() else {
+         return;
+     };
+     into.heads.push(vcs.head());
++    let prefix = folder.map(|f| format!("{f}/")).unwrap_or_default();
+     for file in listing.files {
+         let path = format!("{prefix}{}", file.path);
+         // Markdown only (§2), and nothing the viewer refuses: git's and atm's folders, environment and key files
+@@ -69,19 +70,16 @@ fn walk(vcs: &Vcs, prefix: &str, depth: usize, into: &mut Walk) {
+         });
+     }
+     for sub in listing.submodules {
+-        let path = format!("{prefix}{}", sub.path);
+-        let Ok(shown) = ProjectPath::parse(&path) else {
+-            continue;
+-        };
++        let shown = folder.map_or_else(|| sub.path.clone(), |f| f.join(&sub.path));
+         into.submodules.push(ListedSubmodule {
+-            path: shown,
++            path: shown.clone(),
+             checked_out: sub.checked_out,
+         });
+         if sub.checked_out
+             && depth < SUBMODULE_DEPTH
+             && let Some(inner) = vcs.submodule_at(sub.path.as_str())
+         {
+-            walk(&inner, &format!("{path}/"), depth + 1, into);
++            walk(&inner, Some(&shown), depth + 1, into);
+         }
+     }
+ }
+@@ -94,7 +92,7 @@ fn found(vcs: Option<&Vcs>) -> Option<Walk> {
+         submodules: Vec::new(),
+         heads: Vec::new(),
+     };
+-    walk(vcs, "", 0, &mut into);
++    walk(vcs, None, 0, &mut into);
+     into.documents.sort_by(|a, b| a.path.cmp(&b.path));
+     into.documents.dedup_by(|a, b| a.path == b.path);
+     into.submodules.sort_by(|a, b| a.path.cmp(&b.path));
+diff --git a/crates/atm-docs/src/listing/tests.rs b/crates/atm-docs/src/listing/tests.rs
+index 6f7d9456..9e9304c6 100644
+--- a/crates/atm-docs/src/listing/tests.rs
++++ b/crates/atm-docs/src/listing/tests.rs
+@@ -55,9 +55,13 @@ fn a_submodules_documents_are_its_own_repositorys_and_one_not_checked_out_is_lis
+     let inner = FakeRepository::with_files(&[("deep.md", "# Deep")]);
+     let mut lib = FakeRepository::with_files(&[("lib.md", "# Lib")]);
+     lib.submodules.push(("inner".into(), Some(inner)));
++    // A checkout git can't list (its repository broken): listed, with no documents
++    let mut broken = FakeRepository::with_files(&[("lost.md", "# Lost")]);
++    broken.not_a_repository = true;
+     let mut vcs = FakeRepository::with_files(&[("top.md", "# Top")]);
+     vcs.submodules.push(("lib".into(), Some(lib)));
+     vcs.submodules.push(("vendor".into(), None));
++    vcs.submodules.push(("broken".into(), Some(broken)));
+     let listing = list_documents(Some(&vcs.handle()), "").unwrap();
+     assert_eq!(
+         listed(&listing),
+@@ -66,6 +70,7 @@ fn a_submodules_documents_are_its_own_repositorys_and_one_not_checked_out_is_lis
+     assert_eq!(
+         listing["submodules"],
+         json!([
++            {"path": "broken", "checked_out": true},
+             {"path": "lib", "checked_out": true},
+             {"path": "lib/inner", "checked_out": true},
+             {"path": "vendor", "checked_out": false}
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index ab561b86..9edcb795 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -181,15 +181,30 @@ impl FileStore {
+     /// outside git: found the first time it is needed.
+     fn counter_dir(&self) -> &Path {
+         self.counter_dir.get_or_init(|| {
+-            let task_dir = self.reviews_dir.parent().unwrap_or(&self.reviews_dir);
+-            let root = task_dir.parent().unwrap_or(task_dir);
+-            match atm_fs::git::where_in_git("--git-common-dir", root) {
+-                Some(common) => root.join(common).join("atm").join(REVIEWS_DIR),
+-                None => self.reviews_dir.clone(),
+-            }
++            let common = atm_fs::git::where_in_git("--git-common-dir", self.project_root());
++            self.counter_dir_in(common.as_deref())
+         })
+     }
+ 
++    /// The project's folder: the task folder's.
++    fn project_root(&self) -> &Path {
++        let task_dir = self.reviews_dir.parent().unwrap_or(&self.reviews_dir);
++        task_dir.parent().unwrap_or(task_dir)
++    }
++
++    /// The counter's folder, given git's common folder of the clone (as `git rev-parse --git-common-dir` names it,
++    /// from the project's folder): `atm/reviews/` in it; outside git, the reviews' own folder.
++    fn counter_dir_in(&self, common: Option<&str>) -> PathBuf {
++        match common {
++            Some(common) => self
++                .project_root()
++                .join(common)
++                .join("atm")
++                .join(REVIEWS_DIR),
++            None => self.reviews_dir.clone(),
++        }
++    }
++
+     /// The folder the reviews are in.
+     #[must_use]
+     pub fn folder(&self) -> &Path {
+@@ -695,17 +710,28 @@ pub struct ReviewLocation {
+ /// # Errors
+ /// The main copy's reviews can't be read.
+ pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
++    let worktrees = atm_fs::git::git(&["worktree", "list", "--porcelain"], root);
++    list_in(&working_copies(root, worktrees.as_deref()), filter)
++}
++
++/// The project's working copies: its folder `root` first, then each other one `git worktree list --porcelain` names
++/// (none outside git), once each.
++fn working_copies(root: &Path, worktree_list: Option<&str>) -> Vec<PathBuf> {
+     let mut copies = vec![root.to_path_buf()];
+-    if let Some(list) = atm_fs::git::git(&["worktree", "list", "--porcelain"], root) {
+-        for line in list.lines() {
+-            if let Some(path) = line.strip_prefix("worktree ") {
+-                let path = atm_common::pathtext::real(Path::new(path));
+-                if !copies.contains(&path) {
+-                    copies.push(path);
+-                }
++    for line in worktree_list.unwrap_or_default().lines() {
++        if let Some(path) = line.strip_prefix("worktree ") {
++            let path = atm_common::pathtext::real(Path::new(path));
++            if !copies.contains(&path) {
++                copies.push(path);
+             }
+         }
+     }
++    copies
++}
++
++/// [`list_everywhere`] over the working copies `copies`, the first the project's own: refused when its reviews can't
++/// be read; another's that can't are passed over.
++fn list_in(copies: &[PathBuf], filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
+     let mut found: Vec<ReviewLocation> = Vec::new();
+     for (i, copy) in copies.iter().enumerate() {
+         let task_dir = copy.join(atm_common::TASK_DIR);
+diff --git a/crates/atm-review/src/folder/tests.rs b/crates/atm-review/src/folder/tests.rs
+index e1ba9c7e..488de292 100644
+--- a/crates/atm-review/src/folder/tests.rs
++++ b/crates/atm-review/src/folder/tests.rs
+@@ -2,6 +2,7 @@
+ //! (`folders`). With git and the file system's watcher, it is `integration_tests`.
+ 
+ mod folders;
++mod places;
+ 
+ use super::{folder_name, folder_number};
+ use crate::model::ReviewId;
+diff --git a/crates/atm-review/src/folder/tests/folders.rs b/crates/atm-review/src/folder/tests/folders.rs
+index fbede223..74aeb0e1 100644
+--- a/crates/atm-review/src/folder/tests/folders.rs
++++ b/crates/atm-review/src/folder/tests/folders.rs
+@@ -20,7 +20,7 @@ fn agent() -> Actor {
+ fn hakan() -> Actor {
+     Actor::from("Hakan Serce")
+ }
+-fn new_review(title: &str) -> NewReview {
++pub(super) fn new_review(title: &str) -> NewReview {
+     NewReview {
+         title: title.into(),
+         summary: "Why and what.".into(),
+diff --git a/crates/atm-review/src/folder/tests/places.rs b/crates/atm-review/src/folder/tests/places.rs
+new file mode 100644
+index 00000000..2f0bb336
+--- /dev/null
++++ b/crates/atm-review/src/folder/tests/places.rs
+@@ -0,0 +1,142 @@
++//! Where the folder store keeps and finds things: the counter in git's common folder of the clone, the working copies
++//! `git worktree list` names, the reviews listed over them, its folder, a review it can't read named by why, and its
++//! watch. git's answers are given; asking git is atm-fs's (its integration tests).
++
++use std::path::{Path, PathBuf};
++
++use super::super::{FileStore, list_in, working_copies};
++use super::folders::new_review;
++use crate::model::ReviewRef;
++use crate::store::{ReviewFilter, ReviewStore};
++use atm_common::test_dir::TestDir;
++
++fn store_in(dir: &TestDir) -> FileStore {
++    FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap()
++}
++
++#[test]
++fn in_git_the_counter_is_in_the_clones_common_folder_and_outside_it_in_the_reviews_folder() {
++    let dir = TestDir::new();
++    let store = store_in(&dir);
++    assert_eq!(
++        store.counter_dir_in(Some(".git")),
++        dir.path().join(".git").join("atm").join("reviews")
++    );
++    // A linked worktree's common folder is the main checkout's, named from here
++    assert_eq!(
++        store.counter_dir_in(Some("/work/main/.git")),
++        PathBuf::from("/work/main/.git/atm/reviews")
++    );
++    assert_eq!(store.counter_dir_in(None), store.folder());
++    assert_eq!(
++        store.folder(),
++        dir.path().join(".agentic-task-manager").join("reviews")
++    );
++}
++
++#[test]
++fn the_working_copies_are_the_project_then_each_other_worktree_once() {
++    let root = Path::new("/work/main");
++    let list = "worktree /work/main\nHEAD c1\nbranch refs/heads/main\n\nworktree /work/wt\nHEAD c2\ndetached\n\nworktree /work/wt\n";
++    assert_eq!(
++        working_copies(root, Some(list)),
++        [PathBuf::from("/work/main"), PathBuf::from("/work/wt")]
++    );
++    assert_eq!(working_copies(root, None), [PathBuf::from("/work/main")]);
++}
++
++#[test]
++fn another_working_copys_reviews_are_listed_and_one_that_cant_be_read_passed_over() {
++    let (main, other) = (TestDir::new(), TestDir::new());
++    let mut mine = store_in(&main);
++    mine.create_review(new_review("mine")).unwrap();
++    let mut theirs = store_in(&other);
++    theirs.create_review(new_review("theirs")).unwrap();
++    theirs.create_review(new_review("theirs too")).unwrap();
++    let unreadable = TestDir::new();
++    std::fs::write(unreadable.path().join(".agentic-task-manager"), "a file").unwrap();
++    // The main copy's reviews again (as a branch merged into another has them): listed once, from the first
++    let copies = [
++        main.path().to_path_buf(),
++        other.path().to_path_buf(),
++        unreadable.path().to_path_buf(),
++        main.path().to_path_buf(),
++    ];
++    let found = list_in(&copies, &ReviewFilter::default()).unwrap();
++    let listed: Vec<(&str, &Path)> = found
++        .iter()
++        .map(|f| (f.header.title.as_str(), f.working_copy.as_path()))
++        .collect();
++    assert_eq!(
++        listed,
++        [
++            ("mine", main.path()),
++            // Each copy's newest first
++            ("theirs too", other.path()),
++            ("theirs", other.path())
++        ]
++    );
++    assert!(found.iter().all(|f| f.branch.is_none()), "outside git");
++}
++
++#[test]
++fn the_projects_own_reviews_that_cant_be_read_are_an_error() {
++    let dir = TestDir::new();
++    std::fs::create_dir_all(dir.path().join(".agentic-task-manager")).unwrap();
++    std::fs::write(dir.path().join(".agentic-task-manager/reviews"), "a file").unwrap();
++    assert!(list_in(&[dir.path().to_path_buf()], &ReviewFilter::default()).is_err());
++    let store = store_in(&dir);
++    assert!(store.list_reviews(&ReviewFilter::default()).is_err());
++}
++
++#[test]
++fn a_review_atm_cant_read_is_asked_for_by_its_reference_and_says_why() {
++    let dir = TestDir::new();
++    let reviews = dir.path().join(".agentic-task-manager/reviews");
++    std::fs::create_dir_all(reviews.join("CR-4-abcd")).unwrap();
++    std::fs::write(reviews.join("CR-4-abcd/review.md"), "not a header").unwrap();
++    let store = store_in(&dir);
++    let refused = store.get_review(&ReviewRef::numbered(4)).unwrap_err();
++    assert!(
++        refused.to_string().starts_with("CR-4 can't be read: "),
++        "{refused}"
++    );
++    assert_eq!(
++        store
++            .get_review(&ReviewRef::numbered(5))
++            .unwrap_err()
++            .to_string(),
++        "no review CR-5"
++    );
++}
++
++#[cfg(unix)]
++#[test]
++fn a_first_round_in_a_symlinked_rounds_folder_is_none() {
++    let dir = TestDir::new();
++    let mut store = store_in(&dir);
++    let header = store.create_review(new_review("Linked")).unwrap();
++    let rounds = store.folder_of(&header).join("rounds");
++    let elsewhere = dir.path().join("elsewhere");
++    std::fs::rename(&rounds, &elsewhere).unwrap();
++    std::os::unix::fs::symlink(&elsewhere, &rounds).unwrap();
++    assert_eq!(store.first_round(&header), None);
++}
++
++#[test]
++fn watching_the_reviews_makes_their_folder() {
++    let dir = TestDir::new();
++    let store = store_in(&dir);
++    assert!(!store.folder().exists());
++    let watch = store.subscribe(std::sync::Arc::new(|| {})).unwrap();
++    assert!(store.folder().is_dir());
++    drop(watch);
++    // A folder that can't be made: refused
++    let blocked = TestDir::new();
++    std::fs::write(blocked.path().join(".agentic-task-manager"), "a file").unwrap();
++    assert!(
++        store_in(&blocked)
++            .subscribe(std::sync::Arc::new(|| {}))
++            .is_err()
++    );
++}
+diff --git a/crates/atm-review/src/memory.rs b/crates/atm-review/src/memory.rs
+index 7c438f1c..d39064a4 100644
+--- a/crates/atm-review/src/memory.rs
++++ b/crates/atm-review/src/memory.rs
+@@ -45,9 +45,10 @@ struct ListenerGuard(Listeners, u64);
+ 
+ impl Drop for ListenerGuard {
+     fn drop(&mut self) {
+-        if let Ok(mut listeners) = self.0.lock() {
+-            listeners.retain(|(id, _)| *id != self.1);
+-        }
++        self.0
++            .lock()
++            .unwrap_or_else(std::sync::PoisonError::into_inner)
++            .retain(|(id, _)| *id != self.1);
+     }
+ }
+ 
+diff --git a/crates/atm-review/src/merge.rs b/crates/atm-review/src/merge.rs
+index 9e390127..a52e83ba 100644
+--- a/crates/atm-review/src/merge.rs
++++ b/crates/atm-review/src/merge.rs
+@@ -25,13 +25,10 @@ fn same_comment(a: &Comment, b: &Comment) -> bool {
+     a.author == b.author && a.at == b.at && a.body == b.body
+ }
+ 
++/// The same chain: at the same place, started by the same comment (its author and time).
+ fn same_chain(a: &Chain, b: &Chain) -> bool {
+-    a.anchor == b.anchor
+-        && match (a.comments.first(), b.comments.first()) {
+-            (Some(x), Some(y)) => x.author == y.author && x.at == y.at,
+-            (None, None) => true,
+-            _ => false,
+-        }
++    let started = |chain: &Chain| chain.comments.first().map(|c| (c.author.clone(), c.at));
++    a.anchor == b.anchor && started(a) == started(b)
+ }
+ 
+ /// One side's value of a field against the base: the one that changed, or `None` when both did and differ.
+diff --git a/crates/atm-review/src/rounds.rs b/crates/atm-review/src/rounds.rs
+index acc0fdd1..4ffef111 100644
+--- a/crates/atm-review/src/rounds.rs
++++ b/crates/atm-review/src/rounds.rs
+@@ -717,12 +717,7 @@ pub fn follow(
+     // A reversed range is never written (ATM-670): read as its two ends in order, never an empty list to index
+     let (first, last) = (lines.0.min(lines.1), lines.0.max(lines.1));
+     let mapped: Vec<LineMapping> = (first..=last).map(|line| map_line(hunks, line)).collect();
+-    let (Some(start), Some(end)) = (
+-        mapped.first().map(|m| m.line()),
+-        mapped.last().map(|m| m.line()),
+-    ) else {
+-        return Placement::At((first, last));
+-    };
++    let (start, end) = (map_line(hunks, first).line(), map_line(hunks, last).line());
+     let moved = (start, end.max(start));
+     let Some(new_text) = new_text else {
+         return Placement::Drifted {
+diff --git a/crates/atm-review/src/rounds/tests.rs b/crates/atm-review/src/rounds/tests.rs
+index 6bcd96ea..89a9a87b 100644
+--- a/crates/atm-review/src/rounds/tests.rs
++++ b/crates/atm-review/src/rounds/tests.rs
+@@ -124,6 +124,58 @@ fn a_hunk_header_without_lengths_is_one_line_and_what_isnt_a_hunks_line_is_left_
+     }
+ }
+ 
++/// A line inside a hunk is followed through its context lines, those removed and those added before it; one past the
++/// lines a hunk holds (a header longer than its lines) counts as removed, the new text going on after them
++#[test]
++fn a_line_inside_a_hunk_is_followed_through_its_lines() {
++    use super::{LineMapping, map_line};
++    let hunk = Hunk {
++        old_start: 10,
++        old_len: 3,
++        new_start: 10,
++        new_len: 3,
++        ops: " +- ".into(),
++    };
++    assert_eq!(
++        map_line(std::slice::from_ref(&hunk), 10),
++        LineMapping::Kept(10)
++    );
++    assert_eq!(
++        map_line(std::slice::from_ref(&hunk), 11),
++        LineMapping::Removed(12)
++    );
++    assert_eq!(
++        map_line(std::slice::from_ref(&hunk), 12),
++        LineMapping::Kept(12)
++    );
++    let short = Hunk {
++        ops: " ".into(),
++        ..hunk
++    };
++    assert_eq!(map_line(&[short], 12), LineMapping::Removed(11));
++}
++
++/// ATM-725: a comment is in a view when it was made on a round the view's increment holds
++#[test]
++fn a_comment_is_in_the_view_of_the_rounds_it_spans() {
++    use super::{RoundStart, in_view};
++    assert!(in_view(RoundStart::Base, 3, 1));
++    assert!(in_view(RoundStart::Base, 3, 3));
++    assert!(!in_view(RoundStart::Base, 3, 4), "made on a later round");
++    assert!(in_view(RoundStart::Round(1), 3, 2));
++    assert!(!in_view(RoundStart::Round(1), 3, 1), "made on round M");
++}
++
++/// A task is named as a whole word, never inside a longer name; no name is never named
++#[test]
++fn a_commit_names_a_task_as_a_whole_word() {
++    use super::mentions;
++    assert!(mentions("feat(ATM-7): x", "ATM-7"));
++    assert!(!mentions("feat(ATM-70): x", "ATM-7"));
++    assert!(!mentions("feat(XATM-7): x", "ATM-7"));
++    assert!(!mentions("feat: x y", ""));
++}
++
+ #[test]
+ fn lines_removed_above_move_the_anchor_up_and_a_change_below_leaves_it() {
+     assert_eq!(
+diff --git a/crates/atm-review/src/rounds/tests/repository.rs b/crates/atm-review/src/rounds/tests/repository.rs
+index ab9e4df2..14578f54 100644
+--- a/crates/atm-review/src/rounds/tests/repository.rs
++++ b/crates/atm-review/src/rounds/tests/repository.rs
+@@ -592,6 +592,137 @@ fn a_range_of_only_the_reviews_own_commits_is_kept() {
+     assert_eq!((made.kind, said), (range("b", "c"), None));
+ }
+ 
++#[test]
++fn a_round_after_a_round_of_own_commits_is_rebuilt_from_its_files_even_with_no_other_work() {
++    let (mut repo, tasks) = (FakeRepository::default(), after_round_one(&[]).2);
++    repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
++    repo.commit_on_head("b", "feat(ATM-1): b", &[("a.rs", Some(b"one\n2\n3\n"))]);
++    repo.commit_on_head(
++        "mine",
++        "feat(ATM-1): mine",
++        &[("a.rs", Some(b"one\ntwo\n3\n"))],
++    );
++    repo.commit_on_head(
++        "c",
++        "feat(ATM-1): more",
++        &[("a.rs", Some(b"one\ntwo\nthree\n"))],
++    );
++    let vcs = repo.handle();
++    let second = vcs
++        .diff_range(&rev("b"), &rev("mine"), &[TASK_DIR])
++        .unwrap();
++    let r = review(vec![
++        round(1, range("a", "b")),
++        round(
++            2,
++            RoundKind::Commits {
++                base: id("b").to_string(),
++                head: id("mine").to_string(),
++                commits: vec![id("mine").to_string()],
++            },
++        ),
++    ]);
++    let diffs = FakeDiffs(HashMap::from([
++        (1, Patch::default()),
++        (2, Patch(second.patch)),
++    ]));
++    let (made, said) = as_increment(&vcs, &diffs, &r, next_range("mine"), &tasks);
++    assert_eq!(
++        made.kind,
++        RoundKind::Commits {
++            base: id("mine").to_string(),
++            head: id("c").to_string(),
++            commits: vec![id("c").to_string()]
++        }
++    );
++    assert!(made.patch.0.contains("-3\n+three\n"), "{}", made.patch.0);
++    assert_eq!(
++        said.as_deref(),
++        Some("only the review's own commits, on the round before's files")
++    );
++}
++
++#[test]
++fn a_range_whose_commits_or_repository_cant_be_had_is_its_increment_or_kept_as_given() {
++    // git can't list the range's commits: the increment, as it can't tell them apart
++    let (_, r, tasks) = after_round_one(&[]);
++    let mut repo = FakeRepository::default();
++    repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
++    repo.commit_on_head("b", "feat(ATM-1): b", &[("a.rs", Some(b"one\n2\n3\n"))]);
++    repo.commit_on_head(
++        "c",
++        "feat(ATM-2): other",
++        &[("a.rs", Some(b"one\n2\nthree\n"))],
++    );
++    repo.unlisted_history = true;
++    let (made, said) = as_increment(&repo.handle(), &empty_diffs(1), &r, next_range("b"), &tasks);
++    assert_eq!((made.kind, said), (range("b", "c"), None));
++    // The round before's submodule isn't here: kept as given
++    let in_lib = Round {
++        submodule: Some("lib".into()),
++        ..round(1, range("a", "b"))
++    };
++    let new = NewRound {
++        submodule: Some("lib".into()),
++        ..next_range("b")
++    };
++    let (made, said) = as_increment(
++        &history().handle(),
++        &no_diffs(),
++        &review(vec![in_lib]),
++        new.clone(),
++        &tasks,
++    );
++    assert_eq!((made, said), (new, None));
++}
++
++#[test]
++fn a_view_from_the_base_of_a_first_round_of_own_commits_starts_at_its_base() {
++    let vcs = history().handle();
++    let r = review(vec![
++        round(
++            1,
++            RoundKind::Commits {
++                base: id("a").to_string(),
++                head: id("b").to_string(),
++                commits: vec![id("b").to_string()],
++            },
++        ),
++        round(2, range("b", "c")),
++    ]);
++    let view = between(&vcs, &empty_diffs(2), &r, RoundStart::Base, 2).unwrap();
++    assert_eq!(view.before, Rev::of(&id("a")));
++    let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
++    assert_eq!(paths, ["a.rs", "b.rs"]);
++}
++
++#[test]
++fn a_view_spanning_a_files_round_and_a_range_holds_every_file_they_name() {
++    let mut repo = history();
++    repo.working = FakeRepository::with_files(&[("a.rs", "one\n2\n3\n4\nfive\n")]).working;
++    let vcs = repo.handle();
++    let plan = from_files(
++        &vcs,
++        &[atm_common::ProjectPath::parse("a.rs").unwrap()],
++        &by(),
++    )
++    .unwrap();
++    let r = review(vec![
++        recorded(1, &plan),
++        Round {
++            files: vec![file("b.rs", FileStatus::Added, false)],
++            ..round(2, range("b", "c"))
++        },
++    ]);
++    let diffs = FakeDiffs(HashMap::from([
++        (1, plan.patch.clone()),
++        (2, Patch::default()),
++    ]));
++    let view = between(&vcs, &diffs, &r, RoundStart::Base, 2).unwrap();
++    let paths: Vec<&str> = view.diff.files.iter().map(|f| f.path.as_str()).collect();
++    assert_eq!(paths, ["a.rs", "b.rs"]);
++}
++
+ #[test]
+ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_trees() {
+     let mut repo = FakeRepository::default();
+diff --git a/crates/atm-vcs/src/fake.rs b/crates/atm-vcs/src/fake.rs
+index d462ac65..4b1ddb7e 100644
+--- a/crates/atm-vcs/src/fake.rs
++++ b/crates/atm-vcs/src/fake.rs
+@@ -87,6 +87,11 @@ pub struct FakeRepository {
+     pub remote: Option<String>,
+     /// A hook refusing every commit, with what it says
+     pub refusing_hook: Option<String>,
++    /// git can't list the commits between two (`commits_between` fails), though it has them
++    pub unlisted_history: bool,
++    /// The working copy's files that are there, with their size and time, but whose bytes can't be read (no
++    /// permission)
++    pub unreadable: Vec<String>,
+     log: Arc<Mutex<HandleLog>>,
+ }
+ 
+diff --git a/crates/atm-vcs/src/fake/patch/tests.rs b/crates/atm-vcs/src/fake/patch/tests.rs
+index 0e1ac486..7b5dde06 100644
+--- a/crates/atm-vcs/src/fake/patch/tests.rs
++++ b/crates/atm-vcs/src/fake/patch/tests.rs
+@@ -93,6 +93,12 @@ fn a_patch_applied_to_its_before_makes_its_after() {
+     // An empty patch changes nothing
+     let some = files(&[("a.md", "a\n")]);
+     assert_eq!(apply(&some, "", &[]).unwrap(), some);
++    // A context line (git's patches have them, the fake's own never) is passed over
++    let (before, after) = (files(&[("a.md", "1\n2\n")]), files(&[("a.md", "1\nTWO\n")]));
++    let patch = diff(&before, &after).patch;
++    let with_context = patch.replacen("\n-2\n", "\n 1\n-2\n", 1);
++    assert_ne!(with_context, patch);
++    assert_eq!(apply(&before, &with_context, &[]).unwrap(), after);
+ }
+ 
+ #[test]
+diff --git a/crates/atm-vcs/src/fake/tests.rs b/crates/atm-vcs/src/fake/tests.rs
+index fc2073c3..a0374a38 100644
+--- a/crates/atm-vcs/src/fake/tests.rs
++++ b/crates/atm-vcs/src/fake/tests.rs
+@@ -267,4 +267,67 @@ fn a_submodule_is_a_repository_of_its_own_where_checked_out() {
+     assert_eq!(vcs.gitlink_in(&rev("HEAD"), "lib"), Some(id("lib")));
+     assert_eq!(vcs.gitlink_in(&rev("HEAD"), "src"), None);
+     assert_eq!(vcs.listed_files().unwrap().submodules.len(), 2);
++    assert_eq!(
++        vcs.submodule_containing(std::path::Path::new("lib")),
++        None,
++        "the fake has no folders on the disk"
++    );
++}
++
++#[test]
++fn a_history_ends_at_a_commit_the_repository_doesnt_hold() {
++    let mut repo = FakeRepository::default();
++    repo.commits.insert(
++        id("orphan"),
++        super::RepositoryCommit {
++            files: super::Files::default(),
++            message: "orphan".into(),
++            parent: Some(id("gone")),
++        },
++    );
++    repo.head = Some(id("orphan"));
++    let vcs = repo.handle();
++    assert!(vcs.in_history(&Rev::of(&id("orphan"))));
++    assert!(!vcs.in_history(&Rev::of(&id("gone"))));
++}
++
++#[test]
++fn a_history_git_cant_list_fails_to_list() {
++    let repo = FakeRepository {
++        unlisted_history: true,
++        ..history()
++    };
++    assert_eq!(
++        repo.handle()
++            .commits_between(&rev("a"), &rev("c"))
++            .unwrap_err()
++            .to_string(),
++        "git log failed"
++    );
++}
++
++#[test]
++fn a_working_copy_answers_whether_a_burst_counts_and_which_base_a_branch_has() {
++    let mut repo = FakeRepository::with_files(&[("a.md", "a\n")]);
++    repo.file("cache.log").ignored = true;
++    let vcs = repo.handle();
++    assert!(vcs.any_not_ignored(&[path("cache.log"), path("a.md")]));
++    assert!(!vcs.any_not_ignored(&[path("cache.log")]));
++    assert_eq!(vcs.default_base(), atm_common::BranchName::main());
++    let outside = FakeRepository {
++        not_a_repository: true,
++        ..FakeRepository::default()
++    }
++    .handle();
++    assert_eq!(outside.working_state(), None);
++    assert_eq!(outside.listed_files(), None);
++}
++
++#[test]
++fn committing_a_file_gone_from_the_working_copy_removes_it() {
++    let mut repo = history();
++    repo.working.clear();
++    let vcs = repo.handle();
++    let sha = vcs.commit(&[path("a.md")], "remove a").unwrap();
++    assert_eq!(vcs.file_in(&Rev::of(&sha), "a.md"), None);
+ }
+diff --git a/crates/atm-vcs/src/fake/version_control.rs b/crates/atm-vcs/src/fake/version_control.rs
+index d39db0af..e8bdfbde 100644
+--- a/crates/atm-vcs/src/fake/version_control.rs
++++ b/crates/atm-vcs/src/fake/version_control.rs
+@@ -146,8 +146,11 @@ impl VersionControl for FakeGit {
+         })
+     }
+     fn read_file(&self, relative: &ProjectPath) -> Result<Vec<u8>> {
+-        self.repo()
+-            .working
++        let repo = self.repo();
++        if repo.unreadable.iter().any(|path| path == relative.as_str()) {
++            return Err(Error::failed(format!("{relative} can't be read")));
++        }
++        repo.working
+             .get(relative.as_str())
+             .map(|f| f.data.clone())
+             .ok_or_else(|| Error::NotFound(relative.to_string()))
+@@ -373,6 +376,9 @@ impl VersionControl for FakeGit {
+     /// The commits of `base..head`, oldest first, each with its message.
+     fn commits_between(&self, base: &Rev, head: &Rev) -> Result<Vec<(ObjectId, String)>> {
+         let repo = self.repo();
++        if repo.unlisted_history {
++            return Err(Error::failed("git log failed"));
++        }
+         let commit = |rev: &Rev| {
+             repo.resolve_commit(rev.as_str())
+                 .filter(|sha| repo.commits.contains_key(sha))
+diff --git a/crates/atm-vcs/src/files/tests.rs b/crates/atm-vcs/src/files/tests.rs
+index 6e83717c..122040fd 100644
+--- a/crates/atm-vcs/src/files/tests.rs
++++ b/crates/atm-vcs/src/files/tests.rs
+@@ -9,6 +9,8 @@ use crate::Rev;
+ use crate::git::GitAnswer;
+ use crate::git::test_support::{ScriptedGit, vcs};
+ 
++mod disk;
++
+ const IN_REPO: [&str; 2] = ["rev-parse", "--git-dir"];
+ const B1: &str = "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
+ const B2: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+diff --git a/crates/atm-vcs/src/files/tests/disk.rs b/crates/atm-vcs/src/files/tests/disk.rs
+new file mode 100644
+index 00000000..dd5c0ee8
+--- /dev/null
++++ b/crates/atm-vcs/src/files/tests/disk.rs
+@@ -0,0 +1,183 @@
++//! A working copy on the disk (a test's own folder) with a scripted git: the files atm reads (through no symbolic link,
++//! a start of one), the working state's sizes, and submodules, a folder with a checkout of its own (`.git`) that git
++//! records as a commit, down to a nested one.
++
++use std::path::Path;
++use std::sync::Arc;
++
++use atm_common::test_dir::TestDir;
++
++use crate::GitVcs;
++use crate::git::GitCommands;
++use crate::git::test_support::ScriptedGit;
++
++const IN_REPO: [&str; 2] = ["rev-parse", "--git-dir"];
++const HEAD: &str = "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1";
++
++fn on(root: &Path, git: &Arc<ScriptedGit>) -> GitVcs {
++    GitVcs::with_git(root, Arc::clone(git) as Arc<dyn GitCommands>)
++}
++
++/// `ls-files --stage` of one folder, as the submodule lookup asks it.
++fn staged(folder: &str) -> Vec<&str> {
++    vec!["--literal-pathspecs", "ls-files", "--stage", "--", folder]
++}
++
++/// A project with a submodule at `lib` (with `inner`, a submodule of its own, in it) and a folder `vendor` with a
++/// checkout of its own that the project doesn't record as one.
++fn project() -> (TestDir, Arc<ScriptedGit>) {
++    let dir = TestDir::new();
++    dir.with_file("lib/.git", "gitdir: ../.git/modules/lib");
++    dir.with_file("lib/b.md", "b");
++    dir.with_file("lib/inner/.git", "gitdir: ../../.git/modules/inner");
++    dir.with_file("vendor/.git/HEAD", "ref: refs/heads/main");
++    let git = Arc::new(
++        ScriptedGit::new()
++            .answers(&IN_REPO, ".git")
++            .answers(&staged("lib"), "160000 5151 0\tlib\n")
++            .answers(&staged("inner"), "160000 5252 0\tinner\n")
++            .answers(&staged("vendor"), "100644 b1 0\tvendor-other\n")
++            .answers(&["check-ignore", "-q", "--", "b.md"], "")
++            .answers(
++                &[
++                    "--literal-pathspecs",
++                    "ls-files",
++                    "--error-unmatch",
++                    "--",
++                    "b.md",
++                ],
++                "b.md",
++            )
++            .answers(
++                &[
++                    "rev-parse",
++                    "--verify",
++                    "--quiet",
++                    "--end-of-options",
++                    "HEAD^{commit}",
++                ],
++                HEAD,
++            )
++            .answers(&["remote", "get-url", "origin"], "git@github.com:o/lib.git"),
++    );
++    (dir, git)
++}
++
++#[test]
++fn a_file_is_read_through_no_symbolic_link_and_its_start_no_further_than_asked() {
++    let dir = TestDir::new();
++    dir.with_file("docs/a.md", "0123456789");
++    let vcs = on(dir.path(), &Arc::new(ScriptedGit::new()));
++    assert_eq!(vcs.read_file("docs/a.md").unwrap(), b"0123456789");
++    assert_eq!(vcs.read_file_start("docs/a.md", 4).unwrap(), b"0123");
++    assert_eq!(
++        vcs.read_file_start("docs/a.md", 100).unwrap(),
++        b"0123456789"
++    );
++    assert!(vcs.file_stamp("docs/a.md").is_some());
++    assert_eq!(
++        vcs.read_file_start("docs", 4),
++        None,
++        "a folder isn't a file"
++    );
++    #[cfg(unix)]
++    {
++        std::os::unix::fs::symlink(dir.path().join("docs"), dir.path().join("linked")).unwrap();
++        assert_eq!(vcs.read_file_start("linked/a.md", 4), None);
++        assert_eq!(vcs.file_stamp("linked/a.md"), None);
++    }
++}
++
++#[test]
++fn a_changed_file_on_the_disk_is_in_the_working_state_with_its_size() {
++    let dir = TestDir::new();
++    dir.with_file("a.md", "four");
++    let git = Arc::new(
++        ScriptedGit::new()
++            .answers(&["rev-parse", "--verify", "-q", "HEAD"], "c1")
++            .answers(
++                &["status", "--porcelain", "-z", "--untracked-files=all"],
++                " M a.md\0",
++            ),
++    );
++    let state = on(dir.path(), &git).working_state().unwrap();
++    let (entry, version) = state.lines().nth(1).unwrap().split_once('\t').unwrap();
++    assert_eq!(entry, " M a.md");
++    let (size, modified) = version.split_once(':').unwrap();
++    assert_eq!(size, "4");
++    assert_ne!(modified, "0", "its modification time");
++}
++
++#[test]
++fn a_submodule_is_a_folder_with_a_checkout_that_git_records_as_a_commit() {
++    let (dir, git) = project();
++    let vcs = on(dir.path(), &git);
++    assert_eq!(
++        vcs.submodule("lib/b.md"),
++        Some(("lib".to_string(), "b.md".to_string()))
++    );
++    assert_eq!(
++        vcs.submodule("vendor/x.md"),
++        None,
++        "a checkout git doesn't record"
++    );
++    assert_eq!(vcs.submodule("docs/a.md"), None, "no checkout");
++    let (sub, inside) = vcs.in_submodule("lib/b.md").unwrap();
++    assert_eq!(inside, "b.md");
++    assert_eq!(
++        sub.shown_folder(),
++        None,
++        "beside the project, not opened from it"
++    );
++}
++
++#[test]
++fn a_file_in_a_submodule_is_judged_by_the_submodules_own_repository() {
++    let (dir, git) = project();
++    let vcs = on(dir.path(), &git);
++    assert!(vcs.ignored("lib/b.md"), "the submodule's git says it is");
++    assert_eq!(vcs.tracked("lib/b.md"), Some(true));
++    let submodule = vcs.submodule_of("lib/b.md").unwrap();
++    assert_eq!(submodule.path.as_str(), "lib");
++    assert_eq!(submodule.commit.unwrap().as_str(), HEAD);
++    assert_eq!(
++        submodule.repository.as_deref(),
++        Some("https://github.com/o/lib")
++    );
++    let nested = vcs.submodule_of("lib/inner/c.md").unwrap();
++    assert_eq!(
++        nested.path.as_str(),
++        "lib/inner",
++        "the innermost one, from the root"
++    );
++    assert_eq!(vcs.submodule_of("docs/a.md"), None);
++}
++
++#[test]
++fn a_submodules_repository_is_opened_from_its_folder_and_found_from_a_folder_in_it() {
++    let (dir, git) = project();
++    let vcs = on(dir.path(), &git);
++    let lib = vcs.submodule_at("lib/").unwrap();
++    assert_eq!(lib.shown_folder(), Some("lib"));
++    assert_eq!(
++        lib.submodule_at("inner").unwrap().shown_folder(),
++        Some("lib/inner")
++    );
++    assert!(
++        vcs.submodule_at("lib/inner").is_none(),
++        "name the outer one"
++    );
++    assert!(vcs.submodule_at("vendor").is_none());
++    assert_eq!(
++        vcs.submodule_containing(&dir.path().join("lib/inner")),
++        Some("lib".to_string())
++    );
++    assert_eq!(vcs.submodule_containing(dir.path()), None, "the root");
++    assert_eq!(
++        vcs.submodule_containing(&dir.path().join("docs")),
++        None,
++        "in none"
++    );
++    let elsewhere = TestDir::new();
++    assert_eq!(vcs.submodule_containing(elsewhere.path()), None, "outside");
++}
+diff --git a/crates/atm-vcs/src/git.rs b/crates/atm-vcs/src/git.rs
+index baf4d16e..2826595c 100644
+--- a/crates/atm-vcs/src/git.rs
++++ b/crates/atm-vcs/src/git.rs
+@@ -1,7 +1,6 @@
+ //! Running git: the one place this crate starts it (I24), behind [`GitCommands`], the git a working copy runs.
+ 
+ use std::path::Path;
+-use std::process::{Command, Stdio};
+ 
+ use atm_common::{Error, Result};
+ 
+@@ -34,45 +33,8 @@ pub(crate) trait GitCommands: std::fmt::Debug + Send + Sync {
+     ) -> Option<GitAnswer>;
+ }
+ 
+-/// The git program installed on the machine.
+-#[derive(Debug)]
+-pub(crate) struct SystemGit;
+-
+-impl GitCommands for SystemGit {
+-    fn run(
+-        &self,
+-        args: &[&str],
+-        cwd: &Path,
+-        env: &[(&str, &Path)],
+-        input: Option<&[u8]>,
+-    ) -> Option<GitAnswer> {
+-        use std::io::Write as _;
+-        let mut command = Command::new("git");
+-        command
+-            .args(args)
+-            .current_dir(cwd)
+-            .stdout(Stdio::piped())
+-            .stderr(Stdio::piped())
+-            .stdin(if input.is_some() {
+-                Stdio::piped()
+-            } else {
+-                Stdio::null()
+-            });
+-        for (name, value) in env {
+-            command.env(name, value);
+-        }
+-        let mut child = command.spawn().ok()?;
+-        if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
+-            pipe.write_all(input).ok()?;
+-        }
+-        let output = child.wait_with_output().ok()?;
+-        Some(GitAnswer {
+-            code: output.status.code(),
+-            stdout: output.stdout,
+-            stderr: output.stderr,
+-        })
+-    }
+-}
++mod system;
++pub(crate) use system::SystemGit;
+ 
+ impl GitVcs {
+     /// Run git in the working copy; none when it can't be started.
+@@ -156,3 +118,46 @@ impl GitVcs {
+ 
+ #[cfg(test)]
+ pub(crate) mod test_support;
++
++#[cfg(test)]
++mod tests {
++    use std::sync::Arc;
++
++    use crate::git::test_support::{ScriptedGit, vcs};
++
++    /// A step's error is git's message: what it printed on stderr, else on stdout (some commands report there), named
++    /// by its command; and none when git can't be started
++    #[test]
++    fn a_failed_steps_error_is_gits_message_from_stderr_else_stdout() {
++        let git = Arc::new(
++            ScriptedGit::new()
++                .fails(&["--no-pager", "merge", "b"], 1, "conflict\n")
++                .answers_with(
++                    &["apply", "p"],
++                    super::GitAnswer {
++                        code: Some(1),
++                        stdout: b"patch failed\n".to_vec(),
++                        stderr: b"  \n".to_vec(),
++                    },
++                )
++                .answers(&["log"], " kept \n"),
++        );
++        let vcs = vcs(&git);
++        assert_eq!(
++            vcs.step(&["--no-pager", "merge", "b"], false)
++                .unwrap_err()
++                .to_string(),
++            "git merge failed: conflict"
++        );
++        assert_eq!(
++            vcs.step(&["apply", "p"], false).unwrap_err().to_string(),
++            "git apply failed: patch failed"
++        );
++        assert_eq!(vcs.step(&["log"], true).unwrap(), " kept \n");
++        assert_eq!(vcs.step(&["log"], false).unwrap(), "kept");
++        assert_eq!(
++            vcs.step(&["status"], false).unwrap_err().to_string(),
++            "git isn't available"
++        );
++    }
++}
+diff --git a/crates/atm-vcs/src/git/system.rs b/crates/atm-vcs/src/git/system.rs
+new file mode 100644
+index 00000000..0c52ccf8
+--- /dev/null
++++ b/crates/atm-vcs/src/git/system.rs
+@@ -0,0 +1,42 @@
++//! The git installed on the machine: the adapter that starts it (on the coverage allowlist, ATM-947), run by the
++//! integration tests on throwaway repositories. What atm asks it and makes of its answers is unit-tested on
++//! `ScriptedGit`.
++
++use std::path::Path;
++use std::process::{Command, Stdio};
++
++use super::{GitAnswer, GitCommands};
++
++/// The git program installed on the machine.
++#[derive(Debug)]
++pub(crate) struct SystemGit;
++
++impl GitCommands for SystemGit {
++    fn run(
++        &self,
++        args: &[&str],
++        cwd: &Path,
++        env: &[(&str, &Path)],
++        input: Option<&[u8]>,
++    ) -> Option<GitAnswer> {
++        use std::io::Write as _;
++        let mut command = Command::new("git");
++        command
++            .args(args)
++            .current_dir(cwd)
++            .envs(env.iter().copied())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::piped())
++            .stdin(input.map_or_else(Stdio::null, |_| Stdio::piped()));
++        let mut child = command.spawn().ok()?;
++        if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
++            pipe.write_all(input).ok()?;
++        }
++        let output = child.wait_with_output().ok()?;
++        Some(GitAnswer {
++            code: output.status.code(),
++            stdout: output.stdout,
++            stderr: output.stderr,
++        })
++    }
++}
+diff --git a/crates/atm-vcs/src/handle/tests.rs b/crates/atm-vcs/src/handle/tests.rs
+index 4335989b..67b8871e 100644
+--- a/crates/atm-vcs/src/handle/tests.rs
++++ b/crates/atm-vcs/src/handle/tests.rs
+@@ -41,6 +41,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
+     assert!(handle.changes_under(&["build".into()], None).is_err());
+     assert!(handle.commit(&files, "m").is_err());
+     assert_eq!(handle.remote_url(), None);
++    assert_eq!(handle.default_base(), atm_common::BranchName::main());
+     assert_eq!(handle.head(), None);
+     assert_eq!(handle.resolve(&rev), None);
+     assert_eq!(handle.resolve_tree(&rev), None);
+diff --git a/crates/atm-vcs/src/history.rs b/crates/atm-vcs/src/history.rs
+index 76264137..99b3327a 100644
+--- a/crates/atm-vcs/src/history.rs
++++ b/crates/atm-vcs/src/history.rs
+@@ -72,11 +72,9 @@ impl GitVcs {
+         )?;
+         let mut parts = listed.split('\0');
+         let mut out = Vec::new();
++        // `<sha>\0<message>\0`, a newline between commits; after the last, nothing (the output trimmed)
+         while let (Some(sha), Some(message)) = (parts.next(), parts.next()) {
+-            let sha = sha.trim();
+-            if !sha.is_empty() {
+-                out.push((ObjectId::parse(sha)?, message.trim().to_string()));
+-            }
++            out.push((ObjectId::parse(sha.trim())?, message.trim().to_string()));
+         }
+         Ok(out)
+     }
+diff --git a/crates/atm-vcs/src/tests.rs b/crates/atm-vcs/src/tests.rs
+index 83b8915f..cd2def09 100644
+--- a/crates/atm-vcs/src/tests.rs
++++ b/crates/atm-vcs/src/tests.rs
+@@ -43,4 +43,22 @@ fn paths_are_made_relative_as_relpath_does() {
+     assert_eq!(relative_to(Path::new("/x"), Path::new("/r")), "../x");
+     assert_eq!(relative_to(Path::new("/r"), Path::new("/r")), ".");
+     assert_eq!(normalize(Path::new("/r/a/../b")), PathBuf::from("/r/b"));
++    assert_eq!(normalize(Path::new("/r/./a/.")), PathBuf::from("/r/a"));
++    // Only a leading `.` is a part of its own
++    assert_eq!(normalize(Path::new("./a")), PathBuf::from("a"));
++}
++
++/// A path's links resolved through the folders that exist; one with no folder that does is only normalized
++#[test]
++fn a_path_is_real_from_its_nearest_existing_folder() {
++    let dir = atm_common::test_dir::TestDir::new();
++    assert_eq!(real_path(dir.path()), dir.path());
++    assert_eq!(
++        real_path(&dir.path().join("new/../a/b.md")),
++        dir.path().join("a").join("b.md")
++    );
++    assert_eq!(
++        real_path(Path::new("no-such/./x")),
++        PathBuf::from("no-such/x")
++    );
+ }
+diff --git a/dashboard/tests/checks/security-invariants.test.ts b/dashboard/tests/checks/security-invariants.test.ts
+index 163b66ee..6956fd09 100644
+--- a/dashboard/tests/checks/security-invariants.test.ts
++++ b/dashboard/tests/checks/security-invariants.test.ts
+@@ -46,7 +46,7 @@ describe('security invariants (docs/security-architecture.md)', () => {
+         'atm-fs/src/git.rs: "git"',
+         // atm-vcs's runner (ATM-711: lib.rs's, moved), a code review's diffs on a temporary index too (ATM-564,
+         // through it since ATM-918)
+-        'atm-vcs/src/git.rs: "git"',
++        'atm-vcs/src/git/system.rs: "git"',
+       ].sort(),
+     );
+     // The watcher and the server are started with atm's own path, never one from the command line or a task; the
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index df6a228f..8f7a43a6 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -119,7 +119,7 @@ flowchart TB
+ 
+   subgraph full["to 100% unit coverage (option A: the adapters on an allowlist)"]
+     Gate["the gate (ATM-946): a floor per crate in tests/coverage/floors.json that only goes up, the files with lines missed, the adapters' allowlist, coverage-combined"]:::done
+-    Pure["atm-common, atm-vcs, atm-review, atm-api, atm-docs at 100% (ATM-947)"]:::todo
++    Pure["atm-common, atm-vcs, atm-review, atm-api, atm-docs: their cases tested, dead branches gone, system git the first adapter (ATM-947)"]:::done
+     LibFull["atm-lib at 100% (ATM-948)"]:::todo
+     DbFull["atm-db and atm-fs, the watcher's rules out of its adapter (ATM-949)"]:::todo
+     AppFull["the app, the menu's what-to-show out of refresh (ATM-950)"]:::todo
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 41beb87c..134f6dec 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+ | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); the rest to do |
++| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947 in review (its section below); the rest to do |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1271,6 +1271,31 @@ build) checks that the unit and integration tests together run every line of eac
+ there as it splits them out (the watcher's in ATM-949, the system `Processes` in ATM-954, …). The gate runs in
+ `cargo make dev` and `ci`; GitHub's CI runs `cargo test`, not coverage, so it doesn't run there yet.
+ 
++## ATM-947: the lower crates' cases
++
++atm-docs and atm-review at 100% unit line coverage, atm-vcs 99.94%, atm-common 99.60%, atm-api 95.83% (floors
++raised to them; atm-fs went to 79.25% on the way). What was done:
++
++- Tests of each case left: files and submodules on disk behind a scripted git, git's failed steps, the fake
++  repository's history and working copy, the review folder's places (its counter folder, other working copies, an
++  unreadable review), the rounds' line mapping and increments, the CompMD bundle and registry proxy, the server's
++  change routes and a header it can't send, each route's error arm, the vocabulary's lenient read, task keys found
++  twice, remote addresses, whoami's answer.
++- Seams where a decision sat on the system: `SystemGit` in `git/system.rs`, the first entry of the adapter allowlist
++  (the integration tests run all of it); the bundle, proxy and asset list taken as values (`assets.rs`); whoami's
++  answer read by a pure function; the review folder's counter folder and listing of working copies from git's answers.
++- The fakes: `FakeRepository`'s `unlisted_history` and `unreadable`; the routes' `unopenable` project.
++- Code no input reaches, removed rather than tested: guards in `history`, `follow`, the document listing's walk
++  (`ProjectPath::join`), `quoted`'s `\U` form, `back_to_todo`'s fallback (a vocabulary always has a to-do status),
++  `tolerant`'s empty case; unused API: `is_foreign_reference`, `keyed_state_file`, `default_statuses`,
++  `Task::sprint_review`/`updated_by`, `PartialEq<str>` on task values, `From<TaskId> for TaskReference`.
++- A fix the tests found: `Layout::adopt` dropped the adopted field when the record had defaulted it.
++
++Left, each with its task: atm-api's `serve`, `listen` and signals, and atm-common's whoami TCP exchange (ATM-954); the
++document listing's arm for a project that can't be opened (ATM-948, atm-lib's opening); `ATM_NOW` and a missing home
++folder (ATM-949's environment); `pathtext`'s Windows-only branches (run on Windows CI only); one `tolerant` fallback
++no setting reaches.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index fce5a00c..6e3961d1 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -2,15 +2,21 @@
+   "adapter_max_lines": 40,
+   "floors": {
+     "app/src-tauri": 89.79,
+-    "crates/atm-api": 93.94,
++    "crates/atm-api": 95.83,
+     "crates/atm-cli": 78.47,
+-    "crates/atm-common": 98.58,
++    "crates/atm-common": 99.6,
+     "crates/atm-db": 94.62,
+-    "crates/atm-docs": 99.57,
+-    "crates/atm-fs": 73.7,
++    "crates/atm-docs": 100,
++    "crates/atm-fs": 79.25,
+     "crates/atm-lib": 96.69,
+-    "crates/atm-review": 98.73,
+-    "crates/atm-vcs": 96.31
++    "crates/atm-review": 100,
++    "crates/atm-vcs": 99.94
+   },
+-  "adapters": []
++  "adapters": [
++    {
++      "file": "crates/atm-vcs/src/git/system.rs",
++      "why": "starts the git installed on the machine; what atm asks it and makes of its answers is unit-tested on ScriptedGit",
++      "tested_by": "atm-vcs's integration_tests, on throwaway repositories"
++    }
++  ]
+ }

@@ -1,0 +1,75 @@
+diff --git a/dashboard/pnpm-lock.yaml b/dashboard/pnpm-lock.yaml
+index c424f9fa..401fdf1f 100644
+--- a/dashboard/pnpm-lock.yaml
++++ b/dashboard/pnpm-lock.yaml
+@@ -163,7 +163,7 @@ settings:
+   excludeLinksFromLockfile: false
+ 
+ overrides:
+-  minimatch: 11.0.8
++  minimatch: 11.0.12
+   cross-spawn: 7.1.0
+ 
+ importers:
+@@ -1445,8 +1445,8 @@ packages:
+     resolution: {integrity: sha512-I9jwMn07Sy/IwOj3zVkVik2JTvgpaykDZEigL6Rx6N9LbMywwUSMtxET+7lVoDLLd3O3IXwJwvuuns8UB/HeAg==}
+     engines: {node: '>=4'}
+ 
+-  minimatch@11.0.8:
+-    resolution: {integrity: sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==}
++  minimatch@11.0.12:
++    resolution: {integrity: sha512-dGyog28vhmnAFXZovYZ1g2HRZoWBXiVSkNSttBGkPU/1u33JN7ZX/iY+xsXbrDcTkkFfeG9kLrJ89IuHZvoxRg==}
+     engines: {node: 20 || >=22}
+ 
+   mri@1.2.0:
+@@ -2230,7 +2230,7 @@ snapshots:
+     dependencies:
+       '@eslint/object-schema': 3.0.5
+       debug: 4.4.3
+-      minimatch: 11.0.8
++      minimatch: 11.0.12
+     transitivePeerDependencies:
+       - supports-color
+ 
+@@ -2632,7 +2632,7 @@ snapshots:
+       '@typescript-eslint/types': 8.72.1
+       '@typescript-eslint/visitor-keys': 8.72.1
+       debug: 4.4.3
+-      minimatch: 11.0.8
++      minimatch: 11.0.12
+       semver: 7.8.5
+       tinyglobby: 0.2.17
+       ts-api-utils: 2.5.0(typescript@6.0.3)
+@@ -2889,7 +2889,7 @@ snapshots:
+       imurmurhash: 0.1.4
+       is-glob: 4.0.3
+       json-stable-stringify-without-jsonify: 1.0.1
+-      minimatch: 11.0.8
++      minimatch: 11.0.12
+       natural-compare: 1.4.0
+       optionator: 0.9.4
+     transitivePeerDependencies:
+@@ -3190,7 +3190,7 @@ snapshots:
+ 
+   min-indent@1.0.1: {}
+ 
+-  minimatch@11.0.8:
++  minimatch@11.0.12:
+     dependencies:
+       '@isaacs/nonrecursive-glob-match': 1.1.0
+       brace-expansion: 5.0.12
+diff --git a/dashboard/pnpm-workspace.yaml b/dashboard/pnpm-workspace.yaml
+index d7b48bd4..f9c1c03f 100644
+--- a/dashboard/pnpm-workspace.yaml
++++ b/dashboard/pnpm-workspace.yaml
+@@ -5,8 +5,8 @@ minimumReleaseAgeExclude:
+ # pnpm's settings for dashboard/ (a single package, not a workspace of several).
+ overrides:
+   # GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw and GHSA-c859-jr93-m5j4 (ATM-837): ESLint and typescript-eslint still
+-  # ask for 10.x (a development dependency; nothing ships)
+-  minimatch: 11.0.8
++  # ask for 10.x (a development dependency; nothing ships). GHSA-3924-r96c-gp9w (ATM-937): fixed in 11.0.10
++  minimatch: 11.0.12
+   # GHSA-ghv9-86vm-4v8m (ATM-837): ESLint asks for 7.0.x (a development dependency; nothing ships)
+   cross-spawn: 7.1.0
+ peerDependencyRules:

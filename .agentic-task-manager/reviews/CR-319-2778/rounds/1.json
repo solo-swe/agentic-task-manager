@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "ddbbc2ce5c76b4a917a542238e29fd42f7cdd422",
+    "head": "14770e44b2809d9df209b45462740b6fa9c4e19e"
+  },
+  "files": [
+    {
+      "path": "crates/atm-lib/src/reviews/commands/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/atm-918-handoff.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-11T08:02:17Z"
+}

@@ -1,0 +1,3471 @@
+diff --git a/app/src-tauri/src/commands/reviews.rs b/app/src-tauri/src/commands/reviews.rs
+index 28fe9e17..58821dd4 100644
+--- a/app/src-tauri/src/commands/reviews.rs
++++ b/app/src-tauri/src/commands/reviews.rs
+@@ -279,7 +279,7 @@ pub async fn update_review_draft(
+     let changed = review_drafts::update_draft(
+         &project,
+         &review_ref(&review),
+-        &draft,
++        &review_drafts::DraftId(draft),
+         &review_drafts::DraftUpdate { body },
+     )?;
+     Ok(Json(draft_json(&changed)?))
+@@ -299,7 +299,11 @@ pub async fn remove_review_draft(
+     draft: String,
+ ) -> Result<Json, AppError> {
+     let project = as_user(&state.workspaces, &workspace, &project)?;
+-    review_drafts::remove_draft(&project, &review_ref(&review), &draft)?;
++    review_drafts::remove_draft(
++        &project,
++        &review_ref(&review),
++        &review_drafts::DraftId(draft.clone()),
++    )?;
+     Ok(Json(
+         json!({ "review": review, "draft": draft, "removed": true }),
+     ))
+diff --git a/crates/atm-api/src/routes/reviews.rs b/crates/atm-api/src/routes/reviews.rs
+index b0bccec7..4930f1a8 100644
+--- a/crates/atm-api/src/routes/reviews.rs
++++ b/crates/atm-api/src/routes/reviews.rs
+@@ -21,7 +21,7 @@
+ use atm_common::Instant;
+ use atm_common::json_text::to_json;
+ use atm_lib::Project;
+-use atm_lib::review_drafts::{self, Draft};
++use atm_lib::review_drafts::{self, Draft, DraftId};
+ use atm_lib::review_pages::ReviewQuery;
+ use atm_lib::review_requests::{self, request_from};
+ use atm_lib::reviews::{CommentId, ReviewHeader, ReviewRef};
+@@ -262,7 +262,7 @@ fn post_draft(project: &mut Project, review: &ReviewRef, body: Value, now: Insta
+ fn patch_draft(
+     project: &mut Project,
+     review: &ReviewRef,
+-    draft: &str,
++    draft: &DraftId,
+     body: Value,
+     now: Instant,
+ ) -> Response {
+@@ -279,7 +279,7 @@ fn patch_draft(
+ fn delete_draft(
+     project: &mut Project,
+     review: &ReviewRef,
+-    draft: &str,
++    draft: &DraftId,
+     body: &Value,
+     now: Instant,
+ ) -> Response {
+@@ -319,8 +319,8 @@ enum Route {
+     Reply(ReviewRef, CommentId),
+     Poke(ReviewRef),
+     AddDraft(ReviewRef),
+-    UpdateDraft(ReviewRef, String),
+-    RemoveDraft(ReviewRef, String),
++    UpdateDraft(ReviewRef, DraftId),
++    RemoveDraft(ReviewRef, DraftId),
+ }
+ 
+ /// The route for `method` on `resource` (past `reviews`): a resource no route has is 404, one the method isn't for
+@@ -328,6 +328,7 @@ enum Route {
+ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'static str)> {
+     let review = |cr: &str| ReviewRef(cr.to_string());
+     let comment = |c: &str| CommentId(c.to_string());
++    let draft = |d: &str| DraftId(d.to_string());
+     Ok(match (method.as_str(), resource) {
+         ("POST", []) => Route::OpenReview,
+         ("PATCH", [cr]) => Route::CloseReview(review(cr)),
+@@ -338,8 +339,8 @@ fn route(method: &Method, resource: &[&str]) -> Result<Route, (StatusCode, &'sta
+         ("POST", [cr, "comments", c, "replies"]) => Route::Reply(review(cr), comment(c)),
+         ("POST", [cr, "pokes"]) => Route::Poke(review(cr)),
+         ("POST", [cr, "drafts"]) => Route::AddDraft(review(cr)),
+-        ("PATCH", [cr, "drafts", d]) => Route::UpdateDraft(review(cr), (*d).to_string()),
+-        ("DELETE", [cr, "drafts", d]) => Route::RemoveDraft(review(cr), (*d).to_string()),
++        ("PATCH", [cr, "drafts", d]) => Route::UpdateDraft(review(cr), draft(d)),
++        ("DELETE", [cr, "drafts", d]) => Route::RemoveDraft(review(cr), draft(d)),
+         (
+             _,
+             []
+diff --git a/crates/atm-cli/src/commands/review.rs b/crates/atm-cli/src/commands/review.rs
+index d2759bd0..f122fb0a 100644
+--- a/crates/atm-cli/src/commands/review.rs
++++ b/crates/atm-cli/src/commands/review.rs
+@@ -148,11 +148,19 @@ fn reference(review: &str) -> ReviewRef {
+     ReviewRef(review.to_string())
+ }
+ 
++/// A review's tasks as a line lists them: `ATM-1, ATM-2`
++fn task_list(tasks: &[atm_common::TaskHandle]) -> String {
++    tasks
++        .iter()
++        .map(ToString::to_string)
++        .collect::<Vec<_>>()
++        .join(", ")
++}
+ fn summary_line(header: &ReviewHeader) -> String {
+     let tasks = if header.tasks.is_empty() {
+         String::new()
+     } else {
+-        format!(" · {}", header.tasks.join(", "))
++        format!(" · {}", task_list(&header.tasks))
+     };
+     format!(
+         "{} · {} · {}{tasks}",
+diff --git a/crates/atm-cli/src/commands/review/open.rs b/crates/atm-cli/src/commands/review/open.rs
+index 703e8013..018ed858 100644
+--- a/crates/atm-cli/src/commands/review/open.rs
++++ b/crates/atm-cli/src/commands/review/open.rs
+@@ -4,7 +4,7 @@ use clap::Subcommand;
+ 
+ use super::{
+     Actor, Change, Context, NewReview, Result, ReviewStore, Status, Value, WorkingFolder, json,
+-    new_round, print_json, reference, reviews, summary_line,
++    new_round, print_json, reference, reviews, summary_line, task_list,
+ };
+ 
+ /// The commands that open a review and add to it (in `atm review`'s list, ATM-711).
+@@ -116,7 +116,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+                 NewReview {
+                     title,
+                     summary,
+-                    tasks,
++                    tasks: reviews::task_handles(&tasks)?,
+                     author: Some(author),
+                     reviewers: reviewers.into_iter().map(Actor::from).collect(),
+                     status: if draft {
+@@ -157,7 +157,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+                 NewReview {
+                     title,
+                     summary: String::new(),
+-                    tasks,
++                    tasks: reviews::task_handles(&tasks)?,
+                     // A person opening it reviews an agent's work: atm-lib names the author (§3.5)
+                     author: Some(author),
+                     reviewers: reviewers.into_iter().map(Actor::from).collect(),
+@@ -229,6 +229,10 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+                 println!("[dry-run] would change {review}'s tasks");
+                 return Ok(0);
+             }
++            let (add, remove) = (
++                reviews::task_handles(&add)?,
++                reviews::task_handles(&remove)?,
++            );
+             let header = reviews::set_tasks(project, &reference(&review), &add, &remove)?;
+             if ctx.json {
+                 print_json(&as_json!(&header));
+@@ -239,7 +243,7 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+                     if header.tasks.is_empty() {
+                         "no tasks".into()
+                     } else {
+-                        header.tasks.join(", ")
++                        task_list(&header.tasks)
+                     }
+                 );
+             }
+diff --git a/crates/atm-cli/src/commands/review/read.rs b/crates/atm-cli/src/commands/review/read.rs
+index 9ad29c0d..b539e824 100644
+--- a/crates/atm-cli/src/commands/review/read.rs
++++ b/crates/atm-cli/src/commands/review/read.rs
+@@ -64,13 +64,16 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+         } => {
+             let project = folder.project_as(None)?;
+             let me = project.review_actor();
++            let wanted = task.map(|t| reviews::task_reference(project, &t));
++            // Text that can't name a task fits no review
++            let no_task = matches!(wanted, Some(None));
+             let filter = ReviewFilter {
+                 statuses: statuses
+                     .iter()
+                     .map(|s| status_of(s))
+                     .collect::<Result<Vec<_>>>()?
+                     .concat(),
+-                task: task.map(|t| reviews::task_reference(project, &t)),
++                task: wanted.flatten(),
+             };
+             let root = project
+                 .root()
+@@ -84,9 +87,10 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+                 .collect();
+             let mut found = Vec::new();
+             for f in reviews::list_naming(project, root, &filter)? {
+-                if mine
+-                    && f.header.author.as_ref() != Some(&me)
+-                    && !f.header.reviewers.contains(&me)
++                if no_task
++                    || mine
++                        && f.header.author.as_ref() != Some(&me)
++                        && !f.header.reviewers.contains(&me)
+                 {
+                     continue;
+                 }
+diff --git a/crates/atm-cli/src/commands/review/talk.rs b/crates/atm-cli/src/commands/review/talk.rs
+index ad6d6c1f..c2522bbb 100644
+--- a/crates/atm-cli/src/commands/review/talk.rs
++++ b/crates/atm-cli/src/commands/review/talk.rs
+@@ -331,7 +331,8 @@ pub(super) fn run_draft(
+     ctx: Context,
+     folder: &mut WorkingFolder,
+ ) -> Result<u8> {
+-    use atm_lib::review_drafts::{self as drafts, DraftUpdate, NewDraft};
++    use atm_lib::review_drafts::{self as drafts, DraftId, DraftUpdate, NewDraft};
++    use atm_lib::reviews::CommentId;
+     let cwd = folder.path();
+     match command {
+         DraftCommand::Add {
+@@ -347,7 +348,7 @@ pub(super) fn run_draft(
+         } => {
+             let project = folder.project_as(agent.as_deref())?;
+             let new = NewDraft {
+-                reply_to,
++                reply_to: reply_to.map(CommentId),
+                 path: file,
+                 lines: lines.as_deref().map(parse_lines).transpose()?,
+                 side: if old { Side::Old } else { Side::New },
+@@ -392,7 +393,8 @@ pub(super) fn run_draft(
+             if ctx.dry(&format!("change {draft} on {review}")) {
+                 return Ok(0);
+             }
+-            let changed = drafts::update_draft(project, &reference(&review), &draft, &update)?;
++            let changed =
++                drafts::update_draft(project, &reference(&review), &DraftId(draft), &update)?;
+             if ctx.json {
+                 print_json(&as_json!(&changed));
+             } else {
+@@ -408,7 +410,7 @@ pub(super) fn run_draft(
+             if ctx.dry(&format!("remove {draft} from {review}")) {
+                 return Ok(0);
+             }
+-            drafts::remove_draft(project, &reference(&review), &draft)?;
++            drafts::remove_draft(project, &reference(&review), &DraftId(draft.clone()))?;
+             if ctx.json {
+                 print_json(&json!({ "review": review, "draft": draft, "removed": true }));
+             } else {
+diff --git a/crates/atm-cli/src/commands/review/tests.rs b/crates/atm-cli/src/commands/review/tests.rs
+index 7d84fb76..695bfa39 100644
+--- a/crates/atm-cli/src/commands/review/tests.rs
++++ b/crates/atm-cli/src/commands/review/tests.rs
+@@ -38,7 +38,7 @@ fn with_review(dir: &TestDir) -> WorkingFolder<'_> {
+         .create_review(NewReview {
+             title: "The change".into(),
+             summary: "What it does.".into(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: Some(Actor::from(AGENT)),
+             reviewers: vec![Actor::from(PERSON)],
+             status: Status::Waiting,
+diff --git a/crates/atm-common/src/ids.rs b/crates/atm-common/src/ids.rs
+index 78080a8c..6aaee644 100644
+--- a/crates/atm-common/src/ids.rs
++++ b/crates/atm-common/src/ids.rs
+@@ -949,7 +949,11 @@ mod tests {
+             TaskHandle::Key(TaskKey::parse("ATM-7").unwrap())
+         );
+         for id in ["T-1", "atm-007", "0193-a"] {
+-            assert_eq!(handle(id), TaskHandle::Id(TaskId::parse(id).unwrap()), "{id}");
++            assert_eq!(
++                handle(id),
++                TaskHandle::Id(TaskId::parse(id).unwrap()),
++                "{id}"
++            );
+         }
+         for text in ["ATM-7", "atm-7", "T-1"] {
+             assert_eq!(handle(text).to_string(), text);
+diff --git a/crates/atm-common/src/review.rs b/crates/atm-common/src/review.rs
+index fc350eb5..e21e6eeb 100644
+--- a/crates/atm-common/src/review.rs
++++ b/crates/atm-common/src/review.rs
+@@ -154,8 +154,9 @@ pub struct ReviewHeader {
+     pub title: String,
+     /// Where it stands.
+     pub status: Status,
+-    /// The keys of the tasks it reviews (`ATM-482`), none for a review of no task (§3.2).
+-    pub tasks: Vec<String>,
++    /// The tasks it reviews, each by its key (`ATM-482`; its ID in a project without keys), none for a review of no
++    /// task (§3.2).
++    pub tasks: Vec<crate::TaskHandle>,
+     /// Whose change it is: who asked for it, or, for a live review a person opened on an agent's working copy, the
+     /// agent at work there; none until it is known (a task linked, or the first round of the change, names it).
+     pub author: Option<Actor>,
+diff --git a/crates/atm-common/src/review/requests.rs b/crates/atm-common/src/review/requests.rs
+index a115f026..9a1ed06d 100644
+--- a/crates/atm-common/src/review/requests.rs
++++ b/crates/atm-common/src/review/requests.rs
+@@ -2,6 +2,7 @@
+ //! or chains to list.
+ 
+ use super::{Actor, FileChange, Patch, RoundKind, Status};
++use crate::TaskHandle;
+ 
+ /// A new review (§3.2): its header's fields, and its first round.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -10,8 +11,8 @@ pub struct NewReview {
+     pub title: String,
+     /// The author's summary, in Markdown.
+     pub summary: String,
+-    /// The keys of the tasks it reviews.
+-    pub tasks: Vec<String>,
++    /// The tasks it reviews, each by its key (its ID in a project without keys).
++    pub tasks: Vec<TaskHandle>,
+     /// Whose change it is; none when not known yet (see `ReviewHeader::author`).
+     pub author: Option<Actor>,
+     /// Who decides it; empty: anyone but the author.
+@@ -43,7 +44,7 @@ pub struct ReviewFilter {
+     /// Only these statuses (none: any).
+     pub statuses: Vec<Status>,
+     /// Only reviews of this task (its key).
+-    pub task: Option<String>,
++    pub task: Option<TaskHandle>,
+ }
+ 
+ /// Which chains to list; the default lists them all.
+diff --git a/crates/atm-common/src/task/code_review_link.rs b/crates/atm-common/src/task/code_review_link.rs
+index 0b0d4023..14214c1e 100644
+--- a/crates/atm-common/src/task/code_review_link.rs
++++ b/crates/atm-common/src/task/code_review_link.rs
+@@ -4,6 +4,7 @@
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::json_record::{Layout, json_record, lenient};
++use crate::review::{ReviewId, ReviewRef};
+ 
+ /// A link to a code review, as the task file has it, each field read leniently.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+@@ -15,7 +16,7 @@ pub struct CodeReviewLink {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    id: Option<String>,
++    id: Option<ReviewId>,
+     /// What people read: `CR-7` (or `CR-8.1`).
+     #[serde(
+         rename = "ref",
+@@ -23,7 +24,7 @@ pub struct CodeReviewLink {
+         deserialize_with = "lenient",
+         skip_serializing_if = "Option::is_none"
+     )]
+-    reference: Option<String>,
++    reference: Option<ReviewRef>,
+     #[serde(skip)]
+     layout: Layout,
+ }
+@@ -33,23 +34,23 @@ json_record!(CodeReviewLink, Serialize);
+ impl CodeReviewLink {
+     /// The link to the review `id`, read as `reference`.
+     #[must_use]
+-    pub fn new(id: &str, reference: &str) -> Self {
++    pub fn new(id: &ReviewId, reference: &ReviewRef) -> Self {
+         Self {
+-            id: Some(id.to_string()),
+-            reference: Some(reference.to_string()),
++            id: Some(id.clone()),
++            reference: Some(reference.clone()),
+             layout: Layout::default(),
+         }
+     }
+ 
+     /// The review's UUID.
+     #[must_use]
+-    pub fn id(&self) -> Option<&str> {
+-        self.id.as_deref()
++    pub fn id(&self) -> Option<&ReviewId> {
++        self.id.as_ref()
+     }
+ 
+     /// The review as people read it: `CR-7`.
+     #[must_use]
+-    pub fn reference(&self) -> Option<&str> {
+-        self.reference.as_deref()
++    pub fn reference(&self) -> Option<&ReviewRef> {
++        self.reference.as_ref()
+     }
+ }
+diff --git a/crates/atm-common/src/task/writing/tests.rs b/crates/atm-common/src/task/writing/tests.rs
+index a77ea1c0..7ca42f0c 100644
+--- a/crates/atm-common/src/task/writing/tests.rs
++++ b/crates/atm-common/src/task/writing/tests.rs
+@@ -4,6 +4,7 @@
+ use serde_json::{Value, json};
+ 
+ use crate::coordination::WaitingEntry;
++use crate::review::{ReviewId, ReviewRef};
+ use crate::task::{CodeReviewLink, MAX_NOTE, Question};
+ use crate::{
+     Actor, BlockedOn, CommitSha, Instant, ItemId, Outcome, ReviewState, Task, TaskReference,
+@@ -184,7 +185,9 @@ fn a_pull_request_recorded_is_open_until_its_merge_is() {
+ 
+ #[test]
+ fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
+-    let link = |id: &str, reference: &str| CodeReviewLink::new(id, reference);
++    let link = |id: &str, reference: &str| {
++        CodeReviewLink::new(&ReviewId(id.into()), &ReviewRef(reference.into()))
++    };
+     let (first, second) = (link("r1", "CR-1"), link("r2", "CR-2"));
+     let stored = |link: &CodeReviewLink| serde_json::to_value(link).unwrap();
+     let mut t = task(json!({"id": "T-1"}));
+@@ -206,7 +209,10 @@ fn a_code_review_is_linked_once_and_unlinked_by_its_id() {
+         t.code_reviews()
+             .map(|l| (l.id(), l.reference()))
+             .collect::<Vec<_>>(),
+-        [(Some("r2"), Some("CR-2"))]
++        [(
++            Some(&ReviewId("r2".into())),
++            Some(&ReviewRef("CR-2".into()))
++        )]
+     );
+     t.link_code_review(&second, false);
+     assert_eq!(json!(t), json!({"id": "T-1"}));
+diff --git a/crates/atm-lib/src/agent_hooks/answer.rs b/crates/atm-lib/src/agent_hooks/answer.rs
+index 41da4fec..6102fa54 100644
+--- a/crates/atm-lib/src/agent_hooks/answer.rs
++++ b/crates/atm-lib/src/agent_hooks/answer.rs
+@@ -70,7 +70,7 @@ fn unread_text(unread: &[ReviewEvent]) -> String {
+                 let body: String = c.body.chars().take(BODY_CHARS).collect();
+                 let task = c
+                     .task
+-                    .as_deref()
++                    .as_ref()
+                     .map(|t| format!(" ({t})"))
+                     .unwrap_or_default();
+                 format!(
+diff --git a/crates/atm-lib/src/agent_hooks/answer/tests.rs b/crates/atm-lib/src/agent_hooks/answer/tests.rs
+index 7f1b4b30..7337f364 100644
+--- a/crates/atm-lib/src/agent_hooks/answer/tests.rs
++++ b/crates/atm-lib/src/agent_hooks/answer/tests.rs
+@@ -16,10 +16,10 @@ fn at(text: &str) -> Instant {
+ /// Ana's comment `c3` on CR-7, on the whole review
+ fn comment(body: &str) -> HeardComment {
+     HeardComment {
+-        review: "CR-7".into(),
++        review: atm_common::review::ReviewRef("CR-7".to_string()),
+         task: None,
+-        chain: "t1".into(),
+-        comment: "c3".into(),
++        chain: atm_common::review::ChainId("t1".to_string()),
++        comment: atm_common::review::CommentId("c3".to_string()),
+         kind: CommentKind::Comment,
+         reply_to: None,
+         author: "Ana".into(),
+@@ -32,8 +32,8 @@ fn comment(body: &str) -> HeardComment {
+ 
+ fn decided(review: &str, task: Option<&str>, decision: Status) -> ReviewEvent {
+     ReviewEvent::Decision(HeardDecision {
+-        review: review.into(),
+-        task: task.map(str::to_owned),
++        review: atm_common::review::ReviewRef(review.to_string()),
++        task: task.map(|t| atm_common::TaskHandle::parse(t).unwrap()),
+         decision,
+         at: at("2026-12-01T11:00:00Z"),
+         title: "Look".into(),
+@@ -50,7 +50,7 @@ fn context(unread: &[ReviewEvent]) -> String {
+ #[test]
+ fn the_hook_adds_unread_events_to_the_context_or_holds_the_reply_and_says_nothing_without_any() {
+     let on_lines = HeardComment {
+-        task: Some("ATM-1".into()),
++        task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
+         path: Some("src/a.rs".into()),
+         lines: Some((3, 4)),
+         ..comment("Why\nupper case?")
+diff --git a/crates/atm-lib/src/query.rs b/crates/atm-lib/src/query.rs
+index 28c93761..f4b16db5 100644
+--- a/crates/atm-lib/src/query.rs
++++ b/crates/atm-lib/src/query.rs
+@@ -14,7 +14,8 @@ use serde::Serialize;
+ 
+ use crate::foreign::{ForeignTask, ForeignTasks};
+ use crate::project::Project;
+-use crate::waiting::CodeReviewStatuses;
++use crate::waiting::{CodeReviewStanding, CodeReviewStatuses};
++use atm_common::review::{ReviewId, Status};
+ 
+ mod view;
+ 
+@@ -267,7 +268,7 @@ fn foreign_views(task: &Task, lookup: &mut crate::foreign::Lookup) -> ForeignTas
+ /// ID, and the references of those atm can't read (ATM-617). None in a project without reviews.
+ #[derive(Default)]
+ pub(crate) struct ReviewStatuses {
+-    by_id: std::collections::HashMap<String, &'static str>,
++    by_id: std::collections::HashMap<ReviewId, Status>,
+     unreadable: HashSet<String>,
+ }
+ 
+@@ -281,7 +282,7 @@ impl ReviewStatuses {
+             .list_reviews(&crate::reviews::ReviewFilter::default())
+             .unwrap_or_default()
+             .into_iter()
+-            .map(|h| (h.id.0, h.status.name()))
++            .map(|h| (h.id, h.status))
+             .collect();
+         let unreadable = store
+             .unreadable()
+@@ -300,11 +301,13 @@ impl ReviewStatuses {
+             let Some(id) = link.id() else {
+                 continue;
+             };
+-            let reference = link.reference().unwrap_or_default();
+             if let Some(status) = self.by_id.get(id) {
+-                out.insert(id, status);
+-            } else if self.unreadable.contains(reference) {
+-                out.insert(id, "unreadable");
++                out.insert(id, CodeReviewStanding::Review(*status));
++            } else if link
++                .reference()
++                .is_some_and(|r| self.unreadable.contains(r.0.as_str()))
++            {
++                out.insert(id, CodeReviewStanding::Unreadable);
+             }
+         }
+         out
+diff --git a/crates/atm-lib/src/query/view/tests.rs b/crates/atm-lib/src/query/view/tests.rs
+index 30fb3a23..f519ad2f 100644
+--- a/crates/atm-lib/src/query/view/tests.rs
++++ b/crates/atm-lib/src/query/view/tests.rs
+@@ -5,8 +5,10 @@ use serde_json::json;
+ use crate::foreign::{ForeignTask, ForeignTaskState, ForeignTasks};
+ 
+ use super::*;
+-use crate::waiting::WaitParty;
++use crate::waiting::{CodeReviewStanding, WaitParty};
+ use crate::work::Span;
++use atm_common::review::{ReviewId, ReviewRef, Status};
++use atm_common::task::CodeReviewLink;
+ 
+ fn id(text: &str) -> atm_common::TaskId {
+     atm_common::TaskId::parse(text).unwrap()
+@@ -56,10 +58,8 @@ fn what_doesnt_apply_is_left_out_and_what_always_does_is_there() {
+     );
+ }
+ 
+-#[test]
+-fn every_fact_is_served_in_its_order() {
+-    let mut statuses = CodeReviewStatuses::default();
+-    statuses.insert("r1", "waiting");
++/// Another project's task, its project not registered here
++fn one_foreign() -> ForeignTasks {
+     let mut foreign = ForeignTasks::default();
+     let p = atm_common::ProjectUid::parse("p").unwrap();
+     foreign.insert(
+@@ -69,6 +69,17 @@ fn every_fact_is_served_in_its_order() {
+             state: ForeignTaskState::Unregistered,
+         },
+     );
++    foreign
++}
++
++#[test]
++fn every_fact_is_served_in_its_order() {
++    let (r1, waiting) = (
++        ReviewId("r1".into()),
++        CodeReviewStanding::Review(Status::Waiting),
++    );
++    let mut statuses = CodeReviewStatuses::default();
++    statuses.insert(&r1, waiting);
+     let facts = DerivedFacts {
+         kind: Some(Kind::Review),
+         work: Some(Work {
+@@ -95,7 +106,7 @@ fn every_fact_is_served_in_its_order() {
+         effective_release: Some(atm_common::ReleaseId::parse("1.0").unwrap()),
+         stage: Some("review"),
+         archived: true,
+-        foreign,
++        foreign: one_foreign(),
+         waiting: Some(WaitState {
+             on: WaitParty::Reviewer,
+             since: None,
+@@ -104,8 +115,8 @@ fn every_fact_is_served_in_its_order() {
+         needs_you: Some(UserNeed::Review),
+         agent_work: false,
+         review: Some(ReviewLink {
+-            link: Box::new(atm_common::task::CodeReviewLink::new("r1", "CR-1")),
+-            status: Some("waiting"),
++            link: Box::new(CodeReviewLink::new(&r1, &ReviewRef("CR-1".into()))),
++            status: Some(waiting),
+         }),
+         review_statuses: statuses,
+     };
+diff --git a/crates/atm-lib/src/review_drafts.rs b/crates/atm-lib/src/review_drafts.rs
+index 119ec505..15216d8e 100644
+--- a/crates/atm-lib/src/review_drafts.rs
++++ b/crates/atm-lib/src/review_drafts.rs
+@@ -23,7 +23,7 @@ use crate::reviews::{self, CommentId, ReviewRef, ReviewStore, Side, Status};
+ pub struct NewDraft {
+     /// The comment it answers: a reply, then, and nothing of a place
+     #[serde(default)]
+-    pub reply_to: Option<String>,
++    pub reply_to: Option<CommentId>,
+     #[serde(default)]
+     pub path: Option<String>,
+     #[serde(default)]
+@@ -62,13 +62,24 @@ pub enum Place {
+         round: Option<u32>,
+     },
+     /// A reply to a comment.
+-    Reply { to: String },
++    Reply { to: CommentId },
+ }
+ 
+-/// A draft: `d1`, `d2`, … in its review, never reused there.
++/// A draft's ID among a person's drafts on a review: `d1`, `d2`, …, never reused there.
++#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
++#[serde(transparent)]
++pub struct DraftId(pub String);
++
++impl std::fmt::Display for DraftId {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str(&self.0)
++    }
++}
++
++/// A draft, as a person wrote it.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct Draft {
+-    pub id: String,
++    pub id: DraftId,
+     /// When it was written, or last changed
+     pub at: Instant,
+     pub body: String,
+@@ -245,7 +256,7 @@ pub fn add_draft_in(
+                     .into(),
+             ));
+         }
+-        if !found.comments().any(|c| c.id.0 == to) {
++        if !found.comments().any(|c| c.id == to) {
+             return Err(Error::NotFound(format!(
+                 "{} has no comment {to}",
+                 found.header.reference
+@@ -280,7 +291,7 @@ pub fn add_draft_in(
+     Drafts::changing(&file, |kept| {
+         kept.next += 1;
+         let draft = Draft {
+-            id: format!("d{}", kept.next),
++            id: DraftId(format!("d{}", kept.next)),
+             at: project.now(),
+             body,
+             place,
+@@ -307,7 +318,7 @@ pub fn add_draft(project: &Project, review: &ReviewRef, new: NewDraft) -> Result
+ pub fn update_draft_in(
+     project: &Project,
+     review: &ReviewRef,
+-    id: &str,
++    id: &DraftId,
+     update: &DraftUpdate,
+     drafts: &Drafts,
+ ) -> Result<Draft> {
+@@ -317,7 +328,7 @@ pub fn update_draft_in(
+         let draft = kept
+             .drafts
+             .iter_mut()
+-            .find(|d| d.id == id)
++            .find(|d| d.id == *id)
+             .ok_or_else(|| no_draft(&found, id))?;
+         draft.body = body;
+         draft.at = project.now();
+@@ -334,7 +345,7 @@ pub fn update_draft_in(
+ pub fn update_draft(
+     project: &Project,
+     review: &ReviewRef,
+-    id: &str,
++    id: &DraftId,
+     update: &DraftUpdate,
+ ) -> Result<Draft> {
+     update_draft_in(project, review, id, update, &Drafts::of_user(project))
+@@ -347,13 +358,13 @@ pub fn update_draft(
+ pub fn remove_draft_in(
+     project: &Project,
+     review: &ReviewRef,
+-    id: &str,
++    id: &DraftId,
+     drafts: &Drafts,
+ ) -> Result<()> {
+     let (found, file) = opened(project, review, drafts)?;
+     Drafts::changing(&file, |kept| {
+         let before = kept.drafts.len();
+-        kept.drafts.retain(|d| d.id != id);
++        kept.drafts.retain(|d| d.id != *id);
+         if kept.drafts.len() == before {
+             return Err(no_draft(&found, id));
+         }
+@@ -365,11 +376,11 @@ pub fn remove_draft_in(
+ ///
+ /// # Errors
+ /// As [`remove_draft_in`].
+-pub fn remove_draft(project: &Project, review: &ReviewRef, id: &str) -> Result<()> {
++pub fn remove_draft(project: &Project, review: &ReviewRef, id: &DraftId) -> Result<()> {
+     remove_draft_in(project, review, id, &Drafts::of_user(project))
+ }
+ 
+-fn no_draft(review: &reviews::Review, id: &str) -> Error {
++fn no_draft(review: &reviews::Review, id: &DraftId) -> Error {
+     Error::NotFound(format!(
+         "you have no draft {id} on {}",
+         review.header.reference
+@@ -424,7 +435,7 @@ fn send_kept(
+             Place::Reply { to } => review_requests::reply_to_comment(
+                 project,
+                 review,
+-                &CommentId(to),
++                &to,
+                 &NewReply { body: draft.body },
+             ),
+         };
+diff --git a/crates/atm-lib/src/review_drafts/integration_tests.rs b/crates/atm-lib/src/review_drafts/integration_tests.rs
+index 7077c522..9303cf6b 100644
+--- a/crates/atm-lib/src/review_drafts/integration_tests.rs
++++ b/crates/atm-lib/src/review_drafts/integration_tests.rs
+@@ -5,7 +5,7 @@ use std::path::Path;
+ 
+ use serde_json::json;
+ 
+-use super::{DraftUpdate, Drafts, NewDraft, Place};
++use super::{DraftId, DraftUpdate, Drafts, NewDraft, Place};
+ use crate::project::Project;
+ use crate::review_requests::{Decision, DecisionKind, submit_decision_with};
+ use crate::reviews::{
+@@ -76,7 +76,7 @@ fn setup(status: Status) -> Setup {
+         NewReview {
+             title: "One".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: Some("claude:1".into()),
+             reviewers: vec!["Hakan".into()],
+             status: if status == Status::Draft {
+@@ -123,7 +123,7 @@ fn on_lines(body: &str) -> NewDraft {
+ }
+ fn reply(to: &str, body: &str) -> NewDraft {
+     NewDraft {
+-        reply_to: Some(to.into()),
++        reply_to: Some(CommentId(to.to_string())),
+         body: body.into(),
+         ..NewDraft::default()
+     }
+@@ -171,7 +171,7 @@ fn a_draft_is_kept_outside_the_review_numbered_and_listed_in_order() {
+     let c1 = comment(&s, "claude:1");
+     let first = super::add_draft_in(&hakan, &cr(), on_lines("Rename this."), &s.drafts).unwrap();
+     let second = super::add_draft_in(&hakan, &cr(), reply(&c1.0, "Because."), &s.drafts).unwrap();
+-    assert_eq!((first.id.as_str(), second.id.as_str()), ("d1", "d2"));
++    assert_eq!((first.id.0.as_str(), second.id.0.as_str()), ("d1", "d2"));
+     // Anchored on the round it was written on, the latest when none is named
+     assert_eq!(
+         first.place,
+@@ -183,7 +183,7 @@ fn a_draft_is_kept_outside_the_review_numbered_and_listed_in_order() {
+             round: Some(1),
+         }
+     );
+-    assert_eq!(second.place, Place::Reply { to: c1.0.clone() });
++    assert_eq!(second.place, Place::Reply { to: c1.clone() });
+     let listed = super::list_drafts_in(&hakan, &cr(), &s.drafts).unwrap();
+     assert_eq!(listed, vec![first, second]);
+     // Nothing in the review: no comment, no file in its folder
+@@ -213,7 +213,7 @@ fn drafts_added_at_once_are_all_kept() {
+         }
+     });
+     let listed = super::list_drafts_in(&open(&s.repo, "Hakan"), &cr(), &s.drafts).unwrap();
+-    let mut ids: Vec<&str> = listed.iter().map(|d| d.id.as_str()).collect();
++    let mut ids: Vec<&str> = listed.iter().map(|d| d.id.0.as_str()).collect();
+     ids.sort_unstable();
+     ids.dedup();
+     assert_eq!((listed.len(), ids.len()), (8, 8), "{listed:?}");
+@@ -263,7 +263,7 @@ fn a_draft_refuses_what_a_comment_would_and_a_reply_with_a_place_of_its_own() {
+     assert_eq!(add(reply("c9", "x")), "CR-1 has no comment c9");
+     assert_eq!(
+         add(NewDraft {
+-            reply_to: Some("c1".into()),
++            reply_to: Some(atm_common::review::CommentId("c1".to_string())),
+             ..on_lines("x")
+         }),
+         "a reply is placed by the comment it answers: give no file, lines, quote or round"
+@@ -311,7 +311,7 @@ fn a_draft_is_edited_and_removed_and_its_number_never_given_again() {
+     let s = setup(Status::Waiting);
+     let hakan = open(&s.repo, "Hakan");
+     let d1 = super::add_draft_in(&hakan, &cr(), on_lines("One."), &s.drafts).unwrap();
+-    let edit = |id: &str, body: &str| {
++    let edit = |id: &DraftId, body: &str| {
+         super::update_draft_in(
+             &hakan,
+             &cr(),
+@@ -326,7 +326,7 @@ fn a_draft_is_edited_and_removed_and_its_number_never_given_again() {
+         "the draft is empty"
+     );
+     assert_eq!(
+-        edit("d7", "x").unwrap_err().to_string(),
++        edit(&DraftId("d7".into()), "x").unwrap_err().to_string(),
+         "you have no draft d7 on CR-1"
+     );
+     super::remove_draft_in(&hakan, &cr(), &d1.id, &s.drafts).unwrap();
+@@ -338,7 +338,7 @@ fn a_draft_is_edited_and_removed_and_its_number_never_given_again() {
+     );
+     // None left, the next is still d2
+     let next = super::add_draft_in(&hakan, &cr(), on_lines("Two."), &s.drafts).unwrap();
+-    assert_eq!(next.id, "d2");
++    assert_eq!(next.id.0, "d2");
+ }
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/review_drafts/tests.rs b/crates/atm-lib/src/review_drafts/tests.rs
+index fd1efb82..de5f7075 100644
+--- a/crates/atm-lib/src/review_drafts/tests.rs
++++ b/crates/atm-lib/src/review_drafts/tests.rs
+@@ -4,8 +4,8 @@
+ use atm_common::Error;
+ 
+ use super::{
+-    Draft, DraftUpdate, Drafts, NewDraft, Place, add_draft_in, list_drafts_in, remove_draft_in,
+-    send_drafts_in, update_draft_in,
++    Draft, DraftId, DraftUpdate, Drafts, NewDraft, Place, add_draft_in, list_drafts_in,
++    remove_draft_in, send_drafts_in, update_draft_in,
+ };
+ use crate::project::Project;
+ use crate::review_requests::{NewComment, add_comment};
+@@ -62,7 +62,7 @@ fn a_draft_comment_is_placed_on_the_latest_round_unless_one_is_named() {
+     assert_eq!(
+         first,
+         Draft {
+-            id: "d1".into(),
++            id: DraftId("d1".to_string()),
+             at: atm_common::Instant::parse("2026-05-01T08:00:00Z").unwrap(),
+             body: "On it.".into(),
+             place: Place::Comment {
+@@ -80,7 +80,7 @@ fn a_draft_comment_is_placed_on_the_latest_round_unless_one_is_named() {
+         round: Some(1),
+         ..draft("Round one.")
+     };
+-    assert_eq!(add_draft_in(&p, &cr1(), named, &drafts).unwrap().id, "d2");
++    assert_eq!(add_draft_in(&p, &cr1(), named, &drafts).unwrap().id.0, "d2");
+     let missing = NewDraft {
+         round: Some(5),
+         ..draft("x")
+@@ -111,14 +111,19 @@ fn a_draft_reply_is_placed_by_the_comment_it_answers() {
+     let (dir, p) = (TestDir::new(), reviewed());
+     let drafts = Drafts::at(dir.path());
+     let reply = NewDraft {
+-        reply_to: Some("c1".into()),
++        reply_to: Some(atm_common::review::CommentId("c1".to_string())),
+         ..draft("Because.")
+     };
+     let added = add_draft_in(&p, &cr1(), reply, &drafts).unwrap();
+-    assert_eq!(added.place, Place::Reply { to: "c1".into() });
++    assert_eq!(
++        added.place,
++        Place::Reply {
++            to: atm_common::review::CommentId("c1".to_string())
++        }
++    );
+     assert!(!added.is_top_level(), "a reply opens no chain");
+     let placed = NewDraft {
+-        reply_to: Some("c1".into()),
++        reply_to: Some(atm_common::review::CommentId("c1".to_string())),
+         path: Some("a.rs".into()),
+         ..draft("x")
+     };
+@@ -129,7 +134,7 @@ fn a_draft_reply_is_placed_by_the_comment_it_answers() {
+         "a reply is placed by the comment it answers: give no file, lines, quote or round"
+     );
+     let to_none = NewDraft {
+-        reply_to: Some("c9".into()),
++        reply_to: Some(atm_common::review::CommentId("c9".to_string())),
+         ..draft("x")
+     };
+     assert_eq!(
+@@ -183,7 +188,7 @@ fn drafts_are_each_persons_own_and_listed_oldest_first() {
+     let ids: Vec<String> = list_drafts_in(&p, &cr1(), &drafts)
+         .unwrap()
+         .into_iter()
+-        .map(|d| d.id)
++        .map(|d| d.id.0)
+         .collect();
+     assert_eq!(ids, ["d1", "d2"]);
+     let ebru = as_actor(p, "Ebru");
+@@ -198,7 +203,7 @@ fn a_drafts_text_is_changed_and_a_draft_thrown_away_never_gives_its_number_again
+     let changed = update_draft_in(
+         &p,
+         &cr1(),
+-        "d1",
++        &DraftId("d1".into()),
+         &DraftUpdate {
+             body: "Uno.".into(),
+         },
+@@ -207,26 +212,36 @@ fn a_drafts_text_is_changed_and_a_draft_thrown_away_never_gives_its_number_again
+     .unwrap();
+     assert_eq!(changed.body, "Uno.");
+     assert_eq!(list_drafts_in(&p, &cr1(), &drafts).unwrap()[0].body, "Uno.");
+-    remove_draft_in(&p, &cr1(), "d1", &drafts).unwrap();
++    remove_draft_in(&p, &cr1(), &DraftId("d1".into()), &drafts).unwrap();
+     assert_eq!(list_drafts_in(&p, &cr1(), &drafts).unwrap(), Vec::new());
+     assert_eq!(
+-        add_draft_in(&p, &cr1(), draft("Two."), &drafts).unwrap().id,
++        add_draft_in(&p, &cr1(), draft("Two."), &drafts)
++            .unwrap()
++            .id
++            .0,
+         "d2"
+     );
+     let none = Error::NotFound("you have no draft d9 on CR-1".into());
+     assert_eq!(
+-        update_draft_in(&p, &cr1(), "d9", &DraftUpdate { body: "x".into() }, &drafts).unwrap_err(),
++        update_draft_in(
++            &p,
++            &cr1(),
++            &DraftId("d9".into()),
++            &DraftUpdate { body: "x".into() },
++            &drafts
++        )
++        .unwrap_err(),
+         none
+     );
+     assert_eq!(
+-        remove_draft_in(&p, &cr1(), "d9", &drafts).unwrap_err(),
++        remove_draft_in(&p, &cr1(), &DraftId("d9".into()), &drafts).unwrap_err(),
+         none
+     );
+     assert_eq!(
+         update_draft_in(
+             &p,
+             &cr1(),
+-            "d2",
++            &DraftId("d2".into()),
+             &DraftUpdate {
+                 body: String::new()
+             },
+@@ -244,7 +259,7 @@ fn drafts_are_sent_in_the_order_written_each_as_its_comment_or_reply_and_unfinis
+     let drafts = Drafts::at(dir.path());
+     add_draft_in(&p, &cr1(), draft("On it."), &drafts).unwrap();
+     let reply = NewDraft {
+-        reply_to: Some("c1".into()),
++        reply_to: Some(atm_common::review::CommentId("c1".to_string())),
+         ..draft("Because.")
+     };
+     add_draft_in(&p, &cr1(), reply, &drafts).unwrap();
+@@ -257,7 +272,7 @@ fn drafts_are_sent_in_the_order_written_each_as_its_comment_or_reply_and_unfinis
+     assert_eq!(sent.len(), 2);
+     let left = list_drafts_in(&p, &cr1(), &drafts).unwrap();
+     assert_eq!(
+-        (left.len(), left[0].id.as_str(), left[0].unfinished),
++        (left.len(), left[0].id.0.as_str(), left[0].unfinished),
+         (1, "d3", true)
+     );
+     let sent_review = review(&p, "CR-1");
+@@ -283,7 +298,7 @@ fn a_draft_that_cant_be_sent_is_kept_with_those_after_it_and_named() {
+     let left: Vec<String> = list_drafts_in(&hakan, &cr1(), &drafts)
+         .unwrap()
+         .into_iter()
+-        .map(|d| d.id)
++        .map(|d| d.id.0)
+         .collect();
+     assert_eq!(left, ["d1", "d2"]);
+ }
+diff --git a/crates/atm-lib/src/review_keys.rs b/crates/atm-lib/src/review_keys.rs
+index 0293a2a0..1a4f5580 100644
+--- a/crates/atm-lib/src/review_keys.rs
++++ b/crates/atm-lib/src/review_keys.rs
+@@ -6,14 +6,14 @@
+ //! which task held that number then. Nothing is rewritten, and a key that isn't ambiguous costs no git read.
+ 
+ use atm_common::keys::{self, MatchKind};
+-use atm_common::{Result, TASK_DIR, Task, TaskId};
++use atm_common::{Result, TASK_DIR, Task, TaskHandle, TaskId};
+ use atm_review::{ReviewHeader, ReviewStore, RoundKind};
+ use atm_vcs::Vcs;
+ 
+ use crate::project::Project;
+ 
+-/// The task (its ID) the review `header` means by `key` (text, as the review store names its tasks), read from `reviews` (the store of the working copy it was
+-/// found in; none to resolve the key as every command does).
++/// The task (its ID) the review `header` means by `key`, read from `reviews` (the store of the working copy it was found
++/// in; none to resolve the key as every command does).
+ ///
+ /// # Errors
+ /// The project has no task by that key, or its tasks can't be read.
+@@ -21,8 +21,9 @@ pub fn task_of(
+     project: &Project,
+     reviews: Option<&dyn ReviewStore>,
+     header: &ReviewHeader,
+-    key: &str,
++    key: &TaskHandle,
+ ) -> Result<TaskId> {
++    let key = &key.to_string();
+     let id = project.resolve_task(key)?;
+     let Some(reviews) = reviews else {
+         return Ok(id);
+diff --git a/crates/atm-lib/src/review_keys/integration_tests.rs b/crates/atm-lib/src/review_keys/integration_tests.rs
+index 86f8b05f..9834e6ca 100644
+--- a/crates/atm-lib/src/review_keys/integration_tests.rs
++++ b/crates/atm-lib/src/review_keys/integration_tests.rs
+@@ -59,7 +59,7 @@ fn review(store: &mut FileStore, kind: RoundKind) -> ReviewHeader {
+         .create_review(NewReview {
+             title: "Files".into(),
+             summary: String::new(),
+-            tasks: vec!["ATM-12".into()],
++            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
+             author: Some(Actor::from("claude:a")),
+             reviewers: Vec::new(),
+             status: Status::Waiting,
+@@ -90,8 +90,11 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
+     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
+     let never_committed = review_of_files(&mut store);
+     let project = opened(root);
+-    let of =
+-        |header: &ReviewHeader, key: &str| task_of(&project, Some(&store), header, key).unwrap();
++    // A key as a review names it: an old review's mark dropped as its file is read
++    let of = |header: &ReviewHeader, key: &str| {
++        let key = crate::reviews::task_handle(key).unwrap();
++        task_of(&project, Some(&store), header, &key).unwrap()
++    };
+     assert_eq!(of(&committed, "ATM-12"), A, "the task that held 12 then");
+     assert_eq!(of(&committed, "atm-12"), A, "any case");
+     assert_eq!(of(&committed, "~ATM-12"), A, "an old review's mark");
+@@ -101,11 +104,28 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
+         "nothing to read: the holder now"
+     );
+     // Without the review's folder, as every command resolves it
+-    assert_eq!(task_of(&project, None, &committed, "ATM-12").unwrap(), B);
++    assert_eq!(
++        task_of(
++            &project,
++            None,
++            &committed,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        B
++    );
+     // Not ambiguous: no git read needed, the same answer either way
+     assert_eq!(of(&committed, "ATM-13"), A);
+     assert_eq!(of(&committed, B), B);
+-    assert!(task_of(&project, Some(&store), &committed, "ATM-99").is_err());
++    assert!(
++        task_of(
++            &project,
++            Some(&store),
++            &committed,
++            &atm_common::TaskHandle::parse("ATM-99").unwrap()
++        )
++        .is_err()
++    );
+     assert_eq!(
+         store.list_reviews(&ReviewFilter::default()).unwrap().len(),
+         2,
+@@ -135,7 +155,13 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
+             },
+         );
+         assert_eq!(
+-            task_of(&project, Some(&store), &header, "ATM-12").unwrap(),
++            task_of(
++                &project,
++                Some(&store),
++                &header,
++                &atm_common::TaskHandle::parse("ATM-12").unwrap()
++            )
++            .unwrap(),
+             B,
+             "{head}"
+         );
+@@ -150,7 +176,13 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
+         },
+     );
+     assert_eq!(
+-        task_of(&project, Some(&store), &header, "ATM-12").unwrap(),
++        task_of(
++            &project,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
+         A
+     );
+ }
+@@ -171,7 +203,13 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
+     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
+     let project = opened(root);
+     assert_eq!(
+-        task_of(&project, Some(&store), &header, "ATM-12").unwrap(),
++        task_of(
++            &project,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
+         B
+     );
+ }
+diff --git a/crates/atm-lib/src/review_keys/tests.rs b/crates/atm-lib/src/review_keys/tests.rs
+index d48916eb..b8e44d00 100644
+--- a/crates/atm-lib/src/review_keys/tests.rs
++++ b/crates/atm-lib/src/review_keys/tests.rs
+@@ -68,7 +68,7 @@ fn reviews(kind: RoundKind) -> (Arc<Mutex<Reviews>>, ReviewHeader) {
+         .create_review(NewReview {
+             title: "T".into(),
+             summary: String::new(),
+-            tasks: vec!["ATM-12".into()],
++            tasks: vec![atm_common::TaskHandle::parse("ATM-12").unwrap()],
+             author: Some(Actor::from("claude:1")),
+             reviewers: Vec::new(),
+             status: Status::Waiting,
+@@ -95,7 +95,13 @@ fn range() -> RoundKind {
+ fn without_a_review_store_a_key_means_what_it_means_to_every_command() {
+     let (_, header) = reviews(range());
+     assert_eq!(
+-        task_of(&keyed_project(), None, &header, "ATM-12").unwrap(),
++        task_of(
++            &keyed_project(),
++            None,
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
+         KEPT
+     );
+ }
+@@ -104,16 +110,43 @@ fn without_a_review_store_a_key_means_what_it_means_to_every_command() {
+ fn an_ambiguous_key_means_the_task_that_held_it_when_the_review_was_made() {
+     let (store, header) = reviews(range());
+     let p = keyed_on(history(MOVED));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        MOVED
++    );
+     let p = keyed_on(history(KEPT));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        KEPT
++    );
+ }
+ 
+ #[test]
+ fn a_working_rounds_base_is_its_commit_too() {
+     let (store, header) = reviews(RoundKind::Working { base: HEAD.into() });
+     let p = keyed_on(history(MOVED));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        MOVED
++    );
+ }
+ 
+ #[test]
+@@ -121,16 +154,40 @@ fn with_no_history_to_read_the_key_means_what_it_means_now() {
+     // Files reviewed whole have no commit, and a store in memory no file git added
+     let (store, header) = reviews(RoundKind::Files);
+     let p = keyed_on(history(MOVED));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        KEPT
++    );
+     // No version control
+     let (store, header) = reviews(range());
+     assert_eq!(
+-        task_of(&keyed_project(), Some(&store), &header, "ATM-12").unwrap(),
++        task_of(
++            &keyed_project(),
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
+         KEPT
+     );
+     // History naming a task that is neither
+     let p = keyed_on(history("0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8099"));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        KEPT
++    );
+ }
+ 
+ #[test]
+@@ -138,13 +195,36 @@ fn a_key_no_other_task_answers_to_reads_no_history() {
+     let (store, header) = reviews(range());
+     // A mock with nothing expected: reading git would panic
+     let p = keyed_on(Vcs::new(Arc::new(MockVersionControl::new())));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-13").unwrap(), MOVED);
+     assert_eq!(
+-        task_of(&p, Some(&store), &header, MOVED).unwrap(),
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-13").unwrap()
++        )
++        .unwrap(),
++        MOVED
++    );
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse(MOVED).unwrap()
++        )
++        .unwrap(),
+         MOVED,
+         "a UUID names one task"
+     );
+-    assert!(task_of(&p, Some(&store), &header, "ATM-99").is_err());
++    assert!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-99").unwrap()
++        )
++        .is_err()
++    );
+ }
+ 
+ /// A review store whose first round is `round` and whose review.md is at `file`, in no working copy of its own
+@@ -191,10 +271,28 @@ fn a_review_without_a_rounds_commit_is_read_at_the_commit_that_added_its_file()
+         Some("reviews/CR-1/review.md"),
+     );
+     let p = keyed_on(history_adding_review(MOVED));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        MOVED
++    );
+     // Its file never added: the holder now
+     let store = mock_reviews(None, Some("reviews/CR-9/review.md"));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        KEPT
++    );
+ }
+ 
+ #[test]
+@@ -207,10 +305,28 @@ fn a_commits_round_is_read_at_its_head_and_a_submodules_round_not_at_all() {
+     };
+     let p = keyed_on(history(MOVED));
+     let store = mock_reviews(Some(round(commits.clone(), None)), None);
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), MOVED);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        MOVED
++    );
+     // The submodule's commits have no tasks.json of the project's
+     let store = mock_reviews(Some(round(commits, Some("lib"))), None);
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        KEPT
++    );
+ }
+ 
+ #[test]
+@@ -223,12 +339,30 @@ fn a_tasks_file_at_the_commit_that_isnt_task_data_tells_nothing() {
+         git.expect_blob_bytes()
+             .returning(move |_| Ok(bytes.clone()));
+         let p = keyed_on(Vcs::new(Arc::new(git)));
+-        assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
++        assert_eq!(
++            task_of(
++                &p,
++                Some(&store),
++                &header,
++                &atm_common::TaskHandle::parse("ATM-12").unwrap()
++            )
++            .unwrap(),
++            KEPT
++        );
+     }
+     // A blob that isn't named by a full SHA is never read
+     let mut git = MockVersionControl::new();
+     git.expect_blob_in()
+         .returning(|_, _| Some((1, "HEAD:tasks.json".to_owned())));
+     let p = keyed_on(Vcs::new(Arc::new(git)));
+-    assert_eq!(task_of(&p, Some(&store), &header, "ATM-12").unwrap(), KEPT);
++    assert_eq!(
++        task_of(
++            &p,
++            Some(&store),
++            &header,
++            &atm_common::TaskHandle::parse("ATM-12").unwrap()
++        )
++        .unwrap(),
++        KEPT
++    );
+ }
+diff --git a/crates/atm-lib/src/review_listen/event.rs b/crates/atm-lib/src/review_listen/event.rs
+index a786a3c8..8237974c 100644
+--- a/crates/atm-lib/src/review_listen/event.rs
++++ b/crates/atm-lib/src/review_listen/event.rs
+@@ -1,7 +1,8 @@
+ //! What the listeners tell (§3.9): a comment heard, a decision, and what a wait ends with. Printed one object a line
+ //! with `--json` (I30), and in words for people and for the agent's hook.
+ 
+-use atm_common::Instant;
++use atm_common::review::{ChainId, CommentId, ReviewRef};
++use atm_common::{Instant, TaskHandle};
+ use serde::Serialize;
+ 
+ use super::{Chain, Comment, ReviewHeader, Status};
+@@ -30,14 +31,14 @@ impl CommentKind {
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct HeardComment {
+     /// The review's reference, `CR-12`.
+-    pub review: String,
++    pub review: ReviewRef,
+     /// The task of the agent's it is about, when a watch knows it.
+-    pub task: Option<String>,
+-    pub chain: String,
+-    pub comment: String,
++    pub task: Option<TaskHandle>,
++    pub chain: ChainId,
++    pub comment: CommentId,
+     pub kind: CommentKind,
+     /// The comment it answers; none for one that starts its chain.
+-    pub reply_to: Option<String>,
++    pub reply_to: Option<CommentId>,
+     pub author: Actor,
+     pub at: Instant,
+     pub path: Option<String>,
+@@ -51,19 +52,19 @@ impl HeardComment {
+         chain: &Chain,
+         comment: &Comment,
+         reply_to: Option<&Comment>,
+-        task: Option<&str>,
++        task: Option<&TaskHandle>,
+     ) -> Self {
+         Self {
+-            review: review.reference.0.clone(),
+-            task: task.map(str::to_owned),
+-            chain: chain.id.0.clone(),
+-            comment: comment.id.0.clone(),
++            review: review.reference.clone(),
++            task: task.cloned(),
++            chain: chain.id.clone(),
++            comment: comment.id.clone(),
+             kind: if comment.poke {
+                 CommentKind::Poke
+             } else {
+                 CommentKind::Comment
+             },
+-            reply_to: reply_to.map(|c| c.id.0.clone()),
++            reply_to: reply_to.map(|c| c.id.clone()),
+             author: comment.author.clone(),
+             at: comment.at,
+             path: chain.anchor.path.clone(),
+@@ -75,7 +76,7 @@ impl HeardComment {
+     /// ` (T-1)`, or nothing.
+     fn task_part(&self) -> String {
+         self.task
+-            .as_deref()
++            .as_ref()
+             .map(|t| format!(" ({t})"))
+             .unwrap_or_default()
+     }
+@@ -108,8 +109,8 @@ impl HeardComment {
+ /// A decision heard: the review's new status; its words, if it had some, came as a comment just before.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+ pub struct HeardDecision {
+-    pub review: String,
+-    pub task: Option<String>,
++    pub review: ReviewRef,
++    pub task: Option<TaskHandle>,
+     /// `approved`, `changes_requested` or `closed`.
+     pub decision: Status,
+     pub at: Instant,
+@@ -117,10 +118,10 @@ pub struct HeardDecision {
+ }
+ 
+ impl HeardDecision {
+-    pub(super) fn of(review: &ReviewHeader, task: Option<&str>) -> Self {
++    pub(super) fn of(review: &ReviewHeader, task: Option<&TaskHandle>) -> Self {
+         Self {
+-            review: review.reference.0.clone(),
+-            task: task.map(str::to_owned),
++            review: review.reference.clone(),
++            task: task.cloned(),
+             decision: review.status,
+             at: review.updated,
+             title: review.title.clone(),
+@@ -162,7 +163,7 @@ impl ReviewEvent {
+                 "{}{}: {}",
+                 d.review,
+                 d.task
+-                    .as_deref()
++                    .as_ref()
+                     .map(|t| format!(" ({t})"))
+                     .unwrap_or_default(),
+                 d.said()
+diff --git a/crates/atm-lib/src/review_listen/lease.rs b/crates/atm-lib/src/review_listen/lease.rs
+index cdd5a43c..25c968d7 100644
+--- a/crates/atm-lib/src/review_listen/lease.rs
++++ b/crates/atm-lib/src/review_listen/lease.rs
+@@ -2,7 +2,8 @@
+ 
+ use std::time::Duration;
+ 
+-use atm_common::Instant;
++use atm_common::review::ReviewRef;
++use atm_common::{Instant, TaskHandle};
+ 
+ use super::{
+     Actor, HashSet, Path, PathBuf, Project, Result, ReviewFilter, ReviewHeader, ReviewStore,
+@@ -92,19 +93,19 @@ pub struct WatchState {
+     pub running: bool,
+     /// Without one: the reviews of its work not decided yet (its own, or naming a task it worked), what a watch would
+     /// tell it about, by number.
+-    pub open: Vec<String>,
++    pub open: Vec<ReviewRef>,
+     /// Of those, the ones changed since its last watch stopped: a comment or a decision it hasn't been told. None
+     /// before its first watch (that one starts from then).
+-    pub since_last_watch: Vec<String>,
++    pub since_last_watch: Vec<ReviewRef>,
+ }
+ 
+ /// The open reviews of `me`'s work among `headers`, and those of them changed after `last_watch`.
+ pub(super) fn open_and_changed(
+     headers: &[ReviewHeader],
+-    mine: &HashSet<String>,
++    mine: &HashSet<TaskHandle>,
+     me: &Actor,
+     last_watch: Option<Instant>,
+-) -> (Vec<String>, Vec<String>) {
++) -> (Vec<ReviewRef>, Vec<ReviewRef>) {
+     let mut open: Vec<&ReviewHeader> = headers
+         .iter()
+         .filter(|h| h.status.in_play())
+@@ -116,12 +117,9 @@ pub(super) fn open_and_changed(
+     let changed = open
+         .iter()
+         .filter(|h| last_watch.is_some_and(|at| h.updated > at))
+-        .map(|h| h.reference.0.clone())
++        .map(|h| h.reference.clone())
+         .collect();
+-    (
+-        open.iter().map(|h| h.reference.0.clone()).collect(),
+-        changed,
+-    )
++    (open.iter().map(|h| h.reference.clone()).collect(), changed)
+ }
+ 
+ /// Whether `me`'s reviews are watched now, and if not, what is open and what changed since its last watch. Cheap
+@@ -142,12 +140,12 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
+     for header in &mut headers {
+         keyed_now(project, &store, header);
+     }
+-    let mine: HashSet<String> = project
++    let mine: HashSet<TaskHandle> = project
+         .store()
+         .list_tasks()?
+         .iter()
+         .filter(|t| t.started_by() == Some(&*me) || t.completed_by() == Some(&*me))
+-        .map(|t| project.task_key(t))
++        .filter_map(|t| reviews::handle_of(project, t))
+         .collect();
+     // The last watch stopped when it last wrote its cursor
+     let last_watch = std::fs::metadata(&cursor)
+@@ -167,11 +165,11 @@ pub fn watch_state(project: &Project, me: &Actor) -> Result<WatchState> {
+ #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+ pub(super) struct Reminder {
+     at: i64,
+-    pub(super) changed: Vec<String>,
++    pub(super) changed: Vec<ReviewRef>,
+ }
+ 
+ impl Reminder {
+-    pub(super) fn new(at: Instant, changed: Vec<String>) -> Self {
++    pub(super) fn new(at: Instant, changed: Vec<ReviewRef>) -> Self {
+         Self {
+             at: at.unix_seconds(),
+             changed,
+@@ -206,18 +204,24 @@ pub(super) fn reminder_for(
+     {
+         return None;
+     }
++    let listed = |refs: &[ReviewRef]| {
++        refs.iter()
++            .map(ToString::to_string)
++            .collect::<Vec<_>>()
++            .join(", ")
++    };
+     let n = state.open.len();
+     let open = if n <= 3 {
+-        state.open.join(", ")
++        listed(&state.open)
+     } else {
+-        format!("{}, … {}", state.open[..2].join(", "), state.open[n - 1])
++        format!("{}, … {}", listed(&state.open[..2]), state.open[n - 1])
+     };
+     let changed = if state.since_last_watch.is_empty() {
+         String::new()
+     } else {
+         format!(
+             "; changed since your last watch: {}",
+-            state.since_last_watch.join(", ")
++            listed(&state.since_last_watch)
+         )
+     };
+     Some(format!(
+diff --git a/crates/atm-lib/src/review_listen/tests.rs b/crates/atm-lib/src/review_listen/tests.rs
+index 3c9bd265..ebc100bd 100644
+--- a/crates/atm-lib/src/review_listen/tests.rs
++++ b/crates/atm-lib/src/review_listen/tests.rs
+@@ -39,7 +39,10 @@ fn review(status: Status, tasks: &[&str]) -> Review {
+             number: 1,
+             title: "T".into(),
+             status,
+-            tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
++            tasks: tasks
++                .iter()
++                .map(|t| atm_common::TaskHandle::parse(t).unwrap())
++                .collect(),
+             author: Some(Actor::from("claude:me")),
+             reviewers: Vec::new(),
+             created: Instant::EPOCH,
+@@ -57,12 +60,21 @@ fn files(list: &[&str]) -> Vec<String> {
+ /// and src/b.rs are changed in its working copy.
+ fn work() -> Work {
+     Work {
+-        held: Some("ATM-1".into()),
++        held: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
+         tasks: vec![
+-            ("ATM-1".into(), files(&["src/a.rs"])),
+-            ("ATM-2".into(), files(&["docs/"])),
++            (
++                atm_common::TaskHandle::parse("ATM-1").unwrap(),
++                files(&["src/a.rs"]),
++            ),
++            (
++                atm_common::TaskHandle::parse("ATM-2").unwrap(),
++                files(&["docs/"]),
++            ),
+         ],
+-        others: vec![("ATM-3".into(), files(&["src/b.rs"]))],
++        others: vec![(
++            atm_common::TaskHandle::parse("ATM-3").unwrap(),
++            files(&["src/b.rs"]),
++        )],
+         uncommitted: files(&["src/c.rs", "src/b.rs"]),
+     }
+ }
+@@ -72,7 +84,7 @@ fn about(review: &Review, chain: &Chain) -> String {
+     let c = &chain.comments[0];
+     match about_my_work(&work(), &Actor::from("claude:me"), review, chain, c) {
+         Ownership::No => NOT_MINE.into(),
+-        Ownership::About(task) => task.unwrap_or_else(|| NO_TASK.into()),
++        Ownership::About(task) => task.map_or_else(|| NO_TASK.into(), |t| t.to_string()),
+     }
+ }
+ const NOT_MINE: &str = "not mine";
+diff --git a/crates/atm-lib/src/review_listen/tests/heard.rs b/crates/atm-lib/src/review_listen/tests/heard.rs
+index 5644d2ab..53c725d7 100644
+--- a/crates/atm-lib/src/review_listen/tests/heard.rs
++++ b/crates/atm-lib/src/review_listen/tests/heard.rs
+@@ -6,7 +6,8 @@ use super::*;
+ fn a_decision_is_told_by_the_review_its_task_and_the_status_it_has_now() {
+     let mut header = review(Status::ChangesRequested, &["ATM-1"]).header;
+     header.updated = at("2026-11-18T10:00:00Z");
+-    let heard = HeardDecision::of(&header, Some("ATM-1"));
++    let atm1 = atm_common::TaskHandle::parse("ATM-1").unwrap();
++    let heard = HeardDecision::of(&header, Some(&atm1));
+     // Served in this order
+     assert_eq!(
+         json!(ReviewEvent::Decision(heard.clone())).to_string(),
+@@ -71,13 +72,14 @@ fn every_comment_comes_with_the_one_it_answers_depth_first() {
+ #[test]
+ fn a_comment_heard_names_its_review_chain_place_and_text() {
+     let r = review(Status::Waiting, &["ATM-1"]);
++    let atm1 = atm_common::TaskHandle::parse("ATM-1").unwrap();
+     let parent = comment("c1", "claude:me", "Done", Vec::new());
+     let reply = comment("c2", "Hakan", "Why?", Vec::new());
+     let c = chain(Some("src/a.rs"), Vec::new());
+     let heard = |chain: &Chain, comment: &Comment, parent, task| {
+         HeardComment::of(&r.header, chain, comment, parent, task)
+     };
+-    let on_lines = heard(&c, &reply, Some(&parent), Some("ATM-1"));
++    let on_lines = heard(&c, &reply, Some(&parent), Some(&atm1));
+     // Served in this order
+     assert_eq!(
+         json!(ReviewEvent::Comment(on_lines.clone())).to_string(),
+@@ -91,7 +93,7 @@ fn a_comment_heard_names_its_review_chain_place_and_text() {
+     // ATM-611: a poke is heard as one
+     let mut poke = comment("c3", "Hakan", "Where are we?", Vec::new());
+     poke.poke = true;
+-    let poked = heard(&whole_review(), &poke, None, Some("ATM-1"));
++    let poked = heard(&whole_review(), &poke, None, Some(&atm1));
+     assert_eq!(poked.kind, CommentKind::Poke);
+     assert_eq!(json!(poked.kind), "poke");
+     let whole = chain(None, Vec::new());
+@@ -110,11 +112,12 @@ fn a_comment_heard_names_its_review_chain_place_and_text() {
+ #[test]
+ fn a_comment_heard_says_in_words_where_it_was_made_on_one_line() {
+     let r = review(Status::Waiting, &["ATM-1"]);
++    let atm1 = atm_common::TaskHandle::parse("ATM-1").unwrap();
+     let said = comment("c2", "Hakan", "Why\nthis?", Vec::new());
+     let heard =
+         |path, task| HeardComment::of(&r.header, &chain(path, Vec::new()), &said, None, task);
+     // On a file's lines (the fixture's chains are on 3-4), and a task the watch knows of
+-    let on_lines = heard(Some("src/a.rs"), Some("ATM-1"));
++    let on_lines = heard(Some("src/a.rs"), Some(&atm1));
+     assert_eq!(on_lines.place(), " on src/a.rs:3-4");
+     assert_eq!(
+         on_lines.line(),
+diff --git a/crates/atm-lib/src/review_listen/tests/lease.rs b/crates/atm-lib/src/review_listen/tests/lease.rs
+index 328b3ef4..5168e274 100644
+--- a/crates/atm-lib/src/review_listen/tests/lease.rs
++++ b/crates/atm-lib/src/review_listen/tests/lease.rs
+@@ -2,10 +2,15 @@
+ 
+ use std::time::Duration;
+ 
+-use atm_common::Instant;
++use atm_common::{Instant, TaskHandle};
+ 
+ use super::*;
+ 
++/// Reviews as a watch names them
++fn refs(names: &[&str]) -> Vec<ReviewRef> {
++    names.iter().map(|r| ReviewRef((*r).to_string())).collect()
++}
++
+ #[test]
+ fn a_watch_lease_holds_until_its_time_and_a_missing_or_broken_one_never() {
+     for (text, holds_now) in [
+@@ -80,21 +85,21 @@ fn open_reviews_are_the_agents_own_or_naming_its_tasks_not_yet_decided_and_chang
+         header(7, Status::Closed, "claude:me", &[], "2026-11-19T06:00:00Z"),
+         header(8, Status::Draft, "claude:me", &[], "2026-11-19T06:00:00Z"),
+     ];
+-    let mine: HashSet<String> = ["ATM-1".to_string()].into();
++    let mine: HashSet<TaskHandle> = [TaskHandle::parse("ATM-1").unwrap()].into();
+     let (open, changed) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), Some(at));
+-    assert_eq!(open, ["CR-2", "CR-3", "CR-4"]);
++    assert_eq!(open, refs(&["CR-2", "CR-3", "CR-4"]));
+     // Changed after the last watch only: CR-3 at that very time was told
+-    assert_eq!(changed, ["CR-4"]);
++    assert_eq!(changed, refs(&["CR-4"]));
+     // Before any watch, nothing counts as changed since one
+     let (_, none) = open_and_changed(&headers, &mine, &Actor::from("claude:me"), None);
+-    assert_eq!(none, Vec::<String>::new());
++    assert_eq!(none, Vec::<ReviewRef>::new());
+     let (theirs, _) = open_and_changed(
+         &headers,
+         &HashSet::new(),
+         &Actor::from("claude:other"),
+         Some(at),
+     );
+-    assert_eq!(theirs, ["CR-5"]);
++    assert_eq!(theirs, refs(&["CR-5"]));
+ }
+ 
+ #[test]
+@@ -102,12 +107,10 @@ fn the_reminder_is_said_only_without_a_watch_with_reviews_open_and_again_after_t
+  {
+     let state = |running: bool, open: &[&str], changed: &[&str]| WatchState {
+         running,
+-        open: open.iter().map(|r| (*r).to_string()).collect(),
+-        since_last_watch: changed.iter().map(|r| (*r).to_string()).collect(),
+-    };
+-    let at = |at: Instant, changed: &[&str]| {
+-        Reminder::new(at, changed.iter().map(|r| (*r).to_string()).collect())
++        open: refs(open),
++        since_last_watch: refs(changed),
+     };
++    let at = |at: Instant, changed: &[&str]| Reminder::new(at, refs(changed));
+     let now = Instant::from_unix_seconds(10_000);
+     let minute = Duration::from_secs(60);
+     // A watch runs, or nothing of its is open: nothing said
+diff --git a/crates/atm-lib/src/review_listen/tests/listening.rs b/crates/atm-lib/src/review_listen/tests/listening.rs
+index 1e979267..39970dd4 100644
+--- a/crates/atm-lib/src/review_listen/tests/listening.rs
++++ b/crates/atm-lib/src/review_listen/tests/listening.rs
+@@ -89,8 +89,12 @@ fn a_persons_comment_on_the_agents_work_is_unread_until_its_inbox_is_read() {
+         panic!("{unread:?}")
+     };
+     assert_eq!(
+-        (heard.review.as_str(), heard.task.as_deref(), &heard.author),
+-        ("CR-1", Some("T-1"), &Actor::from(HAKAN))
++        (
++            heard.review.0.as_str(),
++            heard.task.as_ref().map(ToString::to_string),
++            &heard.author
++        ),
++        ("CR-1", Some("T-1".to_string()), &Actor::from(HAKAN))
+     );
+     assert_eq!(
+         unread_line(&p, &the_agent()).as_deref(),
+@@ -147,7 +151,7 @@ fn without_a_watch_running_the_agent_is_told_what_is_open_and_reminded_now_and_t
+     let now = watch_state(&p, &the_agent()).unwrap();
+     assert_eq!(
+         (now.running, now.open.clone()),
+-        (false, vec!["CR-1".to_string()])
++        (false, vec![ReviewRef("CR-1".to_string())])
+     );
+     let first = reminder(&p, &the_agent()).unwrap();
+     assert!(
+diff --git a/crates/atm-lib/src/review_listen/tests/work.rs b/crates/atm-lib/src/review_listen/tests/work.rs
+index d7f3f70f..b803d118 100644
+--- a/crates/atm-lib/src/review_listen/tests/work.rs
++++ b/crates/atm-lib/src/review_listen/tests/work.rs
+@@ -21,7 +21,7 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
+         (theirs.clone(), None),
+         (
+             ReviewHeader {
+-                tasks: vec!["ATM-1".into()],
++                tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
+                 ..theirs
+             },
+             Some(Some("ATM-1")),
+@@ -29,7 +29,7 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
+     ] {
+         let got = match decision_about_my_work(&work(), &Actor::from("claude:me"), &header) {
+             Ownership::No => None,
+-            Ownership::About(task) => Some(task),
++            Ownership::About(task) => Some(task.map(|t| t.to_string())),
+         };
+         assert_eq!(got, expected.map(|t| t.map(String::from)), "{header:?}");
+     }
+diff --git a/crates/atm-lib/src/review_listen/watch.rs b/crates/atm-lib/src/review_listen/watch.rs
+index 6d0bf43f..cae2b77a 100644
+--- a/crates/atm-lib/src/review_listen/watch.rs
++++ b/crates/atm-lib/src/review_listen/watch.rs
+@@ -234,7 +234,7 @@ pub(super) fn look(
+                     news.push((
+                         comment.at,
+                         ordinal,
+-                        HeardComment::of(&review.header, chain, comment, parent, task.as_deref()),
++                        HeardComment::of(&review.header, chain, comment, parent, task.as_ref()),
+                     ));
+                 }
+             }
+@@ -262,7 +262,7 @@ pub(super) fn look(
+             statuses.insert(id, status);
+             told.push(ReviewEvent::Decision(HeardDecision::of(
+                 &header,
+-                task.as_deref(),
++                task.as_ref(),
+             )));
+         }
+     }
+diff --git a/crates/atm-lib/src/review_listen/work.rs b/crates/atm-lib/src/review_listen/work.rs
+index fba486e6..72bb7828 100644
+--- a/crates/atm-lib/src/review_listen/work.rs
++++ b/crates/atm-lib/src/review_listen/work.rs
+@@ -4,15 +4,16 @@ use super::{
+     Actor, Chain, Comment, HashMap, Kind, Path, PathBuf, Project, Review, ReviewHeader,
+     ReviewStore, Status, reviews,
+ };
++use atm_common::TaskHandle;
+ 
+ /// What the agent works on, as atm's records have it now.
+ pub(super) struct Work {
+     /// The task it holds now, its key.
+-    pub(super) held: Option<String>,
++    pub(super) held: Option<TaskHandle>,
+     /// Each task it has held (started or finished), its key and the files it touched (declared, its commit's).
+-    pub(super) tasks: Vec<(String, Vec<String>)>,
++    pub(super) tasks: Vec<(TaskHandle, Vec<String>)>,
+     /// Every other task's declared files, by key: a batch review's file another task names is that task's.
+-    pub(super) others: Vec<(String, Vec<String>)>,
++    pub(super) others: Vec<(TaskHandle, Vec<String>)>,
+     /// The working copy's uncommitted files.
+     pub(super) uncommitted: Vec<String>,
+ }
+@@ -51,7 +52,9 @@ pub(super) fn work_of(project: &Project, me: &Actor) -> Work {
+     for task in project.store().list_tasks().unwrap_or_default() {
+         let started = task.started_by() == Some(me);
+         // As a review names it: its key, never with the `~` people read (ATM-594)
+-        let key = project.task_key(task);
++        let Some(key) = reviews::handle_of(project, task) else {
++            continue;
++        };
+         if !(started || task.completed_by() == Some(me)) {
+             work.others.push((key, declared_files(task)));
+             continue;
+@@ -105,7 +108,7 @@ pub(super) enum Ownership {
+     /// Not the agent's.
+     No,
+     /// The agent's, about this task, or (none) about no task of its.
+-    About(Option<String>),
++    About(Option<TaskHandle>),
+ }
+ 
+ /// Whether a comment in `chain` of `review` is about the agent's `work`, and the task it is about (§3.9's table).
+@@ -126,7 +129,7 @@ pub(super) fn about_my_work(
+                 .map(|(key, _)| key.clone())
+         })
+     };
+-    let mine: Vec<&String> = work
++    let mine: Vec<&TaskHandle> = work
+         .tasks
+         .iter()
+         .map(|(key, _)| key)
+@@ -161,7 +164,10 @@ pub(super) fn about_my_work(
+     if !anothers && path.is_some_and(|p| work.uncommitted.iter().any(|u| u == p)) {
+         return About(work.held.clone());
+     }
+-    if let Some(task) = mine.iter().find(|key| comment.body.contains(key.as_str())) {
++    if let Some(task) = mine
++        .iter()
++        .find(|key| comment.body.contains(&key.to_string()))
++    {
+         return About(Some((*task).clone()));
+     }
+     let wrote_in = chain
+diff --git a/crates/atm-lib/src/review_pages/list.rs b/crates/atm-lib/src/review_pages/list.rs
+index 31737f24..df38d20a 100644
+--- a/crates/atm-lib/src/review_pages/list.rs
++++ b/crates/atm-lib/src/review_pages/list.rs
+@@ -152,13 +152,13 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
+         .collect::<Result<Vec<_>>>()?
+         .concat();
+     let store = reviews::store(project)?;
++    let task = query.task.as_deref().filter(|t| !t.is_empty());
++    let wanted = task.map(|t| reviews::task_reference(project, t));
++    // Text that can't name a task fits no review
++    let no_task = matches!(wanted, Some(None));
+     let filter = ReviewFilter {
+         statuses,
+-        task: query
+-            .task
+-            .as_deref()
+-            .filter(|t| !t.is_empty())
+-            .map(|t| reviews::task_reference(project, t)),
++        task: wanted.flatten(),
+     };
+     // A project in a folder has its reviews in each of its working copies; one without (a project in memory) has its
+     // store's only, on no branch
+@@ -183,7 +183,7 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
+     let (me, words) = (me(project), words(&query.q));
+     let mut listed: Vec<ListedReview> = Vec::new();
+     for found in found {
+-        if !fits(&found.header, found.branch.as_deref(), query) {
++        if no_task || !fits(&found.header, found.branch.as_deref(), query) {
+             continue;
+         }
+         let review = match &mut wholes {
+diff --git a/crates/atm-lib/src/review_pages/tests.rs b/crates/atm-lib/src/review_pages/tests.rs
+index e5e50b00..a4ace5b0 100644
+--- a/crates/atm-lib/src/review_pages/tests.rs
++++ b/crates/atm-lib/src/review_pages/tests.rs
+@@ -314,6 +314,12 @@ fn a_project_in_memory_lists_its_stores_reviews() {
+         ..ReviewQuery::default()
+     };
+     assert_eq!(listed(of_t2), ["CR-2"]);
++    // Text that can't name a task fits no review, rather than every one (ATM-940)
++    let of_no_task = ReviewQuery {
++        task: Some("two words".into()),
++        ..ReviewQuery::default()
++    };
++    assert_eq!(listed(of_no_task), Vec::<String>::new());
+     let none = ReviewQuery {
+         q: "nothing like it".into(),
+         ..ReviewQuery::default()
+diff --git a/crates/atm-lib/src/review_requests.rs b/crates/atm-lib/src/review_requests.rs
+index 5b7431e5..68465d15 100644
+--- a/crates/atm-lib/src/review_requests.rs
++++ b/crates/atm-lib/src/review_requests.rs
+@@ -14,7 +14,7 @@ pub use bodies::{
+     ReviewClosing, ReviewOpening, ReviewStart, ReviewTasks, RulesOverride, request_from,
+ };
+ 
+-use atm_common::{Error, Result};
++use atm_common::{Error, Result, TaskHandle};
+ 
+ use crate::project::Project;
+ use crate::reviews::{
+@@ -65,7 +65,7 @@ pub fn open_review(project: &mut Project, opening: ReviewOpening) -> Result<Revi
+         NewReview {
+             title: checked_text("the title", &opening.title)?.to_string(),
+             summary: opening.summary,
+-            tasks: opening.tasks,
++            tasks: reviews::task_handles(&opening.tasks)?,
+             author: Some(by),
+             reviewers: opening.reviewers.into_iter().map(Actor::from).collect(),
+             status: match opening.start {
+@@ -286,16 +286,16 @@ pub fn set_review_tasks(
+     review: &ReviewRef,
+     wanted: &ReviewTasks,
+ ) -> Result<ReviewHeader> {
++    let wanted = reviews::task_handles(&wanted.tasks)?;
+     let now = reviews::store(project)?.get_review(review)?.header.tasks;
+-    let add: Vec<String> = wanted
+-        .tasks
++    let add: Vec<TaskHandle> = wanted
+         .iter()
+         .filter(|t| !now.contains(t))
+         .cloned()
+         .collect();
+-    let remove: Vec<String> = now
++    let remove: Vec<TaskHandle> = now
+         .iter()
+-        .filter(|t| !wanted.tasks.contains(t))
++        .filter(|t| !wanted.contains(t))
+         .cloned()
+         .collect();
+     reviews::set_tasks(project, review, &add, &remove)
+diff --git a/crates/atm-lib/src/review_requests/bodies.rs b/crates/atm-lib/src/review_requests/bodies.rs
+index b2e17159..c393b021 100644
+--- a/crates/atm-lib/src/review_requests/bodies.rs
++++ b/crates/atm-lib/src/review_requests/bodies.rs
+@@ -46,6 +46,7 @@ pub struct ReviewOpening {
+     pub title: String,
+     #[serde(default)]
+     pub summary: String,
++    /// Each as a person names it ([`crate::reviews::task_handle`])
+     #[serde(default)]
+     pub tasks: Vec<String>,
+     #[serde(default)]
+@@ -144,6 +145,7 @@ pub struct ReviewClosing {
+ #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+ #[serde(deny_unknown_fields)]
+ pub struct ReviewTasks {
++    /// Each as a person names it ([`crate::reviews::task_handle`])
+     pub tasks: Vec<String>,
+ }
+ 
+diff --git a/crates/atm-lib/src/review_requests/tests/operations.rs b/crates/atm-lib/src/review_requests/tests/operations.rs
+index 0250ab51..0dfbcb1f 100644
+--- a/crates/atm-lib/src/review_requests/tests/operations.rs
++++ b/crates/atm-lib/src/review_requests/tests/operations.rs
+@@ -346,7 +346,10 @@ fn a_page_closes_a_review_and_names_its_tasks_as_a_whole() {
+         },
+     )
+     .unwrap();
+-    assert_eq!(tasks_now.tasks, ["T-2"]);
++    assert_eq!(
++        tasks_now.tasks,
++        ["T-2"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     let closing = ReviewClosing {
+         status: Status::Closed,
+         reason: "Not needed.".into(),
+diff --git a/crates/atm-lib/src/reviews.rs b/crates/atm-lib/src/reviews.rs
+index 48eab33f..12fb35ea 100644
+--- a/crates/atm-lib/src/reviews.rs
++++ b/crates/atm-lib/src/reviews.rs
+@@ -47,6 +47,7 @@ pub use commands::*;
+ pub use doctor::*;
+ pub(crate) use linking::{Opening, asked_into_review, kind_of, named, openings};
+ use linking::{agent_at_work, agent_of_tasks, ask_review, id_of, link, resolve};
++pub use linking::{task_handle, task_handles};
+ pub use live::*;
+ pub use naming::*;
+ pub use repo::*;
+diff --git a/crates/atm-lib/src/reviews/commands.rs b/crates/atm-lib/src/reviews/commands.rs
+index c5aa7ab8..131920ea 100644
+--- a/crates/atm-lib/src/reviews/commands.rs
++++ b/crates/atm-lib/src/reviews/commands.rs
+@@ -1,6 +1,6 @@
+ //! The review commands: open, round, summary, submit, close, the tasks named.
+ 
+-use atm_common::TaskId;
++use atm_common::{TaskHandle, TaskId};
+ 
+ use crate::lifecycle::Event;
+ 
+@@ -115,36 +115,36 @@ pub fn add_round(
+ }
+ 
+ /// The names a review's commits are told apart by (ATM-786): its tasks (as it lists them, and by their IDs) and every
+-/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them: text, as
+-/// `atm-review` reads commit messages.
++/// other task of the project, archived ones too, each by its key and its ID, as commit messages name them.
+ ///
+ /// # Errors
+ /// Task data that can't be read.
+-fn task_names(project: &Project, tasks: &[String]) -> Result<atm_review::rounds::TaskNames> {
++fn task_names(project: &Project, tasks: &[TaskHandle]) -> Result<atm_review::rounds::TaskNames> {
+     let mut own = tasks.to_vec();
+     own.extend(
+         tasks
+             .iter()
+-            .filter_map(|t| project.resolve_task(t).ok())
+-            .map(|id| id.to_string()),
++            .filter_map(|t| project.resolve_task(&t.to_string()).ok())
++            .map(TaskHandle::Id),
+     );
+-    own.sort();
++    let by_text = |a: &TaskHandle, b: &TaskHandle| a.to_string().cmp(&b.to_string());
++    own.sort_by(by_text);
+     own.dedup();
+     let store = project.store();
+     let record = store.record()?;
+-    let mut others: Vec<String> = store
++    let mut others: Vec<TaskHandle> = store
+         .list_tasks()?
+         .into_iter()
+         .chain(store.list_archived()?)
+         .flat_map(|task| {
+-            let id = task.id().map(ToString::to_string);
+-            let key = atm_common::keys::key_of(record, task).map(|key| key.to_string());
++            let id = task.id().cloned().map(TaskHandle::Id);
++            let key = atm_common::keys::key_of(record, task).map(TaskHandle::Key);
+             [key, id]
+         })
+         .flatten()
+         .filter(|name| !own.contains(name))
+         .collect();
+-    others.sort();
++    others.sort_by(by_text);
+     others.dedup();
+     Ok(atm_review::rounds::TaskNames { own, others })
+ }
+@@ -281,8 +281,8 @@ pub fn close(
+ pub fn set_tasks(
+     project: &mut Project,
+     reference: &ReviewRef,
+-    add: &[String],
+-    remove: &[String],
++    add: &[TaskHandle],
++    remove: &[TaskHandle],
+ ) -> Result<ReviewHeader> {
+     let by = project.review_actor();
+     let mut reviews = store(project)?;
+@@ -293,7 +293,7 @@ pub fn set_tasks(
+     // (ATM-631), so it is never named beside a task that can't follow it
+     let taken_back = crate::lifecycle::check_set_tasks(project, &before, &added, &by)?;
+     // A key stays unless the task the review meant by it is removed (ATM-630: an old key may mean the task that moved)
+-    let mut tasks: Vec<String> = header
++    let mut tasks: Vec<TaskHandle> = header
+         .tasks
+         .iter()
+         .filter(|t| {
+diff --git a/crates/atm-lib/src/reviews/commands/tests.rs b/crates/atm-lib/src/reviews/commands/tests.rs
+index a9a3c23e..42a07597 100644
+--- a/crates/atm-lib/src/reviews/commands/tests.rs
++++ b/crates/atm-lib/src/reviews/commands/tests.rs
+@@ -34,7 +34,10 @@ fn an_agents_open_review_links_its_tasks_and_puts_them_in_review() {
+     let header = review(&p, "CR-1").header;
+     assert_eq!(
+         (header.tasks, header.status),
+-        (vec!["T-1".into()], Status::Waiting)
++        (
++            vec![atm_common::TaskHandle::parse("T-1").unwrap()],
++            Status::Waiting
++        )
+     );
+     let t = task(&p, "T-1");
+     assert_eq!(
+@@ -300,8 +303,17 @@ fn closing_moves_no_task_unless_it_rejects_them() {
+ #[test]
+ fn tasks_are_named_or_unnamed_linked_unlinked_and_noted() {
+     let mut agent = opened();
+-    let header = set_tasks(&mut agent, &cr1(), &["T-2".into()], &["T-1".into()]).unwrap();
+-    assert_eq!(header.tasks, ["T-2"]);
++    let header = set_tasks(
++        &mut agent,
++        &cr1(),
++        &[atm_common::TaskHandle::parse("T-2").unwrap()],
++        &[atm_common::TaskHandle::parse("T-1").unwrap()],
++    )
++    .unwrap();
++    assert_eq!(
++        header.tasks,
++        ["T-2"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     let t2 = task(&agent, "T-2");
+     assert_eq!(
+         (t2["status"].as_str(), &t2["code_reviews"][0]["ref"]),
+@@ -318,9 +330,18 @@ fn a_task_added_that_cant_follow_the_review_refuses_the_change_and_writes_nothin
+         AGENT,
+     );
+     create(&mut p, new_review(&["T-1"], Status::Waiting, Some(AGENT))).unwrap();
+-    let refused = set_tasks(&mut p, &cr1(), &["T-3".into()], &[]).unwrap_err();
++    let refused = set_tasks(
++        &mut p,
++        &cr1(),
++        &[atm_common::TaskHandle::parse("T-3").unwrap()],
++        &[],
++    )
++    .unwrap_err();
+     assert!(refused.to_string().contains("it is blocked"), "{refused}");
+-    assert_eq!(review(&p, "CR-1").header.tasks, ["T-1"]);
++    assert_eq!(
++        review(&p, "CR-1").header.tasks,
++        ["T-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     assert_eq!(task(&p, "T-3").get("code_reviews"), None);
+ }
+ 
+@@ -328,7 +349,13 @@ fn a_task_added_that_cant_follow_the_review_refuses_the_change_and_writes_nothin
+ fn a_review_of_nobodys_change_yet_becomes_the_agents_whose_task_it_names() {
+     let mut hakan = project(&tasks(&[in_progress("T-1")]), HAKAN);
+     create(&mut hakan, new_review(&[], Status::Draft, None)).unwrap();
+-    let header = set_tasks(&mut hakan, &cr1(), &["T-1".into()], &[]).unwrap();
++    let header = set_tasks(
++        &mut hakan,
++        &cr1(),
++        &[atm_common::TaskHandle::parse("T-1").unwrap()],
++        &[],
++    )
++    .unwrap();
+     assert_eq!(header.author.unwrap(), AGENT);
+ }
+ 
+diff --git a/crates/atm-lib/src/reviews/doctor.rs b/crates/atm-lib/src/reviews/doctor.rs
+index a9dbbb19..160d9c4d 100644
+--- a/crates/atm-lib/src/reviews/doctor.rs
++++ b/crates/atm-lib/src/reviews/doctor.rs
+@@ -1,10 +1,10 @@
+ //! `atm doctor`'s checks of the reviews and the tasks they name, and what a task's move to review asks of them.
+ 
+-use atm_common::{ReviewState, TaskId, Vocabulary};
++use atm_common::{ReviewState, TaskHandle, TaskId, Vocabulary};
+ 
+ use super::{
+-    Kind, Project, ReviewFilter, ReviewHeader, ReviewStore, Status, Value, id_of, key_of_id,
+-    kind_of, names_task, store, task_reference,
++    Kind, Project, ReviewFilter, ReviewHeader, ReviewRef, ReviewStore, Status, Value, id_of,
++    key_of_id, kind_of, names_task, store, task_reference,
+ };
+ 
+ /// The states of a review a task waits on (ATM-770): waiting, live, or sent back (a draft puts no task in review)
+@@ -15,14 +15,14 @@ const AWAITED: [Status; 3] = [Status::Waiting, Status::Live, Status::ChangesRequ
+ ///
+ /// # Errors
+ /// The reviews can't be read.
+-pub fn awaited_reviews(project: &Project, id: &TaskId) -> atm_common::Result<Vec<String>> {
++pub fn awaited_reviews(project: &Project, id: &TaskId) -> atm_common::Result<Vec<ReviewRef>> {
+     let reviews = store(project)?;
+     let key = key_of_id(project, id);
+     Ok(reviews
+         .list_reviews(&ReviewFilter::default())?
+         .into_iter()
+         .filter(|h| AWAITED.contains(&h.status) && names_task(project, Some(&*reviews), h, &key))
+-        .map(|h| h.reference.0)
++        .map(|h| h.reference)
+         .collect())
+ }
+ 
+@@ -54,7 +54,9 @@ fn stranded(
+         {
+             continue;
+         }
+-        let key = task_reference(project, id);
++        let Some(key) = task_reference(project, id) else {
++            continue;
++        };
+         let awaited = headers
+             .iter()
+             .any(|h| AWAITED.contains(&h.status) && names_task(project, Some(reviews), h, &key));
+@@ -116,7 +118,7 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>)
+     // The tasks warned of here: the stranded-task warning below doesn't name them again
+     let mut warned = std::collections::HashSet::new();
+     for header in &headers {
+-        let latest: Vec<&String> = header
++        let latest: Vec<&TaskHandle> = header
+             .tasks
+             .iter()
+             .filter(|k| followed.insert((*k).clone()))
+@@ -127,7 +129,7 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>)
+             _ => continue,
+         };
+         for key in latest {
+-            let Ok(id) = project.resolve_task(key) else {
++            let Ok(id) = project.resolve_task(&key.to_string()) else {
+                 warnings.push(format!(
+                     "review {}: it names {key}, which isn't one of the project's tasks",
+                     header.reference
+diff --git a/crates/atm-lib/src/reviews/doctor/tests.rs b/crates/atm-lib/src/reviews/doctor/tests.rs
+index a31429e7..6ad16c74 100644
+--- a/crates/atm-lib/src/reviews/doctor/tests.rs
++++ b/crates/atm-lib/src/reviews/doctor/tests.rs
+@@ -25,7 +25,10 @@ fn header(reference: &str, number: u32, status: Status, tasks: &[&str]) -> Revie
+         number,
+         title: "T".into(),
+         status,
+-        tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
++        tasks: tasks
++            .iter()
++            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
++            .collect(),
+         author: None,
+         reviewers: Vec::new(),
+         created: atm_common::Instant::EPOCH,
+diff --git a/crates/atm-lib/src/reviews/linking.rs b/crates/atm-lib/src/reviews/linking.rs
+index 07e025c6..25316dee 100644
+--- a/crates/atm-lib/src/reviews/linking.rs
++++ b/crates/atm-lib/src/reviews/linking.rs
+@@ -5,7 +5,7 @@ use super::{
+     StatusCommand, Task, Value, Vocabulary, change_task_status, review_keys, store,
+ };
+ use atm_common::task::{CodeReviewLink, NoteText};
+-use atm_common::{ReviewState, TaskId};
++use atm_common::{ReviewState, TaskHandle, TaskId};
+ 
+ pub(super) fn id_of(task: &Value) -> Option<&str> {
+     task.get("id").and_then(Value::as_str)
+@@ -56,7 +56,7 @@ pub(super) fn link(
+     if ids.is_empty() {
+         return Ok(());
+     }
+-    let entry = CodeReviewLink::new(&header.id.0, &header.reference.0);
++    let entry = CodeReviewLink::new(&header.id, &header.reference);
+     project.change(|work| {
+         for task in work.tasks().iter_mut() {
+             if !task.id().is_some_and(|id| ids.contains(id)) {
+@@ -69,8 +69,27 @@ pub(super) fn link(
+ }
+ 
+ /// The task IDs of `keys` (keys, old IDs or UUIDs, as a review names its tasks).
+-pub(super) fn resolve(project: &Project, keys: &[String]) -> Result<Vec<TaskId>> {
+-    keys.iter().map(|k| project.resolve_task(k)).collect()
++pub(super) fn resolve(project: &Project, keys: &[TaskHandle]) -> Result<Vec<TaskId>> {
++    keys.iter()
++        .map(|k| project.resolve_task(&k.to_string()))
++        .collect()
++}
++
++/// A task as a person names it for a review (`--task`, the page's task list): its key, with or without the `~` an
++/// older atm printed before a provisional key, an older ID or the UUID. Resolved when the review is changed.
++///
++/// # Errors
++/// `Invalid`: text that can't name a task.
++pub fn task_handle(reference: &str) -> Result<TaskHandle> {
++    TaskHandle::parse(atm_common::keys::without_draft_mark(reference))
++}
++
++/// Each of the tasks a person named, as [`task_handle`] reads it.
++///
++/// # Errors
++/// `Invalid`: the first that can't name a task.
++pub fn task_handles(references: &[String]) -> Result<Vec<TaskHandle>> {
++    references.iter().map(|t| task_handle(t)).collect()
+ }
+ 
+ /// The task IDs a review in `reviews` names: each key as the review meant it (ATM-630, [`review_keys::task_of`]), so
+@@ -123,17 +142,17 @@ pub(crate) enum Opening {
+ }
+ 
+ /// The open review, other than a draft or a live one, that already carries `task`'s review, if one does.
+-pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<String>> {
++pub(super) fn waiting_review(project: &Project, task: &Task) -> Result<Option<ReviewRef>> {
+     let reviews = store(project)?;
+     for reference in task.code_reviews().filter_map(CodeReviewLink::reference) {
+-        let Ok(found) = reviews.get_review(&ReviewRef(reference.to_string())) else {
++        let Ok(found) = reviews.get_review(reference) else {
+             continue;
+         };
+         if matches!(
+             found.header.status,
+             Status::Waiting | Status::ChangesRequested
+         ) {
+-            return Ok(Some(reference.to_string()));
++            return Ok(Some(reference.clone()));
+         }
+     }
+     Ok(None)
+diff --git a/crates/atm-lib/src/reviews/naming.rs b/crates/atm-lib/src/reviews/naming.rs
+index 4ad38f9a..c7a2a9fc 100644
+--- a/crates/atm-lib/src/reviews/naming.rs
++++ b/crates/atm-lib/src/reviews/naming.rs
+@@ -1,6 +1,6 @@
+ //! How a review names its tasks: by the key each had, found now by whatever key it has (ATM-630).
+ 
+-use atm_common::TaskId;
++use atm_common::{TaskHandle, TaskId};
+ 
+ use super::{
+     FileStore, Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, ReviewStore, TASK_DIR,
+@@ -8,27 +8,26 @@ use super::{
+ };
+ 
+ /// How the review `header` (in `reviews`, when known) names the task it means by `key`, by its key now
+-/// ([`review_keys::task_of`]); a key the project doesn't have is kept, without a leading `~`.
++/// ([`review_keys::task_of`]); a key the project doesn't have is kept.
+ #[must_use]
+ pub fn key_now(
+     project: &Project,
+     reviews: Option<&dyn ReviewStore>,
+     header: &ReviewHeader,
+-    key: &str,
+-) -> String {
+-    review_keys::task_of(project, reviews, header, key).map_or_else(
+-        |_| atm_common::keys::without_draft_mark(key).to_string(),
+-        |id| key_of_id(project, &id),
+-    )
++    key: &TaskHandle,
++) -> TaskHandle {
++    review_keys::task_of(project, reviews, header, key)
++        .map_or_else(|_| key.clone(), |id| key_of_id(project, &id))
+ }
+ 
+ /// The task a filter names (`--task`, `?task=`: a key with or without its `~`, an older ID, the UUID), as reviews name
+-/// it: its key (ATM-594). One the project doesn't have is kept as given, without a leading `~` (it fits no review).
++/// it: its key (ATM-594). One the project doesn't have is kept as given, without a leading `~` (it fits no review);
++/// none for text that can't name a task at all, which fits no review either.
+ #[must_use]
+-pub fn task_reference(project: &Project, reference: &str) -> String {
++pub fn task_reference(project: &Project, reference: &str) -> Option<TaskHandle> {
+     project.resolve_task(reference).map_or_else(
+-        |_| atm_common::keys::without_draft_mark(reference).to_string(),
+-        |id| key_of_id(project, &id),
++        |_| TaskHandle::parse(atm_common::keys::without_draft_mark(reference)).ok(),
++        |id| Some(key_of_id(project, &id)),
+     )
+ }
+ 
+@@ -41,12 +40,12 @@ pub fn names_task(
+     project: &Project,
+     reviews: Option<&dyn ReviewStore>,
+     header: &ReviewHeader,
+-    wanted: &str,
++    wanted: &TaskHandle,
+ ) -> bool {
+     header
+         .tasks
+         .iter()
+-        .any(|key| key_now(project, reviews, header, key) == wanted)
++        .any(|key| key_now(project, reviews, header, key) == *wanted)
+ }
+ 
+ /// The reviews among `headers` (in `reviews`) that name the task `wanted` (a key now), whatever key they were written
+@@ -55,7 +54,7 @@ pub(super) fn naming(
+     project: &Project,
+     reviews: &dyn ReviewStore,
+     headers: Vec<ReviewHeader>,
+-    wanted: Option<&str>,
++    wanted: Option<&TaskHandle>,
+ ) -> Vec<ReviewHeader> {
+     match wanted {
+         None => headers,
+@@ -84,7 +83,7 @@ pub fn list_naming(
+     Ok(list_everywhere(root, &every)?
+         .into_iter()
+         .filter(|f| {
+-            wanted.as_deref().is_none_or(|key| {
++            wanted.as_ref().is_none_or(|key| {
+                 // Read from the working copy it was found in: a review in another worktree is that copy's
+                 let reviews = FileStore::open(&f.working_copy.join(TASK_DIR)).ok();
+                 names_task(
+@@ -98,13 +97,24 @@ pub fn list_naming(
+         .collect())
+ }
+ 
+-/// How a review names the task `id`: its key, never with the `~` people read (ATM-594), else its ID. Text, as the
+-/// review store keeps it (`atm-review` names a review's tasks so).
+-pub(crate) fn key_of_id(project: &Project, id: &TaskId) -> String {
++/// How a review names the task `id`: its key, never with the `~` people read (ATM-594), else its ID.
++pub(crate) fn key_of_id(project: &Project, id: &TaskId) -> TaskHandle {
+     project
+         .store()
+         .get_task(id)
+         .ok()
+         .flatten()
+-        .map_or_else(|| id.to_string(), |t| project.task_key(t))
++        .and_then(|t| handle_of(project, t))
++        .unwrap_or_else(|| TaskHandle::Id(id.clone()))
++}
++
++/// How a review names `task`: its key, else its ID; none for a task with neither.
++pub(crate) fn handle_of(project: &Project, task: &atm_common::Task) -> Option<TaskHandle> {
++    let key = project
++        .store()
++        .record()
++        .ok()
++        .and_then(|record| atm_common::keys::key_of(record, task));
++    key.map(TaskHandle::Key)
++        .or_else(|| task.id().cloned().map(TaskHandle::Id))
+ }
+diff --git a/crates/atm-lib/src/reviews/test_support.rs b/crates/atm-lib/src/reviews/test_support.rs
+index 1dd7a9f8..6a2b3770 100644
+--- a/crates/atm-lib/src/reviews/test_support.rs
++++ b/crates/atm-lib/src/reviews/test_support.rs
+@@ -167,7 +167,10 @@ pub(crate) fn new_review(tasks: &[&str], status: Status, author: Option<&str>) -
+     NewReview {
+         title: "The change".into(),
+         summary: String::new(),
+-        tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
++        tasks: tasks
++            .iter()
++            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
++            .collect(),
+         author: author.map(Actor::from),
+         reviewers: vec![Actor::from(HAKAN)],
+         status,
+diff --git a/crates/atm-lib/src/reviews/tests.rs b/crates/atm-lib/src/reviews/tests.rs
+index 6bfe19b4..4e61be27 100644
+--- a/crates/atm-lib/src/reviews/tests.rs
++++ b/crates/atm-lib/src/reviews/tests.rs
+@@ -9,6 +9,7 @@ use super::{
+     Actor, NewReview, NewRound, Patch, ReviewFilter, ReviewStore, RoundKind, Status,
+     awaited_reviews, store,
+ };
++use crate::reviews::ReviewRef;
+ use crate::reviews::test_support::tid;
+ use crate::runtime::MemoryRuntime;
+ 
+@@ -29,7 +30,10 @@ fn review_of(tasks: &[&str], status: Status) -> NewReview {
+     NewReview {
+         title: "T".into(),
+         summary: String::new(),
+-        tasks: tasks.iter().map(|t| (*t).to_owned()).collect(),
++        tasks: tasks
++            .iter()
++            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
++            .collect(),
+         author: Some(Actor::from("claude:a")),
+         reviewers: Vec::new(),
+         status,
+@@ -74,7 +78,7 @@ fn a_project_in_memory_keeps_its_reviews_in_a_store_of_its_own() {
+     let project = atm.open("p1");
+     assert_eq!(
+         awaited_reviews(&project, &tid("T-1")).unwrap(),
+-        Vec::<String>::new()
++        Vec::<ReviewRef>::new()
+     );
+     let header = store(&project)
+         .unwrap()
+@@ -105,7 +109,7 @@ fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it(
+     let project = MemoryRuntime::of(tasks()).open("p1");
+     assert_eq!(
+         awaited_reviews(&project, &tid("T-1")).unwrap(),
+-        Vec::<String>::new()
++        Vec::<ReviewRef>::new()
+     );
+     let mut reviews = store(&project).unwrap();
+     for status in [
+@@ -123,6 +127,6 @@ fn the_reviews_a_task_waits_on_are_those_waiting_live_or_sent_back_that_name_it(
+         .unwrap();
+     assert_eq!(
+         awaited_reviews(&project, &tid("T-1")).unwrap(),
+-        ["CR-3", "CR-2", "CR-1"]
++        ["CR-3", "CR-2", "CR-1"].map(|r| ReviewRef(r.to_string()))
+     );
+ }
+diff --git a/crates/atm-lib/src/summary.rs b/crates/atm-lib/src/summary.rs
+index 22b68e5b..1895db08 100644
+--- a/crates/atm-lib/src/summary.rs
++++ b/crates/atm-lib/src/summary.rs
+@@ -682,10 +682,8 @@ pub fn project_summary(project: &Project) -> Result<ProjectSummary> {
+     // The code reviews waiting on the user (ATM-606): a task in review whose review is one of them is waited on through
+     // it, so it isn't counted again
+     let waiting_reviews = crate::review_pages::waiting_reviews(project);
+-    let waiting_ids: std::collections::HashSet<&str> = waiting_reviews
+-        .iter()
+-        .map(|(h, _)| h.id.0.as_str())
+-        .collect();
++    let waiting_ids: std::collections::HashSet<&atm_common::review::ReviewId> =
++        waiting_reviews.iter().map(|(h, _)| &h.id).collect();
+     let through_review = |t: &Task| {
+         t.code_reviews()
+             .filter_map(CodeReviewLink::id)
+diff --git a/crates/atm-lib/src/waiting.rs b/crates/atm-lib/src/waiting.rs
+index ae36dbe5..2a1cf15d 100644
+--- a/crates/atm-lib/src/waiting.rs
++++ b/crates/atm-lib/src/waiting.rs
+@@ -2,6 +2,7 @@
+ //! `derived` (`waiting`, `needs_you`, `agent_work`, `review`) and the project summary's needs-you count, so no front end
+ //! works it out from the task's fields.
+ 
++use atm_common::review::{ReviewId, Status};
+ use atm_common::task::{CodeReviewLink, Question};
+ use atm_common::{BlockedOn, Instant, Kind, ReviewState, Task, TaskReference, Vocabulary};
+ use serde::Serialize;
+@@ -152,23 +153,54 @@ pub fn in_active_scope(vocab: &Vocabulary, task: &Task) -> bool {
+     active.is_none_or(|a| vocab.sprint_of(task).is_some_and(|s| s.id() == a.id()))
+ }
+ 
+-/// Where each of a task's code reviews stands, by review ID, in the order the task links them: the review's status
+-/// (`draft`, `waiting`, `live`, `changes_requested`, `approved`, `closed`) or `unreadable`. A review this working copy
+-/// doesn't have (another branch's) isn't listed. Served as an object.
++/// Where a task's code review stands here: its status, or `unreadable` when this working copy has its folder but can't
++/// read it. Served as the status's name.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum CodeReviewStanding {
++    Review(Status),
++    Unreadable,
++}
++
++impl CodeReviewStanding {
++    /// Its name as served: the status's (`draft`, `waiting`, `live`, `changes_requested`, `approved`, `closed`), or
++    /// `unreadable`.
++    #[must_use]
++    pub fn name(self) -> &'static str {
++        match self {
++            Self::Review(status) => status.name(),
++            Self::Unreadable => "unreadable",
++        }
++    }
++
++    /// Not decided yet: a draft, waiting, live or sent back.
++    #[must_use]
++    pub fn is_open(self) -> bool {
++        matches!(self, Self::Review(status) if Status::OPEN.contains(&status))
++    }
++}
++
++impl Serialize for CodeReviewStanding {
++    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
++        serializer.serialize_str(self.name())
++    }
++}
++
++/// Where each of a task's code reviews stands, by review ID, in the order the task links them. A review this working
++/// copy doesn't have (another branch's) isn't listed. Served as an object.
+ #[derive(Debug, Clone, Default, PartialEq, Eq)]
+-pub struct CodeReviewStatuses(Vec<(String, &'static str)>);
++pub struct CodeReviewStatuses(Vec<(ReviewId, CodeReviewStanding)>);
+ 
+ impl CodeReviewStatuses {
+-    /// Review `id` stands at `status`; a review given again keeps its place.
+-    pub fn insert(&mut self, id: &str, status: &'static str) {
++    /// Review `id` stands at `standing`; a review given again keeps its place.
++    pub fn insert(&mut self, id: &ReviewId, standing: CodeReviewStanding) {
+         match self.0.iter_mut().find(|(known, _)| known == id) {
+-            Some(entry) => entry.1 = status,
+-            None => self.0.push((id.to_string(), status)),
++            Some(entry) => entry.1 = standing,
++            None => self.0.push((id.clone(), standing)),
+         }
+     }
+ 
+     #[must_use]
+-    pub fn get(&self, id: &str) -> Option<&'static str> {
++    pub fn get(&self, id: &ReviewId) -> Option<CodeReviewStanding> {
+         self.0.iter().find(|(known, _)| known == id).map(|e| e.1)
+     }
+ 
+@@ -180,7 +212,7 @@ impl CodeReviewStatuses {
+ 
+ impl Serialize for CodeReviewStatuses {
+     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        serializer.collect_map(self.0.iter().map(|(id, status)| (id, status)))
++        serializer.collect_map(self.0.iter().map(|(id, standing)| (id, standing)))
+     }
+ }
+ 
+@@ -192,7 +224,7 @@ pub struct ReviewLink {
+     #[serde(flatten)]
+     pub link: Box<CodeReviewLink>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+-    pub status: Option<&'static str>,
++    pub status: Option<CodeReviewStanding>,
+ }
+ 
+ /// The code review `task` waits on: of its linked reviews (`code_reviews`, oldest first), the latest one still open
+@@ -211,12 +243,10 @@ pub fn review_of(task: &Task, statuses: &CodeReviewStatuses) -> Option<ReviewLin
+             })
+         })
+         .collect();
+-    let open =
+-        |s: Option<&str>| matches!(s, Some("draft" | "waiting" | "live" | "changes_requested"));
+     links
+         .iter()
+         .rev()
+-        .find(|l| open(l.status))
++        .find(|l| l.status.is_some_and(CodeReviewStanding::is_open))
+         .or_else(|| links.last())
+         .cloned()
+ }
+diff --git a/crates/atm-lib/src/waiting/tests.rs b/crates/atm-lib/src/waiting/tests.rs
+index 2ba82383..ebdc411a 100644
+--- a/crates/atm-lib/src/waiting/tests.rs
++++ b/crates/atm-lib/src/waiting/tests.rs
+@@ -277,6 +277,18 @@ fn a_blocked_tasks_questions_come_with_it() {
+     assert_eq!(json!(waiting)["questions"], json!(["One?", "Two?"]));
+ }
+ 
++fn review_id(id: &str) -> atm_common::review::ReviewId {
++    atm_common::review::ReviewId(id.to_string())
++}
++
++/// A review's standing by the name it is served with
++fn standing(name: &str) -> CodeReviewStanding {
++    atm_common::review::Status::EVERY
++        .into_iter()
++        .find(|s| s.name() == name)
++        .map_or(CodeReviewStanding::Unreadable, CodeReviewStanding::Review)
++}
++
+ #[test]
+ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
+     let links = json!({"code_reviews": [
+@@ -286,7 +298,7 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
+     let statuses = |pairs: &[(&str, &'static str)]| -> CodeReviewStatuses {
+         let mut known = CodeReviewStatuses::default();
+         for (id, status) in pairs {
+-            known.insert(id, status);
++            known.insert(&review_id(id), standing(status));
+         }
+         known
+     };
+@@ -335,13 +347,13 @@ fn the_review_a_task_waits_on_is_its_latest_open_one_else_its_latest() {
+ fn a_tasks_review_statuses_keep_the_order_its_links_give_and_are_served_as_an_object() {
+     let mut statuses = CodeReviewStatuses::default();
+     assert!(statuses.is_empty());
+-    statuses.insert("b", "waiting");
+-    statuses.insert("a", "unreadable");
++    statuses.insert(&review_id("b"), standing("waiting"));
++    statuses.insert(&review_id("a"), standing("unreadable"));
+     // Given again: its place kept, its status the latest
+-    statuses.insert("b", "approved");
++    statuses.insert(&review_id("b"), standing("approved"));
+     assert_eq!(
+-        (statuses.get("b"), statuses.get("z")),
+-        (Some("approved"), None)
++        (statuses.get(&review_id("b")), statuses.get(&review_id("z"))),
++        (Some(standing("approved")), None)
+     );
+     assert_eq!(
+         serde_json::to_string(&statuses).unwrap(),
+diff --git a/crates/atm-lib/tests/reviews/decisions.rs b/crates/atm-lib/tests/reviews/decisions.rs
+index 66f093ac..794fe9c7 100644
+--- a/crates/atm-lib/tests/reviews/decisions.rs
++++ b/crates/atm-lib/tests/reviews/decisions.rs
+@@ -14,7 +14,10 @@ fn a_review_of_two_tasks_puts_both_in_review_and_its_decisions_are_theirs() {
+         NewReview {
+             title: "Both".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into(), "T-2".into()],
++            tasks: vec![
++                atm_common::TaskHandle::parse("T-1").unwrap(),
++                atm_common::TaskHandle::parse("T-2").unwrap(),
++            ],
+             author: Some("claude:1".into()),
+             reviewers: vec!["Hakan".into()],
+             status: Status::Waiting,
+@@ -100,7 +103,7 @@ fn a_review_sent_back_is_approved_without_a_round_since_and_so_is_its_task() {
+         NewReview {
+             title: "One".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: Some("claude:1".into()),
+             reviewers: vec!["Hakan".into()],
+             status: Status::Waiting,
+diff --git a/crates/atm-lib/tests/reviews/fixtures.rs b/crates/atm-lib/tests/reviews/fixtures.rs
+index 3813cf8c..9bf902f7 100644
+--- a/crates/atm-lib/tests/reviews/fixtures.rs
++++ b/crates/atm-lib/tests/reviews/fixtures.rs
+@@ -181,7 +181,10 @@ pub fn waiting(
+         NewReview {
+             title: "The change".into(),
+             summary: String::new(),
+-            tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
++            tasks: tasks
++                .iter()
++                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
++                .collect(),
+             author: Some("claude:1".into()),
+             reviewers: vec!["Hakan".into()],
+             status: Status::Waiting,
+@@ -207,7 +210,10 @@ pub fn open_review(project: &mut Project, tasks: &[&str]) -> atm_lib::reviews::R
+         NewReview {
+             title: "Both".into(),
+             summary: String::new(),
+-            tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
++            tasks: tasks
++                .iter()
++                .map(|t| atm_lib::reviews::task_handle(t).unwrap())
++                .collect(),
+             author: Some("claude:1".into()),
+             reviewers: vec!["Hakan".into()],
+             status: Status::Waiting,
+@@ -234,7 +240,7 @@ pub fn live(dir: &Path) -> (Project, ReviewRef) {
+         NewReview {
+             title: "Live".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: Some("Hakan".into()),
+             reviewers: Vec::new(),
+             status: Status::Live,
+diff --git a/crates/atm-lib/tests/reviews/keys.rs b/crates/atm-lib/tests/reviews/keys.rs
+index 2bd17597..9215e402 100644
+--- a/crates/atm-lib/tests/reviews/keys.rs
++++ b/crates/atm-lib/tests/reviews/keys.rs
+@@ -11,7 +11,10 @@ fn a_review_names_a_provisional_task_by_its_key_and_its_decision_reaches_it() {
+     let mut project = keyed(&dir.0, "claude:1");
+     // Named as atm prints it, with the mark: the key itself
+     let header = open_review(&mut project, &["~ATM-12", "ATM-11"]);
+-    assert_eq!(header.tasks, ["ATM-12", "ATM-11"]);
++    assert_eq!(
++        header.tasks,
++        ["ATM-12", "ATM-11"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     let text = std::fs::read_to_string(
+         std::fs::read_dir(dir.0.join(".agentic-task-manager/reviews"))
+             .unwrap()
+@@ -41,7 +44,12 @@ fn a_decision_that_cant_reach_a_named_task_isnt_recorded_and_says_why() {
+     let header = open_review(&mut project, &["ATM-12"]);
+     // The task is gone from the project (a hand edit, a branch that dropped it)
+     let mut store = atm_lib::reviews::store(&project).unwrap();
+-    store.set_tasks(&header.id, vec!["ATM-99".into()]).unwrap();
++    store
++        .set_tasks(
++            &header.id,
++            vec![atm_common::TaskHandle::parse("ATM-99").unwrap()],
++        )
++        .unwrap();
+     let mut hakan = reopen(&dir.0, "Hakan");
+     let error =
+         atm_lib::reviews::submit(&mut hakan, &header.reference, Verdict::Approve, None, None)
+@@ -103,7 +111,11 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark()
+         number: 1,
+         title: "T".into(),
+         status: Status::Waiting,
+-        tasks: keys.iter().map(|k| (*k).to_string()).collect(),
++        // As review.md is read: an old mark dropped
++        tasks: keys
++            .iter()
++            .map(|k| atm_lib::reviews::task_handle(k).unwrap())
++            .collect(),
+         author: None,
+         reviewers: Vec::new(),
+         created: atm_common::Instant::EPOCH,
+@@ -111,7 +123,12 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark()
+     };
+     // Without its review's folder to read (review_keys' tests read one), a key resolves as every command's does
+     let names = |keys: &[&str], wanted: &str| {
+-        atm_lib::reviews::names_task(&project, None, &header(keys), wanted)
++        atm_lib::reviews::names_task(
++            &project,
++            None,
++            &header(keys),
++            &atm_common::TaskHandle::parse(wanted).unwrap(),
++        )
+     };
+     // Its key then, an alias now: the task, by its key now; with an old review's mark too
+     assert!(names(&["ATM-9"], "ATM-14"));
+@@ -124,10 +141,12 @@ fn a_review_names_its_task_by_the_key_it_had_an_alias_now_or_with_an_old_mark()
+     assert!(!names(&["ATM-99"], "ATM-14"));
+     assert_eq!(
+         atm_lib::reviews::task_reference(&project, "ATM-99"),
+-        "ATM-99"
++        Some(atm_common::TaskHandle::parse("ATM-99").unwrap())
+     );
+     assert_eq!(
+         atm_lib::reviews::task_reference(&project, "~ATM-9"),
+-        "ATM-14"
++        Some(atm_common::TaskHandle::parse("ATM-14").unwrap())
+     );
++    // Text that can't name a task names none
++    assert_eq!(atm_lib::reviews::task_reference(&project, "no task"), None);
+ }
+diff --git a/crates/atm-lib/tests/reviews/lifecycle.rs b/crates/atm-lib/tests/reviews/lifecycle.rs
+index 9d2ae27f..5ce68cc5 100644
+--- a/crates/atm-lib/tests/reviews/lifecycle.rs
++++ b/crates/atm-lib/tests/reviews/lifecycle.rs
+@@ -120,18 +120,30 @@ fn tasks_added_to_a_waiting_review_are_checked_first_and_a_refusal_writes_nothin
+     let refused = atm_lib::reviews::set_tasks(
+         &mut agent,
+         &header.reference,
+-        &["T-2".into(), "T-3".into()],
++        &[
++            atm_common::TaskHandle::parse("T-2").unwrap(),
++            atm_common::TaskHandle::parse("T-3").unwrap(),
++        ],
+         &[],
+     )
+     .unwrap_err();
+     assert!(refused.to_string().contains("it is blocked"), "{refused}");
+     let agent = reopen(&dir.0, "claude:1");
+-    assert_eq!(review_of(&agent, &header.reference).header.tasks, ["T-1"]);
++    assert_eq!(
++        review_of(&agent, &header.reference).header.tasks,
++        ["T-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     assert_eq!(task(&agent, "T-2")["status"], "in_progress");
+     assert!(task(&agent, "T-2").get("code_reviews").is_none());
+     // T-2 alone: added, in review
+     let mut agent = reopen(&dir.0, "claude:1");
+-    atm_lib::reviews::set_tasks(&mut agent, &header.reference, &["T-2".into()], &[]).unwrap();
++    atm_lib::reviews::set_tasks(
++        &mut agent,
++        &header.reference,
++        &[atm_common::TaskHandle::parse("T-2").unwrap()],
++        &[],
++    )
++    .unwrap();
+     let t = task(&reopen(&dir.0, "claude:1"), "T-2");
+     assert_eq!(t["status"], "in_review");
+ }
+diff --git a/crates/atm-lib/tests/reviews/listing.rs b/crates/atm-lib/tests/reviews/listing.rs
+index 8521036d..70628e2d 100644
+--- a/crates/atm-lib/tests/reviews/listing.rs
++++ b/crates/atm-lib/tests/reviews/listing.rs
+@@ -22,7 +22,7 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
+         NewReview {
+             title: "One".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: Some("claude:1".into()),
+             reviewers: vec!["Hakan".into()],
+             status: Status::Waiting,
+@@ -116,7 +116,7 @@ fn the_list_reads_each_review_whole_from_its_own_working_copy() {
+         NewReview {
+             title: "Elsewhere".into(),
+             summary: "A walrus in the worktree.".into(),
+-            tasks: vec!["T-2".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-2").unwrap()],
+             author: Some("claude:1".into()),
+             reviewers: vec!["Hakan".into()],
+             status: Status::Waiting,
+diff --git a/crates/atm-lib/tests/reviews/live.rs b/crates/atm-lib/tests/reviews/live.rs
+index cf636166..0e422733 100644
+--- a/crates/atm-lib/tests/reviews/live.rs
++++ b/crates/atm-lib/tests/reviews/live.rs
+@@ -274,7 +274,7 @@ fn an_approved_live_review_covers_a_task_until_its_change_moves() {
+         NewReview {
+             title: "Live".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: Some("Hakan".into()),
+             reviewers: Vec::new(),
+             status: Status::Live,
+diff --git a/crates/atm-lib/tests/reviews/opening.rs b/crates/atm-lib/tests/reviews/opening.rs
+index f3f68726..5a70938f 100644
+--- a/crates/atm-lib/tests/reviews/opening.rs
++++ b/crates/atm-lib/tests/reviews/opening.rs
+@@ -181,7 +181,7 @@ fn a_draft_review_leaves_its_tasks_as_they_are_whatever_their_state() {
+     let draft = NewReview {
+         title: "Draft".into(),
+         summary: String::new(),
+-        tasks: vec!["T-1".into()],
++        tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+         author: Some("claude:1".into()),
+         reviewers: Vec::new(),
+         status: Status::Draft,
+@@ -200,7 +200,7 @@ fn tasks_named_later_are_linked_and_removed_ones_unlinked_with_a_note() {
+         NewReview {
+             title: "Draft".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: Some("claude:1".into()),
+             reviewers: Vec::new(),
+             status: Status::Draft,
+@@ -213,11 +213,14 @@ fn tasks_named_later_are_linked_and_removed_ones_unlinked_with_a_note() {
+     let header2 = atm_lib::reviews::set_tasks(
+         &mut project,
+         &header.reference,
+-        &["T-2".into()],
+-        &["T-1".into()],
++        &[atm_common::TaskHandle::parse("T-2").unwrap()],
++        &[atm_common::TaskHandle::parse("T-1").unwrap()],
+     )
+     .unwrap();
+-    assert_eq!(header2.tasks, ["T-2"]);
++    assert_eq!(
++        header2.tasks,
++        ["T-2"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     assert!(task(&project, "T-1").get("code_reviews").is_none());
+     assert!(
+         task(&project, "T-1")["notes"]
+diff --git a/crates/atm-lib/tests/reviews/submodules.rs b/crates/atm-lib/tests/reviews/submodules.rs
+index ea8a45fe..37900eed 100644
+--- a/crates/atm-lib/tests/reviews/submodules.rs
++++ b/crates/atm-lib/tests/reviews/submodules.rs
+@@ -48,7 +48,7 @@ fn a_project_commit_moving_a_submodule_shows_the_files_changed_inside_it() {
+         NewReview {
+             title: "Moved on".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: None,
+             reviewers: Vec::new(),
+             status: Status::Waiting,
+@@ -127,7 +127,7 @@ fn a_submodule_only_moved_shows_as_the_submodule_at_its_commit() {
+         NewReview {
+             title: "Moved".into(),
+             summary: String::new(),
+-            tasks: vec!["T-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+             author: None,
+             reviewers: Vec::new(),
+             status: Status::Waiting,
+diff --git a/crates/atm-lib/tests/reviews/table.rs b/crates/atm-lib/tests/reviews/table.rs
+index 85e445c0..2f5ea008 100644
+--- a/crates/atm-lib/tests/reviews/table.rs
++++ b/crates/atm-lib/tests/reviews/table.rs
+@@ -197,7 +197,7 @@ fn build(scene: Scene, root: &std::path::Path) -> ReviewRef {
+             atm_lib::reviews::NewReview {
+                 title: "The change".into(),
+                 summary: String::new(),
+-                tasks: vec!["T-1".into()],
++                tasks: vec![atm_common::TaskHandle::parse("T-1").unwrap()],
+                 author: Some("claude:1".into()),
+                 reviewers: vec!["Hakan".into()],
+                 status: Status::Draft,
+diff --git a/crates/atm-review/src/files.rs b/crates/atm-review/src/files.rs
+index cc685fd3..261566fa 100644
+--- a/crates/atm-review/src/files.rs
++++ b/crates/atm-review/src/files.rs
+@@ -5,7 +5,7 @@
+ 
+ /// `review.md`: the header between `+++` lines, then the author's summary.
+ pub mod review_md {
+-    use atm_common::{Error, Instant, Result};
++    use atm_common::{Error, Instant, Result, TaskHandle};
+     use serde::{Deserialize, Serialize};
+     use toml::value::Datetime;
+ 
+@@ -55,6 +55,16 @@ pub mod review_md {
+             })
+     }
+ 
++    /// A task the header names: by its key, or its ID in a project without keys; one an earlier atm wrote as people
++    /// read a provisional key (`~CMD-36`, ATM-594) is the same key
++    fn task_of(name: &str) -> Result<TaskHandle> {
++        TaskHandle::parse(name.strip_prefix('~').unwrap_or(name)).map_err(|_| {
++            Error::Invalid(format!(
++                "review.md's header can't be read: its task {name:?} is no task's key or ID"
++            ))
++        })
++    }
++
+     fn date(at: Instant, what: &str) -> Result<Datetime> {
+         at.to_string()
+             .parse()
+@@ -81,7 +91,7 @@ pub mod review_md {
+             number: header.number,
+             title: header.title.clone(),
+             status: stored(header.status).to_string(),
+-            tasks: header.tasks.clone(),
++            tasks: header.tasks.iter().map(ToString::to_string).collect(),
+             author: header.author.as_ref().map(ToString::to_string),
+             reviewers: header.reviewers.iter().map(ToString::to_string).collect(),
+             created: date(header.created, "creation time")?,
+@@ -133,9 +143,9 @@ pub mod review_md {
+                 // is the same key
+                 tasks: header
+                     .tasks
+-                    .into_iter()
+-                    .map(|t| t.strip_prefix('~').map(str::to_string).unwrap_or(t))
+-                    .collect(),
++                    .iter()
++                    .map(|t| task_of(t))
++                    .collect::<Result<_>>()?,
+                 author: header.author.map(Actor::from),
+                 reviewers: header.reviewers.into_iter().map(Actor::from).collect(),
+                 created: instant(&header.created, "creation time")?,
+diff --git a/crates/atm-review/src/files/tests.rs b/crates/atm-review/src/files/tests.rs
+index 17fc4513..9897f11b 100644
+--- a/crates/atm-review/src/files/tests.rs
++++ b/crates/atm-review/src/files/tests.rs
+@@ -148,7 +148,7 @@ fn header() -> ReviewHeader {
+         number: 7,
+         title: "Claim hold on Windows".into(),
+         status: Status::ChangesRequested,
+-        tasks: vec!["ATM-482".into()],
++        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
+         author: Some(Actor::from("claude:0f56a916")),
+         reviewers: vec![Actor::from("Hakan Serce")],
+         created: at("2026-11-17T03:20:00Z"),
+@@ -168,7 +168,10 @@ fn a_task_written_with_a_provisional_keys_mark_reads_as_its_key() {
+         "tasks = [\"~CMD-36\", \"ATM-482\", \"T-1\"]",
+     );
+     let (read, _) = review_md::read(&text).unwrap();
+-    assert_eq!(read.tasks, ["CMD-36", "ATM-482", "T-1"]);
++    assert_eq!(
++        read.tasks,
++        ["CMD-36", "ATM-482", "T-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     let again = review_md::write(&read, "").unwrap();
+     assert!(
+         again.contains("tasks = [\"CMD-36\", \"ATM-482\", \"T-1\"]"),
+@@ -176,6 +179,21 @@ fn a_task_written_with_a_provisional_keys_mark_reads_as_its_key() {
+     );
+ }
+ 
++/// ATM-940: a review names its tasks by key or ID; one written by hand that can be neither is no task
++#[test]
++fn a_task_that_is_no_tasks_key_or_id_cant_be_read() {
++    for name in ["", "~", "two words"] {
++        let text = review_md::write(&header(), "")
++            .unwrap()
++            .replace("tasks = [\"ATM-482\"]", &format!("tasks = [{name:?}]"));
++        assert_eq!(
++            review_md::read(&text).unwrap_err().to_string(),
++            format!("review.md's header can't be read: its task {name:?} is no task's key or ID"),
++            "{name:?}"
++        );
++    }
++}
++
+ #[test]
+ fn review_md_is_the_header_in_toml_then_the_summary_and_reads_back() {
+     let text = review_md::write(
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index 651070f9..d80bb1fd 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
+ 
+ use atm_common::home::write_text_atomic;
+ use atm_common::subscription::{OnChange, Subscription};
+-use atm_common::{Error, PathText, Result};
++use atm_common::{Error, PathText, Result, TaskHandle};
+ use serde_json::json;
+ 
+ use crate::files::comments_md::{self, CommentsFile};
+@@ -581,7 +581,7 @@ impl ReviewStore for FileStore {
+         })
+     }
+ 
+-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()> {
++    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
+         self.change(id, |review| {
+             review.header.tasks = tasks;
+             Ok(())
+diff --git a/crates/atm-review/src/folder/integration_tests.rs b/crates/atm-review/src/folder/integration_tests.rs
+index 4b7fe6aa..296567b5 100644
+--- a/crates/atm-review/src/folder/integration_tests.rs
++++ b/crates/atm-review/src/folder/integration_tests.rs
+@@ -18,7 +18,7 @@ fn new_review(title: &str) -> NewReview {
+     NewReview {
+         title: title.into(),
+         summary: "Why and what.".into(),
+-        tasks: vec!["ATM-482".into()],
++        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
+         author: Some(agent()),
+         reviewers: vec![Actor::from("Hakan Serce")],
+         status: Status::Waiting,
+diff --git a/crates/atm-review/src/folder/tests/folders.rs b/crates/atm-review/src/folder/tests/folders.rs
+index 62f913c5..829dfc29 100644
+--- a/crates/atm-review/src/folder/tests/folders.rs
++++ b/crates/atm-review/src/folder/tests/folders.rs
+@@ -24,7 +24,7 @@ fn new_review(title: &str) -> NewReview {
+     NewReview {
+         title: title.into(),
+         summary: "Why and what.".into(),
+-        tasks: vec!["ATM-482".into()],
++        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
+         author: Some(agent()),
+         reviewers: vec![hakan()],
+         status: Status::Waiting,
+diff --git a/crates/atm-review/src/memory.rs b/crates/atm-review/src/memory.rs
+index 24f12484..7c438f1c 100644
+--- a/crates/atm-review/src/memory.rs
++++ b/crates/atm-review/src/memory.rs
+@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex};
+ 
+ use atm_common::subscription::{OnChange, Subscription};
+-use atm_common::{Clock, Error, Result, SystemClock};
++use atm_common::{Clock, Error, Result, SystemClock, TaskHandle};
+ 
+ use crate::model::{
+     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
+@@ -172,7 +172,7 @@ impl ReviewStore for MemoryStore {
+         })
+     }
+ 
+-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()> {
++    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
+         self.edit(id, |review| {
+             review.header.tasks = tasks;
+             Ok(())
+diff --git a/crates/atm-review/src/merge.rs b/crates/atm-review/src/merge.rs
+index 13ab54ca..9e390127 100644
+--- a/crates/atm-review/src/merge.rs
++++ b/crates/atm-review/src/merge.rs
+@@ -404,7 +404,7 @@ mod tests {
+             number: 7,
+             title: title.into(),
+             status,
+-            tasks: vec!["ATM-1".into()],
++            tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
+             author: Some(Actor::from("claude:A")),
+             reviewers: Vec::new(),
+             created: at_time(T1),
+@@ -711,13 +711,19 @@ mod tests {
+         let base = review_md::write(&header(Status::Waiting, "Title", T1), "Summary.").unwrap();
+         // Ours changed the tasks and the summary (earlier); theirs changed the reviewers and the title (later)
+         let mut our_header = header(Status::Waiting, "Title", T2);
+-        our_header.tasks = vec!["ATM-1".into(), "ATM-2".into()];
++        our_header.tasks = vec![
++            atm_common::TaskHandle::parse("ATM-1").unwrap(),
++            atm_common::TaskHandle::parse("ATM-2").unwrap(),
++        ];
+         let ours = review_md::write(&our_header, "Summary, ours.").unwrap();
+         let mut their_header = header(Status::Waiting, "Retitled", T3);
+         their_header.reviewers = vec![Actor::from("Ana")];
+         let theirs = review_md::write(&their_header, "Summary.").unwrap();
+         let (h, s) = merged(&base, &ours, &theirs);
+-        assert_eq!(h.tasks, ["ATM-1", "ATM-2"]);
++        assert_eq!(
++            h.tasks,
++            ["ATM-1", "ATM-2"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++        );
+         assert_eq!(h.reviewers, [Actor::from("Ana")]);
+         assert_eq!(h.title, "Retitled");
+         assert_eq!(s, "Summary, ours.");
+diff --git a/crates/atm-review/src/rounds.rs b/crates/atm-review/src/rounds.rs
+index ec437659..f313cc9c 100644
+--- a/crates/atm-review/src/rounds.rs
++++ b/crates/atm-review/src/rounds.rs
+@@ -7,7 +7,7 @@
+ //! moves to a later round through the change between the two: the lines around it move it; inside a changed part its
+ //! quote finds it again; else it has **drifted**, shown at its last place, with the round and lines it was made on.
+ 
+-use atm_common::{Error, Instant, Result, TASK_DIR};
++use atm_common::{Error, Instant, Result, TASK_DIR, TaskHandle};
+ use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
+ 
+ use crate::model::{
+@@ -495,17 +495,17 @@ fn own_commits_applied<S: RoundDiffs + ?Sized>(
+ #[derive(Debug, Clone, Default, PartialEq, Eq)]
+ pub struct TaskNames {
+     /// The review's tasks.
+-    pub own: Vec<String>,
++    pub own: Vec<TaskHandle>,
+     /// Every other task of the project.
+-    pub others: Vec<String>,
++    pub others: Vec<TaskHandle>,
+ }
+ 
+ impl TaskNames {
+     /// Whether a commit with this message is other work: it names another task and none of the review's.
+     #[must_use]
+     pub fn other_work(&self, message: &str) -> bool {
+-        !self.own.iter().any(|name| mentions(message, name))
+-            && self.others.iter().any(|name| mentions(message, name))
++        let named = |tasks: &[TaskHandle]| tasks.iter().any(|t| mentions(message, &t.to_string()));
++        !named(&self.own) && named(&self.others)
+     }
+ }
+ 
+diff --git a/crates/atm-review/src/rounds/integration_tests/own_commits.rs b/crates/atm-review/src/rounds/integration_tests/own_commits.rs
+index 030baf92..b191a4ee 100644
+--- a/crates/atm-review/src/rounds/integration_tests/own_commits.rs
++++ b/crates/atm-review/src/rounds/integration_tests/own_commits.rs
+@@ -61,7 +61,7 @@ impl Repo {
+             .create(NewReview {
+                 title: "ATM-1".into(),
+                 summary: String::new(),
+-                tasks: vec!["ATM-1".into()],
++                tasks: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
+                 author: Some(Actor::from("claude:1")),
+                 reviewers: Vec::new(),
+                 status: Status::Waiting,
+@@ -75,7 +75,11 @@ impl Repo {
+     /// review's own task names and the project's others (ATM-2 and ATM-10), then stored. What it said
+     fn add(&self, store: &mut MemoryStore, range: (usize, usize), own: &[&str]) -> Option<String> {
+         let review = current(store);
+-        let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
++        let names = |list: &[&str]| {
++            list.iter()
++                .map(|name| atm_common::TaskHandle::parse(name).unwrap())
++                .collect::<Vec<_>>()
++        };
+         let tasks = TaskNames {
+             own: names(own),
+             others: names(&["ATM-2", "ATM-10"]),
+diff --git a/crates/atm-review/src/rounds/tests/repository.rs b/crates/atm-review/src/rounds/tests/repository.rs
+index fcf6cea0..6e07b405 100644
+--- a/crates/atm-review/src/rounds/tests/repository.rs
++++ b/crates/atm-review/src/rounds/tests/repository.rs
+@@ -478,8 +478,8 @@ fn after_round_one(commits: &[(&str, &str, &str)]) -> (Vcs, Review, TaskNames) {
+         repo.commit_on_head(name, message, &[("a.rs", Some(a.as_bytes()))]);
+     }
+     let tasks = TaskNames {
+-        own: vec!["ATM-1".into()],
+-        others: vec!["ATM-2".into()],
++        own: vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
++        others: vec![atm_common::TaskHandle::parse("ATM-2").unwrap()],
+     };
+     (
+         repo.handle(),
+diff --git a/crates/atm-review/src/rules.rs b/crates/atm-review/src/rules.rs
+index 9878a26b..3690ae49 100644
+--- a/crates/atm-review/src/rules.rs
++++ b/crates/atm-review/src/rules.rs
+@@ -422,7 +422,7 @@ impl<'a, S: ReviewStore + ?Sized> Reviews<'a, S> {
+     pub fn set_tasks(
+         &mut self,
+         reference: &ReviewRef,
+-        tasks: Vec<String>,
++        tasks: Vec<atm_common::TaskHandle>,
+         by: &Actor,
+     ) -> Result<()> {
+         let review = self.open(reference)?;
+diff --git a/crates/atm-review/src/rules/tests.rs b/crates/atm-review/src/rules/tests.rs
+index 9d84dd4e..8e32e879 100644
+--- a/crates/atm-review/src/rules/tests.rs
++++ b/crates/atm-review/src/rules/tests.rs
+@@ -41,7 +41,7 @@ fn new_review(status: Status) -> NewReview {
+     NewReview {
+         title: "Claim hold on Windows".into(),
+         summary: "The watcher found its shell as pid 0.".into(),
+-        tasks: vec!["ATM-482".into()],
++        tasks: vec![atm_common::TaskHandle::parse("ATM-482").unwrap()],
+         author: Some(agent()),
+         reviewers: vec![hakan()],
+         status,
+diff --git a/crates/atm-review/src/rules/tests/table.rs b/crates/atm-review/src/rules/tests/table.rs
+index b51f4e81..e3546fa8 100644
+--- a/crates/atm-review/src/rules/tests/table.rs
++++ b/crates/atm-review/src/rules/tests/table.rs
+@@ -72,11 +72,18 @@ fn its_tasks_are_changed_by_its_author_or_a_reviewer() {
+             .is_err()
+     );
+     reviews
+-        .set_tasks(&cr(1), vec!["ATM-482".into(), "ATM-483".into()], &hakan())
++        .set_tasks(
++            &cr(1),
++            vec![
++                atm_common::TaskHandle::parse("ATM-482").unwrap(),
++                atm_common::TaskHandle::parse("ATM-483").unwrap(),
++            ],
++            &hakan(),
++        )
+         .unwrap();
+     assert_eq!(
+         reviews.store().get_review(&cr(1)).unwrap().header.tasks,
+-        ["ATM-482", "ATM-483"]
++        ["ATM-482", "ATM-483"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
+     );
+ }
+ 
+@@ -292,11 +299,11 @@ fn its_tasks_are_changed_by_its_author_too_even_to_none() {
+     reviews.set_tasks(&cr(1), Vec::new(), &agent()).unwrap();
+     assert_eq!(
+         reviews.store().get_review(&cr(1)).unwrap().header.tasks,
+-        Vec::<String>::new()
++        Vec::<atm_common::TaskHandle>::new()
+     );
+     assert!(is_refused(&reviews.set_tasks(
+         &cr(1),
+-        vec!["ATM-1".into()],
++        vec![atm_common::TaskHandle::parse("ATM-1").unwrap()],
+         &someone()
+     )));
+ }
+diff --git a/crates/atm-review/src/store.rs b/crates/atm-review/src/store.rs
+index c7aa43b2..40ee10b6 100644
+--- a/crates/atm-review/src/store.rs
++++ b/crates/atm-review/src/store.rs
+@@ -2,8 +2,8 @@
+ //! them, with one method per thing a review does, so a store on another system can map each to its own calls. The
+ //! rules (who may, and when) are [`crate::rules`]', above every store; a store only keeps what it is given.
+ 
+-use atm_common::Result;
+ use atm_common::subscription::{OnChange, Subscription};
++use atm_common::{Result, TaskHandle};
+ 
+ use crate::folder::UnreadableFolder;
+ 
+@@ -52,7 +52,7 @@ pub trait ReviewStore {
+     ///
+     /// # Errors
+     /// No such review, or it can't be written.
+-    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()>;
++    fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()>;
+ 
+     /// Name whose change it is (a review whose author wasn't known when it was opened).
+     ///
+diff --git a/crates/atm-review/src/store/shared.rs b/crates/atm-review/src/store/shared.rs
+index 83b19afc..e6b2d24b 100644
+--- a/crates/atm-review/src/store/shared.rs
++++ b/crates/atm-review/src/store/shared.rs
+@@ -3,8 +3,8 @@
+ 
+ use std::sync::{Arc, Mutex, MutexGuard};
+ 
+-use atm_common::Result;
+ use atm_common::subscription::{OnChange, Subscription};
++use atm_common::{Result, TaskHandle};
+ 
+ use super::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore};
+ use crate::folder::UnreadableFolder;
+@@ -45,7 +45,7 @@ macro_rules! held_store {
+                 let $this = self;
+                 $get_mut.edit_summary(id, title, summary)
+             }
+-            fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<String>) -> Result<()> {
++            fn set_tasks(&mut self, id: &ReviewId, tasks: Vec<TaskHandle>) -> Result<()> {
+                 let $this = self;
+                 $get_mut.set_tasks(id, tasks)
+             }
+diff --git a/crates/atm-review/src/store_contract.rs b/crates/atm-review/src/store_contract.rs
+index c8b7363c..7dc8e10d 100644
+--- a/crates/atm-review/src/store_contract.rs
++++ b/crates/atm-review/src/store_contract.rs
+@@ -35,7 +35,10 @@ fn new_review(title: &str, status: Status, tasks: &[&str]) -> NewReview {
+     NewReview {
+         title: title.into(),
+         summary: "Why and what.".into(),
+-        tasks: tasks.iter().map(|t| (*t).to_string()).collect(),
++        tasks: tasks
++            .iter()
++            .map(|t| atm_common::TaskHandle::parse(t).unwrap())
++            .collect(),
+         author: Some(agent()),
+         reviewers: vec![hakan()],
+         status,
+@@ -93,7 +96,10 @@ pub(crate) fn a_new_review_is_kept_numbered_with_its_first_round(store: &mut dyn
+         ),
+         ("One", Status::Draft, "Why and what.")
+     );
+-    assert_eq!(review.header.tasks, ["ATM-1"]);
++    assert_eq!(
++        review.header.tasks,
++        ["ATM-1"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     assert_eq!(review.header.author, Some(agent()));
+     assert_eq!(review.header.reviewers, [hakan()]);
+     assert_eq!(review.chains, Vec::<Chain>::new());
+@@ -160,14 +166,14 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
+         (
+             ReviewFilter {
+                 statuses: Vec::new(),
+-                task: Some("ATM-1".into()),
++                task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
+             },
+             vec!["Two", "One"],
+         ),
+         (
+             ReviewFilter {
+                 statuses: vec![Status::Draft],
+-                task: Some("ATM-1".into()),
++                task: Some(atm_common::TaskHandle::parse("ATM-1").unwrap()),
+             },
+             vec!["Two"],
+         ),
+@@ -181,7 +187,7 @@ pub(crate) fn reviews_are_listed_newest_first_and_filtered(store: &mut dyn Revie
+         (
+             ReviewFilter {
+                 statuses: Vec::new(),
+-                task: Some("ATM-9".into()),
++                task: Some(atm_common::TaskHandle::parse("ATM-9").unwrap()),
+             },
+             vec![],
+         ),
+@@ -200,7 +206,13 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
+         .unwrap();
+     store.edit_summary(&id, "Retitled", "New summary.").unwrap();
+     store
+-        .set_tasks(&id, vec!["ATM-2".into(), "ATM-3".into()])
++        .set_tasks(
++            &id,
++            vec![
++                atm_common::TaskHandle::parse("ATM-2").unwrap(),
++                atm_common::TaskHandle::parse("ATM-3").unwrap(),
++            ],
++        )
+         .unwrap();
+     store.set_author(&id, &agent()).unwrap();
+     assert_eq!(store.add_round(&id, round("+two\n")).unwrap(), 2);
+@@ -214,7 +226,10 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
+         ),
+         (Status::ChangesRequested, "Retitled", "New summary.")
+     );
+-    assert_eq!(review.header.tasks, ["ATM-2", "ATM-3"]);
++    assert_eq!(
++        review.header.tasks,
++        ["ATM-2", "ATM-3"].map(|t| atm_common::TaskHandle::parse(t).unwrap())
++    );
+     assert_eq!(review.header.author, Some(agent()));
+     assert!(review.header.updated >= review.header.created);
+     assert_eq!(
+@@ -230,7 +245,7 @@ pub(crate) fn a_reviews_header_and_rounds_are_changed_as_asked(store: &mut dyn R
+             .unwrap()
+             .header
+             .tasks,
+-        Vec::<String>::new()
++        Vec::<atm_common::TaskHandle>::new()
+     );
+ }
+ 
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index e72a3638..6d714084 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -103,7 +103,8 @@ flowchart TB
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925): StatusId, ProjectKey through every keyed lookup, ProjectUid for meta.id and other projects, ProjectId and WorkspaceId in the lists and the timeline, an Actor for who started, finished or made a task, a renamed release's and component's new ID, a new release's ID, the sprints' SprintId (lookups, new names, what a rename, close, delete or move gives) and SprintNumbers, an inbox item's ItemReference; CR-299: every Task field typed (TaskId, TaskReference, TaskKey, StatusId, TypeId, PriorityId, Label, ProjectPath, ComponentId, CommitSha, and enums for review, with, review_state, sprint_review, resolution, waiting_on), a SprintDestination (parsed with its option's words), a ProjectReference, a vocabulary entry's TermId, a task edit's sprint a FieldChange of SprintId, the viewer's DocumentPath (its checks atm-common's) and ObjectId revisions; round 3: the app's commands, state, badge, menus and session on WorkspaceId and ProjectId, a workspace's timeline atm-lib's, the list's TaskRow; only what a person writes stays text"]:::done
+     NoPython["the port's py module retired (ATM-943): json_text (to_json, as_text) and quote (quoted, quoted_value, invisible_format) in atm-common, Python's helpers replaced by Rust's own and by the check each caller means, no comment naming the Python atm"]:::done
+     TypedInbox["the inbox model typed (ATM-939): an item's ItemId, Actors, ProjectReference and TaskHandles (a task's key, or its ID without keys), a reply's ReplyIds, Actor and ProjectReference, a task state's StatusId, Kind and SprintId, ItemId::numbered and ReplyId::numbered for the merge driver"]:::done
+-    TypedLeft["typed strings left, each a task: code review IDs, statuses and drafts (ATM-940), the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
++    TypedReviews["code reviews typed (ATM-940): a task's code review links' ReviewId and ReviewRef, CodeReviewStatuses keyed by ReviewId with a CodeReviewStanding (a review's Status, or unreadable), a review's tasks TaskHandles (its header, NewReview, ReviewFilter, set_tasks, TaskNames, task_reference, the listener's work), what a watch tells (ReviewRef, ChainId, CommentId, TaskHandle), a draft's DraftId and a reply's CommentId; a person's text parsed once at the edge (reviews::task_handle)"]:::done
++    TypedLeft["typed strings left, each a task: the coordination record and branch names (ATM-941), version control's revisions and paths (ATM-942); no serde_json::Value in production code (ATM-944)"]:::todo
+   end
+ 
+   subgraph finish["closing ATM-918"]
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index d5387832..c6df857c 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -1105,6 +1105,29 @@ From ATM-925's audit: no ID or reference in the inbox model kept as text.
+ - The CLI prints an absent actor or status blank, as it did an empty one (`or_blank`); REST and `--json` output are
+   unchanged (each type serializes as its text).
+ 
++## ATM-940: code reviews typed
++
++No review ID, reference or status kept as text in atm-lib's API.
++- A task's `CodeReviewLink` (atm-common) keeps its `id` as a `ReviewId` and its `ref` as a `ReviewRef`, read leniently
++  as every record is (a value that isn't text reads as absent); `CodeReviewLink::new` takes both typed.
++- atm-lib's `CodeReviewStatuses` (the `review_statuses` a task's view serves) is keyed by `ReviewId`, its status a
++  `CodeReviewStanding`: a review's `Status`, or `Unreadable` for a review atm can't read. A `ReviewLink`'s status is
++  one too. Both serialize as the names they had, so REST and `--json` are unchanged.
++- A review's tasks are `TaskHandle`s (ATM-939's): `ReviewHeader.tasks`, `NewReview.tasks`, `ReviewFilter.task`, the
++  store's `set_tasks`, `TaskNames` (a round's own and others' tasks), `reviews::set_tasks`, `task_reference` (now an
++  `Option`: none for text that can't name a task, and a list filtered by such text lists no review), `key_now`,
++  `names_task`, `review_keys::task_of`, the listener's `Work` and its watch state's sets. review.md's tasks are read
++  as handles, an older atm's `~` dropped; a task that is neither a key nor an ID can't be read (`files.rs`).
++- A person's text is parsed once at the edge: `reviews::task_handle` (and `task_handles`) drops the mark and parses;
++  the CLI's `--task`, `--add` and `--remove`, the page's `ReviewOpening` and `ReviewTasks` (kept as the page's text,
++  so an old `~KEY` still reads) go through it. `reviews::handle_of` names a task as a review does (its key, else its
++  ID).
++- What a watch tells (`HeardComment`, `HeardDecision`) keeps its review as a `ReviewRef`, its chain a `ChainId`, its
++  comments `CommentId`s and its task a `TaskHandle`; `WatchState`'s open and changed reviews and the reminder's are
++  `ReviewRef`s; `awaited_reviews` and `waiting_review` give `ReviewRef`s.
++- A reviewer's draft has a `DraftId` (`review_drafts`: `update_draft`, `remove_draft`, the REST route's segment, the
++  app's commands), and a draft reply's `reply_to` and `Place::Reply.to` are `CommentId`s.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

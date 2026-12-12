@@ -1,0 +1,780 @@
+diff --git a/crates/atm-cli/src/commands/inbox.rs b/crates/atm-cli/src/commands/inbox.rs
+index aa609a8f..6f86c460 100644
+--- a/crates/atm-cli/src/commands/inbox.rs
++++ b/crates/atm-cli/src/commands/inbox.rs
+@@ -242,11 +242,7 @@ fn print_thread(item: &InboxItem) {
+ 
+ /// The user's registered project `name` names (its key or ID, never a path), other than `here` (ATM-773).
+ fn other_project(here: &Project, name: &str) -> Result<Project> {
+-    Project::open(&atm_lib::foreign::registered_project(
+-        &here.state_dir(),
+-        name,
+-        here.root(),
+-    )?)
++    atm_lib::foreign::registered_project(here, name)
+ }
+ 
+ /// An item as `atm inbox show` and `reply` take it: `ATM-IN-3` or `IN-3`; another registered project's by its key
+diff --git a/crates/atm-lib/src/delete/tests.rs b/crates/atm-lib/src/delete/tests.rs
+index 03d224cf..6b193d3b 100644
+--- a/crates/atm-lib/src/delete/tests.rs
++++ b/crates/atm-lib/src/delete/tests.rs
+@@ -162,6 +162,55 @@ fn each_refusal_deletes_nothing_and_every_reason_is_given() {
+     assert!(!ids(&p).contains(&"u5".to_string()));
+ }
+ 
++/// ATM-919: a task another project's task waits for (working or archived there), among the projects its atm's
++/// workspaces list, is refused, named by that task's key; a reference to another task of it doesn't count
++#[test]
++fn a_task_another_project_waits_for_is_refused_and_nothing_deleted() {
++    let here = |tasks: Value| {
++        let meta = json!({"id": "here", "key": "ATM", "next_number": 6, "format": 2});
++        crate::schemes::MemoryProject::new(
++            MemoryStore::new(list(tasks), Vec::new(), &object(meta)).unwrap(),
++        )
++    };
++    let there = |tasks: Value, archived: Value| {
++        let meta = json!({"id": "there", "key": "LFB", "next_number": 9, "format": 2});
++        crate::schemes::MemoryProject::new(
++            MemoryStore::new(list(tasks), list(archived), &object(meta)).unwrap(),
++        )
++    };
++    let fixture = crate::runtime::MemoryRuntime::of(here(json!([
++        t(1, "todo", json!({})),
++        t(2, "todo", json!({})),
++        t(3, "todo", json!({})),
++    ])))
++    .listing(
++        "work",
++        "p2",
++        there(
++            json!([
++                t(7, "todo", json!({"dependencies": ["here:u1"]})),
++                t(8, "todo", json!({"related": ["here:u3"]}))
++            ]),
++            json!([t(6, "done", json!({"dependencies": ["here:u2"]}))]),
++        ),
++    );
++    let mut p = fixture
++        .member("p1")
++        .project()
++        .unwrap()
++        .with_actor(Some("Hakan Serce".into()));
++    let error = ask(&mut p, &["u1", "u2"], false).unwrap_err();
++    assert!(
++        matches!(&error, Error::Refused(m)
++            if m.contains("ATM-1 is waited for by LFB-7") && m.contains("ATM-2 is waited for by LFB-6")),
++        "{error:?}"
++    );
++    assert_eq!(ids(&p), ["u1", "u2", "u3"], "nothing deleted");
++    // Only related there: deleted
++    ask(&mut p, &["u3"], false).unwrap();
++    assert_eq!(ids(&p), ["u1", "u2"]);
++}
++
+ #[test]
+ fn an_unknown_task_or_none_is_refused() {
+     let mut p = project(json!([t(1, "todo", json!({}))]), json!([]), json!({}));
+diff --git a/crates/atm-lib/src/foreign.rs b/crates/atm-lib/src/foreign.rs
+index 71a73a9d..d65ac56a 100644
+--- a/crates/atm-lib/src/foreign.rs
++++ b/crates/atm-lib/src/foreign.rs
+@@ -23,9 +23,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+ use std::time::{Duration, Instant};
+ 
+ use atm_common::keys::{key_of, keys_format, project_key, resolve};
+-use atm_common::{Error, Kind, ProjectRecord, Result, Revision, Task, Vocabulary};
++use atm_common::{Error, Kind, ProjectAddress, ProjectRecord, Result, Revision, Task, Vocabulary};
+ use serde::Serialize;
+ 
++use crate::AtmRuntime;
+ use crate::project::Project;
+ use crate::workspaces::Workspaces;
+ 
+@@ -307,39 +308,34 @@ fn project_by_id(id: &str) -> Option<ForeignProject> {
+     Some(other)
+ }
+ 
+-/// How a project is named to another: its key, else its `meta.id`.
+-fn name_of(snapshot: &Snapshot) -> String {
+-    snapshot
+-        .key()
+-        .map(String::from)
+-        .or_else(|| snapshot.meta_id.clone())
+-        .unwrap_or_default()
+-}
+-
+-/// The folder of the project registered in the state folder `home` (but the one at `except`) that `name` names: its
+-/// key in any case, or its `meta.id` (ATM-772: `atm inbox add --project`). Only the user's registered projects, as
+-/// ADR-007 §7 finds another project's task.
++/// The other project that `name` names among those [`other_projects`] lists: its key in any case, or its `meta.id`
++/// (ATM-772: `atm inbox add --project`), opened to be changed. Only the user's registered projects, as ADR-007 §7 finds
++/// another project's task.
+ ///
+ /// # Errors
+-/// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID).
+-pub fn registered_project(home: &Path, name: &str, except: Option<&Path>) -> Result<PathBuf> {
++/// `NotFound` for none, naming the registered ones; `Invalid` when its key names several (name one by its ID); as
++/// [`AtmRuntime::open_project`] for the one found.
++pub fn registered_project(project: &Project, name: &str) -> Result<Project> {
+     let name = name.trim();
+-    let others = registered(home, except);
+-    let found: Vec<&ForeignProject> = others
++    let others = listed_others(project);
++    let found: Vec<&OtherProject> = others
+         .iter()
+         .filter(|o| {
+-            o.snapshot
+-                .key()
++            o.key
++                .as_deref()
+                 .is_some_and(|k| k.eq_ignore_ascii_case(name))
+-                || o.snapshot.meta_id.as_deref() == Some(name)
++                || o.id.as_deref() == Some(name)
+         })
+         .collect();
+     match found.as_slice() {
+-        [one] => Ok(one.folder.clone()),
++        [one] => AtmRuntime::of_project(project).open_project(&one.address, false),
+         [] => {
+-            let mut names: Vec<String> = others.iter().map(|o| name_of(&o.snapshot)).collect();
+-            names.retain(|n| !n.is_empty());
+-            names.sort();
++            let mut names: Vec<&str> = others
++                .iter()
++                .filter_map(|o| o.key.as_deref().or(o.id.as_deref()))
++                .filter(|n| !n.is_empty())
++                .collect();
++            names.sort_unstable();
+             Err(Error::NotFound(format!(
+                 "no registered project {name:?}{}",
+                 if names.is_empty() {
+@@ -355,30 +351,73 @@ pub fn registered_project(home: &Path, name: &str, except: Option<&Path>) -> Res
+             several.len(),
+             several
+                 .iter()
+-                .filter_map(|o| o.snapshot.meta_id.clone())
++                .filter_map(|o| o.id.as_deref())
+                 .collect::<Vec<_>>()
+                 .join(", ")
+         ))),
+     }
+ }
+ 
+-/// Every project registered beside `project` (in its state folder) but itself, opened as far as it can be; one that
+-/// can't be is left out (ATM-810: the questions other projects' inboxes ask about what this one left there).
++/// Every project the workspaces of the atm `project` runs in list ([`AtmRuntime::of_project`]), each once (a project
++/// in several workspaces is one), but itself, opened by its scheme as far as it can be; one that can't be opened is
++/// left out, as is one whose task data can't be read (ATM-810: the questions other projects' inboxes ask about what
++/// this one left there).
+ #[must_use]
+ pub fn other_projects(project: &Project) -> Vec<Project> {
+-    registered(&project.state_dir(), project.root())
++    listed_others(project)
+         .into_iter()
+-        .filter_map(|o| Project::open_tolerant(&o.folder).ok())
++        .map(|o| o.project)
+         .collect()
+ }
+ 
+-/// The projects registered in `home` (but the one at `except`) whose key (`meta.key`) is `key`, in any case.
+-#[must_use]
+-pub fn projects_with_key(home: &Path, key: &str, except: Option<&Path>) -> Vec<Project> {
+-    with_key(home, key, except)
+-        .into_iter()
+-        .filter_map(|o| Project::open_tolerant(&o.folder).ok())
+-        .collect()
++/// Another project as [`other_projects`] finds it: where, its key and ID, and the project.
++struct OtherProject {
++    address: ProjectAddress,
++    key: Option<String>,
++    id: Option<String>,
++    project: Project,
++}
++
++fn listed_others(project: &Project) -> Vec<OtherProject> {
++    let runtime = AtmRuntime::of_project(project);
++    let workspaces = runtime.workspaces();
++    let mut seen: Vec<ProjectAddress> = project.address().map(same_place).into_iter().collect();
++    let mut others = Vec::new();
++    for workspace in workspaces.ids().iter().filter_map(|id| workspaces.get(id)) {
++        for entry in workspace.entries() {
++            let Ok(address) = entry.address() else {
++                continue;
++            };
++            let place = same_place(address.clone());
++            if seen.contains(&place) {
++                continue;
++            }
++            seen.push(place);
++            let Ok(other) = runtime.open_project(&address, true) else {
++                continue;
++            };
++            let Ok(record) = other.store().record() else {
++                continue;
++            };
++            let key = project_key(record).map(String::from);
++            let id = record.project_id().map(String::from);
++            others.push(OtherProject {
++                address,
++                key,
++                id,
++                project: other,
++            });
++        }
++    }
++    others
++}
++
++/// `address`, a folder's as the folder it really is: two addresses of one place are one.
++fn same_place(address: ProjectAddress) -> ProjectAddress {
++    match address.folder() {
++        Some(folder) => ProjectAddress::of_folder(&real(&folder)),
++        None => address,
++    }
+ }
+ 
+ fn with_key(home: &Path, key: &str, except: Option<&Path>) -> Vec<ForeignProject> {
+diff --git a/crates/atm-lib/src/foreign/tests.rs b/crates/atm-lib/src/foreign/tests.rs
+index 48d16964..c6d8682e 100644
+--- a/crates/atm-lib/src/foreign/tests.rs
++++ b/crates/atm-lib/src/foreign/tests.rs
+@@ -12,6 +12,9 @@ use serde_json::{Value, json};
+ 
+ use super::*;
+ use crate::query::{Filters, task_views};
++use crate::runtime::MemoryRuntime;
++use crate::schemes::MemoryProject;
++use crate::test_dir::TestDir;
+ 
+ const API: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01";
+ const POST: &str = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8b01";
+@@ -336,50 +339,135 @@ fn an_inbox_item_s_task_in_another_project_is_read_as_that_project_has_it() {
+     assert_eq!(states(&a)[0]["kind"], json!("done"));
+ }
+ 
+-/// ATM-772: another registered project, by its key (any case) or its ID; never the one asking; none or two of a key
+-/// refused, saying which there are
++/// A project in memory, its `meta.id` `id` and its key `key` (none for "")
++fn keyed(id: &str, key: &str) -> MemoryProject {
++    let mut meta = json!({"id": id, "format": 2, "next_number": 1});
++    if !key.is_empty() {
++        meta["key"] = json!(key);
++    }
++    MemoryProject::new(MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap()).unwrap())
++}
++
++/// The project `workspace` lists as `id`, opened by the runtime, as a front end opens it
++fn opened(fixture: &MemoryRuntime, workspace: &str, id: &str) -> Project {
++    fixture
++        .runtime()
++        .open_project(
++            &ProjectAddress::parse(&format!("memory:{workspace}.{id}")).unwrap(),
++            false,
++        )
++        .unwrap()
++}
++
++/// The `meta.id`s of the projects [`other_projects`] lists beside `project`, in order
++fn others_of(project: &Project) -> Vec<String> {
++    other_projects(project)
++        .iter()
++        .map(|p| {
++            p.store()
++                .record()
++                .unwrap()
++                .project_id()
++                .unwrap_or_default()
++                .to_string()
++        })
++        .collect()
++}
++
++/// ATM-919: the other projects are those the workspaces of the atm the project runs in list, each once, never itself;
++/// one that can't be opened left out
++#[test]
++fn other_projects_are_those_its_atms_workspaces_list_but_itself() {
++    // None: it is the only one
++    let alone = MemoryRuntime::of(keyed("a-id", "LFB"));
++    assert_eq!(
++        others_of(&opened(&alone, "default", "p1")),
++        Vec::<String>::new()
++    );
++    // Many, in the workspaces' order (default first, then by ID); a folder two workspaces list, once; one that can't be
++    // opened left out
++    let dir = TestDir::new();
++    dir.with_file(
++        &format!("d/{TASK_DIR}/tasks.json"),
++        r#"{"meta": {"id": "d-id", "format": 2}, "tasks": []}"#,
++    );
++    let d = dir.path().join("d");
++    let fixture = MemoryRuntime::of(keyed("a-id", "LFB"))
++        .listing("default", "p2", keyed("b-id", "ATM"))
++        .listing_folder("arts", "d", &d)
++        .listing("work", "p3", keyed("c-id", ""))
++        .listing_folder("work", "d", &d)
++        .listing_folder("work", "gone", &dir.path().join("gone"));
++    let a = opened(&fixture, "default", "p1");
++    assert_eq!(others_of(&a), ["b-id", "d-id", "c-id"]);
++    // Opened by its runtime, on its clock
++    assert!(
++        other_projects(&a)
++            .iter()
++            .all(|p| p.now() == MemoryRuntime::NOW)
++    );
++    // Itself is never listed, whichever workspace it was opened from
++    assert_eq!(
++        others_of(&opened(&fixture, "default", "p2")),
++        ["a-id", "d-id", "c-id"]
++    );
++    let from_work = fixture
++        .runtime()
++        .open_project(&ProjectAddress::of_folder(&d), false)
++        .unwrap();
++    assert_eq!(others_of(&from_work), ["a-id", "b-id", "c-id"]);
++}
++
++/// ATM-772: another registered project, by its key (any case) or its ID, opened; never the one asking; none or two of
++/// a key refused, saying which there are
+ #[test]
+ fn a_registered_project_is_found_by_its_key_or_id_never_the_one_asking() {
+-    let scene = Scene::new("named");
+-    for name in ["ATM", "atm", " atm ", scene.id.as_str()] {
++    let id_of = |p: Project| {
++        p.store()
++            .record()
++            .unwrap()
++            .project_id()
++            .unwrap()
++            .to_string()
++    };
++    let fixture =
++        MemoryRuntime::of(keyed("a-id", "LFB")).listing("work", "p2", keyed("b-id", "ATM"));
++    let a = opened(&fixture, "default", "p1");
++    for name in ["ATM", "atm", " atm ", "b-id"] {
+         assert_eq!(
+-            registered_project(&home(), name, None).unwrap(),
+-            scene.b,
++            id_of(registered_project(&a, name).unwrap()),
++            "b-id",
+             "{name}"
+         );
+     }
+     // The one asking isn't another project
+-    let found = registered_project(&home(), "ATM", Some(&scene.b)).unwrap_err();
+-    assert!(matches!(found, Error::NotFound(_)), "{found}");
+-    // None of that name: the registered ones named
+-    let missing = registered_project(&home(), "LFB", None).unwrap_err();
+-    assert!(matches!(missing, Error::NotFound(_)));
+-    assert!(missing.to_string().contains("registered: ATM"), "{missing}");
+-    // A second project of the same key: refused, by their IDs
+-    let c = scene.dir.join("c");
+-    std::fs::create_dir_all(c.join(TASK_DIR)).unwrap();
+-    std::fs::write(
+-        c.join(TASK_DIR).join("tasks.json"),
+-        json!({"meta": {"id": "c-id", "key": "ATM", "format": 2}, "tasks": []}).to_string(),
+-    )
+-    .unwrap();
+-    std::fs::write(
+-        scene.dir.join("home/workspaces/default.json"),
+-        json!({"version": 1, "projects": [
+-            {"id": "b", "name": "atm", "path": scene.b.to_string_lossy()},
+-            {"id": "c", "name": "other", "path": c.to_string_lossy()},
+-        ]})
+-        .to_string(),
+-    )
+-    .unwrap();
+-    let both = registered_project(&home(), "ATM", None).unwrap_err();
+-    assert!(matches!(both, Error::Invalid(_)), "{both}");
+-    assert!(both.to_string().contains("c-id"), "{both}");
+-    // Named by its ID, either one
+-    assert_eq!(registered_project(&home(), "c-id", None).unwrap(), c);
+-    // Nothing registered: says how to register one
+-    scene.register(false);
+-    let none = registered_project(&home(), "ATM", None).unwrap_err();
++    let own = registered_project(&a, "LFB").err().unwrap();
++    assert!(
++        matches!(&own, Error::NotFound(m) if m.contains("registered: ATM")),
++        "{own}"
++    );
++    // None of that name: the others named, by key, else ID
++    let fixture = fixture.listing("work", "p3", keyed("c-id", ""));
++    let a = opened(&fixture, "default", "p1");
++    let missing = registered_project(&a, "XYZ").err().unwrap();
++    assert!(
++        matches!(&missing, Error::NotFound(m) if m.contains("registered: ATM, c-id")),
++        "{missing}"
++    );
++    // A second project of the same key: refused, by their IDs; each found by its ID
++    let fixture = fixture.listing("work", "p4", keyed("d-id", "atm"));
++    let a = opened(&fixture, "default", "p1");
++    let both = registered_project(&a, "ATM").err().unwrap();
++    assert!(
++        matches!(&both, Error::Invalid(m) if m.contains("b-id, d-id")),
++        "{both}"
++    );
++    assert_eq!(id_of(registered_project(&a, "d-id").unwrap()), "d-id");
++    // Nothing else registered: says how to register one
++    let alone = MemoryRuntime::of(keyed("a-id", "LFB"));
++    let none = registered_project(&opened(&alone, "default", "p1"), "ATM")
++        .err()
++        .unwrap();
+     assert!(
+         none.to_string().contains("atm workspace add-project"),
+         "{none}"
+diff --git a/crates/atm-lib/src/inbox/tests.rs b/crates/atm-lib/src/inbox/tests.rs
+index cdf18330..029879d6 100644
+--- a/crates/atm-lib/src/inbox/tests.rs
++++ b/crates/atm-lib/src/inbox/tests.rs
+@@ -1209,6 +1209,79 @@ fn asked_in_lists_the_items_this_project_left_there_with_a_question_waiting_on_i
+     );
+ }
+ 
++/// A project in memory keyed `key` (`meta.id` its lowercase), its inbox of `items`
++fn keyed(key: &str, items: &[Value]) -> crate::schemes::MemoryProject {
++    let meta = json!({"id": key.to_lowercase(), "key": key, "format": 2, "next_number": 1});
++    crate::schemes::MemoryProject::new(
++        MemoryStore::new(Vec::new(), Vec::new(), meta.as_object().unwrap())
++            .unwrap()
++            .with_inbox(read(inbox(items)), read(empty_inbox())),
++    )
++}
++
++/// An open item left by `from`, its question waiting on it
++fn asking(id: &str, from: &str) -> Value {
++    let mut it = item(id, "created", None);
++    it["from_project"] = json!(from);
++    it["replies"] = json!([{"id": "r1", "kind": "question", "body": "?"}]);
++    it
++}
++
++/// ATM-919: across the other projects its atm's workspaces list, what they ask of this one, each from the project it
++/// is in; none when nothing is asked or there are no others
++#[test]
++fn asked_of_and_asked_elsewhere_read_the_other_projects_its_atm_lists() {
++    let fixture = crate::runtime::MemoryRuntime::of(keyed("LFB", &[asking("IN-1", "ATM")]))
++        .listing(
++            "default",
++            "p2",
++            keyed("ATM", &[asking("IN-1", "LFB"), asking("IN-2", "OTHER")]),
++        )
++        .listing(
++            "work",
++            "p3",
++            keyed("WEB", &[asking("IN-4", "lfb"), asking("IN-5", "LFB")]),
++        )
++        .listing("work", "p4", keyed("DOC", &[]));
++    let lfb = fixture.member("p1").project().unwrap();
++    let asked: Vec<(String, String, String)> = asked_of(&lfb)
++        .unwrap()
++        .into_iter()
++        .map(|a| (a.project, a.project_name, a.item.item.id().to_string()))
++        .collect();
++    assert_eq!(
++        asked,
++        [
++            ("atm".into(), "ATM".into(), "IN-1".into()),
++            ("web".into(), "WEB".into(), "IN-4".into()),
++            ("web".into(), "WEB".into(), "IN-5".into()),
++        ]
++    );
++    assert_eq!(
++        asked_elsewhere(&lfb).unwrap(),
++        [("ATM".to_string(), 1), ("WEB".to_string(), 2)]
++    );
++    // Its own inbox's questions aren't asked elsewhere; nothing asked of DOC
++    let doc = fixture.workspaces();
++    let doc = doc
++        .get(&atm_common::WorkspaceId::parse("work").unwrap())
++        .unwrap()
++        .member(&atm_common::ProjectId::parse("p4").unwrap())
++        .unwrap()
++        .project()
++        .unwrap();
++    assert_eq!(asked_of(&doc).unwrap().len(), 0);
++    assert_eq!(asked_elsewhere(&doc).unwrap(), []);
++    // Alone: none
++    let alone = crate::runtime::MemoryRuntime::of(keyed("LFB", &[]));
++    assert_eq!(
++        asked_of(&alone.member("p1").project().unwrap())
++            .unwrap()
++            .len(),
++        0
++    );
++}
++
+ // The page's reply (ATM-811, docs/inbox-replies-design.md §5)
+ 
+ #[test]
+diff --git a/crates/atm-lib/src/project.rs b/crates/atm-lib/src/project.rs
+index 3a9bfee9..4df37038 100644
+--- a/crates/atm-lib/src/project.rs
++++ b/crates/atm-lib/src/project.rs
+@@ -10,11 +10,15 @@ mod references;
+ use std::path::PathBuf;
+ use std::sync::Arc;
+ 
+-use atm_common::{Actor, Clock, Environment, Error, Result, SystemClock, SystemEnvironment};
++use atm_common::{
++    Actor, Clock, Environment, Error, ProjectAddress, Result, SystemClock, SystemEnvironment,
++};
+ use atm_db::working::ChangeData;
+ use atm_db::{ProjectConfig, Store};
+ use atm_vcs::Vcs;
+ 
++use crate::AtmRuntime;
++
+ /// A review store a project was given, shared by everything that reads or writes its reviews (as file stores on one
+ /// folder share it).
+ pub type GivenReviews = Arc<std::sync::Mutex<dyn atm_review::ReviewStore + Send>>;
+@@ -28,8 +32,9 @@ pub struct Project {
+     clock: Arc<dyn Clock>,
+     /// Where its environment variables come from (ATM-918): the process's, a fake in the unit tests
+     environment: Arc<dyn Environment>,
+-    /// atm's state folder, as the `AtmRuntime` that opened it gave it; else as its environment names it
+-    state_dir: Option<PathBuf>,
++    /// The atm it runs in and where that atm found it, when one opened it ([`AtmRuntime::open_project`]): its state
++    /// folder, and the other projects its workspaces list
++    runtime: Option<(AtmRuntime, ProjectAddress)>,
+     /// The version control it was given, over the one its settings name
+     vcs: Option<Vcs>,
+     /// The review store it was given, over the folder under its task folder
+@@ -48,20 +53,39 @@ impl Project {
+             actor: None,
+             clock: Arc::new(SystemClock),
+             environment: Arc::new(SystemEnvironment),
+-            state_dir: None,
++            runtime: None,
+             vcs: None,
+             reviews: None,
+             opened: None,
+         }
+     }
+ 
+-    /// The same project, with atm's state folder `state_dir` (its `AtmRuntime`'s configuration's).
++    /// The same project, run in `runtime`, which found it at `address`: on its clock, in its environment, with its
++    /// state folder.
+     #[must_use]
+-    pub fn with_state_dir(mut self, state_dir: PathBuf) -> Self {
+-        self.state_dir = Some(state_dir);
++    pub(crate) fn in_runtime(mut self, runtime: AtmRuntime, address: ProjectAddress) -> Self {
++        self.clock = Arc::clone(runtime.clock());
++        self.environment = Arc::clone(runtime.environment());
++        self.runtime = Some((runtime, address));
+         self
+     }
+ 
++    /// The atm that opened it, if one did.
++    #[must_use]
++    pub(crate) fn given_runtime(&self) -> Option<&AtmRuntime> {
++        self.runtime.as_ref().map(|(runtime, _)| runtime)
++    }
++
++    /// Where it is: the address the atm that opened it found it at, else its root folder's; none for a store given
++    /// directly.
++    #[must_use]
++    pub fn address(&self) -> Option<ProjectAddress> {
++        match &self.runtime {
++            Some((_, address)) => Some(address.clone()),
++            None => self.root().map(ProjectAddress::of_folder),
++        }
++    }
++
+     /// The same project, on `clock`.
+     #[must_use]
+     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+@@ -88,13 +112,14 @@ impl Project {
+         self.environment.var(name)
+     }
+ 
+-    /// atm's state folder: the one it was given, else as its environment names it
++    /// atm's state folder: the configuration's of the atm that opened it, else as its environment names it
+     /// ([`atm_common::home::state_dir_in`]).
+     #[must_use]
+     pub fn state_dir(&self) -> PathBuf {
+-        self.state_dir
+-            .clone()
+-            .unwrap_or_else(|| atm_common::home::state_dir_in(&*self.environment))
++        match &self.runtime {
++            Some((runtime, _)) => runtime.config().state_dir().to_path_buf(),
++            None => atm_common::home::state_dir_in(&*self.environment),
++        }
+     }
+ 
+     /// Its clock.
+diff --git a/crates/atm-lib/src/project/folder.rs b/crates/atm-lib/src/project/folder.rs
+index f6771764..6389f19c 100644
+--- a/crates/atm-lib/src/project/folder.rs
++++ b/crates/atm-lib/src/project/folder.rs
+@@ -39,7 +39,7 @@ impl Project {
+             actor: None,
+             clock: Arc::new(SystemClock),
+             environment: Arc::new(SystemEnvironment),
+-            state_dir: None,
++            runtime: None,
+             vcs: None,
+             reviews: None,
+             opened: Some((opened.root, opened.config)),
+diff --git a/crates/atm-lib/src/runtime.rs b/crates/atm-lib/src/runtime.rs
+index d1f107ef..fb3b9e1b 100644
+--- a/crates/atm-lib/src/runtime.rs
++++ b/crates/atm-lib/src/runtime.rs
+@@ -56,11 +56,14 @@ impl AtmRuntime {
+         Self::new(config, workspaces)
+     }
+ 
+-    /// The runtime `project` runs in, as far as it holds it: its state folder's workspaces, its clock and environment
+-    /// (a unit test's, so what it opens through them reads nothing of the user's).
++    /// The runtime `project` runs in: the one that opened it, else its state folder's workspaces in files; on its clock
++    /// and in its environment either way (a unit test's, so what is opened through them reads nothing of the user's).
+     #[must_use]
+     pub fn of_project(project: &Project) -> Self {
+-        Self::of(AtmConfig::new(project.state_dir()))
++        project
++            .given_runtime()
++            .cloned()
++            .unwrap_or_else(|| Self::of(AtmConfig::new(project.state_dir())))
+             .with_clock(Arc::clone(project.clock()))
+             .with_environment(Arc::clone(project.environment()))
+     }
+@@ -136,10 +139,7 @@ impl AtmRuntime {
+     /// A scheme it has none of; what the scheme refuses.
+     pub fn open_project(&self, address: &ProjectAddress, tolerant: bool) -> Result<Project> {
+         let project = self.schemes.open(address, tolerant)?;
+-        Ok(project
+-            .with_clock(Arc::clone(&self.clock))
+-            .with_environment(Arc::clone(&self.environment))
+-            .with_state_dir(self.config.state_dir().to_path_buf()))
++        Ok(project.in_runtime(self.clone(), address.clone()))
+     }
+ }
+ 
+diff --git a/crates/atm-lib/src/runtime/tests.rs b/crates/atm-lib/src/runtime/tests.rs
+index 797f068f..7db80647 100644
+--- a/crates/atm-lib/src/runtime/tests.rs
++++ b/crates/atm-lib/src/runtime/tests.rs
+@@ -97,21 +97,43 @@ fn a_project_opened_through_it_has_its_state_folder_clock_and_environment() {
+     );
+ }
+ 
+-/// The runtime a project runs in: the workspaces of its state folder, its clock and its environment
++/// The runtime a project runs in: the one that opened it, its workspaces and where it found it; on the project's
++/// clock and in its environment
+ #[test]
+-fn a_projects_runtime_is_its_state_folder_clock_and_environment() {
+-    let dir = TestDir::new();
++fn a_projects_runtime_is_the_one_that_opened_it() {
+     let project = of_parts()
+         .open_project(&memory("memory:app"), false)
+         .unwrap()
+-        .with_state_dir(dir.path().to_path_buf());
++        .with_clock(Arc::new(FixedClock::at(2_000)));
++    assert_eq!(project.address(), Some(memory("memory:app")));
+     let runtime = AtmRuntime::of_project(&project);
+-    assert_eq!(runtime.config().state_dir(), dir.path());
+-    assert_eq!(runtime.clock().now(), 1_000);
++    assert_eq!(
++        runtime.workspaces().ids(),
++        [WorkspaceId::default_workspace(), workspace_named("work")]
++    );
++    assert_eq!(runtime.clock().now(), 2_000);
+     assert_eq!(
+         runtime.environment().var("ATM_AGENT").as_deref(),
+         Some("claude:x")
+     );
++}
++
++/// A project no runtime opened runs in the atm of its state folder: its workspaces in files there, its clock and
++/// environment; it is where its root folder is
++#[test]
++fn a_project_no_runtime_opened_runs_in_its_state_folders_atm() {
++    let dir = TestDir::new();
++    let environment = FakeEnvironment::of(&[("ATM_STATE_DIR", dir.path().to_str().unwrap())]);
++    let project = crate::Project::new(Box::new(
++        MemoryStore::new(Vec::new(), Vec::new(), &Map::new()).unwrap(),
++    ))
++    .with_environment(Arc::new(environment))
++    .with_clock(Arc::new(FixedClock::at(3_000)));
++    assert_eq!(project.address(), None, "a store given directly is nowhere");
++    assert_eq!(project.state_dir(), dir.path());
++    let runtime = AtmRuntime::of_project(&project);
++    assert_eq!(runtime.config().state_dir(), dir.path());
++    assert_eq!(runtime.clock().now(), 3_000);
+     assert!(
+         runtime
+             .workspaces()
+@@ -154,6 +176,7 @@ fn a_folders_project_is_opened_as_its_config_file_says() {
+     let folder = ProjectAddress::of_folder(&dir.path().join("app"));
+     let project = runtime.open_project(&folder, false).unwrap();
+     assert_eq!(project.root(), Some(dir.path().join("app").as_path()));
++    assert_eq!(project.address(), Some(folder.clone()));
+     assert_eq!(project.now(), 1_000);
+     // What opening a folder refuses is refused through it too
+     dir.with_file(&format!("app/{TASK_DIR}/config"), "store = cloud\n");
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 43ef5200..4320046f 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -85,7 +85,8 @@ flowchart TB
+     Runtime["AtmRuntime (its config, WorkspaceStore, clock, environment, ProjectSchemes): Workspaces and projects opened through it; ProjectAddress (atm-common); ProjectScheme: FileScheme, MemoryScheme of MemoryProjects"]:::done
+     NoSource["atm-api on atm-lib's own types (Member, Workspace, Query of a QueryString, ObjectId), no Source traits or AtmLib adapter; routes unit-tested on fixtures: an AtmRuntime of memory projects, FakeRepository (atm-vcs) where git is read"]:::done
+     AppCli["the server, the app and the CLI on AtmRuntime (AtmRuntime::of_project for a project's own); atm-lib's workspace API on WorkspaceId and ProjectId, parsed at each front end's edge"]:::done
+-    FollowUps["follow-ups: foreign on the runtime (ATM-919); Workspace's own clock (ATM-920); one FakeRepository (ATM-921) and one TestDir (ATM-922)"]:::todo
++    OtherProjects["other projects through the runtime: a Project keeps the AtmRuntime that opened it and its ProjectAddress; foreign::other_projects and registered_project list its workspaces (ATM-919)"]:::done
++    FollowUps["follow-ups: other projects' task lookups (the rules' status, label, Lookup) through the runtime (ATM-928); Workspace's own clock (ATM-920); one FakeRepository (ATM-921) and one TestDir (ATM-922)"]:::todo
+     Seams["a seam or integration: the app's window commands and the server's start (ATM-926), the CLI's process-bound commands (ATM-927)"]:::todo
+     TypedAudit["typed strings: each follow-up types what it touches; the audit for what is left (ATM-925, after all of them)"]:::todo
+   end
+@@ -134,7 +135,11 @@ flowchart TB
+   can't be read. atm-lib's workspace API takes and gives `WorkspaceId` and `ProjectId`; each front end parses the
+   text it is given at its edge (a name to look up is not found when it can't be an ID; a new one is refused).
+   The atm of memory parts the routes' tests built is atm-lib's `MemoryRuntime`, for every front end's tests.
+-  **Next:** the follow-ups, each its own task (ATM-919 to ATM-924, ATM-926, ATM-927), each typing the strings it
++- **ATM-919 done (in review):** a project opened by a runtime keeps it and its address; the other projects
++  (`foreign::other_projects`, `registered_project`: the inbox's asked-of-you, a deletion's check of what other projects
++  wait for, `atm inbox add --project`) are those its workspaces list, opened by their schemes, so they work, and are
++  unit-tested, on `MemoryRuntime`. The rest of `foreign` still reads the registry: ATM-928.
++  **Next:** the follow-ups, each its own task (ATM-920 to ATM-924, ATM-926 to ATM-928), each typing the strings it
+   touches and updating this diagram and the handoff when done; then ATM-925, the typed-strings audit; then ATM-918's
+   unit coverage of the front ends, the report and the code review.
+ - **Done before the redesign:** step 7. atm-api was on its `Source` seam and the app on `Workspaces` already; the CLI's commands run
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 9e29facc..6403779e 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -38,7 +38,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R2b | `AtmRuntime`, `ProjectAddress` and `ProjectSchemes` (`file`, `memory`); store revisions; `SharedMemoryStore` (the user's design, ADR-013 decision 10) | done |
+ | R3 | atm-api on atm-lib's types: its `Source` traits and the `AtmLib` adapter go; routes unit-tested on memory workspaces listing memory projects | done (see "R3: atm-api on atm-lib" below) |
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+-| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; then ATM-925, the typed-strings audit for what they left | not started (ATM-918 waits for ATM-925, which waits for the rest) |
++| F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); then ATM-925, the typed-strings audit for what they left | ATM-919 in review (see "ATM-919" below); the rest not started (ATM-918 waits for ATM-925, which waits for the rest) |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | not started |
+ 
+ ## What exists now (atm-common)
+@@ -263,6 +263,26 @@ To find what is left: `grep -rn --include="*.rs" -e "-> Result<Value>" -e "-> Va
+ - `MemoryRuntime` (atm-lib, its `memory` feature): the atm of memory parts the routes' tests built as their `Fixture`,
+   moved to atm-lib for every front end's tests, with tests of its own.
+ 
++## ATM-919: other projects through the runtime
++
++- A project opened by an `AtmRuntime` keeps it, with the address it was found at (`Project::address`; a folder's
++  project not opened by one is at its root's address). Its state folder is that runtime's configuration's (the bare
++  `state_dir` it was given, and `Project::with_state_dir`, are gone), and `AtmRuntime::of_project` gives that runtime
++  back, on the project's clock and in its environment; a project no runtime opened (the CLI's) runs in its state
++  folder's atm in files, as before.
++- `foreign::other_projects` lists the projects the workspaces of that runtime list, each once (two addresses of one
++  folder are one), never the project itself, each opened by its scheme; one that can't be opened, or whose task data
++  can't be read, is left out. So the inbox's asked-of-you (`inbox::asked_of`, `asked_elsewhere`) and a deletion's
++  check of other projects' tasks waiting for it (`delete_tasks`) work on memory projects, and are unit-tested on
++  `MemoryRuntime`.
++- `foreign::registered_project(project, name)` (`atm inbox add --project`) finds the other project among those and
++  returns it opened, not its folder. `foreign::projects_with_key` had no caller and is gone.
++- Behavior: none intended. The other projects were the registry's (the workspaces' files, folders only); they are the
++  same list read through the runtime's workspace store, so in a real run nothing changes.
++- Left (ATM-928): the rest of `foreign` (the rules' `status`, installed process-wide; `label`, `version`, the views'
++  `Lookup`, `find_uuid`, `resolve_in_other_project`) still reads the file registry of the process's state folder, so
++  a memory project's tasks can't depend on another memory project's task, and their tests use a scratch state folder.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store

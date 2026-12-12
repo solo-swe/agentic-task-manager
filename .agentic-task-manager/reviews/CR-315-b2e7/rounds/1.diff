@@ -1,0 +1,1363 @@
+diff --git a/crates/atm-cli/src/commands/review.rs b/crates/atm-cli/src/commands/review.rs
+index 9c7e6aa4..07fcdd26 100644
+--- a/crates/atm-cli/src/commands/review.rs
++++ b/crates/atm-cli/src/commands/review.rs
+@@ -111,9 +111,9 @@ fn new_round(
+         // a round of that file alone, whose whole change was that file and since which every other one looked deleted.
+         // A file gone since isn't kept
+         if previous.is_some_and(|last| last.kind == RoundKind::Files) {
+-            let root = project.root().map(Path::to_path_buf).unwrap_or_default();
+             for kept in previous_files {
+-                if !paths.contains(kept) && root.join(kept.as_str()).is_file() {
++                // Still a file of the working copy, as its version control says
++                if !paths.contains(kept) && vcs.file_stamp(kept).is_some() {
+                     paths.push(kept.clone());
+                 }
+             }
+diff --git a/crates/atm-cli/src/commands/review/open.rs b/crates/atm-cli/src/commands/review/open.rs
+index b87a2263..6283787e 100644
+--- a/crates/atm-cli/src/commands/review/open.rs
++++ b/crates/atm-cli/src/commands/review/open.rs
+@@ -260,3 +260,6 @@ pub(super) fn run(command: OpenCommand, ctx: Context, folder: &mut WorkingFolder
+     }
+     Ok(0)
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-cli/src/commands/review/open/tests.rs b/crates/atm-cli/src/commands/review/open/tests.rs
+new file mode 100644
+index 00000000..0b5d55bd
+--- /dev/null
++++ b/crates/atm-cli/src/commands/review/open/tests.rs
+@@ -0,0 +1,243 @@
++//! Opening a review and its rounds on a project whose version control is a fake repository (its commits `base` and
++//! `head`, its working copy changed since) and whose reviews are kept in memory: what each kind of round is made of,
++//! what each command says, as text and as JSON, and what it refuses.
++
++use atm_common::test_dir::TestDir;
++use atm_lib::FakeRepository;
++use serde_json::{Value, json};
++
++use super::super::super::test_project::{
++    AGENT, DRY, JSON, TEXT, command, printed, review_folder_in_repository,
++};
++use super::super::ReviewCommand;
++use super::super::run;
++use crate::commands::{Context, WorkingFolder};
++
++/// `src/a.rs` one line at `base`, another at `head` (`HEAD`), a third in the working copy; `docs/plan.md` as it was
++fn repository() -> FakeRepository {
++    let mut repository =
++        FakeRepository::with_files(&[("src/a.rs", "three\n"), ("docs/plan.md", "Plan\n")]);
++    repository.commit_on_head(
++        "base",
++        "base",
++        &[
++            ("src/a.rs", Some(b"one\n".as_slice())),
++            ("docs/plan.md", Some(b"Plan\n".as_slice())),
++        ],
++    );
++    repository.commit_on_head("head", "change", &[("src/a.rs", Some(b"two\n".as_slice()))]);
++    repository
++}
++
++fn tasks() -> Value {
++    json!([{"id": "T-1", "name": "One", "type": "feature", "status": "in_progress", "started_by": AGENT}])
++}
++
++fn review(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> atm_common::Result<String> {
++    run(command::<ReviewCommand>(words), ctx, f)?;
++    Ok(printed())
++}
++
++fn refusal(f: &mut WorkingFolder, words: &[&str]) -> String {
++    review(f, words, TEXT).unwrap_err().to_string()
++}
++
++#[test]
++fn a_review_of_a_range_is_opened_and_its_next_round_needs_one_named() {
++    let dir = TestDir::new();
++    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
++    let create = [
++        "create",
++        "--title",
++        "The change",
++        "--task",
++        "T-1",
++        "--range",
++        "base..head",
++    ];
++    assert_eq!(
++        review(&mut f, &create, DRY).unwrap(),
++        "[dry-run] would open a review “The change” of 1 file(s)\n"
++    );
++    assert_eq!(
++        review(&mut f, &create, TEXT).unwrap(),
++        "Opened CR-1 · waiting · The change · T-1\n"
++    );
++    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
++    assert!(shown.contains("round 1 · "), "{shown}");
++    assert_eq!(
++        refusal(&mut f, &["round", "CR-1"]),
++        "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH"
++    );
++    // A range without its end is to HEAD
++    let round = review(&mut f, &["round", "CR-1", "--range", "base.."], TEXT).unwrap();
++    assert!(round.starts_with("CR-1: round 2\n"), "{round}");
++}
++
++#[test]
++fn a_range_is_two_commits_named_with_two_dots() {
++    let dir = TestDir::new();
++    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
++    let create = |range: &str| ["create", "--title", "x", "--range", range].map(String::from);
++    let words = create("head");
++    let words: Vec<&str> = words.iter().map(String::as_str).collect();
++    assert_eq!(
++        refusal(&mut f, &words),
++        "--range takes BASE..HEAD, not head"
++    );
++    let words = create("nope..head");
++    let words: Vec<&str> = words.iter().map(String::as_str).collect();
++    assert_eq!(refusal(&mut f, &words), "nope isn't a commit here");
++    assert_eq!(
++        refusal(&mut f, &["create", "--title", "x"]),
++        "say what to review: --range BASE..HEAD, --uncommitted, or --file PATH"
++    );
++    assert_eq!(printed(), "");
++}
++
++#[test]
++fn a_review_of_files_is_a_draft_until_said_and_its_next_round_reads_them_again() {
++    let dir = TestDir::new();
++    dir.with_file("summary.md", "What to check.\n");
++    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
++    let create = [
++        "create",
++        "--title",
++        "The plan",
++        "--file",
++        "docs/plan.md",
++        "--draft",
++        "--summary-file",
++        "summary.md",
++    ];
++    let header: Value = serde_json::from_str(&review(&mut f, &create, JSON).unwrap()).unwrap();
++    assert_eq!(header["status"], json!("draft"));
++    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
++    assert!(shown.contains("What to check."), "{shown}");
++    assert!(shown.contains("files as they are"), "{shown}");
++    let round = review(&mut f, &["round", "CR-1"], JSON).unwrap();
++    let round: Value = serde_json::from_str(&round).unwrap();
++    assert_eq!(
++        (&round["review"], &round["round"]),
++        (&json!("CR-1"), &json!(2))
++    );
++}
++
++/// A files round naming one file keeps the files the round before reviewed, but not one gone from the working copy
++#[test]
++fn a_later_files_round_keeps_the_files_reviewed_before_that_are_still_there() {
++    use atm_common::review::FileChange;
++    use atm_lib::reviews::{self, Actor, FileStatus, NewReview, NewRound, Patch, ReviewStore};
++    let dir = TestDir::new();
++    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
++    let file = |path: &str| FileChange {
++        path: path.into(),
++        status: FileStatus::Added,
++        binary: false,
++    };
++    reviews::store(f.project().unwrap())
++        .unwrap()
++        .create_review(NewReview {
++            title: "The plan".into(),
++            summary: String::new(),
++            tasks: Vec::new(),
++            author: Some(Actor::from(AGENT)),
++            reviewers: Vec::new(),
++            status: atm_lib::reviews::Status::Waiting,
++            first: NewRound {
++                kind: atm_lib::reviews::RoundKind::Files,
++                submodule: None,
++                files: vec![file("docs/plan.md"), file("docs/gone.md")],
++                patch: Patch(String::new()),
++                by: Actor::from(AGENT),
++            },
++        })
++        .unwrap();
++    review(&mut f, &["round", "CR-1", "--file", "src/a.rs"], TEXT).unwrap();
++    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
++    assert!(
++        shown.contains("round 2 · files as they are · 2 file(s)"),
++        "{shown}"
++    );
++}
++
++#[test]
++fn a_live_review_is_of_the_working_copy_and_its_next_round_is_too() {
++    let dir = TestDir::new();
++    dir.with_file("summary.md", "Now this.\n");
++    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
++    assert_eq!(
++        review(&mut f, &["live", "--task", "T-1"], DRY).unwrap(),
++        "[dry-run] would open a live review “Live review”\n"
++    );
++    assert_eq!(
++        review(&mut f, &["live", "--task", "T-1", "--base", "base"], TEXT).unwrap(),
++        "Opened CR-1 · live · Live review · T-1\n"
++    );
++    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
++    assert!(shown.contains("uncommitted, on "), "{shown}");
++    assert_eq!(
++        review(
++            &mut f,
++            &["round", "CR-1", "--summary-file", "summary.md"],
++            DRY
++        )
++        .unwrap(),
++        "[dry-run] would add a round to CR-1, with a new summary\n"
++    );
++    let round = review(
++        &mut f,
++        &["round", "CR-1", "--summary-file", "summary.md"],
++        TEXT,
++    )
++    .unwrap();
++    assert!(round.starts_with("CR-1: round 2\n"), "{round}");
++    let shown = review(&mut f, &["show", "CR-1"], TEXT).unwrap();
++    assert!(shown.contains("Now this."), "{shown}");
++    let header: Value =
++        serde_json::from_str(&review(&mut f, &["live", "--title", "Again"], JSON).unwrap())
++            .unwrap();
++    assert_eq!(header["status"], json!("live"));
++}
++
++#[test]
++fn uncommitted_changes_are_a_round_against_head_or_the_base_given() {
++    let dir = TestDir::new();
++    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
++    review(&mut f, &["create", "--title", "x", "--uncommitted"], TEXT).unwrap();
++    assert_eq!(
++        review(&mut f, &["round", "CR-1", "--uncommitted"], DRY).unwrap(),
++        "[dry-run] would add a round to CR-1\n"
++    );
++    let round = review(
++        &mut f,
++        &["round", "CR-1", "--uncommitted", "--base", "base"],
++        TEXT,
++    )
++    .unwrap();
++    assert!(round.starts_with("CR-1: round 2\n"), "{round}");
++}
++
++#[test]
++fn an_agents_review_of_a_task_that_cant_go_in_review_is_refused_and_nothing_written() {
++    let dir = TestDir::new();
++    let mut f = review_folder_in_repository(&dir, tasks(), &repository());
++    let create = refusal(
++        &mut f,
++        &["create", "--title", "x", "--uncommitted", "--task", "T-9"],
++    );
++    assert!(create.contains("T-9"), "{create}");
++    assert_eq!(review(&mut f, &["list"], TEXT).unwrap(), "No reviews.\n");
++}
++
++#[test]
++fn reviews_are_of_changes_in_git() {
++    let dir = TestDir::new();
++    let mut outside = FakeRepository::default();
++    outside.not_a_repository = true;
++    let mut f = review_folder_in_repository(&dir, tasks(), &outside);
++    assert_eq!(
++        refusal(&mut f, &["create", "--title", "x", "--uncommitted"]),
++        "reviews are of changes in git: this project isn't in a git repository"
++    );
++}
+diff --git a/crates/atm-cli/src/commands/review/read.rs b/crates/atm-cli/src/commands/review/read.rs
+index 8b02566b..5b345ed4 100644
+--- a/crates/atm-cli/src/commands/review/read.rs
++++ b/crates/atm-cli/src/commands/review/read.rs
+@@ -3,9 +3,9 @@
+ use clap::Subcommand;
+ 
+ use super::{
+-    CommentFilter, CommentsFile, Context, Error, FileStore, Result, ReviewFilter, ReviewRef,
+-    ReviewStore, RoundKind, WorkingFolder, comments_md, print_json, reference, reviews, rounds,
+-    status_of, summary_line, vcs_of,
++    CommentFilter, CommentsFile, Context, FileStore, Result, ReviewFilter, ReviewRef, ReviewStore,
++    RoundKind, WorkingFolder, comments_md, print_json, reference, reviews, rounds, status_of,
++    summary_line, vcs_of,
+ };
+ use super::{ListedReview, ReviewDiff};
+ 
+@@ -76,9 +76,6 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+                     .concat(),
+                 task: wanted.flatten(),
+             };
+-            let root = project
+-                .root()
+-                .ok_or_else(|| Error::failed("no project here"))?;
+             let store = reviews::store(project)?;
+             let words: Vec<String> = search
+                 .as_deref()
+@@ -87,7 +84,7 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+                 .map(str::to_lowercase)
+                 .collect();
+             let mut found = Vec::new();
+-            for f in reviews::list_naming(project, root, &filter)? {
++            for f in reviews::list_naming(project, &filter)? {
+                 if no_task
+                     || mine
+                         && f.header.author.as_ref() != Some(&me)
+@@ -96,9 +93,15 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+                     continue;
+                 }
+                 if !words.is_empty() {
+-                    let review = FileStore::open(&f.working_copy.join(atm_common::TASK_DIR))
+-                        .and_then(|s| s.get_review(&ReviewRef(f.header.id.0.clone())))
+-                        .or_else(|_| store.get_review(&f.header.reference))?;
++                    // From the working copy it was found in, else the project's own store
++                    let in_copy = f.working_copy.as_ref().map(|copy| {
++                        FileStore::open(&copy.join(atm_common::TASK_DIR))
++                            .and_then(|s| s.get_review(&ReviewRef(f.header.id.0.clone())))
++                    });
++                    let review = match in_copy {
++                        Some(Ok(review)) => review,
++                        _ => store.get_review(&f.header.reference)?,
++                    };
+                     let mut text = format!("{} {}", review.header.title, review.summary);
+                     for comment in review.comments() {
+                         text.push(' ');
+@@ -267,3 +270,6 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
+     }
+     Ok(0)
+ }
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-cli/src/commands/review/read/tests.rs b/crates/atm-cli/src/commands/review/read/tests.rs
+new file mode 100644
+index 00000000..4fd6eec3
+--- /dev/null
++++ b/crates/atm-cli/src/commands/review/read/tests.rs
+@@ -0,0 +1,247 @@
++//! Reading the reviews on a project whose version control is a fake repository and whose reviews are kept in memory:
++//! the list and its filters, a review shown with each kind of round, a round's diff, and the comments as JSON; a review
++//! atm can't read listed as such, on a project in a folder of the test's own.
++
++use atm_common::test_dir::TestDir;
++use atm_lib::FakeRepository;
++use atm_lib::reviews::{self, Actor, NewReview, NewRound, Patch, ReviewStore, RoundKind, Status};
++use serde_json::{Value, json};
++
++use super::super::super::test_project::{
++    AGENT, JSON, TEXT, command, printed, printed_err, project_folder_in,
++    review_folder_in_repository,
++};
++use super::super::{ReviewCommand, run};
++use crate::commands::{Context, WorkingFolder};
++
++const PERSON: &str = "Hakan Serce";
++
++/// `src/a.rs` one line at `base`, another at `head` (`HEAD`), then a third at `next`
++fn repository() -> FakeRepository {
++    let mut repository = FakeRepository::with_files(&[("src/a.rs", "three\n")]);
++    repository.commit_on_head("base", "base", &[("src/a.rs", Some(b"one\n".as_slice()))]);
++    repository.commit_on_head("head", "change", &[("src/a.rs", Some(b"two\n".as_slice()))]);
++    repository
++}
++
++fn tasks() -> Value {
++    json!([
++        {"id": "T-1", "name": "One", "type": "feature", "status": "in_progress", "started_by": AGENT},
++        {"id": "T-2", "name": "Two", "type": "feature", "status": "in_progress", "started_by": AGENT}
++    ])
++}
++
++fn review(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> String {
++    run(command::<ReviewCommand>(words), ctx, f).unwrap_or_else(|e| panic!("{words:?}: {e}"));
++    printed()
++}
++
++/// A review titled `title` of T-2 by no one known yet, decided by anyone, its first round of kind `kind`
++fn new_review(title: &str, kind: RoundKind) -> NewReview {
++    NewReview {
++        title: title.into(),
++        summary: String::new(),
++        tasks: vec![atm_common::TaskHandle::parse("T-2").unwrap()],
++        author: None,
++        reviewers: Vec::new(),
++        status: Status::Draft,
++        first: NewRound {
++            kind,
++            submodule: None,
++            files: Vec::new(),
++            patch: Patch(String::new()),
++            by: Actor::from(PERSON),
++        },
++    }
++}
++
++/// Two reviews: CR-1 of T-1 by the agent, decided by the person, about "the parser"; CR-2 of T-2 by no one known yet,
++/// decided by anyone
++fn two_reviews(dir: &TestDir) -> WorkingFolder<'_> {
++    let mut f = review_folder_in_repository(dir, tasks(), &repository());
++    review(
++        &mut f,
++        &[
++            "create",
++            "--title",
++            "The parser",
++            "--task",
++            "T-1",
++            "--range",
++            "base..head",
++            "--reviewer",
++            PERSON,
++        ],
++        TEXT,
++    );
++    let mut store = reviews::store(f.project().unwrap()).unwrap();
++    store
++        .create_review(new_review("Other", RoundKind::Files))
++        .unwrap();
++    drop(store);
++    f
++}
++
++#[test]
++fn the_list_is_every_review_newest_first_or_those_the_filters_keep() {
++    let dir = TestDir::new();
++    let mut f = two_reviews(&dir);
++    assert_eq!(
++        review(&mut f, &["list"], TEXT),
++        "CR-2 · draft · Other · T-2\nCR-1 · waiting · The parser · T-1\n"
++    );
++    assert_eq!(
++        review(&mut f, &["list", "--task", "T-1"], TEXT),
++        "CR-1 · waiting · The parser · T-1\n"
++    );
++    assert_eq!(
++        review(&mut f, &["list", "--task", "no such"], TEXT),
++        "No reviews.\n"
++    );
++    assert_eq!(
++        review(&mut f, &["list", "--status", "draft"], TEXT),
++        "CR-2 · draft · Other · T-2\n"
++    );
++    assert_eq!(
++        review(&mut f, &["list", "--search", "PARSER"], TEXT),
++        "CR-1 · waiting · The parser · T-1\n"
++    );
++    assert_eq!(
++        review(&mut f, &["list", "--search", "parser nope"], TEXT),
++        "No reviews.\n"
++    );
++    // Mine: the agent opened CR-1; the person decides it
++    assert_eq!(
++        review(&mut f, &["list", "--mine"], TEXT),
++        "CR-1 · waiting · The parser · T-1\n"
++    );
++    let listed: Value = serde_json::from_str(&review(&mut f, &["list"], JSON)).unwrap();
++    assert_eq!(listed.as_array().map(Vec::len), Some(2));
++    assert_eq!(listed[0]["branch"], Value::Null);
++    assert!(run(command(&["list", "--status", "nope"]), TEXT, &mut f).is_err());
++}
++
++#[test]
++fn a_search_reads_the_comments_and_a_folder_projects_reviews_from_its_folder() {
++    let dir = TestDir::new();
++    let mut f = two_reviews(&dir);
++    review(
++        &mut f,
++        &["comment", "CR-2", "--body", "A tokenizer question"],
++        TEXT,
++    );
++    assert_eq!(
++        review(&mut f, &["list", "--search", "tokenizer"], TEXT),
++        "CR-2 · draft · Other · T-2\n"
++    );
++    // A project in a folder: its reviews in its own copy's task folder
++    let folder = TestDir::new();
++    let mut f = project_folder_in(&folder);
++    let mut store = reviews::store(f.project().unwrap()).unwrap();
++    store
++        .create_review(new_review("On disk", RoundKind::Files))
++        .unwrap();
++    drop(store);
++    assert_eq!(
++        review(&mut f, &["list", "--search", "disk"], TEXT),
++        "CR-1 · draft · On disk · T-2\n"
++    );
++}
++
++#[test]
++fn a_round_of_its_own_commits_says_how_many_and_between_which() {
++    let dir = TestDir::new();
++    let mut f = two_reviews(&dir);
++    let kind = RoundKind::Commits {
++        base: "a".repeat(40),
++        head: "b".repeat(40),
++        commits: vec!["c".repeat(40), "d".repeat(40)],
++    };
++    let mut store = reviews::store(f.project().unwrap()).unwrap();
++    store.create_review(new_review("Commits", kind)).unwrap();
++    drop(store);
++    let shown = review(&mut f, &["show", "CR-3"], TEXT);
++    assert!(
++        shown.contains("2 own commit(s) of aaaaaaa..bbbbbbb"),
++        "{shown}"
++    );
++}
++
++#[test]
++fn a_review_atm_cant_read_is_listed_as_such() {
++    let dir = TestDir::new();
++    dir.with_file(
++        ".agentic-task-manager/reviews/CR-4-abcd/review.md",
++        "not a header",
++    );
++    let mut f = project_folder_in(&dir);
++    let listed = review(&mut f, &["list"], TEXT);
++    assert!(
++        listed.starts_with("No reviews.\nCR-4 (CR-4-abcd): can't be read: "),
++        "{listed}"
++    );
++    // With --json, on stderr: the list stays an array
++    run(command(&["list"]), JSON, &mut f).unwrap();
++    let err = printed_err();
++    assert!(
++        err.starts_with("atm: CR-4 (CR-4-abcd): can't be read: "),
++        "{err}"
++    );
++}
++
++#[test]
++fn a_review_is_shown_with_who_decides_it_and_each_rounds_kind() {
++    let dir = TestDir::new();
++    let mut f = two_reviews(&dir);
++    let shown = review(&mut f, &["show", "CR-2"], TEXT);
++    assert!(
++        shown.contains("  by nobody yet (an agent's first round names them) · decided by anyone but its author · "),
++        "{shown}"
++    );
++    assert!(
++        shown.contains("round 1 · files as they are · 0 file(s)"),
++        "{shown}"
++    );
++    let shown = review(&mut f, &["show", "CR-1"], TEXT);
++    assert!(
++        shown.contains(&format!("  by {AGENT} · decided by {PERSON} · ")),
++        "{shown}"
++    );
++    // A round from where the one before ended: its own commits
++    review(&mut f, &["live", "--title", "Live", "--base", "base"], TEXT);
++    let shown = review(&mut f, &["show", "CR-3"], TEXT);
++    assert!(shown.contains("round 1 · uncommitted, on "), "{shown}");
++}
++
++#[test]
++fn a_rounds_diff_is_the_change_from_the_base_or_since_another_round() {
++    let dir = TestDir::new();
++    let mut f = two_reviews(&dir);
++    let diff = review(&mut f, &["show", "CR-1", "--round", "1"], TEXT);
++    assert!(diff.contains("src/a.rs") && diff.contains("+two"), "{diff}");
++    review(&mut f, &["round", "CR-1", "--range", "base.."], TEXT);
++    let since: Value = serde_json::from_str(&review(
++        &mut f,
++        &["show", "CR-1", "--round", "2", "--against", "1"],
++        JSON,
++    ))
++    .unwrap();
++    assert_eq!(
++        (&since["review"], &since["round"], &since["against"]),
++        (&json!("CR-1"), &json!(2), &json!(1))
++    );
++    assert!(since["diff"].is_string(), "{since}");
++}
++
++#[test]
++fn the_comments_as_json_are_the_chains() {
++    let dir = TestDir::new();
++    let mut f = two_reviews(&dir);
++    review(
++        &mut f,
++        &["comment", "CR-1", "--body", "Why?", "--agent", PERSON],
++        TEXT,
++    );
++    let chains: Value = serde_json::from_str(&review(&mut f, &["comments", "CR-1"], JSON)).unwrap();
++    assert_eq!(chains.as_array().map(Vec::len), Some(1), "{chains}");
++}
+diff --git a/crates/atm-cli/src/commands/test_project.rs b/crates/atm-cli/src/commands/test_project.rs
+index ae93a924..7946a9aa 100644
+--- a/crates/atm-cli/src/commands/test_project.rs
++++ b/crates/atm-cli/src/commands/test_project.rs
+@@ -207,11 +207,28 @@ pub fn folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
+ /// [`folder_in`], its project keeping its reviews in memory on the test's clock (a person's drafts, where an agent's
+ /// review inbox is read to, in the state folder).
+ pub fn review_folder_in(dir: &TestDir, list: Value) -> WorkingFolder<'_> {
++    in_dir(dir, reviews_in_memory(list))
++}
++
++/// [`review_folder_in`], its version control `repository` (a fake: its files, commits and submodules), which a
++/// review's rounds are made from.
++pub fn review_folder_in_repository<'a>(
++    dir: &'a TestDir,
++    list: Value,
++    repository: &atm_lib::FakeRepository,
++) -> WorkingFolder<'a> {
++    in_dir(
++        dir,
++        reviews_in_memory(list).with_vcs("p1", repository.handle()),
++    )
++}
++
++/// An atm whose project `p1` holds `list` and keeps its reviews in memory on the test's clock.
++fn reviews_in_memory(list: Value) -> MemoryRuntime {
+     let reviews =
+         atm_lib::ReviewMemoryStore::new().with_clock(Arc::new(atm_common::FixedClock::at_iso(NOW)));
+-    let runtime = runtime_of(store(list, json!([]), json!({})))
+-        .with_reviews("p1", Arc::new(std::sync::Mutex::new(reviews)));
+-    in_dir(dir, runtime)
++    runtime_of(store(list, json!([]), json!({})))
++        .with_reviews("p1", Arc::new(std::sync::Mutex::new(reviews)))
+ }
+ 
+ /// `dir` as a command's folder holding a project in files of its own (its task folder, outside git, with no task file
+diff --git a/crates/atm-lib/src/review_pages.rs b/crates/atm-lib/src/review_pages.rs
+index 62724fad..2111ccdb 100644
+--- a/crates/atm-lib/src/review_pages.rs
++++ b/crates/atm-lib/src/review_pages.rs
+@@ -11,7 +11,7 @@ use crate::project::Project;
+ use crate::review_drafts::{Draft, Place};
+ use crate::reviews::{
+     self, Actor, Anchor, Chain, FileStore, Patch, Review, ReviewFilter, ReviewHeader, ReviewId,
+-    ReviewRef, ReviewStore, Round, RoundKind, Status, list_everywhere, rounds,
++    ReviewRef, ReviewStore, Round, RoundKind, Status, rounds,
+ };
+ use atm_review::rounds::RoundDiffs;
+ 
+diff --git a/crates/atm-lib/src/review_pages/list.rs b/crates/atm-lib/src/review_pages/list.rs
+index fdf5323c..232fecc1 100644
+--- a/crates/atm-lib/src/review_pages/list.rs
++++ b/crates/atm-lib/src/review_pages/list.rs
+@@ -96,8 +96,11 @@ impl Wholes {
+         found: &reviews::ReviewLocation,
+         store: &dyn ReviewStore,
+     ) -> Result<Review> {
+-        let copy = self.0.entry(found.working_copy.clone()).or_insert_with(|| {
+-            FileStore::open(&found.working_copy.join(TASK_DIR))
++        let Some(folder) = &found.working_copy else {
++            return store.get_review(&found.header.reference);
++        };
++        let copy = self.0.entry(folder.clone()).or_insert_with(|| {
++            FileStore::open(&folder.join(TASK_DIR))
+                 .and_then(|s| s.reviews())
+                 .map(|all| {
+                     all.into_iter()
+@@ -167,34 +170,15 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
+     };
+     // A project in a folder has its reviews in each of its working copies; one without (a project in memory) has its
+     // store's only, on no branch
+-    let (found, mut wholes) = match project.root() {
+-        Some(root) => (
+-            reviews::list_naming(project, root, &filter)?,
+-            Some(Wholes::default()),
+-        ),
+-        None => (
+-            store
+-                .list_reviews(&filter)?
+-                .into_iter()
+-                .map(|header| reviews::ReviewLocation {
+-                    header,
+-                    branch: None,
+-                    working_copy: PathBuf::new(),
+-                })
+-                .collect(),
+-            None,
+-        ),
+-    };
++    let found = reviews::list_naming(project, &filter)?;
++    let mut wholes = Wholes::default();
+     let (me, words) = (me(project), words(&query.q));
+     let mut listed: Vec<ListedReview> = Vec::new();
+     for found in found {
+         if no_task || !fits(&found.header, found.branch.as_ref(), query) {
+             continue;
+         }
+-        let review = match &mut wholes {
+-            Some(wholes) => wholes.of(&found, &store)?,
+-            None => store.get_review(&found.header.reference)?,
+-        };
++        let review = wholes.of(&found, &store)?;
+         if !mentions(&review, &words) {
+             continue;
+         }
+diff --git a/crates/atm-lib/src/review_pages/page.rs b/crates/atm-lib/src/review_pages/page.rs
+index 82a6e843..eda2cd37 100644
+--- a/crates/atm-lib/src/review_pages/page.rs
++++ b/crates/atm-lib/src/review_pages/page.rs
+@@ -7,8 +7,8 @@ use serde::Serialize;
+ 
+ use super::{
+     Actor, Draft, Error, Patch, Project, Result, ReviewFilter, ReviewHeader, ReviewId, ReviewRef,
+-    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, drafts_of,
+-    list_everywhere, me, needs, reviews, reviews_stamp, rounds, shown_with,
++    ReviewStore, ReviewView, Round, RoundDiffs, ShownChain, ShownDraft, Status, drafts_of, me,
++    needs, reviews, reviews_stamp, rounds, shown_with,
+ };
+ 
+ /// A store's rounds, and the working copy now as the round after them, not stored (ATM-576)
+@@ -165,9 +165,8 @@ pub fn review_page(
+         )?,
+     };
+     view.now = now;
+-    let branch = project
+-        .root()
+-        .and_then(|root| list_everywhere(root, &ReviewFilter::default()).ok())
++    let branch = reviews::list_naming(project, &ReviewFilter::default())
++        .ok()
+         .and_then(|all| all.into_iter().find(|f| f.header.id == review.header.id))
+         .and_then(|f| f.branch);
+     let can = crate::lifecycle::can(project, &review.header.reference, &me, &open_drafts)?
+diff --git a/crates/atm-lib/src/review_pages/tests.rs b/crates/atm-lib/src/review_pages/tests.rs
+index a8ccbf4e..f9f2c6d6 100644
+--- a/crates/atm-lib/src/review_pages/tests.rs
++++ b/crates/atm-lib/src/review_pages/tests.rs
+@@ -483,7 +483,7 @@ fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
+     let at = |folder: &std::path::Path, header: &ReviewHeader| ReviewLocation {
+         header: header.clone(),
+         branch: None,
+-        working_copy: folder.to_path_buf(),
++        working_copy: Some(folder.to_path_buf()),
+     };
+     let mut wholes = super::list::Wholes::default();
+     let empty = FileStore::open(&elsewhere.path().join("none")).unwrap();
+@@ -491,6 +491,12 @@ fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
+         wholes.of(&at(copy.path(), &header), &empty).unwrap().header,
+         header
+     );
++    // The project's own store's (a project with no folder)
++    let own = ReviewLocation {
++        working_copy: None,
++        ..at(copy.path(), &header)
++    };
++    assert_eq!(wholes.of(&own, &files).unwrap().header, header);
+     // Not in its copy's folder: the store's
+     assert_eq!(
+         wholes
+diff --git a/crates/atm-lib/src/reviews.rs b/crates/atm-lib/src/reviews.rs
+index 12fb35ea..23ec2450 100644
+--- a/crates/atm-lib/src/reviews.rs
++++ b/crates/atm-lib/src/reviews.rs
+@@ -9,7 +9,7 @@ use atm_common::{Error, Kind, Result, TASK_DIR, Task, Vocabulary};
+ use serde_json::Value;
+ 
+ pub use atm_review::files::comments_md;
+-pub use atm_review::folder::{FileStore, ReviewLocation, list_everywhere};
++pub use atm_review::folder::{FileStore, ReviewLocation, WorkingCopyFolder, list_everywhere};
+ pub use atm_review::rounds;
+ pub use atm_review::{
+     Side,
+diff --git a/crates/atm-lib/src/reviews/naming.rs b/crates/atm-lib/src/reviews/naming.rs
+index c7a2a9fc..e2b64716 100644
+--- a/crates/atm-lib/src/reviews/naming.rs
++++ b/crates/atm-lib/src/reviews/naming.rs
+@@ -4,7 +4,7 @@ use atm_common::{TaskHandle, TaskId};
+ 
+ use super::{
+     FileStore, Project, Result, ReviewFilter, ReviewHeader, ReviewLocation, ReviewStore, TASK_DIR,
+-    list_everywhere, review_keys,
++    WorkingCopyFolder, list_everywhere, review_keys,
+ };
+ 
+ /// How the review `header` (in `reviews`, when known) names the task it means by `key`, by its key now
+@@ -65,38 +65,80 @@ pub(super) fn naming(
+     }
+ }
+ 
+-/// The reviews of every working copy of the project at `root` (`list_everywhere`) that `filter` keeps, its task (a key
+-/// now, as [`task_reference`] gives it) found by whatever key each review was written with (ATM-630), not as written.
++/// The reviews of every working copy of the project (`list_everywhere`) that `filter` keeps, its task (a key now, as
++/// [`task_reference`] gives it) found by whatever key each review was written with (ATM-630), not as written. A project
++/// with no folder (one in memory) has its review store's only, on no branch.
+ ///
+ /// # Errors
+ /// The reviews can't be read.
+-pub fn list_naming(
+-    project: &Project,
+-    root: &std::path::Path,
+-    filter: &ReviewFilter,
+-) -> Result<Vec<ReviewLocation>> {
++pub fn list_naming(project: &Project, filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
+     let wanted = filter.task.clone();
+     let every = ReviewFilter {
+         task: None,
+         ..filter.clone()
+     };
+-    Ok(list_everywhere(root, &every)?
++    let own = super::store(project)?;
++    let found = match project.root() {
++        Some(root) => {
++            let store = project.store();
++            let copies = working_copy_folders(root, store.branch(), store.working_copies());
++            list_everywhere(&copies, &every)?
++        }
++        None => own
++            .list_reviews(&every)?
++            .into_iter()
++            .map(|header| ReviewLocation {
++                header,
++                branch: None,
++                working_copy: None,
++            })
++            .collect(),
++    };
++    Ok(found
+         .into_iter()
+         .filter(|f| {
+             wanted.as_ref().is_none_or(|key| {
+                 // Read from the working copy it was found in: a review in another worktree is that copy's
+-                let reviews = FileStore::open(&f.working_copy.join(TASK_DIR)).ok();
+-                names_task(
+-                    project,
+-                    reviews.as_ref().map(|r| r as &dyn ReviewStore),
+-                    &f.header,
+-                    key,
+-                )
++                let copy = f
++                    .working_copy
++                    .as_ref()
++                    .and_then(|copy| FileStore::open(&copy.join(TASK_DIR)).ok());
++                let reviews: Option<&dyn ReviewStore> = match &f.working_copy {
++                    Some(_) => copy.as_ref().map(|r| r as &dyn ReviewStore),
++                    None => Some(&*own),
++                };
++                names_task(project, reviews, &f.header, key)
+             })
+         })
+         .collect())
+ }
+ 
++/// The project's working copies to list its reviews in: its own folder `root` first, on `branch`, then each other one
++/// of `listed` (its task store's: its git worktrees), once each.
++pub(super) fn working_copy_folders(
++    root: &std::path::Path,
++    branch: Option<atm_common::BranchName>,
++    listed: Vec<crate::worktrees::WorkingCopy>,
++) -> Vec<WorkingCopyFolder> {
++    let real = |path: &std::path::Path| atm_common::pathtext::real(path);
++    let mut copies = vec![WorkingCopyFolder {
++        folder: root.to_path_buf(),
++        branch,
++    }];
++    let mut seen = vec![real(root)];
++    for copy in listed {
++        let folder = real(std::path::Path::new(&copy.path));
++        if !seen.contains(&folder) {
++            seen.push(folder.clone());
++            copies.push(WorkingCopyFolder {
++                folder,
++                branch: copy.branch,
++            });
++        }
++    }
++    copies
++}
++
+ /// How a review names the task `id`: its key, never with the `~` people read (ATM-594), else its ID.
+ pub(crate) fn key_of_id(project: &Project, id: &TaskId) -> TaskHandle {
+     project
+diff --git a/crates/atm-lib/src/reviews/tests.rs b/crates/atm-lib/src/reviews/tests.rs
+index 4e61be27..a913efca 100644
+--- a/crates/atm-lib/src/reviews/tests.rs
++++ b/crates/atm-lib/src/reviews/tests.rs
+@@ -14,6 +14,7 @@ use crate::reviews::test_support::tid;
+ use crate::runtime::MemoryRuntime;
+ 
+ mod folders;
++mod listing;
+ 
+ fn tasks() -> atm_db::MemoryStore {
+     let task =
+diff --git a/crates/atm-lib/src/reviews/tests/listing.rs b/crates/atm-lib/src/reviews/tests/listing.rs
+new file mode 100644
+index 00000000..13948312
+--- /dev/null
++++ b/crates/atm-lib/src/reviews/tests/listing.rs
+@@ -0,0 +1,110 @@
++//! The reviews of every working copy (`list_naming`): a project in memory lists its review store's, on no branch; a
++//! project in a folder of the test's own lists its folder's, then each other working copy its task store lists, once
++//! each; a task filter finds a review by the key it was written with. Listing git's worktrees is the task store's (its
++//! integration tests).
++
++use std::path::{Path, PathBuf};
++
++use atm_common::ProjectAddress;
++use atm_common::test_dir::TestDir;
++use serde_json::json;
++
++use super::super::naming::working_copy_folders;
++use super::super::test_support::{HAKAN, in_progress, new_review, project, tasks};
++use super::super::{ReviewFilter, Reviews, Status, WorkingCopyFolder, list_naming, store};
++use crate::runtime::MemoryRuntime;
++use crate::worktrees::WorkingCopy;
++
++fn named(filter_task: Option<&str>) -> ReviewFilter {
++    ReviewFilter {
++        statuses: Vec::new(),
++        task: filter_task.map(|t| atm_common::TaskHandle::parse(t).unwrap()),
++    }
++}
++
++#[test]
++fn a_project_in_memory_lists_its_stores_reviews_on_no_branch() {
++    let p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), HAKAN);
++    let mut reviews = store(&p).unwrap();
++    Reviews::new(&mut *reviews)
++        .create(new_review(&["T-1"], Status::Waiting, Some("claude:1")))
++        .unwrap();
++    Reviews::new(&mut *reviews)
++        .create(new_review(&["T-2"], Status::Waiting, Some("claude:1")))
++        .unwrap();
++    let all = list_naming(&p, &named(None)).unwrap();
++    assert_eq!(all.len(), 2);
++    assert!(
++        all.iter()
++            .all(|f| f.branch.is_none() && f.working_copy.is_none())
++    );
++    let one = list_naming(&p, &named(Some("T-2"))).unwrap();
++    let reviewed: Vec<_> = one.iter().map(|f| f.header.tasks.clone()).collect();
++    assert_eq!(
++        reviewed,
++        [vec![atm_common::TaskHandle::parse("T-2").unwrap()]]
++    );
++}
++
++#[test]
++fn a_project_in_a_folder_lists_its_folders_reviews() {
++    let dir = TestDir::new();
++    let tasks = json!({"meta": {"project": "Reviews"}, "tasks": [in_progress("T-1")]});
++    std::fs::create_dir_all(dir.path().join(atm_common::TASK_DIR)).unwrap();
++    std::fs::write(
++        dir.path().join(atm_common::TASK_DIR).join("tasks.json"),
++        tasks.to_string(),
++    )
++    .unwrap();
++    let p = MemoryRuntime::default()
++        .with_state_dir(dir.path())
++        .runtime()
++        .open_project(&ProjectAddress::of_folder(dir.path()), false)
++        .unwrap()
++        .with_actor(Some(HAKAN.into()));
++    let mut reviews = store(&p).unwrap();
++    Reviews::new(&mut *reviews)
++        .create(new_review(&["T-1"], Status::Waiting, Some("claude:1")))
++        .unwrap();
++    let found = list_naming(&p, &named(Some("T-1"))).unwrap();
++    assert_eq!(found.len(), 1);
++    assert_eq!(found[0].working_copy.as_deref(), Some(dir.path()));
++    assert_eq!(list_naming(&p, &named(Some("T-9"))).unwrap().len(), 0);
++}
++
++#[test]
++fn the_working_copies_are_the_projects_folder_then_each_other_one_once() {
++    let branch = |b: &str| Some(atm_common::BranchName::parse(b).unwrap());
++    let listed = |path: &str, on: Option<&str>, main: bool| WorkingCopy {
++        path: path.into(),
++        branch: on.and_then(branch),
++        main,
++    };
++    let copies = working_copy_folders(
++        Path::new("/work/wt"),
++        branch("agent-2"),
++        vec![
++            listed("/work/main", Some("main"), true),
++            listed("/work/wt", Some("agent-2"), false),
++            listed("/work/detached", None, false),
++            listed("/work/main", Some("main"), true),
++        ],
++    );
++    let folder = |path: &str, on: Option<&str>| WorkingCopyFolder {
++        folder: PathBuf::from(path),
++        branch: on.and_then(branch),
++    };
++    assert_eq!(
++        copies,
++        [
++            folder("/work/wt", Some("agent-2")),
++            folder("/work/main", Some("main")),
++            folder("/work/detached", None),
++        ]
++    );
++    // Outside git: the folder alone
++    assert_eq!(
++        working_copy_folders(Path::new("/p"), None, Vec::new()),
++        [folder("/p", None)]
++    );
++}
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index 9a030e02..67b04fd6 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -701,53 +701,42 @@ pub struct ReviewLocation {
+     pub header: ReviewHeader,
+     /// The working copy's branch, none outside git or on a detached HEAD's copy that has none.
+     pub branch: Option<atm_common::BranchName>,
+-    /// The working copy's folder.
+-    pub working_copy: PathBuf,
++    /// The working copy's folder, whose task folder its files are in; none for a review of the project's own review
++    /// store when the project has no folder (one in memory).
++    pub working_copy: Option<PathBuf>,
+ }
+ 
+-/// The reviews of every working copy of the project at `root` (its main checkout and its git worktrees, §3.10), each
+-/// with its branch; a review in several (a branch merged into another) is listed once, from the first copy (the main).
+-///
+-/// # Errors
+-/// The main copy's reviews can't be read.
+-pub fn list_everywhere(root: &Path, filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
+-    let worktrees = atm_fs::git::Git::system().ask(&["worktree", "list", "--porcelain"], root);
+-    list_in(&working_copies(root, worktrees.as_deref()), filter)
+-}
+-
+-/// The project's working copies: its folder `root` first, then each other one `git worktree list --porcelain` names
+-/// (none outside git), once each.
+-fn working_copies(root: &Path, worktree_list: Option<&str>) -> Vec<PathBuf> {
+-    let mut copies = vec![root.to_path_buf()];
+-    for line in worktree_list.unwrap_or_default().lines() {
+-        if let Some(path) = line.strip_prefix("worktree ") {
+-            let path = atm_common::pathtext::real(Path::new(path));
+-            if !copies.contains(&path) {
+-                copies.push(path);
+-            }
+-        }
+-    }
+-    copies
++/// One of the project's working copies, to list the reviews in: its folder and the branch checked out there (the
++/// project's task store lists them: its main checkout and its git worktrees, §3.10).
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct WorkingCopyFolder {
++    pub folder: PathBuf,
++    pub branch: Option<atm_common::BranchName>,
+ }
+ 
+-/// [`list_everywhere`] over the working copies `copies`, the first the project's own: refused when its reviews can't
+-/// be read; another's that can't are passed over.
+-fn list_in(copies: &[PathBuf], filter: &ReviewFilter) -> Result<Vec<ReviewLocation>> {
++/// The reviews of the project's working copies `copies`, the first the project's own, each with its branch; a review in
++/// several (a branch merged into another) is listed once, from the first copy that has it.
++///
++/// # Errors
++/// The first copy's reviews can't be read; another's that can't are passed over.
++pub fn list_everywhere(
++    copies: &[WorkingCopyFolder],
++    filter: &ReviewFilter,
++) -> Result<Vec<ReviewLocation>> {
+     let mut found: Vec<ReviewLocation> = Vec::new();
+     for (i, copy) in copies.iter().enumerate() {
+-        let task_dir = copy.join(atm_common::TASK_DIR);
++        let task_dir = copy.folder.join(atm_common::TASK_DIR);
+         let headers = match FileStore::open(&task_dir).and_then(|s| s.list_reviews(filter)) {
+             Ok(headers) => headers,
+             Err(e) if i == 0 => return Err(e),
+             Err(_) => continue,
+         };
+-        let branch = atm_fs::git::checked_out_branch(copy);
+         for header in headers {
+             if !found.iter().any(|f| f.header.id == header.id) {
+                 found.push(ReviewLocation {
+                     header,
+-                    branch: branch.clone(),
+-                    working_copy: copy.clone(),
++                    branch: copy.branch.clone(),
++                    working_copy: Some(copy.folder.clone()),
+                 });
+             }
+         }
+diff --git a/crates/atm-review/src/folder/integration_tests.rs b/crates/atm-review/src/folder/integration_tests.rs
+index de9d7957..7c71b370 100644
+--- a/crates/atm-review/src/folder/integration_tests.rs
++++ b/crates/atm-review/src/folder/integration_tests.rs
+@@ -1,11 +1,11 @@
+ //! The folder store with git and the file system's watcher, for real: worktrees of one clone numbering reviews
+-//! together, a review merged from a worktree listed once, and a subscription told of a change.
++//! together, listed together, a review merged from a worktree listed once, and a subscription told of a change.
+ 
+ use std::path::Path;
+ use std::sync::Arc;
+ use std::time::Duration;
+ 
+-use super::{FileStore, list_everywhere};
++use super::{FileStore, WorkingCopyFolder, list_everywhere};
+ use crate::model::{Actor, Patch, RoundKind, Status};
+ use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
+ use atm_common::test_dir::TestDir;
+@@ -36,6 +36,14 @@ fn new_review(title: &str) -> NewReview {
+     }
+ }
+ 
++/// The working copy at `folder`, on `branch` (as the task store lists git's worktrees)
++fn copy(folder: &Path, branch: &str) -> WorkingCopyFolder {
++    WorkingCopyFolder {
++        folder: folder.to_path_buf(),
++        branch: Some(atm_common::BranchName::parse(branch).unwrap()),
++    }
++}
++
+ fn git(args: &[&str], cwd: &Path) {
+     let mut all = vec!["-c", "user.name=t", "-c", "user.email=t@example.com"];
+     all.extend_from_slice(args);
+@@ -62,7 +70,8 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
+     assert_eq!(there.create_review(new_review("two")).unwrap().number, 2);
+     assert_eq!(here.create_review(new_review("three")).unwrap().number, 3);
+ 
+-    let found = list_everywhere(&main, &ReviewFilter::default()).unwrap();
++    let copies = [copy(&main, "main"), copy(&wt, "agent-2")];
++    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
+     let listed: Vec<(u32, Option<&str>)> = found
+         .iter()
+         .map(|f| {
+@@ -92,7 +101,8 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
+     git(&["commit", "-q", "-m", "review"], &main);
+     git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
+     // The worktree has the same review, committed
+-    let found = list_everywhere(&main, &ReviewFilter::default()).unwrap();
++    let copies = [copy(&main, "main"), copy(&dir.path().join("wt"), "agent-2")];
++    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
+     assert_eq!(found.len(), 1, "{found:?}");
+     assert_eq!(
+         found[0].branch.as_ref().map(atm_common::BranchName::as_str),
+@@ -100,7 +110,7 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
+     );
+     // A filter is the stores'
+     let none = list_everywhere(
+-        &main,
++        &copies,
+         &ReviewFilter {
+             statuses: vec![Status::Closed],
+             task: None,
+diff --git a/crates/atm-review/src/folder/tests/folders.rs b/crates/atm-review/src/folder/tests/folders.rs
+index 74aeb0e1..0afd3e2f 100644
+--- a/crates/atm-review/src/folder/tests/folders.rs
++++ b/crates/atm-review/src/folder/tests/folders.rs
+@@ -4,7 +4,7 @@
+ 
+ use std::path::Path;
+ 
+-use super::super::{FileStore, folder_name, list_everywhere};
++use super::super::{FileStore, WorkingCopyFolder, folder_name, list_everywhere};
+ use crate::files::review_md;
+ use crate::model::{
+     Actor, Anchor, FileChange, FileStatus, Patch, ReviewHeader, ReviewId, ReviewRef, RoundKind,
+@@ -602,18 +602,19 @@ fn outside_git_only_the_folders_own_reviews_are_listed_with_no_branch() {
+     let dir = TestDir::new();
+     let mut store = FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap();
+     store.create_review(new_review("alone")).unwrap();
+-    let found = list_everywhere(dir.path(), &ReviewFilter::default()).unwrap();
++    let only = |dir: &TestDir| {
++        let copy = WorkingCopyFolder {
++            folder: dir.path().to_path_buf(),
++            branch: None,
++        };
++        list_everywhere(&[copy], &ReviewFilter::default()).unwrap()
++    };
++    let found = only(&dir);
+     assert_eq!(found.len(), 1);
+     assert_eq!(found[0].branch, None);
+-    assert_eq!(found[0].working_copy, dir.path());
++    assert_eq!(found[0].working_copy.as_deref(), Some(dir.path()));
+     // No reviews folder yet: nothing, not an error
+-    let empty = TestDir::new();
+-    assert_eq!(
+-        list_everywhere(empty.path(), &ReviewFilter::default())
+-            .unwrap()
+-            .len(),
+-        0
+-    );
++    assert_eq!(only(&TestDir::new()).len(), 0);
+ }
+ 
+ #[cfg(unix)]
+diff --git a/crates/atm-review/src/folder/tests/places.rs b/crates/atm-review/src/folder/tests/places.rs
+index 2f0bb336..673437d6 100644
+--- a/crates/atm-review/src/folder/tests/places.rs
++++ b/crates/atm-review/src/folder/tests/places.rs
+@@ -1,10 +1,10 @@
+-//! Where the folder store keeps and finds things: the counter in git's common folder of the clone, the working copies
+-//! `git worktree list` names, the reviews listed over them, its folder, a review it can't read named by why, and its
++//! Where the folder store keeps and finds things: the counter in git's common folder of the clone, the reviews listed
++//! over the working copies given (the task store lists them), its folder, a review it can't read named by why, and its
+ //! watch. git's answers are given; asking git is atm-fs's (its integration tests).
+ 
+ use std::path::{Path, PathBuf};
+ 
+-use super::super::{FileStore, list_in, working_copies};
++use super::super::{FileStore, WorkingCopyFolder, list_everywhere};
+ use super::folders::new_review;
+ use crate::model::ReviewRef;
+ use crate::store::{ReviewFilter, ReviewStore};
+@@ -34,19 +34,17 @@ fn in_git_the_counter_is_in_the_clones_common_folder_and_outside_it_in_the_revie
+     );
+ }
+ 
+-#[test]
+-fn the_working_copies_are_the_project_then_each_other_worktree_once() {
+-    let root = Path::new("/work/main");
+-    let list = "worktree /work/main\nHEAD c1\nbranch refs/heads/main\n\nworktree /work/wt\nHEAD c2\ndetached\n\nworktree /work/wt\n";
+-    assert_eq!(
+-        working_copies(root, Some(list)),
+-        [PathBuf::from("/work/main"), PathBuf::from("/work/wt")]
+-    );
+-    assert_eq!(working_copies(root, None), [PathBuf::from("/work/main")]);
++/// The working copy in `dir`, on `branch`
++fn copy(dir: &TestDir, branch: Option<&str>) -> WorkingCopyFolder {
++    WorkingCopyFolder {
++        folder: dir.path().to_path_buf(),
++        branch: branch.map(|b| atm_common::BranchName::parse(b).unwrap()),
++    }
+ }
+ 
+ #[test]
+-fn another_working_copys_reviews_are_listed_and_one_that_cant_be_read_passed_over() {
++fn another_working_copys_reviews_are_listed_with_its_branch_and_one_that_cant_be_read_passed_over()
++{
+     let (main, other) = (TestDir::new(), TestDir::new());
+     let mut mine = store_in(&main);
+     mine.create_review(new_review("mine")).unwrap();
+@@ -57,26 +55,31 @@ fn another_working_copys_reviews_are_listed_and_one_that_cant_be_read_passed_ove
+     std::fs::write(unreadable.path().join(".agentic-task-manager"), "a file").unwrap();
+     // The main copy's reviews again (as a branch merged into another has them): listed once, from the first
+     let copies = [
+-        main.path().to_path_buf(),
+-        other.path().to_path_buf(),
+-        unreadable.path().to_path_buf(),
+-        main.path().to_path_buf(),
++        copy(&main, Some("main")),
++        copy(&other, None),
++        copy(&unreadable, Some("x")),
++        copy(&main, Some("again")),
+     ];
+-    let found = list_in(&copies, &ReviewFilter::default()).unwrap();
+-    let listed: Vec<(&str, &Path)> = found
++    let found = list_everywhere(&copies, &ReviewFilter::default()).unwrap();
++    let listed: Vec<(&str, Option<&Path>, Option<&str>)> = found
+         .iter()
+-        .map(|f| (f.header.title.as_str(), f.working_copy.as_path()))
++        .map(|f| {
++            (
++                f.header.title.as_str(),
++                f.working_copy.as_deref(),
++                f.branch.as_ref().map(atm_common::BranchName::as_str),
++            )
++        })
+         .collect();
+     assert_eq!(
+         listed,
+         [
+-            ("mine", main.path()),
+-            // Each copy's newest first
+-            ("theirs too", other.path()),
+-            ("theirs", other.path())
++            ("mine", Some(main.path()), Some("main")),
++            // Each copy's newest first; a detached HEAD's copy on no branch
++            ("theirs too", Some(other.path()), None),
++            ("theirs", Some(other.path()), None)
+         ]
+     );
+-    assert!(found.iter().all(|f| f.branch.is_none()), "outside git");
+ }
+ 
+ #[test]
+@@ -84,7 +87,7 @@ fn the_projects_own_reviews_that_cant_be_read_are_an_error() {
+     let dir = TestDir::new();
+     std::fs::create_dir_all(dir.path().join(".agentic-task-manager")).unwrap();
+     std::fs::write(dir.path().join(".agentic-task-manager/reviews"), "a file").unwrap();
+-    assert!(list_in(&[dir.path().to_path_buf()], &ReviewFilter::default()).is_err());
++    assert!(list_everywhere(&[copy(&dir, None)], &ReviewFilter::default()).is_err());
+     let store = store_in(&dir);
+     assert!(store.list_reviews(&ReviewFilter::default()).is_err());
+ }
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index 36c95a54..9b72f7df 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -123,8 +123,8 @@ flowchart TB
+     LibFull["atm-lib's cases tested, 98.67%, folder projects in unit tests, migrate joining the project's state folder; the rest with ATM-952, 953, 955, 957 and the close (ATM-948)"]:::done
+     DbFull["atm-db and atm-fs: one git runner (Git over GitCommands, SystemGit the adapter, ScriptedGit for unit tests) given to every store, the Store trait's dead defaults gone, the watcher's and the lock's rules out of their adapters (ATM-949)"]:::done
+     AppFull["the app: every command called through the IPC on the mock (one app_commands list for both runtimes), the menu's front_menus out of setting the bar, the session restored on given screens, test-only reads gone; the real app's own lines left for ATM-955 (ATM-950)"]:::done
+-    CliFull["the CLI's ordinary commands: folder projects in a test folder, Claude Code's hook and a key's other users through the runtime, the labeler and color as functions of what they are given (ATM-951)"]:::doing
+-    ReviewCli["the CLI's review commands on mocked version control (ATM-952)"]:::todo
++    CliFull["the CLI's ordinary commands: folder projects in a test folder, Claude Code's hook and a key's other users through the runtime, the labeler and color as functions of what they are given (ATM-951)"]:::done
++    ReviewCli["the CLI's review commands on a fake repository, the reviews' working copies from the task store (ATM-952)"]:::doing
+     Waiting["waiting on the runtime's clock: review watch, wait, the claim watcher (ATM-953)"]:::todo
+     Processes["Processes, a part of the runtime: atm service, claim hold (ATM-954)"]:::todo
+     Mains["a thin main over a tested run, the CLI's and the app's (ATM-955)"]:::todo
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 067eebcc..fda607c8 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -40,7 +40,7 @@ the next agent can go on from the last commit (`1dc29164`, branch `simple-multi-
+ | R4 | The app and the CLI on `AtmRuntime`; typed IDs at the edges | done (see "R4: the runtime and typed IDs at the edges" below) |
+ | F | The follow-ups, each its own task, each typing the strings it touches and updating this handoff and the diagram when done: ATM-919 other projects through the runtime; ATM-920 a workspace's time from its runtime; ATM-921 one `FakeRepository`; ATM-922 one `TestDir`; ATM-923 a task's edits as methods; ATM-924 `stored_meta` private; ATM-926 the app's window commands and the server's start, a seam or integration; ATM-927 the CLI's process-bound commands, a seam or integration; ATM-928 other projects' task lookups through the runtime (left by ATM-919); ATM-929 projects opened from their configuration through the runtime and ATM-930 the runtime's workspaces keeping their open projects (both from CR-282, on ATM-919); ATM-933 time typed, atm-common's `Instant` (from CR-283), then ATM-931 the server's record typed (from CR-290) and ATM-932 a task of typed fields, JSON only in serde (from CR-282), both on it; then ATM-925, the typed-strings audit for what they left | all done (see their sections below), with ATM-934 to ATM-936 and ATM-939 to ATM-944 that came of them; ATM-930 skipped; ATM-945 (the `Value` kept by the user's decision) in the backlog |
+ | then | Unit coverage, every case tested, all checks, coverage and timing report, open the code review for ATM-918 | done (see "ATM-918: unit coverage and timing" below); the code review is open |
+-| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948, ATM-949 and ATM-950 done; ATM-951 in review (their sections below); the rest to do |
++| C | To 100% unit coverage, the user's call after the report (option A: the thin adapters to the OS on an allowlist, covered by the unit and integration tests together; every rule and orchestrator unit-tested): ATM-946 the gate; ATM-947 to ATM-951 every crate's cases; ATM-952 the CLI's review commands on mocked version control; ATM-953 waiting on the runtime's clock; ATM-954 `Processes` a part of the runtime; ATM-955 thin mains; ATM-956 the close | ATM-946 done (see "ATM-946: the coverage gate" below); ATM-947, ATM-948, ATM-949, ATM-950 and ATM-951 done; ATM-952 in review (their sections below); the rest to do |
+ 
+ ## What exists now (atm-common)
+ 
+@@ -1410,6 +1410,34 @@ Left: the review commands' git paths (`review/read.rs`, `open.rs`, `review.rs`)
+ the claim watcher for ATM-953; the service in `maintenance.rs`, `process.rs`, `detach.rs` and `claim hold` for ATM-954;
+ `main.rs`, `output::init`, `labeled`'s and completion's reading of the process's folder for ATM-955.
+ 
++## ATM-952: the CLI's review commands on mocked version control
++
++atm-cli from 83.39% to 87.41% unit line coverage (838 lines missed of 6658; floor raised to it), atm-lib's to 98.96%.
++This reverses ATM-927's decision for these commands: the CLI suite keeps its tests of them. What was done:
++
++- **The working copies come from the task store.** atm-review's `list_everywhere` ran `git worktree list` itself, so
++  no unit test reached `reviews::list_naming`, `review list` or the review page's other copies. It now takes the
++  copies (`WorkingCopyFolder`: a folder and the branch checked out there) and reads each one's reviews; the git call
++  and its parser are gone. `list_naming(project, filter)` lists the project's folder first, on its branch, then each
++  other copy its task store lists (`Store::working_copies`, git's worktrees), once each (`working_copy_folders`, a
++  function of those, unit-tested). A project with no folder (one in memory) lists its review store's reviews, on no
++  branch: `ReviewLocation::working_copy` is an `Option`, none for those. So `review list` no longer refuses a project
++  without a folder, and the review page's list and its branch go through `list_naming` alone.
++- **A kept file through version control.** A files round keeps the previous round's files that are still files of
++  the working copy, as its version control says (`file_stamp`); before, it looked in the process's folder.
++- **Unit-tested on a `FakeRepository`.** `test_project::review_folder_in_repository` is a project whose version
++  control is a fake repository and whose reviews are kept in memory. `review/open/tests.rs`: a range review, its
++  dry run, a round without a change refused, a round of a new range; the range's refusals; a files review as a
++  draft, as JSON, with a summary file; a kept file; a live review and its rounds; uncommitted changes against a base;
++  a task that can't go in review; a project outside git. `review/read/tests.rs`: the list and each filter (task,
++  status, search through the comments, mine, JSON), a folder project's reviews read from its folder, an unreadable
++  review listed as such, a review with no author or deciders, each round kind shown (files, range, its own commits,
++  uncommitted), a round's diff alone and against another, the comments as JSON. atm-review's tests give the copies;
++  its integration tests give the real worktrees as copies.
++
++Left: `review/listen.rs` for ATM-953; a live review's or a range's create refused by the review store, which no
++memory store refuses.
++
+ ## The stores' contracts
+ 
+ Each store trait has one set of cases every implementation runs, so they can't drift apart: the task store
+diff --git a/tests/coverage/floors.json b/tests/coverage/floors.json
+index ce88c9c9..a217dbcc 100644
+--- a/tests/coverage/floors.json
++++ b/tests/coverage/floors.json
+@@ -3,12 +3,12 @@
+   "floors": {
+     "app/src-tauri": 91.54,
+     "crates/atm-api": 95.83,
+-    "crates/atm-cli": 83.39,
++    "crates/atm-cli": 87.41,
+     "crates/atm-common": 99.68,
+     "crates/atm-db": 97.65,
+     "crates/atm-docs": 100,
+     "crates/atm-fs": 96.24,
+-    "crates/atm-lib": 98.77,
++    "crates/atm-lib": 98.96,
+     "crates/atm-review": 100,
+     "crates/atm-vcs": 100
+   },

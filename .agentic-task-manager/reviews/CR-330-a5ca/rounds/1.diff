@@ -1,0 +1,1791 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b2ad1653..2920f246 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -32,6 +32,14 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+   `{"before": <project> | null}` (last), as JSON from atm's own page with its token, and the app's
+   `move_workspace_project` command, from atm-lib's `Workspaces::move_listed_project`; a project before itself is a
+   400, one the workspace doesn't list a 404. It answers the workspace's order.
++- **The chips task cards show** (ATM-905, §5.2): Customization's _Task cards_ chooses which of a task's priority, kind,
++  labels and components cards show, in which order (dragged by ⠿, or ⌥↑ and ⌥↓), and each _as text_ (its badge) or
++  _as color_ (a swatch, named in its tooltip and for screen readers; a label's or component's color is its ID's, the
++  same on every board). Kanban's cards, the Task List's, the Omniboard's and All Projects' Task List's alike; the chips
++  saying where a task stands (its sprint, stage, review, branch, _with you_, _Next up_) show as before. Showing none
++  is a choice too. A new user's cards show their priority only; _Show everything_ shows every chip as text, as cards
++  were. Kept with the rest as `card_chips` (`{chip, shown, look}`), read leniently: a chip this atm doesn't know is
++  left out, one missing added hidden.
+ 
+ ### Changed
+ 
+diff --git a/WHATS-NEW.md b/WHATS-NEW.md
+index 7359414f..760c15cc 100644
+--- a/WHATS-NEW.md
++++ b/WHATS-NEW.md
+@@ -4,7 +4,8 @@ The short version, for people using atm. The full list of changes, for developer
+ 
+ ## [0.49.0] - 2026-12-13
+ 
+-- Choose the tabs you see: Customize… in the ⋯ menu picks which tabs projects and All Projects show, and their order.
++- Choose what you see: Customize… in the ⋯ menu picks the tabs projects and All Projects show, in your order, and the
++  chips on task cards, as text or color.
+ - A link to a tab you don't show still opens it, with Add to my tabs beside it.
+ - Your choice follows you: the same in the app and every browser.
+ - Your projects are always at the top of the app's sidebar, in your order: drag one, or use ⌥↑ and ⌥↓, to move it.
+diff --git a/crates/atm-api/src/routes/customization.rs b/crates/atm-api/src/routes/customization.rs
+index 32aa5446..8e08888e 100644
+--- a/crates/atm-api/src/routes/customization.rs
++++ b/crates/atm-api/src/routes/customization.rs
+@@ -1,10 +1,10 @@
+-//! The user's customization (docs/ui-simplification-design.md §6, ATM-903): which tabs each view shows, the same in
+-//! the app and every browser. One resource, read and replaced whole, each one atm-lib call:
++//! The user's customization (docs/ui-simplification-design.md §6, ATM-903): which tabs each view shows, and which chips
++//! task cards show (ATM-905), the same in the app and every browser. One resource, read and replaced whole, each one atm-lib call:
+ //!
+ //! | Method | Resource | Body | Does |
+ //! |---|---|---|---|
+ //! | GET | `/api/v1/customization` | | `{customization}`, its revision the `ETag` |
+-//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip}` | it replaced, if still at `If-Match` |
++//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip, card_chips}` | it replaced, if still at `If-Match` |
+ //!
+ //! A PUT is a change behind `serve_request`'s checks (the Host, the server's own Origin, the session token, JSON), its
+ //! body at most [`MAX_CUSTOMIZATION_BYTES`]. With `If-Match`, it is kept only if the customization is still at that
+diff --git a/crates/atm-api/src/tests.rs b/crates/atm-api/src/tests.rs
+index d3088b94..cd1d1a40 100644
+--- a/crates/atm-api/src/tests.rs
++++ b/crates/atm-api/src/tests.rs
+@@ -370,6 +370,8 @@ fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_fr
+     let tag = read.header("etag").to_string();
+     let mut chosen = read.json()["customization"].clone();
+     chosen["timeline_strip"] = json!(true);
++    // The cards' labels, as color (ATM-905)
++    chosen["card_chips"][2] = json!({"chip": "labels", "shown": true, "look": "color"});
+     let body = chosen.to_string();
+     let put = |if_match: &str| {
+         let headers = [
+@@ -386,6 +388,10 @@ fn the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_fr
+     let kept = put(&tag);
+     assert_eq!(kept.status, StatusCode::OK);
+     assert_eq!(kept.json()["customization"]["timeline_strip"], json!(true));
++    assert_eq!(
++        kept.json()["customization"]["card_chips"][2],
++        json!({"chip": "labels", "shown": true, "look": "color"})
++    );
+     // The same tag again: another window changed it since
+     assert_eq!(put(&tag).status, StatusCode::CONFLICT);
+     // Unchecked: refused before its route
+diff --git a/crates/atm-common/src/customization.rs b/crates/atm-common/src/customization.rs
+index dcbe8625..d06cdb3d 100644
+--- a/crates/atm-common/src/customization.rs
++++ b/crates/atm-common/src/customization.rs
+@@ -1,11 +1,12 @@
+ //! What a user chose of how atm shows itself to them (docs/ui-simplification-design.md §5, §6; ATM-903): which tabs
+-//! each view shows, in which order. Everyone has their own, the same in the app and every browser, and none of it is
++//! each view shows, in which order, and which chips task cards show, in which order and how (ATM-905). Everyone has their own, the same in the app and every browser, and none of it is
+ //! in a project's files: atm keeps it per user (atm-db's `CustomizationStore`).
+ //!
+ //! What is kept is a [`CustomizationRecord`], read leniently: a field of the wrong type reads as not set, and the
+ //! fields a newer atm added are written back as they were. What atm serves and takes is a [`Customization`]: each view
+ //! made from the record's entries against the tabs this atm has, a tab it doesn't know left out and one the record
+-//! lacks added, hidden, at the end. Every project shows the same view: a project of its own is for later.
++//! lacks added, hidden, at the end; the cards' chips the same way. Every project shows the same view and the same
++//! chips: a project of its own is for later.
+ 
+ use serde::{Deserialize, Serialize};
+ 
+@@ -31,6 +32,83 @@ pub const ALL_PROJECTS_TABS: [&str; 7] = [
+     "projects", "board", "list", "reviews", "timeline", "progress", "agents",
+ ];
+ 
++/// The chips a task card can show (§5.2), in their default order: what describes a task. Those saying where it stands
++/// (its sprint, stage, review, branch) aren't chosen: a card shows them when they apply.
++pub const CARD_CHIPS: [&str; 4] = ["priority", "kind", "labels", "components"];
++
++/// How a card shows a chip: as text, its name (the badge cards have always had), or as color, a swatch of the chip's
++/// color with its name in its tooltip and for screen readers.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub enum ChipLook {
++    Text,
++    Color,
++}
++
++/// A chip task cards can show, whether they show it, and how.
++#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
++pub struct CardChip {
++    pub chip: String,
++    pub shown: bool,
++    pub look: ChipLook,
++}
++
++impl CardChip {
++    fn of(chip: &str, shown: bool) -> Self {
++        Self {
++            chip: chip.to_string(),
++            shown,
++            look: ChipLook::Text,
++        }
++    }
++}
++
++/// A new user's cards' chips (§5.2): every chip in the default order, the priority alone shown, each as text.
++fn default_card_chips() -> Vec<CardChip> {
++    CARD_CHIPS
++        .iter()
++        .map(|chip| CardChip::of(chip, *chip == "priority"))
++        .collect()
++}
++
++/// The cards' chips that `entries` give, as a record holds them: each entry naming a chip, the first for a chip only, in
++/// their order; then each chip no entry names, hidden, as text, in the default order. Showing none is a choice too.
++fn card_chips_from(entries: &[CardChip]) -> Vec<CardChip> {
++    let mut chips: Vec<CardChip> = Vec::new();
++    for entry in entries {
++        if CARD_CHIPS.contains(&entry.chip.as_str()) && !chips.iter().any(|c| c.chip == entry.chip)
++        {
++            chips.push(entry.clone());
++        }
++    }
++    for chip in CARD_CHIPS {
++        if !chips.iter().any(|c| c.chip == chip) {
++            chips.push(CardChip::of(chip, false));
++        }
++    }
++    chips
++}
++
++/// Whether `chips` may be kept as the cards' chips: each one of [`CARD_CHIPS`], none twice.
++fn check_card_chips(chips: &[CardChip]) -> Result<()> {
++    for (at, entry) in chips.iter().enumerate() {
++        if !CARD_CHIPS.contains(&entry.chip.as_str()) {
++            return Err(Error::Invalid(format!(
++                "{:?} isn't a chip task cards show: one of {}",
++                entry.chip,
++                CARD_CHIPS.join(", ")
++            )));
++        }
++        if chips[..at].iter().any(|c| c.chip == entry.chip) {
++            return Err(Error::Invalid(format!(
++                "the cards' chips have {:?} twice",
++                entry.chip
++            )));
++        }
++    }
++    Ok(())
++}
++
+ /// A tab of a view, and whether the view shows it.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct ViewTab {
+@@ -130,27 +208,33 @@ pub struct Customization {
+     pub all_projects_view: Vec<ViewTab>,
+     /// Whether All Projects' Overview shows its timeline strip.
+     pub timeline_strip: bool,
++    /// The chips task cards show, in their order, each as text or color: every chip this atm has, shown or not.
++    pub card_chips: Vec<CardChip>,
+ }
+ 
+ impl Default for Customization {
+-    /// A new user's (§5.1): projects show Kanban only, All Projects its Overview only, without the timeline strip.
++    /// A new user's (§5.1, §5.2): projects show Kanban only, All Projects its Overview only, without the timeline
++    /// strip; cards their priority only, as text.
+     fn default() -> Self {
+         Self {
+             project_view: Page::Project.default_view(),
+             all_projects_view: Page::AllProjects.default_view(),
+             timeline_strip: false,
++            card_chips: default_card_chips(),
+         }
+     }
+ }
+ 
+ impl Customization {
+-    /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown.
++    /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown; the cards' chips this atm's,
++    /// each once.
+     ///
+     /// # Errors
+-    /// `Invalid`, naming the view and what is wrong with it.
++    /// `Invalid`, naming the view or the chips and what is wrong with them.
+     pub fn check(&self) -> Result<()> {
+         Page::Project.check(&self.project_view, "project view")?;
+-        Page::AllProjects.check(&self.all_projects_view, "All Projects view")
++        Page::AllProjects.check(&self.all_projects_view, "All Projects view")?;
++        check_card_chips(&self.card_chips)
+     }
+ }
+ 
+@@ -177,6 +261,12 @@ pub struct CustomizationRecord {
+         skip_serializing_if = "Option::is_none"
+     )]
+     timeline_strip: Option<bool>,
++    #[serde(
++        default,
++        deserialize_with = "lenient_list",
++        skip_serializing_if = "Option::is_none"
++    )]
++    card_chips: Option<Vec<CardChip>>,
+     #[serde(skip)]
+     layout: Layout,
+ }
+@@ -185,7 +275,8 @@ json_record!(CustomizationRecord, Serialize);
+ 
+ impl CustomizationRecord {
+     /// The customization it keeps, each view made from its entries against this atm's tabs: a view not kept, or
+-    /// showing none of them, is its default.
++    /// showing none of them, is its default. The cards' chips are made from its entries the same way, the defaults'
++    /// when it keeps none.
+     #[must_use]
+     pub fn customization(&self) -> Customization {
+         let view = |page: Page, entries: &Option<Vec<ViewTab>>| {
+@@ -200,6 +291,10 @@ impl CustomizationRecord {
+             timeline_strip: self
+                 .timeline_strip
+                 .unwrap_or(Customization::default().timeline_strip),
++            card_chips: self
++                .card_chips
++                .as_deref()
++                .map_or_else(default_card_chips, card_chips_from),
+         }
+     }
+ 
+@@ -209,12 +304,18 @@ impl CustomizationRecord {
+     /// What [`Customization::check`] refuses, nothing changed then.
+     pub fn set(&mut self, customization: &Customization) -> Result<()> {
+         customization.check()?;
+-        for name in ["project_view", "all_projects_view", "timeline_strip"] {
++        for name in [
++            "project_view",
++            "all_projects_view",
++            "timeline_strip",
++            "card_chips",
++        ] {
+             self.layout.forget(name);
+         }
+         self.project_view = Some(customization.project_view.clone());
+         self.all_projects_view = Some(customization.all_projects_view.clone());
+         self.timeline_strip = Some(customization.timeline_strip);
++        self.card_chips = Some(customization.card_chips.clone());
+         Ok(())
+     }
+ }
+diff --git a/crates/atm-common/src/customization/tests.rs b/crates/atm-common/src/customization/tests.rs
+index 28be27aa..bfe85f87 100644
+--- a/crates/atm-common/src/customization/tests.rs
++++ b/crates/atm-common/src/customization/tests.rs
+@@ -17,6 +17,22 @@ fn order(view: &[ViewTab]) -> Vec<&str> {
+     view.iter().map(|t| t.tab.as_str()).collect()
+ }
+ 
++/// The cards' chips: each chip, whether shown, and how
++fn chips(chips: &[CardChip]) -> Vec<(&str, bool, ChipLook)> {
++    chips
++        .iter()
++        .map(|c| (c.chip.as_str(), c.shown, c.look))
++        .collect()
++}
++
++fn chip(chip: &str, shown: bool, look: ChipLook) -> CardChip {
++    CardChip {
++        chip: chip.to_string(),
++        shown,
++        look,
++    }
++}
++
+ fn tabs(entries: &[(&str, bool)]) -> Vec<ViewTab> {
+     entries
+         .iter()
+@@ -33,6 +49,16 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
+     assert_eq!(shown(&customization.all_projects_view), ["projects"]);
+     assert_eq!(order(&customization.all_projects_view), ALL_PROJECTS_TABS);
+     assert!(!customization.timeline_strip);
++    // Cards: their priority only, as text; every chip there, in the default order
++    assert_eq!(
++        chips(&customization.card_chips),
++        [
++            ("priority", true, ChipLook::Text),
++            ("kind", false, ChipLook::Text),
++            ("labels", false, ChipLook::Text),
++            ("components", false, ChipLook::Text),
++        ]
++    );
+ }
+ 
+ #[test]
+@@ -41,6 +67,11 @@ fn a_saved_customization_reads_back_as_it_was_set() {
+         project_view: tabs(&[("reviews", true), ("kanban", true)]),
+         all_projects_view: tabs(&[("board", true), ("projects", false)]),
+         timeline_strip: true,
++        card_chips: vec![
++            chip("labels", true, ChipLook::Color),
++            chip("priority", false, ChipLook::Text),
++            chip("kind", true, ChipLook::Text),
++        ],
+     };
+     let mut record = CustomizationRecord::default();
+     record.set(&chosen).unwrap();
+@@ -57,6 +88,62 @@ fn a_saved_customization_reads_back_as_it_was_set() {
+     );
+     assert_eq!(shown(&customization.all_projects_view), ["board"]);
+     assert!(customization.timeline_strip);
++    // The chip it lacked follows, hidden, as text
++    assert_eq!(
++        chips(&customization.card_chips),
++        [
++            ("labels", true, ChipLook::Color),
++            ("priority", false, ChipLook::Text),
++            ("kind", true, ChipLook::Text),
++            ("components", false, ChipLook::Text),
++        ]
++    );
++}
++
++#[test]
++fn the_cards_chips_are_read_as_the_views_are_and_may_show_none() {
++    let cases = [
++        (
++            "none shown: cards show no chip",
++            json!([
++                {"chip": "kind", "shown": false, "look": "color"},
++                {"chip": "priority", "shown": false, "look": "text"}
++            ]),
++            vec![
++                ("kind", false, ChipLook::Color),
++                ("priority", false, ChipLook::Text),
++                ("labels", false, ChipLook::Text),
++                ("components", false, ChipLook::Text),
++            ],
++        ),
++        (
++            "a newer atm's chip left out, one twice kept once, a look it doesn't know or none left out",
++            json!([
++                {"chip": "estimate", "shown": true, "look": "text"},
++                {"chip": "components", "shown": true, "look": "color"},
++                {"chip": "components", "shown": false, "look": "text"},
++                {"chip": "labels", "shown": true, "look": "icon"},
++                {"chip": "kind", "shown": true},
++                5
++            ]),
++            vec![
++                ("components", true, ChipLook::Color),
++                ("priority", false, ChipLook::Text),
++                ("kind", false, ChipLook::Text),
++                ("labels", false, ChipLook::Text),
++            ],
++        ),
++    ];
++    for (case, kept, expected) in cases {
++        let customization = record(json!({"card_chips": kept})).customization();
++        assert_eq!(chips(&customization.card_chips), expected, "{case}");
++    }
++    // Not a list: the defaults'
++    let customization = record(json!({"card_chips": {"priority": "text"}})).customization();
++    assert_eq!(
++        customization.card_chips,
++        Customization::default().card_chips
++    );
+ }
+ 
+ #[test]
+@@ -172,6 +259,16 @@ fn a_view_that_cant_be_kept_is_refused_and_nothing_changes() {
+             Box::new(|c| c.all_projects_view.iter_mut().for_each(|t| t.shown = false)),
+             "the All Projects view shows no tab",
+         ),
++        (
++            "an unknown chip",
++            Box::new(|c| c.card_chips.push(chip("estimate", true, ChipLook::Text))),
++            "\"estimate\" isn't a chip task cards show",
++        ),
++        (
++            "a chip twice",
++            Box::new(|c| c.card_chips.push(chip("labels", true, ChipLook::Color))),
++            "the cards' chips have \"labels\" twice",
++        ),
+     ];
+     for (case, change, message) in cases {
+         let mut chosen = Customization::default();
+@@ -186,6 +283,21 @@ fn a_view_that_cant_be_kept_is_refused_and_nothing_changes() {
+     }
+ }
+ 
++#[test]
++fn a_chip_is_written_with_its_look_by_name() {
++    let value = serde_json::to_value(chip("labels", true, ChipLook::Color)).unwrap();
++    assert_eq!(
++        value,
++        json!({"chip": "labels", "shown": true, "look": "color"})
++    );
++    let mut value = serde_json::to_value(Customization::default()).unwrap();
++    value["card_chips"][0]["look"] = json!("icon");
++    assert!(
++        serde_json::from_value::<Customization>(value).is_err(),
++        "a look this atm doesn't have isn't one"
++    );
++}
++
+ #[test]
+ fn a_customization_with_a_field_it_doesnt_have_isnt_one() {
+     for field in ["pills", "project_views"] {
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 88628090..793bb1f8 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -67,7 +67,7 @@ pub use clock::{Clock, FixedClock, SystemClock, WakeUp};
+ pub use component::Component;
+ pub use config::{ConfigFile, ConfigValues};
+ pub use coordination::{Claim, CoordinationRecord};
+-pub use customization::{Customization, CustomizationRecord, ViewTab};
++pub use customization::{CardChip, ChipLook, Customization, CustomizationRecord, ViewTab};
+ pub use date::Date;
+ pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
+ pub use error::{Error, Result};
+diff --git a/dashboard/src/app.css b/dashboard/src/app.css
+index 9061a89c..42aaccee 100644
+--- a/dashboard/src/app.css
++++ b/dashboard/src/app.css
+@@ -1670,6 +1670,25 @@ li.customize-option {
+ .customize-end {
+   height: var(--space-4);
+ }
++/* A chip's text or color (ATM-905), at the row's end */
++.customize-look {
++  margin-left: auto;
++  background: var(--surface);
++  border: 1px solid var(--border);
++  border-radius: var(--radius-sm);
++  color: var(--text);
++  font-size: var(--text-xs);
++  padding: 0 var(--space-1);
++}
++/* A chip shown as color on a card (ATM-905): a swatch, its name in its tooltip and for screen readers */
++.chip-swatch {
++  display: inline-block;
++  flex: none;
++  width: 10px;
++  height: 10px;
++  border-radius: var(--radius-round);
++  align-self: center;
++}
+ .customize-problem {
+   color: var(--red);
+   font-size: var(--text-sm);
+diff --git a/dashboard/src/lib/customization.ts b/dashboard/src/lib/customization.ts
+index 8618fa92..d6d71460 100644
+--- a/dashboard/src/lib/customization.ts
++++ b/dashboard/src/lib/customization.ts
+@@ -1,8 +1,8 @@
+ // The user's customization (docs/ui-simplification-design.md §5.1, ATM-903): which tabs each view shows, in which
+-// order. A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
++// order, and which chips task cards show, in which order, each as text or color (§5.2, ATM-905). A view is every tab it can have, each shown or not, in the user's order: the project view, which every project
+ // shows, and the All Projects view. One at least is always shown. atm keeps it (api/customization.ts); what it answers,
+ // or the page's own copy, is read here as atm reads it: a tab this dashboard doesn't know left out, one it lacks added
+-// hidden at the end, a view showing nothing its default.
++// hidden at the end, a view showing nothing its default; the chips the same way, though cards may show none.
+ import type { OverviewTab } from './address';
+ import { ALL_TABS, PROJECT_TABS, type ViewId } from './tabs';
+ 
+@@ -11,6 +11,28 @@ export interface ViewTab<T extends string = string> {
+   shown: boolean;
+ }
+ 
++/** The chips a task card can show (§5.2), in their default order: what describes a task. Those saying where it stands
++ * (its sprint, stage, review, branch) aren't chosen: a card shows them when they apply */
++export const CARD_CHIPS = ['priority', 'kind', 'labels', 'components'] as const;
++export type CardChipName = (typeof CARD_CHIPS)[number];
++
++export const CHIP_LABELS: Record<CardChipName, string> = {
++  priority: 'Priority',
++  kind: 'Kind',
++  labels: 'Labels',
++  components: 'Components',
++};
++
++/** How a card shows a chip: its name (the badge cards have always had), or a swatch of its color, its name in its
++ * tooltip and for screen readers */
++export type ChipLook = 'text' | 'color';
++
++export interface CardChip {
++  chip: CardChipName;
++  shown: boolean;
++  look: ChipLook;
++}
++
+ export type ProjectView = ViewTab<ViewId>[];
+ export type AllProjectsView = ViewTab<OverviewTab>[];
+ 
+@@ -21,6 +43,8 @@ export interface Customization {
+   all_projects_view: AllProjectsView;
+   /** All Projects' Overview shows its timeline strip */
+   timeline_strip: boolean;
++  /** The chips task cards show, in their order, each as text or color: every chip, shown or not */
++  card_chips: CardChip[];
+ }
+ 
+ /** The page a view is of: a project's (every project's), or All Projects' */
+@@ -29,21 +53,32 @@ export type Page = 'project' | 'all';
+ const viewOf = <T extends string>(tabs: readonly T[], shown: readonly T[]): ViewTab<T>[] =>
+   tabs.map((tab) => ({ tab, shown: shown.includes(tab) }));
+ 
+-/** A new user's (§5.1): projects show Kanban only, All Projects its Overview only, without the timeline strip */
++/** Every chip, in `order`, those in `shown` shown, each as text */
++const chipsOf = (order: readonly CardChipName[], shown: readonly CardChipName[]): CardChip[] =>
++  order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
++
++/** The chips in the order cards had them before they could be chosen */
++const CARDS_AS_THEY_WERE: CardChipName[] = ['kind', 'priority', 'components', 'labels'];
++
++/** A new user's (§5.1, §5.2): projects show Kanban only, All Projects its Overview only, without the timeline strip;
++ * cards their priority only, as text */
+ export function defaultCustomization(): Customization {
+   return {
+     project_view: viewOf(PROJECT_TABS, ['kanban']),
+     all_projects_view: viewOf(ALL_TABS, ['projects']),
+     timeline_strip: false,
++    card_chips: chipsOf(CARD_CHIPS, ['priority']),
+   };
+ }
+ 
+-/** Show everything (§5.4): every tab of both views, in the default order, and the timeline strip */
++/** Show everything (§5.4): every tab of both views, in the default order, the timeline strip, and every chip as text,
++ * in the order cards had them */
+ export function everything(): Customization {
+   return {
+     project_view: viewOf(PROJECT_TABS, PROJECT_TABS),
+     all_projects_view: viewOf(ALL_TABS, ALL_TABS),
+     timeline_strip: true,
++    card_chips: chipsOf(CARDS_AS_THEY_WERE, CARDS_AS_THEY_WERE),
+   };
+ }
+ 
+@@ -63,6 +98,23 @@ function viewFrom<T extends string>(entries: unknown, tabs: readonly T[]): ViewT
+   return view.some((t) => t.shown) ? view : null;
+ }
+ 
++/** The cards' chips `entries` (a record's) give: each entry naming a chip, the first for a chip only, in their order,
++ * then each chip no entry names, hidden, as text; null when `entries` isn't a list */
++function chipsFrom(entries: unknown): CardChip[] | null {
++  if (!Array.isArray(entries)) return null;
++  const chips: CardChip[] = [];
++  for (const entry of entries) {
++    if (!isObject(entry) || typeof entry.shown !== 'boolean' || (entry.look !== 'text' && entry.look !== 'color'))
++      continue;
++    const chip = entry.chip as CardChipName;
++    if (CARD_CHIPS.includes(chip) && !chips.some((c) => c.chip === chip))
++      chips.push({ chip, shown: entry.shown, look: entry.look });
++  }
++  for (const chip of CARD_CHIPS)
++    if (!chips.some((c) => c.chip === chip)) chips.push({ chip, shown: false, look: 'text' });
++  return chips;
++}
++
+ /** `value` (atm's answer, or the page's copy) read as a customization: what isn't one is the defaults' */
+ export function readCustomization(value: unknown): Customization {
+   const defaults = defaultCustomization();
+@@ -71,9 +123,33 @@ export function readCustomization(value: unknown): Customization {
+     project_view: viewFrom(record.project_view, PROJECT_TABS) ?? defaults.project_view,
+     all_projects_view: viewFrom(record.all_projects_view, ALL_TABS) ?? defaults.all_projects_view,
+     timeline_strip: typeof record.timeline_strip === 'boolean' ? record.timeline_strip : defaults.timeline_strip,
++    card_chips: chipsFrom(record.card_chips) ?? defaults.card_chips,
+   };
+ }
+ 
++/** The chips cards show, in their order */
++export function shownChips(chips: readonly CardChip[]): CardChip[] {
++  return chips.filter((c) => c.shown);
++}
++
++/** The chips as a list's rows (`ViewList`'s): each by its name, shown or not */
++export function chipRows(chips: readonly CardChip[]): ViewTab<CardChipName>[] {
++  return chips.map(({ chip, shown }) => ({ tab: chip, shown }));
++}
++
++/** `chips` in `rows`' order, each shown as they say, its look kept */
++export function withChipRows(chips: readonly CardChip[], rows: readonly ViewTab<CardChipName>[]): CardChip[] {
++  return rows.flatMap(({ tab, shown }) => {
++    const chip = chips.find((c) => c.chip === tab);
++    return chip ? [{ ...chip, shown }] : [];
++  });
++}
++
++/** A copy of `chips` with `chip` shown as `look` */
++export function withLook(chips: readonly CardChip[], chip: CardChipName, look: ChipLook): CardChip[] {
++  return chips.map((c) => (c.chip === chip ? { ...c, look } : c));
++}
++
+ /** The tabs a view shows, in its order */
+ export function shownTabs<T extends string>(view: readonly ViewTab<T>[]): T[] {
+   return view.filter((t) => t.shown).map((t) => t.tab);
+@@ -91,10 +167,15 @@ export function withView(c: Customization, page: Page, view: ViewTab[]): Customi
+     : { ...c, all_projects_view: view as AllProjectsView };
+ }
+ 
++/** A copy of `view` with `tab` shown or hidden, whatever the others are */
++export function setShown<T extends string>(view: readonly ViewTab<T>[], tab: T, shown: boolean): ViewTab<T>[] {
++  return view.map((t) => (t.tab === tab ? { ...t, shown } : t));
++}
++
+ /** A copy of `view` with `tab` shown or hidden; the same tabs when that would hide its last shown one (one stays) */
+ export function toggle<T extends string>(view: readonly ViewTab<T>[], tab: T, shown: boolean): ViewTab<T>[] {
+   if (!shown && shownTabs(view).every((t) => t === tab)) return [...view];
+-  return view.map((t) => (t.tab === tab ? { ...t, shown } : t));
++  return setShown(view, tab, shown);
+ }
+ 
+ /** Whether `tab` is `view`'s last shown tab, which can't be hidden */
+diff --git a/dashboard/src/lib/customize/CustomizationSection.svelte b/dashboard/src/lib/customize/CustomizationSection.svelte
+index a2f8cb94..4a10d744 100644
+--- a/dashboard/src/lib/customize/CustomizationSection.svelte
++++ b/dashboard/src/lib/customize/CustomizationSection.svelte
+@@ -1,11 +1,18 @@
+ <script lang="ts">
+   // Settings ▸ Customization (ATM-903, docs/ui-simplification-design.md §5): which tabs the user's pages show, in which
+-  // order. The project view, which every project shows, and the All Projects view with its Overview's timeline strip.
+-  // Show everything and Back to the defaults each ask first (§5.4). Every change shows at once and is kept by atm (§6).
++  // order. The project view, which every project shows, and the All Projects view with its Overview's timeline strip;
++  // then the chips task cards show, in which order, each as text or color (ATM-905, §5.2). Show everything and Back to
++  // the defaults each ask first (§5.4). Every change shows at once and is kept by atm (§6).
+   import {
++    CHIP_LABELS,
++    chipRows,
+     defaultCustomization,
+     everything,
++    withChipRows,
++    withLook,
+     withView,
++    type CardChipName,
++    type ChipLook,
+     type Customization,
+     type Page,
+     type ViewTab,
+@@ -21,6 +28,8 @@
+ 
+   const change = (next: Customization) => void customization.change(next);
+   const changeView = (page: Page) => (view: ViewTab[]) => change(withView(c, page, view));
++  const changeChips = (rows: ViewTab<CardChipName>[]) => change({ ...c, card_chips: withChipRows(c.card_chips, rows) });
++  const lookOf = (chip: CardChipName) => c.card_chips.find((x) => x.chip === chip)?.look ?? 'text';
+ 
+   function reset() {
+     change(asking === 'everything' ? everything() : defaultCustomization());
+@@ -70,6 +79,29 @@
+     {/snippet}
+   </ViewList>
+ 
++  <ViewList
++    id="customize-chips"
++    title="Task cards"
++    view={chipRows(c.card_chips)}
++    labels={CHIP_LABELS}
++    keepOne={false}
++    onchange={changeChips}
++  >
++    <p class="menu-note">What cards show of each task, as its name or as a swatch of its color.</p>
++    {#snippet control(chip)}
++      <select
++        class="customize-look"
++        id="customize-chips-{chip}-look"
++        aria-label="How cards show {CHIP_LABELS[chip]}"
++        value={lookOf(chip)}
++        onchange={(e) => change({ ...c, card_chips: withLook(c.card_chips, chip, e.currentTarget.value as ChipLook) })}
++      >
++        <option value="text">as text</option>
++        <option value="color">as color</option>
++      </select>
++    {/snippet}
++  </ViewList>
++
+   {#if customization.problem}
+     <p class="customize-problem" id="customize-problem" role="alert">{customization.problem}</p>
+   {/if}
+@@ -79,8 +111,8 @@
+     <div class="customize-confirm" id="customize-confirm" role="group" aria-label={action}>
+       <p>
+         {asking === 'everything'
+-          ? 'Every tab of both views, and the timeline strip?'
+-          : 'Kanban only in projects, Overview only in All Projects?'}
++          ? 'Every tab of both views, the timeline strip, and every chip on cards?'
++          : 'Kanban only in projects, Overview only in All Projects, the priority only on cards?'}
+       </p>
+       <div class="customize-actions">
+         <button
+diff --git a/dashboard/src/lib/customize/ViewList.svelte b/dashboard/src/lib/customize/ViewList.svelte
+index 78e4292b..02048d37 100644
+--- a/dashboard/src/lib/customize/ViewList.svelte
++++ b/dashboard/src/lib/customize/ViewList.svelte
+@@ -1,9 +1,10 @@
+ <script lang="ts" generics="T extends string">
+   // One view of the user's customization (ATM-903, docs/ui-simplification-design.md §5.1): its tabs in their order,
+   // each checked (shown) or not. Drag a row by its handle, or ⌥↑ and ⌥↓ on its checkbox, to move it; the last tab
+-  // checked can't be unchecked, so a page always has one.
++  // checked can't be unchecked, so a page always has one. The cards' chips are listed the same way (ATM-905, §5.2),
++  // where none need stay checked
+   import { tick, type Snippet } from 'svelte';
+-  import { isLastShown, move, moveBefore, toggle, type ViewTab } from '../customization';
++  import { isLastShown, move, moveBefore, setShown, toggle, type ViewTab } from '../customization';
+ 
+   let {
+     id,
+@@ -11,6 +12,8 @@
+     view,
+     labels,
+     onchange,
++    keepOne = true,
++    control,
+     after,
+     children,
+   }: {
+@@ -20,6 +23,10 @@
+     view: readonly ViewTab<T>[];
+     labels: Record<T, string>;
+     onchange: (view: ViewTab<T>[]) => void;
++    /** Whether one row stays checked: a view's tabs, not the cards' chips */
++    keepOne?: boolean;
++    /** What a row has after its label (a chip's text or color) */
++    control?: Snippet<[T]>;
+     /** What follows a tab's row (All Projects' timeline strip, under its Overview) */
+     after?: Snippet<[T]>;
+     /** What comes before the list, under the title */
+@@ -52,7 +59,7 @@
+   {@render children?.()}
+   <ul class="customize-tabs" {id}>
+     {#each view as entry (entry.tab)}
+-      {@const last = isLastShown(view, entry.tab)}
++      {@const last = keepOne && isLastShown(view, entry.tab)}
+       <li
+         class="customize-tab"
+         class:dragging={carried === entry.tab}
+@@ -80,11 +87,12 @@
+             aria-disabled={last}
+             aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+             onclick={(e) => last && e.preventDefault()}
+-            onchange={(e) => onchange(toggle(view, entry.tab, e.currentTarget.checked))}
++            onchange={(e) => onchange((keepOne ? toggle : setShown)(view, entry.tab, e.currentTarget.checked))}
+             onkeydown={(e) => onkeydown(e, entry.tab)}
+           />
+           {labels[entry.tab]}</label
+         >
++        {@render control?.(entry.tab)}
+       </li>
+       {@render after?.(entry.tab)}
+     {/each}
+diff --git a/dashboard/src/lib/kanban/KanbanCard.svelte b/dashboard/src/lib/kanban/KanbanCard.svelte
+index 554313b3..66b579ee 100644
+--- a/dashboard/src/lib/kanban/KanbanCard.svelte
++++ b/dashboard/src/lib/kanban/KanbanCard.svelte
+@@ -9,9 +9,7 @@
+   import { REVIEW_STATE_LABELS } from '../review';
+   import { priorityOf } from '../vocab';
+   import BranchChip from '../ui/BranchChip.svelte';
+-  import ComponentChips from '../ui/ComponentChips.svelte';
+-  import LabelChips from '../ui/LabelChips.svelte';
+-  import PriorityBadge from '../ui/PriorityBadge.svelte';
++  import CardChips from '../ui/CardChips.svelte';
+   import SprintMarker from '../progress/SprintMarker.svelte';
+   import StageChip from '../ui/StageChip.svelte';
+   import TaskKey from '../ui/TaskKey.svelte';
+@@ -22,7 +20,7 @@
+   // Its sprint and color, type, kind, claim, wait and review: the same as the Task List card's (ATM-683); a link on
+   // the card for its code review opens the review, not the task
+   const state = $derived(taskCardState(task, dashboard));
+-  const { sprint, sprintColor: pc, typeStyle: ts, stranded, kind, claim, wait, codeReview } = $derived(state);
++  const { sprint, sprintColor: pc, stranded, kind, claim, wait, codeReview } = $derived(state);
+   // The tasks it waits for, by their keys (ADR-007)
+   const waitingOn = $derived(
+     card.readiness && !card.readiness.ready
+@@ -51,8 +49,8 @@
+         >{#if stranded}<SprintMarker state="closed" />{/if}{sprint ?? 'Backlog'}</span
+       >
+     {/if}
+-    <span class="badge" style="background:{ts.bg};color:{ts.color}">{task.type}</span>
+-    <PriorityBadge {task} />
++    <!-- What describes it, as the user chose (ATM-905); then where it stands, when that applies -->
++    <CardChips {task} compact />
+     <StageChip {task} />
+     {#if kind === 'review' && task.review_state && task.review_state !== 'waiting'}
+       <span class="badge review-state-chip" data-review-state={task.review_state}
+@@ -60,9 +58,7 @@
+       >
+     {/if}
+     {#if task.with === 'user'}<span class="badge with-user-chip" title="Done together with you">with you</span>{/if}
+-    <ComponentChips {task} />
+     <BranchChip {task} />
+-    <LabelChips {task} compact />
+     {#if card.nextUp}<span class="kanban-next-up">Next up</span>{/if}
+   </div>
+   <!-- A real link to its details (ATM-698): Copy Link, ⌘-click and a middle click work as on any link; a plain
+diff --git a/dashboard/src/lib/overview/AllProjectsBoard.svelte b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+index 2a23834a..9808f228 100644
+--- a/dashboard/src/lib/overview/AllProjectsBoard.svelte
++++ b/dashboard/src/lib/overview/AllProjectsBoard.svelte
+@@ -6,11 +6,11 @@
+   import { boardSearch } from './board-search.svelte';
+   import type { ProjectEntry } from '../load';
+   import { dashboard } from '../state.svelte';
+-  import { kindStyle, priorityStyle, typeStyle } from '../theme';
+-  import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
++  import { kindStyle } from '../theme';
+   import KanbanScroll from '../kanban/KanbanScroll.svelte';
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+   import ProjectColorLegend from './ProjectColorLegend.svelte';
++  import SummaryChips from './SummaryChips.svelte';
+   import { projectColor, projectColors } from '../project-colors';
+   import TaskKey from '../ui/TaskKey.svelte';
+   import ReviewLink from '../details/ReviewLink.svelte';
+@@ -46,7 +46,6 @@
+   );
+   const colorOf = (id: string) => projectColor(colors.get(id) ?? 0);
+   const KINDS = { todo: 'todo', active: 'active', review: 'review', blocked: 'blocked', done: 'done' } as const;
+-  const LABELS_SHOWN = 2;
+ 
+   /** The card's last line, by column (allboard.ts, shared with All's List) */
+   const status = ({ card }: AllBoardCard, column: string) => cardStatus(card, column, dashboard.loadedAt);
+@@ -70,7 +69,6 @@
+       <KanbanScroll>
+         {#each column.cards as item (item.project.id + '/' + item.card.id)}
+           {@const card = item.card}
+-          {@const ts = typeStyle(card.type ?? '')}
+           {@const line = status(item, column.id)}
+           <div
+             class="kanban-card board-card"
+@@ -95,27 +93,7 @@
+                 >
+               {/if}
+               <span class="kanban-card-id"><TaskKey task={card} /></span>
+-              <span class="badge" style="background:{ts.bg};color:{ts.color}">{card.type}</span>
+-              {#if card.priority}
+-                {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
+-                <span
+-                  class="badge priority-badge"
+-                  data-priority={card.priority}
+-                  style="background:{ps.bg};color:{ps.color}">{card.priority}</span
+-                >
+-              {/if}
+-              {#if card.labels.length}
+-                <span class="label-chips compact"
+-                  >{#each card.labels.slice(0, LABELS_SHOWN) as label (label)}<span
+-                      class="label-chip"
+-                      data-label={label}
+-                      title="Label: {label}">{label}</span
+-                    >{/each}{#if card.labels.length > LABELS_SHOWN}<span
+-                      class="label-chip label-more"
+-                      title={card.labels.join(', ')}>+{card.labels.length - LABELS_SHOWN}</span
+-                    >{/if}</span
+-                >
+-              {/if}
++              <SummaryChips {card} compact />
+             </div>
+             <!-- A real link (ATM-698): the task on its project's page; a plain click opens its details over the board -->
+             <a
+diff --git a/dashboard/src/lib/overview/AllProjectsList.svelte b/dashboard/src/lib/overview/AllProjectsList.svelte
+index 302a0b44..01537046 100644
+--- a/dashboard/src/lib/overview/AllProjectsList.svelte
++++ b/dashboard/src/lib/overview/AllProjectsList.svelte
+@@ -11,11 +11,11 @@
+   import { dashboard } from '../state.svelte';
+   import { followInPlace } from '../new-tab-clicks';
+   import { withTask } from '../routes';
+-  import { kindStyle, priorityStyle, typeStyle } from '../theme';
+-  import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
++  import { kindStyle } from '../theme';
+   import ProjectLogo from '../ui/ProjectLogo.svelte';
+   import TaskKey from '../ui/TaskKey.svelte';
+   import ReviewLink from '../details/ReviewLink.svelte';
++  import SummaryChips from './SummaryChips.svelte';
+ 
+   let { projects }: { projects: ProjectEntry[] } = $props();
+ 
+@@ -53,7 +53,6 @@
+       <div class="task-grid all-list-rows">
+         {#each group.cards as row (row.project.id + '/' + row.card.id)}
+           {@const card = row.card}
+-          {@const ts = typeStyle(card.type ?? '')}
+           {@const ks = kindStyle(group.id)}
+           {@const line = cardStatus(card, group.id, dashboard.loadedAt)}
+           <div
+@@ -81,22 +80,8 @@
+                 >
+                 {#if card.sprint}<span class="badge all-list-sprint" title="Sprint: {card.sprint}">{card.sprint}</span
+                   >{/if}
+-                {#if card.type}<span class="badge" style="background:{ts.bg};color:{ts.color}">{card.type}</span>{/if}
++                <SummaryChips {card} />
+                 <span class="badge" style="background:{ks.bg};color:{ks.color}">{group.label}</span>
+-                {#if card.priority}
+-                  {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
+-                  <span
+-                    class="badge priority-badge"
+-                    data-priority={card.priority}
+-                    style="background:{ps.bg};color:{ps.color}">{card.priority}</span
+-                  >
+-                {/if}
+-                {#if card.labels.length}
+-                  <span class="label-chips"
+-                    >{#each card.labels as label (label)}<span class="label-chip" data-label={label}>{label}</span
+-                      >{/each}</span
+-                  >
+-                {/if}
+               </div>
+               <!-- Its code review, as a project's card links it (ATM-832, from the summary) -->
+               {#if group.id === 'review' && card.review}
+diff --git a/dashboard/src/lib/overview/SummaryChips.svelte b/dashboard/src/lib/overview/SummaryChips.svelte
+new file mode 100644
+index 00000000..ac9e35d6
+--- /dev/null
++++ b/dashboard/src/lib/overview/SummaryChips.svelte
+@@ -0,0 +1,45 @@
++<script lang="ts">
++  // The chips of a card from a project's summary (the Omniboard's, All Projects' Task List's): `CardChips`' choice
++  // (ATM-905, docs/ui-simplification-design.md §5.2) on what a summary carries, its kind, priority and labels, by their
++  // IDs (no project's vocabulary here); no components. A label's color is its ID's, as on the project's own cards
++  import { shownChips } from '../customization';
++  import { customization } from '../customization.svelte';
++  import type { BoardCard } from '../load';
++  import { priorityStyle, tagColor, typeStyle } from '../theme';
++  import { DEFAULT_VOCABULARY, priorityRank } from '../vocab';
++  import ChipSwatch from '../ui/ChipSwatch.svelte';
++
++  // `compact`: the Omniboard's cards, one line, the labels past the first two behind a +N
++  let { card, compact = false }: { card: BoardCard; compact?: boolean } = $props();
++  const LABELS_SHOWN = 2;
++  const chips = $derived(shownChips(customization.value.card_chips));
++  const labels = $derived(compact ? card.labels.slice(0, LABELS_SHOWN) : card.labels);
++</script>
++
++{#each chips as { chip, look } (chip)}
++  {#if chip === 'kind' && card.type}
++    {@const ts = typeStyle(card.type)}
++    {#if look === 'text'}<span class="badge kind-chip" data-kind={card.type} style="background:{ts.bg};color:{ts.color}"
++        >{card.type}</span
++      >{:else}<ChipSwatch color={ts.color} name="Kind: {card.type}" data-kind={card.type} />{/if}
++  {:else if chip === 'priority' && card.priority}
++    {@const ps = priorityStyle(priorityRank(DEFAULT_VOCABULARY, card.priority))}
++    {#if look === 'text'}<span
++        class="badge priority-badge"
++        data-priority={card.priority}
++        style="background:{ps.bg};color:{ps.color}">{card.priority}</span
++      >{:else}<ChipSwatch color={ps.color} name="{card.priority} priority" data-priority={card.priority} />{/if}
++  {:else if chip === 'labels' && card.labels.length}
++    {#if look === 'text'}<span class="label-chips" class:compact
++        >{#each labels as label (label)}<span class="label-chip" data-label={label} title="Label: {label}">{label}</span
++          >{/each}{#if card.labels.length > labels.length}<span
++            class="label-chip label-more"
++            title={card.labels.join(', ')}>+{card.labels.length - labels.length}</span
++          >{/if}</span
++      >{:else}{#each card.labels as label (label)}<ChipSwatch
++          color={tagColor(label)}
++          name="Label: {label}"
++          data-label={label}
++        />{/each}{/if}
++  {/if}
++{/each}
+diff --git a/dashboard/src/lib/tasks/TaskCard.svelte b/dashboard/src/lib/tasks/TaskCard.svelte
+index 2b8ddf26..034eb2ec 100644
+--- a/dashboard/src/lib/tasks/TaskCard.svelte
++++ b/dashboard/src/lib/tasks/TaskCard.svelte
+@@ -10,11 +10,9 @@
+   import { cardFacts, cardNote } from '../cardfacts';
+   import { markdownPlainText } from '../plain-text';
+   import { noteKindLabel } from '../notes';
+-  import { statusLabel, typeLabel } from '../vocab';
++  import { statusLabel } from '../vocab';
+   import BranchChip from '../ui/BranchChip.svelte';
+-  import ComponentChips from '../ui/ComponentChips.svelte';
+-  import LabelChips from '../ui/LabelChips.svelte';
+-  import PriorityBadge from '../ui/PriorityBadge.svelte';
++  import CardChips from '../ui/CardChips.svelte';
+   import SprintMarker from '../progress/SprintMarker.svelte';
+   import StageChip from '../ui/StageChip.svelte';
+   import TaskKey from '../ui/TaskKey.svelte';
+@@ -24,7 +22,7 @@
+ 
+   // Its sprint and color, type, kind, claim, wait and review: the same as the Kanban card's (ATM-683)
+   const card = $derived(taskCardState(task, dashboard));
+-  const { sprint, sprintColor: pc, typeStyle: ts, stranded, kind, claim, wait, codeReview } = $derived(card);
++  const { sprint, sprintColor: pc, stranded, kind, claim, wait, codeReview } = $derived(card);
+   const ss = $derived(kindStyle(kind));
+   const deps = $derived(task.dependencies ?? []);
+   // The row's width (T-338): the description's start and the latest note on the left, who and when on the right
+@@ -56,15 +54,11 @@
+           >{#if stranded}<SprintMarker state="closed" />{/if}{sprint ?? 'Backlog'}</span
+         >
+       {/if}
+-      <span class="badge" style="background:{ts.bg};color:{ts.color}" title={typeLabel(dashboard.vocab, task.type)}
+-        >{task.type}</span
+-      >
++      <!-- What describes it, as the user chose (ATM-905); then where it stands -->
++      <CardChips {task} />
+       <span class="badge" style="background:{ss.bg};color:{ss.color}">{statusLabel(dashboard.vocab, task.status)}</span>
+-      <PriorityBadge {task} />
+       <StageChip {task} />
+       <BranchChip {task} />
+-      <ComponentChips {task} />
+-      <LabelChips {task} />
+       {#if deps.length}
+         <span class="deps-label">needs:</span>
+         {#each deps as dep (dep)}
+diff --git a/dashboard/src/lib/theme.ts b/dashboard/src/lib/theme.ts
+index 095d8145..b96c7c63 100644
+--- a/dashboard/src/lib/theme.ts
++++ b/dashboard/src/lib/theme.ts
+@@ -1,5 +1,6 @@
+ // Colors and icons, lifted from the legacy dashboard (v0.4.0). Every color is a CSS token from tokens.css (or a tint of
+ // one), so themes can change them.
++import { idHash } from './projects';
+ import type { StatusKind } from './vocab';
+ 
+ export interface ColorStyle {
+@@ -81,6 +82,12 @@ export function phaseColor(phase: number): string {
+   return PHASE_PALETTE[phase % PHASE_PALETTE.length];
+ }
+ 
++/** A label's or a component's color, when a card shows it as color (ATM-905): from its ID, so the same in every
++ * project and on every board, the summaries' cards included */
++export function tagColor(id: string): string {
++  return PHASE_PALETTE[idHash(id) % PHASE_PALETTE.length];
++}
++
+ export function typeStyle(type: string): ColorStyle {
+   return TYPE_COLORS[type] ?? FALLBACK_TYPE;
+ }
+diff --git a/dashboard/src/lib/ui/CardChips.svelte b/dashboard/src/lib/ui/CardChips.svelte
+new file mode 100644
+index 00000000..a3eabda2
+--- /dev/null
++++ b/dashboard/src/lib/ui/CardChips.svelte
+@@ -0,0 +1,58 @@
++<script lang="ts">
++  // The chips a task card shows of what describes the task (ATM-905, docs/ui-simplification-design.md §5.2): those the
++  // user's customization shows, in its order, each as text (its badge) or as color (`ChipSwatch`). Kanban's cards and
++  // the Task List's alike; the chips saying where a task stands are the card's own
++  import { componentLabel, taskComponents } from '../components';
++  import { shownChips } from '../customization';
++  import { customization } from '../customization.svelte';
++  import { dashboard } from '../state.svelte';
++  import { priorityStyle, tagColor, typeStyle } from '../theme';
++  import type { Task } from '../types';
++  import { labelsOf, labelText, priorityLabel, priorityOf, priorityRank, typeLabel } from '../vocab';
++  import ChipSwatch from './ChipSwatch.svelte';
++  import ComponentChips from './ComponentChips.svelte';
++  import LabelChips from './LabelChips.svelte';
++  import PriorityBadge from './PriorityBadge.svelte';
++
++  // `compact`: Kanban's cards, one line, the labels past the first two behind a +N
++  let { task, compact = false }: { task: Task; compact?: boolean } = $props();
++  const chips = $derived(shownChips(customization.value.card_chips));
++  const priority = $derived(priorityOf(dashboard.vocab, task));
++  const kind = $derived(typeStyle(task.type));
++</script>
++
++{#each chips as { chip, look } (chip)}
++  {#if chip === 'priority'}
++    {#if look === 'text'}<PriorityBadge {task} />{:else}<ChipSwatch
++        color={priorityStyle(priorityRank(dashboard.vocab, priority)).color}
++        name="{priority} {priorityLabel(dashboard.vocab, priority)} priority"
++        data-priority={priority}
++      />{/if}
++  {:else if chip === 'kind'}
++    {#if look === 'text'}<span
++        class="badge kind-chip"
++        data-kind={task.type}
++        style="background:{kind.bg};color:{kind.color}"
++        title={typeLabel(dashboard.vocab, task.type)}>{task.type}</span
++      >{:else}<ChipSwatch
++        color={kind.color}
++        name="Kind: {typeLabel(dashboard.vocab, task.type)}"
++        data-kind={task.type}
++      />{/if}
++  {:else if chip === 'labels'}
++    {#if look === 'text'}<LabelChips
++        {task}
++        {compact}
++      />{:else}{#each labelsOf(dashboard.vocab, task) as label (label)}<ChipSwatch
++          color={tagColor(label)}
++          name="Label: {labelText(dashboard.vocab, label)}"
++          data-label={label}
++        />{/each}{/if}
++  {:else if look === 'text'}<ComponentChips
++      {task}
++    />{:else}{#each taskComponents(task, dashboard.components) as id (id)}<ChipSwatch
++        color={tagColor(id)}
++        name="Component: {componentLabel(dashboard.components, id)}"
++        data-component={id}
++      />{/each}{/if}
++{/each}
+diff --git a/dashboard/src/lib/ui/ChipSwatch.svelte b/dashboard/src/lib/ui/ChipSwatch.svelte
+new file mode 100644
+index 00000000..fbad18dd
+--- /dev/null
++++ b/dashboard/src/lib/ui/ChipSwatch.svelte
+@@ -0,0 +1,9 @@
++<script lang="ts">
++  // A card's chip shown as color (ATM-905, docs/ui-simplification-design.md §5.2): a swatch, its name in its tooltip
++  // and for screen readers. The rest of its attributes are the chip's own (`data-priority`, `data-label`, …)
++  import type { HTMLAttributes } from 'svelte/elements';
++
++  let { color, name, ...rest }: { color: string; name: string } & HTMLAttributes<HTMLSpanElement> = $props();
++</script>
++
++<span class="chip-swatch" role="img" aria-label={name} title={name} style:background={color} {...rest}></span>
+diff --git a/dashboard/tests/e2e/cards.spec.ts b/dashboard/tests/e2e/cards.spec.ts
+index 0a07b3eb..9226e6b0 100644
+--- a/dashboard/tests/e2e/cards.spec.ts
++++ b/dashboard/tests/e2e/cards.spec.ts
+@@ -32,8 +32,8 @@ test.describe('task cards', () => {
+     await expect(c).toHaveClass(/status-done/);
+     await expect(c.locator('.task-id')).toHaveText('T-004');
+     await expect(c.locator('.task-name')).toHaveText('User login');
+-    // No phase badge (T-323): grouped by sprint, the group names it
+-    await expect(c.locator('.task-meta .badge')).toHaveText(['feature', 'Done', 'P2']);
++    // No phase badge (T-323): grouped by sprint, the group names it. What describes it (ATM-905), then its status
++    await expect(c.locator('.task-meta .badge')).toHaveText(['feature', 'P2', 'Done']);
+     await expect(c.locator('.deps-label')).toHaveText('needs:');
+     await expect(c.locator('.dep-link')).toHaveText(['T-002', 'T-003']);
+     await expect(c.locator('.dep-link').first()).toHaveAttribute('title', 'Write contributing guide');
+@@ -51,7 +51,8 @@ test.describe('task cards', () => {
+     };
+     for (const [id, [status, kind, label]] of Object.entries(expected)) {
+       await expect(card(page, id)).toHaveClass(new RegExp(`status-${status} kind-${kind}`));
+-      await expect(card(page, id).locator('.task-meta .badge').nth(1)).toHaveText(label);
++      // After its kind and priority
++      await expect(card(page, id).locator('.task-meta .badge').nth(2)).toHaveText(label);
+     }
+   });
+ 
+@@ -69,8 +70,8 @@ test.describe('task cards', () => {
+     data.tasks.find((t) => t.id === 'T-005')!.status = 'awaiting_user';
+     await openDashboard(page, tasksServer, data, { tab: 'list' });
+     await expect(card(page, 'T-005')).toHaveClass(/kind-review/);
+-    await expect(card(page, 'T-005').locator('.task-meta .badge').nth(1)).toHaveText('Awaiting you');
+-    await expect(card(page, 'T-004').locator('.task-meta .badge').nth(1)).toHaveText('Shipped');
++    await expect(card(page, 'T-005').locator('.task-meta .badge').nth(2)).toHaveText('Awaiting you');
++    await expect(card(page, 'T-004').locator('.task-meta .badge').nth(2)).toHaveText('Shipped');
+   });
+ 
+   test('tasks without dependencies have no "needs:" label', async ({ page, tasksServer }) => {
+diff --git a/dashboard/tests/e2e/customization.spec.ts b/dashboard/tests/e2e/customization.spec.ts
+index af025425..e793ec94 100644
+--- a/dashboard/tests/e2e/customization.spec.ts
++++ b/dashboard/tests/e2e/customization.spec.ts
+@@ -94,6 +94,43 @@ test.describe('customization', () => {
+     expect((tasksServer.customization as typeof DEFAULTS).project_view).toEqual(DEFAULTS.project_view);
+   });
+ 
++  // ATM-905, §5.2: the cards' chips
++  test('Task cards: a new user’s show their priority only; checked, the kind shows, and labels as color, on Kanban and the Task List', async ({
++    page,
++    tasksServer,
++  }) => {
++    await tasksServer.customize(DEFAULTS);
++    // T-007: a feature labeled api, in progress
++    await openDashboard(page, tasksServer, 'v4', { tab: 'kanban' });
++    const card = page.locator('.kanban-card[data-id="T-007"]');
++    await expect(card.locator('.priority-badge')).toBeVisible();
++    await expect(card.locator('.kind-chip, .label-chip, .component-chip, .chip-swatch')).toHaveCount(0);
++    await openCustomization(page);
++    await page.locator('#customize-chips-kind').check();
++    await page.locator('#customize-chips-kind').press('Alt+ArrowUp');
++    await page.locator('#customize-chips-labels').check();
++    await page.locator('#customize-chips-labels-look').selectOption('color');
++    await page.keyboard.press('Escape');
++    await expect(card.locator('.kanban-card-top > .kind-chip')).toHaveText('feature');
++    // The kind first now, then the priority
++    await expect(card.locator('.kind-chip + .priority-badge')).toHaveCount(1);
++    await expect(card.locator('.label-chip')).toHaveCount(0);
++    const swatches = card.locator('.chip-swatch[data-label]');
++    await expect(swatches.first()).toHaveAttribute('role', 'img');
++    await expect(swatches.first()).toHaveAttribute('aria-label', /^Label: /);
++    const kept = () => (tasksServer.customization as typeof DEFAULTS).card_chips.filter((c) => c.shown);
++    await expect.poll(kept).toEqual([
++      { chip: 'kind', shown: true, look: 'text' },
++      { chip: 'priority', shown: true, look: 'text' },
++      { chip: 'labels', shown: true, look: 'color' },
++    ]);
++    // The Task List's cards the same
++    await page.goto(`/projects/${tasksServer.projectId}/list`);
++    const row = page.locator('.task-card[data-id="T-007"]');
++    await expect(row.locator('.kind-chip')).toHaveText('feature');
++    await expect(row.locator('.chip-swatch[data-label]').first()).toBeVisible();
++  });
++
+   test('Show everything asks first, then shows every tab and the strip; Back to the defaults likewise', async ({
+     page,
+     tasksServer,
+diff --git a/dashboard/tests/e2e/edge-cases.spec.ts b/dashboard/tests/e2e/edge-cases.spec.ts
+index 5ed3c118..54c6396b 100644
+--- a/dashboard/tests/e2e/edge-cases.spec.ts
++++ b/dashboard/tests/e2e/edge-cases.spec.ts
+@@ -25,7 +25,8 @@ test.describe('edge cases', () => {
+ 
+   test('unknown status renders with the todo style but is not counted as todo', async ({ page }) => {
+     await expect(card(page, 'T-002')).toHaveClass(/status-review kind-none/);
+-    const statusBadge = card(page, 'T-002').locator('.task-meta .badge').nth(1);
++    // After its kind and priority (ATM-905)
++    const statusBadge = card(page, 'T-002').locator('.task-meta .badge').nth(2);
+     await expect(statusBadge).toHaveText('Review');
+     await expect(statusBadge).toHaveCSS('color', MUTED);
+     await openFilters(page);
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 4b4cd756..7998bf12 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -66,19 +66,25 @@ const PROJECT_TABS = [
+ ];
+ const ALL_TABS = ['projects', 'board', 'list', 'reviews', 'timeline', 'progress', 'agents'];
+ 
+-/** Every tab of every view, and the timeline strip: the dashboard as it was before customization, which the specs
+- * written before it expect */
++/** The cards' chips (ATM-905), in `order`, those in `shown` shown, each as text */
++const chipsOf = (order: string[], shown = order) =>
++  order.map((chip) => ({ chip, shown: shown.includes(chip), look: 'text' }));
++
++/** Every tab of every view, the timeline strip, and every chip on the cards as they were: the dashboard as it was
++ * before customization, which the specs written before it expect */
+ export const EVERYTHING = {
+   project_view: viewOf(PROJECT_TABS),
+   all_projects_view: viewOf(ALL_TABS),
+   timeline_strip: true,
++  card_chips: chipsOf(['kind', 'priority', 'components', 'labels']),
+ };
+ 
+-/** A new user's: Kanban only, Overview only, no strip */
++/** A new user's: Kanban only, Overview only, no strip, the priority only on cards */
+ export const DEFAULTS = {
+   project_view: viewOf(PROJECT_TABS, ['kanban']),
+   all_projects_view: viewOf(ALL_TABS, ['projects']),
+   timeline_strip: false,
++  card_chips: chipsOf(['priority', 'kind', 'labels', 'components'], ['priority']),
+ };
+ 
+ /** An inbox item, as atm keeps it */
+diff --git a/dashboard/tests/unit/CardChips.component.test.ts b/dashboard/tests/unit/CardChips.component.test.ts
+new file mode 100644
+index 00000000..06148799
+--- /dev/null
++++ b/dashboard/tests/unit/CardChips.component.test.ts
+@@ -0,0 +1,123 @@
++import { render, screen } from '@testing-library/svelte';
++import { beforeEach, describe, expect, it } from 'vitest';
++import {
++  CARD_CHIPS,
++  defaultCustomization,
++  type CardChip,
++  type CardChipName,
++  type ChipLook,
++} from '../../src/lib/customization';
++import { customization } from '../../src/lib/customization.svelte';
++import { dashboard } from '../../src/lib/state.svelte';
++import { tagColor } from '../../src/lib/theme';
++import type { Task } from '../../src/lib/types';
++import CardChips from '../../src/lib/ui/CardChips.svelte';
++import standard from '../fixtures/standard.json';
++import { loadIntoDashboard } from './components.helpers';
++import { vocabulary } from './views';
++
++// A task card's chips (ATM-905, docs/ui-simplification-design.md §5.2): those the user's customization shows, in its
++// order, each as text or as a swatch of its color named for screen readers. Kanban's and the Task List's cards draw
++// them through it (TaskCard.component.test.ts has the card around them)
++
++/** A customization's chips: `shown` shown, in that order, each as `look`; the others hidden after them */
++function showing(shown: CardChipName[], look: ChipLook = 'text'): CardChip[] {
++  const rest = CARD_CHIPS.filter((c) => !shown.includes(c));
++  return [
++    ...shown.map((chip) => ({ chip, shown: true, look })),
++    ...rest.map((chip) => ({ chip, shown: false, look: 'text' as const })),
++  ];
++}
++
++/** T-001 as a feature, with three labels (one the project names `UX`) and two components (one it doesn't have) */
++const task = (): Task => ({
++  ...(dashboard.taskMap.get('T-001') as Task),
++  type: 'feature',
++  priority: 'P0',
++  labels: ['spike-2', 'ux', 'later'],
++  components: ['api', 'gone'],
++});
++
++function show(chips: CardChip[], compact = false) {
++  customization.value = { ...defaultCustomization(), card_chips: chips };
++  return render(CardChips, { task: task(), compact });
++}
++
++/** What each chip drawn says: its text, or a swatch's name */
++const drawn = (container: HTMLElement) =>
++  [...container.querySelectorAll('.badge, .label-chip, .chip-swatch')].map((c) =>
++    c.classList.contains('chip-swatch') ? `[${c.getAttribute('aria-label')}]` : c.textContent,
++  );
++
++beforeEach(() => {
++  loadIntoDashboard(
++    standard,
++    undefined,
++    vocabulary({
++      labels: [{ id: 'ux', label: 'UX' }],
++      components: [{ id: 'api', label: 'REST API', paths: [] }],
++    }),
++  );
++});
++
++describe('CardChips', () => {
++  it('a new user’s cards show the priority alone, as text', () => {
++    customization.value = defaultCustomization();
++    const { container } = render(CardChips, { task: task() });
++    expect(drawn(container)).toEqual(['P0']);
++    expect(container.querySelector('.priority-badge')).toHaveAttribute('data-priority', 'P0');
++  });
++
++  it.each<[string, CardChipName[], (string | null)[]]>([
++    ['each chip alone: priority', ['priority'], ['P0']],
++    ['kind', ['kind'], ['feature']],
++    ['labels, in the project’s order, by their names', ['labels'], ['UX', 'later', 'spike-2']],
++    ['components, by their names, one the project lacks by its ID', ['components'], ['REST API', 'gone']],
++    ['in the order chosen', ['labels', 'kind', 'priority'], ['UX', 'later', 'spike-2', 'feature', 'P0']],
++    ['none: no chip', [], []],
++  ])('as text: %s', (_case, shown, expected) => {
++    const { container } = show(showing(shown));
++    expect(drawn(container)).toEqual(expected);
++  });
++
++  it('as color: a swatch each, of the chip’s color, named in its tooltip and for screen readers', () => {
++    const { container } = show(showing(['priority', 'kind', 'labels', 'components'], 'color'));
++    expect(drawn(container)).toEqual([
++      '[P0 Critical priority]',
++      '[Kind: Feature]',
++      '[Label: UX]',
++      '[Label: later]',
++      '[Label: spike-2]',
++      '[Component: REST API]',
++      '[Component: gone]',
++    ]);
++    expect(screen.getByRole('img', { name: 'Label: UX' })).toHaveAttribute('title', 'Label: UX');
++    expect(screen.getByRole('img', { name: 'Label: UX' })).toHaveAttribute('data-label', 'ux');
++    // A label's color is its ID's: the same on every card of every project
++    expect(screen.getByRole('img', { name: 'Label: UX' }).style.background).toBe(tagColor('ux'));
++    expect(screen.getByRole('img', { name: 'Component: gone' }).style.background).toBe(tagColor('gone'));
++    expect(screen.getByRole('img', { name: 'P0 Critical priority' }).style.background).toBe('var(--red)');
++  });
++
++  it('each chip its own look: text beside color', () => {
++    const chips = showing(['kind', 'labels']);
++    chips[1] = { ...chips[1], look: 'color' };
++    const { container } = show(chips);
++    expect(drawn(container)).toEqual(['feature', '[Label: UX]', '[Label: later]', '[Label: spike-2]']);
++  });
++
++  it('compact (Kanban’s cards): the labels past two behind a +N, as text only', () => {
++    const { container } = show(showing(['labels']), true);
++    expect(drawn(container)).toEqual(['UX', 'later', '+1']);
++    const swatches = show(showing(['labels'], 'color'), true);
++    expect(swatches.container.querySelectorAll('.chip-swatch')).toHaveLength(3);
++  });
++
++  it('a change to the customization shows at once', async () => {
++    const { container } = show(showing(['priority']));
++    expect(drawn(container)).toEqual(['P0']);
++    customization.value = { ...customization.value, card_chips: showing(['kind'], 'color') };
++    await Promise.resolve();
++    expect(drawn(container)).toEqual(['[Kind: Feature]']);
++  });
++});
+diff --git a/dashboard/tests/unit/CustomizationSection.component.test.ts b/dashboard/tests/unit/CustomizationSection.component.test.ts
+index fcf6f231..0b2cf219 100644
+--- a/dashboard/tests/unit/CustomizationSection.component.test.ts
++++ b/dashboard/tests/unit/CustomizationSection.component.test.ts
+@@ -126,6 +126,40 @@ describe('CustomizationSection', () => {
+     expect(api.saved).toHaveLength(2);
+   });
+ 
++  // ATM-905, §5.2: the cards' chips
++  it('Task cards: every chip in its order, the priority alone checked, each with its look', () => {
++    const { container } = render(CustomizationSection);
++    expect(checks(container, 'customize-chips')).toEqual(['☑ Priority', '☐ Kind', '☐ Labels', '☐ Components']);
++    const look = container.querySelector<HTMLSelectElement>('#customize-chips-labels-look')!;
++    expect(look).toHaveAccessibleName('How cards show Labels');
++    expect(look.value).toBe('text');
++  });
++
++  it('Task cards: a chip checked, moved or shown as color at once and sent; the last unchecked too, cards then show none', async () => {
++    const { container } = render(CustomizationSection);
++    await fireEvent.click(container.querySelector('#customize-chips-labels')!);
++    await settle();
++    const labels = container.querySelector<HTMLInputElement>('#customize-chips-labels')!;
++    await fireEvent.keyDown(labels, { key: 'ArrowUp', altKey: true });
++    await fireEvent.keyDown(labels, { key: 'ArrowUp', altKey: true });
++    await settle();
++    expect(document.activeElement).toBe(labels);
++    await fireEvent.change(container.querySelector('#customize-chips-labels-look')!, { target: { value: 'color' } });
++    await settle();
++    expect(customization.value.card_chips.slice(0, 2)).toEqual([
++      { chip: 'labels', shown: true, look: 'color' },
++      { chip: 'priority', shown: true, look: 'text' },
++    ]);
++    // None need stay checked
++    const priority = container.querySelector<HTMLInputElement>('#customize-chips-priority')!;
++    expect(priority).toHaveAttribute('aria-disabled', 'false');
++    await fireEvent.click(priority);
++    await fireEvent.click(labels);
++    await settle();
++    expect(customization.value.card_chips.filter((c) => c.shown)).toEqual([]);
++    expect(api.saved).toHaveLength(6);
++  });
++
+   it('Show everything asks first: Cancel (or Escape) changes nothing, confirmed it shows every tab', async () => {
+     const { container } = render(CustomizationSection);
+     await fireEvent.click(container.querySelector('#customize-everything')!);
+diff --git a/dashboard/tests/unit/SummaryChips.component.test.ts b/dashboard/tests/unit/SummaryChips.component.test.ts
+new file mode 100644
+index 00000000..db0e7ad6
+--- /dev/null
++++ b/dashboard/tests/unit/SummaryChips.component.test.ts
+@@ -0,0 +1,64 @@
++import { render } from '@testing-library/svelte';
++import { describe, expect, it } from 'vitest';
++import { CARD_CHIPS, defaultCustomization, type CardChipName, type ChipLook } from '../../src/lib/customization';
++import { customization } from '../../src/lib/customization.svelte';
++import type { BoardCard } from '../../src/lib/load';
++import SummaryChips from '../../src/lib/overview/SummaryChips.svelte';
++import { tagColor } from '../../src/lib/theme';
++
++// A summary's card's chips (the Omniboard's, All Projects' Task List's; ATM-905): the user's choice of chips, on what a
++// summary carries (its kind, priority and labels by their IDs; no components)
++
++const CARD: BoardCard = {
++  id: 'T-1',
++  name: 'Draw',
++  type: 'feature',
++  sprint: null,
++  priority: 'P1',
++  labels: ['ux', 'later', 'spike'],
++};
++
++/** The chips `shown`, in that order, each as `look` */
++function show(shown: CardChipName[], look: ChipLook = 'text', card: BoardCard = CARD, compact = false) {
++  customization.value = {
++    ...defaultCustomization(),
++    card_chips: [
++      ...shown.map((chip) => ({ chip, shown: true, look })),
++      ...CARD_CHIPS.filter((c) => !shown.includes(c)).map((chip) => ({ chip, shown: false, look: 'text' as const })),
++    ],
++  };
++  const { container } = render(SummaryChips, { card, compact });
++  return [...container.querySelectorAll('.badge, .label-chip, .chip-swatch')].map((c) =>
++    c.classList.contains('chip-swatch') ? `[${c.getAttribute('aria-label')}]` : c.textContent,
++  );
++}
++
++describe('SummaryChips', () => {
++  it('a new user’s: the priority alone', () => {
++    expect(show(['priority'])).toEqual(['P1']);
++  });
++
++  it('as text, in the order chosen; compact, the labels past two behind a +N', () => {
++    expect(show(['labels', 'kind', 'priority', 'components'])).toEqual(['ux', 'later', 'spike', 'feature', 'P1']);
++    expect(show(['labels'], 'text', CARD, true)).toEqual(['ux', 'later', '+1']);
++  });
++
++  it('as color: a swatch each, named; a label’s color its ID’s, as on its project’s cards', () => {
++    expect(show(['priority', 'kind', 'labels'], 'color')).toEqual([
++      '[P1 priority]',
++      '[Kind: feature]',
++      '[Label: ux]',
++      '[Label: later]',
++      '[Label: spike]',
++    ]);
++    customization.value = { ...customization.value };
++    const { container } = render(SummaryChips, { card: CARD });
++    expect(container.querySelector<HTMLElement>('[data-label="ux"]')!.style.background).toBe(tagColor('ux'));
++  });
++
++  it('what the card hasn’t, no chip: no kind, no priority, no labels', () => {
++    expect(show(['kind', 'priority', 'labels'], 'text', { ...CARD, type: null, priority: null, labels: [] })).toEqual(
++      [],
++    );
++  });
++});
+diff --git a/dashboard/tests/unit/TaskCard.component.test.ts b/dashboard/tests/unit/TaskCard.component.test.ts
+index 322d4f7e..dd2ec905 100644
+--- a/dashboard/tests/unit/TaskCard.component.test.ts
++++ b/dashboard/tests/unit/TaskCard.component.test.ts
+@@ -1,5 +1,7 @@
+ import { fireEvent, render, screen } from '@testing-library/svelte';
+ import { beforeEach, describe, expect, it, vi } from 'vitest';
++import { everything } from '../../src/lib/customization';
++import { customization } from '../../src/lib/customization.svelte';
+ import TaskCard from '../../src/lib/tasks/TaskCard.svelte';
+ import { scrollToTask } from '../../src/lib/scroll';
+ import { dashboard } from '../../src/lib/state.svelte';
+@@ -18,6 +20,8 @@ describe('TaskCard', () => {
+   beforeEach(() => {
+     loadIntoDashboard(standard);
+     vi.mocked(scrollToTask).mockClear();
++    // Every chip, as cards were before they could be chosen (ATM-905: CardChips.component.test.ts has the choice)
++    customization.value = everything();
+   });
+ 
+   it('renders the legacy card structure', () => {
+@@ -27,11 +31,12 @@ describe('TaskCard', () => {
+     expect(card).toHaveAttribute('data-id', 'T-004');
+     expect(card).toHaveClass('status-done');
+     expect(card).toHaveClass('kind-done');
+-    // No phase badge (T-323): the sprint, only when the list shows several and doesn't group by them
++    // No phase badge (T-323): the sprint, only when the list shows several and doesn't group by them. What describes
++    // it first, then its status
+     expect([...card.querySelectorAll('.task-meta .badge')].map((b) => b.textContent)).toEqual([
+       'feature',
+-      'Done',
+       'P2',
++      'Done',
+     ]);
+     expect([...card.querySelectorAll('.uc-badge, .req-badge')].map((b) => b.textContent)).toEqual([
+       'UC-001',
+@@ -113,7 +118,8 @@ describe('TaskCard', () => {
+     const { container } = render(TaskCard, { task: awaiting });
+     const card = container.querySelector('.task-card')!;
+     expect(card).toHaveClass('kind-review');
+-    expect(card.querySelectorAll('.task-meta .badge')[1].textContent).toBe('Awaiting you');
++    // After its kind and priority
++    expect(card.querySelectorAll('.task-meta .badge')[2].textContent).toBe('Awaiting you');
+   });
+ 
+   it('names its sprint when asked (showSprint), the backlog muted (T-323)', () => {
+diff --git a/dashboard/tests/unit/customization.test.ts b/dashboard/tests/unit/customization.test.ts
+index 05924067..d1f87549 100644
+--- a/dashboard/tests/unit/customization.test.ts
++++ b/dashboard/tests/unit/customization.test.ts
+@@ -1,6 +1,8 @@
+ import { describe, expect, it } from 'vitest';
+ import {
+   addTab,
++  CARD_CHIPS,
++  chipRows,
+   defaultCustomization,
+   everything,
+   isLastShown,
+@@ -8,21 +10,29 @@ import {
+   moveBefore,
+   readCustomization,
+   rowOf,
++  setShown,
++  shownChips,
+   shownOr,
+   shownTabs,
+   toggle,
+   viewFor,
++  withChipRows,
++  withLook,
+   withView,
++  type CardChip,
+   type Customization,
+   type ViewTab,
+ } from '../../src/lib/customization';
+ import { ALL_TABS, PROJECT_TABS } from '../../src/lib/tabs';
+ 
+-// The user's customization (lib/customization.ts, ATM-903): read as atm reads it, and the changes Settings makes
++// The user's customization (lib/customization.ts, ATM-903, ATM-905): read as atm reads it, and the changes Settings
++// makes
+ 
+ const view = <T extends string>(entries: [T, boolean][]): ViewTab<T>[] =>
+   entries.map(([tab, shown]) => ({ tab, shown }));
+ const tabs = (v: readonly ViewTab[]) => v.map((t) => t.tab);
++/** The chips as `name:look`, those shown only */
++const showing = (chips: readonly CardChip[]) => shownChips(chips).map((c) => `${c.chip}:${c.look}`);
+ 
+ describe('the defaults and Show everything', () => {
+   it('a new user’s: Kanban only, Overview only, no strip, every tab listed in its order', () => {
+@@ -32,13 +42,17 @@ describe('the defaults and Show everything', () => {
+     expect(tabs(c.project_view)).toEqual(PROJECT_TABS);
+     expect(tabs(c.all_projects_view)).toEqual(ALL_TABS);
+     expect(c.timeline_strip).toBe(false);
++    // Cards: the priority only, as text; every chip listed in its order
++    expect(showing(c.card_chips)).toEqual(['priority:text']);
++    expect(c.card_chips.map((x) => x.chip)).toEqual(CARD_CHIPS);
+   });
+ 
+-  it('everything: every tab of both views, the strip', () => {
++  it('everything: every tab of both views, the strip, every chip as text in the order cards had them', () => {
+     const c = everything();
+     expect(shownTabs(c.project_view)).toEqual(PROJECT_TABS);
+     expect(shownTabs(c.all_projects_view)).toEqual(ALL_TABS);
+     expect(c.timeline_strip).toBe(true);
++    expect(showing(c.card_chips)).toEqual(['kind:text', 'priority:text', 'components:text', 'labels:text']);
+   });
+ });
+ 
+@@ -79,6 +93,33 @@ describe('readCustomization', () => {
+     expect(shownTabs(read.project_view)).toEqual(['list']);
+   });
+ 
++  it('the chips: a newer atm’s left out, a repeat ignored, an entry without a look it knows left out, one missing added hidden as text', () => {
++    const read = readCustomization({
++      card_chips: [
++        { chip: 'estimate', shown: true, look: 'text' },
++        { chip: 'labels', shown: true, look: 'color' },
++        { chip: 'labels', shown: false, look: 'text' },
++        { chip: 'kind', shown: true, look: 'icon' },
++        { chip: 'priority', shown: true },
++        'components',
++      ],
++    });
++    expect(read.card_chips).toEqual([
++      { chip: 'labels', shown: true, look: 'color' },
++      { chip: 'priority', shown: false, look: 'text' },
++      { chip: 'kind', shown: false, look: 'text' },
++      { chip: 'components', shown: false, look: 'text' },
++    ]);
++  });
++
++  it('chips showing none are a choice, kept; chips that aren’t a list are the defaults’', () => {
++    const none = CARD_CHIPS.map((chip) => ({ chip, shown: false, look: 'color' }));
++    expect(readCustomization({ card_chips: none }).card_chips).toEqual(none);
++    expect(readCustomization({ card_chips: { priority: 'text' } }).card_chips).toEqual(
++      defaultCustomization().card_chips,
++    );
++  });
++
+   it('a view showing nothing, or not a view, is its default; a strip that isn’t a boolean is off', () => {
+     const read = readCustomization({
+       project_view: [{ tab: 'kanban', shown: false }],
+@@ -132,6 +173,25 @@ describe('a view’s changes', () => {
+     expect(isLastShown(v, 'a')).toBe(false);
+   });
+ 
++  it('setShown shows or hides a tab whatever the others are: the cards’ chips may show none', () => {
++    const one = view([
++      ['a', false],
++      ['b', true],
++    ]);
++    expect(setShown(one, 'b', false)).toEqual(
++      view([
++        ['a', false],
++        ['b', false],
++      ]),
++    );
++    expect(setShown(one, 'a', true)).toEqual(
++      view([
++        ['a', true],
++        ['b', true],
++      ]),
++    );
++  });
++
+   it('move by a step, kept within the view; an unknown tab moves nothing', () => {
+     expect(tabs(move(v, 'b', -1))).toEqual(['b', 'a', 'c']);
+     expect(tabs(move(v, 'b', 1))).toEqual(['a', 'c', 'b']);
+@@ -184,3 +244,39 @@ describe('Add to my tabs', () => {
+     expect(tabs(addTab(c as Customization, 'all', 'board').all_projects_view)).toEqual(['projects', 'list', 'board']);
+   });
+ });
++
++describe('the cards’ chips’ changes', () => {
++  const chips: CardChip[] = [
++    { chip: 'priority', shown: true, look: 'text' },
++    { chip: 'kind', shown: false, look: 'color' },
++    { chip: 'labels', shown: true, look: 'color' },
++    { chip: 'components', shown: false, look: 'text' },
++  ];
++
++  it('as a list’s rows and back: moved and shown as the rows say, each keeping its look', () => {
++    const rows = chipRows(chips);
++    expect(rows).toEqual(
++      view([
++        ['priority', true],
++        ['kind', false],
++        ['labels', true],
++        ['components', false],
++      ]),
++    );
++    const next = withChipRows(chips, setShown(moveBefore(rows, 'kind', 'priority'), 'kind', true));
++    expect(next).toEqual([
++      { chip: 'kind', shown: true, look: 'color' },
++      { chip: 'priority', shown: true, look: 'text' },
++      { chip: 'labels', shown: true, look: 'color' },
++      { chip: 'components', shown: false, look: 'text' },
++    ]);
++    // A row naming no chip adds none
++    expect(withChipRows(chips, [{ tab: 'estimate' as never, shown: true }])).toEqual([]);
++  });
++
++  it('withLook: one chip as text or color, the others as they were', () => {
++    expect(showing(withLook(chips, 'priority', 'color'))).toEqual(['priority:color', 'labels:color']);
++    expect(showing(withLook(chips, 'labels', 'text'))).toEqual(['priority:text', 'labels:text']);
++    expect(withLook(chips, 'kind', 'text')[1]).toEqual({ chip: 'kind', shown: false, look: 'text' });
++  });
++});
+diff --git a/dashboard/tests/unit/theme.test.ts b/dashboard/tests/unit/theme.test.ts
+index 8c1f0214..5d0fb86a 100644
+--- a/dashboard/tests/unit/theme.test.ts
++++ b/dashboard/tests/unit/theme.test.ts
+@@ -7,6 +7,7 @@ import {
+   kindStyle,
+   PHASE_PALETTE,
+   phaseColor,
++  tagColor,
+   TYPE_COLORS,
+   typeStyle,
+ } from '../../src/lib/theme';
+@@ -36,6 +37,13 @@ describe('theme', () => {
+     expect(phaseColor(PHASE_PALETTE.length + 2)).toBe(PHASE_PALETTE[2]);
+   });
+ 
++  it('a label’s or component’s color is its ID’s: one of the palette, the same each time, others for others', () => {
++    expect(PHASE_PALETTE).toContain(tagColor('ux'));
++    expect(tagColor('ux')).toBe(tagColor('ux'));
++    const colors = new Set(['ux', 'api', 'web', 'later', 'spike', 'docs'].map(tagColor));
++    expect(colors.size).toBeGreaterThan(1);
++  });
++
+   it('has a graph fill for every type and a fallback', () => {
+     for (const type of Object.keys(TYPE_COLORS)) expect(graphNodeBg(type)).toMatch(/^var\(--node-[a-z]+\)$/);
+     expect(graphNodeBg('spike')).toBe('var(--surface2)');
+diff --git a/docs/multi-project-api.md b/docs/multi-project-api.md
+index fc932bba..1967418f 100644
+--- a/docs/multi-project-api.md
++++ b/docs/multi-project-api.md
+@@ -526,8 +526,8 @@ with a reason or `injected` into tasks. Under `api/v2/workspaces/<w>/projects/<p
+ 
+ ### 2.11 The user's customization (ATM-903)
+ 
+-Which tabs the user's pages show, in which order (docs/ui-simplification-design.md §5): the user's own, the same in
+-the app and every browser, never a project's. Read and replaced whole:
++Which tabs the user's pages show, in which order, and which chips task cards show (docs/ui-simplification-design.md
++§5; ATM-905): the user's own, the same in the app and every browser, never a project's. Read and replaced whole:
+ 
+ | Route | Body | Answer |
+ |---|---|---|
+@@ -538,7 +538,8 @@ the app and every browser, never a project's. Read and replaced whole:
+ {
+   "project_view": [{"tab": "kanban", "shown": true}, {"tab": "list", "shown": false}, …],
+   "all_projects_view": [{"tab": "projects", "shown": true}, {"tab": "board", "shown": false}, …],
+-  "timeline_strip": false
++  "timeline_strip": false,
++  "card_chips": [{"chip": "priority", "shown": true, "look": "text"}, {"chip": "kind", "shown": false, "look": "text"}, …]
+ }
+ ```
+ 
+@@ -547,10 +548,13 @@ the app and every browser, never a project's. Read and replaced whole:
+   `documents`, `timeline`, `progress` and `agents`; All Projects' `projects`, `board`, `list`, `reviews`, `timeline`,
+   `progress` and `agents`. `timeline_strip` shows All Projects' Overview's timeline strip. A project with a view of its
+   own is for later.
++- **`card_chips`** (ATM-905) is every chip a task card can show, in the user's order, each `shown` or not and its
++  `look`, `text` (its name) or `color` (a swatch): `priority`, `kind`, `labels` and `components`. Showing none is
++  allowed. By default, the priority only, as text.
+ - **A PUT is checked** before anything is kept: exactly these fields, every tab one its view has, none twice, one at
+-  least shown. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
+-- **Read leniently:** a tab this atm doesn't know (a newer atm's) is left out of the answer, one missing is added hidden
+-  at the end, and a view showing nothing is its default; what a newer atm keeps beside these fields stays through a
++  least shown; every chip one of the four, none twice, its look `text` or `color`. Behind the review routes' checks (§2.9): the server's own `Origin`, the session token, JSON.
++- **Read leniently:** a tab or chip this atm doesn't know (a newer atm's) is left out of the answer, one missing is
++  added hidden at the end (a chip as text), and a view showing nothing is its default; what a newer atm keeps beside these fields stays through a
+   change.
+ - **`If-Match`** names the revision a change was made from: another window's change since is a `409`, never written
+   over. Without it (or with `*`), the change is kept whatever the revision.
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 576556d2..ea0d01e9 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -88,7 +88,7 @@ with the task that adds it.
+ | #   | Invariant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                                             |
+ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | I10 | **Loopback only, matching Host**: the server binds 127.0.0.1 and refuses any other Host header (DNS rebinding)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `serve.test.mjs` "a request for another Host is refused"                                                                                                |
+-| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces and customization, from atm's own page** (the customization, ATM-903: `PUT /api/v1/customization` `{project_view, all_projects_view, timeline_strip}`, at most 64 KB, read with `deny_unknown_fields` and every view checked before atm-db's `CustomizationStore` keeps it, with `If-Match` its revision, a stale one a 409; the user's own, never a project's; its read `GET /api/v1/customization` with its revision as the `ETag`; the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, `PATCH …/<w>/projects/<p>` `{before}` (ATM-904: its place in the workspace’s order, before another project by its ID, or last for null) and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672; and under the bundle CompMD's registry proxy, `/assets/compmd/<version>/compmd/registry/`, GET and HEAD only, a pack's metadata and tarballs from the configured registries alone, nothing of the reader's request passed on, `compmd-host`'s `Proxy`, ATM-897), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
++| I11 | **Nothing changes state over HTTP but a project's reviews and its inbox, and the user's workspaces and customization, from atm's own page** (the customization, ATM-903: `PUT /api/v1/customization` `{project_view, all_projects_view, timeline_strip, card_chips}` (ATM-905: the cards' chips, each one of four names, its look `text` or `color`), at most 64 KB, read with `deny_unknown_fields` and every view and the chips checked before atm-db's `CustomizationStore` keeps it, with `If-Match` its revision, a stale one a 409; the user's own, never a project's; its read `GET /api/v1/customization` with its revision as the `ETag`; the workspaces, ATM-841: `POST /api/v2/workspaces` `{id, name?, icon?, color?}`, `PATCH` and `DELETE …/workspaces/<w>`, `POST …/<w>/projects` `{workspace, project}`, a project atm knows by its ID, never a path, `PATCH …/<w>/projects/<p>` `{before}` (ATM-904: its place in the workspace’s order, before another project by its ID, or last for null) and `DELETE …/<w>/projects/<p>`; each the atm-lib call `atm workspace` makes, behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`; no route sets a project up or names a folder; no task data changes; the inbox, ATM-761: `POST …/projects/<p>/inbox` `{text}`, `PATCH …/inbox/<IN>` `{text}`, `POST …/inbox/<IN>/decisions` `{decision: discarded, reason}` or `{decision: restored}`, `POST …/inbox/<IN>/replies` `{kind, body, answers?}` (ATM-811: as this project's user, never as another project), v2's paths only; no route injects an item, an agent's `atm inbox inject` does; behind exactly the review routes' checks below, each body an object read with `deny_unknown_fields`, acting as the user, so atm-lib's refusal of an agent adding or restoring holds; its read `GET …/inbox?state=&archived=`, v2's and v1's, with an `ETag`); and no other site's page has the server read for it (ATM-671: reads write `recent.json` and run git): a GET or HEAD but the page itself and `/assets/` is refused (403) when the browser says it comes from another site (`Sec-Fetch-Site: cross-site`) or its `Origin` isn't on this machine: GET and HEAD everywhere, and POST, PATCH, PUT and DELETE only on the review routes (ATM-572, docs/code-review-design.md §3.12: `POST …/projects/<p>/reviews`, `PATCH …/reviews/<CR>`, `PUT …/reviews/<CR>/tasks`, `POST …/reviews/<CR>/decisions`, `POST …/reviews/<CR>/comments`, `PATCH …/comments/<c>`, `POST …/comments/<c>/replies`, `POST …/reviews/<CR>/pokes` (ATM-611: a review-level comment marked as a poke, with the same checks; an agent's identity is refused), `POST …/reviews/<CR>/drafts`, `PATCH …/drafts/<d>` and `DELETE …/drafts/<d>` (ATM-612: the user's drafts, and ATM-883's `unfinished` ones, what a comment or reply box held as it was typed, never sent with a decision nor in an approval's way; written to their own state folder's `drafts/`, a file per project, review and person, **never to the repository or the review's folder**, so no other person, no agent and no commit sees them until a decision sends them as the user's comments; DELETE only there, with the same checks and an empty JSON body; an agent's identity is refused; their read, `GET …/reviews/<CR>/drafts`, and the review's page answer the asking user's drafts only)). Each such request must carry the Host check (I10), an `Origin` that is the server's own, this start's session token (random, 244 bits, in the page atm serves as `<meta name="atm-session">`, which another site can't read) in `X-Atm-Session`, and a JSON body (at most 1 MB; a plain form can't send one); no CORS preflight is answered (OPTIONS is 405), so no other site's page can send the header. Each route is one atm-lib call (`review_requests`), acting as the user at the machine (their git name: never an agent's identity, whatever environment started the server), each body read with `deny_unknown_fields`, texts at most 100,000 characters, files inside the repository, revisions resolved to commits before git sees them (never an option); a review's decisions keep its rules (its author can't decide it, I23). The one other exception is a choice of view (ADR-003 §5, T-456): `api/v2/workspaces/<w>/projects` records `<w>` as the last opened workspace in the state folder's `recent.json` (only a workspace that exists, its ID checked as a file name, written under the state folder's lock and only when it changes; never task data). The v2 routes (`api/v2/workspaces`, and per workspace `…/<w>/projects`, `…/<w>/members` (ATM-844: its file's entries, read-only, not opening it), `…/<w>/search` and `…/<w>/projects/<p>/tasks | documents                                                                                                                                               | files | claims | worktrees | logo | reviews | reviews/<CR>`) are the v1 routes below for any workspace, through the same atm-lib reads with the same checks; an unknown workspace or project is 404. The v1 routes: the page, `api/projects`, `api/search`(reads every project's`tasks.json`, the query capped at 200 characters and the answer at 200 IDs a project, T-258), a project's `claims.json`, `worktrees.json`and`logo`(computed through atm-lib; the task files themselves are no longer served as stored, T-374),`api/v1/projects/<id>/tasks`(a registered project's tasks through atm-lib, read-only: the same Host check, the size limit, and the task folder's symlink checks of`find_paths`, which refuse the whole project; filters are query parameters, compared, never run or used as paths, T-364), `/assets/…`(atm's own files the page loads, the CompMD runtime, its sandbox's frame documents and the bundled packs (Mermaid; wireframe, card and columns, ATM-791):`.js`, `.wasm`and`.html`only, embedded in the binary from the build's`dashboard/dist/assets/`, named by plain segments; readable cross-origin, a frame document sandboxed, T-284, T-285; one policy for every answer there, CompMD's bundle and the 404s included: `nosniff`, CORP cross-origin, `Access-Control-Allow-Origin: *`, HEAD answered as GET, ATM-672; and under the bundle CompMD's registry proxy, `/assets/compmd/<version>/compmd/registry/`, GET and HEAD only, a pack's metadata and tarballs from the configured registries alone, nothing of the reader's request passed on, `compmd-host`'s `Proxy`, ATM-897), `api/v1/projects/<id>/reviews`and`…/reviews/<CR>`(a project's code reviews and a review's page, read through atm-lib as the user, ATM-574),`api/v1/projects/<id>/documents` without `path` (ATM-765: the project's documents' listing for the Documents page, read-only through atm-lib (atm-docs' `list_documents`): only the Markdown files git lists, tracked or new, never one git ignores, in `.git` or `.agentic-task-manager`, or through a symlink, git run with literal pathspecs (I7); at most 500, `?q=` at most 200 characters, compared as text; tagged by what the listing is made from), `api/v1/projects/<id>/documents?path=`(with`&at=<rev>`: as a commit or tree has it, the revision resolved before git sees it, the same path checks, ATM-574; kept by the browser per atm version, its address and tag naming it, ATM-672) and `…/files?path=`(a project's file for the document viewer, through atm-lib, T-392: a relative, normalized path, never in `.git` or `.agentic-task-manager`, not an environment file (`.env`, `.env.local`, …; `.env.example`, `.sample` and `.template` are shown), not a key file, not a file git ignores; other hidden files, `.github/` or `.gitignore`, are shown (ATM-598, CR-3) (in a git submodule, the submodule's own repository decides, T-408; any git error refuses the file), under 1 MB (5 MB for an image), reached through no symlink;`files`only an image whose bytes match its type, sandboxed; `files` with `&at=<rev>` too (a review's image file's sides, ATM-689): the image as that commit or tree has it, through the same checks as `documents?…&at=` and then the image's),`whoami`and`/_app/version.json` (the page's own version and nothing else, for SvelteKit's check for a new deployment, T-495) | `serve.test.mjs` "workspaces (ATM-841)…" (each route; refused without the token, with another, from another origin, as a form, too large, as a path for a project; no preflight answered; `default` never deleted), atm-api's `routes::workspaces` tests; `serve.test.mjs` "a project's documents' listing (ATM-765)…" (only the files git lists, not an ignored one or one through a symlink, its ETag, refused from another site, read-only), atm-api's `routes::documents` listing tests; `serve.test.mjs` "inbox (ATM-761)…" (each route as the user; refused without the token, with another, from another origin, as a form, with an unknown field, as a list, as an injection, too large; v1 takes no change), atm-api's `routes::inbox` tests; "review changes (ATM-572)…" (each route; refused without the token, with another, from another origin, as a form, with an unknown field; no preflight answered; ATM-612's drafts kept in the state folder, not the repository, a DELETE refused without the token), "review reads (ATM-574)…" (read-only; a revision that is an option or no object refused); atm-api's `routes` unit tests (each route on a fake atm-lib), "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "api/search", "api/v1/projects/<id>/tasks", "/assets/ serves the CompMD runtime atm embeds…", "a project's files for the document viewer…", "files in a git submodule…"; `crates/atm-docs/src/lib.rs`'s tests (moved from atm-lib, ATM-570; a file at a revision passes the same checks, its revision never an option for git) |
+ | I12 | **Only the registered projects' data is served**; never git's or atm's own folders, in any case (`.GIT`, and Windows' `.git.`), a logo neither, nor one through a symbolic link, and a logo that can't be read is a 404; a file at a revision is named by a full object ID only (ATM-671): their task data, read from regular files only, never through a symlink (a task folder with a linked file is refused whole, checked on every request), and, for the document viewer, files of their working copy under the checks of I11, never a hidden, ignored or key file, nothing outside the project (a git submodule's checkout is inside it; a file in it is ignored by the submodule's own rules)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `serve.test.mjs` "a registered project has its v1 tasks…", "a task file that is a symlink is never read…", "a project's files for the document viewer…" |
+ | I13 | **Every response has `nosniff` and CORP same-origin, but `/assets/`'s, which are `nosniff`, CORP cross-origin and readable from anywhere, each one, a refusal too (I11, ATM-672); a response that can't be built is a bare 500 with them, never a 200 without; the page has the strict CSP** (own scripts by hash, and the CompMD runtime from the asset folder only, `http://<the page's host>/assets/compmd/`, which may compile WebAssembly, `'wasm-unsafe-eval'`; never `'self'`, `'unsafe-eval'` or inline scripts; frames only CompMD's sandbox frames from the same folder, `frame-src`; `connect-src 'self'`, `frame-ancestors 'none'`; images `'self' data: blob: https: http:`, which CompMD's image gate decides on, ATM-896)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `serve.test.mjs` "security headers"; `dashboard/tests/e2e/security.spec.ts`; `security-headers.test.ts`                                                 |
+ 

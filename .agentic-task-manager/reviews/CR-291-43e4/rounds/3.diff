@@ -1,0 +1,185 @@
+diff --git a/crates/atm-lib/src/lib.rs b/crates/atm-lib/src/lib.rs
+index 6c2b57ba..a6a73ba8 100644
+--- a/crates/atm-lib/src/lib.rs
++++ b/crates/atm-lib/src/lib.rs
+@@ -53,7 +53,7 @@ pub mod worktrees;
+ /// Being told of changes (a workspace's, a project's): the store's subscriptions, how it hears of them its own.
+ pub use atm_db::subscription::{OnChange, Subscription};
+ pub use config::AtmConfig;
+-pub use project::{Project, ProjectParts, ProjectRuntime};
++pub use project::{Project, ProjectRuntime};
+ pub use runtime::AtmRuntime;
+ pub use workspaces::{Workspace, Workspaces};
+ 
+diff --git a/crates/atm-lib/src/project.rs b/crates/atm-lib/src/project.rs
+index dca4e9d6..8159edf8 100644
+--- a/crates/atm-lib/src/project.rs
++++ b/crates/atm-lib/src/project.rs
+@@ -23,8 +23,9 @@ use atm_vcs::Vcs;
+ 
+ pub use runtime::{ListedWorkspace, ProjectRuntime};
+ 
+-/// What a project is made of.
+-pub struct ProjectParts {
++/// What a project is made of: built by its scheme (from its configuration by the crates' factories, or given by the
++/// memory scheme) and held whole by the [`Project`].
++pub(crate) struct ProjectParts {
+     /// Where its tasks are kept.
+     pub store: Box<dyn Store>,
+     /// Its version control: none for a project outside one.
+@@ -36,14 +37,12 @@ pub struct ProjectParts {
+ /// A project, as atm-lib works on it: everything goes through its store; changes are recorded as its actor's, at its
+ /// runtime's clock's time.
+ pub struct Project {
+-    store: Box<dyn Store>,
++    parts: ProjectParts,
+     actor: Option<Actor>,
+     /// The atm it runs in: its clock, environment and state folder, and the other projects its workspaces list
+     runtime: Arc<dyn ProjectRuntime>,
+     /// Where its runtime found it; none for a copy of it on another working copy's data
+     address: Option<ProjectAddress>,
+-    vcs: Option<Vcs>,
+-    reviews: Arc<Mutex<dyn ReviewStore + Send>>,
+     config: ProjectConfig,
+     /// Its working copy's top folder, as its configuration says: none for a project nowhere on disk
+     root: Option<PathBuf>,
+@@ -53,19 +52,17 @@ impl Project {
+     /// The project of these parts, as `config` says it is, run in `runtime`, which found it at `address`; with no
+     /// actor (reads need none).
+     #[must_use]
+-    pub fn of_parts(
++    pub(crate) fn of_parts(
+         parts: ProjectParts,
+         config: ProjectConfig,
+         runtime: Arc<dyn ProjectRuntime>,
+         address: Option<ProjectAddress>,
+     ) -> Self {
+         Self {
+-            store: parts.store,
++            parts,
+             actor: None,
+             runtime,
+             address,
+-            vcs: parts.vcs,
+-            reviews: parts.reviews,
+             root: config.root(),
+             config,
+         }
+@@ -98,7 +95,7 @@ impl Project {
+         let parts = ProjectParts {
+             store,
+             vcs: None,
+-            reviews: Arc::clone(&self.reviews),
++            reviews: Arc::clone(&self.parts.reviews),
+         };
+         Self::of_parts(parts, self.config.clone(), self.shared_runtime(), None)
+     }
+@@ -194,12 +191,12 @@ impl Project {
+     /// Its store.
+     #[must_use]
+     pub fn store(&self) -> &dyn Store {
+-        self.store.as_ref()
++        self.parts.store.as_ref()
+     }
+ 
+     /// Its store, to change.
+     pub fn store_mut(&mut self) -> &mut dyn Store {
+-        self.store.as_mut()
++        self.parts.store.as_mut()
+     }
+ 
+     /// Change the task data under its lock, as the store's `change` does, and give back what `change` returned
+@@ -210,7 +207,7 @@ impl Project {
+     /// As the store's `change`: the lock, the files, `change`'s own error or the one it deferred.
+     pub fn change<T>(&mut self, mut change: impl FnMut(&mut ChangeData) -> Result<T>) -> Result<T> {
+         let mut out = None;
+-        self.store.change(&mut |work: &mut ChangeData| {
++        self.parts.store.change(&mut |work: &mut ChangeData| {
+             out = Some(change(work)?);
+             Ok(())
+         })?;
+@@ -223,13 +220,13 @@ impl Project {
+     /// Its version control: none for a project outside one.
+     #[must_use]
+     pub fn vcs(&self) -> Option<Vcs> {
+-        self.vcs.clone()
++        self.parts.vcs.clone()
+     }
+ 
+     /// Its review store, shared by everything that reads or writes its reviews.
+     #[must_use]
+     pub fn review_store(&self) -> Arc<Mutex<dyn ReviewStore + Send>> {
+-        Arc::clone(&self.reviews)
++        Arc::clone(&self.parts.reviews)
+     }
+ }
+ 
+diff --git a/crates/atm-lib/src/project/references.rs b/crates/atm-lib/src/project/references.rs
+index efd93f42..7faffd51 100644
+--- a/crates/atm-lib/src/project/references.rs
++++ b/crates/atm-lib/src/project/references.rs
+@@ -15,12 +15,12 @@ impl Project {
+     pub fn resolve_task(&self, reference: &str) -> Result<String> {
+         // `~ATM-538`, as atm printed a provisional key before ADR-009, is the key (ATM-594)
+         let reference = atm_common::keys::without_draft_mark(reference);
+-        let record = self.store.record()?;
++        let record = self.store().record()?;
+         if !atm_common::keys::keys_format(record) {
+             return Ok(reference.to_string());
+         }
+         // Read where it is, never copied (ATM-708)
+-        let archive = self.store.list_archived()?;
++        let archive = self.store().list_archived()?;
+         let found = atm_common::keys::resolve(record, &archive, reference)?;
+         Ok(found.task.id().unwrap_or(reference).to_string())
+     }
+@@ -32,11 +32,11 @@ impl Project {
+     /// As [`Project::resolve_task`]; no such working task (saying when it is archived).
+     pub fn working_task(&self, reference: &str) -> Result<String> {
+         let id = self.resolve_task(reference)?;
+-        if self.store.get_task(&id)?.is_some() {
++        if self.store().get_task(&id)?.is_some() {
+             return Ok(id);
+         }
+         let archived = self
+-            .store
++            .store()
+             .list_archived()?
+             .iter()
+             .any(|t| t.id() == Some(id.as_str()));
+@@ -63,7 +63,7 @@ impl Project {
+         match self.resolve_task(reference) {
+             Ok(id) => Ok(id),
+             Err(e) => {
+-                if !atm_common::keys::keys_format(self.store.record()?) {
++                if !atm_common::keys::keys_format(self.store().record()?) {
+                     return Err(e);
+                 }
+                 if atm_common::ids::valid_task_uuid(reference) {
+@@ -104,7 +104,7 @@ impl Project {
+     #[must_use]
+     pub fn task_key(&self, task: &atm_common::Task) -> String {
+         let id = || task.id().unwrap_or_default().to_string();
+-        self.store
++        self.store()
+             .record()
+             .ok()
+             .and_then(|record| atm_common::keys::key_of(record, task))
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index df8b16de..ae11fd78 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -525,9 +525,10 @@ the atm that opened it.
+   atm-review's `open::open(config, clock)` (`ReviewStoreKind::Folder`: the task folder's `reviews/`, stamped by the
+   runtime's clock). A kind is the default when its key is missing. atm-db's `folder_config(folder)` is the file
+   scheme's reading of a folder: the project at or above it (the task folder's checks), its config file, its root.
+-- `Project` is `ProjectParts` (its store, its version control, its review store: every project has one), its
+-  `ProjectConfig`, the `ProjectRuntime` it runs in and the address it was found at. `Project::open(config, runtime,
+-  address, tolerant)` builds the parts by the factories; `Project::of_parts` is given them (the memory scheme). Gone:
++- `Project` holds its `ProjectParts` whole (its store, its version control, its review store: every project has
++  one; crate-private, CR-291), its `ProjectConfig`, the `ProjectRuntime` it runs in and the address it was found at.
++  `Project::open(config, runtime, address, tolerant)` builds the parts by the factories; `Project::of_parts`
++  (crate-private) is given them (the memory scheme; `on_store`, another working copy's data). Gone:
+   `Project::new`, `with_store`, `with_clock`, `with_environment`, `with_vcs`, `with_reviews`, `open(folder)`,
+   `open_tolerant`, `AtmRuntime::of_project`, `reviews::folder`.
+ - `ProjectRuntime` (atm-lib `project/runtime.rs`): what a project has of its atm: its clock, environment and state

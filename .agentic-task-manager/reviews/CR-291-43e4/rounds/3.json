@@ -1,0 +1,35 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "commits",
+    "base": "91daae76640ef8671871f303d839ce97661a4634",
+    "head": "1f68268e69d2671201d45155313fb25ff0bc66e1",
+    "commits": [
+      "1f68268e69d2671201d45155313fb25ff0bc66e1"
+    ]
+  },
+  "files": [
+    {
+      "path": "crates/atm-lib/src/lib.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/project.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/project/references.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/atm-918-handoff.md",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-10T18:35:47Z"
+}

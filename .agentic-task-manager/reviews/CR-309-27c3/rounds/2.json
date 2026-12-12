@@ -1,0 +1,32 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "20606e7c8afe1b0bdebc0fa4b8a67742ff3459cf",
+    "head": "58829ba0c1f7d7391680486882be0d703e9939d3"
+  },
+  "files": [
+    {
+      "path": "Makefile.toml",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "docs/atm-918-handoff.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/coverage/floors.json",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "tests/coverage/report.mjs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-11T04:02:51Z"
+}

@@ -1,0 +1,35 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "commits",
+    "base": "fa70d9a7317bf7e40bb9f42ca6d91423db6cadff",
+    "head": "93aa72bd0b3e9b99d3d2044d78aa12ccc0811fea",
+    "commits": [
+      "93aa72bd0b3e9b99d3d2044d78aa12ccc0811fea"
+    ]
+  },
+  "files": [
+    {
+      "path": "crates/atm-common/src/clock.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/reviews/commands/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-lib/src/workspaces/listing/tests.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-review/src/memory.rs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-10T16:36:45Z"
+}

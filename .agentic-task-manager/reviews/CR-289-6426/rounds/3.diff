@@ -1,0 +1,504 @@
+diff --git a/app/src-tauri/src/commands/state.rs b/app/src-tauri/src/commands/state.rs
+index 57531784..b412dc72 100644
+--- a/app/src-tauri/src/commands/state.rs
++++ b/app/src-tauri/src/commands/state.rs
+@@ -8,7 +8,6 @@ use crate::badge::BadgeTracker;
+ use crate::links::Links;
+ use crate::menu::Menus;
+ use crate::session::Session;
+-use atm_lib::agents::UserFolders;
+ use atm_lib::query::Filters;
+ use atm_lib::{OnChange, Subscription, Workspaces};
+ use serde::{Deserialize, Serialize};
+@@ -23,13 +22,11 @@ struct LiveSubscription {
+     _subscription: Subscription,
+ }
+ 
+-/// What every command shares: the user's workspaces, opened when the app starts, the user's folders the agents'
+-/// skills are installed in, the live subscriptions (each its window's, T-511), the links for each window's page, and
++/// What every command shares: the user's workspaces, opened when the app starts (and the atm they run in, with the
++/// agents' harnesses), the live subscriptions (each its window's, T-511), the links for each window's page, and
+ /// which window is in front.
+ pub struct AppState {
+     pub(super) workspaces: Workspaces,
+-    /// Where the agents' skills are read and installed (the user's home and atm's state folder)
+-    pub(super) folders: UserFolders,
+     subscriptions: Mutex<HashMap<u32, LiveSubscription>>,
+     next: AtomicU32,
+     /// The deep links the app was opened with (T-459), and each new window's first page
+@@ -47,14 +44,11 @@ pub struct AppState {
+ }
+ 
+ impl AppState {
+-    /// The app's state on `workspaces`, its commands' now from their runtime's clock, the agents' skills in the user's
+-    /// folders as that runtime has them (its environment's home, its configuration's state folder).
++    /// The app's state on `workspaces`: its commands' now from their runtime's clock, the agents' harnesses theirs.
+     #[must_use]
+     pub fn new(workspaces: Workspaces) -> Self {
+-        let folders = UserFolders::of(workspaces.runtime());
+         Self {
+             workspaces,
+-            folders,
+             subscriptions: Mutex::new(HashMap::new()),
+             next: AtomicU32::new(1),
+             links: Links::default(),
+diff --git a/app/src-tauri/src/commands/windows.rs b/app/src-tauri/src/commands/windows.rs
+index 33610417..3c90db38 100644
+--- a/app/src-tauri/src/commands/windows.rs
++++ b/app/src-tauri/src/commands/windows.rs
+@@ -84,11 +84,13 @@ pub async fn subscribe_working_copy<R: Runtime>(
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn agents_status(state: State<'_, AppState>) -> Result<Json, AppError> {
+-    Ok(Json(json!(atm_lib::agents::skills_status(
+-        &state.folders,
+-        None,
+-        atm_common::VERSION
+-    ))))
++    Ok(Json(json!(
++        state
++            .workspaces
++            .runtime()
++            .harnesses()
++            .status(None, atm_common::VERSION)
++    )))
+ }
+ 
+ /// `atm agents install --harness <harness>` (T-458): this version's skills where the harness reads the user's, the
+@@ -100,8 +102,7 @@ pub async fn agents_status(state: State<'_, AppState>) -> Result<Json, AppError>
+ #[tauri::command]
+ #[specta::specta]
+ pub async fn connect_agents(state: State<'_, AppState>, harness: String) -> Result<Json, AppError> {
+-    let installed = atm_lib::agents::install_skills(
+-        &state.folders,
++    let installed = state.workspaces.runtime().harnesses().install(
+         Some(&harness),
+         None,
+         false,
+diff --git a/crates/atm-cli/src/commands.rs b/crates/atm-cli/src/commands.rs
+index 9f2567bf..adef0262 100644
+--- a/crates/atm-cli/src/commands.rs
++++ b/crates/atm-cli/src/commands.rs
+@@ -145,14 +145,6 @@ impl<'a> WorkingFolder<'a> {
+         Ok(self.project.insert(project))
+     }
+ 
+-    /// The user's folders atm installs skills in, as the atm it runs in has them (a unit test's, of memory parts).
+-    ///
+-    /// # Errors
+-    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
+-    pub fn user_folders(&self) -> atm_common::Result<atm_lib::agents::UserFolders> {
+-        Ok(atm_lib::agents::UserFolders::of(self.runtime()?))
+-    }
+-
+     /// The user's workspaces: its runtime's (a unit test's own state folder, clock and environment).
+     ///
+     /// # Errors
+diff --git a/crates/atm-cli/src/commands/agents.rs b/crates/atm-cli/src/commands/agents.rs
+index 19b436d8..ca9ea32f 100644
+--- a/crates/atm-cli/src/commands/agents.rs
++++ b/crates/atm-cli/src/commands/agents.rs
+@@ -4,9 +4,7 @@
+ use std::path::{Path, PathBuf};
+ 
+ use atm_common::Result;
+-use atm_lib::agents::{
+-    FolderSkills, SkillAction, install_skills, project_folder, skills_status, uninstall_skills,
+-};
++use atm_lib::agents::{FolderSkills, SkillAction, project_folder};
+ use clap::{Args, Subcommand};
+ use serde_json::json;
+ 
+@@ -202,7 +200,6 @@ fn status_lines(f: &FolderSkills) -> Vec<String> {
+ /// An unknown harness; a folder or file that can't be written or removed.
+ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+     let version = atm_common::VERSION;
+-    let folders = folder.user_folders()?;
+     match command {
+         AgentsCommand::Hooks { action } => run_hooks(action, ctx, folder),
+         AgentsCommand::Install {
+@@ -211,8 +208,7 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             copy,
+         } => {
+             let project = project_dir(&scope, folder)?;
+-            let result = install_skills(
+-                &folders,
++            let result = folder.runtime()?.harnesses().install(
+                 harness.as_deref(),
+                 project.as_deref(),
+                 copy,
+@@ -243,7 +239,11 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             Ok(u8::from(!result.refused.is_empty()))
+         }
+         AgentsCommand::Status { scope } => {
+-            let report = skills_status(&folders, project_dir(&scope, folder)?.as_deref(), version);
++            let project = project_dir(&scope, folder)?;
++            let report = folder
++                .runtime()?
++                .harnesses()
++                .status(project.as_deref(), version);
+             if ctx.json {
+                 print_json(&json!(report));
+                 return Ok(0);
+@@ -253,11 +253,11 @@ pub fn run(command: AgentsCommand, ctx: Context, folder: &mut WorkingFolder) ->
+             Ok(0)
+         }
+         AgentsCommand::Uninstall { harness, scope } => {
+-            let removed = uninstall_skills(
+-                &folders,
+-                harness.as_deref(),
+-                project_dir(&scope, folder)?.as_deref(),
+-            )?;
++            let project = project_dir(&scope, folder)?;
++            let removed = folder
++                .runtime()?
++                .harnesses()
++                .uninstall(harness.as_deref(), project.as_deref())?;
+             if ctx.json {
+                 print_json(&json!({"removed": removed}));
+             } else if removed.is_empty() {
+diff --git a/crates/atm-lib/src/agents.rs b/crates/atm-lib/src/agents.rs
+index 6e99c767..71bcb15c 100644
+--- a/crates/atm-lib/src/agents.rs
++++ b/crates/atm-lib/src/agents.rs
+@@ -16,11 +16,8 @@ mod install;
+ mod record;
+ mod status;
+ 
+-pub use install::{
+-    RefusedFolder, SkillAction, SkillCopy, SkillInstallReport, WrittenSkill, install_skills,
+-    uninstall_skills,
+-};
+-pub use status::{FolderSkills, HarnessPresence, PlacedSkill, SkillState, skills_status};
++pub use install::{RefusedFolder, SkillAction, SkillCopy, SkillInstallReport, WrittenSkill};
++pub use status::{FolderSkills, HarnessPresence, PlacedSkill, SkillState};
+ 
+ use std::path::{Path, PathBuf};
+ 
+@@ -31,22 +28,38 @@ use serde::{Serialize, Serializer};
+ 
+ use crate::project::{Project, ProjectRuntime};
+ 
+-/// A user's folders atm installs skills in: their home folder, where the harnesses read the user's skills and leave
+-/// their traces, and atm's state folder, where atm keeps its copies and the record of what it wrote.
++/// The user's agent harnesses, as the atm it runs in has them ([`crate::AtmRuntime::harnesses`]): what atm installs
++/// its skills for, uninstalls them from and reports on ([`Harnesses::install`], [`Harnesses::uninstall`],
++/// [`Harnesses::status`]). Where they are is theirs to know: the harnesses read skill folders in the user's home, and
++/// atm keeps its copies and the record of what it wrote in its state folder; no caller is given a folder.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+-pub struct UserFolders {
+-    /// The user's home folder.
+-    pub home: PathBuf,
+-    /// atm's state folder.
+-    pub state: PathBuf,
++pub struct Harnesses {
++    folders: UserFolders,
+ }
+ 
+-impl UserFolders {
+-    /// The folders of the user atm runs for, as `runtime` has them (ATM-918: a unit test's runtime is one of memory
+-    /// parts, so the test never reads or writes the user's): its environment's `HOME`, else the user's home folder (as
+-    /// `in_home` names one it can't find: `~`), and its state folder, as atm's configuration says.
++impl Harnesses {
++    /// The harnesses of the user `runtime` runs for (a unit test's runtime is one of memory parts, so the test never
++    /// reads or writes the user's).
+     #[must_use]
+-    pub fn of(runtime: &dyn ProjectRuntime) -> Self {
++    pub(crate) fn of(runtime: &dyn ProjectRuntime) -> Self {
++        Self {
++            folders: UserFolders::of(runtime),
++        }
++    }
++}
++
++/// Where the harnesses are, for [`Harnesses`] alone: the user's home folder, where the harnesses read the user's skills
++/// and leave their traces, and atm's state folder, where atm keeps its copies and the record of what it wrote.
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct UserFolders {
++    home: PathBuf,
++    state: PathBuf,
++}
++
++impl UserFolders {
++    /// As `runtime` has them: its environment's `HOME`, else the user's home folder (as `in_home` names one it can't
++    /// find: `~`), and its state folder, as atm's configuration says.
++    fn of(runtime: &dyn ProjectRuntime) -> Self {
+         Self {
+             home: runtime
+                 .environment()
+diff --git a/crates/atm-lib/src/agents/install.rs b/crates/atm-lib/src/agents/install.rs
+index fc7b3754..f0472e28 100644
+--- a/crates/atm-lib/src/agents/install.rs
++++ b/crates/atm-lib/src/agents/install.rs
+@@ -11,7 +11,7 @@ use atm_common::{Error, Result};
+ use serde::Serialize;
+ 
+ use super::record::{RecordedSkill, SkillRecord};
+-use super::{SkillFolder, SkillScope, UserFolders, to_install, to_uninstall};
++use super::{Harnesses, SkillFolder, SkillScope, UserFolders, to_install, to_uninstall};
+ 
+ fn io(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
+     move |e| Error::failed(format!("{}: {e}", path.shown()))
+@@ -135,14 +135,40 @@ pub struct RefusedFolder {
+     pub reason: &'static str,
+ }
+ 
+-/// Write the skills for the skill folders and link or copy them there: the user's folders, or `project_dir`'s with a
+-/// project. `harness` names a folder (or a harness that reads it); without it, those installed into by default and
+-/// those whose harnesses are in the user's home folder. Idempotent; a folder in the way that atm didn't write is
+-/// refused, not replaced.
+-///
+-/// # Errors
+-/// `Invalid` for a harness atm doesn't know; a folder or file that can't be written.
+-pub fn install_skills(
++impl Harnesses {
++    /// Write the skills for the skill folders and link or copy them there: the user's folders, or `project_dir`'s with a
++    /// project. `harness` names a folder (or a harness that reads it); without it, those installed into by default and
++    /// those whose harnesses are in the user's home folder. Idempotent; a folder in the way that atm didn't write is
++    /// refused, not replaced.
++    ///
++    /// # Errors
++    /// `Invalid` for a harness atm doesn't know; a folder or file that can't be written.
++    pub fn install(
++        &self,
++        harness: Option<&str>,
++        project_dir: Option<&Path>,
++        copy: bool,
++        version: &str,
++    ) -> Result<SkillInstallReport> {
++        install_skills(&self.folders, harness, project_dir, copy, version)
++    }
++
++    /// Remove what install wrote in the skill folders (and, with a project, only that project's): the links or copies,
++    /// and the user's copies in atm's folder. Returns the paths removed.
++    ///
++    /// # Errors
++    /// `Invalid` for a harness atm doesn't know; something that can't be removed.
++    pub fn uninstall(
++        &self,
++        harness: Option<&str>,
++        project_dir: Option<&Path>,
++    ) -> Result<Vec<String>> {
++        uninstall_skills(&self.folders, harness, project_dir)
++    }
++}
++
++/// [`Harnesses::install`], in its folders.
++pub(super) fn install_skills(
+     folders: &UserFolders,
+     harness: Option<&str>,
+     project_dir: Option<&Path>,
+@@ -218,12 +244,8 @@ pub fn install_skills(
+     Ok(SkillInstallReport { written, refused })
+ }
+ 
+-/// Remove what install wrote in the skill folders (and, with a project, only that project's): the links or copies, and
+-/// the user's copies in atm's folder. Returns the paths removed.
+-///
+-/// # Errors
+-/// `Invalid` for a harness atm doesn't know; something that can't be removed.
+-pub fn uninstall_skills(
++/// [`Harnesses::uninstall`], in its folders.
++fn uninstall_skills(
+     folders: &UserFolders,
+     harness: Option<&str>,
+     project_dir: Option<&Path>,
+diff --git a/crates/atm-lib/src/agents/status.rs b/crates/atm-lib/src/agents/status.rs
+index 79ddddb8..b6498d8f 100644
+--- a/crates/atm-lib/src/agents/status.rs
++++ b/crates/atm-lib/src/agents/status.rs
+@@ -10,7 +10,7 @@ use serde::{Serialize, Serializer};
+ 
+ use super::install::{is_link, lexists, read_skill};
+ use super::record::{RecordedSkill, SkillRecord};
+-use super::{AgentHarness, SKILL_FOLDERS, SkillFolder, SkillScope, UserFolders};
++use super::{AgentHarness, Harnesses, SKILL_FOLDERS, SkillFolder, SkillScope, UserFolders};
+ 
+ /// A skill folder in one scope, and what is there (`atm agents status`). `--json` serves it as atm always has, for the
+ /// dashboard and the app: `{harness, label, detected, scope, folder, version, skills, tools, duplicates}`, the folder
+@@ -137,9 +137,16 @@ fn state_of(
+     }
+ }
+ 
+-/// Per skill folder and scope, the user's and with `project_dir` that project's: where it is and what is there.
+-#[must_use]
+-pub fn skills_status(
++impl Harnesses {
++    /// Per skill folder and scope, the user's and with `project_dir` that project's: where it is and what is there.
++    #[must_use]
++    pub fn status(&self, project_dir: Option<&Path>, version: &str) -> Vec<FolderSkills> {
++        skills_status(&self.folders, project_dir, version)
++    }
++}
++
++/// [`Harnesses::status`], in its folders.
++fn skills_status(
+     folders: &UserFolders,
+     project_dir: Option<&Path>,
+     version: &str,
+diff --git a/crates/atm-lib/src/agents/status/tests.rs b/crates/atm-lib/src/agents/status/tests.rs
+index d187aa5b..b96ef27c 100644
+--- a/crates/atm-lib/src/agents/status/tests.rs
++++ b/crates/atm-lib/src/agents/status/tests.rs
+@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
+ use atm_common::skills::SKILLS;
+ use serde_json::json;
+ 
+-use super::super::install_skills;
++use super::super::install::install_skills;
+ use super::super::tests::folders;
+ use super::{FolderSkills, SkillState, skills_status};
+ use atm_common::test_dir::TestDir;
+diff --git a/crates/atm-lib/src/agents/tests.rs b/crates/atm-lib/src/agents/tests.rs
+index 865c8f0a..ce614b1c 100644
+--- a/crates/atm-lib/src/agents/tests.rs
++++ b/crates/atm-lib/src/agents/tests.rs
+@@ -153,16 +153,18 @@ fn every_harness_id_is_unique_and_no_folder_is_written_twice_for_a_project() {
+     }
+ }
+ 
++/// A runtime's harnesses are in the home its environment names, else the user's, and keep atm's copies and record in
++/// its state folder
+ #[test]
+-fn the_users_folders_are_the_home_its_runtimes_environment_names_else_the_users_and_its_state_folder()
+- {
++fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and_its_state_folder()
++{
+     let in_env = |vars: &[(&str, &str)]| {
+-        UserFolders::of(
+-            &crate::runtime::MemoryRuntime::default()
+-                .in_environment(atm_common::environment::FakeEnvironment::of(vars))
+-                .with_state_dir(Path::new("/s"))
+-                .runtime(),
+-        )
++        crate::runtime::MemoryRuntime::default()
++            .in_environment(atm_common::environment::FakeEnvironment::of(vars))
++            .with_state_dir(Path::new("/s"))
++            .runtime()
++            .harnesses()
++            .folders
+     };
+     let folders = in_env(&[("HOME", "/h")]);
+     assert_eq!(folders.home, Path::new("/h"));
+@@ -174,3 +176,38 @@ fn the_users_folders_are_the_home_its_runtimes_environment_names_else_the_users_
+         atm_common::home::home_dir().unwrap_or_else(|| Path::new("~").to_path_buf())
+     );
+ }
++
++/// What a runtime's harnesses install, they report and uninstall: in the test's own home and state folders
++#[test]
++fn a_runtimes_harnesses_install_report_and_uninstall_in_its_folders() {
++    let dir = TestDir::new();
++    let home = dir.path().join("home");
++    let harnesses = crate::runtime::MemoryRuntime::default()
++        .in_environment(atm_common::environment::FakeEnvironment::of(&[(
++            "HOME",
++            home.to_str().unwrap(),
++        )]))
++        .with_state_dir(dir.path())
++        .runtime()
++        .harnesses();
++    assert_eq!(harnesses.folders, folders(&dir));
++    let report = harnesses
++        .install(Some("claude"), None, false, "1.0")
++        .unwrap();
++    assert_eq!(report.written.len(), SKILLS.len());
++    assert!(home.join(".claude/skills").join(SKILLS[0].name).exists());
++    let status = harnesses.status(None, "1.0");
++    let claude = status
++        .iter()
++        .find(|f| f.folder.id == "claude" && f.scope == SkillScope::User)
++        .unwrap();
++    assert!(
++        claude
++            .skills
++            .iter()
++            .all(|s| s.state == super::SkillState::Linked)
++    );
++    let removed = harnesses.uninstall(Some("claude"), None).unwrap();
++    assert_eq!(removed.len(), SKILLS.len());
++    assert!(!home.join(".claude/skills").join(SKILLS[0].name).exists());
++}
+diff --git a/crates/atm-lib/src/runtime.rs b/crates/atm-lib/src/runtime.rs
+index ca0709f2..3b8ecf89 100644
+--- a/crates/atm-lib/src/runtime.rs
++++ b/crates/atm-lib/src/runtime.rs
+@@ -130,6 +130,13 @@ impl AtmRuntime {
+         Workspaces::of(self.clone())
+     }
+ 
++    /// The user's agent harnesses, which atm installs its skills for: theirs as its environment and configuration have
++    /// them (a test's runtime, the test's own).
++    #[must_use]
++    pub fn harnesses(&self) -> crate::agents::Harnesses {
++        crate::agents::Harnesses::of(self)
++    }
++
+     /// The project at `address`, opened by its scheme in this runtime: on this clock and environment and with this
+     /// state folder; with `tolerant`, a malformed task file is read as far as it can be (to show it).
+     ///
+diff --git a/docs/atm-918-abstractions.comp.md b/docs/atm-918-abstractions.comp.md
+index c74600be..02a867f9 100644
+--- a/docs/atm-918-abstractions.comp.md
++++ b/docs/atm-918-abstractions.comp.md
+@@ -220,6 +220,6 @@ flowchart TB
+   document, and a task file's raw JSON in the migrations and merge drivers, keep the word); the docs say how the front
+   ends are unit-tested. On the way, `atm agents` takes the user's folders from its project's environment when it has
+   one, so its unit tests keep atm's record of installed skills in their own state folder, never the user's (since
+-  CR-289, from the runtime it runs in: `UserFolders::of`, the app's too).
++  CR-289, the runtime's `Harnesses`, which know their folders; the app's too).
+ - **Next:** unit coverage, every case checked, with the coverage and timing report; then the code review.
+ - **Then:** the rename, the docs, coverage and the review.
+diff --git a/docs/atm-918-handoff.md b/docs/atm-918-handoff.md
+index 4cddcb98..aa145938 100644
+--- a/docs/atm-918-handoff.md
++++ b/docs/atm-918-handoff.md
+@@ -441,12 +441,15 @@ Decided with the user, case by case:
+   store tells its listeners as it is written) until its own window ends it, another window unable to; each refusal
+   (no such workspace or project, an ID that isn't one, a working copy not in git or with no folder to watch) keeping
+   nothing; a window's links waiting for its page; the agents' skills read and installed.
+-  - `AppState::new(workspaces)`: the user's folders the agents' skills are read from and installed in
+-    (`UserFolders`) are the state's, as its workspaces' runtime has them (`UserFolders::of(runtime)`: its
+-    environment's `HOME`, its configuration's state folder; CR-289), a `TestDir`'s in the tests. Before, the two
+-    commands read the user's own folders, so no test could run `connect_agents` for a harness atm knows. The CLI's
+-    `atm agents` takes them from its `WorkingFolder`'s runtime the same way (`UserFolders::of_user` and `of_project`
+-    are gone).
++  - The agents' harnesses are the runtime's (CR-289, the user's decision: `Harnesses` from the runtime, no trait):
++    `AtmRuntime::harnesses()` gives the user's `Harnesses`, whose `install`, `uninstall` and `status` are what the
++    front ends call. Where they are (the home folder the environment's `HOME` names, atm's state folder its
++    configuration names) is theirs to know: `UserFolders` is private to atm-lib's `agents`, and no front end holds a
++    folder (`AppState::new(workspaces)`; the CLI's `atm agents` asks its `WorkingFolder`'s runtime). A test sets
++    `HOME` and the state folder on its runtime (`MemoryRuntime::in_environment`, `with_state_dir`), a `TestDir`'s.
++    Before, the two app commands read the user's own folders, so no test could run `connect_agents` for a harness
++    atm knows. No trait: every harness atm knows reads skill folders, so there is one implementation; a harness that
++    keeps skills elsewhere would be the time for one.
+   - The app's integration tests' state is on their scratch state folder (`state_in`), its home inside it: they no
+     longer read the user's home for the agents' status.
+   - A working copy's watcher on a real folder stays the integration tests' (`commands/integration_tests.rs`).
+@@ -465,8 +468,11 @@ Decided with the user, case by case:
+     and one that reaches its route), the session token, the cross-site test, and the record
+     (`ServerFacts::write_record`, private, and `forget`, which removes only this process's).
+ - Typed strings: the commands' workspace and project IDs are parsed at their edge already; the agents' harness stays
+-  text (`install_skills`' own parameter, the CLI's too), left for ATM-925; the window label is Tauri's.
+-- Behavior: none. The record and the facts are the same; the app reads the same folders in a real run.
++  text (`Harnesses::install`'s own parameter, the CLI's too), left for ATM-925; the window label is Tauri's.
++- Behavior: the record and the facts are the same; the app reads the same folders in a real run. `atm agents
++  install`, `status` and `uninstall` now load atm's configuration (for the harnesses' folders), so one that can't be
++  read stops them, as it stops `atm workspace`; its state folder (`state.dir`) is now where atm keeps the skills'
++  copies and record for them too.
+ - Left: the app's other commands (`reads`, `reviews`, `workspaces`, `inbox`, `timeline`) have no unit tests, only the
+   integration tests' agreement with the REST routes: ATM-918's front-end coverage step.
+ 
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 7928f138..fa796683 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -836,7 +836,7 @@ with only this project open.
+ 
+ **The app's "Connect your agents" button (T-458).** The app's one command that writes outside atm's own folders:
+ `connect_agents(harness)` puts this version's skills where the harness reads the user's (`~/.claude/skills` for
+-Claude Code, `~/.agents/skills` for the tools that share it, `~/.gemini/config/skills` for Antigravity: T-413), through the same atm-lib `install_skills` as `atm agents install`, with its rules (a harness atm knows,
++Claude Code, `~/.agents/skills` for the tools that share it, `~/.gemini/config/skills` for Antigravity: T-413), through the same atm-lib `Harnesses::install` as `atm agents install`, with its rules (a harness atm knows,
+ or `Invalid` before anything is written; a folder in the way that atm didn't write is refused, never replaced; every
+ path written recorded in `agents.json` and listed back). It runs only on the user's click in the dialog; opening it
+ calls only `agents_status`, a read (`app.spec.ts` checks the calls). The main window's capability allows both; a page
