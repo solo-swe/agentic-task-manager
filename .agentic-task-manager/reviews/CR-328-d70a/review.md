@@ -2,12 +2,12 @@
 id = "01a265b1-7931-70d2-8baf-324be8d7d70a"
 number = 328
 title = "Final view no longer flickers on refresh"
-status = "open"
+status = "approved"
 tasks = ["ATM-910"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T15:20:59Z
-updated = 2026-12-11T15:20:59Z
+updated = 2026-12-12T05:02:56Z
 +++
 
 The Final view flickered as the review page read the review again: every few seconds on a live review, and after a reply or a comment.

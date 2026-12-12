@@ -2,12 +2,12 @@
 id = "01a265c3-74b8-777a-87c2-f14d6099c119"
 number = 331
 title = "Customization: the Progress and Activity pills hidden, basic or advanced"
-status = "open"
+status = "approved"
 tasks = ["ATM-906"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T15:40:37Z
-updated = 2026-12-11T15:40:37Z
+updated = 2026-12-12T04:51:57Z
 +++
 
 Customization's **Progress and activity pills** (docs/ui-simplification-design.md §5.3): how the two at the right of the header show.

@@ -11732,9 +11732,9 @@
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:34:43Z",
+      "updated_at": "2026-12-12T04:59:23Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11757,15 +11757,22 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:34:43Z",
-      "review_state": "waiting",
+      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-11T15:34:43Z",
           "kind": "review",
           "text": "CR-330: Customization: the chips task cards show, their order and look",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T04:59:23Z",
+          "kind": "rejection",
+          "text": "CR-330 round 1: 1 open comment",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-12T04:59:23Z"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0e70c94259",
@@ -11785,9 +11792,9 @@
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:40:37Z",
+      "updated_at": "2026-12-12T04:51:57Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11810,15 +11817,22 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:40:37Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-11T15:40:37Z",
           "kind": "review",
           "text": "CR-331: Customization: the Progress and Activity pills hidden, basic or advanced",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T04:51:57Z",
+          "kind": "note",
+          "text": "Approved: in CR-331 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-12T04:51:57Z"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0f1c8eb786",
@@ -11836,9 +11850,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:48:43Z",
+      "updated_at": "2026-12-12T05:01:17Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11870,6 +11884,12 @@
           "kind": "review",
           "text": "CR-332: The web app reaches other workspaces through Configure Workspaces, the leftover selector gone",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T05:01:17Z",
+          "kind": "note",
+          "text": "Approved: in CR-332 (round 1)",
+          "by": "Hakan Serce"
         }
       ],
       "started_at": "2026-12-11T15:40:39Z",
@@ -11882,7 +11902,8 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:48:43Z",
-      "review_state": "waiting"
+      "review_state": "approved",
+      "reviewed_at": "2026-12-12T05:01:17Z"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf1040a120ec",
@@ -12019,9 +12040,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:20:59Z",
+      "updated_at": "2026-12-12T05:02:56Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -12044,15 +12065,22 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:20:59Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-11T15:20:59Z",
           "kind": "review",
           "text": "CR-328: Final view no longer flickers on refresh",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T05:02:56Z",
+          "kind": "note",
+          "text": "Approved: in CR-328 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-12T05:02:56Z"
     },
     {
       "id": "01a24d04-5db9-7459-8e98-7b04d3d12388",
@@ -12073,9 +12101,9 @@
         "dashboard/src/lib/waiting.ts"
       ],
       "created_at": "2026-12-06T20:21:01Z",
-      "updated_at": "2026-12-11T15:57:47Z",
+      "updated_at": "2026-12-12T04:50:27Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -12095,15 +12123,22 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:57:47Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-11T15:57:47Z",
           "kind": "review",
           "text": "CR-334: Waiting times and how long ago in their largest unit",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T04:50:27Z",
+          "kind": "note",
+          "text": "Approved: in CR-334 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-12T04:50:27Z"
     },
     {
       "id": "01a24d86-25c8-71d5-956d-52c49baf6eb7",
@@ -15450,9 +15485,9 @@
       ],
       "files": [],
       "created_at": "2026-12-11T11:28:13Z",
-      "updated_at": "2026-12-11T23:22:06Z",
+      "updated_at": "2026-12-12T04:53:45Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -15472,15 +15507,22 @@
         }
       ],
       "review_requested_at": "2026-12-11T23:22:06Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-11T23:22:06Z",
           "kind": "review",
           "text": "CR-335: One layout in the app: the sidebar with its Projects rows, no New Tab, Try minimal for earlier users",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T04:53:45Z",
+          "kind": "note",
+          "text": "Approved: in CR-335 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-12T04:53:45Z"
     },
     {
       "id": "01a265a1-fb81-7292-900a-aa196c94c098",

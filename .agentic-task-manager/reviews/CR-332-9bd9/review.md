@@ -2,12 +2,12 @@
 id = "01a265ca-db95-778e-992b-98c244089bd9"
 number = 332
 title = "The web app reaches other workspaces through Configure Workspaces, the leftover selector gone"
-status = "open"
+status = "approved"
 tasks = ["ATM-907"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T15:48:43Z
-updated = 2026-12-11T15:48:43Z
+updated = 2026-12-12T05:01:17Z
 +++
 
 The web app reaches another workspace through **Configure Workspaces…**, as docs/ui-simplification-design.md §4 says. It no longer has a selector beside the chevron.

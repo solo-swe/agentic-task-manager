@@ -2,12 +2,12 @@
 id = "01a265d3-2957-7159-96a5-97697b422e36"
 number = 334
 title = "Waiting times and how long ago in their largest unit"
-status = "open"
+status = "approved"
 tasks = ["ATM-911"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T15:57:47Z
-updated = 2026-12-11T15:57:47Z
+updated = 2026-12-12T04:50:26Z
 +++
 
 **Elapsed times in one unit, the largest one**, rounded down:

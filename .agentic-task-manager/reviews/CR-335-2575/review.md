@@ -2,12 +2,12 @@
 id = "01a26769-f191-7713-9a93-081ecd9c2575"
 number = 335
 title = "One layout in the app: the sidebar with its Projects rows, no New Tab, Try minimal for earlier users"
-status = "open"
+status = "approved"
 tasks = ["ATM-961"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T23:22:06Z
-updated = 2026-12-11T23:22:06Z
+updated = 2026-12-12T04:53:45Z
 +++
 
 One layout in the app, the sidebar with its Projects rows (ATM-961).
