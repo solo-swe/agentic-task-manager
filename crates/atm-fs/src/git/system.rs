@@ -28,6 +28,10 @@ impl GitCommands for SystemGit {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .stdin(input.map_or_else(Stdio::null, |_| Stdio::piped()));
+        // CREATE_NO_WINDOW: git is a console program, and Windows opens a window for one started by a program with no
+        // console of its own (the dashboard's server, the app) unless told not to (ATM-990)
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let mut child = command.spawn().ok()?;
         if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
             pipe.write_all(input).ok()?;

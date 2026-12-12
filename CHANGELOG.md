@@ -165,6 +165,10 @@ atm's stored records and strings typed, and per-user state in stores.
 
 ### Fixed
 
+- **No console windows on Windows** (ATM-990): the dashboard (its server runs detached, with no console) and the app
+  opened a console window for every git atm ran, several a refresh. Git is now started with `CREATE_NO_WINDOW`. The
+  repository check `no-console-windows.test.ts` lists where atm starts a process and fails when one doesn't tell
+  Windows to give it no window (CI can't see one: its tests run in a console the child shares).
 - **The app formats Markdown after a CompMD update** (ATM-966): a review's description could show _Shown as written:
   the formatting couldn't load (Cross-origin script load denied…)_. The app embedded whichever CompMD runtime the
   dashboard's `dist/` held, so a page built alone (`build:page`, or `cargo tauri dev`'s `watch:page`) after ATM-965's
