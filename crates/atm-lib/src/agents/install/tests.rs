@@ -4,7 +4,6 @@
 
 use std::path::Path;
 
-use atm_common::PathText;
 use atm_common::skills::SKILLS;
 use serde_json::{Value, json};
 
@@ -147,17 +146,16 @@ fn a_folder_atm_didnt_write_is_left_alone() {
     std::fs::create_dir_all(&theirs).unwrap();
     std::fs::write(theirs.join("SKILL.md"), "someone else's").unwrap();
     let report = install_skills(&f, Some("claude"), None, false, "1.0").unwrap();
-    // As atm shows a path, `/` between its parts on every platform
     assert_eq!(
         report.refused,
         [RefusedFolder {
-            path: theirs.shown(),
+            path: theirs.to_string_lossy().into_owned(),
             reason: "is there already, and atm didn't put it there"
         }]
     );
     assert_eq!(
         json!(report.refused[0]),
-        json!({"path": theirs.shown(), "reason": "is there already, and atm didn't put it there"})
+        json!({"path": theirs.to_string_lossy(), "reason": "is there already, and atm didn't put it there"})
     );
     assert_eq!(
         std::fs::read_to_string(theirs.join("SKILL.md")).unwrap(),
@@ -183,7 +181,7 @@ fn uninstalling_removes_only_what_was_recorded_for_the_scope_asked() {
     assert!(
         removed
             .iter()
-            .all(|p| p.starts_with(&format!("{}/", project.shown())))
+            .all(|p| p.starts_with(&project.to_string_lossy().to_string()))
     );
     assert!(
         f.home.join(".claude/skills").join(SKILLS[0].name).exists(),

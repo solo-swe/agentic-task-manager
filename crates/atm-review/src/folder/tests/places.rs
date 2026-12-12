@@ -2,7 +2,7 @@
 //! over the working copies given (the task store lists them), its folder, a review it can't read named by why, and its
 //! watch. git's answers are given; asking git is atm-fs's (its integration tests).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::super::{FileStore, WorkingCopyFolder, list_everywhere};
 use super::folders::new_review;
@@ -23,12 +23,10 @@ fn in_git_the_counter_is_in_the_clones_common_folder_and_outside_it_in_the_revie
         store.counter_dir_in(Some(".git")),
         dir.path().join(".git").join("atm").join("reviews")
     );
-    // A linked worktree's common folder is the main checkout's, named from here (absolute on every platform: on
-    // Windows `/work` has no drive, and the join keeps the project's, ATM-988)
-    let main = std::env::temp_dir().join("work").join("main").join(".git");
+    // A linked worktree's common folder is the main checkout's, named from here
     assert_eq!(
-        store.counter_dir_in(Some(&main.display().to_string())),
-        main.join("atm").join("reviews")
+        store.counter_dir_in(Some("/work/main/.git")),
+        PathBuf::from("/work/main/.git/atm/reviews")
     );
     assert_eq!(store.counter_dir_in(None), store.folder());
     assert_eq!(

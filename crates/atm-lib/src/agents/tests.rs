@@ -90,9 +90,8 @@ fn an_install_takes_the_default_folders_and_those_whose_harnesses_are_found() {
 
 #[test]
 fn a_folder_is_the_users_in_the_home_folder_or_a_projects_unless_another_is_the_same_there() {
-    // Absolute on every platform (`/work/p` isn't on Windows, where a project's folder would be made so)
-    let root = std::env::temp_dir();
-    let (home, project) = (&root.join("home"), &root.join("work").join("p"));
+    let home = Path::new("/home/u");
+    let project = Path::new("/work/p");
     assert_eq!(
         folder("claude").place(None, home),
         Some((home.join(".claude/skills"), SkillScope::User))
