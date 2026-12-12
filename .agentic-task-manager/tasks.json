@@ -8852,9 +8852,9 @@
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-03T01:11:41Z",
+      "updated_at": "2026-12-11T23:55:48Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Workspaces and Designs",
@@ -8876,7 +8876,15 @@
       "questions": [
         "Diagrams draw in CompMD’s strict cross-origin frames: atm can’t read their SVG, a double-click or wheel inside one never reaches atm, and moving a frame into a dialog reloads it. Showing one larger needs CompMD: (a) an API to render one component again into the overlay and to hear a double-click on a frame, or (b) CompMD says which source lines a frame came from, so atm renders that block again through CompMD. Which, or wait on a CompMD feature?"
       ],
-      "blocked_at": "2026-12-02T09:03:10Z"
+      "blocked_at": "2026-12-02T09:03:10Z",
+      "notes": [
+        {
+          "at": "2026-12-11T23:55:48Z",
+          "kind": "note",
+          "text": "CompMD 0.17.0 gives this itself: a rendered code block (Mermaid, wireframe) and an image box get CompMD’s controls, zoom, fit, pan and Expand (the box over the window), and since 0.18.0 a drawing starts fitted. atm only colors them. Likely skip this task, or narrow it to the double-click. Your call.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a235a7-a970-75b0-9341-c949997df47c",
@@ -11113,7 +11121,7 @@
       "description": "atm shows a document's images as their alt text unless they are relative. A document's images load when it is opened, as in any document viewer or editor, and task text's too.\n\n## Change\n- CompMD's `origins: \"any\"` for the document viewer and for task text.\n- `safeTree` (`dashboard/src/lib/compmd.ts`) stops replacing remote images (Markdown's, references', raw `<img>`) with their text; relative ones keep resolving to the files route.\n- The page's Content-Security-Policy (`atm serve`'s, the app's, the dev server's in `build/security-headers.ts`) lets them load (`img-src` with `https:`).\n- Images inside a pack's components (`card`, `gallery`) load too.\n- `docs/compmd-viewer-design.md` (V5) and the task-text rules (`atm docs tasks`, the create-tasks skill's line on images) say so.\n\n## Security\n`docs/security-architecture.md`: the change to the page's policy and what an image request tells a remote site; the skills' and `docs/agent/` wording changes, so the agent sandbox review (§3.3).\n\n## Tests\nEach case renders its image: a relative image, a remote `https:` one, a reference, raw `<img>`, one in a pack's component; in a document and in a task's description. The CSP tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a243ce-6167-75c5-9799-c1df8a6c6909"
       ],
@@ -11127,7 +11135,7 @@
         "docs/agent/tasks.md"
       ],
       "created_at": "2026-12-05T01:25:28Z",
-      "updated_at": "2026-12-11T23:42:05Z",
+      "updated_at": "2026-12-11T23:55:30Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11158,6 +11166,12 @@
           "kind": "answer",
           "text": "Waiting for the next CompMD release: the sandbox’s `open()` takes a per-view resolver for relative destinations (images, and links and fonts), which the sandbox passes to the renderer and to frame mode. Then atm gives each view one bound to its document’s folder, at the working copy or a review’s revision (a `blob:` URL in the app), and drops its own `localImage` rewrite. Remote images are already CompMD’s, through its image gate (ATM-896). Answer when that CompMD release is out. → CompMD 0.18.0 added it: the sandbox’s open() takes resolve and files per view. atm is on 0.20.0 since ATM-965.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-11T23:55:30Z",
+          "kind": "review",
+          "text": "CR-338: Relative images resolved by each CompMD view: viewer, review sides, task text, app",
+          "by": "claude:04883633"
         }
       ],
       "blocks": [
@@ -11168,7 +11182,16 @@
         }
       ],
       "started_at": "2026-12-11T23:42:05Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "f5490d1e61132bd5013750ec48bc3b7c88726bf8",
+      "code_reviews": [
+        {
+          "id": "01a26788-8632-77a8-a0a7-aea43b2f6aaa",
+          "ref": "CR-338"
+        }
+      ],
+      "review_requested_at": "2026-12-11T23:55:30Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a24562-cb03-7742-8af6-da02d52e5453",
@@ -15551,13 +15574,13 @@
       "description": "Asked by Hakan (2026-12-11): Settings and Customization become **one full tab**, properly laid out, instead of the ⋯ popup (the web app), the sheet (the app) and the Customization dialog.\n\n## What stays small\n- A small menu keeps the **mode switch** (Dark | Light | System) and a **Settings…** item.\n- Settings… opens the Settings page as a tab: in the app, a tab in Open (or the one already open); on the web, the page at its own address.\n\n## The Settings page\nEverything else, in one screen with **sections**, and tabs inside it where a section needs room:\n- **Look:** theme, mode, the document style and text size.\n- **Notifications:** what needs you, on the app's icon and as notifications (the app).\n- **Customization:** the views and their tabs, task cards' chips, the pills, Show everything and Back to the defaults (today's Customization dialog, ATM-903, ATM-905, ATM-906).\n- **Features:** enabling and disabling features.\n- The rest of today's settings: auto-refresh on the web, About, the version.\n\n## Start with a UI mock\nA wireframe of the page in the design doc (`docs/ui-simplification-design.md`, or a short design doc of its own), with the small menu and the page's sections. It is reviewed with the user before any code.\n\n## Then\n- The page's address (a route, `lib/address.ts`), and how it opens and stays a single tab in the app.\n- The ⋯ menu and the app's Settings… (⌘,) open it.\n- The Customization dialog and the settings sheet go.\n\n## Tests\n- Unit and component tests for the page's sections and the small menu.\n- e2e: Settings… opens the tab, each section changes what it says, and the mode switch stays in the menu.\n- Screenshots regenerated in the release task.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_review",
       "dependencies": [
         "01a264dc-5fa5-71c1-9cc8-ee299b4837b6"
       ],
       "files": [],
       "created_at": "2026-12-11T22:51:42Z",
-      "updated_at": "2026-12-11T23:24:43Z",
+      "updated_at": "2026-12-12T02:04:03Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15575,8 +15598,24 @@
           "kind": "note",
           "text": "The mock is docs/settings-page-design.md, in review as CR-336 (opened without the task, which waits on ATM-961’s CR-335). Code starts once the user approves the mock and ATM-961 is done.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T02:04:01Z",
+          "kind": "review",
+          "text": "CR-336: Settings as a page (ATM-964): the mock, to review before any code",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "started_at": "2026-12-12T02:04:00Z",
+      "started_by": "claude:04883633",
+      "code_reviews": [
+        {
+          "id": "01a2676c-3401-7509-98c9-992402283ee3",
+          "ref": "CR-336"
+        }
+      ],
+      "review_requested_at": "2026-12-12T02:04:01Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a26772-25fe-702b-9f99-f3d00a8b39d0",

@@ -150,15 +150,24 @@ window "atm, Settings: Customization" device=desktop:
             list id=project-view:
               item "⠿ ☑ Kanban"
               item "⠿ ☑ Task List"
-              item "⠿ ☑ Code Reviews"
+              item "⠿ ☐ Dependencies"
+              item "⠿ ☐ Overview"
               item "⠿ ☐ Inbox"
+              item "⠿ ☑ Code Reviews"
               item "⠿ ☐ Documents"
+              item "⠿ ☐ Timeline"
+              item "⠿ ☐ Progress"
+              item "⠿ ☐ Agents"
           col fill:
             text "All Projects" bold
             list:
               item "⠿ ☑ Overview"
-              item "⠿ ☐ Board"
+              item "⠿ ☐ Kanban"
+              item "⠿ ☐ Task List"
               item "⠿ ☐ Code Reviews"
+              item "⠿ ☐ Timeline"
+              item "⠿ ☐ Progress"
+              item "⠿ ☐ Agents"
             checkbox "Overview's timeline strip"
         separator
         row justify=end:
@@ -167,6 +176,9 @@ window "atm, Settings: Customization" device=desktop:
 annotation "Dragged by ⠿, or ⌥↑ and ⌥↓; one tab always stays" target="project-view" position=bottom
 ```
 
+- **Views**: every tab each view can have, in the default order: a project's ten and All Projects' seven. A new
+  user's projects show Kanban only and All Projects its Overview only; the mock shows a user who also turned on Task
+  List and Code Reviews.
 - **Task cards**: the chips a card shows (priority, kind, labels, components), in their order, each as text or as
   color, beside a sample card that shows the choice (today's *Task cards* part, ATM-905).
 - **Header**: how the Progress and Activity pills show, hidden, basic or advanced, each with a picture of what it
