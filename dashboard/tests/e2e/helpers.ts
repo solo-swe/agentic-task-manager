@@ -1059,12 +1059,15 @@ export class TasksServer {
       }
       this.requests++;
       const etag = `"v${this.version}"`;
-      if (this.status === 200 && route.request().headers()['if-none-match'] === etag) {
+      const headers = this.status === 200 ? { ETag: etag } : undefined;
+      const body = this.status === 200 ? wrap(this.body ?? '') : (this.body ?? '');
+      // Playwright's WebKit refuses to fulfill a 304 ("Cannot fulfill with redirect status"): there the whole body,
+      // which the page reads as the same data
+      const webkit = this.page.context().browser()?.browserType().name() === 'webkit';
+      if (this.status === 200 && route.request().headers()['if-none-match'] === etag && !webkit) {
         this.notModified++;
         return route.fulfill({ status: 304, headers: { ETag: etag } });
       }
-      const headers = this.status === 200 ? { ETag: etag } : undefined;
-      const body = this.status === 200 ? wrap(this.body ?? '') : (this.body ?? '');
       return route.fulfill({ status: this.status, contentType: 'application/json', body, headers });
     };
     await this.page.route(TASKS_JSON, (route) => answerTasks(route, TASKS_JSON, (body) => body));
