@@ -348,9 +348,10 @@ document in the viewer. So are a project's filters and search (ATM-894, `filter-
 (Overview, Board, List, Dependencies, Progress, Agents), one parameter per value: `?sprint=active` the Sprint filter
 (T-323: `active`, `backlog`, a sprint's name, `all`), `release`, `component`, `type`, `status`, `priority`, `stage`,
 `label` and `agent` the others (`?status=in_review&status=blocked`), `q` the search. They are the tab's: each tab its
-own, Back walks them, a link carries them; a step to another page leaves them behind. Settings, Help, What's new and About are the app's own,
-above every tab, in no address (ATM-697); an older address's `?about` or `?help` opens its dialog and leaves the
-address. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
+own, Back walks them, a link carries them; a step to another page leaves them behind. Settings and Help are pages
+(ATM-964): `/settings/<section>` (`look`, `documents`, `view`, `features`, `notifications`, `general`, `about`) and
+`/help?topic=<topic>`, under `/w/<workspace>/` too; What's new and Connect your agents are dialogs above every tab, in
+no address (ATM-697). An older address's `?about` or `?help` is no longer read. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
 `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`
 and its `diffs` or `comments`, a task under `tasks`, and a document's path under `documents`; any other path gets
 `404`. An old link from before T-429 (`/#project=<id>&view=list&doc=…`) still opens: the page reads the

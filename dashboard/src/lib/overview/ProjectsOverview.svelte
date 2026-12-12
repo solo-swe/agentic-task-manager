@@ -11,9 +11,9 @@
   import { currentAddress, navigate } from '../navigation';
   import BoardProjects from './BoardProjects.svelte';
   import { dashboard } from '../state.svelte';
-  import { OVERVIEW_ICONS, OVERVIEW_LABELS } from '../tabs';
-  import { addTab, rowOf } from '../customization';
-  import { customization } from '../customization.svelte';
+  import { tabEntry } from '../tabs';
+  import { availableView, featureOn, rowOf, tabFeature } from '../customization';
+  import { customization, keepTab as keep } from '../customization.svelte';
   import AllProjectsBoard from './AllProjectsBoard.svelte';
   import AllProjectsList from './AllProjectsList.svelte';
   import AllTimelinePage from '../timeline/AllTimelinePage.svelte';
@@ -33,9 +33,12 @@
   const tab = $derived(dashboard.overviewTab);
   // The page's views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2): those the user's All
   // Projects view shows, in their order (ATM-903, §5.1), and one a link leads to, visiting (§2.3)
-  const row = $derived(rowOf(customization.value.all_projects_view, tab));
-  const tabs = $derived(row.tabs.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] })));
-  const keepTab = (next: OverviewTab) => void customization.change(addTab(customization.value, 'all', next));
+  // The tabs of features turned off are left out (ATM-964); a link to one still visits it
+  const row = $derived(rowOf(availableView(customization.value, 'all', customization.value.all_projects_view), tab));
+  const tabs = $derived(row.tabs.map((id) => tabEntry('all', id)));
+  const keepTab = (next: OverviewTab) => keep('all', next);
+  // The Overview's timeline strip: chosen in View, and only with All Projects' timeline on
+  const strip = $derived(customization.value.timeline_strip && featureOn(customization.value, 'timeline'));
 
   const onTasks = $derived(tab === 'board' || tab === 'list');
   // The views the project filter applies to: the Omniboard's and the Timeline (ATM-818)
@@ -65,6 +68,7 @@
     onselect={(next) => next !== tab && dashboard.selectOverviewTab(next)}
     visiting={row.visiting}
     onadd={keepTab}
+    visitingOff={row.visiting !== null && !featureOn(customization.value, tabFeature('all', row.visiting))}
     idPrefix="overview-tab-"
     panel={() => 'overview-panel'}
     label="All projects"
@@ -157,7 +161,7 @@
       <OverviewReviews projects={shown} />
     {:else}
       <!-- The last two weeks of the projects shown, above their cards (ATM-829), if the user shows it (ATM-903) -->
-      {#if shown.length && customization.value.timeline_strip}<AllTimelineStrip projects={shown} />{/if}
+      {#if shown.length && strip}<AllTimelineStrip projects={shown} />{/if}
       <div class="projects-grid" id="projects-grid">
         {#each shown as project (project.id)}
           <ProjectCard {project} />

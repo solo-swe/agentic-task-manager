@@ -36,6 +36,15 @@ const isOverviewPath = (value: unknown): value is OverviewPath => OVERVIEW_PATHS
 const NEW_TAB = 'new';
 /** The Workspaces screen (ATM-844): `/workspaces` */
 const WORKSPACES = 'workspaces';
+/** The Settings page (ATM-964, docs/settings-page-design.md): `/settings`, `?section=` the one shown */
+const SETTINGS = 'settings';
+/** The Help page (ATM-964, docs/settings-page-design.md §4): `/help`, `?topic=` the one shown */
+const HELP = 'help';
+/** The Settings page's sections (docs/settings-page-design.md §3), in the order its list has them */
+export const SETTINGS_SECTIONS = ['look', 'documents', 'tabs', 'features', 'general', 'about'] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+const isSettingsSection = (value: unknown): value is SettingsSection =>
+  SETTINGS_SECTIONS.includes(value as SettingsSection);
 
 /** Parameters in the path, not the query */
 const PATH_KEYS = [
@@ -49,6 +58,8 @@ const PATH_KEYS = [
   'docpage',
   NEW_TAB,
   WORKSPACES,
+  SETTINGS,
+  HELP,
 ];
 /** The project tab a review's page is under: /projects/<id>/reviews/<CR> (ATM-574) */
 const REVIEWS = 'reviews';
@@ -124,6 +135,11 @@ export function addressParams(address: string): URLSearchParams {
       params.set(NEW_TAB, '');
     } else if (segments.length === 1 && first === WORKSPACES) {
       params.set(WORKSPACES, '');
+    } else if (first === SETTINGS && (segments.length === 1 || (segments.length === 2 && isSettingsSection(id)))) {
+      // `/settings/<section>`: the section in the path, as a review's sub-tab (`?section=` is the review's)
+      params.set(SETTINGS, segments.length === 2 && id !== 'look' ? id : '');
+    } else if (segments.length === 1 && first === HELP) {
+      params.set(HELP, '');
     }
   }
   for (const [key, value] of new URLSearchParams(query)) {
@@ -170,6 +186,11 @@ export function formatAddress(params: URLSearchParams): string {
     path = `${prefix}/${NEW_TAB}`;
   } else if (params.has(WORKSPACES)) {
     path = `${prefix}/${WORKSPACES}`;
+  } else if (params.has(SETTINGS)) {
+    const section = params.get(SETTINGS);
+    path = `${prefix}/${SETTINGS}` + (isSettingsSection(section) && section !== 'look' ? `/${section}` : '');
+  } else if (params.has(HELP)) {
+    path = `${prefix}/${HELP}`;
   }
   const parts = [...params]
     .filter(
@@ -180,6 +201,8 @@ export function formatAddress(params: URLSearchParams): string {
           key === 'overview' ||
           key === NEW_TAB ||
           key === WORKSPACES ||
+          key === SETTINGS ||
+          key === HELP ||
           (key === 'view' && pathView) ||
           // A review is a path's alone, on the reviews tab, and so is its sub-tab; a task's page too
           key === 'review' ||
@@ -201,9 +224,13 @@ export function formatAddress(params: URLSearchParams): string {
  * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
  * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
  * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), `/workspaces` (ATM-844),
- * each also under `/w/<w>` (and `/w/<w>` itself) */
-export const PAGE_PATH =
-  /^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces)?\/?)?$/;
+ * `/settings` (and `/settings/<section>`, one of `SETTINGS_SECTIONS`) and `/help` (ATM-964), each also under `/w/<w>`
+ * (and `/w/<w>` itself) */
+export const PAGE_PATH = new RegExp(
+  String.raw`^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/]+(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces|settings(?:\/(?:` +
+    SETTINGS_SECTIONS.join('|') +
+    String.raw`))?|help)?\/?)?$`,
+);
 
 /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
 export const ITEMS = ['overview', 'inbox', 'tasks', 'timeline', 'reviews', 'documents', 'analysis'] as const;
@@ -285,6 +312,38 @@ export function workspacesOf(address: string): {
     deleting: !draft && params.has('delete'),
     removing: draft ? null : params.get('remove') || null,
   };
+}
+
+/** The Settings page (`/settings`, ATM-964) on `section`; the first (Look) at `/settings` itself, the others at
+ * `/settings/<section>` */
+export function settingsPage(section: SettingsSection = 'look'): string {
+  return section === 'look' ? `/${SETTINGS}` : `/${SETTINGS}/${section}`;
+}
+
+/** Whether `address` is the Settings page */
+export function namesSettings(address: string): boolean {
+  return addressParams(address).has(SETTINGS);
+}
+
+/** The section the Settings page `address` shows: the one its path names, else Look */
+export function settingsSectionOf(address: string): SettingsSection {
+  const section = addressParams(address).get(SETTINGS);
+  return isSettingsSection(section) ? section : 'look';
+}
+
+/** The Help page (`/help`, ATM-964) on `topic` (a heading's slug of the Help text), or its first */
+export function helpPage(topic: string | null = null): string {
+  return topic ? `/${HELP}?topic=${encodeURIComponent(topic)}` : `/${HELP}`;
+}
+
+/** Whether `address` is the Help page */
+export function namesHelp(address: string): boolean {
+  return addressParams(address).has(HELP);
+}
+
+/** The topic the Help page `address` shows (`?topic=`), if it names one */
+export function helpTopicOf(address: string): string | null {
+  return addressParams(address).get('topic') || null;
 }
 
 /** Whether `address` is the app's new tab (`/new`) */

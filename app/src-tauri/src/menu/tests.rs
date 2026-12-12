@@ -37,10 +37,40 @@ fn items(platform: Platform) -> Vec<(MenuAction, Option<String>)> {
         projects: vec![(project("abcd1234"), "App".into())],
     };
     let mut out = Vec::new();
-    for def in definition(platform, &MenuState::default(), &places) {
+    for def in definition(platform, &with_workspaces(), &places) {
         every_item(&def.entries, &mut out);
     }
     out
+}
+
+/// What a page reports with the Workspaces feature on (ATM-964), nothing else shown
+fn with_workspaces() -> MenuState {
+    MenuState {
+        workspaces: true,
+        ..MenuState::default()
+    }
+}
+
+/// ATM-964: with the Workspaces feature off, the bar has no Workspaces menu, the rest as with it on
+#[test]
+fn with_the_workspaces_feature_off_there_is_no_workspaces_menu() {
+    let places = Places {
+        workspaces: spaces(&["default", "work"]),
+        projects: vec![],
+    };
+    for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
+        let labels = |state: &MenuState| -> Vec<String> {
+            definition(platform, state, &places)
+                .into_iter()
+                .map(|d| d.label)
+                .collect()
+        };
+        let on = labels(&with_workspaces());
+        let off = labels(&MenuState::default());
+        assert!(on.iter().any(|l| l == "Workspaces"), "{platform:?}: {on:?}");
+        let without: Vec<String> = on.into_iter().filter(|l| l != "Workspaces").collect();
+        assert_eq!(off, without, "{platform:?}");
+    }
 }
 
 /// The labels name the app as users know it (T-531): Agentic Task Manager, never atm (the command's name)
@@ -209,7 +239,7 @@ fn the_workspaces_menu_selects_a_workspace_then_has_its_own_items() {
     ];
     let state = MenuState {
         workspace: Some(workspace("work")),
-        ..MenuState::default()
+        ..with_workspaces()
     };
     for listed in [
         vec![],
@@ -247,11 +277,7 @@ fn the_workspaces_menu_selects_a_workspace_then_has_its_own_items() {
             }));
             wanted.extend(
                 own.iter()
-                    .zip([
-                        "Next Workspace",
-                        "Previous Workspace",
-                        "Configure Workspaces…",
-                    ])
+                    .zip(["Next Workspace", "Previous Workspace", "Workspaces…"])
                     .map(|(a, l)| (Some(a.clone()), l.to_string(), None)),
             );
             assert_eq!(got, wanted, "{platform:?}");
@@ -310,7 +336,7 @@ fn what_the_page_reports_is_checked() {
         view: Some("list".into()),
         archived: true,
         workspace: Some(workspace("work")),
-        ..MenuState::default()
+        ..with_workspaces()
     };
     let places = Places {
         workspaces: spaces(&["default", "work"]),
@@ -377,7 +403,7 @@ fn an_items_id_is_its_action() {
 }
 
 fn labels_of(platform: Platform, places: &Places) -> Vec<String> {
-    definition(platform, &MenuState::default(), places)
+    definition(platform, &with_workspaces(), places)
         .iter()
         .map(|d| d.label.clone())
         .collect()
@@ -508,6 +534,12 @@ fn a_menu_state_the_page_leaves_out_is_nothing_checked() {
             sidebar: true,
             ..MenuState::default()
         }
+    );
+    // The Workspaces feature, reported on (ATM-964)
+    assert!(
+        serde_json::from_value::<MenuState>(serde_json::json!({"workspaces": true}))
+            .expect("a state")
+            .workspaces
     );
 }
 

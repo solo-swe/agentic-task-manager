@@ -11,7 +11,14 @@ import {
 
 // The app's menus, through its commands (lib/api/menu.ts, T-512, T-513): the app faked by Tauri's IPC mocks
 
-const SHOWN: MenuState = { view: 'kanban', sidebar: true, filters: false, archived: false, workspace: 'work' };
+const SHOWN: MenuState = {
+  view: 'kanban',
+  sidebar: true,
+  filters: false,
+  archived: false,
+  workspace: 'work',
+  workspaces: true,
+};
 
 afterEach(() => clearMocks());
 

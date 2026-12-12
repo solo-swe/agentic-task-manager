@@ -74,6 +74,7 @@
   }
   import { dashboard } from '../lib/state.svelte';
   import { customization } from '../lib/customization.svelte';
+  import { featureOn } from '../lib/customization';
 
   let { children }: { children: Snippet } = $props();
 
@@ -180,9 +181,9 @@
     }
   });
 
-  // In the atm app, what the menu shows checked follows the page (T-512)
+  // In the atm app, what the menu shows checked follows the page (T-512), its Workspaces menu the feature (ATM-964)
   $effect(() => {
-    if (inApp) void reportMenuState(menuStateOf(dashboard));
+    if (inApp) void reportMenuState(menuStateOf(dashboard, featureOn(customization.value, 'workspaces')));
   });
 
   // In the atm app, the window's tabs are kept for the next start as they change (T-518): the open ones close when the

@@ -41,6 +41,7 @@ const f = vi.hoisted(() => ({
   writeView: vi.fn(),
   forgetSavedViews: vi.fn(),
   customization: { value: null as unknown },
+  pages: [] as string[],
 }));
 vi.mock('../../src/lib/api/http', () => ({
   get inApp() {
@@ -75,6 +76,12 @@ vi.mock('../../src/lib/release-notes', () => ({
   dashboardBuild: () => f.build,
 }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({ appTabs: f.appTabs }));
+// Settings' and Help's one tab (page-tabs.ts, ATM-964): which page was asked for, and whether the page it tells
+// apart is Settings or Help
+vi.mock('../../src/lib/page-tabs', () => ({
+  openPage: (address: string, names: (a: string) => boolean) =>
+    void f.pages.push(`${address} ${names('/settings') ? 'settings' : names('/help') ? 'help' : '?'}`),
+}));
 // The user's customization (customization.svelte.ts, ATM-903): a value the test sets, every tab shown unless it does
 vi.mock('../../src/lib/customization.svelte', async () => {
   f.customization.value = (await import('../../src/lib/customization')).everything();
@@ -466,12 +473,12 @@ describe('the address', () => {
     return s;
   }
 
-  it('an older address’s dialog flag opens the dialog, and the address loses it', () => {
+  it('an older address’s dialog flag (?about, ?help) opens nothing and goes nowhere: About and Help are pages (ATM-964)', () => {
     const s = new DashboardState();
-    f.address = '/?about';
+    f.address = '/projects/p1/kanban?about&help';
     s.onNavigate();
-    expect(s.dialog).toBe('about');
-    expect(f.went).toEqual([['/', { replace: true, state: {} }]]);
+    expect([s.dialog, s.address]).toEqual([null, '/projects/p1/kanban?about&help']);
+    expect(f.went).toEqual([]);
   });
 
   it('a document named opens in the viewer; the same one stays the same reference', () => {
@@ -1047,9 +1054,25 @@ describe('preferences', () => {
 
   it('a dialog opens and closes, no step in any history', () => {
     const s = new DashboardState();
-    s.openDialog('help');
-    expect(s.dialog).toBe('help');
+    s.openDialog('agents');
+    expect(s.dialog).toBe('agents');
     s.closeDialog();
     expect([s.dialog, f.went]).toEqual([null, []]);
+  });
+
+  it('Settings and Help open as their one tab, on the section or topic asked for, in the workspace shown (ATM-964)', () => {
+    f.pages = [];
+    f.address = '/w/work/projects/p1';
+    const s = new DashboardState();
+    s.openSettings();
+    s.openSettings('about');
+    s.openHelp();
+    s.openHelp('the-skills');
+    expect(f.pages).toEqual([
+      '/w/work/settings settings',
+      '/w/work/settings/about settings',
+      '/w/work/help help',
+      '/w/work/help?topic=the-skills help',
+    ]);
   });
 });

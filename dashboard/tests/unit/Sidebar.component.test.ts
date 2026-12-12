@@ -2,6 +2,8 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appTabs } from '../../src/lib/app-tabs.svelte';
+import { defaultCustomization, withFeature } from '../../src/lib/customization';
+import { customization } from '../../src/lib/customization.svelte';
 import type { ProjectEntry, ProjectSummary } from '../../src/lib/load';
 import Sidebar from '../../src/lib/shell/Sidebar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
@@ -179,6 +181,7 @@ describe('the tab-focused sidebar (ATM-807)', () => {
       { id: 'work', projects: 1 },
     ];
     dashboard.workspace = 'default';
+    customization.value = withFeature(defaultCustomization(), 'workspaces', true);
     const open = vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
     try {
       const { container } = render(Sidebar);
@@ -193,6 +196,28 @@ describe('the tab-focused sidebar (ATM-807)', () => {
     } finally {
       open.mockRestore();
       dashboard.workspaces = [{ id: 'default', projects: 0 }];
+      customization.value = defaultCustomization();
+    }
+  });
+
+  it('with the Workspaces feature off, no switcher and a sideways swipe switches nothing (ATM-964)', async () => {
+    dashboard.workspaces = [
+      { id: 'default', projects: 2 },
+      { id: 'work', projects: 1 },
+    ];
+    dashboard.workspace = 'default';
+    customization.value = withFeature(defaultCustomization(), 'workspaces', false);
+    const open = vi.spyOn(dashboard, 'openWorkspace').mockImplementation(() => {});
+    try {
+      const { container } = render(Sidebar);
+      const sidebar = container.querySelector<HTMLElement>('#app-sidebar')!;
+      expect(sidebar.querySelector('#sidebar-workspaces')).toBeNull();
+      await fireEvent.wheel(sidebar, { deltaX: 400, deltaY: 0 });
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+      dashboard.workspaces = [{ id: 'default', projects: 0 }];
+      customization.value = defaultCustomization();
     }
   });
 
@@ -243,6 +268,7 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
     [...container.querySelectorAll<HTMLElement>('.app-sidebar-rail-item')].map((b) => b.getAttribute('title'));
 
   it('hidden: the sidebar’s rows, its labels hidden (ATM-893): P, the pinned tabs, O, the open ones; the page leaves its room', () => {
+    customization.value = withFeature(defaultCustomization(), 'workspaces', true);
     const { container } = render(Sidebar);
     expect(container.querySelector('#app-sidebar')).toBeNull();
     expect(railItems(container)).toEqual(['ALP - Code Reviews', 'ALP - Tasks']);
@@ -267,6 +293,11 @@ describe('the hidden sidebar’s rail (ATM-771, ATM-807)', () => {
     expect(reviews).toHaveAttribute('aria-current', 'page');
     expect(document.documentElement.style.getPropertyValue('--sidebar-offset')).toBe('0px');
     expect(document.documentElement.style.getPropertyValue('--sidebar-rail')).toBe('44px');
+    // With the Workspaces feature off, no workspace's mark (ATM-964)
+    customization.value = withFeature(defaultCustomization(), 'workspaces', false);
+    flushSync();
+    expect(container.querySelector('#app-sidebar-rail-workspace')).toBeNull();
+    customization.value = defaultCustomization();
   });
 
   it('the rail’s rows are the sidebar’s, in its order (ATM-893): the same tabs, pinned then open', () => {

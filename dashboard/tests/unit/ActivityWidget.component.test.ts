@@ -1,5 +1,7 @@
 import { render } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { defaultCustomization, everything } from '../../src/lib/customization';
+import { customization } from '../../src/lib/customization.svelte';
 import ActivityWidget from '../../src/lib/progress/ActivityWidget.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import type { Task } from '../../src/lib/types';
@@ -35,6 +37,11 @@ function pill(container: HTMLElement) {
     ),
   };
 }
+
+// The pill shows with Activity on (ATM-964)
+beforeEach(() => {
+  customization.value = { ...defaultCustomization(), features: everything().features };
+});
 
 describe('the Activity pill', () => {
   it('a project’s: the same with the archive loaded or not; it says the archive is left out', () => {

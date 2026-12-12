@@ -1,5 +1,15 @@
 import type { Page } from '@playwright/test';
-import { DEFAULTS, EVERYTHING, expect, openCustomization, openDashboard, test } from './helpers';
+import {
+  ALL_FEATURES,
+  DEFAULTS,
+  EVERYTHING,
+  expect,
+  leaveSettings,
+  openCustomization,
+  openDashboard,
+  openSettings,
+  test,
+} from './helpers';
 
 // Customization (ATM-903, docs/ui-simplification-design.md §5): which tabs a project and All Projects show, in which
 // order, kept by atm (the fixture's route) and the same in every window
@@ -60,8 +70,7 @@ test.describe('customization', () => {
     await page.locator('#customize-project-agents').check();
     await page.locator('#customize-project-agents').press('Alt+ArrowUp');
     await expect(page.locator('#customize-project-agents')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#customize-overlay')).not.toHaveClass(/open/);
+    await leaveSettings(page);
     expect(await tabNames(page)).toEqual(['Kanban', 'Task List', 'Agents']);
     // Kept by atm as shown (changes made while one is on its way go after it, the last of them only)
     const shown = () =>
@@ -80,7 +89,7 @@ test.describe('customization', () => {
     await openCustomization(page);
     await page.locator('#customize-all-list').check();
     await page.locator('#customize-timeline-strip').check();
-    await page.keyboard.press('Escape');
+    await leaveSettings(page);
     expect(await tabNames(page, '#projects-overview [role=tablist]')).toEqual(['Overview', 'Task List']);
     await expect(page.locator('#all-recent-title')).toBeVisible();
     // The project view is unchanged
@@ -100,11 +109,12 @@ test.describe('customization', () => {
     await expect(card.locator('.priority-badge')).toBeVisible();
     await expect(card.locator('.kind-chip, .label-chip, .component-chip, .chip-swatch')).toHaveCount(0);
     await openCustomization(page);
+    await page.locator('#view-part-cards').click();
     await page.locator('#customize-chips-kind').check();
     await page.locator('#customize-chips-kind').press('Alt+ArrowUp');
     await page.locator('#customize-chips-labels').check();
     await page.locator('#customize-chips-labels-look').selectOption('color');
-    await page.keyboard.press('Escape');
+    await leaveSettings(page);
     await expect(card.locator('.kanban-card-top > .kind-chip')).toHaveText('feature');
     // The kind first now, then the priority
     await expect(card.locator('.kind-chip + .priority-badge')).toHaveCount(1);
@@ -135,15 +145,112 @@ test.describe('customization', () => {
     await page.locator('#customize-everything').click();
     await expect(page.locator('#customize-confirm-no')).toBeFocused();
     await page.locator('#customize-confirm-yes').click();
-    await expect.poll(() => tasksServer.customization).toEqual(EVERYTHING);
-    await page.keyboard.press('Escape');
+    // Every tab, and the features left as they were (ATM-964)
+    await expect.poll(() => tasksServer.customization).toEqual({ ...EVERYTHING, features: ALL_FEATURES });
+    await leaveSettings(page);
     expect(await tabNames(page)).toHaveLength(10);
     await page.goto('/projects');
     await expect(page.locator('#all-recent-title')).toBeVisible();
     await openCustomization(page);
     await page.locator('#customize-defaults').click();
     await page.locator('#customize-confirm-yes').click();
-    await expect.poll(() => tasksServer.customization).toEqual(DEFAULTS);
+    await expect.poll(() => tasksServer.customization).toEqual({ ...DEFAULTS, features: ALL_FEATURES });
+  });
+
+  // ATM-964, docs/settings-page-design.md §3.4
+  test('Settings ▸ Features: a new user’s all off; Inbox turned on shows its tab, off again hides it; View links there', async ({
+    page,
+    tasksServer,
+  }) => {
+    const none = ALL_FEATURES.map((f) => ({ ...f, on: false }));
+    await tasksServer.customize({ ...DEFAULTS, features: none });
+    await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+    await openCustomization(page);
+    // Its tab listed, off, with a link to its switch
+    await expect(page.locator('#customize-project-inbox-off')).toContainText('off in Features');
+    await page.locator('#customize-project-inbox-off button').click();
+    await expect(page).toHaveURL(/\/settings\/features$/);
+    await expect(page.locator('#feature-inbox')).toBeFocused();
+    await expect(page.locator('#feature-inbox')).not.toBeChecked();
+    // A switch is its label (the box itself is drawn by the track beside it)
+    await page.locator('label:has(#feature-inbox)').click();
+    const on = () =>
+      (tasksServer.customization as { features: { feature: string; on: boolean }[] }).features
+        .filter((f) => f.on)
+        .map((f) => f.feature);
+    await expect.poll(on).toEqual(['inbox']);
+    // Sprints, Releases and Forecasts to come: no switch yet
+    await expect(page.locator('#feature-sprints-soon')).toBeVisible();
+    await expect(page.locator('#feature-sprints')).toHaveCount(0);
+    await leaveSettings(page);
+    expect(await tabNames(page)).toEqual(['Kanban', 'Inbox']);
+    await openSettings(page);
+    await page.locator('#settings-item-features').click();
+    await page.locator('label:has(#feature-inbox)').click();
+    await expect.poll(on).toEqual([]);
+    await leaveSettings(page);
+    await expect(page.locator('#graph-section [role=tablist]')).toHaveCount(0);
+  });
+
+  // An "Off in Features" link scrolls Features to the switch, which can leave it just past where the title bar
+  // compacts: the shrinking bar used to scroll it back under that point, and the bar flickered between its sizes for
+  // as long as the page stayed open (compactAt, scroll.ts)
+  test('Settings ▸ Features scrolled just past where the title bar compacts: the bar holds still', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openDashboard(page, tasksServer, 'standard');
+    await openSettings(page);
+    await page.locator('#settings-item-features').click();
+    await page.evaluate(() => window.scrollTo(0, 14));
+    // Settled (the bar changes size in a transition), it stays one size
+    await page.waitForTimeout(400);
+    const header = page.locator('header.topbar');
+    const heights = new Set<number>();
+    for (let i = 0; i < 10; i++) {
+      heights.add(Math.round((await header.boundingBox())!.height));
+      await page.waitForTimeout(50);
+    }
+    expect([...heights]).toHaveLength(1);
+  });
+
+  test('a link to a feature turned off still opens it, saying so; Turn on turns it on and keeps its tab', async ({
+    page,
+    tasksServer,
+  }) => {
+    const none = ALL_FEATURES.map((f) => ({ ...f, on: false }));
+    await tasksServer.customize({ ...DEFAULTS, features: none });
+    await openDashboard(page, tasksServer, 'standard', { tab: 'inbox' });
+    await expect(page.locator('#panel-inbox')).toBeVisible();
+    await expect(page.locator('#tab-off')).toHaveText('Inbox is off');
+    await page.locator('#tab-add').click();
+    await expect(page.locator('#tab-off')).toHaveCount(0);
+    await expect(page.locator('#tab-inbox')).not.toHaveClass(/visiting/);
+    const inbox = () =>
+      (tasksServer.customization as { features: { feature: string; on: boolean }[] }).features.find(
+        (f) => f.feature === 'inbox',
+      )?.on;
+    await expect.poll(inbox).toBe(true);
+  });
+
+  test('the Settings search keeps the sections it finds; Back leaves Settings in one step', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
+    await openSettings(page);
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.locator('#settings-item-documents').click();
+    await page.locator('#settings-item-about').click();
+    await expect(page).toHaveURL(/\/settings\/about$/);
+    await page.locator('#settings-search').fill('theme');
+    await expect(page.locator('#settings-list button')).toHaveText(['Look']);
+    await expect(page.locator('#settings-look')).toBeVisible();
+    await page.locator('#settings-search').fill('zzz');
+    await expect(page.locator('#settings-none')).toBeVisible();
+    await leaveSettings(page);
+    await expect(page.locator('#panel-kanban')).toBeVisible();
   });
 
   test('a change another window made first is not overwritten: the page says so and shows theirs', async ({

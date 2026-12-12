@@ -16,8 +16,20 @@
         } catch (e) {}
         var mode = prefs.mode === 'light' || prefs.mode === 'dark' ? prefs.mode : null;
         if (!mode) mode = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-        document.documentElement.dataset.theme = typeof prefs.theme === 'string' ? prefs.theme : 'default';
-        document.documentElement.dataset.mode = mode;
+        var root = document.documentElement;
+        var theme = typeof prefs.theme === 'string' ? prefs.theme : 'default';
+        root.dataset.theme = theme;
+        root.dataset.mode = mode;
+        // The board style; before it was apart from the theme (ATM-964), the drawn board a theme drew
+        var boards = ['cards', 'sticky-notes', 'hand-drawn'];
+        root.dataset.board =
+          boards.indexOf(prefs.board) >= 0 ? prefs.board : boards.indexOf(theme) > 0 ? theme : 'cards';
+        // The person's own colors for this mode, over the theme's (appearance.ts knownOverrides keeps the same ones)
+        var own = prefs.themeColors && prefs.themeColors[mode];
+        if (own && typeof own === 'object')
+          for (var token in own)
+            if (/^[a-z0-9-]+$/.test(token) && /^#[0-9a-f]{6}$/i.test(own[token]))
+              root.style.setProperty('--' + token, own[token]);
       })();
     </script>
     %sveltekit.head%

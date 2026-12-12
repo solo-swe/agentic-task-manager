@@ -127,14 +127,6 @@ describe('the customization the page holds', () => {
     expect(fake.save).toHaveBeenCalledTimes(1);
     expect(customization.value).toEqual(minimal);
   });
-
-  it('the dialog opens and closes', () => {
-    expect(customization.dialogOpen).toBe(false);
-    customization.open();
-    expect(customization.dialogOpen).toBe(true);
-    customization.close();
-    expect(customization.dialogOpen).toBe(false);
-  });
 });
 
 // ATM-961 (docs/ui-simplification-design.md §7)
@@ -156,19 +148,20 @@ describe('the upgrade: Show everything, and the invitation to try the minimal st
     expect(customization.invitation).toBeNull();
   });
 
-  it('Try minimal: the defaults at once, kept; Switch back for a while, then gone', async () => {
+  it('Try minimal: the defaults’ views at once, kept, the features left on (ATM-964); Switch back for a while, then gone', async () => {
     vi.useFakeTimers();
     saved();
     fake.load.mockResolvedValueOnce({ customization: minimal, revision: 'r1', kept: false });
     await customization.load();
     customization.tryMinimal();
-    expect(customization.value).toEqual(minimal);
+    const tried = { ...minimal, features: everything().features };
+    expect(customization.value).toEqual(tried);
     expect(customization.invitation).toBe('tried');
     await vi.advanceTimersByTimeAsync(SWITCH_BACK_MS - 1);
     expect(customization.invitation).toBe('tried');
     await vi.advanceTimersByTimeAsync(1);
     expect(customization.invitation).toBeNull();
-    expect(fake.save).toHaveBeenLastCalledWith(minimal, 'r');
+    expect(fake.save).toHaveBeenLastCalledWith(tried, 'r');
     vi.useRealTimers();
   });
 

@@ -333,12 +333,8 @@
 </div>
 
 <style>
-  /* Without a document style: a white page (the theme's background) on a gray desk */
-  .doc-sheet:not([data-doc-style]) {
-    --doc-desk: var(--surface2);
-    --doc-page: var(--bg);
-  }
-  /* The desk the page lies on */
+  /* The desk the page lies on: the viewer's, in the document style or the theme's page (Auto) as the viewer draws it
+     (app.css, doc-styles.css, themes/*.css), so the two never differ */
   .diff-pane {
     min-width: 0;
     padding: var(--space-6) var(--space-8) var(--space-9);

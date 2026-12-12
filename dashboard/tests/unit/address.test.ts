@@ -26,7 +26,73 @@ import {
   workspaceOf,
   workspacesOf,
   workspacesPage,
+  helpPage,
+  helpTopicOf,
+  namesHelp,
+  namesSettings,
+  settingsPage,
+  settingsSectionOf,
+  SETTINGS_SECTIONS,
 } from '../../src/lib/address';
+
+// ATM-964 (docs/settings-page-design.md §3, §4): Settings and Help, pages of their own
+describe('the Settings and Help pages’ addresses', () => {
+  it('Settings is /settings on Look, its first section, and /settings/<section> on each other', () => {
+    expect(SETTINGS_SECTIONS.map((s) => settingsPage(s))).toEqual([
+      '/settings',
+      '/settings/documents',
+      '/settings/tabs',
+      '/settings/features',
+      '/settings/general',
+      '/settings/about',
+    ]);
+    expect(settingsPage()).toBe('/settings');
+    for (const section of SETTINGS_SECTIONS) expect(settingsSectionOf(settingsPage(section))).toBe(section);
+  });
+
+  it.each([
+    ['/settings', 'look'],
+    ['/settings/look', 'look'],
+    ['/settings/about/', 'about'],
+    ['/w/work/settings/tabs', 'tabs'],
+    // A section it doesn't know (the View section, before its parts were sections; Task cards and Header, now parts of
+    // Look and of Header and tabs; ATM-964), or anything else: no Settings page at all, so Look
+    ['/settings/view', 'look'],
+    ['/settings/cards', 'look'],
+    ['/settings/header', 'look'],
+    ['/settings/notifications', 'look'],
+    ['/settings/colors', 'look'],
+    ['/projects/abc', 'look'],
+  ])('%s shows %s', (address, section) => {
+    expect(settingsSectionOf(address)).toBe(section);
+  });
+
+  it('tells Settings and Help apart from every other page, and from each other', () => {
+    for (const address of ['/settings', '/settings/features', '/w/work/settings/about'])
+      expect([namesSettings(address), namesHelp(address)], address).toEqual([true, false]);
+    for (const address of ['/help', '/help?topic=views', '/w/work/help'])
+      expect([namesSettings(address), namesHelp(address)], address).toEqual([false, true]);
+    for (const address of ['/', '/settings/colors', '/projects/abc?help', '/workspaces', '/projects/settings'])
+      expect([namesSettings(address), namesHelp(address)], address).toEqual([false, false]);
+  });
+
+  it('Help is /help, on a topic with ?topic=', () => {
+    expect(helpPage()).toBe('/help');
+    expect(helpPage('the-skills')).toBe('/help?topic=the-skills');
+    expect(helpPage('a b')).toBe('/help?topic=a%20b');
+    expect(helpTopicOf('/help?topic=views')).toBe('views');
+    expect(helpTopicOf('/w/work/help?topic=a%20b')).toBe('a b');
+    expect(helpTopicOf('/help')).toBeNull();
+    expect(helpTopicOf('/help?topic=')).toBeNull();
+  });
+
+  it('written and read back, the same', () => {
+    for (const address of ['/settings', '/settings/tabs', '/w/work/settings/about', '/help?topic=views', '/w/a/help'])
+      expect(formatAddress(addressParams(address))).toBe(address);
+    // Look has no path of its own
+    expect(formatAddress(addressParams('/settings/look'))).toBe('/settings');
+  });
+});
 
 // ATM-846: the Workspaces menu's items open the Workspaces screen (ATM-844) at these addresses
 describe('the Workspaces screen’s address', () => {
@@ -208,9 +274,9 @@ describe('the address (T-429)', () => {
       write([
         ['project', 'a/b c'],
         ['view', 'graph'],
-        ['help', ''],
+        ['about', ''],
       ]),
-    ).toBe('/projects/a%2Fb%20c/graph?help');
+    ).toBe('/projects/a%2Fb%20c/graph?about');
     expect(
       write([
         ['view', 'list'],
@@ -238,7 +304,8 @@ describe('the address (T-429)', () => {
     expect(addressOf(at('/#overview&view=board'))).toBe('/board');
     expect(addressOf(at('/#overview'))).toBe('/projects');
     expect(addressOf(at('/#view=list&sprint=all'))).toBe('/?view=list&sprint=all');
-    expect(addressOf(at('/#help'))).toBe('/?help');
+    // Help is a page of its own (ATM-964): an old link to its dialog opens it
+    expect(addressOf(at('/#help'))).toBe('/help');
     // A heading's anchor isn't one: the path and query are the address
     expect(addressOf(at('/projects/abc?about#routes'))).toBe('/projects/abc?about');
     expect(addressOf(at('/projects/abc/'))).toBe('/projects/abc');
@@ -257,9 +324,22 @@ describe('the address (T-429)', () => {
       '/timeline',
       '/w/work/timeline/',
       '/projects/abc/timeline',
+      // Settings, on a section, and Help (ATM-964)
+      '/settings',
+      '/settings/features',
+      '/settings/tabs',
+      '/w/work/settings/about/',
+      '/help',
+      '/w/work/help',
     ])
       expect(isPagePath(path), path).toBe(true);
     for (const path of [
+      '/settings/colors',
+      // Sections before they were parts of others (ATM-964)
+      '/settings/notifications',
+      '/settings/cards',
+      '/settings/about/x',
+      '/help/views',
       '/api/projects',
       '/p/abc/claims.json',
       '/assets/x.js',
@@ -381,8 +461,11 @@ describe('the workspace in the address (ADR-003 §5)', () => {
     expect(withWorkspace('/w/work/projects/abc', 'work')).toBe('/w/work/projects/abc');
   });
 
-  it('moving to another workspace keeps an overview tab and the dialogs, and drops the document and Sprint filter', () => {
-    expect(withWorkspace('/board?sprint=a&doc=x.md&help', 'work')).toBe('/w/work/board?help');
+  it('moving to another workspace keeps an overview tab and an old dialog flag, and drops the document and Sprint filter', () => {
+    expect(withWorkspace('/board?sprint=a&doc=x.md&about', 'work')).toBe('/w/work/board?about');
+    // Settings and Help, pages of their own (ATM-964), on the section or topic shown
+    expect(withWorkspace('/settings/features', 'work')).toBe('/w/work/settings/features');
+    expect(withWorkspace('/w/work/help?topic=views', 'default')).toBe('/help?topic=views');
     expect(withWorkspace('/w/a/agents', 'b')).toBe('/w/b/agents');
     expect(withWorkspace('/?view=list&about', 'work')).toBe('/w/work?about');
     expect(withWorkspace('/', 'default')).toBe('/');

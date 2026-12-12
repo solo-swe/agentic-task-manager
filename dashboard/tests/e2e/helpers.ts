@@ -46,11 +46,24 @@ const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/revi
 /** A project's inbox (ATM-761, ATM-762), v1's and v2's: its items, and on v2 the page's changes */
 const INBOX = /\/api\/(?:v1\/projects|v2\/workspaces\/[^/]+\/projects)\/([^/]+)\/inbox(\/[^?]*)?(?:\?.*)?$/;
 
-/** Settings' Customize…, from the ⋯ popup (ATM-903) */
-export async function openCustomization(page: Page) {
+/** The Settings page, from the ⋯ menu's Settings… (ATM-964) */
+export async function openSettings(page: Page) {
   await openMenu(page, '#settings-btn');
-  await page.locator('#customize-open').click();
-  await expect(page.locator('#customize-overlay')).toHaveClass(/open/);
+  await page.locator('#settings-open').click();
+  await expect(page.locator('#settings-page')).toBeVisible();
+}
+
+/** Back from the Settings page to the page it was opened from (one step: its sections replace each other) */
+export async function leaveSettings(page: Page) {
+  await page.goBack();
+  await expect(page.locator('#settings-page')).toHaveCount(0);
+}
+
+/** Settings ▸ View, where the views, the cards' chips and the pills are chosen (ATM-903, ATM-964) */
+export async function openCustomization(page: Page) {
+  await openSettings(page);
+  await page.locator('#settings-item-view').click();
+  await expect(page.locator('#settings-view')).toBeVisible();
 }
 
 /** The workspaces the specs use, their tabs already turned into Projects rows (ATM-961) */
@@ -89,6 +102,24 @@ export const EVERYTHING = {
   card_chips: chipsOf(['kind', 'priority', 'components', 'labels']),
   pills: 'advanced',
 };
+
+/** The features (lib/customization.ts FEATURES, ATM-964), in their order: not imported, as that module needs Vite */
+const FEATURES = [
+  'sprints',
+  'releases',
+  'components',
+  'live_reviews',
+  'inbox',
+  'timeline',
+  'analysis',
+  'progress',
+  'forecasts',
+  'activity',
+  'workspaces',
+];
+
+/** Every feature on, as atm keeps them; a customization kept without any reads as this */
+export const ALL_FEATURES = FEATURES.map((feature) => ({ feature, on: true }));
 
 /** A new user's: Kanban only, Overview only, no strip, the priority only on cards, the pills basic */
 export const DEFAULTS = {

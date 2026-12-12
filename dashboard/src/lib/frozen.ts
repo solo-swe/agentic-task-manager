@@ -9,7 +9,8 @@
 // comes from (the Progress popup's Blocked on the board too).
 import { addressParams, itemOf as sidebarItemOf } from './address';
 
-/** Where an address is: its workspace and its scope (a project, All projects, New Tab, the Workspaces screen) */
+/** Where an address is: its workspace and its scope (a project, All projects, New Tab, the Workspaces screen, Settings,
+ * Help) */
 function scopeOf(params: URLSearchParams): string {
   const workspace = params.get('workspace') ?? '';
   const project = params.get('project');
@@ -21,7 +22,11 @@ function scopeOf(params: URLSearchParams): string {
         ? 'new'
         : params.has('workspaces')
           ? 'workspaces'
-          : 'other';
+          : params.has('settings')
+            ? 'settings'
+            : params.has('help')
+              ? 'help'
+              : 'other';
   return `${workspace}|${scope}`;
 }
 

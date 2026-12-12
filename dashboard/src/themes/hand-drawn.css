@@ -1,10 +1,11 @@
-/* Hand-drawn theme: the Kanban sketched on a notebook page. Light mode is cream paper written in pencil and blue
-   ballpoint, dark mode a black notebook written in white gel pen. The page is ruled, with a red margin line and
-   punched binding holes; the columns, the lines under their headings and the cards are drawn by hand (wobbly, a
-   second faint pass, small breaks), and the names are handwritten. The cards are only drawn boxes: the page shows
-   through. Contrast is checked by tests/checks/theme-contrast.test.ts. */
+/* Hand-drawn (ATM-964: a board style of its own, the palette apart). The palette, Notebook (data-theme): a black
+   notebook and white gel pen in dark mode, cream paper, pencil and blue ballpoint in light mode. The board style
+   (data-board), with any palette: the Kanban sketched on a notebook page, ruled, with a red margin line and punched
+   binding holes; the columns, the lines under their headings and the cards are drawn by hand (wobbly, a second faint
+   pass, small breaks), and the names are handwritten. The cards are only drawn boxes: the page shows through. The page
+   carries its own inks, so it reads whatever the palette. Contrast is checked by tests/checks/theme-contrast.test.ts. */
 
-/* The black notebook, white gel pen */
+/* The Notebook palette: the black notebook, white gel pen */
 :root[data-theme='hand-drawn'] {
   color-scheme: dark;
   --bg: #141417;
@@ -32,15 +33,9 @@
   --node-polish: #3d2c40;
   --series-remaining: #8fb8ff;
   --series-scope: #ffbd85;
-  --board-font: 'Noteworthy', 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', cursive;
-  --board-title-transform: none;
-  --card-font: 'Noteworthy', 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', cursive;
-  --card-font-size: 15px;
-  /* Noteworthy's regular weight is thin: the bold one reads at a glance */
-  --card-font-weight: 700;
 }
 
-/* Cream paper, pencil and blue ballpoint */
+/* The Notebook palette in light mode: cream paper, pencil and blue ballpoint */
 :root[data-theme='hand-drawn'][data-mode='light'] {
   color-scheme: light;
   --bg: #e7e1cf;
@@ -70,11 +65,34 @@
   --series-scope: #a04e0e;
 }
 
+/* The board style: the handwriting */
+:root[data-board='hand-drawn'] {
+  --board-font: 'Noteworthy', 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', cursive;
+  --board-title-transform: none;
+  --card-font: 'Noteworthy', 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', cursive;
+  --card-font-size: 15px;
+  /* Noteworthy's regular weight is thin: the bold one reads at a glance */
+  --card-font-weight: 700;
+}
+
 /* The page: ruling, the margin line and the binding holes (in the color of the desk behind, --bg) over the paper.
-   The columns start right of the margin; they have no boxes, their headings and lines are drawn. */
-:root[data-theme='hand-drawn'] .kanban-board {
+   The columns start right of the margin; they have no boxes, their headings and lines are drawn, in the pen's inks
+   whatever the palette */
+:root[data-board='hand-drawn'] .kanban-board {
   --page: #1e1e22;
   --surface: #1e1e22;
+  --surface2: #27272c;
+  --border: #48484f;
+  --text: #ecebe4;
+  --text-muted: #c4c2b8;
+  --accent: #8fb8ff;
+  --green: #9edc98;
+  --yellow: #ecd27a;
+  --red: #ff9a90;
+  --purple: #c8b2f2;
+  --pink: #f2a6cb;
+  --orange: #ffbd85;
+  --cyan: #8ddcdc;
   --board-surface:
     radial-gradient(circle at 50% 13px, var(--bg) 0 5px, transparent 5.6px) 6px 0 / 34px 26px repeat-x,
     linear-gradient(90deg, transparent 40px, rgba(230, 100, 100, 0.4) 40px 41.5px, transparent 41.5px),
@@ -107,9 +125,21 @@
   --card-radius: 0;
   --card-shadow: none;
 }
-:root[data-theme='hand-drawn'][data-mode='light'] .kanban-board {
+:root[data-board='hand-drawn'][data-mode='light'] .kanban-board {
   --page: #fbf7ea;
   --surface: #fbf7ea;
+  --surface2: #f2ecda;
+  --border: #cfc6ad;
+  --text: #2b2a33;
+  --text-muted: #57534b;
+  --accent: #2c56a8;
+  --green: #2e7034;
+  --yellow: #7a5d00;
+  --red: #b5312b;
+  --purple: #693ea5;
+  --pink: #a52f6a;
+  --orange: #a04e0e;
+  --cyan: #156e78;
   --board-surface:
     radial-gradient(circle at 50% 13px, var(--bg) 0 5px, transparent 5.6px) 6px 0 / 34px 26px repeat-x,
     linear-gradient(90deg, transparent 40px, rgba(205, 70, 70, 0.55) 40px 41.5px, transparent 41.5px),
@@ -126,7 +156,7 @@
 /* The document viewer's page (DocumentViewer.svelte): the same notebook page, held upright, the binding holes down its
    left edge, the margin line, and the text written on the rules (26px apart). Only for the Auto document style: another
    (themes/doc-styles.css) is a page of its own */
-:root[data-theme='hand-drawn'] .doc-viewer:not([data-doc-style]) {
+:root[data-board='hand-drawn'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) {
   --doc-page:
     radial-gradient(circle at 13px 50%, var(--bg) 0 5px, transparent 5.6px) 0 8px / 26px 34px repeat-y,
     linear-gradient(90deg, transparent 44px, rgba(230, 100, 100, 0.4) 44px 45.5px, transparent 45.5px),
@@ -138,7 +168,7 @@
   --doc-page-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 6px 16px rgba(0, 0, 0, 0.35);
   --doc-page-padding: 30px 32px 52px 64px;
 }
-:root[data-theme='hand-drawn'][data-mode='light'] .doc-viewer:not([data-doc-style]) {
+:root[data-board='hand-drawn'][data-mode='light'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) {
   --doc-page:
     radial-gradient(circle at 13px 50%, var(--bg) 0 5px, transparent 5.6px) 0 8px / 26px 34px repeat-y,
     linear-gradient(90deg, transparent 44px, rgba(205, 70, 70, 0.55) 44px 45.5px, transparent 45.5px),
@@ -147,39 +177,54 @@
     #fbf7ea;
   --doc-page-shadow: 0 1px 2px rgba(60, 50, 30, 0.25), 0 4px 12px rgba(60, 50, 30, 0.18);
 }
+/* In the pen's inks, whatever the palette */
+:root[data-board='hand-drawn'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) .doc-page {
+  --text: #ecebe4;
+  --text-muted: #c4c2b8;
+  --accent: #8fb8ff;
+}
+:root[data-board='hand-drawn'][data-mode='light'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) .doc-page {
+  --text: #2b2a33;
+  --text-muted: #57534b;
+  --accent: #2c56a8;
+}
 /* Written on the rules: every line and gap a rule's height; the headings in the handwriting */
-:root[data-theme='hand-drawn'] .doc-viewer:not([data-doc-style]) .doc-page .compmd {
+:root[data-board='hand-drawn'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) .doc-page .compmd {
   line-height: 26px;
 }
-:root[data-theme='hand-drawn']
-  .doc-viewer:not([data-doc-style])
+:root[data-board='hand-drawn']
+  :is(.doc-viewer, .doc-sheet):not([data-doc-style])
   .doc-page
   .compmd-page
   :is(p, ul, ol, blockquote, table, pre, .compmd-alert) {
   margin: 0 0 26px;
 }
-:root[data-theme='hand-drawn'] .doc-viewer:not([data-doc-style]) .doc-page .compmd-page li {
+:root[data-board='hand-drawn'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) .doc-page .compmd-page li {
   margin: 0;
 }
-:root[data-theme='hand-drawn'] .doc-viewer:not([data-doc-style]) .doc-page .compmd-page :is(h1, h2, h3, h4, h5, h6) {
+:root[data-board='hand-drawn']
+  :is(.doc-viewer, .doc-sheet):not([data-doc-style])
+  .doc-page
+  .compmd-page
+  :is(h1, h2, h3, h4, h5, h6) {
   margin: 26px 0 0;
   line-height: 26px;
   font-family: var(--board-font);
 }
-:root[data-theme='hand-drawn'] .doc-viewer:not([data-doc-style]) .doc-page .compmd-page h1 {
+:root[data-board='hand-drawn'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) .doc-page .compmd-page h1 {
   margin-top: 0;
   font-size: 22px;
 }
-:root[data-theme='hand-drawn'] .doc-viewer:not([data-doc-style]) .doc-page .compmd-page h2 {
+:root[data-board='hand-drawn'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) .doc-page .compmd-page h2 {
   font-size: 18px;
 }
 
 /* Each card's box in its column's color (the status colors of the Kanban's headings, lib/theme.ts KIND_COLORS) */
-:root[data-theme='hand-drawn'] .kanban-card {
+:root[data-board='hand-drawn'] .kanban-card {
   position: relative;
   --card-ink: var(--text-muted);
 }
-:root[data-theme='hand-drawn'] .kanban-card::before {
+:root[data-board='hand-drawn'] .kanban-card::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -187,26 +232,26 @@
   background: var(--card-ink);
   mask: var(--card-sketch) 0 0 / 100% 100% no-repeat;
 }
-:root[data-theme='hand-drawn'] .kanban-card.kind-active {
+:root[data-board='hand-drawn'] .kanban-card.kind-active {
   --card-ink: var(--accent);
 }
-:root[data-theme='hand-drawn'] .kanban-card.kind-review {
+:root[data-board='hand-drawn'] .kanban-card.kind-review {
   --card-ink: var(--yellow);
 }
-:root[data-theme='hand-drawn'] .kanban-card.kind-blocked {
+:root[data-board='hand-drawn'] .kanban-card.kind-blocked {
   --card-ink: var(--red);
 }
-:root[data-theme='hand-drawn'] .kanban-card.kind-done {
+:root[data-board='hand-drawn'] .kanban-card.kind-done {
   --card-ink: var(--green);
 }
 
 /* Next up: circled by hand in the pen's blue, a loop that overshoots where it closes, instead of the straight frame.
    It reaches a little past the card, into the column's padding */
-:root[data-theme='hand-drawn'] .kanban-card.next-up {
+:root[data-board='hand-drawn'] .kanban-card.next-up {
   border-color: transparent;
   box-shadow: none;
 }
-:root[data-theme='hand-drawn'] .kanban-card.next-up::after {
+:root[data-board='hand-drawn'] .kanban-card.next-up::after {
   content: '';
   position: absolute;
   inset: -7px -8px;
@@ -217,12 +262,12 @@
 }
 
 /* Drawn by hand, the cards don't sit quite straight (they straighten on hover); hovering doesn't add a ruled border */
-:root[data-theme='hand-drawn'] .kanban-card:nth-child(3n + 1) {
+:root[data-board='hand-drawn'] .kanban-card:nth-child(3n + 1) {
   --card-tilt: -0.5deg;
 }
-:root[data-theme='hand-drawn'] .kanban-card:nth-child(3n + 2) {
+:root[data-board='hand-drawn'] .kanban-card:nth-child(3n + 2) {
   --card-tilt: 0.4deg;
 }
-:root[data-theme='hand-drawn'] .kanban-card:hover {
+:root[data-board='hand-drawn'] .kanban-card:hover {
   border-color: transparent;
 }

@@ -16,6 +16,7 @@
     type ActivitySeries,
   } from '../insights';
   import type { ClaimMap } from '../claims';
+  import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
   import { dashboard } from '../state.svelte';
   import { timeUse } from '../timeuse';
@@ -62,8 +63,8 @@
   );
 
   // As the user's customization has the pills (ATM-906, §5.3): hidden, basic (the sparkline as plain information, its
-  // tooltip saying what it is) or advanced (a button that opens the deep dive)
-  const pills = $derived(customization.value.pills);
+  // tooltip saying what it is) or advanced (a button that opens the deep dive). Hidden too with Activity off (ATM-964)
+  const pills = $derived(featureOn(customization.value, 'activity') ? customization.value.pills : 'hidden');
   // Compact: completions per period (bars) with their rolling average (line, same scale). Click: the deep dive.
   // The pill charts the task files' completions alone, never the archive's (ATM-739, Hakan): the same chart every
   // time, whether a view has loaded the archive or not. The deep dive counts the archive too (D-5.2)

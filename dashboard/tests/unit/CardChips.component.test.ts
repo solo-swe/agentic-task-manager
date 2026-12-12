@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CARD_CHIPS,
   defaultCustomization,
+  everything,
+  withFeature,
   type CardChip,
   type CardChipName,
   type ChipLook,
@@ -38,8 +40,9 @@ const task = (): Task => ({
   components: ['api', 'gone'],
 });
 
-function show(chips: CardChip[], compact = false) {
-  customization.value = { ...defaultCustomization(), card_chips: chips };
+/** `chips`, with every feature on (Components' chip needs it, ATM-964) */
+function show(chips: CardChip[], compact = false, features = everything().features) {
+  customization.value = { ...defaultCustomization(), card_chips: chips, features };
   return render(CardChips, { task: task(), compact });
 }
 
@@ -97,6 +100,15 @@ describe('CardChips', () => {
     expect(screen.getByRole('img', { name: 'Label: UX' }).style.background).toBe(tagColor('ux'));
     expect(screen.getByRole('img', { name: 'Component: gone' }).style.background).toBe(tagColor('gone'));
     expect(screen.getByRole('img', { name: 'P0 Critical priority' }).style.background).toBe('var(--red)');
+  });
+
+  it('no Components chip with Components off (ATM-964), whatever the customization shows', () => {
+    const { container } = show(
+      showing(['components', 'kind']),
+      false,
+      withFeature(everything(), 'components', false).features,
+    );
+    expect(drawn(container)).toEqual(['feature']);
   });
 
   it('each chip its own look: text beside color', () => {

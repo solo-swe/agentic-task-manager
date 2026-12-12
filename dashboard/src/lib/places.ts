@@ -1,33 +1,20 @@
 // A place's name, from its address (ATM-686): what a back button says it goes back to ("← Board", "← ATM-12",
 // "← All reviews"). What is open over a page names it first (a task's details, a document), then a review, then the
 // page itself.
-import { addressParams, itemOf, namesNewTab, namesWorkspaces, reviewOf, taskPageOf, type Item } from './address';
-import { ITEM_ICONS } from './tabs';
-
-/** A project's tabs, as their buttons name them (ATM-902: Kanban, Task List; the graph is Dependencies) */
-const PROJECT_TABS: Record<string, string> = {
-  kanban: 'Kanban',
-  list: 'Task List',
-  graph: 'Dependencies',
-  progress: 'Progress',
-  agents: 'Agents',
-  timeline: 'Timeline',
-  project: 'Overview',
-  reviews: 'Reviews',
-  inbox: 'Inbox',
-  documents: 'Documents',
-};
-
-/** The overview's pages (address.ts OVERVIEW_PATHS), as their buttons name them */
-const OVERVIEW_TABS: Record<string, string> = {
-  projects: 'Projects',
-  board: 'Kanban',
-  list: 'Task List',
-  progress: 'Progress',
-  agents: 'Agents',
-  timeline: 'Timeline',
-  reviews: 'All reviews',
-};
+import {
+  addressParams,
+  itemOf,
+  namesHelp,
+  namesNewTab,
+  namesSettings,
+  namesWorkspaces,
+  OVERVIEW_TABS,
+  reviewOf,
+  taskPageOf,
+  type Item,
+  type OverviewTab,
+} from './address';
+import { ITEM_ICONS, tabEntry, VIEWS, type ViewId } from './tabs';
 
 /** The sidebar's items, as the sidebar and the tabs' titles name them (docs/sidebar-overhaul-design.md §1) */
 export const ITEM_NAMES: Record<Item, string> = {
@@ -62,19 +49,23 @@ export function scopeName(id: string | null, project: ProjectNaming | undefined)
 /** A tab's title and icon (ATM-754) */
 export interface TabTitle {
   title: string;
-  icon: (typeof ITEM_ICONS)[Item] | 'plus' | 'layout-grid';
+  icon: (typeof ITEM_ICONS)[Item] | 'plus' | 'layout-grid' | 'settings' | 'info';
 }
 
 /**
  * The title of a tab showing `address` (docs/sidebar-overhaul-design.md §3, ATM-754): `<scope> - <item>` with the
  * item's icon (`ATM - Tasks`, `All - Code Reviews`). A review or a document open in the tab names itself instead
  * (`ATM - CR-134`, `ATM - sidebar-overhaul-design.md`), keeping the item's icon; `/new` is *New Tab*, and
- * `/workspaces` *Workspaces* (ATM-844), neither of a project or of All. The landing page (`/`) is All's Overview.
+ * `/workspaces` *Workspaces* (ATM-844), `/settings` *Settings* and `/help` *Help* (ATM-964), none of a project or of
+ * All. The landing page (`/`) is All's Overview.
  * `project` names a project by its ID.
  */
 export function tabTitle(address: string, project: (id: string) => ProjectNaming | undefined): TabTitle {
   if (namesNewTab(address)) return { title: 'New Tab', icon: 'plus' };
   if (namesWorkspaces(address)) return { title: 'Workspaces', icon: 'layout-grid' };
+  // Settings and Help (ATM-964), pages of their own, of no project
+  if (namesSettings(address)) return { title: 'Settings', icon: 'settings' };
+  if (namesHelp(address)) return { title: 'Help', icon: 'info' };
   const params = addressParams(address);
   const id = params.get('project');
   const scope = scopeName(id, id === null ? undefined : project(id));
@@ -105,9 +96,10 @@ export function placeName(address: string): string {
   if (params.has('doc')) return 'Document';
   const review = params.get('review');
   if (review) return review;
+  // A page's tab, as its tab bar names it (tabEntry): a project without a tab (or one it doesn't know) opens on its
+  // Kanban (ATM-902), All Projects on its Overview
   const view = params.get('view') ?? '';
-  if (params.has('overview')) return OVERVIEW_TABS[view] ?? 'Projects';
-  // A project without a tab (or one it doesn't know) opens on its first tab, the Kanban (ATM-902)
-  if (params.has('project')) return PROJECT_TABS[view] ?? PROJECT_TABS.kanban;
-  return 'Projects';
+  if (params.has('project'))
+    return tabEntry('project', VIEWS.includes(view as ViewId) ? (view as ViewId) : 'kanban').label;
+  return tabEntry('all', OVERVIEW_TABS.includes(view as OverviewTab) ? (view as OverviewTab) : 'projects').label;
 }

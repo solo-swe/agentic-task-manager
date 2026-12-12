@@ -30,11 +30,16 @@ import { dashboardBuild, dashboardVersion } from './release-notes';
 import {
   DEFAULT_DOC_STYLE,
   isModePref,
+  knownBoardStyle,
   knownDocSize,
   knownDocStyle,
+  knownOverrides,
   knownTheme,
   layoutIn,
   resolveMode,
+  type BoardStyle,
+  type ThemeColor,
+  type ThemeOverrides,
   type DocSize,
   type DocStyle,
   type Layout,
@@ -54,7 +59,8 @@ import {
   type Filters,
   type ListSort,
 } from './filters';
-import { dialogOf, withDialog, type DialogId } from './dialogs';
+import type { DialogId } from './dialogs';
+import { openPage } from './page-tabs';
 import { docOf, documentPageAddress, withDoc, type DocumentRef } from './documents';
 import { back, closeTo, currentAddress, currentTab, entryState, navigate, rememberScroll, showTab } from './navigation';
 import { appTabs } from './app-tabs.svelte';
@@ -66,7 +72,7 @@ function documentDepth(): number {
   return typeof state.atmDocumentDepth === 'number' && state.atmDocumentDepth > 0 ? state.atmDocumentDepth : 1;
 }
 import { namesView, SPRINT_VIEWS, viewOf, withView, type ViewId } from './tabs';
-import { shownOr } from './customization';
+import { availableView, shownOr } from './customization';
 import { customization } from './customization.svelte';
 import {
   isOverviewTab,
@@ -82,13 +88,18 @@ import {
 import {
   addressParams,
   formatAddress,
+  helpPage,
+  namesHelp,
+  namesSettings,
   namesWorkspaces,
+  settingsPage,
   taskPageAddress,
   taskPageOf,
   withBoardHidden,
   withWorkspace,
   workspaceOf,
   workspacesPage,
+  type SettingsSection,
 } from './address';
 import type { BoardScope } from './allboard';
 import type { BurndownRange } from './burndown';
@@ -136,14 +147,16 @@ const NO_VALUES = emptyFilters().status;
 /** All projects' last tab, if the user's All Projects view still shows it; else the first it shows (ATM-903) */
 function savedOverviewTab(): OverviewTab {
   const tab = getPref('overviewTab', 'projects');
-  return shownOr(customization.value.all_projects_view, isOverviewTab(tab) ? tab : null);
+  const c = customization.value;
+  return shownOr(availableView(c, 'all', c.all_projects_view), isOverviewTab(tab) ? tab : null);
 }
 
 /** The tab a project's `address` shows: the one it names (a link, even to a tab the user's view hides: it visits it,
  * docs/ui-simplification-design.md §2.3), else `current` if the project's view shows it, else the first it shows */
 function tabOf(address: string, current: ViewId | null): ViewId {
   if (namesView(address)) return viewOf(address);
-  return shownOr(customization.value.project_view, current);
+  const c = customization.value;
+  return shownOr(availableView(c, 'project', c.project_view), current);
 }
 
 /** The projects the Omniboard last left out (ATM-796): their ids, none when what is stored isn't a list of them */
@@ -435,7 +448,7 @@ export class DashboardState {
 
   whatsNewOpen = $state(false);
   /** The open About or Help dialog: app-wide, not in the address (ATM-697); an older address's flag opens it */
-  dialog = $state<DialogId | null>(dialogOf(currentAddress()));
+  dialog = $state<DialogId | null>(null);
   /** The file open in the document viewer, from the address (?doc=<path>:L<n>), so it can be linked and Reload
    * keeps it (docs/compmd-viewer-design.md V2) */
   docRef = $state.raw<DocumentRef | null>(docOf(currentAddress()));
@@ -448,6 +461,10 @@ export class DashboardState {
     isModePref(getPref('mode', 'system')) ? (getPref('mode', 'system') as ModePref) : 'system',
   );
   theme = $state(knownTheme(getPref('theme', 'default')));
+  /** How the board is drawn (ATM-964), per browser like the theme: a drawn board's theme before then draws it still */
+  boardStyle = $state<BoardStyle>(knownBoardStyle(getPref('board', ''), knownTheme(getPref('theme', 'default'))));
+  /** The person's own theme colors, by mode (ATM-964): over the theme's, until another theme is chosen */
+  themeColors = $state<ThemeOverrides>(knownOverrides(getPref('themeColors', {})));
   /** The document viewer's page (T-404), per browser like the theme */
   docStyle = $state<DocStyle>(knownDocStyle(getPref('docStyle', DEFAULT_DOC_STYLE)));
   /** The size of a document's text (ATM-691), per browser like its style */
@@ -775,15 +792,8 @@ export class DashboardState {
   /** The address changed (a link, Back, or the dashboard's own move): pick up the dialog, the document, the tab and
    * the task, and the page when it names another one. */
   onNavigate() {
-    let address = currentAddress();
+    const address = currentAddress();
     this.address = address;
-    // An older address's dialog flag (?about): its dialog opens, and the address is the page's without it
-    const named = dialogOf(address);
-    if (named) {
-      this.dialog = named;
-      address = withDialog(address, null);
-      navigate(address, { replace: true, state: entryState() });
-    }
     // The same document stays the same reference (its own moves land here too): the viewer doesn't load it again
     const docRef = docOf(address);
     if (JSON.stringify(docRef) !== JSON.stringify(this.docRef)) this.docRef = docRef;
@@ -961,6 +971,17 @@ export class DashboardState {
   /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846), on the workspace shown */
   openWorkspaces() {
     navigate(this.workspacesScreen({ selected: this.workspace }));
+  }
+
+  /** The Settings page on `section` (ATM-964, docs/settings-page-design.md §3), in the workspace shown: in the app,
+   * the one Settings tab, shown again if it is open, else a new one; in the browser, the page */
+  openSettings(section: SettingsSection = 'look') {
+    openPage(withWorkspace(settingsPage(section), this.workspace), namesSettings);
+  }
+
+  /** The Help page (ATM-964, docs/settings-page-design.md §4) on `topic`, as Settings opens */
+  openHelp(topic: string | null = null) {
+    openPage(withWorkspace(helpPage(topic), this.workspace), namesHelp);
   }
 
   /** The Workspaces screen's page `at`, in the workspace shown: following it keeps the window there (tab-focused, a page
@@ -1188,9 +1209,30 @@ export class DashboardState {
     setPref('mode', pref);
   }
 
+  /** Another theme: its own colors, the person's given up (in both modes) */
   setTheme(id: string) {
     this.theme = knownTheme(id);
     setPref('theme', this.theme);
+    this.resetThemeColors();
+  }
+
+  setBoardStyle(id: string) {
+    // An unknown style is the plain cards (no theme to fall back on: this is a choice, not an upgrade)
+    this.boardStyle = knownBoardStyle(id, '');
+    setPref('board', this.boardStyle);
+  }
+
+  /** One of the theme's colors changed, in the mode shown: the theme is then the person's own (Custom) */
+  setThemeColor(token: ThemeColor, color: string) {
+    const mode = this.mode;
+    this.themeColors = knownOverrides({ ...this.themeColors, [mode]: { ...this.themeColors[mode], [token]: color } });
+    setPref('themeColors', this.themeColors as Record<string, Record<string, string>>);
+  }
+
+  /** Back to the theme's own colors */
+  resetThemeColors() {
+    this.themeColors = {};
+    setPref('themeColors', {});
   }
 
   setDocStyle(id: string) {

@@ -52,12 +52,13 @@ function target(onProject = true, withSidebar = true): MenuTarget & { did: strin
     tab: 'kanban' as ViewId,
     includeArchived: false,
     workspace: 'work',
-    settingsOpen: false,
     filtersOpen: false,
     sidebarOpen: true,
     withSidebar,
     toggleSidebar: () => did.push('sidebar'),
     openDialog: (id) => did.push(`dialog ${id}`),
+    openSettings: (section) => did.push(`settings ${section ?? ''}`.trim()),
+    openHelp: () => did.push('help'),
     openWhatsNew: () => did.push('whats new'),
     selectTab: (tab) => did.push(`tab ${tab}`),
     setIncludeArchived: (on) => did.push(`archived ${on}`),
@@ -99,8 +100,9 @@ describe('the app’s menu on the page (T-512)', () => {
     run({ kind: 'project', id: 'abc' });
     run({ kind: 'workspace', id: 'home' });
     expect(t.did).toEqual([
-      'dialog about',
-      'dialog help',
+      // Pages of their own (ATM-964): About a section of Settings
+      'settings about',
+      'help',
       'dialog agents',
       'whats new',
       'update true',
@@ -156,12 +158,13 @@ describe('the app’s menu on the page (T-512)', () => {
     expect(workspaceAfter(ids, current, step)).toBe(next);
   });
 
-  it('opens and closes the popups, and copies the page’s link', async () => {
+  it('opens Settings (ATM-964: a page), opens and closes the filters, and copies the page’s link', async () => {
     const t = target();
     const p = page();
     runMenuAction({ kind: 'settings' }, t, p);
+    expect(t.did).toEqual(['settings']);
     runMenuAction({ kind: 'toggle_filters' }, t, p);
-    expect([t.settingsOpen, t.filtersOpen]).toEqual([true, true]);
+    expect(t.filtersOpen).toBe(true);
     runMenuAction({ kind: 'toggle_filters' }, t, p);
     expect(t.filtersOpen).toBe(false);
     runMenuAction({ kind: 'copy_link' }, t, p);
@@ -193,7 +196,7 @@ describe('the app’s menu on the page (T-512)', () => {
     const t = target(true, false);
     runMenuAction({ kind: 'toggle_sidebar' }, t, page());
     expect(t.did).toEqual([]);
-    expect(menuStateOf(t).sidebar).toBe(false);
+    expect(menuStateOf(t, true).sidebar).toBe(false);
   });
 
   it('in the menus the page draws, Quit and New Window are the window’s, the system’s items the webview’s', () => {
@@ -239,14 +242,17 @@ describe('the app’s menu on the page (T-512)', () => {
   });
 
   it('reports what the menu shows checked', () => {
-    expect(menuStateOf(target())).toEqual({
+    expect(menuStateOf(target(), true)).toEqual({
       view: 'kanban',
       sidebar: true,
       filters: false,
       archived: false,
       workspace: 'work',
+      workspaces: true,
     });
-    expect(menuStateOf(target(false)).view).toBeNull();
+    expect(menuStateOf(target(false), true).view).toBeNull();
+    // The Workspaces feature off: the bar has no Workspaces menu (ATM-964)
+    expect(menuStateOf(target(), false).workspaces).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { defaultCustomization, type PillStyle } from '../../src/lib/customization';
+import { defaultCustomization, everything, withFeature, type PillStyle } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import ActivityWidget from '../../src/lib/progress/ActivityWidget.svelte';
 import ProgressWidget from '../../src/lib/progress/ProgressWidget.svelte';
@@ -29,8 +29,8 @@ const PILLS = [
   { name: 'Activity', card: '#activity-card', panel: '#activity-panel', label: /^Activity: / },
 ] as const;
 
-function show(pill: (typeof PILLS)[number], pills: PillStyle) {
-  customization.value = { ...defaultCustomization(), pills };
+function show(pill: (typeof PILLS)[number], pills: PillStyle, features = everything().features) {
+  customization.value = { ...defaultCustomization(), pills, features };
   // Each as the header draws it, without props
   return pill.name === 'Progress' ? render(ProgressWidget) : render(ActivityWidget);
 }
@@ -79,5 +79,14 @@ describe.each(PILLS)('the $name pill', (pill) => {
     customization.value = { ...customization.value, pills: 'hidden' };
     await Promise.resolve();
     expect(container.querySelector(pill.card)).toBeNull();
+  });
+
+  it('gone with its feature off, or its group’s (ATM-964), whatever the style', () => {
+    const feature = pill.name === 'Progress' ? 'progress' : 'activity';
+    for (const off of [feature, 'analysis'] as const) {
+      const { container, unmount } = show(pill, 'advanced', withFeature(everything(), off, false).features);
+      expect(container.querySelector(pill.card), off).toBeNull();
+      unmount();
+    }
   });
 });

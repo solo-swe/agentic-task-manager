@@ -110,12 +110,17 @@ describe('a Projects row’s badge (ATM-904)', () => {
     ['gone', 0, 'a project no longer listed'],
     ['*', 16, 'All Projects: every project’s'],
   ])('%s: %i (%s)', (home, count) => {
-    expect(rowBadge(home, projects)).toBe(count);
+    expect(rowBadge(home, projects, true)).toBe(count);
+  });
+
+  it('with the Inbox off (ATM-964), its questions aren’t counted', () => {
+    expect(rowBadge('a', projects, false)).toBe(10);
+    expect(rowBadge('*', projects, false)).toBe(11);
   });
 
   it('none without a summary, or with no projects', () => {
-    expect(rowBadge('a', [{ id: 'a', name: 'a', path: '', missing: false, summary: null }])).toBe(0);
-    expect(rowBadge('*', [])).toBe(0);
+    expect(rowBadge('a', [{ id: 'a', name: 'a', path: '', missing: false, summary: null }], true)).toBe(0);
+    expect(rowBadge('*', [], true)).toBe(0);
   });
 });
 

@@ -4,7 +4,7 @@
   // progress and a dot when something needs you, then All Projects when it has more than one. A filter field with a listbox (the
   // WAI-ARIA combobox pattern): typing filters, the arrows, Home and End move, Enter opens. It opens in Bits UI's
   // popover (T-431): focus moves to the field, Escape or a click outside closes it, and focus goes back to the button.
-  // Last, Configure Workspaces…: the Workspaces screen (ATM-845).
+  // The Workspaces screen is the ⋯ menu's (ATM-964).
   import { Popover } from 'bits-ui';
   import { needsYou } from '../projects';
   import { dashboard } from '../state.svelte';
@@ -46,11 +46,6 @@
   function choose(id: string) {
     open = false;
     if (id !== current) dashboard.openProject(id === OVERVIEW ? null : id);
-  }
-
-  function configure() {
-    open = false;
-    dashboard.openWorkspaces();
   }
 
   function onKey(e: KeyboardEvent) {
@@ -184,10 +179,4 @@
       <li class="project-option-empty">No project matches</li>
     {/if}
   </ul>
-  <!-- The Workspaces screen, on the workspace shown (ATM-845, docs/workspaces-sidebar-design.md §5.4): muted, after a
-       line, so it's there without competing with the projects -->
-  <div class="project-menu-separator" role="separator"></div>
-  <button class="project-configure" id="project-configure-workspaces" onclick={configure}
-    ><Icon name="settings" size={14} /> Configure Workspaces…</button
-  >
 {/snippet}

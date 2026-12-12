@@ -49,7 +49,7 @@ test.describe('projects', () => {
     tasksServer.addProject('second', 'minimal', 'Second Project');
     await openDashboard(page, tasksServer, 'standard');
     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
-    await expect(page.locator('#version-chip')).toBeVisible();
+    await expect(page.locator('.topbar-controls')).toBeVisible();
     const onOverview = (await page.locator('.topbar-controls').boundingBox())!;
     await page.locator('.project-card[data-id="second"] .project-card-open').click();
     await expect(page.locator('#dashboard-title')).toHaveText('Minimal Project');
@@ -140,8 +140,8 @@ test.describe('projects', () => {
       'All Projects',
     ]);
     await expect(page.locator('#project-option-overview')).toHaveClass(/\ball\b/);
-    // Last, after a line: Configure Workspaces…
-    await expect(page.locator('#project-menu > :last-child')).toHaveText(/Configure Workspaces…/);
+    // Nothing after the projects: Workspaces… is the ⋯ menu’s (ATM-964)
+    await expect(page.locator('#project-menu > :last-child')).toHaveId('project-options');
     await expect(page.locator('[data-id="second"]')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('[data-id="second"] .project-option-fill')).toHaveAttribute('style', /width: 75%/);
     await page.locator(`.project-option[data-id="${tasksServer.projectId}"]`).click();

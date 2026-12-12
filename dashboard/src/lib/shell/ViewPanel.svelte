@@ -2,9 +2,9 @@
   // A project's page: its views as one flat row of tabs (ATM-902, docs/ui-simplification-design.md §2), Kanban, Task
   // List, Dependencies, …, with no items above them; the panel of the one shown under them. The tabs are those the
   // user's project view shows, in their order (ATM-903, §5.1); a link to another shows it last, visiting (§2.3)
-  import { VIEW_ICONS, VIEW_LABELS, type ViewId } from '../tabs';
-  import { addTab, rowOf } from '../customization';
-  import { customization } from '../customization.svelte';
+  import { tabEntry, type ViewId } from '../tabs';
+  import { availableView, featureOn, rowOf, tabFeature } from '../customization';
+  import { customization, keepTab as keep } from '../customization.svelte';
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
   import AgentsTab from '../agents/AgentsTab.svelte';
@@ -21,9 +21,10 @@
   import TimelinePage from '../timeline/TimelinePage.svelte';
 
   const view = $derived(dashboard.tab);
-  const row = $derived(rowOf(customization.value.project_view, view));
-  const tabs = $derived(row.tabs.map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] })));
-  const keepTab = (tab: ViewId) => void customization.change(addTab(customization.value, 'project', tab));
+  // The tabs of features turned off are left out (ATM-964); a link to one still visits it
+  const row = $derived(rowOf(availableView(customization.value, 'project', customization.value.project_view), view));
+  const tabs = $derived(row.tabs.map((id) => tabEntry('project', id)));
+  const keepTab = (tab: ViewId) => keep('project', tab);
   /** The project's code reviews waiting on the user (ATM-606), from its summary: the Code Reviews item's badge */
   const reviewsForYou = $derived(reviewsWaiting(dashboard.projects.find((p) => p.id === dashboard.projectId)));
   const shownProject = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId));
@@ -58,6 +59,7 @@
       {badges}
       visiting={row.visiting}
       onadd={keepTab}
+      visitingOff={row.visiting !== null && !featureOn(customization.value, tabFeature('project', row.visiting))}
       idPrefix="tab-"
       panel={(id) => `panel-${id}`}
       label="Project"

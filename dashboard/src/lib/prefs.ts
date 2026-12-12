@@ -17,6 +17,10 @@ export interface Prefs {
   mode: string;
   /** Theme id (see appearance.ts) */
   theme: string;
+  /** How the board is drawn: a board style id (appearance.ts BOARD_STYLES; ATM-964) */
+  board: string;
+  /** The person's own theme colors, by mode then token (appearance.ts ThemeOverrides; ATM-964) */
+  themeColors: Record<string, Record<string, string>>;
   /** How the document viewer's page looks: a document style id (see appearance.ts DOC_STYLES) */
   docStyle: string;
   /** How large a document's text is: a size id (see appearance.ts DOC_SIZES) */

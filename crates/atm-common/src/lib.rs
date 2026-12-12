@@ -68,7 +68,8 @@ pub use component::Component;
 pub use config::{ConfigFile, ConfigValues};
 pub use coordination::{Claim, CoordinationRecord};
 pub use customization::{
-    CardChip, ChipLook, Customization, CustomizationRecord, PillStyle, ViewTab,
+    CardChip, ChipLook, Customization, CustomizationRecord, FEATURES, FeatureSwitch, PillStyle,
+    ViewTab,
 };
 pub use date::Date;
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};

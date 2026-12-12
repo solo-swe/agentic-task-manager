@@ -2,7 +2,8 @@
   // The invitation to try the minimal style (ATM-961, docs/ui-simplification-design.md §7): once, after the update,
   // to someone whose earlier preferences got Show everything. At the page's corner, never over the work: the same
   // sample header and card drawn twice, Everything (as now) beside Minimal (the defaults), with Try minimal and Keep
-  // everything. Tried, Switch back stays in the corner for a while (and in Customization, as Show everything, for good).
+  // everything. Tried, Switch back stays in the corner for a while (and in Settings ▸ View, as Show everything, for
+  // good).
   import {
     CHIP_LABELS,
     defaultCustomization,
@@ -41,7 +42,8 @@
       >
     </div>
     <p class="try-minimal-note">
-      atm now shows only what most people use. You still have everything; you can change it any time in Customization.
+      atm now shows only what most people use. You still have everything; you can change it any time in Settings, under
+      View.
     </p>
     <div class="try-minimal-previews">
       {#each STYLES as { name, of } (name)}

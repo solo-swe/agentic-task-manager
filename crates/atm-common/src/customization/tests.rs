@@ -33,6 +33,22 @@ fn chip(chip: &str, shown: bool, look: ChipLook) -> CardChip {
     }
 }
 
+/// The features that are on, in their order
+fn on(features: &[FeatureSwitch]) -> Vec<&str> {
+    features
+        .iter()
+        .filter(|f| f.on)
+        .map(|f| f.feature.as_str())
+        .collect()
+}
+
+fn switch(feature: &str, on: bool) -> FeatureSwitch {
+    FeatureSwitch {
+        feature: feature.to_string(),
+        on,
+    }
+}
+
 fn tabs(entries: &[(&str, bool)]) -> Vec<ViewTab> {
     entries
         .iter()
@@ -60,6 +76,49 @@ fn a_new_user_sees_kanban_and_all_projects_overview_without_the_strip() {
         ]
     );
     assert_eq!(customization.pills, PillStyle::Basic);
+    // Every feature there, in Settings' order, and off: only what is always on shows
+    let order: Vec<&str> = customization
+        .features
+        .iter()
+        .map(|f| f.feature.as_str())
+        .collect();
+    assert_eq!(order, FEATURES);
+    assert_eq!(on(&customization.features), [] as [&str; 0]);
+}
+
+#[test]
+fn features_not_kept_are_off_for_a_new_user_and_on_for_one_who_kept_a_customization_before() {
+    let new = CustomizationRecord::default().customization();
+    assert_eq!(on(&new.features), [] as [&str; 0]);
+    // A customization kept before there were features: every feature on, so nothing shown goes away
+    let before =
+        record(json!({"project_view": [{"tab": "kanban", "shown": true}]})).customization();
+    assert_eq!(on(&before.features), FEATURES);
+    // Kept, they are what was kept, even all off
+    let mut kept = CustomizationRecord::default();
+    kept.set(&Customization::default()).unwrap();
+    assert_eq!(on(&kept.customization().features), [] as [&str; 0]);
+}
+
+#[test]
+fn the_features_are_read_by_name_each_as_its_first_entry_says_the_rest_off() {
+    let customization = record(json!({"features": [
+        {"feature": "live_reviews", "on": true},
+        {"feature": "roadmap", "on": true},
+        // A feature an older atm had, now a tab only (ATM-964): read as one this atm doesn't know
+        {"feature": "dependencies", "on": true},
+        {"feature": "inbox", "on": true},
+        {"feature": "inbox", "on": false},
+        {"feature": "progress", "on": "yes"},
+        {"feature": "activity"},
+        7
+    ]}))
+    .customization();
+    assert_eq!(on(&customization.features), ["live_reviews", "inbox"]);
+    assert_eq!(customization.features.len(), FEATURES.len());
+    // Not a list: not kept, as for a record keeping something else: every feature on
+    let customization = record(json!({"features": {"inbox": true}})).customization();
+    assert_eq!(on(&customization.features), FEATURES);
 }
 
 #[test]
@@ -87,6 +146,7 @@ fn a_saved_customization_reads_back_as_it_was_set() {
             chip("kind", true, ChipLook::Text),
         ],
         pills: PillStyle::Hidden,
+        features: vec![switch("inbox", true), switch("analysis", false)],
     };
     let mut record = CustomizationRecord::default();
     record.set(&chosen).unwrap();
@@ -113,6 +173,9 @@ fn a_saved_customization_reads_back_as_it_was_set() {
             ("components", false, ChipLook::Text),
         ]
     );
+    // The features it lacked are off
+    assert_eq!(on(&customization.features), ["inbox"]);
+    assert_eq!(customization.features.len(), FEATURES.len());
 }
 
 #[test]
@@ -212,7 +275,14 @@ fn a_view_showing_none_of_this_atms_tabs_is_its_default() {
     }))
     .customization();
 
-    assert_eq!(customization, Customization::default());
+    assert_eq!(
+        customization.project_view,
+        Customization::default().project_view
+    );
+    assert_eq!(
+        customization.all_projects_view,
+        Customization::default().all_projects_view
+    );
 }
 
 #[test]
@@ -299,6 +369,16 @@ fn a_view_that_cant_be_kept_is_refused_and_nothing_changes() {
             "a chip twice",
             Box::new(|c| c.card_chips.push(chip("labels", true, ChipLook::Color))),
             "the cards' chips have \"labels\" twice",
+        ),
+        (
+            "an unknown feature",
+            Box::new(|c| c.features.push(switch("roadmap", true))),
+            "\"roadmap\" isn't a feature",
+        ),
+        (
+            "a feature twice",
+            Box::new(|c| c.features.push(switch("inbox", true))),
+            "the features have \"inbox\" twice",
         ),
     ];
     for (case, change, message) in cases {

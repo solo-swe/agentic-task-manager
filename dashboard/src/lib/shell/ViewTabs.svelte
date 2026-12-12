@@ -23,6 +23,7 @@
     badges = {},
     visiting = null,
     onadd,
+    visitingOff = false,
   }: {
     views: readonly { id: T; label: string; icon: IconName }[];
     current: T;
@@ -37,6 +38,9 @@
     visiting?: T | null;
     /** Its *Add to my tabs* */
     onadd?: (view: T) => void;
+    /** Whether the visited tab's feature is turned off in Settings (ATM-964, docs/settings-page-design.md §3.4): the
+     * link still shows it, and *Turn on* (its Add to my tabs) turns the feature on with it */
+    visitingOff?: boolean;
   } = $props();
 
   // The buttons, for moving the focus with the arrow keys (`$state`, as `bind:this` into an object's property needs)
@@ -65,7 +69,11 @@
           bind:this={buttons[view.id]}
           class="view-tab"
           class:visiting={visiting === view.id}
-          title={visiting === view.id ? 'Not one of your tabs: shown for this link' : undefined}
+          title={visiting !== view.id
+            ? undefined
+            : visitingOff
+              ? `${view.label} is off in Settings ▸ Features: shown for this link`
+              : 'Not one of your tabs: shown for this link'}
           id="{idPrefix}{view.id}"
           data-view={view.id}
           role="tab"
@@ -84,8 +92,11 @@
       {/each}
     </div>
     {#if visiting !== null && onadd}
+      {#if visitingOff}
+        <span class="view-tab-off" id="{idPrefix}off">{views.find((v) => v.id === visiting)?.label} is off</span>
+      {/if}
       <button class="view-tab-add" id="{idPrefix}add" type="button" onclick={() => onadd(visiting)}
-        >Add to my tabs</button
+        >{visitingOff ? 'Turn on' : 'Add to my tabs'}</button
       >
     {/if}
   </div>

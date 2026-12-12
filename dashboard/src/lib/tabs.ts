@@ -116,26 +116,45 @@ export const ALL_ITEM_VIEWS: Partial<Record<Item, readonly OverviewTab[]>> = {
   analysis: ['progress', 'agents'],
 };
 
-/** All projects' tabs' names (the board's id stays `board`, so /board links and saved tabs still work, T-266) */
-export const OVERVIEW_LABELS: Record<OverviewTab, string> = {
-  projects: 'Overview',
-  board: 'Kanban',
-  list: 'Task List',
-  progress: 'Progress',
-  agents: 'Agents',
-  timeline: 'Timeline',
-  reviews: 'Code Reviews',
-};
+/** The project view each of All projects' tabs is, every project's at once: its name and icon are that view's (the
+ * board's id stays `board`, so /board links and saved tabs still work, T-266) */
+const OVERVIEW_VIEW = {
+  projects: 'project',
+  board: 'kanban',
+  list: 'list',
+  progress: 'progress',
+  agents: 'agents',
+  timeline: 'timeline',
+  reviews: 'reviews',
+} as const satisfies Record<OverviewTab, ViewId>;
 
-export const OVERVIEW_ICONS = {
-  projects: 'layout-dashboard',
-  board: 'square-kanban',
-  list: 'list-todo',
-  progress: 'trending-up',
-  agents: 'bot',
-  timeline: 'calendar',
-  reviews: 'file-diff',
-} as const satisfies Record<OverviewTab, string>;
+/** A tab's icon: one of the views' */
+export type TabIcon = (typeof VIEW_ICONS)[ViewId];
+
+const byView = <V>(of: Record<ViewId, V>): Record<OverviewTab, V> =>
+  Object.fromEntries(Object.entries(OVERVIEW_VIEW).map(([tab, view]) => [tab, of[view]])) as Record<OverviewTab, V>;
+
+/** All projects' tabs' names and icons: the views', but the board of every project's tasks is the Omniboard */
+export const OVERVIEW_LABELS: Record<OverviewTab, string> = { ...byView(VIEW_LABELS), board: 'Omniboard' };
+export const OVERVIEW_ICONS: Record<OverviewTab, TabIcon> = byView<TabIcon>(VIEW_ICONS);
+
+/** A tab as a tab bar draws it */
+export interface TabEntry<T extends string> {
+  id: T;
+  label: string;
+  icon: TabIcon;
+}
+
+/** A tab of a project (`project`) or of All projects (`all`) as a tab bar draws it: its name and icon, looked up here
+ * only (the tab bars, Settings ▸ Tabs) */
+export function tabEntry(page: 'project', id: ViewId): TabEntry<ViewId>;
+export function tabEntry(page: 'all', id: OverviewTab): TabEntry<OverviewTab>;
+export function tabEntry(page: 'project' | 'all', id: string): TabEntry<string>;
+export function tabEntry(page: 'project' | 'all', id: string): TabEntry<string> {
+  return page === 'project'
+    ? { id, label: VIEW_LABELS[id as ViewId], icon: VIEW_ICONS[id as ViewId] }
+    : { id, label: OVERVIEW_LABELS[id as OverviewTab], icon: OVERVIEW_ICONS[id as OverviewTab] };
+}
 
 /** The item a project's view belongs to */
 export function itemOfView(view: ViewId): Item {

@@ -2410,6 +2410,7 @@ test.describe('the dashboard in the atm app', () => {
       .poll(() => tasksServer.needsYouCalls.at(-1))
       .toEqual({ workspace: 'default', badge: true, notify: true });
     await tasksServer.chooseMenu({ kind: 'settings' });
+    await page.locator('#settings-item-general').click();
     await page.locator('label:has(#needs-you-badge-check)').click();
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))

@@ -17,6 +17,10 @@ vi.mock('../../src/lib/api/customization', () => ({
 const { customization } = await import('../../src/lib/customization.svelte');
 const TryMinimal = (await import('../../src/lib/customize/TryMinimal.svelte')).default;
 
+/** The defaults' views, chips and pills, the features left as they were (all on): Try minimal never turns one off
+ * (ATM-964) */
+const minimal = (): Customization => ({ ...defaultCustomization(), features: everything().features });
+
 const settle = async () => {
   for (let i = 0; i < 5; i++) await tick();
 };
@@ -57,8 +61,8 @@ describe('the invitation to try the minimal style (ATM-961)', () => {
     const { container } = render(TryMinimal);
     await fireEvent.click(container.querySelector('#try-minimal-yes')!);
     await settle();
-    expect(customization.value).toEqual(defaultCustomization());
-    expect(api.saved.at(-1)).toEqual(defaultCustomization());
+    expect(customization.value).toEqual(minimal());
+    expect(api.saved.at(-1)).toEqual(minimal());
     expect(container.querySelector('#try-minimal')).toBeNull();
     expect(container.querySelector('#try-minimal-tried')).toHaveTextContent('You’re trying the minimal style.');
     await fireEvent.click(container.querySelector('#try-minimal-back')!);
@@ -84,6 +88,6 @@ describe('the invitation to try the minimal style (ATM-961)', () => {
     await fireEvent.click(container.querySelector('#try-minimal-tried .try-minimal-close')!);
     await settle();
     expect(container.querySelector('.try-minimal')).toBeNull();
-    expect(customization.value).toEqual(defaultCustomization());
+    expect(customization.value).toEqual(minimal());
   });
 });

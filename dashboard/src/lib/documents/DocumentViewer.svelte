@@ -775,7 +775,7 @@
       id="doc-body"
       bind:this={bodyEl}
       onscroll={(e) => {
-        scrolled = compactAt(e.currentTarget.scrollTop);
+        scrolled = compactAt(e.currentTarget.scrollTop, scrolled);
         followSection();
       }}
       onclick={clearTextFragment}

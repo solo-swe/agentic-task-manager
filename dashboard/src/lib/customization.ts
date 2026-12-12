@@ -42,6 +42,66 @@ export type PillStyle = (typeof PILL_STYLES)[number];
 export type ProjectView = ViewTab<ViewId>[];
 export type AllProjectsView = ViewTab<OverviewTab>[];
 
+/** The features a user turns on or off (docs/settings-page-design.md §3.4, ATM-964), in Settings' order, as atm has
+ * them (atm-common's `FEATURES`): what the dashboard shows, never what atm does. `analysis` is its group's own switch.
+ * What is always on (a project's Kanban, All Projects' Overview, the basic code reviews: the Review lane and a task's
+ * review links) has none, and neither has a tab that is only a tab (Task List, Omniboard, Dependencies, …): Settings
+ * ▸ Tabs shows or hides it */
+export const FEATURES = [
+  'sprints',
+  'releases',
+  'components',
+  'live_reviews',
+  'inbox',
+  'timeline',
+  'analysis',
+  'progress',
+  'forecasts',
+  'activity',
+  'workspaces',
+] as const;
+export type Feature = (typeof FEATURES)[number];
+
+export interface FeatureSwitch {
+  feature: Feature;
+  on: boolean;
+}
+
+/** The group switch a feature is under: shown only when both are on */
+export const FEATURE_GROUP: Partial<Record<Feature, Feature>> = {
+  progress: 'analysis',
+  forecasts: 'analysis',
+  activity: 'analysis',
+};
+
+/** The feature each of a project's tabs belongs to, for a tab that is part of one; none for a tab that is only a tab
+ * (Settings ▸ Tabs alone shows or hides it) */
+export const PROJECT_TAB_FEATURE: Record<ViewId, Feature | null> = {
+  kanban: null,
+  list: null,
+  graph: null,
+  project: null,
+  inbox: 'inbox',
+  reviews: null,
+  documents: null,
+  timeline: 'timeline',
+  progress: 'progress',
+  agents: null,
+};
+
+/** The feature each of All Projects' tabs belongs to, as for a project's */
+export const ALL_TAB_FEATURE: Record<OverviewTab, Feature | null> = {
+  projects: null,
+  board: null,
+  list: null,
+  reviews: null,
+  timeline: 'timeline',
+  progress: 'progress',
+  agents: null,
+};
+
+const featuresAll = (on: boolean): FeatureSwitch[] => FEATURES.map((feature) => ({ feature, on }));
+
 export interface Customization {
   /** The tabs every project shows */
   project_view: ProjectView;
@@ -53,6 +113,8 @@ export interface Customization {
   card_chips: CardChip[];
   /** How the headers' Progress and Activity pills show */
   pills: PillStyle;
+  /** The features' switches: every feature, on or not, in Settings' order */
+  features: FeatureSwitch[];
 }
 
 /** The page a view is of: a project's (every project's), or All Projects' */
@@ -69,7 +131,7 @@ const chipsOf = (order: readonly CardChipName[], shown: readonly CardChipName[])
 const CARDS_AS_THEY_WERE: CardChipName[] = ['kind', 'priority', 'components', 'labels'];
 
 /** A new user's (§5.1, §5.2): projects show Kanban only, All Projects its Overview only, without the timeline strip;
- * cards their priority only, as text */
+ * cards their priority only, as text; every feature off (ATM-964: only what is always on) */
 export function defaultCustomization(): Customization {
   return {
     project_view: viewOf(PROJECT_TABS, ['kanban']),
@@ -77,11 +139,12 @@ export function defaultCustomization(): Customization {
     timeline_strip: false,
     card_chips: chipsOf(CARD_CHIPS, ['priority']),
     pills: 'basic',
+    features: featuresAll(false),
   };
 }
 
 /** Show everything (§5.4): every tab of both views, in the default order, the timeline strip, and every chip as text,
- * in the order cards had them */
+ * in the order cards had them, with every feature on: what someone from an earlier atm starts with (ATM-961) */
 export function everything(): Customization {
   return {
     project_view: viewOf(PROJECT_TABS, PROJECT_TABS),
@@ -89,7 +152,114 @@ export function everything(): Customization {
     timeline_strip: true,
     card_chips: chipsOf(CARDS_AS_THEY_WERE, CARDS_AS_THEY_WERE),
     pills: 'advanced',
+    features: featuresAll(true),
   };
+}
+
+/** View's Show everything and Back to the defaults (docs/settings-page-design.md §3.3): `to`'s views, chips and pills,
+ * `c`'s features, which these never turn on or off */
+export function resetView(c: Customization, to: Customization): Customization {
+  return { ...to, features: c.features };
+}
+
+/** Settings ▸ Header and tabs' Show all (ATM-964): every tab of both views shown, in their default order; the rest of
+ * `c` (its pills, chips, strip and features) kept */
+export function withEveryTab(c: Customization): Customization {
+  const all = everything();
+  return { ...c, project_view: all.project_view, all_projects_view: all.all_projects_view };
+}
+
+/** Its Reset: both views' tabs and the header's pills as a new user has them; the rest of `c` kept */
+export function withDefaultTabsAndPills(c: Customization): Customization {
+  const to = defaultCustomization();
+  return { ...c, project_view: to.project_view, all_projects_view: to.all_projects_view, pills: to.pills };
+}
+
+/** Whether `feature`'s switch is on in `c` */
+export function switchOn(c: Customization, feature: Feature): boolean {
+  return c.features.some((f) => f.feature === feature && f.on);
+}
+
+/** Whether the dashboard shows `feature`: its switch on, and its group's, if it has one; always for none (what is
+ * always on) */
+export function featureOn(c: Customization, feature: Feature | null): boolean {
+  if (feature === null) return true;
+  const group = FEATURE_GROUP[feature];
+  return switchOn(c, feature) && (group === undefined || switchOn(c, group));
+}
+
+/** A copy of `c` with `feature`'s switch `on`; the others as they were (a group's switches kept under it) */
+export function withFeature(c: Customization, feature: Feature, on: boolean): Customization {
+  return { ...c, features: c.features.map((f) => (f.feature === feature ? { ...f, on } : f)) };
+}
+
+/** The feature `tab` of `page` belongs to; none when always on */
+export function tabFeature(page: Page, tab: string): Feature | null {
+  return page === 'project'
+    ? (PROJECT_TAB_FEATURE[tab as ViewId] ?? null)
+    : (ALL_TAB_FEATURE[tab as OverviewTab] ?? null);
+}
+
+/** Each page's tab that is always shown (ATM-964): a project's Kanban, All Projects' Overview. Its place in the view
+ * is the user's; hiding it is not */
+export const ALWAYS_SHOWN = { project: 'kanban', all: 'projects' } as const satisfies Record<Page, string>;
+
+/** Whether `tab` is `page`'s tab that is always shown */
+export function alwaysShown(page: Page, tab: string): boolean {
+  return ALWAYS_SHOWN[page] === tab;
+}
+
+/** `page`'s view as the dashboard shows it: the tabs of features turned off left out, and the page's always-shown tab
+ * shown, whatever the view says (one saved before it was, ATM-964) */
+export function availableView<T extends string>(
+  c: Customization,
+  page: Page,
+  view: readonly ViewTab<T>[],
+): ViewTab<T>[] {
+  return view
+    .filter((t) => featureOn(c, tabFeature(page, t.tab)))
+    .map((t) => (alwaysShown(page, t.tab) && !t.shown ? { ...t, shown: true } : t));
+}
+
+/** `c` with `tab` added to `page`'s view (`addTab`), and its feature and that feature's group turned on */
+export function withTabKept(c: Customization, page: Page, tab: string): Customization {
+  const feature = tabFeature(page, tab);
+  let next = addTab(c, page, tab);
+  if (feature !== null) {
+    next = withFeature(next, feature, true);
+    const group = FEATURE_GROUP[feature];
+    if (group) next = withFeature(next, group, true);
+  }
+  return next;
+}
+
+/** The features `feature`'s switch shows: itself, and a group's, each of its own switched on */
+function shownBy(c: Customization, feature: Feature): Feature[] {
+  const members = FEATURES.filter((f) => FEATURE_GROUP[f] === feature && switchOn(c, f));
+  return [feature, ...members];
+}
+
+/** `c` with `feature`'s switch `on` (docs/settings-page-design.md §3.4); turned on, the tabs it shows again are ticked
+ * in View, in their place */
+export function withFeatureSwitched(c: Customization, feature: Feature, on: boolean): Customization {
+  const next = withFeature(c, feature, on);
+  if (!on) return next;
+  const shown = shownBy(next, feature);
+  const tick = <T extends string>(page: Page, view: readonly ViewTab<T>[]): ViewTab<T>[] =>
+    view.map((t) => {
+      const of = tabFeature(page, t.tab);
+      return of !== null && shown.includes(of) ? { ...t, shown: true } : t;
+    });
+  return {
+    ...next,
+    project_view: tick('project', next.project_view),
+    all_projects_view: tick('all', next.all_projects_view),
+  };
+}
+
+/** The chips cards show as the features allow: the components' only with Components on */
+export function availableChips(c: Customization): CardChip[] {
+  return c.card_chips.filter((chip) => chip.chip !== 'components' || featureOn(c, 'components'));
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -125,11 +295,25 @@ function chipsFrom(entries: unknown): CardChip[] | null {
   return chips;
 }
 
-/** `value` (atm's answer, or the page's copy) read as a customization: what isn't one is the defaults' */
+/** The switches `entries` (a record's) give: every feature in order, each as the first entry naming it says, off when
+ * none does; null when `entries` isn't a list */
+function featuresFrom(entries: unknown): FeatureSwitch[] | null {
+  if (!Array.isArray(entries)) return null;
+  const named = (feature: Feature) =>
+    entries.find(
+      (e): e is { feature: string; on: boolean } => isObject(e) && e.feature === feature && typeof e.on === 'boolean',
+    );
+  return FEATURES.map((feature) => ({ feature, on: named(feature)?.on ?? false }));
+}
+
+/** `value` (atm's answer, or the page's copy) read as a customization: what isn't one is the defaults'. Features not
+ * kept, as atm reads them: off for nothing kept, on for a customization kept before there were features */
 export function readCustomization(value: unknown): Customization {
   const defaults = defaultCustomization();
   const record = isObject(value) ? value : {};
+  const keepsAny = Object.keys(record).length > 0;
   return {
+    features: featuresFrom(record.features) ?? featuresAll(keepsAny),
     project_view: viewFrom(record.project_view, PROJECT_TABS) ?? defaults.project_view,
     all_projects_view: viewFrom(record.all_projects_view, ALL_TABS) ?? defaults.all_projects_view,
     timeline_strip: typeof record.timeline_strip === 'boolean' ? record.timeline_strip : defaults.timeline_strip,
@@ -204,17 +388,6 @@ export function move<T extends string>(view: readonly ViewTab<T>[], tab: T, step
   const [entry] = next.splice(from, 1);
   next.splice(to, 0, entry);
   return next;
-}
-
-/** A copy of `view` with `tab` just before `before` (a drop there), or at the end without one */
-export function moveBefore<T extends string>(view: readonly ViewTab<T>[], tab: T, before: T | null): ViewTab<T>[] {
-  if (tab === before) return [...view];
-  const entry = view.find((t) => t.tab === tab);
-  if (!entry) return [...view];
-  const rest = view.filter((t) => t.tab !== tab);
-  const at = before === null ? rest.length : rest.findIndex((t) => t.tab === before);
-  rest.splice(at < 0 ? rest.length : at, 0, entry);
-  return rest;
 }
 
 /** `c` with `tab` shown in `page`'s view, after the tabs it shows: the visiting tab's Add to my tabs (§2.3) */

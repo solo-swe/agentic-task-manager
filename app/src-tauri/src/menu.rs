@@ -191,6 +191,7 @@ pub struct MenuDef {
 /// What the page reports for its window, so the menu shows it checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Type)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)] // reason: the page's report, one independent check mark (or menu) each
 pub struct MenuState {
     /// The view shown (`kanban`, `list`, …), if a project's page is open
     pub view: Option<String>,
@@ -202,6 +203,8 @@ pub struct MenuState {
     #[serde(deserialize_with = "crate::workspace_or_none")]
     #[specta(type = Option<WorkspaceId>)]
     pub workspace: Option<WorkspaceId>,
+    /// The Features' Workspaces switch (ATM-964): off, the bar has no Workspaces menu
+    pub workspaces: bool,
 }
 
 /// The platforms whose conventions differ (§1a).
@@ -437,32 +440,10 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
     menus.push(bar_menu("Go", go));
     // The Workspaces menu (ATM-846, docs/workspaces-sidebar-design.md §6), in both layouts: Select Workspace, each
     // workspace with the one shown checked; moving between them; the Workspaces screen, where everything else about
-    // them is done. No shortcuts yet
-    let mut spaces: Vec<MenuEntry> = Vec::new();
-    if !places.workspaces.is_empty() {
-        spaces.push(MenuEntry::Submenu {
-            label: "Select Workspace".into(),
-            entries: places
-                .workspaces
-                .iter()
-                .map(|(id, label)| {
-                    toggle(
-                        A::Workspace(id.clone()),
-                        label,
-                        None,
-                        state.workspace.as_ref() == Some(id),
-                    )
-                })
-                .collect(),
-        });
+    // them is done. No shortcuts yet. Only with the Workspaces feature on (ATM-964)
+    if state.workspaces {
+        menus.push(workspaces_menu(state, places));
     }
-    spaces.extend([
-        item(A::NextWorkspace, "Next Workspace", None),
-        item(A::PreviousWorkspace, "Previous Workspace", None),
-        MenuEntry::Separator,
-        item(A::ConfigureWorkspaces, "Configure Workspaces…", None),
-    ]);
-    menus.push(bar_menu("Workspaces", spaces));
     let mut window = vec![
         system(SystemItem::Minimize),
         system(SystemItem::Zoom),
@@ -499,6 +480,37 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
     }
     menus.push(bar_menu("Help", help));
     menus
+}
+
+/// The Workspaces menu: Select Workspace (each, the one shown checked), Next and Previous Workspace, and Workspaces…,
+/// the Workspaces screen (named as the ⋯ menu's item, ATM-964).
+fn workspaces_menu(state: &MenuState, places: &Places) -> MenuDef {
+    use MenuAction as A;
+    let mut spaces: Vec<MenuEntry> = Vec::new();
+    if !places.workspaces.is_empty() {
+        spaces.push(MenuEntry::Submenu {
+            label: "Select Workspace".into(),
+            entries: places
+                .workspaces
+                .iter()
+                .map(|(id, label)| {
+                    toggle(
+                        A::Workspace(id.clone()),
+                        label,
+                        None,
+                        state.workspace.as_ref() == Some(id),
+                    )
+                })
+                .collect(),
+        });
+    }
+    spaces.extend([
+        item(A::NextWorkspace, "Next Workspace", None),
+        item(A::PreviousWorkspace, "Previous Workspace", None),
+        MenuEntry::Separator,
+        item(A::ConfigureWorkspaces, "Workspaces…", None),
+    ]);
+    bar_menu("Workspaces", spaces)
 }
 
 /// A workspace's label in a menu (ATM-846): its name, its ID when it has no name. Its icon is a Lucide line icon

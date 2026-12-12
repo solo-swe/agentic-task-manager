@@ -1,9 +1,11 @@
-/* Sticky notes theme (T-283): a blackboard in dark mode, a whiteboard in light mode, the Kanban's cards as paper
-   sticky notes colored by type. The board has a texture and a frame, and its columns are drawn on it: headings and
-   lines in chalk, or in blue marker. The notes are paper in both modes, so inside a card the color tokens are dark
-   inks that read on every note color (tests/checks/theme-contrast.test.ts checks both). */
+/* Sticky notes (T-283; ATM-964: a board style of its own, the palette apart). The palette, Blackboard (data-theme):
+   slate green and chalk in dark mode, a whiteboard and markers in light mode. The board style (data-board), with any
+   palette: the Kanban drawn on a blackboard or whiteboard, its cards paper sticky notes colored by type. The board has a
+   texture and a frame, and its columns are drawn on it: headings and lines in chalk, or in blue marker. The board and
+   the notes carry their own inks, so they read whatever the palette (tests/checks/theme-contrast.test.ts checks
+   both). */
 
-/* The blackboard: slate green, chalk text, colored chalk */
+/* The Blackboard palette: slate green, chalk text, colored chalk */
 :root[data-theme='sticky-notes'] {
   color-scheme: dark;
   --bg: #1d2924;
@@ -31,26 +33,9 @@
   --node-polish: #45354a;
   --series-remaining: #8fc7ff;
   --series-scope: #ffc08a;
-  --board-font: 'Chalkboard SE', 'Chalkduster', 'Comic Sans MS', cursive;
-  --board-title-transform: none;
-
-  /* The note paper and inks (both modes) */
-  --note-yellow: #fff1a1;
-  --note-pink: #ffc8dc;
-  --note-green: #cdecb1;
-  --note-blue: #c0e2f6;
-  --note-orange: #ffd5a6;
-  --note-purple: #dccff4;
-  --note-ink: #26241f;
-  --note-ink-muted: #4f4a40;
-  --card-font: 'Chalkboard SE', 'Marker Felt', 'Comic Sans MS', cursive;
-  --card-font-size: 14px;
-  --card-radius: 2px;
-  --card-border: transparent;
-  --card-shadow: 0 6px 10px -4px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* The whiteboard: off-white, marker colors */
+/* The Blackboard palette in light mode, a whiteboard: off-white, marker colors */
 :root[data-theme='sticky-notes'][data-mode='light'] {
   color-scheme: light;
   --bg: #e9ebe8;
@@ -78,6 +63,27 @@
   --node-polish: #f1dbe8;
   --series-remaining: #1d5fc2;
   --series-scope: #ab500c;
+}
+
+/* The board style: the handwriting, and the note paper and inks (both modes) */
+:root[data-board='sticky-notes'] {
+  --board-font: 'Chalkboard SE', 'Chalkduster', 'Comic Sans MS', cursive;
+  --board-title-transform: none;
+  --note-yellow: #fff1a1;
+  --note-pink: #ffc8dc;
+  --note-green: #cdecb1;
+  --note-blue: #c0e2f6;
+  --note-orange: #ffd5a6;
+  --note-purple: #dccff4;
+  --note-ink: #26241f;
+  --note-ink-muted: #4f4a40;
+  --card-font: 'Chalkboard SE', 'Marker Felt', 'Comic Sans MS', cursive;
+  --card-font-size: 14px;
+  --card-radius: 2px;
+  --card-border: transparent;
+  --card-shadow: 0 6px 10px -4px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+:root[data-board='sticky-notes'][data-mode='light'] {
   --board-font: 'Marker Felt', 'Chalkboard SE', 'Comic Sans MS', cursive;
   --card-shadow: 0 5px 9px -4px rgba(40, 40, 30, 0.45), 0 1px 2px rgba(40, 40, 30, 0.25);
 }
@@ -85,9 +91,22 @@
 /* The board's texture and frame. Blackboard: chalk dust (fractal noise), the smudges and streaks of past erasing,
    in a wooden frame. Whiteboard: a satin sheen and faint ghosts of old marker, in an aluminum frame. The columns
    have no boxes: their headings and the lines under and between them are drawn in chalk or blue marker. --surface
-   inside the board is the board's own color, so the columns' "N more" fades match it. */
-:root[data-theme='sticky-notes'] .kanban-board {
+   inside the board is the board's own color, so the columns' "N more" fades match it; the inks are chalk's or
+   marker's, whatever the palette */
+:root[data-board='sticky-notes'] .kanban-board {
   --surface: #23302a;
+  --surface2: #2c3d35;
+  --border: #4d6157;
+  --text: #f0f2ea;
+  --text-muted: #c5cec2;
+  --accent: #8fc7ff;
+  --green: #a6e3a1;
+  --yellow: #f2df86;
+  --red: #ff9d92;
+  --purple: #cdb6f5;
+  --pink: #f5abd0;
+  --orange: #ffc08a;
+  --cyan: #8fdfdf;
   --board-base: #23302a;
   --board-dust: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --board-surface:
@@ -117,8 +136,20 @@
   --column-header-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 8' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23eef0e6' stroke-linecap='round'%3E%3Cpath d='M1 4.2 Q 70 2.4 140 4.5 T 280 3.4 T 399 4.4' stroke-width='2.4' stroke-opacity='0.75' stroke-dasharray='118 3 96 2 260 3' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M5 5.4 Q 90 4.2 180 5.6 T 396 4.8' stroke-width='1' stroke-opacity='0.35' stroke-dasharray='60 7 140 4 90 9 200 6' vector-effect='non-scaling-stroke'/%3E%3C/g%3E%3C/svg%3E");
   --column-divider-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 400' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23eef0e6' stroke-linecap='round'%3E%3Cpath d='M4.2 1 Q 2.4 90 4.5 180 T 3.4 300 T 4.4 399' stroke-width='2.4' stroke-opacity='0.7' stroke-dasharray='140 3 110 2 260 4' vector-effect='non-scaling-stroke'/%3E%3Cpath d='M5.4 4 Q 4.2 120 5.6 220 T 4.8 396' stroke-width='1' stroke-opacity='0.3' stroke-dasharray='80 6 120 5 200 8' vector-effect='non-scaling-stroke'/%3E%3C/g%3E%3C/svg%3E");
 }
-:root[data-theme='sticky-notes'][data-mode='light'] .kanban-board {
+:root[data-board='sticky-notes'][data-mode='light'] .kanban-board {
   --surface: #fafbf9;
+  --surface2: #f0f2ef;
+  --border: #cdd2cc;
+  --text: #22262a;
+  --text-muted: #4d545a;
+  --accent: #1d5fc2;
+  --green: #2b7533;
+  --yellow: #85650a;
+  --red: #c12b2b;
+  --purple: #6b40b0;
+  --pink: #ad2a70;
+  --orange: #ab500c;
+  --cyan: #13767c;
   --board-base: #fafbf9;
   --board-dust: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --board-surface:
@@ -136,15 +167,15 @@
   --column-divider-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 400' preserveAspectRatio='none'%3E%3Cpath d='M4.2 1 Q 2.6 110 4.3 210 T 3.6 399' fill='none' stroke='%232a62c4' stroke-width='2.6' stroke-linecap='round' stroke-dasharray='300 3 300 4' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 }
 /* Chalk is a little rough at the edges; marker is solid */
-:root[data-theme='sticky-notes'] .kanban-column-title {
+:root[data-board='sticky-notes'] .kanban-column-title {
   text-shadow: 0 0 1px currentColor;
 }
-:root[data-theme='sticky-notes'][data-mode='light'] .kanban-column-title {
+:root[data-board='sticky-notes'][data-mode='light'] .kanban-column-title {
   text-shadow: none;
 }
 
 /* Inside a note: dark inks, so text, badges and labels read on the paper in both modes */
-:root[data-theme='sticky-notes'] .kanban-card {
+:root[data-board='sticky-notes'] .kanban-card {
   --card-bg: var(--note-yellow);
   --text: var(--note-ink);
   --text-muted: var(--note-ink-muted);
@@ -159,25 +190,25 @@
   --orange: #974607;
   --cyan: #0f666b;
 }
-:root[data-theme='sticky-notes'] .kanban-card:hover {
+:root[data-board='sticky-notes'] .kanban-card:hover {
   --card-shadow: 0 10px 16px -6px rgba(0, 0, 0, 0.55), 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 
 /* The document viewer (DocumentViewer.svelte): a white sheet taped to the board, written in the notes' dark inks.
    Only for the Auto document style: another (themes/doc-styles.css) is a page of its own */
-:root[data-theme='sticky-notes'] .doc-viewer:not([data-doc-style]) {
+:root[data-board='sticky-notes'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) {
   --doc-desk: #23302a;
   --doc-page: #fbfaf5;
   --doc-page-border: none;
   --doc-page-radius: 1px;
   --doc-page-shadow: 0 2px 4px rgba(0, 0, 0, 0.35), 0 10px 22px -8px rgba(0, 0, 0, 0.55);
 }
-:root[data-theme='sticky-notes'][data-mode='light'] .doc-viewer:not([data-doc-style]) {
+:root[data-board='sticky-notes'][data-mode='light'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) {
   --doc-desk: #e9ecee;
   --doc-page: #ffffff;
   --doc-page-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 8px 18px -8px rgba(0, 0, 0, 0.3);
 }
-:root[data-theme='sticky-notes'] .doc-viewer:not([data-doc-style]) .doc-page {
+:root[data-board='sticky-notes'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) .doc-page {
   position: relative;
   --doc-page-ink: var(--note-ink);
   --text: var(--note-ink);
@@ -194,7 +225,7 @@
   --cyan: #0f666b;
 }
 /* The tape at the top */
-:root[data-theme='sticky-notes'] .doc-viewer:not([data-doc-style]) .doc-page::before {
+:root[data-board='sticky-notes'] :is(.doc-viewer, .doc-sheet):not([data-doc-style]) .doc-page::before {
   content: '';
   position: absolute;
   top: -9px;
@@ -207,32 +238,32 @@
 }
 
 /* Tilt: a little, alternating, so the column looks hand-placed (straightens on hover) */
-:root[data-theme='sticky-notes'] .kanban-card:nth-child(4n + 1) {
+:root[data-board='sticky-notes'] .kanban-card:nth-child(4n + 1) {
   --card-tilt: -1.2deg;
 }
-:root[data-theme='sticky-notes'] .kanban-card:nth-child(4n + 2) {
+:root[data-board='sticky-notes'] .kanban-card:nth-child(4n + 2) {
   --card-tilt: 0.8deg;
 }
-:root[data-theme='sticky-notes'] .kanban-card:nth-child(4n + 3) {
+:root[data-board='sticky-notes'] .kanban-card:nth-child(4n + 3) {
   --card-tilt: -0.4deg;
 }
-:root[data-theme='sticky-notes'] .kanban-card:nth-child(4n) {
+:root[data-board='sticky-notes'] .kanban-card:nth-child(4n) {
   --card-tilt: 1.3deg;
 }
 
 /* The note's color by type: feature (and any other type) yellow */
-:root[data-theme='sticky-notes'] .kanban-card:is([data-type='bugfix'], [data-type='bug']) {
+:root[data-board='sticky-notes'] .kanban-card:is([data-type='bugfix'], [data-type='bug']) {
   --card-bg: var(--note-pink);
 }
-:root[data-theme='sticky-notes'] .kanban-card[data-type='test'] {
+:root[data-board='sticky-notes'] .kanban-card[data-type='test'] {
   --card-bg: var(--note-purple);
 }
-:root[data-theme='sticky-notes'] .kanban-card[data-type='infra'] {
+:root[data-board='sticky-notes'] .kanban-card[data-type='infra'] {
   --card-bg: var(--note-blue);
 }
-:root[data-theme='sticky-notes'] .kanban-card[data-type='docs'] {
+:root[data-board='sticky-notes'] .kanban-card[data-type='docs'] {
   --card-bg: var(--note-green);
 }
-:root[data-theme='sticky-notes'] .kanban-card:is([data-type='refactor'], [data-type='polish']) {
+:root[data-board='sticky-notes'] .kanban-card:is([data-type='refactor'], [data-type='polish']) {
   --card-bg: var(--note-orange);
 }

@@ -20,12 +20,12 @@ Jump to: [your projects](#your-projects), [workspaces](#workspaces), [layouts an
   on its board. **Hide inactive projects** hides projects with nothing open and nothing done in the last two weeks.
 - A project appears here once atm has run in it. Projects are grouped in **workspaces** (below).
 - Updating atm (with Homebrew, or the app's own update) updates this dashboard: when a new version is ready, a line at
-  the bottom says so (*atm 0.48.0 is ready*). **Update** reloads the page, or in the app installs the new version and
+  the bottom says so (_atm 0.48.0 is ready_). **Update** reloads the page, or in the app installs the new version and
   restarts; **What's new** shows what changed; × puts it off.
 
 ## Workspaces
 
-A workspace is a set of projects you look at together, such as *Work* and *Home*, each with its own icon and color.
+A workspace is a set of projects you look at together, such as _Work_ and _Home_, each with its own icon and color.
 **default** is always there and can't be deleted; a project can be in several workspaces. All projects, New Tab's list
 and search cover the workspace shown.
 
@@ -37,7 +37,7 @@ and search cover the workspace shown.
   closes nothing. Tab-focused, pinned tabs belong to the workspace, so every window shows the same ones; open tabs
   belong to the window.
 - **The Workspaces screen** lists every workspace and shows the selected one. Open it from the Workspaces menu,
-  **Configure Workspaces…** at the end of the project chooser, **+** after the sidebar's icons (a new workspace) or the
+  **Workspaces…** in the **⋯** menu, **+** after the sidebar's icons (a new workspace) or the
   right-click on an icon (**Edit**, **Move left / right**, **Delete**). There you can:
   - make a new workspace: its name, then the icon and color it suggests, or your own from its grid of icons;
   - rename it, change its icon and color, and drag the list to change the order the switcher shows;
@@ -88,8 +88,8 @@ kept. A browser always shows the project-focused one, without the app's tabs.
 
 In both layouts:
 
-- **A tab's title** says its project and page, such as *ATM - Tasks* or *All - Code Reviews*; a review or a document
-  open in it names itself (*ATM - CR-134*).
+- **A tab's title** says its project and page, such as _ATM - Tasks_ or _All - Code Reviews_; a review or a document
+  open in it names itself (_ATM - CR-134_).
 - **Each tab keeps its own history:** a link opens in the same tab, and Back and Forward (the arrows in the title bar,
   ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background (project-focused, in its
   project's tab when it has one); right-click offers Open in New Tab, Open in New Window and Copy Link.

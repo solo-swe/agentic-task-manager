@@ -75,9 +75,16 @@ describe('scrollToTask', () => {
 });
 
 describe('compactAt', () => {
-  it('compact once scrolled past the point, not at it', () => {
-    expect(compactAt(0)).toBe(false);
-    expect(compactAt(COMPACT_AFTER_PX)).toBe(false);
-    expect(compactAt(COMPACT_AFTER_PX + 1)).toBe(true);
+  it('a full bar compacts once scrolled past the point, not at it', () => {
+    expect(compactAt(0, false)).toBe(false);
+    expect(compactAt(COMPACT_AFTER_PX, false)).toBe(false);
+    expect(compactAt(COMPACT_AFTER_PX + 1, false)).toBe(true);
+  });
+
+  it('a compact bar grows back only at the top, so its own shrinking can’t undo it', () => {
+    expect(compactAt(COMPACT_AFTER_PX + 1, true)).toBe(true);
+    expect(compactAt(COMPACT_AFTER_PX, true)).toBe(true);
+    expect(compactAt(1, true)).toBe(true);
+    expect(compactAt(0, true)).toBe(false);
   });
 });

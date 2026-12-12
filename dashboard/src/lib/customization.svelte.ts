@@ -7,7 +7,15 @@
 // with no customization kept yet, starts with Show everything, so nothing they use disappears, and is invited once to
 // try the minimal style.
 import { loadCustomization, saveCustomization } from './api/customization';
-import { defaultCustomization, everything, readCustomization, type Customization } from './customization';
+import {
+  defaultCustomization,
+  everything,
+  readCustomization,
+  resetView,
+  withTabKept,
+  type Customization,
+  type Page,
+} from './customization';
 import { PREFS_KEY, readStored, writeStored } from './prefs';
 
 /** The page's last copy of atm's customization, in this browser's storage */
@@ -24,8 +32,6 @@ class CustomizationState {
   value = $state.raw<Customization>(readCustomization(readStored(CUSTOMIZATION_COPY_KEY)));
   /** Why the last change wasn't kept, until the next one is */
   problem = $state<string | null>(null);
-  /** Whether the Customization dialog is open */
-  dialogOpen = $state(false);
   /** The invitation to try the minimal style, while it shows */
   invitation = $state<MinimalInvitation | null>(null);
   /** The revision atm's was at when read: what a change is made from (none until read) */
@@ -36,14 +42,6 @@ class CustomizationState {
   /** What Switch back returns to */
   #before: Customization | null = null;
   #switchBackTimer: ReturnType<typeof setTimeout> | undefined;
-
-  open() {
-    this.dialogOpen = true;
-  }
-
-  close() {
-    this.dialogOpen = false;
-  }
 
   /** atm's, read: the page's from now on, and its copy. Nothing kept yet by someone who used an earlier atm: Show
    * everything, kept, and the invitation to try the minimal style (once: what is kept from then on is theirs) */
@@ -60,7 +58,8 @@ class CustomizationState {
   tryMinimal() {
     this.#before = this.value;
     this.invitation = 'tried';
-    void this.change(defaultCustomization());
+    // The defaults' views, chips and pills: never the features (ATM-964), as View's Back to the defaults
+    void this.change(resetView(this.value, defaultCustomization()));
     clearTimeout(this.#switchBackTimer);
     this.#switchBackTimer = setTimeout(() => {
       if (this.invitation === 'tried') this.invitation = null;
@@ -128,3 +127,9 @@ class CustomizationState {
 }
 
 export const customization = new CustomizationState();
+
+/** A visited tab's Add to my tabs (§2.3): shown in `page`'s view after the tabs it shows, its feature (and that
+ * feature's group) turned on when it was off (ATM-964: a link to a feature turned off still visits it) */
+export function keepTab(page: Page, tab: string): void {
+  void customization.change(withTabKept(customization.value, page, tab));
+}

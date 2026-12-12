@@ -47,8 +47,8 @@
     <a class="footer-link" id="footer-github" href={pluginInfo.repository} target="_blank" rel="noopener noreferrer"
       >GitHub</a
     >
-    <button class="footer-link" id="footer-help" onclick={() => dashboard.openDialog('help')}>Help</button>
-    <button class="footer-link" id="footer-about" onclick={() => dashboard.openDialog('about')}>About</button>
+    <button class="footer-link" id="footer-help" onclick={() => dashboard.openHelp()}>Help</button>
+    <button class="footer-link" id="footer-about" onclick={() => dashboard.openSettings('about')}>About</button>
   </nav>
 {/snippet}
 

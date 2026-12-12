@@ -6,6 +6,8 @@
   import { watchWorkingCopy } from '../api/changes';
   import { inApp, v1FileUrl } from '../api/http';
   import { setWindowTitle } from '../api/shell';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import {
     addComment,
     addDraft,
@@ -440,7 +442,7 @@
       onquery={chooseQuery}
       onopen={(reference, newTab) => open(reference, newTab)}
       onpoke={project ? (entry) => change(pokeReview(project, entry.review.reference)) : undefined}
-      onlive={startLive}
+      onlive={featureOn(customization.value, 'live_reviews') ? startLive : undefined}
       taskHref={taskPage}
       {taskLinks}
     />

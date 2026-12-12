@@ -1,11 +1,10 @@
 <script lang="ts">
-  // The title bar every page shares: title, project selector and version chip, the subtitle under them, and the
-  // reload button and the ⋯ settings menu pinned at the right. The project page adds its charts (before the controls) and
+  // The title bar every page shares: title and project selector, the subtitle under them, and the reload button and
+  // the ⋯ settings menu pinned at the right (atm's version is the status bar's, What's new the ⋯ menu's: ATM-964). The project page adds its charts (before the controls) and
   // its filters (a second row) through snippets.
   import type { Snippet } from 'svelte';
   import { inApp } from '../api/http';
   import { setWindowTitle } from '../api/shell';
-  import { dashboardVersion } from '../release-notes';
   import { compactAt } from '../scroll';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -18,14 +17,14 @@
     title: string;
     /** Show the project selector (the landing page hides it while no project is registered) */
     selector?: boolean;
-    subtitle: Snippet;
+    /** The line under the title; none on a page whose content starts right under its line (Settings, Help) */
+    subtitle?: Snippet;
     /** Between the title block and the controls */
     charts?: Snippet;
     /** The second row, below everything else */
     below?: Snippet;
     /** In the atm app, inside the tab (T-513): only the subtitle line; the tab carries the title and the project
-     * picker, the app's title bar the charts and the ⋯, View ▸ Reload the reload button, Help ▸ What's New the
-     * version chip */
+     * picker, the app's title bar the charts and the ⋯, View ▸ Reload the reload button */
     inTab?: boolean;
     /** Inside the tab, before the subtitle, on its line (a project's search and Filters) */
     lead?: Snippet;
@@ -36,6 +35,9 @@
      * project-focused layout, ATM-804, docs/tab-focused-layout-design.md §4); tab-focused, the sidebar has no such
      * thing in the tab */
     chooser?: boolean;
+    /** Its line along its bottom edge, from one side of the window to the other, for a page that starts right under
+     * it (Settings' and Help's sidebar) */
+    flush?: boolean;
   }
   let {
     title,
@@ -47,9 +49,9 @@
     lead,
     trail,
     chooser = false,
+    flush = false,
   }: Props = $props();
 
-  const version = dashboardVersion();
   const onProject = $derived(dashboard.route.page === 'project');
   // The open project, as api/projects lists it: its logo goes next to the title
   const project = $derived.by(() => {
@@ -68,7 +70,7 @@
   let scrolled = $state(false);
 </script>
 
-<svelte:window onscroll={() => (scrolled = compactAt(window.scrollY))} />
+<svelte:window onscroll={() => (scrolled = compactAt(window.scrollY, scrolled))} />
 
 {#if inTab}
   <!-- In the app, inside the tab (T-513): only the subtitle line, on top of the tab's content; the tab label has the
@@ -88,32 +90,21 @@
         </div>
       {/if}
       {@render lead?.()}
-      <p class="subtitle" id="subtitle">{@render subtitle()}</p>
+      {#if subtitle}<p class="subtitle" id="subtitle">{@render subtitle()}</p>{/if}
       {#if trail}<div class="in-tab-trail" id="in-tab-trail">{@render trail()}</div>{/if}
     </div>
     {@render below?.()}
   </header>
 {:else}
-  <header class="topbar" class:scrolled>
+  <header class="topbar" class:scrolled class:flush>
     <div class="title-block">
       <div class="title-row">
         {#if project}<ProjectLogo {project} size={26} />{/if}
         <h1 id="dashboard-title">{title}</h1>
-        <!-- Its last item, Configure Workspaces…, is where the web app chooses another workspace (ATM-907,
-             docs/ui-simplification-design.md §4) -->
+        <!-- This workspace's projects; another workspace is chosen in the ⋯ menu's Workspaces… (ATM-907, ATM-964) -->
         {#if selector}<ProjectSelector />{/if}
-        {#if version}
-          <button
-            class="version-chip"
-            class:unseen={dashboard.releaseNotesUnseen}
-            id="version-chip"
-            title="What's new"
-            onclick={() => dashboard.openWhatsNew()}
-            >v{version}{#if dashboard.releaseNotesUnseen}<span class="version-new">new</span>{/if}</button
-          >
-        {/if}
       </div>
-      <p class="subtitle" id="subtitle">{@render subtitle()}</p>
+      {#if subtitle}<p class="subtitle" id="subtitle">{@render subtitle()}</p>{/if}
     </div>
     {@render charts?.()}
     <div class="topbar-controls">

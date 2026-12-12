@@ -1,43 +1,50 @@
 <script lang="ts" generics="T extends string">
   // One view of the user's customization (ATM-903, docs/ui-simplification-design.md §5.1): its tabs in their order,
-  // each checked (shown) or not. Drag a row by its handle, or ⌥↑ and ⌥↓ on its checkbox, to move it; the last tab
-  // checked can't be unchecked, so a page always has one. The cards' chips are listed the same way (ATM-905, §5.2),
-  // where none need stay checked
+  // each switched on (shown) or off, as a group of rows. Drag a row by its handle, or ⌥↑ and ⌥↓ on its switch, to move
+  // it; the last tab shown can't be switched off, so a page always has one. The cards' chips are listed the same way
+  // (ATM-905, §5.2), where none need stay on
   import { tick, type Snippet } from 'svelte';
-  import { isLastShown, move, moveBefore, setShown, toggle, type ViewTab } from '../customization';
+  import { isLastShown, move, setShown, toggle, type ViewTab } from '../customization';
+  import Icon, { type IconName } from '../ui/Icon.svelte';
 
   let {
     id,
     title,
     view,
-    labels,
+    entry: describe,
     onchange,
     keepOne = true,
     control,
-    after,
     children,
+    off = () => false,
+    locked = () => false,
+    onfeatures,
   }: {
-    /** Prefix of its elements' ids: `<id>-<tab>` for a tab's checkbox */
+    /** Whether a row is always shown (a project's Kanban, All Projects' Overview): moved, never switched off */
+    locked?: (tab: T) => boolean;
+    /** Prefix of its elements' ids: `<id>-<tab>` for a tab's switch */
     id: string;
-    title: string;
+    /** Its heading; none when the page heads it itself, with an element whose id is `<id>-title` (Look's labels) */
+    title?: string;
     view: readonly ViewTab<T>[];
-    labels: Record<T, string>;
+    /** A row's name, and its icon if it has one (a tab's: tabs.ts `tabEntry`) */
+    entry: (tab: T) => { label: string; icon?: IconName };
     onchange: (view: ViewTab<T>[]) => void;
-    /** Whether one row stays checked: a view's tabs, not the cards' chips */
+    /** Whether one row stays on: a view's tabs, not the cards' chips */
     keepOne?: boolean;
-    /** What a row has after its label (a chip's text or color) */
+    /** What a row has before its switch (a chip's text or color) */
     control?: Snippet<[T]>;
-    /** What follows a tab's row (All Projects' timeline strip, under its Overview) */
-    after?: Snippet<[T]>;
-    /** What comes before the list, under the title */
+    /** What comes between the title and the rows */
     children?: Snippet;
+    /** Whether a row's feature is turned off (ATM-964, docs/settings-page-design.md §3.3): grayed in its place, neither
+     * switched nor moved, its switch kept for when it is turned on */
+    off?: (tab: T) => boolean;
+    /** A grayed row's "off in Features": the Features section, at the row's switch */
+    onfeatures?: (tab: T) => void;
   } = $props();
 
-  // The checkboxes, to keep the focus on the one moved (`$state`, as `bind:this` into an object's property needs)
+  // The switches, to keep the focus on the one moved (`$state`, as `bind:this` into an object's property needs)
   const boxes: Partial<Record<string, HTMLInputElement>> = $state({});
-  /** The tab a drag carries, if any */
-  let carried = $state<T | null>(null);
-
   async function onkeydown(e: KeyboardEvent, tab: T) {
     const step = !e.altKey ? 0 : e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     if (!step) return;
@@ -47,60 +54,119 @@
     boxes[tab]?.focus();
   }
 
-  function ondrop(e: DragEvent, before: T | null) {
+  // Moving a row with the pointer, as a list in the system settings does: pressed on its handle, the row lifts and
+  // follows the pointer, the others slide aside to open its new place, and let go it drops there. The rows stay where
+  // they are in the page while it moves (each slides by a transform); the view changes once, on the drop
+  let list = $state<HTMLUListElement>();
+  const rows: Partial<Record<string, HTMLElement>> = $state({});
+  /** The row carried: where it was, where it goes, and how far the pointer is into it */
+  let drag = $state<{ tab: T; from: number; to: number; grab: number; slots: number[] } | null>(null);
+  /** The carried row's top, in the list's coordinates, following the pointer */
+  let top = $state(0);
+
+  function lift(e: PointerEvent, tab: T) {
+    if (e.button !== 0 || !list) return;
     e.preventDefault();
-    if (carried !== null) onchange(moveBefore(view, carried, before));
-    carried = null;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const from = view.findIndex((t) => t.tab === tab);
+    if (from < 0 || !rows[tab]) return;
+    // Each row's place, measured as the drag starts
+    const slots = view.map((t) => rows[t.tab]?.offsetTop ?? 0);
+    drag = { tab, from, to: from, grab: e.clientY - list.getBoundingClientRect().top - slots[from], slots };
+    top = slots[from];
+  }
+
+  function follow(e: PointerEvent) {
+    if (!drag || !list || !drag.slots.length) return;
+    const { slots, grab } = drag;
+    const last = slots.length - 1;
+    top = Math.max(slots[0], Math.min(slots[last], e.clientY - list.getBoundingClientRect().top - grab));
+    // The slot whose place is nearest the row's
+    let to = 0;
+    for (let i = 1; i <= last; i++) if (Math.abs(slots[i] - top) < Math.abs(slots[to] - top)) to = i;
+    if (to !== drag.to) drag = { ...drag, to };
+  }
+
+  function drop() {
+    if (!drag) return;
+    const { tab, from, to } = drag;
+    drag = null;
+    if (to !== from) onchange(move(view, tab, to - from));
+  }
+
+  /** How far a row slides while another is carried: the carried one to the pointer, those between its old and new
+   * place by one slot, toward its old place */
+  function shift(index: number): number {
+    if (!drag || !drag.slots.length) return 0;
+    const { from, to, slots } = drag;
+    if (index === from) return top - slots[from];
+    if (from < to && index > from && index <= to) return slots[index - 1] - slots[index];
+    if (to < from && index >= to && index < from) return slots[index + 1] - slots[index];
+    return 0;
   }
 </script>
 
 <section class="customize-view" aria-labelledby="{id}-title">
-  <h4 class="menu-label" id="{id}-title">{title}</h4>
+  {#if title}<h3 class="customize-title" id="{id}-title">{title}</h3>{/if}
   {@render children?.()}
-  <ul class="customize-tabs" {id}>
-    {#each view as entry (entry.tab)}
+  <ul class="customize-tabs" class:moving={drag !== null} {id} bind:this={list}>
+    {#each view as entry, index (entry.tab)}
+      {@const always = locked(entry.tab)}
+      {@const about = describe(entry.tab)}
       {@const last = keepOne && isLastShown(view, entry.tab)}
-      <li
-        class="customize-tab"
-        class:dragging={carried === entry.tab}
-        data-tab={entry.tab}
-        ondragover={(e) => carried !== null && e.preventDefault()}
-        ondrop={(e) => ondrop(e, entry.tab)}
-      >
-        <span
-          class="customize-handle"
-          draggable="true"
-          aria-hidden="true"
-          title="Drag to move; or ⌥↑ and ⌥↓"
-          ondragstart={(e) => {
-            carried = entry.tab;
-            e.dataTransfer?.setData('text/plain', entry.tab);
-          }}
-          ondragend={() => (carried = null)}>⠿</span
+      {#if off(entry.tab)}
+        <li
+          class="customize-tab off"
+          data-tab={entry.tab}
+          id="{id}-{entry.tab}-off"
+          bind:this={rows[entry.tab]}
+          style:translate={drag ? `0 ${shift(index)}px` : null}
         >
-        <label title={last ? 'One tab stays shown' : undefined}
-          ><input
-            bind:this={boxes[entry.tab]}
-            type="checkbox"
-            id="{id}-{entry.tab}"
-            checked={entry.shown}
-            aria-disabled={last}
-            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-            onclick={(e) => last && e.preventDefault()}
-            onchange={(e) => onchange((keepOne ? toggle : setShown)(view, entry.tab, e.currentTarget.checked))}
-            onkeydown={(e) => onkeydown(e, entry.tab)}
-          />
-          {labels[entry.tab]}</label
+          <span class="customize-handle" aria-hidden="true"></span>
+          {#if about.icon}<Icon name={about.icon} size={14} />{/if}
+          <span class="customize-name">{about.label}</span>
+          <button class="customize-off-link" onclick={() => onfeatures?.(entry.tab)}>Off in Features</button>
+        </li>
+      {:else}
+        <li
+          class="customize-tab"
+          class:dragging={drag?.tab === entry.tab}
+          class:hidden={!entry.shown && !always}
+          data-tab={entry.tab}
+          bind:this={rows[entry.tab]}
+          style:translate={drag ? `0 ${shift(index)}px` : null}
         >
-        {@render control?.(entry.tab)}
-      </li>
-      {@render after?.(entry.tab)}
+          <span
+            class="customize-handle"
+            aria-hidden="true"
+            title="Drag to move; or ⌥↑ and ⌥↓"
+            onpointerdown={(e) => lift(e, entry.tab)}
+            onpointermove={follow}
+            onpointerup={drop}
+            onpointercancel={drop}><Icon name="grip-vertical" size={14} /></span
+          >
+          {#if about.icon}<Icon name={about.icon} size={14} />{/if}
+          <label class="customize-name" for="{id}-{entry.tab}">{about.label}</label>
+          {@render control?.(entry.tab)}
+          {#if always}<span class="customize-always">Always shown</span>{/if}
+          <label
+            class="view-switch"
+            class:locked={always}
+            title={always ? 'Always shown' : last ? 'One tab stays shown' : undefined}
+            ><input
+              bind:this={boxes[entry.tab]}
+              type="checkbox"
+              id="{id}-{entry.tab}"
+              checked={entry.shown || always}
+              aria-disabled={always || last}
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+              onclick={(e) => (always || last) && e.preventDefault()}
+              onchange={(e) => onchange((keepOne ? toggle : setShown)(view, entry.tab, e.currentTarget.checked))}
+              onkeydown={(e) => onkeydown(e, entry.tab)}
+            /><span class="toggle-track"></span></label
+          >
+        </li>
+      {/if}
     {/each}
-    <li
-      class="customize-end"
-      aria-hidden="true"
-      ondragover={(e) => carried !== null && e.preventDefault()}
-      ondrop={(e) => ondrop(e, null)}
-    ></li>
   </ul>
 </section>

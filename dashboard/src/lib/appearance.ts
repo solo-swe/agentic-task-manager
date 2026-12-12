@@ -9,17 +9,89 @@ export type ModePref = 'system' | Mode;
 export const MODE_PREFS: ModePref[] = ['system', 'light', 'dark'];
 export const MODE_LABELS: Record<ModePref, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
+/** A color theme: a palette for every token, light and dark (src/themes/<id>.css) */
 export interface ThemeInfo {
   id: string;
   name: string;
-  /** A few colors of the theme's dark variant, to preview it in the menu */
+  /** A few colors of the theme's dark variant, to preview it */
   swatch: string[];
-  /** Themes that change more than colors (the board, the cards) are listed apart, after a separator */
-  group?: 'board';
 }
 
 export { THEMES };
 export const DEFAULT_THEME = 'default';
+
+/** How the Kanban board is drawn, with any color theme (ATM-964): plain cards, or one of the drawn boards, whose
+ * stylesheets key on <html>'s data-board (themes/sticky-notes.css, themes/hand-drawn.css) */
+export const BOARD_STYLES = [
+  { id: 'cards', name: 'Cards' },
+  { id: 'sticky-notes', name: 'Sticky notes' },
+  { id: 'hand-drawn', name: 'Hand-drawn' },
+] as const;
+export type BoardStyle = (typeof BOARD_STYLES)[number]['id'];
+export const DEFAULT_BOARD_STYLE: BoardStyle = 'cards';
+
+/** The board style stored, or for one who chose before board styles were apart from themes (ATM-964), the board
+ * their theme drew: Sticky notes and Hand-drawn were themes of their own */
+export function knownBoardStyle(id: unknown, theme: string): BoardStyle {
+  const known = BOARD_STYLES.find((s) => s.id === id)?.id;
+  if (known) return known;
+  return BOARD_STYLES.find((s) => s.id === theme && s.id !== DEFAULT_BOARD_STYLE)?.id ?? DEFAULT_BOARD_STYLE;
+}
+
+/** The theme colors a person can change (ATM-964): each a token every theme sets, shown in Settings ▸ Look. The
+ * named colors (green, red, …) are left out: they mean what they are named, and stay the theme's */
+export const THEME_COLORS = [
+  { token: 'bg', name: 'Background' },
+  { token: 'surface', name: 'Panels' },
+  { token: 'surface2', name: 'Raised' },
+  { token: 'border', name: 'Lines' },
+  { token: 'text', name: 'Text' },
+  { token: 'text-muted', name: 'Muted text' },
+  { token: 'accent', name: 'Accent' },
+] as const;
+export type ThemeColor = (typeof THEME_COLORS)[number]['token'];
+
+/** A person's own colors over their theme's, for one mode: token to `#rrggbb` */
+export type ColorOverrides = Partial<Record<ThemeColor, string>>;
+/** Their own colors by mode: each mode's palette is its own, so a color changed in dark mode stays dark mode's */
+export type ThemeOverrides = Partial<Record<Mode, ColorOverrides>>;
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** A computed color as `#rrggbb` (a color picker's value): `#rgb`, `#rrggbb` and the rgb and rgba functions as the
+ * browser computes them; null for anything else */
+export function hexColor(value: string): string | null {
+  const v = value.trim().toLowerCase();
+  if (HEX.test(v)) return v;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(v);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(v);
+  if (!rgb) return null;
+  return (
+    '#' +
+    rgb
+      .slice(1, 4)
+      .map((c) => Math.min(255, Number(c)).toString(16).padStart(2, '0'))
+      .join('')
+  );
+}
+
+/** The overrides stored, keeping only known modes, known tokens and `#rrggbb` colors (a malformed value is none) */
+export function knownOverrides(value: unknown): ThemeOverrides {
+  if (!value || typeof value !== 'object') return {};
+  const out: ThemeOverrides = {};
+  for (const mode of ['light', 'dark'] as const) {
+    const colors = (value as Record<string, unknown>)[mode];
+    if (!colors || typeof colors !== 'object') continue;
+    const kept: ColorOverrides = {};
+    for (const { token } of THEME_COLORS) {
+      const color = (colors as Record<string, unknown>)[token];
+      if (typeof color === 'string' && HEX.test(color)) kept[token] = color.toLowerCase();
+    }
+    if (Object.keys(kept).length) out[mode] = kept;
+  }
+  return out;
+}
 
 export function isModePref(value: unknown): value is ModePref {
   return (MODE_PREFS as unknown[]).includes(value);
@@ -84,9 +156,20 @@ export function applyAppearance(
   mode: Mode,
   docSize: DocSize = DEFAULT_DOC_SIZE,
   layout: Layout = DEFAULT_LAYOUT,
+  board: BoardStyle = DEFAULT_BOARD_STYLE,
+  overrides: ThemeOverrides = {},
 ) {
   root.dataset.theme = theme;
   root.dataset.mode = mode;
   root.dataset.docSize = docSize;
   root.dataset.layout = layout;
+  root.dataset.board = board;
+  // A person's own colors, the mode's, over the theme's: on <html> itself, so they win over the theme's rules and
+  // give way inside a drawn board, which sets its own inks
+  const own = overrides[mode] ?? {};
+  for (const { token } of THEME_COLORS) {
+    const color = own[token];
+    if (color) root.style.setProperty(`--${token}`, color);
+    else root.style.removeProperty(`--${token}`);
+  }
 }

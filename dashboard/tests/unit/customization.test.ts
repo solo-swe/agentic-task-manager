@@ -7,7 +7,6 @@ import {
   everything,
   isLastShown,
   move,
-  moveBefore,
   PILL_STYLES,
   readCustomization,
   rowOf,
@@ -20,8 +19,22 @@ import {
   withChipRows,
   withLook,
   withView,
+  availableChips,
+  alwaysShown,
+  availableView,
+  FEATURES,
+  featureOn,
+  resetView,
+  switchOn,
+  tabFeature,
+  withDefaultTabsAndPills,
+  withEveryTab,
+  withFeature,
+  withFeatureSwitched,
+  withTabKept,
   type CardChip,
   type Customization,
+  type Feature,
   type ViewTab,
 } from '../../src/lib/customization';
 import { ALL_TABS, PROJECT_TABS } from '../../src/lib/tabs';
@@ -57,6 +70,170 @@ describe('the defaults and Show everything', () => {
     expect(c.timeline_strip).toBe(true);
     expect(showing(c.card_chips)).toEqual(['kind:text', 'priority:text', 'components:text', 'labels:text']);
     expect(c.pills).toBe('advanced');
+  });
+});
+
+// ATM-964 (docs/settings-page-design.md §3.4): the features, what the dashboard has
+describe('the features', () => {
+  /** `c` with only `on` switched on */
+  const only = (...on: Feature[]): Customization => ({
+    ...defaultCustomization(),
+    features: FEATURES.map((feature) => ({ feature, on: on.includes(feature) })),
+  });
+  const onNames = (c: Customization) => c.features.filter((f) => f.on).map((f) => f.feature);
+
+  it('a new user’s are all off, everything’s all on, both every feature in Settings’ order', () => {
+    expect(defaultCustomization().features.map((f) => f.feature)).toEqual(FEATURES);
+    expect(onNames(defaultCustomization())).toEqual([]);
+    expect(onNames(everything())).toEqual(FEATURES);
+  });
+
+  it('read by name, the first entry for a feature; one unknown left out; missing ones off; none kept, on with anything else kept', () => {
+    const read = readCustomization({
+      features: [
+        { feature: 'inbox', on: true },
+        { feature: 'inbox', on: false },
+        { feature: 'roadmap', on: true },
+        // A feature an older atm had, now a tab only (ATM-964): one this atm doesn't know
+        { feature: 'dependencies', on: true },
+        { feature: 'activity', on: 'yes' },
+        'progress',
+      ],
+    });
+    expect(onNames(read)).toEqual(['inbox']);
+    expect(read.features.map((f) => f.feature)).toEqual(FEATURES);
+    expect(onNames(readCustomization({ pills: 'hidden' }))).toEqual(FEATURES);
+    expect(onNames(readCustomization({}))).toEqual([]);
+  });
+
+  it('a feature shows with its switch on and its group’s; what is always on has none', () => {
+    expect(featureOn(only('activity'), 'activity')).toBe(false);
+    expect(featureOn(only('activity', 'analysis'), 'activity')).toBe(true);
+    expect(featureOn(only('analysis'), 'activity')).toBe(false);
+    expect(featureOn(only('inbox'), 'inbox')).toBe(true);
+    expect(featureOn(only(), null)).toBe(true);
+    expect(switchOn(only('activity'), 'activity')).toBe(true);
+  });
+
+  // A tab that is only a tab has no feature: Settings ▸ Tabs alone shows or hides it (ATM-964)
+  it.each([
+    ['project', 'kanban', null],
+    ['project', 'list', null],
+    ['project', 'graph', null],
+    ['project', 'project', null],
+    ['project', 'reviews', null],
+    ['project', 'documents', null],
+    ['project', 'agents', null],
+    ['project', 'timeline', 'timeline'],
+    ['project', 'inbox', 'inbox'],
+    ['project', 'progress', 'progress'],
+    ['all', 'projects', null],
+    ['all', 'board', null],
+    ['all', 'list', null],
+    ['all', 'reviews', null],
+    ['all', 'agents', null],
+    ['all', 'timeline', 'timeline'],
+    ['all', 'progress', 'progress'],
+    ['project', 'roadmap', null],
+  ] as const)('%s’s %s tab is %s’s', (page, tab, feature) => {
+    expect(tabFeature(page, tab)).toBe(feature);
+  });
+
+  it('a view as shown leaves out the tabs of features off, and shows the always-shown tab, even one saved hidden', () => {
+    const c = {
+      ...only(),
+      project_view: view([
+        ['kanban', false],
+        ['list', true],
+        ['inbox', true],
+      ]),
+    };
+    // The Task List is only a tab: shown as the view says; the Inbox's feature is off
+    expect(availableView(c, 'project', c.project_view)).toEqual(
+      view([
+        ['kanban', true],
+        ['list', true],
+      ]),
+    );
+    expect(availableView(only('inbox'), 'project', c.project_view)).toEqual(
+      view([
+        ['kanban', true],
+        ['list', true],
+        ['inbox', true],
+      ]),
+    );
+    const all = view<string>([
+      ['timeline', true],
+      ['projects', false],
+    ]);
+    expect(availableView(only(), 'all', all)).toEqual(view([['projects', true]]));
+    // Its place stays the user's
+    const moved = view<string>([
+      ['list', true],
+      ['kanban', true],
+    ]);
+    expect(availableView(only(), 'project', moved)).toEqual(moved);
+  });
+
+  it('a project’s Kanban and All Projects’ Overview are always shown, and nothing else', () => {
+    expect([alwaysShown('project', 'kanban'), alwaysShown('all', 'projects')]).toEqual([true, true]);
+    expect([alwaysShown('project', 'list'), alwaysShown('all', 'board'), alwaysShown('project', 'projects')]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it('switched on, its tabs, and its group’s whose switches are on, are ticked in View; off, nothing else changes', () => {
+    const c = only('progress');
+    const on = withFeatureSwitched(c, 'analysis', true);
+    expect(onNames(on)).toEqual(['analysis', 'progress']);
+    expect(shownTabs(on.project_view)).toEqual(['kanban', 'progress']);
+    expect(shownTabs(on.all_projects_view)).toEqual(['projects', 'progress']);
+    const inbox = withFeatureSwitched(only(), 'inbox', true);
+    expect(shownTabs(inbox.project_view)).toEqual(['kanban', 'inbox']);
+    const off = withFeatureSwitched(on, 'analysis', false);
+    expect(onNames(off)).toEqual(['progress']);
+    expect(off.project_view).toEqual(on.project_view);
+    expect(withFeature(c, 'progress', false).project_view).toBe(c.project_view);
+  });
+
+  it('a visited tab kept turns its feature and its group on; a tab that is only a tab, none', () => {
+    const kept = withTabKept(only(), 'project', 'progress');
+    expect(onNames(kept)).toEqual(['analysis', 'progress']);
+    expect(shownTabs(kept.project_view)).toEqual(['kanban', 'progress']);
+    const graph = withTabKept(only(), 'project', 'graph');
+    expect(onNames(graph)).toEqual([]);
+    expect(shownTabs(graph.project_view)).toEqual(['kanban', 'graph']);
+    expect(onNames(withTabKept(only(), 'all', 'projects'))).toEqual([]);
+  });
+
+  it('the Components chip only with Components on', () => {
+    const c = { ...everything() };
+    expect(availableChips(withFeature(c, 'components', false)).map((x) => x.chip)).not.toContain('components');
+    expect(availableChips(c).map((x) => x.chip)).toContain('components');
+  });
+
+  it('View’s resets take the views, chips and pills, never the features', () => {
+    expect(resetView(only('inbox'), everything())).toEqual({ ...everything(), features: only('inbox').features });
+  });
+
+  it('Header and tabs’ Show all shows every tab, and nothing else', () => {
+    const c = { ...only('inbox'), pills: 'hidden' as const };
+    const all = everything();
+    // The pills, chips, strip (Features’) and features are left as they were
+    expect(withEveryTab(c)).toEqual({ ...c, project_view: all.project_view, all_projects_view: all.all_projects_view });
+  });
+
+  it('its Reset takes the tabs and the pills back to a new user’s, and nothing else', () => {
+    const c = everything();
+    const to = defaultCustomization();
+    expect(withDefaultTabsAndPills(c)).toEqual({
+      ...c,
+      project_view: to.project_view,
+      all_projects_view: to.all_projects_view,
+      pills: to.pills,
+    });
   });
 });
 
@@ -136,7 +313,8 @@ describe('readCustomization', () => {
       all_projects_view: 'all',
       timeline_strip: 'yes',
     });
-    expect(read).toEqual(defaultCustomization());
+    // Kept before features were: every feature on (ATM-964)
+    expect(read).toEqual({ ...defaultCustomization(), features: everything().features });
   });
 });
 
@@ -210,15 +388,6 @@ describe('a view’s changes', () => {
     expect(tabs(move(v, 'x' as never, 1))).toEqual(['a', 'b', 'c']);
   });
 
-  it('moveBefore another tab, or to the end; onto itself or unknown, nothing moves', () => {
-    expect(tabs(moveBefore(v, 'c', 'a'))).toEqual(['c', 'a', 'b']);
-    expect(tabs(moveBefore(v, 'a', 'c'))).toEqual(['b', 'a', 'c']);
-    expect(tabs(moveBefore(v, 'a', null))).toEqual(['b', 'c', 'a']);
-    expect(tabs(moveBefore(v, 'a', 'x' as never))).toEqual(['b', 'c', 'a']);
-    expect(tabs(moveBefore(v, 'b', 'b'))).toEqual(['a', 'b', 'c']);
-    expect(tabs(moveBefore(v, 'x' as never, 'a'))).toEqual(['a', 'b', 'c']);
-  });
-
   it('shownOr: the tab when shown, else the first shown', () => {
     expect(shownOr(v, 'c')).toBe('c');
     expect(shownOr(v, 'b')).toBe('a');
@@ -273,7 +442,7 @@ describe('the cards’ chips’ changes', () => {
         ['components', false],
       ]),
     );
-    const next = withChipRows(chips, setShown(moveBefore(rows, 'kind', 'priority'), 'kind', true));
+    const next = withChipRows(chips, setShown(move(rows, 'kind', -1), 'kind', true));
     expect(next).toEqual([
       { chip: 'kind', shown: true, look: 'color' },
       { chip: 'priority', shown: true, look: 'text' },

@@ -1,10 +1,11 @@
 //! The user's customization (docs/ui-simplification-design.md §6, ATM-903): which tabs each view shows, and which chips
-//! task cards show (ATM-905), the same in the app and every browser. One resource, read and replaced whole, each one atm-lib call:
+//! task cards show (ATM-905), and which features are on (ATM-964), the same in the app and every browser. One resource,
+//! read and replaced whole, each one atm-lib call:
 //!
 //! | Method | Resource | Body | Does |
 //! |---|---|---|---|
 //! | GET | `/api/v1/customization` | | `{customization, kept}`, its revision the `ETag` |
-//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip, card_chips, pills}` | it replaced, if still at `If-Match` |
+//! | PUT | `/api/v1/customization` | `{project_view, all_projects_view, timeline_strip, card_chips, pills, features}` | it replaced, if still at `If-Match` |
 //!
 //! `kept` says whether the user has kept one (ATM-961): without, `customization` is the defaults.
 //!

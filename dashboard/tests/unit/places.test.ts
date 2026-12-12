@@ -83,8 +83,8 @@ describe('tabTitle', () => {
 
 describe('placeName', () => {
   it.each([
-    // A project without a tab is on its first tab, the Kanban (ATM-902); the graph is Dependencies, and All's board
-    // the Kanban too
+    // Each as its tab names it: a project without a tab is on its first tab, the Kanban (ATM-902); the graph is
+    // Dependencies; All Projects' board the Omniboard, and All Projects without a tab its Overview
     ['/projects/abc', 'Kanban'],
     ['/projects/abc/kanban', 'Kanban'],
     ['/projects/abc/list', 'Task List'],
@@ -92,17 +92,17 @@ describe('placeName', () => {
     ['/projects/abc/progress', 'Progress'],
     ['/projects/abc/agents', 'Agents'],
     ['/projects/abc/project', 'Overview'],
-    ['/projects/abc/reviews', 'Reviews'],
+    ['/projects/abc/reviews', 'Code Reviews'],
     ['/projects/abc/inbox', 'Inbox'],
     ['/projects/abc/documents', 'Documents'],
-    ['/projects', 'Projects'],
-    ['/board', 'Kanban'],
+    ['/projects', 'Overview'],
+    ['/board', 'Omniboard'],
     ['/list', 'Task List'],
-    ['/reviews', 'All reviews'],
+    ['/reviews', 'Code Reviews'],
     ['/progress', 'Progress'],
     ['/agents', 'Agents'],
-    ['/w/work/board', 'Kanban'],
-    ['/', 'Projects'],
+    ['/w/work/board', 'Omniboard'],
+    ['/', 'Overview'],
   ])('a page: %s is %s', (address, name) => {
     expect(placeName(address)).toBe(name);
   });

@@ -5,7 +5,9 @@ import {
   addressParams,
   formatAddress,
   isOverviewTab,
+  namesHelp,
   namesNewTab,
+  namesSettings,
   namesWorkspaces,
   OVERVIEW_TABS,
   type OverviewTab,
@@ -25,7 +27,11 @@ export type Route =
   /** The app's new tab (`/new`, ATM-755): its chooser of scope and item, no project's page */
   | { page: 'new' }
   /** The Workspaces screen (`/workspaces`, ATM-844): every workspace, no project's page */
-  | { page: 'workspaces' };
+  | { page: 'workspaces' }
+  /** The Settings page (`/settings`, ATM-964): every setting, no project's page */
+  | { page: 'settings' }
+  /** The Help page (`/help`, ATM-964): the Help text, no project's page */
+  | { page: 'help' };
 
 /** The project an address names, if any. */
 export function projectOf(address: string): string | null {
@@ -106,6 +112,9 @@ export function routeFor(projects: readonly ProjectEntry[], address: string): Ro
   if (namesNewTab(address)) return { page: 'new' };
   // The Workspaces screen too, whatever the projects (ATM-844)
   if (namesWorkspaces(address)) return { page: 'workspaces' };
+  // Settings and Help too (ATM-964)
+  if (namesSettings(address)) return { page: 'settings' };
+  if (namesHelp(address)) return { page: 'help' };
   if (present.length === 0) return { page: 'none' };
   if (present.length === 1) return { page: 'project', id: present[0].id };
   return { page: 'overview' };

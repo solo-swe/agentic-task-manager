@@ -3,7 +3,7 @@
   // user's customization shows, in its order, each as text (its badge) or as color (`ChipSwatch`). Kanban's cards and
   // the Task List's alike; the chips saying where a task stands are the card's own
   import { componentLabel, taskComponents } from '../components';
-  import { shownChips } from '../customization';
+  import { availableChips, shownChips } from '../customization';
   import { customization } from '../customization.svelte';
   import { dashboard } from '../state.svelte';
   import { priorityStyle, tagColor, typeStyle } from '../theme';
@@ -16,7 +16,8 @@
 
   // `compact`: Kanban's cards, one line, the labels past the first two behind a +N
   let { task, compact = false }: { task: Task; compact?: boolean } = $props();
-  const chips = $derived(shownChips(customization.value.card_chips));
+  // The components' chip only with Components on (ATM-964)
+  const chips = $derived(shownChips(availableChips(customization.value)));
   const priority = $derived(priorityOf(dashboard.vocab, task));
   const kind = $derived(typeStyle(task.type));
 </script>

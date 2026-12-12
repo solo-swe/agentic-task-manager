@@ -25,7 +25,10 @@ test.describe('Footer', () => {
   test("the version opens What's new", async ({ page }) => {
     await page.locator('#footer-version').click();
     await expect(page.locator('#whats-new-overlay')).toBeVisible();
-    await expect(page.locator('#version-chip .version-new')).toHaveCount(0);
+    // Read: the ⋯ menu's What's new no longer says New
+    await page.keyboard.press('Escape');
+    await page.locator('#settings-btn').click();
+    await expect(page.locator('#whats-new-open .version-new')).toHaveCount(0);
   });
 
   test('stays at the bottom of the window while the page scrolls', async ({ page, tasksServer }) => {

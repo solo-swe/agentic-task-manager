@@ -54,7 +54,7 @@
                   item={scrollItem}
                   outer="dialog-scroll"
                   id="{id}-body"
-                  onscrolled={(top) => (scrolled = compactAt(top))}
+                  onscrolled={(top) => (scrolled = compactAt(top, scrolled))}
                 >
                   {@render children()}
                 </HintScroll>

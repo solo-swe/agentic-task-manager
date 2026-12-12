@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
   import { BACKLOG } from '../filters';
   import { fromServed, type SprintForecast } from '../forecast';
@@ -17,8 +18,8 @@
   // Compact: a progress bar. Click: overall completion, the status split, and completion per sprint and type. atm's
   // figures (ATM-722), archived tasks counted as what they are. As the user's customization has the pills (ATM-906,
   // §5.3): hidden, basic (the ring and the share as plain information, its tooltip saying what it is) or advanced (a
-  // button that opens the details)
-  const pills = $derived(customization.value.pills);
+  // button that opens the details). Hidden too with Progress off (ATM-964)
+  const pills = $derived(featureOn(customization.value, 'progress') ? customization.value.pills : 'hidden');
   const p = $derived(progressOf(dashboard.stats?.progress));
   const pct = $derived(Math.round(p.overall.ratio * 100));
   let open = $state(false);

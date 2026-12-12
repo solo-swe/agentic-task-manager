@@ -8,6 +8,7 @@ import type { TabActions } from './tab-actions';
 import { back as goBack, currentAddress, forward as goForward } from './navigation';
 import { pluginInfo } from './plugin-info';
 import type { DialogId } from './dialogs';
+import type { SettingsSection } from './address';
 import type { ViewId } from './tabs';
 
 /** CompMD's site, Help ▸ CompMD */
@@ -19,13 +20,16 @@ export interface MenuTarget {
   readonly tab: ViewId;
   readonly includeArchived: boolean;
   readonly workspace: string;
-  settingsOpen: boolean;
   filtersOpen: boolean;
   readonly sidebarOpen: boolean;
   /** Whether the window has a sidebar: the tab-focused layout only (ATM-804) */
   readonly withSidebar: boolean;
   toggleSidebar(): void;
   openDialog(id: DialogId): void;
+  /** The Settings page (ATM-964), on `section` */
+  openSettings(section?: SettingsSection): void;
+  /** The Help page (ATM-964) */
+  openHelp(): void;
   openWhatsNew(): void;
   selectTab(tab: ViewId): void;
   setIncludeArchived(on: boolean): void;
@@ -95,9 +99,12 @@ export function runMenuAction(
     return;
   }
   switch (action.kind) {
+    // Pages of their own (ATM-964): About is a section of Settings
     case 'about':
+      target.openSettings('about');
+      return;
     case 'help':
-      target.openDialog(action.kind);
+      target.openHelp();
       return;
     case 'connect_agents':
       target.openDialog('agents');
@@ -109,7 +116,7 @@ export function runMenuAction(
       void target.checkAppUpdate(Date.now(), true);
       return;
     case 'settings':
-      target.settingsOpen = true;
+      target.openSettings();
       return;
     case 'toggle_filters':
       target.filtersOpen = !target.filtersOpen;
@@ -218,13 +225,15 @@ export function runSystemItem(item: SystemItem, window: WindowActions): void {
   else if (item === 'minimize') void window.minimize();
 }
 
-/** What the menu shows checked for `target` */
-export function menuStateOf(target: MenuTarget): MenuState {
+/** What the menu shows checked for `target`, and whether it has the Workspaces menu (`workspaces`: the Workspaces
+ * feature, ATM-964) */
+export function menuStateOf(target: MenuTarget, workspaces: boolean): MenuState {
   return {
     view: target.onProject ? target.tab : null,
     sidebar: target.withSidebar && target.sidebarOpen,
     filters: target.filtersOpen,
     archived: target.includeArchived,
     workspace: target.workspace,
+    workspaces,
   };
 }

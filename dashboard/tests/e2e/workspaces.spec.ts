@@ -1,5 +1,5 @@
 // Workspaces in the web app (ADR-003 §5, T-457): the /w/<w> addresses, `/` opening the workspace opened last, and
-// another workspace reached through the chevron's Configure Workspaces…, never a selector beside it (ATM-907,
+// another workspace reached through the ⋯ menu's Workspaces…, never a selector beside the chevron (ATM-907, ATM-964,
 // docs/ui-simplification-design.md §4)
 import type { Page } from '@playwright/test';
 import { addressOf, expect, openDashboard, test } from './helpers';
@@ -18,19 +18,21 @@ test.describe('workspaces', () => {
     expect(addressOf(page)).toMatch(PROJECT_PAGE(tasksServer.projectId));
   });
 
-  test('with two, nothing beside the chevron but the version; Configure Workspaces… opens another, and back again', async ({
+  test('with two, nothing beside the chevron; the ⋯ menu’s Workspaces… opens another, and back again', async ({
     page,
     tasksServer,
   }) => {
     tasksServer.workspaces(['work']);
     await openDashboard(page, tasksServer, 'standard');
     await expect(page.locator('#dashboard-title')).toHaveText('Standard Project');
-    // The title row: the title, the chevron and the version chip, no workspace selector
+    // The title row: the title and the chevron, last; no workspace selector
     await expect(page.locator('#workspace-selector')).toHaveCount(0);
-    await expect(page.locator('.title-row > .project-selector + #version-chip')).toBeVisible();
-    // The chevron: this workspace's projects, then Configure Workspaces…
+    await expect(page.locator('.title-row > .project-selector:last-child')).toBeVisible();
+    // The chevron: this workspace's projects only; the others are the ⋯ menu's Workspaces…
     expect(await chevronProjects(page)).toEqual(['Standard Project']);
-    await page.locator('#project-configure-workspaces').click();
+    await page.keyboard.press('Escape');
+    await page.locator('#settings-btn').click();
+    await page.locator('#workspaces-open').click();
     await page.locator('#workspaces-list .workspace-row', { hasText: 'work' }).click();
     await expect(page.locator('#workspace-make-active')).toHaveCount(0);
     await page.locator('#workspace-open').click();

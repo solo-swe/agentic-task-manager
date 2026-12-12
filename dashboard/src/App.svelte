@@ -10,14 +10,12 @@
   import DocumentViewer from './lib/documents/DocumentViewer.svelte';
   import WhatsNew from './lib/dialogs/WhatsNew.svelte';
   import Footer from './lib/shell/Footer.svelte';
-  import AboutDialog from './lib/dialogs/AboutDialog.svelte';
   import AgentsDialog from './lib/dialogs/AgentsDialog.svelte';
-  import HelpDialog from './lib/dialogs/HelpDialog.svelte';
+  import HelpPage from './lib/help/HelpPage.svelte';
+  import SettingsPage from './lib/settings/SettingsPage.svelte';
   import LandingPage from './lib/shell/LandingPage.svelte';
   import UpdateNotice from './lib/shell/UpdateNotice.svelte';
   import Sidebar from './lib/shell/Sidebar.svelte';
-  import SettingsSheet from './lib/dialogs/SettingsSheet.svelte';
-  import CustomizationDialog from './lib/customize/CustomizationDialog.svelte';
   import TryMinimal from './lib/customize/TryMinimal.svelte';
   import { inApp } from './lib/api/http';
   import { projectDocuments } from './lib/project-documents';
@@ -34,8 +32,10 @@
   import WorkspacesPage from './lib/workspaces/WorkspacesPage.svelte';
   import { reviewWindow } from './lib/reviews/window.svelte';
   import SettingsMenu from './lib/shell/SettingsMenu.svelte';
+  import TitleBar from './lib/shell/TitleBar.svelte';
 
   // A project's address naming a review (/projects/<id>/reviews/CR-7) shows that review alone, over the whole window
+  const sidePageTitle = $derived(dashboard.route.page === 'settings' ? 'Settings' : 'Help');
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
   // One naming a task's own page (/projects/<id>/tasks/ATM-7, ATM-805): the task, in the page's place
   const taskPage = $derived(taskPageOf(addressOf(page.url)));
@@ -86,7 +86,15 @@
   });
 
   $effect(() =>
-    applyAppearance(document.documentElement, dashboard.theme, dashboard.mode, dashboard.docSize, dashboard.layout),
+    applyAppearance(
+      document.documentElement,
+      dashboard.theme,
+      dashboard.mode,
+      dashboard.docSize,
+      dashboard.layout,
+      dashboard.boardStyle,
+      dashboard.themeColors,
+    ),
   );
 
   // An old link to New Tab (/new, ATM-961: it is gone) opens the workspace's first Projects row once the workspace's
@@ -114,7 +122,6 @@
 {#snippet reviewEnd()}<SettingsMenu />{/snippet}
 <!-- A page's title and actions, up in the app's title bar in the tab title's place, tab-focused (ATM-830) -->
 {#snippet inTitleBar(row: Snippet)}<InTitleBar replacesTitle>{@render row()}</InTitleBar>{/snippet}
-
 <UpdateNotice />
 {#if reviewing && inApp}
   <!-- A review's page in the app (ATM-574): a tab of its own, under the window's sidebar and title bar as every tab -->
@@ -129,8 +136,21 @@
 {:else if dashboard.route.page === 'workspaces'}
   <!-- The Workspaces screen (ATM-844): every workspace, the same in the app and the browser -->
   {#if dashboard.withSidebar}<Sidebar />{/if}
-  {#if inApp}<AppTitleBar title="Workspaces" end={reviewEnd} />{/if}
+  <!-- Titled as every page, as Settings is: in the browser its project chooser, ⋯ and reload too (ATM-964) -->
+  {#if inApp}<AppTitleBar title="Workspaces" end={reviewEnd} />{:else}<TitleBar title="Workspaces" flush />{/if}
   <main class="app-main" id="app-main"><WorkspacesPage address={addressOf(page.url)} /></main>
+  <Footer />
+{:else if dashboard.route.page === 'settings' || dashboard.route.page === 'help'}
+  <!-- Settings and Help (ATM-964): pages of their own, a tab each in the app, as the Workspaces screen -->
+  {#if dashboard.withSidebar}<Sidebar />{/if}
+  <!-- Titled as every page: the app's title bar, or in the browser the one every page shares (its project chooser, to
+       go to a project or All Projects from here, its ⋯ and reload) -->
+  {#if inApp}<AppTitleBar title={sidePageTitle} end={reviewEnd} />{:else}<TitleBar title={sidePageTitle} flush />{/if}
+  <main class="app-main" id="app-main">
+    {#if dashboard.route.page === 'settings'}<SettingsPage address={addressOf(page.url)} />{:else}<HelpPage
+        address={addressOf(page.url)}
+      />{/if}
+  </main>
   <Footer />
 {:else if reviewing}
   <!-- A review's page in the browser (ATM-574): the whole window -->
@@ -185,12 +205,7 @@
   onopenpage={(e) => docPageHref && followPage(e, docPageHref)}
 />
 <WhatsNew />
-<AboutDialog />
 <AgentsDialog />
-<HelpDialog />
-<!-- The app's Settings, a sheet (T-517); the browser's are the ⋯ popup -->
-{#if inApp}<SettingsSheet />{/if}
-<CustomizationDialog />
 <!-- Once, after the update, to someone whose earlier preferences got Show everything (ATM-961) -->
 <TryMinimal />
 

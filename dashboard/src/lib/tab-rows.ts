@@ -23,9 +23,10 @@ export function tabBadge(address: string, projects: readonly ProjectEntry[]): nu
 
 /** The badge on a Projects row (ATM-904, docs/ui-simplification-design.md §3.1): what waits on you in its project,
  * whichever of its tabs it shows: the tasks and reviews its *N need you* counts, and the inbox's questions asked of
- * you; All Projects', every project's. None for a project the workspace no longer lists */
-export function rowBadge(home: string, projects: readonly ProjectEntry[]): number {
-  const count = (p: ProjectEntry) => (p.missing ? 0 : needsYou(p) + inboxQuestions(p));
+ * you, with the Inbox on (`inbox`, ATM-964); All Projects', every project's. None for a project the workspace no
+ * longer lists */
+export function rowBadge(home: string, projects: readonly ProjectEntry[], inbox: boolean): number {
+  const count = (p: ProjectEntry) => (p.missing ? 0 : needsYou(p) + (inbox ? inboxQuestions(p) : 0));
   if (home === ALL_PROJECTS_ROW) return projects.reduce((n, p) => n + count(p), 0);
   const project = projects.find((p) => p.id === home);
   return project ? count(project) : 0;

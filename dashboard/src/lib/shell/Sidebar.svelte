@@ -5,7 +5,8 @@
   // tab that is always there; dragged, or ⌥↑ ⌥↓, to reorder), New Tab, the Pinned tabs, a line, the Open ones. A row is a tab: its page's icon and title, its project's color at its left edge, the
   // page's badge, × on hover; a click shows it, a drag moves it within its section or into the other, a right-click has
   // its menu (Pin or Unpin among it; ui/AppContextMenu). Pinned takes at most half the height, then scrolls itself; Open
-  // scrolls in the rest. At its bottom, the workspaces' switcher (ATM-843); a two-finger swipe sideways on it switches
+  // scrolls in the rest. At its bottom, with the Workspaces feature on (ATM-964), the workspaces' switcher (ATM-843);
+  // a two-finger swipe sideways on it switches
   // too. Hidden, it leaves a rail of the tabs' icons (ATM-771), the workspace's mark at its bottom: pointing at it shows
   // the sidebar over the page. Its edge resizes it, kept in the preferences, as is whether it is shown.
   import { onMount } from 'svelte';
@@ -21,6 +22,8 @@
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
   import { rowBadge, rowStep, tabBadge, tabSections } from '../tab-rows';
+  import { featureOn } from '../customization';
+  import { customization } from '../customization.svelte';
   import { TAB_ID_PREFIX } from '../context-menus';
   import Icon from '../ui/Icon.svelte';
   import WorkspaceMark, { workspaceName } from '../ui/WorkspaceMark.svelte';
@@ -104,6 +107,10 @@
 
   // The workspace's tabs, as the window shows them (ATM-842)
   const sections = $derived(tabSections(appTabs.shown));
+  /** Whether the rows' badges count the inbox's questions: with the Inbox on (ATM-964) */
+  const inboxOn = $derived(featureOn(customization.value, 'inbox'));
+  /** Whether the workspaces show at its foot, and a swipe switches them: with the Workspaces feature on (ATM-964) */
+  const workspacesOn = $derived(featureOn(customization.value, 'workspaces'));
   const currentWorkspace = $derived(
     dashboard.workspaces.find((w) => w.id === dashboard.workspace) ?? { id: dashboard.workspace, projects: 0 },
   );
@@ -112,6 +119,7 @@
   // swipe, not past either end
   const swipe = new Swipe();
   function onwheel(e: WheelEvent) {
+    if (!workspacesOn) return;
     const step = swipe.push(e.deltaX, e.deltaY, e.timeStamp);
     if (!step) return;
     const to = neighbor(
@@ -433,7 +441,7 @@
   >
     {#each sections.rows as tab (tab.id)}
       {@const name = rowName(tab)}
-      {@const badge = rowBadge(tab.home ?? '', dashboard.projects)}
+      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
       {@const active = tab.id === appTabs.active}
       {@const all = tab.home === ALL_PROJECTS_ROW}
       <div
@@ -474,7 +482,7 @@
   <div class="app-sidebar-section projects" data-rail-section="projects">
     {#each sections.rows as tab (tab.id)}
       {@const name = rowName(tab)}
-      {@const badge = rowBadge(tab.home ?? '', dashboard.projects)}
+      {@const badge = rowBadge(tab.home ?? '', dashboard.projects, inboxOn)}
       <button
         class="app-sidebar-tab app-sidebar-row app-sidebar-rail-item"
         class:all={tab.home === ALL_PROJECTS_ROW}
@@ -560,10 +568,12 @@
       {@render railSection(sections.pinned, true)}
       <h2 class="app-sidebar-heading open" title="Open" aria-label="Open"><span aria-hidden="true">O</span></h2>
       {@render railSection(sections.open, false)}
-      <!-- The workspace shown, at its bottom (ATM-843) -->
-      <span class="app-sidebar-rail-workspace" id="app-sidebar-rail-workspace" title={workspaceName(currentWorkspace)}
-        ><WorkspaceMark workspace={currentWorkspace} size={22} /></span
-      >
+      <!-- The workspace shown, at its bottom (ATM-843), with the Workspaces feature on (ATM-964) -->
+      {#if workspacesOn}
+        <span class="app-sidebar-rail-workspace" id="app-sidebar-rail-workspace" title={workspaceName(currentWorkspace)}
+          ><WorkspaceMark workspace={currentWorkspace} size={22} /></span
+        >
+      {/if}
     </nav>
   {/if}
   {#if dashboard.sidebarOpen || peeking}
@@ -596,8 +606,9 @@
       {@render section(sections.pinned, true, 'Pinned tabs', 'app-sidebar-pinned')}
       <h2 class="app-sidebar-heading open" id="app-sidebar-open-heading">Open</h2>
       {@render section(sections.open, false, 'Open tabs', 'app-sidebar-open')}
-      <!-- The workspaces, at its bottom (ATM-843): its padding and the row's own leave the rest for the marks -->
-      <WorkspaceSwitcher width={width - 24} />
+      <!-- The workspaces, at its bottom (ATM-843): its padding and the row's own leave the rest for the marks; with the
+           Workspaces feature on (ATM-964) -->
+      {#if workspacesOn}<WorkspaceSwitcher width={width - 24} />{/if}
       <!-- The edge: drag it, or focus it and use the arrows, to resize -->
       <button
         class="app-sidebar-edge"

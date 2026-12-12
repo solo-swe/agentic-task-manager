@@ -14,13 +14,12 @@ export const THEMES: ThemeInfo[] = [
   { id: 'noctis', name: 'Noctis', swatch: ['#031e22', '#49ace9', '#49e9a6', '#e66533'] },
   { id: 'sublime-material', name: 'Sublime Material', swatch: ['#1c1c1d', '#80cbc4', '#c3e88d', '#ff5370'] },
   { id: 'high-contrast', name: 'High contrast', swatch: ['#000000', '#66ccff', '#5df07f', '#ff6b6b'] },
-  // Themes that draw the board itself, listed after a separator. Sticky notes: the blackboard, then the note colors
-  {
-    id: 'sticky-notes',
-    name: 'Sticky notes',
-    swatch: ['#1d2924', '#fff1a1', '#ffc8dc', '#dccff4'],
-    group: 'board',
-  },
-  // A notebook page: the black notebook, then its pen and margin
-  { id: 'hand-drawn', name: 'Hand-drawn', swatch: ['#1e1e22', '#ecebe4', '#8fb8ff', '#ff9a90'], group: 'board' },
+  // The palettes of the drawn boards (ATM-964: the boards are a style of their own, appearance.ts BOARD_STYLES), their
+  // ids those of the themes they were, so a choice made before still holds. Blackboard: slate and chalk
+  { id: 'sticky-notes', name: 'Blackboard', swatch: ['#1d2924', '#8fc7ff', '#a6e3a1', '#ff9d92'] },
+  // Notebook: the black notebook, its gel pen
+  { id: 'hand-drawn', name: 'Notebook', swatch: ['#141417', '#8fb8ff', '#9edc98', '#ff9a90'] },
 ];
+
+/** A color picker's value while a token's computed color can't be read as `#rrggbb` (Look's theme colors) */
+export const PICKER_FALLBACK = '#000000';

@@ -1,7 +1,8 @@
 //! What a user chose of how atm shows itself to them (docs/ui-simplification-design.md §5, §6; ATM-903): which tabs
 //! each view shows, in which order, which chips task cards show, in which order and how (ATM-905), and how the
-//! headers' Progress and Activity pills show (ATM-906). Everyone has their own, the same in the app and every browser, and none of it is
-//! in a project's files: atm keeps it per user (atm-db's `CustomizationStore`).
+//! headers' Progress and Activity pills show (ATM-906), and which features are on (ATM-964). Everyone has their own,
+//! the same in the app and every browser, and none of it is in a project's files: atm keeps it per user (atm-db's
+//! `CustomizationStore`).
 //!
 //! What is kept is a [`CustomizationRecord`], read leniently: a field of the wrong type reads as not set, and the
 //! fields a newer atm added are written back as they were. What atm serves and takes is a [`Customization`]: each view
@@ -104,6 +105,79 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
             return Err(Error::Invalid(format!(
                 "the cards' chips have {:?} twice",
                 entry.chip
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The features a user can turn on or off (docs/settings-page-design.md §3.4, ATM-964), in Settings' order: each a
+/// part of atm the dashboard shows, not what atm does. `analysis` is its group's own switch, over the features after
+/// it; the dashboard shows a feature when it and its group's switch are on. What is always on (a project's Kanban,
+/// All Projects' Overview, the basic code reviews) has no switch, and neither does a tab that is only a tab (Task List,
+/// Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature no longer here reads
+/// without it ([`features_from`]).
+pub const FEATURES: [&str; 11] = [
+    "sprints",
+    "releases",
+    "components",
+    "live_reviews",
+    "inbox",
+    "timeline",
+    "analysis",
+    "progress",
+    "forecasts",
+    "activity",
+    "workspaces",
+];
+
+/// A feature, and whether its switch is on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeatureSwitch {
+    pub feature: String,
+    pub on: bool,
+}
+
+/// Every feature, in [`FEATURES`]' order, each `on` or not.
+fn features_all(on: bool) -> Vec<FeatureSwitch> {
+    FEATURES
+        .iter()
+        .map(|feature| FeatureSwitch {
+            feature: (*feature).to_string(),
+            on,
+        })
+        .collect()
+}
+
+/// The switches `entries` give, as a record holds them: every feature in [`FEATURES`]' order, each as the first entry
+/// naming it says, off when none does.
+fn features_from(entries: &[FeatureSwitch]) -> Vec<FeatureSwitch> {
+    FEATURES
+        .iter()
+        .map(|feature| FeatureSwitch {
+            feature: (*feature).to_string(),
+            on: entries
+                .iter()
+                .find(|entry| entry.feature == *feature)
+                .is_some_and(|entry| entry.on),
+        })
+        .collect()
+}
+
+/// Whether `features` may be kept: each one of [`FEATURES`], none twice.
+fn check_features(features: &[FeatureSwitch]) -> Result<()> {
+    for (at, entry) in features.iter().enumerate() {
+        if !FEATURES.contains(&entry.feature.as_str()) {
+            return Err(Error::Invalid(format!(
+                "{:?} isn't a feature: one of {}",
+                entry.feature,
+                FEATURES.join(", ")
+            )));
+        }
+        if features[..at].iter().any(|f| f.feature == entry.feature) {
+            return Err(Error::Invalid(format!(
+                "the features have {:?} twice",
+                entry.feature
             )));
         }
     }
@@ -226,11 +300,13 @@ pub struct Customization {
     pub card_chips: Vec<CardChip>,
     /// How the headers' Progress and Activity pills show.
     pub pills: PillStyle,
+    /// The features' switches (ATM-964): every feature this atm has, on or not.
+    pub features: Vec<FeatureSwitch>,
 }
 
 impl Default for Customization {
     /// A new user's (§5.1 to §5.3): projects show Kanban only, All Projects its Overview only, without the timeline
-    /// strip; cards their priority only, as text; the pills basic.
+    /// strip; cards their priority only, as text; the pills basic; every feature off, only what is always on shown.
     fn default() -> Self {
         Self {
             project_view: Page::Project.default_view(),
@@ -238,20 +314,22 @@ impl Default for Customization {
             timeline_strip: false,
             card_chips: default_card_chips(),
             pills: PillStyle::default(),
+            features: features_all(false),
         }
     }
 }
 
 impl Customization {
-    /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown; the cards' chips this atm's,
-    /// each once.
+    /// Whether it may be kept: each view's tabs this atm's, each once, one at least shown; the cards' chips and the
+    /// features this atm's, each once.
     ///
     /// # Errors
-    /// `Invalid`, naming the view or the chips and what is wrong with them.
+    /// `Invalid`, naming the view, the chips or the features and what is wrong with them.
     pub fn check(&self) -> Result<()> {
         Page::Project.check(&self.project_view, "project view")?;
         Page::AllProjects.check(&self.all_projects_view, "All Projects view")?;
-        check_card_chips(&self.card_chips)
+        check_card_chips(&self.card_chips)?;
+        check_features(&self.features)
     }
 }
 
@@ -290,6 +368,12 @@ pub struct CustomizationRecord {
         skip_serializing_if = "Option::is_none"
     )]
     pills: Option<PillStyle>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    features: Option<Vec<FeatureSwitch>>,
     #[serde(skip)]
     layout: Layout,
 }
@@ -306,7 +390,8 @@ impl CustomizationRecord {
 
     /// The customization it keeps, each view made from its entries against this atm's tabs: a view not kept, or
     /// showing none of them, is its default. The cards' chips are made from its entries the same way, the defaults'
-    /// when it keeps none.
+    /// when it keeps none. Features not kept are every one off for a new user (it keeps nothing), and every one on for
+    /// a user who kept a customization before there were features, so nothing they see goes away.
     #[must_use]
     pub fn customization(&self) -> Customization {
         let view = |page: Page, entries: &Option<Vec<ViewTab>>| {
@@ -326,6 +411,10 @@ impl CustomizationRecord {
                 .as_deref()
                 .map_or_else(default_card_chips, card_chips_from),
             pills: self.pills.unwrap_or_default(),
+            features: self
+                .features
+                .as_deref()
+                .map_or_else(|| features_all(self.keeps_any()), features_from),
         }
     }
 
@@ -341,6 +430,7 @@ impl CustomizationRecord {
             "timeline_strip",
             "card_chips",
             "pills",
+            "features",
         ] {
             self.layout.forget(name);
         }
@@ -349,6 +439,7 @@ impl CustomizationRecord {
         self.timeline_strip = Some(customization.timeline_strip);
         self.card_chips = Some(customization.card_chips.clone());
         self.pills = Some(customization.pills);
+        self.features = Some(customization.features.clone());
         Ok(())
     }
 }
