@@ -7,12 +7,12 @@
 //! (`STATUS_ENTRYPOINT_NOT_FOUND`); the linker embeds it in every executable of the crate instead.
 
 fn main() {
+    let compmd = compmd_version();
     // CompMD's bundle (the sandbox's frames and the packs' modules), which the dashboard's build wrote beside its
     // compmd.js (`dashboard/vite.compmd.config.ts`), embedded for CompMD's plugin to serve (ADR-006): before Tauri's
     // own step, as CompMD's guide has it. Without one it warns, and the app shows no diagram
     tauri_plugin_compmd::build::bundle(format!(
-        "../../dashboard/dist/assets/compmd/{}/compmd",
-        compmd_version().unwrap_or_default()
+        "../../dashboard/dist/assets/compmd/{compmd}/compmd"
     ));
     let manifest = tauri_build::AppManifest::new().commands(&[
         "version",
@@ -102,7 +102,7 @@ fn main() {
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", xml.display());
     }
     tauri_build::try_build(attributes).expect("the app's Tauri build");
-    embed_assets();
+    embed_assets(&compmd);
     fill_tauri_asset_cache();
 }
 
@@ -142,48 +142,75 @@ fn compmd_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dashboard/dist/assets/compmd")
 }
 
-/// The `CompMD` version the dashboard was built with: its build's one folder.
-fn compmd_version() -> Option<String> {
-    std::fs::read_dir(compmd_root())
-        .ok()?
-        .flatten()
-        .find(|entry| entry.path().is_dir())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+/// The `CompMD` version the page asks for (ATM-966): the installed processor's, read from the same `package.json` as
+/// the dashboard's build reads it (`dashboard/build/compmd.ts`), so the app embeds the runtime the page loads. Taking
+/// whichever runtime `dist/` held let a page built alone (`build:page`, `watch:page`) after a `CompMD` update ask for
+/// a version the app didn't have: the scheme refused it, and the page said Markdown couldn't be formatted.
+///
+/// # Panics
+/// When the dashboard's packages aren't installed, or the processor's `package.json` has no version.
+fn compmd_version() -> String {
+    let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../dashboard/node_modules/@compmd/processor/package.json");
+    println!("cargo:rerun-if-changed={}", package.display());
+    let text = std::fs::read_to_string(&package).unwrap_or_else(|error| {
+        panic!(
+            "{}: {error}: run `pnpm install --frozen-lockfile` in dashboard/ first",
+            package.display()
+        )
+    });
+    let json: serde_json::Value = serde_json::from_str(&text)
+        .unwrap_or_else(|error| panic!("{}: {error}", package.display()));
+    json["version"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{} has no version", package.display()))
+        .to_owned()
 }
 
 /// What the app serves on its `atm:` scheme (`src/assets.rs`, ADR-006): `CompMD`'s processor and sandbox for the
 /// page, `compmd.js` and its `WebAssembly` (the processor's, and `@compmd/host`'s, which resolving registry packs
-/// loads, ATM-897), at the paths `atm serve` gives them. Not the sandbox's frames or the
+/// loads, ATM-897), `version`'s, at the paths `atm serve` gives them. Not the sandbox's frames or the
 /// packs' modules: `CompMD`'s plugin serves those, from the bundle `bundle()` embeds. Written to
 /// `OUT_DIR/atm_assets.rs` as `ATM_ASSETS`.
 ///
 /// # Panics
-/// When the dashboard's `CompMD` build is missing: the app would show no Markdown formatted, so the build says so.
-fn embed_assets() {
+/// When the dashboard's build has no `CompMD` runtime of `version`: the app would show no Markdown formatted, so the
+/// build says so, and which version it has instead.
+fn embed_assets(version: &str) {
     use std::fmt::Write as _;
     let root = compmd_root();
     println!("cargo:rerun-if-changed={}", root.display());
+    let dir = root.join(version);
     let mut found = Vec::new();
-    for version in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-        let name = version.file_name().to_string_lossy().into_owned();
-        let dir = version.path();
-        for file in [
-            "compmd.js",
-            "compmd_wasm_bg.wasm",
-            "compmd_host_wasm_bg.wasm",
-        ] {
-            if dir.join(file).is_file() {
-                println!("cargo:rerun-if-changed={}", dir.join(file).display());
-                found.push((format!("assets/compmd/{name}/{file}"), dir.join(file)));
-            }
+    for file in [
+        "compmd.js",
+        "compmd_wasm_bg.wasm",
+        "compmd_host_wasm_bg.wasm",
+    ] {
+        if dir.join(file).is_file() {
+            println!("cargo:rerun-if-changed={}", dir.join(file).display());
+            found.push((format!("assets/compmd/{version}/{file}"), dir.join(file)));
         }
     }
-    assert!(
-        found.iter().any(|(path, _)| path.ends_with("/compmd.js")),
-        "{} has no CompMD build (compmd.js): run `pnpm run build` in dashboard/ first",
-        root.display()
-    );
-    found.sort();
+    if !found.iter().any(|(path, _)| path.ends_with("/compmd.js")) {
+        let built: Vec<String> = std::fs::read_dir(&root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        let instead = if built.is_empty() {
+            "none".to_string()
+        } else {
+            built.join(", ")
+        };
+        panic!(
+            "{} has no CompMD {version} (compmd.js), the version the page asks for (it has {instead}): run `pnpm run \
+             build` in dashboard/ first (`build:page` and `watch:page` build the page alone)",
+            root.display()
+        );
+    }
     let mut code = String::from(
         "/// The files the app serves on its `atm:` scheme, embedded by `build.rs`: (path, bytes).\n\
          pub static ATM_ASSETS: &[(&str, &[u8])] = &[\n",

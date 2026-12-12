@@ -126,6 +126,13 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 ### Fixed
 
+- **The app formats Markdown after a CompMD update** (ATM-966): a review's description could show _Shown as written:
+  the formatting couldn't load (Cross-origin script load denied…)_. The app embedded whichever CompMD runtime the
+  dashboard's `dist/` held, so a page built alone (`build:page`, or `cargo tauri dev`'s `watch:page`) after ATM-965's
+  update asked for 0.20.0 while the app had 0.17.0. Its build now embeds the version the page asks for (the installed
+  `@compmd/processor`'s), and stops, naming the version it found, when `dist/` has another. The `atm:` scheme's
+  refusals (404, 405) carry `Access-Control-Allow-Origin: *` and `nosniff` as its files do, so the page names what
+  was missing rather than a cross-origin denial.
 - **A task's decision reaches the code review waiting on it** (ATM-967, docs/task-review-state-machine.md §6.3 hole
   2): `atm task review approve|request-changes|reject`, and `atm task state` with those decisions, on a task one code
   review waits on (waiting, live or sent back) are made in that review, by its rules (every comment resolved, never

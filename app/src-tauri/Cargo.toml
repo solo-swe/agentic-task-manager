@@ -20,6 +20,8 @@ name = "atm_app"
 path = "src/lib.rs"
 
 [build-dependencies]
+# Reads the installed CompMD's version from its package.json (ATM-966)
+serde_json.workspace = true
 tauri-plugin-compmd = { workspace = true, features = ["build"] }
 tauri-build.workspace = true
 # Fills Tauri's asset cache before the app compiles (ATM-559)
