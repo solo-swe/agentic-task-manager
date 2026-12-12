@@ -2,12 +2,12 @@
 id = "01a2641f-d5b6-7217-ac8e-030aa8e92778"
 number = 319
 title = "Another project's dependency checked from a project in memory, no hang"
-status = "open"
+status = "approved"
 tasks = ["ATM-957"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T08:02:17Z
-updated = 2026-12-11T08:02:17Z
+updated = 2026-12-12T08:31:24Z
 +++
 
 ATM-957: another project's dependency, checked from a project in memory.

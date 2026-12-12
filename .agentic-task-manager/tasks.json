@@ -15375,11 +15375,11 @@
       "description": "Found in ATM-948. reviews::commands::check_decision, with plain(Command::Start), on a review’s task (in review, changes requested) whose dependencies name another project’s task (b-id:0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8a01), on a project of MemoryRuntime::of (test_support::project), never returns. foreign::status reads the registry, whose snapshot opens every listed project, p1 too, while p1 is being read. Find whether the memory store waits on itself there (a test-only hang) or whether a folder project can wait the same way, fix it, and add the case to the commands tests (the foreign closure in check_decision, commands.rs line 233, is left unrun).",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T04:58:35Z",
-      "updated_at": "2026-12-12T08:31:13Z",
+      "updated_at": "2026-12-12T08:31:36Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 957,
@@ -15393,12 +15393,23 @@
         }
       ],
       "review_requested_at": "2026-12-11T08:02:17Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T08:02:17Z",
           "kind": "review",
           "text": "CR-319: Another project's dependency checked from a project in memory, no hang",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T08:31:25Z",
+          "kind": "note",
+          "text": "Approved: in CR-319 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T08:31:36Z",
+          "kind": "outcome",
+          "text": "Approved in CR-319: another project’s dependency checked from a project in memory no longer hangs, with the case in the commands tests.",
           "by": "claude:04883633"
         }
       ],
@@ -15408,7 +15419,16 @@
           "from": "2026-12-12T08:31:13Z"
         }
       ],
-      "sprint": "Simple Multi-user & UI Simplifications"
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "reviews": [
+        {
+          "from": "2026-12-11T08:02:17Z",
+          "to": "2026-12-12T08:31:25Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T08:31:36Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a2641e-5051-75a8-acd2-c25b2cd434e4",
