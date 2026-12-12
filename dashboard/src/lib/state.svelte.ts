@@ -968,9 +968,10 @@ export class DashboardState {
     return listed.find((p) => p.id === id);
   }
 
-  /** The Workspaces screen (ATM-844), from the Workspaces menu (ATM-846), on the workspace shown */
-  openWorkspaces() {
-    navigate(this.workspacesScreen({ selected: this.workspace }));
+  /** The Workspaces screen (ATM-844) at `at`, on the workspace shown unless it says otherwise: as Settings opens
+   * (ATM-964), in the app the one Workspaces tab, shown again (there) if it is open, else a new one */
+  openWorkspaces(at: Parameters<typeof workspacesPage>[0] = { selected: this.workspace }) {
+    openPage(this.workspacesScreen(at), namesWorkspaces);
   }
 
   /** The Settings page on `section` (ATM-964, docs/settings-page-design.md §3), in the workspace shown: in the app,

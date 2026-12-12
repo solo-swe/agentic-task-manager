@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppTab } from '../../src/lib/app-tabs.svelte';
-import { namesSettings } from '../../src/lib/address';
+import { namesSettings, namesWorkspaces } from '../../src/lib/address';
 import { openPage, type PageOpener } from '../../src/lib/page-tabs';
 
 // Settings' and Help's one tab (lib/page-tabs.ts, ATM-964, docs/settings-page-design.md §3): the app's tabs, its tab
@@ -41,12 +41,21 @@ describe('openPage', () => {
   });
 
   it('in the app, shows the tab already on the page, and moves it to the section asked for', () => {
-    const { via, did } = opener(true, [tab('t1', '/projects/a'), tab('t2', '/settings/view')]);
-    openPage('/settings/view', namesSettings, via);
+    const { via, did } = opener(true, [tab('t1', '/projects/a'), tab('t2', '/settings/tabs')]);
+    openPage('/settings/tabs', namesSettings, via);
     expect(did).toEqual(['select t2']);
-    const again = opener(true, [tab('t1', '/projects/a'), tab('t2', '/settings/view')], 't2');
+    const again = opener(true, [tab('t1', '/projects/a'), tab('t2', '/settings/tabs')], 't2');
     openPage('/settings/about', namesSettings, again.via);
     expect(again.did).toEqual(['go /settings/about']);
+  });
+
+  it('the Workspaces screen too: its tab shown, at the place asked for, never a second one (ATM-964)', () => {
+    const { via, did } = opener(true, [tab('t1', '/projects/a'), tab('t2', '/workspaces?w=default')]);
+    openPage('/workspaces?draft', namesWorkspaces, via);
+    expect(did).toEqual(['select t2', 'go /workspaces?draft']);
+    const none = opener(true, [tab('t1', '/projects/a')]);
+    openPage('/workspaces?w=default', namesWorkspaces, none.via);
+    expect(none.did).toEqual(['open /workspaces?w=default']);
   });
 
   it('a Projects row is never the page’s tab', () => {

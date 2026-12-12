@@ -10,6 +10,8 @@
   import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
   import { addKnownProject, editWorkspace, loadMembers, removeProject } from '../api/workspace-changes';
   import { pageActions } from '../menu-actions';
+  import { namesWorkspaces } from '../address';
+  import { openPage } from '../page-tabs';
   import { currentAddress, navigate } from '../navigation';
   import { dashboard } from '../state.svelte';
   import { tabActions } from '../tab-actions';
@@ -45,7 +47,8 @@
       }
       return null;
     },
-    go: (address) => navigate(address),
+    // A page of the Workspaces screen: its one tab, as the ⋯ menu's Workspaces… opens it (ATM-964)
+    go: (address) => openPage(address, namesWorkspaces),
     changed: async () => {
       await dashboard.reloadWorkspaces();
       void dashboard.reload();
@@ -68,8 +71,7 @@
     workspaceItems: (id) =>
       workspaceItems(id, {
         ids: () => dashboard.workspaces.map((w) => w.id),
-        screen: (on, deleting) =>
-          navigate(dashboard.workspacesScreen(deleting ? { selected: on, deleting } : { selected: on })),
+        screen: (on, deleting) => dashboard.openWorkspaces(deleting ? { selected: on, deleting } : { selected: on }),
         move: (on, order) =>
           void editWorkspace(on, { order }).then(async (result) => {
             dashboard.workspaceNotice = result.ok ? null : result.message;

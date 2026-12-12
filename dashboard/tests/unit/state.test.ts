@@ -76,11 +76,13 @@ vi.mock('../../src/lib/release-notes', () => ({
   dashboardBuild: () => f.build,
 }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({ appTabs: f.appTabs }));
-// Settings' and Help's one tab (page-tabs.ts, ATM-964): which page was asked for, and whether the page it tells
-// apart is Settings or Help
+// Settings', Help's and the Workspaces screen's one tab (page-tabs.ts, ATM-964): which page was asked for, and which
+// of them the page it tells apart is
 vi.mock('../../src/lib/page-tabs', () => ({
   openPage: (address: string, names: (a: string) => boolean) =>
-    void f.pages.push(`${address} ${names('/settings') ? 'settings' : names('/help') ? 'help' : '?'}`),
+    void f.pages.push(
+      `${address} ${names('/settings') ? 'settings' : names('/help') ? 'help' : names('/workspaces') ? 'workspaces' : '?'}`,
+    ),
 }));
 // The user's customization (customization.svelte.ts, ATM-903): a value the test sets, every tab shown unless it does
 vi.mock('../../src/lib/customization.svelte', async () => {
@@ -838,11 +840,14 @@ describe('pages, tabs and workspaces', () => {
     expect(s.projectIn('home', 'w1')).toBeUndefined();
   });
 
-  it('the Workspaces screen, on the workspace shown; the workspaces read again', async () => {
+  it('the Workspaces screen as its one tab, as Settings (ATM-964), on the workspace shown or where asked; the workspaces read again', async () => {
+    f.pages = [];
+    f.address = '/w/work/projects/p1';
     const s = new DashboardState();
     s.workspace = 'work';
     s.openWorkspaces();
-    expect(f.went.at(-1)?.[0]).toContain('/w/work/workspaces');
+    s.openWorkspaces({ draft: true });
+    expect(f.pages).toEqual(['/w/work/workspaces?w=work workspaces', '/w/work/workspaces?draft workspaces']);
     f.loadWorkspaces.mockResolvedValue({ workspaces: [{ id: 'default' }, { id: 'x' }], recent: 'default' });
     await s.reloadWorkspaces();
     expect(s.workspaces.map((w) => w.id)).toEqual(['default', 'x']);
