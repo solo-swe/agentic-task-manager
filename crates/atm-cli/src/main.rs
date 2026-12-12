@@ -11,6 +11,7 @@ mod cli;
 mod commands;
 mod option_file;
 mod output;
+mod real_runtime;
 mod standard_input;
 
 use std::ffi::OsString;
@@ -36,7 +37,7 @@ fn command_line() -> u8 {
     output::init(cli.color, cli.json);
     // The project whose task keys the printed lines use for its tasks' UUIDs (ATM-557)
     output::set_project_dir(&cwd);
-    cli::run(cli, args, &mut commands::WorkingFolder::new(&cwd))
+    cli::run(cli, args, &mut real_runtime::folder(&cwd))
 }
 
 fn main() -> ExitCode {

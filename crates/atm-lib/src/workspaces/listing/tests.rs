@@ -3,7 +3,9 @@
 
 use serde_json::{Value, json};
 
-use super::super::test_support::{a_project, a_project_with, listing_in_default, project_named};
+use super::super::test_support::{
+    a_project, a_project_with, in_folder, listing_in_default, project_named,
+};
 use super::super::{SEARCH_QUERY_CAP, Workspaces};
 use super::par_map;
 use atm_common::test_dir::TestDir;
@@ -41,7 +43,7 @@ fn a_missing_project_is_listed_as_missing_and_never_searched() {
         home.path(),
         &json!([{"id": "gone", "name": "Gone", "path": nowhere.to_string_lossy()}]),
     );
-    let workspace = Workspaces::at(home.path()).default_workspace();
+    let workspace = in_folder(home.path()).default_workspace();
     let projects = workspace.listing().projects();
     assert_eq!(projects.len(), 1);
     // Served whole, in its order, with nothing but its entry's
@@ -81,7 +83,7 @@ fn a_listing_of_several_projects_read_side_by_side_keeps_each_ones_parts_with_it
         );
     }
     listing_in_default(home.path(), &Value::Array(entries));
-    let workspace = Workspaces::at(home.path()).default_workspace();
+    let workspace = in_folder(home.path()).default_workspace();
     let listing = workspace.listing();
     let projects = listing.projects();
     let seen: Vec<(&str, bool, Option<usize>)> = projects
@@ -119,7 +121,7 @@ fn a_projects_summary_is_worked_out_again_once_its_task_data_changed() {
         home.path(),
         &json!([{"id": "app", "name": "App", "path": folder.to_string_lossy()}]),
     );
-    let workspace = Workspaces::at(home.path()).default_workspace();
+    let workspace = in_folder(home.path()).default_workspace();
     let total = || {
         workspace.listing().projects()[0]
             .summary
@@ -178,7 +180,7 @@ fn a_project_is_shown_by_its_short_name_else_its_name_else_its_id() {
             {"id": "nameless", "path": home.path().join("nowhere").to_string_lossy()}
         ]),
     );
-    let workspace = Workspaces::at(home.path()).default_workspace();
+    let workspace = in_folder(home.path()).default_workspace();
     let shown = || -> Vec<String> {
         let projects = workspace.listing().projects();
         projects
@@ -201,7 +203,7 @@ fn a_workspace_search_finds_each_projects_tasks_and_ignores_a_blank_query() {
         "one",
         &json!([{"id": "T-1", "name": "Parse config"}, {"id": "T-2", "name": "Other"}]),
     );
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let workspace = workspaces.default_workspace();
     workspace
         .add_project(Some(&folder.to_string_lossy()), home.path())
@@ -235,7 +237,7 @@ fn a_workspace_search_finds_each_projects_tasks_and_ignores_a_blank_query() {
             {"name": "Two", "path": path(&two)},
         ]),
     );
-    let workspace = Workspaces::at(home.path()).default_workspace();
+    let workspace = in_folder(home.path()).default_workspace();
     assert_eq!(
         json!(workspace.search("config")),
         json!({"one-id": ["T-1"]})

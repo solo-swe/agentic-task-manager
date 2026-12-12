@@ -13,7 +13,7 @@ fn the_menus_label_each_workspace_by_its_name_in_the_users_order() {
     std::fs::create_dir_all(&home).expect("a state folder");
     let named = |id: &str| WorkspaceId::parse(id).expect("a workspace ID");
     let (work, home_id) = (named("work"), named("home"));
-    let workspaces = atm_lib::Workspaces::at(&home);
+    let workspaces = crate::integration_tests::in_real_runtime(&home);
     workspaces.create(&work).expect("work");
     workspaces.create(&home_id).expect("home");
     workspaces

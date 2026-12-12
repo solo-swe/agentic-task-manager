@@ -9,6 +9,51 @@ use serde_json::json;
 use super::test_project::{AGENT, folder, nowhere, printed, project_folder_in};
 use super::{Labeler, WorkingFolder, date_change, date_option, relabeled};
 
+/// The loader of a folder a unit test gives its runtime: never called, as the runtime is there
+pub(super) fn given_its_runtime() -> atm_common::Result<atm_lib::AtmRuntime> {
+    unreachable!("a unit test's folder is given its runtime")
+}
+
+/// How often [`counted_load`] ran
+static LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A loader of the test runtime, counting its calls
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "a folder's loader, which may refuse, as the real one does"
+)]
+fn counted_load() -> atm_common::Result<atm_lib::AtmRuntime> {
+    LOADS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    Ok(atm_lib::runtime::MemoryRuntime::default().runtime())
+}
+
+/// A loader that can't load: atm's configuration unreadable
+fn refused_load() -> atm_common::Result<atm_lib::AtmRuntime> {
+    Err(atm_common::Error::Invalid(
+        "atm's configuration can't be read".into(),
+    ))
+}
+
+/// ATM-987: a folder loads its runtime with the loader it was given, once, when first asked for (another folder made
+/// from it before then loads with the same loader); a loader's refusal is the folder's
+#[test]
+fn a_folder_loads_its_runtime_once_by_its_loader_when_first_asked() {
+    let folder = WorkingFolder::loading(Path::new("/nowhere"), counted_load);
+    let before = LOADS.load(std::sync::atomic::Ordering::SeqCst);
+    let elsewhere = folder.elsewhere(Path::new("/elsewhere"));
+    assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), before);
+    folder.runtime().unwrap();
+    folder.runtime().unwrap();
+    assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), before + 1);
+    elsewhere.runtime().unwrap();
+    assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), before + 2);
+    let refused = WorkingFolder::loading(Path::new("/nowhere"), refused_load);
+    assert_eq!(
+        refused.runtime().err().map(|e| e.to_string()),
+        Some("atm's configuration can't be read".to_string())
+    );
+}
+
 #[test]
 fn a_date_option_is_a_day_or_refused_naming_the_option() {
     assert_eq!(
@@ -197,7 +242,7 @@ fn a_line_is_labeled_by_the_process_labeler_only_when_it_names_a_task() {
 /// A folder in an atm with no project there
 fn in_runtime_without_project(dir: &TestDir) -> WorkingFolder<'_> {
     let runtime = atm_lib::runtime::MemoryRuntime::default().with_state_dir(dir.path());
-    WorkingFolder::in_runtime(dir.path(), runtime.runtime(), AGENT.into())
+    WorkingFolder::in_runtime(dir.path(), runtime.runtime(), Some(AGENT.into()))
 }
 
 /// Where the project can't be opened (its settings name a store atm doesn't know), references that are IDs are kept

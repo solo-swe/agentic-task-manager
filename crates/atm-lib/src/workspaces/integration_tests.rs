@@ -12,6 +12,11 @@ use super::Workspaces;
 use super::test_support::project_named;
 use atm_common::test_dir::TestDir;
 
+/// The workspaces of the state folder `home`, kept in its files, in the real runtime: the system's watcher and git
+fn in_real_runtime(home: &std::path::Path) -> Workspaces {
+    crate::AtmRuntime::of(crate::AtmConfig::new(home.to_path_buf())).workspaces()
+}
+
 /// Whether nothing more is told for a second, what was told so far dropped first
 fn quiet(received: &Receiver<()>) -> bool {
     while received.try_recv().is_ok() {}
@@ -27,7 +32,7 @@ fn a_workspace_subscription_tells_its_members_changes_and_its_lists() {
     let tasks = project.join(atm_common::TASK_DIR).join("tasks.json");
     std::fs::create_dir_all(tasks.parent().unwrap()).unwrap();
     std::fs::write(&tasks, r#"{"meta": {"id": "one"}, "tasks": []}"#).unwrap();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_real_runtime(home.path());
     let workspace = workspaces.default_workspace();
     workspace
         .add_project(Some(&project.to_string_lossy()), home.path())
@@ -75,7 +80,7 @@ fn a_members_documents_are_its_working_copys_markdown_with_a_stamp() {
             .ask(&["init", "-q"], &project)
             .is_some()
     );
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_real_runtime(home.path());
     let workspace = workspaces.default_workspace();
     workspace
         .add_project(Some(&project.to_string_lossy()), home.path())
@@ -116,7 +121,7 @@ fn a_project_subscription_is_told_of_what_the_page_shows_not_a_lease_renewed() {
         .unwrap();
     };
     claims("claude:a", "2026-11-24T10:00:00Z");
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_real_runtime(home.path());
     let workspace = workspaces.default_workspace();
     workspace
         .add_project(Some(&project.to_string_lossy()), home.path())

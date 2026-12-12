@@ -2,7 +2,6 @@
 //! Here rather than in the crate's `tests/`: it reads `AppState`'s own fields and methods.
 
 use super::*;
-use atm_lib::Workspaces;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tauri::ipc::Channel;
@@ -13,7 +12,7 @@ fn a_subscription_says_when_a_watched_folder_changes_and_ends_with_unsubscribe()
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("workspaces")).expect("a folder");
     // The user's folders aren't read here; the state folder is the test's
-    let state = AppState::new(Workspaces::at(&dir));
+    let state = AppState::new(crate::integration_tests::in_real_runtime(&dir));
     let (sent, received) = std::sync::mpsc::channel();
     let channel = Channel::new(move |body| {
         let _ = sent.send(body);

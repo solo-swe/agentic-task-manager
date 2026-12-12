@@ -115,10 +115,11 @@ pub fn claim(task: &str, agent: &str, until: &str) -> Value {
            "claimed_at": "2026-01-02T00:00:00Z", "lease_expires_at": until})
 }
 
-/// A folder that holds no project: a command that reads or writes task data there fails, so one that only refuses or
-/// says what it would do is seen not to.
+/// A folder that holds no project, in the test runtime ([`MemoryRuntime`]: never the user's configuration, state
+/// folder, git or processes): a command that reads or writes task data there fails, so one that only refuses or says
+/// what it would do is seen not to.
 pub fn nowhere() -> WorkingFolder<'static> {
-    WorkingFolder::new(Path::new(NOWHERE))
+    WorkingFolder::in_runtime(Path::new(NOWHERE), MemoryRuntime::default().runtime(), None)
 }
 
 /// The project's settings now, as the task file has them (`meta`).
@@ -305,7 +306,7 @@ pub fn project_folder_in(dir: &TestDir) -> WorkingFolder<'_> {
         .with_state_dir(&state)
         .keeping_workspaces_in_state_folder()
         .in_environment(environment);
-    WorkingFolder::in_runtime(dir.path(), runtime.runtime(), AGENT.into())
+    WorkingFolder::in_runtime(dir.path(), runtime.runtime(), Some(AGENT.into()))
 }
 
 /// `dir` as a command's folder holding a project in files of its own, as [`project_folder_in`]'s, in an atm among
@@ -323,7 +324,7 @@ pub fn folder_among(dir: &TestDir, processes: FakeProcesses) -> (WorkingFolder<'
         .keeping_workspaces_in_state_folder()
         .in_environment(environment)
         .among(processes);
-    let folder = WorkingFolder::in_runtime(dir.path(), runtime.runtime(), AGENT.into());
+    let folder = WorkingFolder::in_runtime(dir.path(), runtime.runtime(), Some(AGENT.into()));
     (folder, runtime)
 }
 

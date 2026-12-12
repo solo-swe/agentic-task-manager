@@ -123,6 +123,13 @@ impl MemoryRuntime {
         self
     }
 
+    /// The same, atm's state folder `state` itself, for a test that writes what atm keeps there as atm would.
+    #[must_use]
+    pub fn in_state_folder(mut self, state: &Path) -> Self {
+        self.state = state.to_path_buf();
+        self
+    }
+
     /// The same, its workspaces kept in the files of its state folder ([`Self::with_state_dir`]) as atm keeps them,
     /// rather than in memory: for a command that adds a project to a workspace or reads what one lists. No workspace
     /// lists the projects it is given in memory then; [`Self::open`] still opens them.

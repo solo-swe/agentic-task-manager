@@ -23,13 +23,12 @@ pub use workspace::{ProjectStamp, Workspace, too_large};
 pub use atm_db::{CopyStamp, StoreStamp};
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::{Error, Order, ProjectId, Result, WorkspaceId};
 use atm_db::WorkspaceStore;
 
-use crate::{AtmConfig, AtmRuntime};
+use crate::AtmRuntime;
 
 /// Task data atm will read into memory to show (a big project's archive is a few MB).
 pub const MAX_SERVED_BYTES: u64 = 100_000_000;
@@ -66,12 +65,6 @@ pub fn project_id(text: &str) -> Result<ProjectId> {
 }
 
 impl Workspaces {
-    /// The workspaces of the state folder `home` (the server's, given on its command line), kept in its files.
-    #[must_use]
-    pub fn at(home: &Path) -> Self {
-        AtmRuntime::of(AtmConfig::new(home.to_path_buf())).workspaces()
-    }
-
     /// The workspaces `runtime` keeps ([`AtmRuntime::workspaces`]).
     #[must_use]
     pub fn of(runtime: AtmRuntime) -> Self {

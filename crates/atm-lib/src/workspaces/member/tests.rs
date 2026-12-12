@@ -3,8 +3,8 @@
 use atm_common::{Error, ObjectId, Revision};
 use serde_json::json;
 
-use super::super::test_support::{a_project_with, project_named, workspace_named};
-use super::super::{MAX_SERVED_BYTES, StoreStamp, Workspaces, too_large};
+use super::super::test_support::{a_project_with, in_folder, project_named, workspace_named};
+use super::super::{MAX_SERVED_BYTES, StoreStamp, too_large};
 use super::Member;
 use crate::query::Filters;
 use crate::runtime::MemoryRuntime;
@@ -17,7 +17,7 @@ fn member(home: &TestDir) -> Member {
         "app",
         &json!([{"id": "T-1", "name": "One", "status": "todo"}, {"id": "T-2", "name": "Two", "status": "done"}]),
     );
-    let workspace = Workspaces::at(home.path()).default_workspace();
+    let workspace = in_folder(home.path()).default_workspace();
     workspace
         .add_project(Some(&folder.to_string_lossy()), home.path())
         .unwrap();
@@ -30,7 +30,7 @@ fn a_member_is_found_by_its_id_with_its_data_there() {
     let found = member(&home);
     assert_eq!(found.entry.id(), Some(&project_named("app-id")));
     assert!(found.stamp.has_tasks());
-    let workspace = Workspaces::at(home.path()).default_workspace();
+    let workspace = in_folder(home.path()).default_workspace();
     assert_eq!(
         workspace.member(&project_named("nope")).err(),
         Some(Error::NotFound("unknown project".into()))
@@ -132,7 +132,7 @@ fn task_data_is_too_large_to_show_only_past_the_limit() {
 #[test]
 fn a_logo_is_served_at_the_v1_address_in_default_and_the_v2_one_elsewhere() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let work = workspace_named("work");
     workspaces.create(&work).unwrap();
     let p1 = project_named("p1");

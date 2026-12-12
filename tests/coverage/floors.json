@@ -98,6 +98,12 @@
       "run_by": "program"
     },
     {
+      "file": "crates/atm-cli/src/real_runtime.rs",
+      "why": "loads the real runtime where atm's process starts: atm's configuration in the process's environment, on the machine's clock, processes and git; when a folder loads its runtime is WorkingFolder's, unit-tested on loaders of the test runtime, and no unit test is on the real one (test-runtime.test.ts, ATM-987)",
+      "tested_by": "the CLI suite (tests/scripts), which runs every command through the built atm",
+      "run_by": "program"
+    },
+    {
       "file": "crates/atm-cli/src/standard_input.rs",
       "why": "reads the process's standard input, which an agent hook's call arrives on; the commands read it from their WorkingFolder (ATM-955)",
       "tested_by": "the CLI suite's hook tests, which pipe a hook's JSON into the built atm",

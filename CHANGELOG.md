@@ -250,8 +250,13 @@ atm's stored records and strings typed, and per-user state in stores.
   atm-review called `Git::system()` behind the runtime. A child forked from a test thread kept the lock's file open
   until it ran git, and the fake clock waited no real time for it. Every layer now runs the git it is given (the
   runtime's: `atm_vcs::open`, `Vcs::git`, the review store and `merge_versions` take it; `GitVcs::new` is gone).
-  A repository check (`machine-git.test.ts`) lets only the runtime name the machine's git outside integration tests.
   The start lock is `ServerRecordStore::try_start_lock`: the OS lock on `server.lock` in files, a flag in memory.
+  Unit tests always run on the test runtime (atm-lib's `MemoryRuntime`). About 50 atm-cli tests had run commands
+  in a folder that loaded the user's real runtime (`nowhere()`), and about 20 atm-lib workspaces tests used
+  `Workspaces::at`; both now run on the test runtime. `Workspaces::at` and `AtmRuntime::load` are gone. The real
+  runtime is built only where atm starts: the CLI's `real_runtime` adapter (a `WorkingFolder` takes its loader), the
+  app's start, `atm _serve`. A repository check (`test-runtime.test.ts`) holds it: outside integration tests, only
+  the runtime makes the machine's git, and only those starts and the test runtime build an `AtmRuntime`.
 - **Names for what the data is** (ATM-899): about 90 types renamed to nouns across the crates, the app and the
   dashboard, by AGENTS.md's Naming and types; no wire or disk name changed.
 - A decision's check on a task with another project's dependency no longer hangs on a project in memory (ATM-957, a

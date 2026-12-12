@@ -4,8 +4,7 @@
 use atm_common::{Error, WorkspaceId};
 use serde_json::json;
 
-use super::super::Workspaces;
-use super::super::test_support::workspace_named;
+use super::super::test_support::{in_folder, workspace_named};
 use super::{NewWorkspace, WorkspaceChange, WorkspaceOrder};
 use atm_common::test_dir::TestDir;
 
@@ -21,7 +20,7 @@ fn new(id: &str, color: Option<&str>) -> NewWorkspace {
 #[test]
 fn a_workspace_is_made_with_its_look_or_without_one() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     // Served in this order
     assert_eq!(
         json!(workspaces.create_with(&new("home", Some("green"))).unwrap()).to_string(),
@@ -42,7 +41,7 @@ fn a_workspace_is_made_with_its_look_or_without_one() {
 #[test]
 fn a_taken_id_is_a_conflict_and_a_refused_look_leaves_no_workspace() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     workspaces.create_with(&new("home", None)).unwrap();
     assert!(matches!(
         workspaces.create_with(&new("home", None)),
@@ -58,7 +57,7 @@ fn a_taken_id_is_a_conflict_and_a_refused_look_leaves_no_workspace() {
 #[test]
 fn a_workspace_s_look_is_set_or_cleared_and_its_place_moved() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     workspaces.create_with(&new("home", Some("green"))).unwrap();
     let home_id = workspace_named("home");
     let moved = workspaces
@@ -101,7 +100,7 @@ fn a_workspace_s_look_is_set_or_cleared_and_its_place_moved() {
 #[test]
 fn nothing_to_change_or_an_unknown_workspace_is_refused() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let home_id = workspace_named("home");
     let nope = workspace_named("nope");
     workspaces.create(&home_id).unwrap();

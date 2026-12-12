@@ -720,12 +720,18 @@ fn the_registry_is_read_again_only_when_the_workspaces_change() {
 /// A runtime on a state folder's files shares that folder's cache; one of other parts has its own
 #[test]
 fn the_runtimes_of_one_state_folder_share_their_cache() {
+    let in_folder = |folder: &std::path::Path| {
+        crate::runtime::MemoryRuntime::default()
+            .in_state_folder(folder)
+            .keeping_workspaces_in_state_folder()
+            .runtime()
+    };
     let dir = TestDir::new();
-    let one = AtmRuntime::of(crate::AtmConfig::new(dir.path().to_path_buf()));
-    let two = AtmRuntime::of(crate::AtmConfig::new(dir.path().to_path_buf()));
+    let one = in_folder(dir.path());
+    let two = in_folder(dir.path());
     assert!(std::ptr::eq(one.foreign_cache(), two.foreign_cache()));
     let elsewhere = TestDir::new();
-    let three = AtmRuntime::of(crate::AtmConfig::new(elsewhere.path().to_path_buf()));
+    let three = in_folder(elsewhere.path());
     assert!(!std::ptr::eq(one.foreign_cache(), three.foreign_cache()));
     let memory = scene().runtime();
     assert!(!std::ptr::eq(

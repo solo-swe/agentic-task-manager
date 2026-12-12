@@ -1,7 +1,8 @@
 //! One running atm (ADR-013 §5): its configuration, the store its workspaces are kept in, its clock and environment,
-//! and the schemes it opens projects by. A front end builds one where it starts ([`AtmRuntime::load`]) and hands it
-//! down; below it, workspaces and projects are opened through it, so a test builds one of its own parts (workspaces in
-//! memory listing memory projects, a fixed clock, a fake environment) and nothing it runs reads or writes the user's.
+//! and the schemes it opens projects by. A front end builds one where it starts ([`AtmRuntime::load_in`] the process's
+//! environment) and hands it down; below it, workspaces and projects are opened through it, so a unit test runs on the
+//! test runtime ([`MemoryRuntime`]: workspaces in memory listing memory projects, a fixed clock, a fake environment,
+//! fake processes, a scripted git) and nothing it runs reads or writes the user's or starts a process (ATM-987).
 
 use std::sync::Arc;
 
@@ -53,16 +54,9 @@ pub struct AtmRuntime {
 }
 
 impl AtmRuntime {
-    /// A real run's: atm's configuration loaded ([`AtmConfig::load_in`]), its workspaces in its state folder's files,
-    /// its projects in folders, on the system's clock in the process's environment.
-    ///
-    /// # Errors
-    /// As [`AtmConfig::load_in`].
-    pub fn load(parameters: &ConfigValues) -> Result<Self> {
-        Self::load_in(Arc::new(SystemEnvironment), parameters)
-    }
-
-    /// [`AtmRuntime::load`], in `environment`.
+    /// atm's configuration loaded in `environment` ([`AtmConfig::load_in`]), its workspaces in its state folder's
+    /// files, its projects in folders, on the system's clock. A real run's is the process's environment, loaded where
+    /// atm starts (the CLI's `real_runtime`, the app's `start`); a unit test runs on [`MemoryRuntime`] instead.
     ///
     /// # Errors
     /// As [`AtmConfig::load_in`].

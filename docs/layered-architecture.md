@@ -472,16 +472,18 @@ In the Rust port (ADR-003 §4, T-492; ADR-013 §5, ATM-929) atm-lib opens projec
 and the front ends need nothing else:
 
 ```rust
-use atm_common::{ConfigValues, ProjectAddress};
+use atm_common::{ConfigValues, ProjectAddress, SystemEnvironment};
 use atm_lib::AtmRuntime;
 
-let runtime = AtmRuntime::load(&ConfigValues::default())?; // atm as its configuration has it
+// atm as its configuration has it, built only where atm starts (the CLI's real_runtime, the app's start; ATM-987)
+let runtime = AtmRuntime::load_in(Arc::new(SystemEnvironment), &ConfigValues::default())?;
 let project = runtime
     .open_project(&ProjectAddress::of_folder(cwd), false)? // the project at or above cwd, as its config says
     .with_actor(Some(atm_lib::actor::agent_identity(None, cwd)));
 let maintenance = project.store_maintenance(); // the JSON-in-git store's own operations, or none
 let workspace = runtime.workspaces().default_workspace(); // a list of projects: summaries, search
-// unit tests (the `memory` feature): an atm of memory parts listing a project in memory
+// unit tests (the `memory` feature): always the test runtime, an atm of memory parts listing a project in memory, on
+// fakes (a scripted git, fake processes, a fixed clock, an empty environment); dashboard/tests/checks/test-runtime.test.ts
 let in_memory = MemoryRuntime::of(store).open("p1");
 ```
 

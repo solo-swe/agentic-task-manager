@@ -6,15 +6,14 @@ use std::path::PathBuf;
 use atm_common::{Error, ProjectId};
 use serde_json::{Value, json};
 
-use super::super::Workspaces;
-use super::super::test_support::{a_project, ids_in, project_named, workspace_named};
+use super::super::test_support::{a_project, ids_in, in_folder, project_named, workspace_named};
 use super::FolderAddition;
 use atm_common::test_dir::TestDir;
 
 #[test]
 fn a_known_project_joins_another_workspace_by_its_id() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let app = a_project(home.path(), "app");
     workspaces
         .default_workspace()
@@ -69,7 +68,7 @@ fn a_known_project_joins_another_workspace_by_its_id() {
 #[test]
 fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let home_id = workspace_named("home");
     workspaces.create(&home_id).unwrap();
     let app = a_project(home.path(), "app");
@@ -109,7 +108,7 @@ fn a_listed_project_is_removed_from_one_workspace_by_its_id() {
 #[test]
 fn a_listed_project_moves_in_its_workspaces_order() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let work = workspace_named("work");
     workspaces.create(&work).unwrap();
     for name in ["app", "lib", "web"] {
@@ -172,7 +171,7 @@ fn a_listed_project_moves_in_its_workspaces_order() {
 #[test]
 fn a_picked_folder_joins_with_its_project_a_folder_in_it_too() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let work = workspace_named("work");
     workspaces.create(&work).unwrap();
     let app = a_project(home.path(), "app");
@@ -191,7 +190,7 @@ fn a_picked_folder_joins_with_its_project_a_folder_in_it_too() {
 #[test]
 fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let work = workspace_named("work");
     workspaces.create(&work).unwrap();
     let plain = home.path().join("plain");
@@ -236,7 +235,7 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
 #[test]
 fn a_folder_set_up_already_is_only_added_its_data_untouched() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let work = workspace_named("work");
     workspaces.create(&work).unwrap();
     let app = a_project(home.path(), "app");
@@ -250,7 +249,7 @@ fn a_folder_set_up_already_is_only_added_its_data_untouched() {
 #[test]
 fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
     let home = TestDir::new();
-    let workspaces = Workspaces::at(home.path());
+    let workspaces = in_folder(home.path());
     let work = workspace_named("work");
     workspaces.create(&work).unwrap();
     let file = home.path().join("file.txt");

@@ -54,7 +54,7 @@ pub struct AtmConfig {
 }
 
 impl AtmConfig {
-    /// A run's, in `environment` (a real run's is the process's, [`crate::AtmRuntime::load`]): each key from
+    /// A run's, in `environment` (a real run's is the process's, [`crate::AtmRuntime::load_in`]): each key from
     /// `parameters` (the program's options), else its environment variable, else the config file, else its default.
     /// With no file and nothing set, it is atm as it always was: its state folder the platform's, its workspaces in
     /// files there.

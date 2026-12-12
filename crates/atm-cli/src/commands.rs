@@ -52,8 +52,11 @@ impl Context {
 /// back after the command.
 pub struct WorkingFolder<'a> {
     path: &'a std::path::Path,
-    /// The atm it runs in, as its configuration has it, loaded when first needed; a unit test's
+    /// The atm it runs in, loaded by `load` when first needed; a unit test's given
     runtime: std::cell::OnceCell<atm_lib::AtmRuntime>,
+    /// What loads its runtime: where the process starts, the real one ([`crate::real_runtime`]); never called for a
+    /// folder given its runtime (a unit test's: ATM-987)
+    load: fn() -> atm_common::Result<atm_lib::AtmRuntime>,
     /// Where its project is, as its runtime opens it: the folder's, but a unit test's project in memory
     address: atm_common::ProjectAddress,
     project: Option<atm_lib::Project>,
@@ -68,12 +71,16 @@ pub struct WorkingFolder<'a> {
 pub const INPUT_BYTES: u64 = 1024 * 1024;
 
 impl<'a> WorkingFolder<'a> {
-    /// The folder at `path`, its runtime not loaded and its project not opened yet.
+    /// The folder at `path`, its runtime loaded by `load` when first asked for and its project not opened yet.
     #[must_use]
-    pub fn new(path: &'a std::path::Path) -> Self {
+    pub fn loading(
+        path: &'a std::path::Path,
+        load: fn() -> atm_common::Result<atm_lib::AtmRuntime>,
+    ) -> Self {
         Self {
             path,
             runtime: std::cell::OnceCell::new(),
+            load,
             address: atm_common::ProjectAddress::of_folder(path),
             project: None,
             runner: None,
@@ -91,6 +98,7 @@ impl<'a> WorkingFolder<'a> {
         Self {
             path,
             runtime: std::cell::OnceCell::from(runtime),
+            load: tests::given_its_runtime,
             address: project
                 .address()
                 .unwrap_or_else(|| atm_common::ProjectAddress::of_folder(path)),
@@ -100,19 +108,21 @@ impl<'a> WorkingFolder<'a> {
         }
     }
 
-    /// The folder at `path`, in `runtime`, run in by `runner`, its project opened from the folder when first asked for.
+    /// The folder at `path`, in `runtime`, run in by `runner` (else whoever the runtime says runs atm), its project
+    /// opened from the folder when first asked for.
     #[cfg(test)]
     pub fn in_runtime(
         path: &'a std::path::Path,
         runtime: atm_lib::AtmRuntime,
-        runner: atm_common::Actor,
+        runner: Option<atm_common::Actor>,
     ) -> Self {
         Self {
             path,
             runtime: std::cell::OnceCell::from(runtime),
+            load: tests::given_its_runtime,
             address: atm_common::ProjectAddress::of_folder(path),
             project: None,
-            runner: Some(runner),
+            runner,
             input: std::cell::OnceCell::new(),
         }
     }
@@ -123,15 +133,15 @@ impl<'a> WorkingFolder<'a> {
         self.path
     }
 
-    /// The atm it runs in, loaded now as atm's configuration has it if it wasn't yet.
+    /// The atm it runs in, loaded now if it wasn't yet.
     ///
     /// # Errors
-    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
+    /// Its runtime can't be loaded (atm's configuration can't be read).
     pub fn runtime(&self) -> atm_common::Result<&atm_lib::AtmRuntime> {
         if let Some(runtime) = self.runtime.get() {
             return Ok(runtime);
         }
-        let loaded = atm_lib::AtmRuntime::load(&atm_common::ConfigValues::default())?;
+        let loaded = (self.load)()?;
         Ok(self.runtime.get_or_init(|| loaded))
     }
 
@@ -177,7 +187,7 @@ impl<'a> WorkingFolder<'a> {
     /// The user's workspaces: its runtime's (a unit test's own state folder, clock and environment).
     ///
     /// # Errors
-    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
+    /// Its runtime can't be loaded (atm's configuration can't be read).
     pub fn workspaces(&self) -> atm_common::Result<atm_lib::Workspaces> {
         Ok(self.runtime()?.workspaces())
     }
@@ -186,7 +196,7 @@ impl<'a> WorkingFolder<'a> {
     /// runtime's environment and git say.
     ///
     /// # Errors
-    /// atm's configuration can't be read ([`atm_lib::AtmRuntime::load`]).
+    /// Its runtime can't be loaded (atm's configuration can't be read).
     pub fn actor(&mut self, agent: Option<&str>) -> atm_common::Result<atm_common::Actor> {
         if let Some(agent) = agent.filter(|a| !a.is_empty()) {
             return Ok(agent.into());
@@ -207,6 +217,7 @@ impl<'a> WorkingFolder<'a> {
         WorkingFolder {
             path,
             runtime: self.runtime.clone(),
+            load: self.load,
             address: if here {
                 self.address.clone()
             } else {

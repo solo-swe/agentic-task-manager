@@ -15,6 +15,17 @@ use super::{AtmRuntime, MemoryRuntime};
 use crate::{AtmConfig, ProjectRuntime};
 use atm_common::test_dir::TestDir;
 
+/// `runtime` on fakes in place of the machine's processes and git: what its constructors give a real run, swapped
+/// before anything runs (ATM-987: a unit test starts no process)
+fn on_fakes(runtime: AtmRuntime) -> AtmRuntime {
+    let git = atm_fs::git::scripted::ScriptedGit::new();
+    runtime
+        .with_processes(Arc::new(atm_common::FakeProcesses::default()))
+        .with_git(atm_fs::git::Git::of(
+            Arc::new(git) as Arc<dyn atm_fs::git::GitCommands>
+        ))
+}
+
 /// When the projects joined their workspaces: 2026-12-10T00:00:00Z
 const AT: Instant = Instant::from_unix_seconds(1_796_860_800);
 
@@ -80,7 +91,8 @@ const APP: &str = "memory:default.p1";
 fn a_real_runs_workspaces_are_kept_in_files_in_its_state_folder() {
     let dir = TestDir::new();
     let environment = FakeEnvironment::of(&[("ATM_STATE_DIR", dir.path().to_str().unwrap())]);
-    let runtime = AtmRuntime::load_in(Arc::new(environment), &ConfigValues::default()).unwrap();
+    let runtime =
+        on_fakes(AtmRuntime::load_in(Arc::new(environment), &ConfigValues::default()).unwrap());
     assert_eq!(runtime.config().state_dir(), dir.path());
     assert!(
         runtime
@@ -171,10 +183,10 @@ fn a_scheme_it_has_none_of_or_a_project_its_scheme_hasnt_is_refused() {
     let missing = runtime.open_project(&memory("memory:other"), false);
     assert!(matches!(missing, Err(Error::NotFound(_))));
     // A runtime of the real parts opens folders only
-    let files = AtmRuntime::new(
+    let files = on_fakes(AtmRuntime::new(
         AtmConfig::new("/s".into()),
         Arc::new(MemoryWorkspaceStore::new()),
-    );
+    ));
     assert!(matches!(
         files.open_project(&memory(APP), false),
         Err(Error::Invalid(_))

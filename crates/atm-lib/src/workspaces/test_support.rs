@@ -6,6 +6,7 @@ use atm_common::{ProjectId, WorkspaceId};
 use serde_json::{Value, json};
 
 use super::{Workspace, Workspaces};
+use crate::runtime::MemoryRuntime;
 
 /// `id` as a workspace's ID, which a test gives as a valid one
 pub(super) fn workspace_named(id: &str) -> WorkspaceId {
@@ -17,15 +18,19 @@ pub(super) fn project_named(id: &str) -> ProjectId {
     ProjectId::parse(id).expect("a project ID")
 }
 
-/// Workspaces kept in memory, only `default` there, their projects opened in an empty environment and with a state
-/// folder that isn't there: a test that writes atm's state fails rather than writing the user's.
+/// Workspaces kept in memory, only `default` there, in the test runtime ([`MemoryRuntime`]: an empty environment, a
+/// scripted git, fake processes) with a state folder that isn't there: a test that writes atm's state fails rather
+/// than writing the user's.
 pub(super) fn in_memory() -> Workspaces {
-    crate::AtmRuntime::new(
-        crate::AtmConfig::new(PathBuf::from("/nonexistent/atm-state")),
-        std::sync::Arc::new(atm_db::MemoryWorkspaceStore::new()),
-    )
-    .with_environment(std::sync::Arc::new(atm_common::FakeEnvironment::default()))
-    .workspaces()
+    MemoryRuntime::default().workspaces()
+}
+
+/// The workspaces of the state folder `home`, kept in its files, in the test runtime ([`MemoryRuntime`]).
+pub(super) fn in_folder(home: &Path) -> Workspaces {
+    MemoryRuntime::default()
+        .in_state_folder(home)
+        .keeping_workspaces_in_state_folder()
+        .workspaces()
 }
 
 /// A folder `name` with a project in it, `{meta: {id: <name>-id, project: <name>}}` and `tasks`, not in git.

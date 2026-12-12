@@ -15,7 +15,9 @@ mod events;
 /// # Panics
 /// When Tauri can't start (no window system, a broken build).
 pub fn run() {
-    let workspaces = match atm_lib::AtmRuntime::load(&atm_common::ConfigValues::default()) {
+    let environment = std::sync::Arc::new(atm_common::SystemEnvironment);
+    let loaded = atm_lib::AtmRuntime::load_in(environment, &atm_common::ConfigValues::default());
+    let workspaces = match loaded {
         Ok(runtime) => runtime.workspaces(),
         Err(error) => return unreadable::say(&error),
     };

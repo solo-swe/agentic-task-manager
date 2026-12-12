@@ -125,6 +125,11 @@ fn workspaces_in(home: &Path) -> atm_lib::Workspaces {
     )
 }
 
+/// The workspaces of the state folder `home`, kept in its files, in the real runtime, as the CLI keeps them
+pub(crate) fn in_real_runtime(home: &Path) -> atm_lib::Workspaces {
+    atm_lib::AtmRuntime::of(atm_lib::AtmConfig::new(home.to_path_buf())).workspaces()
+}
+
 /// A state folder whose `default` and `work` workspaces list one project (a git repository with a task, a
 /// document, an image and a logo).
 fn a_state_with_a_project(name: &str) -> PathBuf {
@@ -1799,7 +1804,7 @@ fn the_workspace_commands_write_what_atm_workspace_writes() {
         )
         .expect("a workspace");
     }
-    let cli = atm_lib::Workspaces::at(&twin);
+    let cli = in_real_runtime(&twin);
     let (_app, windows) = mock_app(
         &home,
         tauri::generate_handler![

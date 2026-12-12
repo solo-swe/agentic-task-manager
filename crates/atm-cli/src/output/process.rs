@@ -37,7 +37,6 @@ pub fn labeled(text: &str) -> String {
 
 /// `text` labeled by the process's labeler for `dir`'s project, opened in the runtime atm loads.
 fn in_folder(dir: &Path, text: &str) -> String {
-    let open =
-        |cwd: &Path| crate::commands::Labeler::open(&crate::commands::WorkingFolder::new(cwd));
+    let open = |cwd: &Path| crate::commands::Labeler::open(&crate::real_runtime::folder(cwd));
     crate::commands::labeled_with(dir, text, open)
 }
