@@ -1,0 +1,744 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 273701ba..d2b8cd78 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -98,6 +98,14 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
+ 
+ ### Fixed
+ 
++- **A task's decision reaches the code review waiting on it** (ATM-967, docs/task-review-state-machine.md §6.3 hole
++  2): `atm task review approve|request-changes|reject`, and `atm task state` with those decisions, on a task one code
++  review waits on (waiting, live or sent back) are made in that review, by its rules (every comment resolved, never
++  by its author): approving and asking for changes submit it with the note or reason as its words, rejecting closes it
++  and rejects its tasks; the review then moves every task it names. Several reviews waiting: refused, naming them;
++  `--status` is refused with a decision a review makes. Reviews used to stay waiting with their tasks long decided.
++  `atm doctor` names each review still waiting or live whose tasks were all decided outside it since it opened, with
++  the command that ends it (`atm review submit CR-N --approve` when all were approved, else `atm review close CR-N`).
+ - **Relative images show wherever a project's text renders** (ATM-898): each CompMD view resolves its text's
+   relative images, fonts and files itself (CompMD 0.18.0's per-view `resolve`, `documentFolder`), from the
+   document's folder, or a task text's from the project's root, to the files route. A review's rendered sides show
+diff --git a/crates/atm-cli/src/commands/task/review.rs b/crates/atm-cli/src/commands/task/review.rs
+index f8fa9566..4715f5f6 100644
+--- a/crates/atm-cli/src/commands/task/review.rs
++++ b/crates/atm-cli/src/commands/task/review.rs
+@@ -1,14 +1,15 @@
+ //! `atm task review approve|request-changes|reject` (T-438): a review's decisions. The
+ //! task stays in review, and each opens one way out of it, which `task state` takes: approved, `done` (or
+ //! `in_progress` for what is left); changes requested, `in_progress`; rejected, `todo` or `skipped`. The decision comes
+-//! first on the line, so a permission rule can tell them apart; no skill pre-approves them (I23).
++//! first on the line, so a permission rule can tell them apart; no skill pre-approves them (I23). With a code review
++//! waiting on the task, the decision is made in it, with its rules (ATM-967, `decide_task`).
+ 
+ use atm_common::{Error, Result};
+-use atm_lib::changes::change_task_status;
++use atm_lib::changes::decide_task;
+ use atm_lib::state::{Command, StatusCommand, given_note};
+ use clap::{Args, Subcommand};
+ 
+-use super::state::report;
++use super::state::report_decision;
+ use crate::commands::{Context, WorkingFolder};
+ 
+ /// The options every decision takes.
+@@ -107,7 +108,7 @@ pub fn run(command: ReviewCommand, ctx: Context, folder: &mut WorkingFolder) ->
+     if ctx.dry(&format!("{} {task_id}", command.name())) {
+         return Ok(());
+     }
+-    let result = change_task_status(project, &change, &stored, decider.status.as_deref())?;
+-    report(command, &result, ctx, folder);
++    let decision = decide_task(project, &change, &stored, decider.status.as_deref())?;
++    report_decision(command, &decision, &task_id, ctx, folder);
+     Ok(())
+ }
+diff --git a/crates/atm-cli/src/commands/task/review/tests.rs b/crates/atm-cli/src/commands/task/review/tests.rs
+index 812dc6fe..b14a1216 100644
+--- a/crates/atm-cli/src/commands/task/review/tests.rs
++++ b/crates/atm-cli/src/commands/task/review/tests.rs
+@@ -3,8 +3,11 @@
+ 
+ use serde_json::{Value, json};
+ 
++use atm_common::test_dir::TestDir;
++
+ use super::super::super::test_project::{
+-    DRY, JSON, TEXT, command, folder_with_records, nowhere, printed, stored_tasks,
++    DRY, JSON, PERSON, TEXT, command, folder_with_records, folder_with_review, nowhere, printed,
++    stored_tasks,
+ };
+ use super::super::{TaskCommand, run};
+ use crate::commands::{Context, WorkingFolder};
+@@ -65,6 +68,48 @@ fn each_decision_is_recorded_and_said_and_the_task_stays_in_review() {
+     assert!(approved.get("claim").is_some(), "{approved}");
+ }
+ 
++/// ATM-967: with a code review waiting on the task, the decision is made in it, by its rules
++#[test]
++fn with_a_code_review_waiting_the_decision_is_made_in_it() {
++    let dir = TestDir::new();
++    let mut f = folder_with_review(&dir);
++    let out = task(
++        &mut f,
++        &["review", "approve", "T-1", "--agent", PERSON],
++        TEXT,
++    )
++    .unwrap();
++    assert_eq!(out, "T-1: decided in CR-1, now approved\n");
++    assert_eq!(first(&mut f)["review_state"], "approved");
++    // As JSON, the review it was made in
++    let dir = TestDir::new();
++    let mut f = folder_with_review(&dir);
++    let sent: Value = serde_json::from_str(
++        &task(
++            &mut f,
++            &[
++                "review", "reject", "T-1", "--reason", "no", "--agent", PERSON,
++            ],
++            JSON,
++        )
++        .unwrap(),
++    )
++    .unwrap();
++    assert_eq!(
++        (&sent["review"]["reference"], &sent["review"]["status"]),
++        (&json!("CR-1"), &json!("closed"))
++    );
++    assert_eq!(first(&mut f)["review_state"], "rejected");
++}
++
++#[test]
++fn the_reviews_author_cant_decide_it_through_the_task() {
++    let dir = TestDir::new();
++    let mut f = folder_with_review(&dir);
++    assert!(task(&mut f, &["review", "approve", "T-1"], TEXT).is_err());
++    assert_eq!(first(&mut f)["review_state"], Value::Null);
++}
++
+ #[test]
+ fn asking_for_changes_or_rejecting_needs_a_reason_before_the_project_is_opened() {
+     for decision in ["request-changes", "reject"] {
+diff --git a/crates/atm-cli/src/commands/task/state.rs b/crates/atm-cli/src/commands/task/state.rs
+index 7cc1fd6b..4f17afe8 100644
+--- a/crates/atm-cli/src/commands/task/state.rs
++++ b/crates/atm-cli/src/commands/task/state.rs
+@@ -3,7 +3,7 @@
+ 
+ use atm_common::task::{Answer, Question};
+ use atm_common::{Claim, CommitSha, Error, Result, StatusId, Task, TaskId};
+-use atm_lib::changes::{StatusChange, change_task_status, todo_command};
++use atm_lib::changes::{StatusChange, TaskDecision, decide_task, todo_command};
+ use atm_lib::state::{BlockCause, Command, SkipResolution, StatusCommand, blocked_on, given_note};
+ use clap::Args;
+ use serde::Serialize;
+@@ -213,11 +213,36 @@ pub fn run(args: &StateArgs, ctx: Context, folder: &mut WorkingFolder) -> Result
+             header.reference
+         );
+     }
+-    let result = change_task_status(project, &change, task_id, args.status.as_deref())?;
+-    report(command, &result, ctx, folder);
++    let decision = decide_task(project, &change, task_id, args.status.as_deref())?;
++    report_decision(command, &decision, &args.task_id, ctx, folder);
+     Ok(())
+ }
+ 
++/// A decision as [`report`] reports a status change; one made in the code review waiting on the task (ATM-967) as the
++/// review it was made in, which moved its tasks: `--json` prints the review's header under `review`.
++pub fn report_decision(
++    command: Command,
++    decision: &TaskDecision,
++    task: &str,
++    ctx: Context,
++    folder: &mut WorkingFolder,
++) {
++    match decision {
++        TaskDecision::OnTask(result) => report(command, result, ctx, folder),
++        TaskDecision::InReview(header) => {
++            if ctx.json {
++                print_json(&serde_json::json!({ "review": header }));
++                return;
++            }
++            folder.say(&format!(
++                "{task}: decided in {}, now {}",
++                header.reference,
++                header.status.name().replace('_', " ")
++            ));
++        }
++    }
++}
++
+ /// On stderr, the claims a command found expired (their tasks went back to to do).
+ pub(crate) fn report_expired(expired: &[atm_common::Claim]) {
+     for claim in expired {
+diff --git a/crates/atm-lib/src/changes.rs b/crates/atm-lib/src/changes.rs
+index 9f3f8e34..5f9c217e 100644
+--- a/crates/atm-lib/src/changes.rs
++++ b/crates/atm-lib/src/changes.rs
+@@ -3,6 +3,7 @@
+ //! or not at all. The transitions themselves are [`crate::state`]'s; the lease rules [`crate::leases`]'; a task
+ //! waiting in another worktree is decided as [`worktrees`] says.
+ 
++mod decide;
+ mod follow_ups;
+ mod next;
+ mod note;
+@@ -10,6 +11,7 @@ mod records;
+ mod todo;
+ mod worktrees;
+ 
++pub use decide::{TaskDecision, decide_task};
+ pub use next::{NextTask, next_task_for};
+ pub use note::add_task_note;
+ pub use todo::todo_command;
+diff --git a/crates/atm-lib/src/changes/decide.rs b/crates/atm-lib/src/changes/decide.rs
+new file mode 100644
+index 00000000..438401b8
+--- /dev/null
++++ b/crates/atm-lib/src/changes/decide.rs
+@@ -0,0 +1,106 @@
++//! A person's decision on a task in review (`atm task review approve|request-changes|reject`, and `atm task state` with
++//! them; docs/task-review-state-machine.md §6.2, hole 2 of §6.3, ATM-967): with a code review waiting on the task, the
++//! decision is that review's, made through it with its rules (who decides, every comment resolved), and the review
++//! moves its tasks; without one, it is the task's own. Otherwise the task decided and its review left waiting, the two
++//! disagreeing, which is how reviews were left open with their tasks long done.
++
++use atm_common::task::NoteText;
++use atm_common::{Error, Kind, Result, TaskId};
++
++use super::{StatusChange, change_task_status};
++use crate::project::Project;
++use crate::reviews::{self, ReviewHeader, ReviewRef, ReviewStore, Verdict};
++use crate::state::StatusCommand;
++
++/// Where a task's decision was made.
++#[derive(Debug)]
++pub enum TaskDecision {
++    /// On the task itself: no code review waits on it.
++    OnTask(Box<StatusChange>),
++    /// In the code review that waits on it, as it is now; the review moved its tasks.
++    InReview(ReviewHeader),
++}
++
++/// `change` (a decision, or any other status command, which goes to the task as it is) on task `id`. A decision on a
++/// task in review with one code review waiting on it (waiting, live or sent back) is that review's: approving and
++/// asking for changes submit it, with the note or reason as its words; rejecting closes it and rejects its tasks, with
++/// the reason as the closing's. `status` picks among the task's own statuses, so it is for a decision on the task only.
++///
++/// # Errors
++/// Several reviews waiting on the task (which one decides is the person's to say), `status` with a decision a review
++/// makes, what the review's rules refuse (its author deciding, comments open), or what the task's table refuses.
++pub fn decide_task(
++    project: &mut Project,
++    change: &StatusCommand,
++    id: &TaskId,
++    status: Option<&str>,
++) -> Result<TaskDecision> {
++    let decision = matches!(
++        change,
++        StatusCommand::Approve { .. }
++            | StatusCommand::RequestChanges { .. }
++            | StatusCommand::Reject { .. }
++    );
++    // Only a task in review is decided; one in any other kind is refused by its own table, as before
++    let in_review = reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Review);
++    let awaited = if decision && in_review {
++        reviews::awaited_reviews(project, id)?
++    } else {
++        Vec::new()
++    };
++    let key = reviews::key_of_id(project, id);
++    let review = match awaited.as_slice() {
++        [] => {
++            return change_task_status(project, change, id, status)
++                .map(|change| TaskDecision::OnTask(Box::new(change)));
++        }
++        [review] => review.clone(),
++        several => {
++            // Oldest first (the reviews are listed newest first)
++            let names: Vec<&str> = several.iter().rev().map(|r| r.0.as_str()).collect();
++            return Err(Error::Refused(format!(
++                "{key} waits on {}: decide it in the one you mean (`atm review submit CR-N --approve` or \
++                 `--request-changes`, `atm review close CR-N --reject-tasks`)",
++                names.join(" and ")
++            )));
++        }
++    };
++    if status.is_some() {
++        return Err(Error::Invalid(format!(
++            "--status picks the task's own status: {key}'s decision is {}'s, which moves its tasks",
++            review.0
++        )));
++    }
++    in_review_of(project, &review, change)?;
++    Ok(TaskDecision::InReview(
++        reviews::store(project)?.get_review(&review)?.header,
++    ))
++}
++
++/// The decision `change` made in `review`.
++fn in_review_of(project: &mut Project, review: &ReviewRef, change: &StatusCommand) -> Result<()> {
++    match change {
++        StatusCommand::Approve { note } => reviews::submit(
++            project,
++            review,
++            Verdict::Approve,
++            note.as_ref().map(NoteText::as_str),
++            None,
++        ),
++        StatusCommand::RequestChanges { reason } => reviews::submit(
++            project,
++            review,
++            Verdict::RequestChanges,
++            Some(reason.as_str()),
++            None,
++        ),
++        StatusCommand::Reject { reason } => reviews::close(project, review, reason.as_str(), true),
++        other => Err(Error::failed(format!(
++            "{} isn't a review's decision",
++            other.command().name()
++        ))),
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-lib/src/changes/decide/tests.rs b/crates/atm-lib/src/changes/decide/tests.rs
+new file mode 100644
+index 00000000..5773bbc0
+--- /dev/null
++++ b/crates/atm-lib/src/changes/decide/tests.rs
+@@ -0,0 +1,201 @@
++//! A person's decision on a task in review (ATM-967): the task's own without a code review waiting on it, the review's
++//! with one, refused with several; and that a refusal writes nothing.
++
++use atm_common::task::NoteText;
++
++use super::{TaskDecision, decide_task};
++use crate::project::Project;
++use crate::review_requests::{CommentUpdate, NewComment, add_comment, update_comment};
++use crate::reviews::test_support::{
++    AGENT, HAKAN, as_actor, in_progress, new_review, project, review, task, tasks, tid, with_status,
++};
++use crate::reviews::{CommentId, Side};
++use crate::reviews::{ReviewRef, Status, create};
++use crate::state::StatusCommand;
++
++fn note(text: &str) -> NoteText {
++    NoteText::try_from(text).unwrap()
++}
++
++fn approve() -> StatusCommand {
++    StatusCommand::Approve {
++        note: Some(note("Good.")),
++    }
++}
++
++fn request_changes() -> StatusCommand {
++    StatusCommand::RequestChanges {
++        reason: note("Fix it."),
++    }
++}
++
++fn reject() -> StatusCommand {
++    StatusCommand::Reject {
++        reason: note("Not this way."),
++    }
++}
++
++/// T-1 and T-2 in progress, the agent's; CR-1 of both waiting, by the agent; the person deciding
++fn waiting() -> Project {
++    let mut p = project(&tasks(&[in_progress("T-1"), in_progress("T-2")]), AGENT);
++    create(
++        &mut p,
++        new_review(&["T-1", "T-2"], Status::Waiting, Some(AGENT)),
++    )
++    .unwrap();
++    as_actor(p, HAKAN)
++}
++
++fn cr(n: u32) -> ReviewRef {
++    ReviewRef(format!("CR-{n}"))
++}
++
++/// Its status and decision
++fn state(p: &Project, id: &str) -> (String, String) {
++    let t = task(p, id);
++    let text = |field: &str| t[field].as_str().unwrap_or_default().to_string();
++    (text("status"), text("review_state"))
++}
++
++#[test]
++fn without_a_code_review_the_decision_is_the_tasks_own() {
++    for (change, after) in [
++        (approve(), "approved"),
++        (request_changes(), "changes_requested"),
++        (reject(), "rejected"),
++    ] {
++        let mut p = project(&tasks(&[with_status("T-1", "in_review")]), HAKAN);
++        let decided = decide_task(&mut p, &change, &tid("T-1"), None).unwrap();
++        assert!(matches!(decided, TaskDecision::OnTask(_)), "{after}");
++        assert_eq!(state(&p, "T-1"), ("in_review".into(), after.into()));
++    }
++}
++
++#[test]
++fn with_one_review_waiting_the_decision_is_the_reviews_and_reaches_every_task_it_names() {
++    for (change, status, after) in [
++        (approve(), Status::Approved, "approved"),
++        (
++            request_changes(),
++            Status::ChangesRequested,
++            "changes_requested",
++        ),
++        (reject(), Status::Closed, "rejected"),
++    ] {
++        let mut p = waiting();
++        let TaskDecision::InReview(header) =
++            decide_task(&mut p, &change, &tid("T-1"), None).unwrap()
++        else {
++            panic!("decided on the task, not in CR-1");
++        };
++        assert_eq!((header.reference, header.status), (cr(1), status));
++        for id in ["T-1", "T-2"] {
++            assert_eq!(state(&p, id), ("in_review".into(), after.into()), "{id}");
++        }
++    }
++}
++
++#[test]
++fn the_note_or_reason_is_the_reviews_words() {
++    let mut p = waiting();
++    decide_task(&mut p, &request_changes(), &tid("T-1"), None).unwrap();
++    let said = format!("{:?}", review(&p, "CR-1").chains);
++    assert!(said.contains("Fix it."), "{said}");
++    let mut p = waiting();
++    decide_task(&mut p, &reject(), &tid("T-1"), None).unwrap();
++    assert!(
++        task(&p, "T-1")["notes"]
++            .to_string()
++            .contains("CR-1 closed: Not this way.")
++    );
++}
++
++#[test]
++fn a_review_sent_back_is_still_the_one_that_approves() {
++    let mut p = waiting();
++    decide_task(&mut p, &request_changes(), &tid("T-1"), None).unwrap();
++    // Its reason is a comment, open until resolved
++    update_comment(
++        &p,
++        &cr(1),
++        &CommentId("c1".into()),
++        CommentUpdate {
++            body: None,
++            resolved: Some(true),
++        },
++    )
++    .unwrap();
++    decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap();
++    assert_eq!(review(&p, "CR-1").header.status, Status::Approved);
++    assert_eq!(state(&p, "T-1").1, "approved");
++}
++
++#[test]
++fn the_reviews_rules_refuse_and_nothing_is_written() {
++    // Its author can't decide it, this way or another (I23)
++    let mut agent = as_actor(waiting(), AGENT);
++    assert!(decide_task(&mut agent, &approve(), &tid("T-1"), None).is_err());
++    assert_eq!(review(&agent, "CR-1").header.status, Status::Waiting);
++    assert_eq!(state(&agent, "T-1").1, "waiting");
++    // An open comment keeps it from being approved
++    let mut p = waiting();
++    add_comment(
++        &p,
++        &cr(1),
++        NewComment {
++            path: None,
++            lines: None,
++            side: Side::default(),
++            quote: None,
++            round: None,
++            body: "Why?".into(),
++        },
++    )
++    .unwrap();
++    let refused = decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap_err();
++    assert!(refused.to_string().contains("c1"), "{refused}");
++    assert_eq!(review(&p, "CR-1").header.status, Status::Waiting);
++    assert_eq!(state(&p, "T-1").1, "waiting");
++}
++
++#[test]
++fn several_reviews_waiting_are_refused_naming_them() {
++    let mut p = waiting();
++    // A person's second review links the task as it is
++    create(&mut p, new_review(&["T-1"], Status::Waiting, Some(HAKAN))).unwrap();
++    let refused = decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap_err();
++    assert!(refused.to_string().contains("CR-1 and CR-2"), "{refused}");
++    assert_eq!(state(&p, "T-1").1, "waiting");
++}
++
++#[test]
++fn a_status_picked_is_for_the_tasks_own_decision() {
++    let mut p = waiting();
++    let refused = decide_task(&mut p, &approve(), &tid("T-1"), Some("in_review")).unwrap_err();
++    assert!(refused.to_string().contains("--status"), "{refused}");
++    assert_eq!(review(&p, "CR-1").header.status, Status::Waiting);
++}
++
++#[test]
++fn a_draft_or_an_ended_review_doesnt_decide_and_the_task_does() {
++    // A draft waits on no one: the task in review is decided on its own
++    let mut p = project(&tasks(&[with_status("T-1", "in_review")]), HAKAN);
++    create(&mut p, new_review(&["T-1"], Status::Draft, Some(HAKAN))).unwrap();
++    assert!(matches!(
++        decide_task(&mut p, &approve(), &tid("T-1"), None).unwrap(),
++        TaskDecision::OnTask(_)
++    ));
++    assert_eq!(review(&p, "CR-1").header.status, Status::Draft);
++}
++
++#[test]
++fn any_other_command_or_a_task_not_in_review_goes_to_the_task() {
++    let mut p = waiting();
++    // Not in review: refused by the task's own table, the review untouched
++    let mut fresh = project(&tasks(&[in_progress("T-1")]), HAKAN);
++    assert!(decide_task(&mut fresh, &approve(), &tid("T-1"), None).is_err());
++    // Another command: the task's
++    let decided = decide_task(&mut p, &StatusCommand::Start, &tid("T-1"), None);
++    assert!(decided.is_err(), "undecided in review: not started");
++    assert_eq!(review(&p, "CR-1").header.status, Status::Waiting);
++}
+diff --git a/crates/atm-lib/src/reviews/doctor.rs b/crates/atm-lib/src/reviews/doctor.rs
+index 2f91d121..0e33eb9e 100644
+--- a/crates/atm-lib/src/reviews/doctor.rs
++++ b/crates/atm-lib/src/reviews/doctor.rs
+@@ -70,6 +70,63 @@ fn stranded(
+     found
+ }
+ 
++/// The reviews left open by a decision made outside them (ATM-967, docs/task-review-state-machine.md §6.4): waiting or
++/// live, every task they name has left review since it opened (to do, blocked, finished), each decided on the task
++/// (its `reviews` record ends after the review opened), so nothing will ever decide them. Each with the command that
++/// ends it, as its tasks were decided: approved, when every one of them was approved; else closed. atm never decides
++/// a review itself (I23): the warning names the person's command.
++fn left_open(project: &Project, document: &Value, headers: &[ReviewHeader]) -> Vec<String> {
++    let Ok(vocab) = Vocabulary::of_stored(document) else {
++        return Vec::new();
++    };
++    let tasks = document["tasks"].as_array().cloned().unwrap_or_default();
++    // A task by the key a review names it with, as stored
++    let stored = |key: &TaskHandle| {
++        let id = project.resolve_task(&key.to_string()).ok()?;
++        tasks
++            .iter()
++            .find(|t| id_of(t) == Some(id.as_str()))
++            .cloned()
++    };
++    let mut found = Vec::new();
++    for header in headers {
++        if !matches!(header.status, Status::Waiting | Status::Live) || header.tasks.is_empty() {
++            continue;
++        }
++        // Each task's outcome decided since the review opened; none when one hasn't been, or is still at work
++        let outcomes: Option<Vec<String>> = header
++            .tasks
++            .iter()
++            .map(|key| {
++                let task = stored(key)?;
++                let kind = vocab.kind_of(task.get("status"))?;
++                if matches!(kind, Kind::Review | Kind::Active) {
++                    return None;
++                }
++                let last = task.get("reviews")?.as_array()?.last()?;
++                let ended = atm_common::Instant::parse(last.get("to")?.as_str()?)?;
++                (ended > header.created).then(|| last.get("outcome")?.as_str().map(String::from))?
++            })
++            .collect();
++        let Some(outcomes) = outcomes else { continue };
++        let reference = &header.reference;
++        let command = if outcomes.iter().all(|o| o == "approved") {
++            format!("`atm review submit {reference} --approve`")
++        } else {
++            format!("`atm review close {reference} --reason '…'`")
++        };
++        let keys: Vec<String> = header.tasks.iter().map(ToString::to_string).collect();
++        found.push(format!(
++            "review {reference}: still {} though {} {} decided outside it ({}): {command} ends it",
++            header.status.name(),
++            keys.join(", "),
++            if keys.len() == 1 { "was" } else { "were" },
++            outcomes.join(", ").replace('_', " ")
++        ));
++    }
++    found
++}
++
+ /// `atm doctor`'s checks of the reviews (docs/code-review-design.md §4): errors, a review atm can't read; warnings,
+ /// lines of `comments.md` the comment format doesn't expect, numbers two reviews share (CR-8.1 and CR-8.2), and tasks
+ /// linked to reviews the project doesn't have. A project without reviews has nothing to say.
+@@ -153,6 +210,7 @@ pub fn check(project: &Project, document: &Value) -> (Vec<String>, Vec<String>)
+         }
+     }
+     warnings.extend(stranded(project, document, &store, &headers, &warned));
++    warnings.extend(left_open(project, document, &headers));
+     let known: std::collections::HashSet<&str> = headers.iter().map(|h| h.id.0.as_str()).collect();
+     for task in document["tasks"].as_array().into_iter().flatten() {
+         for link in task
+diff --git a/crates/atm-lib/src/reviews/doctor/tests.rs b/crates/atm-lib/src/reviews/doctor/tests.rs
+index aee74ee5..43acc2be 100644
+--- a/crates/atm-lib/src/reviews/doctor/tests.rs
++++ b/crates/atm-lib/src/reviews/doctor/tests.rs
+@@ -224,3 +224,112 @@ fn a_task_linked_to_a_review_the_project_doesnt_have_is_warned_about() {
+         ]
+     );
+ }
++
++/// A task with `status`, its last review ended at `to` with `outcome`
++fn decided(id: &str, status: &str, to: &str, outcome: &str) -> Value {
++    json!({"id": id, "name": id, "type": "feature", "status": status,
++        "reviews": [{"from": "2026-01-01T00:00:00Z", "to": to, "outcome": outcome}]})
++}
++
++/// ATM-967: a review its tasks were all decided outside of is named, with the command that ends it as they were decided
++#[test]
++fn a_review_left_open_by_a_decision_made_outside_it_names_the_command_that_ends_it() {
++    let after = "2026-02-01T00:00:00Z";
++    for (list, status, said) in [
++        (
++            vec![decided("T-1", "done", after, "approved")],
++            Status::Waiting,
++            Some(
++                "review CR-1: still waiting though T-1 was decided outside it (approved): \
++                 `atm review submit CR-1 --approve` ends it",
++            ),
++        ),
++        (
++            vec![
++                decided("T-1", "done", after, "approved"),
++                decided("T-2", "todo", after, "rejected"),
++            ],
++            Status::Live,
++            Some(
++                "review CR-1: still live though T-1, T-2 were decided outside it (approved, rejected): \
++                 `atm review close CR-1 --reason '…'` ends it",
++            ),
++        ),
++        (
++            vec![decided("T-1", "todo", after, "changes_requested")],
++            Status::Waiting,
++            Some(
++                "review CR-1: still waiting though T-1 was decided outside it (changes requested): \
++                 `atm review close CR-1 --reason '…'` ends it",
++            ),
++        ),
++        // One task still in review, or at work: the review may still decide it
++        (
++            vec![
++                decided("T-1", "done", after, "approved"),
++                decided("T-2", "in_review", after, "approved"),
++            ],
++            Status::Waiting,
++            None,
++        ),
++        (
++            vec![decided("T-1", "in_progress", after, "changes_requested")],
++            Status::Waiting,
++            None,
++        ),
++        // Decided before the review opened: not by this one, nor outside it
++        (
++            vec![decided("T-1", "done", "1969-12-31T00:00:00Z", "approved")],
++            Status::Waiting,
++            None,
++        ),
++        // Never decided (done without a review)
++        (vec![with_status("T-1", "done")], Status::Waiting, None),
++        // A draft, or a review ended already, waits on no one
++        (
++            vec![decided("T-1", "done", after, "approved")],
++            Status::Draft,
++            None,
++        ),
++        (
++            vec![decided("T-1", "done", after, "approved")],
++            Status::Closed,
++            None,
++        ),
++    ] {
++        let names: Vec<&str> = list.iter().map(|t| t["id"].as_str().unwrap()).collect();
++        let p = with_mock(
++            &tasks(&list),
++            Ok(Vec::new()),
++            vec![header("CR-1", 1, status, &names)],
++        );
++        let warnings = check(&p, &document(&p)).1;
++        let left: Vec<&String> = warnings
++            .iter()
++            .filter(|w| w.contains("decided outside"))
++            .collect();
++        assert_eq!(
++            left.first().map(|w| w.as_str()),
++            said,
++            "{status:?} {list:?}"
++        );
++    }
++}
++
++#[test]
++fn a_review_of_no_task_or_of_a_task_the_project_doesnt_have_isnt_left_open() {
++    let p = with_mock(
++        &tasks(&[]),
++        Ok(Vec::new()),
++        vec![
++            header("CR-1", 1, Status::Waiting, &[]),
++            header("CR-2", 2, Status::Waiting, &["T-9"]),
++        ],
++    );
++    assert!(
++        !check(&p, &document(&p))
++            .1
++            .iter()
++            .any(|w| w.contains("decided outside"))
++    );
++}
+diff --git a/docs/agent/reviews.md b/docs/agent/reviews.md
+index 551f2a17..31336eb6 100644
+--- a/docs/agent/reviews.md
++++ b/docs/agent/reviews.md
+@@ -44,7 +44,9 @@
+ - **Resolving and deciding are the reviewer's:** a top-level comment is resolved (`atm review resolve CR-7 c9`) by a
+   reviewer or its own author; never resolve a reviewer's comment yourself. `atm review submit` (approve, request
+   changes) is the reviewer's decision, which becomes your task's; an agent never submits a verdict on its own work, and
+-  no skill pre-approves it. A review is approved only when every top-level comment is resolved.
++  no skill pre-approves it. A review is approved only when every top-level comment is resolved. A decision on the
++  task itself (`atm task review …`) is made in the review waiting on it, by the same rules (rejecting closes it).
++  `atm doctor` names a review still waiting whose tasks were all decided outside it, with the command that ends it.
+   `--override-rules '<why>'` lets a person decide a review the rules wouldn't let them (their own, with feedback
+   received elsewhere), recorded in the review: the user's call, never yours. Don't use it unless the user asks for it
+   in the session; it is never pre-approved, so they are asked every time.
+diff --git a/docs/agent/states.md b/docs/agent/states.md
+index 5b7bd7b3..f7834cf3 100644
+--- a/docs/agent/states.md
++++ b/docs/agent/states.md
+@@ -53,7 +53,8 @@ approval, and `skip` or `drop` a rejection.
+ A review's decision is the user's: `atm task review approve <id> [--note]`, `request-changes <id> --reason '…'` or
+ `reject <id> --reason '…'`. The task stays in review, and atm lets it out only by the decision: approved, `done` (or
+ `in_progress` for what is left); changes requested, `in_progress`; rejected, `todo` (its work dropped) or `skipped`.
+-`atm loop next` hands a task back from review (approved, or with changes asked for) before new ones: read its latest
++With a code review waiting on the task, the decision is made in that review, by its rules (every comment resolved,
++never by its author), and reaches every task it names; rejecting closes it. `atm loop next` hands a task back from review (approved, or with changes asked for) before new ones: read its latest
+ review note first.
+ 
+ ## Order
+diff --git a/docs/task-review-state-machine.md b/docs/task-review-state-machine.md
+index 44643d1f..fb5bc76f 100644
+--- a/docs/task-review-state-machine.md
++++ b/docs/task-review-state-machine.md
+@@ -410,7 +410,7 @@ is atm's to keep, as it would be with any crate.
+ | claims: take, renew, lapse | `changes.rs` (start), `claims.rs` (renew), `leases.rs::drop_expired_claims` (lapse: active tasks only) |
+ | review statuses, who decides | `atm-review/src/rules.rs`: **the review table, kept** |
+ | review events → tasks | `atm-lib/src/reviews.rs`: `create` (with `openings`), `add_round`, `submit`, `close`, `set_tasks`, `apply_live_approval` |
+-| a task's review decided by the task's command | `atm-cli/src/commands/task/review.rs` → `change_task_status`, with no review rule (§6.3, hole 2) |
++| a task's review decided by the task's command | `atm-cli/src/commands/task/review.rs` → `change_task_status`, with no review rule (§6.3, hole 2). Since ATM-967, `atm-lib/src/changes/decide.rs::decide_task`: through the review waiting on the task, if any; `atm doctor` names a review its tasks were decided outside of (§6.4) |
+ | which review statuses are open or decided | `atm-review/model.rs` (`OPEN`, `ended`), and copies in `review_listen.rs` (twice), `reviews.rs::waiting_review`, dashboard `types.ts`, `page.ts`, `ReviewPage.svelte` |
+ | decided for rework | `state.rs`, `loop_rules.rs`, dashboard `waiting.ts` (three copies of `REWORK_STATES`) |
+ | who needs to act on a review | `rules.rs::decides`, and a variant in `review_pages.rs::needs` |
