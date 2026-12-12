@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 969,
+    "next_number": 970,
     "review": "async"
   },
   "tasks": [
@@ -15781,13 +15781,13 @@
       "description": "Asked by Hakan (2026-12-11): Settings and Customization become **one full tab**, properly laid out, instead of the ⋯ popup (the web app), the sheet (the app) and the Customization dialog.\n\n## What stays small\n- A small menu keeps the **mode switch** (Dark | Light | System) and a **Settings…** item.\n- Settings… opens the Settings page as a tab: in the app, a tab in Open (or the one already open); on the web, the page at its own address.\n\n## The Settings page\nEverything else, in one screen with **sections**, and tabs inside it where a section needs room:\n- **Look:** theme, mode, the document style and text size.\n- **Notifications:** what needs you, on the app's icon and as notifications (the app).\n- **Customization:** the views and their tabs, task cards' chips, the pills, Show everything and Back to the defaults (today's Customization dialog, ATM-903, ATM-905, ATM-906).\n- **Features:** enabling and disabling features.\n- The rest of today's settings: auto-refresh on the web, About, the version.\n\n## Start with a UI mock\nA wireframe of the page in the design doc (`docs/ui-simplification-design.md`, or a short design doc of its own), with the small menu and the page's sections. It is reviewed with the user before any code.\n\n## Then\n- The page's address (a route, `lib/address.ts`), and how it opens and stays a single tab in the app.\n- The ⋯ menu and the app's Settings… (⌘,) open it.\n- The Customization dialog and the settings sheet go.\n\n## Tests\n- Unit and component tests for the page's sections and the small menu.\n- e2e: Settings… opens the tab, each section changes what it says, and the mode switch stays in the menu.\n- Screenshots regenerated in the release task.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a264dc-5fa5-71c1-9cc8-ee299b4837b6"
       ],
       "files": [],
       "created_at": "2026-12-11T22:51:42Z",
-      "updated_at": "2026-12-12T07:49:42Z",
+      "updated_at": "2026-12-12T08:11:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15798,7 +15798,7 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 964,
-      "commit": "330aa44e9c2d38e08848fe7947858680e82e0167",
+      "commit": "fb73c7a0d509ffc6694c78625c7fedefafb2977a",
       "notes": [
         {
           "at": "2026-12-11T23:24:43Z",
@@ -15841,6 +15841,12 @@
           "kind": "note",
           "text": "Approved: in CR-340 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T08:11:37Z",
+          "kind": "review",
+          "text": "CR-341: ATM-964 finished: the tests on the Settings and Help pages, and the docs",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-12T07:49:42Z",
@@ -15853,6 +15859,10 @@
         {
           "id": "01a2693a-297f-7597-b8c3-5c8403c4f25c",
           "ref": "CR-340"
+        },
+        {
+          "id": "01a2694e-bb2e-702b-9d47-2b3f8b8aa279",
+          "ref": "CR-341"
         }
       ],
       "reviews": [
@@ -15866,7 +15876,9 @@
           "to": "2026-12-12T07:49:18Z",
           "outcome": "approved"
         }
-      ]
+      ],
+      "review_requested_at": "2026-12-12T08:11:37Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a26772-25fe-702b-9f99-f3d00a8b39d0",
@@ -16066,6 +16078,32 @@
         "01a24d02-b6c2-7629-9492-cf0d70851cec"
       ],
       "number": 968
+    },
+    {
+      "id": "01a2694e-76e3-74a9-85b2-5be65d6ec221",
+      "name": "Features: the Sprints, Releases and Forecasts switches take their parts out of the pages",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "ux",
+        "ui-simplification"
+      ],
+      "description": "Settings ▸ Features (ATM-964, `docs/settings-page-design.md` §3.4 and §6) lists **Sprints**, **Releases** and **Forecasts** grayed, marked *soon*: their switches are kept with the customization (`features`), but turning them off doesn't take anything out of the pages yet.\n\n## What each switch takes out when off\n- **Sprints:** the Sprint filter, a card's sprint chip, the sprint markers and table in Progress, and the sprint parts of the Timeline.\n- **Releases:** the release view and its chips.\n- **Forecasts:** the forecast lines in Progress and on the Progress pill.\n\nAs with the other features: what the dashboard shows, never what atm does. A link to something turned off still opens it.\n\n## Then\n- Their rows in `FEATURE_GROUPS` (`dashboard/src/lib/settings-sections.ts`) lose `soon` and get a switch.\n- Unit and component tests for each part that hides; e2e: each switch off, its parts gone, back on, back.\n- The Help page's Settings topic and the CHANGELOG say so.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/settings-sections.ts"
+      ],
+      "created_at": "2026-12-12T08:11:19Z",
+      "updated_at": "2026-12-12T08:11:19Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "related": [
+        "01a2674e-1f0b-73da-b048-4e160bfcf2eb"
+      ],
+      "number": 969
     }
   ]
 }
