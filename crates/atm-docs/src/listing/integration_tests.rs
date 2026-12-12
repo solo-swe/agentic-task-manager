@@ -61,7 +61,7 @@ impl Repo {
     }
 
     fn vcs(&self) -> Vcs {
-        Vcs::git(&self.0)
+        Vcs::git(&self.0, atm_fs::git::Git::system())
     }
 
     fn list(&self, query: &str) -> Value {
@@ -262,7 +262,7 @@ fn without_git_there_are_no_documents_and_no_stamp() {
     let dir = std::env::temp_dir().join(format!("atm-docs-listing-nogit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.md"), "# A\n").unwrap();
-    let vcs = Vcs::git(&dir);
+    let vcs = Vcs::git(&dir, atm_fs::git::Git::system());
     let none = json!({"git": false, "documents": [], "submodules": [], "more": 0});
     // A folder outside any repository (the temp dir may itself be inside one: then skip)
     if !vcs.in_repository() {

@@ -52,7 +52,7 @@ impl Repo {
             git(&["commit", "-q", "-m", &format!("step {n}")]);
             commits.push(git(&["rev-parse", "HEAD"]).trim().to_string());
         }
-        let vcs = Vcs::git(&root);
+        let vcs = Vcs::git(&root, atm_fs::git::Git::system());
         Self { dir, vcs, commits }
     }
 

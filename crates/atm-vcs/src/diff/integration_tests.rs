@@ -29,7 +29,7 @@ fn repo() -> (Repo, GitVcs) {
     std::fs::create_dir_all(&dir).unwrap();
     // Without Windows' `\\?\` prefix, as atm and git name the folder (a submodule's URL too)
     let dir = atm_common::pathtext::canonical(&dir).unwrap();
-    let vcs = GitVcs::new(&dir);
+    let vcs = crate::integration_tests::on_system_git(&dir);
     git(&vcs, &["init", "-q"]);
     (Repo(dir), vcs)
 }
@@ -222,7 +222,7 @@ fn with_submodule() -> (Repo, GitVcs, Repo, GitVcs) {
         ],
     );
     commit(&vcs, "base");
-    let checkout = GitVcs::new(&vcs.root.join("lib"));
+    let checkout = crate::integration_tests::on_system_git(&vcs.root.join("lib"));
     (repo, vcs, sub_repo, checkout)
 }
 

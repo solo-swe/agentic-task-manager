@@ -11,7 +11,7 @@ use atm_common::{
 };
 use atm_db::{
     CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileServerRecordStore,
-    FileWatchStore, FileWorkspaceStore, ServerRecordStore, WatchStore, WorkspaceStore,
+    FileWatchStore, FileWorkspaceStore, WatchStore, WorkspaceStore,
 };
 use atm_fs::git::Git;
 use atm_fs::processes::SystemProcesses;
@@ -26,6 +26,9 @@ mod memory;
 
 #[cfg(any(test, feature = "memory"))]
 pub use memory::MemoryRuntime;
+
+/// The server record's store as a front end uses it: `atm service` waits for its start lock (ATM-987)
+pub use atm_db::server_record_store::{ServerRecordStore, ServerStartLock};
 
 /// What one running atm has.
 #[derive(Clone)]

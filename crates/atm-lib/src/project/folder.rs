@@ -1,7 +1,5 @@
 //! What only a project in a folder has: the default workspace it joins, and what only its store has.
 
-use std::sync::Arc;
-
 use atm_common::Result;
 use atm_db::StoreKind;
 
@@ -18,7 +16,7 @@ impl Project {
         let root = self.root().ok_or_else(|| {
             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
         })?;
-        let paths = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())?;
+        let paths = atm_db::jsongit::paths::find_paths(root, self.runtime().git())?;
         let store = self.runtime().workspace_store();
         atm_db::registry::register(store, &paths, true)?;
         Ok(atm_db::registry::registered_id(store, &paths))
@@ -29,7 +27,7 @@ impl Project {
     /// Never fails: the hook must not disturb a tool call.
     pub fn join_default_workspace_if_needed(&self) {
         if let Some(root) = self.root()
-            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())
+            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, self.runtime().git())
         {
             let _ = atm_db::registry::register_if_needed(self.runtime().workspace_store(), &paths);
         }
@@ -40,11 +38,8 @@ impl Project {
     #[must_use]
     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
         let root = self.root()?;
-        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit)).then(|| {
-            StoreMaintenance::at(root)
-                .with_clock(Arc::clone(self.clock()))
-                .with_processes(Arc::clone(self.processes()))
-        })
+        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit))
+            .then(|| StoreMaintenance::of(root, self.runtime()))
     }
 }
 

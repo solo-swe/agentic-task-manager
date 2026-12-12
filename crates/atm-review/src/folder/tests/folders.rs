@@ -12,6 +12,7 @@ use crate::model::{
 };
 use crate::rules::{Reviews, Verdict};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
+use crate::test_support::file_store;
 use atm_common::test_dir::TestDir;
 
 fn agent() -> Actor {
@@ -49,7 +50,7 @@ pub(super) fn new_review(title: &str) -> NewReview {
 fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
     let dir = TestDir::new();
     let task_dir = dir.path().join(".agentic-task-manager");
-    let mut store = FileStore::open(&task_dir).unwrap();
+    let mut store = file_store(&task_dir);
     let mut reviews = Reviews::new(&mut store);
     let header = reviews.create(new_review("Claim hold on Windows")).unwrap();
     assert_eq!(header.reference, ReviewRef::numbered(1));
@@ -117,7 +118,7 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
 fn a_round_whose_diff_cant_be_written_is_no_round() {
     let dir = TestDir::new();
     let task_dir = dir.path().join(".agentic-task-manager");
-    let mut store = FileStore::open(&task_dir).unwrap();
+    let mut store = file_store(&task_dir);
     let mut reviews = Reviews::new(&mut store);
     let header = reviews.create(new_review("Rounds")).unwrap();
     let rounds = task_dir
@@ -139,10 +140,26 @@ fn a_round_whose_diff_cant_be_written_is_no_round() {
 fn outside_git_the_counter_is_in_the_reviews_folder() {
     let dir = TestDir::new();
     let task_dir = dir.path().join(".agentic-task-manager");
-    let mut store = FileStore::open(&task_dir).unwrap();
+    let mut store = file_store(&task_dir);
     store.create_review(new_review("one")).unwrap();
     assert!(task_dir.join("reviews/counter.json").is_file());
     assert_eq!(store.create_review(new_review("two")).unwrap().number, 2);
+}
+
+/// ATM-987: a store opened only to read has no git to ask where the clone counts, so it numbers no review and
+/// writes nothing
+#[test]
+fn a_store_opened_to_read_numbers_no_review() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    let mut store = FileStore::open(&task_dir).unwrap();
+    let refused = store.create_review(new_review("one")).unwrap_err();
+    assert!(refused.to_string().contains("opened to read"), "{refused}");
+    assert!(!task_dir.join("reviews").join("counter.json").exists());
+    assert_eq!(
+        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
+        0
+    );
 }
 
 /// A review written as another clone would have, with its own number.
@@ -177,7 +194,7 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
     let later = plant(&task_dir, 8, "Mine", "2026-11-17T05:00:00Z");
     let earlier = plant(&task_dir, 8, "Theirs", "2026-11-17T04:00:00Z");
     plant(&task_dir, 7, "Alone", "2026-11-17T03:00:00Z");
-    let store = FileStore::open(&task_dir).unwrap();
+    let store = file_store(&task_dir);
     assert_eq!(
         store
             .get_review(&ReviewRef("CR-8.1".into()))
@@ -262,7 +279,7 @@ fn a_symlinked_reviews_folder_or_review_is_refused() {
 /// A store on a fresh task folder outside git, and the folder (kept while the store is used).
 fn fresh() -> (TestDir, FileStore) {
     let dir = TestDir::new();
-    let store = FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap();
+    let store = file_store(&dir.path().join(".agentic-task-manager"));
     (dir, store)
 }
 
@@ -600,7 +617,7 @@ fn the_counter_is_never_behind_the_folder_nor_the_folder_behind_the_counter() {
 #[test]
 fn outside_git_only_the_folders_own_reviews_are_listed_with_no_branch() {
     let dir = TestDir::new();
-    let mut store = FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap();
+    let mut store = file_store(&dir.path().join(".agentic-task-manager"));
     store.create_review(new_review("alone")).unwrap();
     let only = |dir: &TestDir| {
         let copy = WorkingCopyFolder {

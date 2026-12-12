@@ -73,6 +73,9 @@ pub struct FileStore {
     /// a store opened only to be read never needs
     counter_dir: Arc<OnceLock<PathBuf>>,
     clock: Arc<dyn atm_common::Clock>,
+    /// The git it asks for the clone's common folder, to number a review: the runtime's (ATM-987: a scripted one in
+    /// the unit tests, never the machine's below the runtime); none for a store opened only to be read
+    git: Option<atm_fs::git::Git>,
 }
 
 impl std::fmt::Debug for FileStore {
@@ -149,7 +152,8 @@ fn number_references(held: &mut [StoredReview]) {
 }
 
 impl FileStore {
-    /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`).
+    /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`), to read; one that numbers
+    /// new reviews needs its git too ([`Self::with_git`]).
     ///
     /// # Errors
     /// The task folder, or its `reviews/`, is a symlink (I6).
@@ -167,7 +171,15 @@ impl FileStore {
             reviews_dir,
             counter_dir: Arc::default(),
             clock: Arc::new(atm_common::SystemClock),
+            git: None,
         })
+    }
+
+    /// The same store, asking `git` where the clone keeps the counter of review numbers: the runtime's.
+    #[must_use]
+    pub fn with_git(mut self, git: atm_fs::git::Git) -> Self {
+        self.git = Some(git);
+        self
     }
 
     /// The same store, stamping by `clock`.
@@ -179,12 +191,20 @@ impl FileStore {
 
     /// The folder of the counter the clone's worktrees share (`<git common dir>/atm/reviews/`), the reviews' folder
     /// outside git: found the first time it is needed.
-    fn counter_dir(&self) -> &Path {
-        self.counter_dir.get_or_init(|| {
-            let common =
-                atm_fs::git::Git::system().where_in("--git-common-dir", self.project_root());
-            self.counter_dir_in(common.as_deref())
-        })
+    ///
+    /// # Errors
+    /// A store opened only to be read, without its git: it can't know where the clone counts.
+    fn counter_dir(&self) -> Result<&Path> {
+        if let Some(found) = self.counter_dir.get() {
+            return Ok(found);
+        }
+        let git = self.git.as_ref().ok_or_else(|| {
+            Error::failed("this review store was opened to read: it numbers no review")
+        })?;
+        let common = git.where_in("--git-common-dir", self.project_root());
+        Ok(self
+            .counter_dir
+            .get_or_init(|| self.counter_dir_in(common.as_deref())))
     }
 
     /// The project's folder: the task folder's.
@@ -476,7 +496,7 @@ impl FileStore {
 
     /// The next number, from the counter the clone's worktrees share, never below what this folder already has.
     fn take_number(&self) -> Result<u32> {
-        let counter_dir = self.counter_dir();
+        let counter_dir = self.counter_dir()?;
         std::fs::create_dir_all(counter_dir).map_err(io(counter_dir))?;
         let _lock = atm_fs::lock::lock(counter_dir, None)?;
         let path = counter_dir.join(COUNTER_FILE);

@@ -9,7 +9,10 @@ use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, json};
 
+use atm_fs::git::Git;
+
 use super::Workspaces;
+use crate::project::ProjectRuntime;
 
 /// A project atm knows, joining a workspace (the server's POST body): its ID in the workspace that lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -62,25 +65,20 @@ impl Serialize for FolderAddition {
 
 /// The project's root for a folder the user picked (ATM-840): it must be an absolute path to a folder, and its task
 /// folder neither a symlink nor leading outside the project (I6), as `atm db init` checks where it runs.
-fn project_folder(folder: &Path) -> Result<PathBuf> {
+fn project_folder(folder: &Path, git: &Git) -> Result<PathBuf> {
     if !folder.is_absolute() || !folder.is_dir() {
         return Err(Error::Invalid(format!(
             "{}: not a folder",
             folder.to_string_lossy()
         )));
     }
-    Ok(atm_db::jsongit::paths::find_paths(folder, &atm_db::git::Git::system())?.root)
+    Ok(atm_db::jsongit::paths::find_paths(folder, git)?.root)
 }
 
-/// Whether the project at `root` has its task file, there or in its main worktree.
-fn has_task_file(root: &Path) -> bool {
+/// Whether the project at `root` has its task file, there or in its main worktree (as `git` says).
+fn has_task_file(root: &Path, git: &Git) -> bool {
     let tasks = |r: &Path| r.join(atm_common::TASK_DIR).join(atm_common::TASKS_FILE);
-    tasks(root).is_file()
-        || tasks(&atm_db::jsongit::paths::main_worktree(
-            root,
-            &atm_db::git::Git::system(),
-        ))
-        .is_file()
+    tasks(root).is_file() || tasks(&atm_db::jsongit::paths::main_worktree(root, git)).is_file()
 }
 
 impl Workspaces {
@@ -149,8 +147,9 @@ impl Workspaces {
     /// dashboard, the state folder's lock or the file.
     pub fn add_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<FolderAddition> {
         let to = self.workspace(id)?;
-        let root = project_folder(folder)?;
-        if !has_task_file(&root) {
+        let git = self.runtime().git();
+        let root = project_folder(folder, git)?;
+        if !has_task_file(&root, git) {
             return Ok(FolderAddition::NoProject(root));
         }
         to.add_project(Some(&folder.to_string_lossy()), folder)
@@ -166,8 +165,9 @@ impl Workspaces {
     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
     pub fn set_up_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<AddedProject> {
         let to = self.workspace(id)?;
-        let root = project_folder(folder)?;
-        let set_up = !has_task_file(&root);
+        let git = self.runtime().git();
+        let root = project_folder(folder, git)?;
+        let set_up = !has_task_file(&root, git);
         if set_up {
             let name = root
                 .file_name()

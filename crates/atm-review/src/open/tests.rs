@@ -11,6 +11,7 @@ use super::*;
 use crate::folder::REVIEWS_DIR;
 use crate::model::{Actor, Patch, RoundKind, Status};
 use crate::store::{NewReview, NewRound};
+use crate::test_support::outside_git;
 
 fn new_review() -> NewReview {
     NewReview {
@@ -50,7 +51,7 @@ fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given(
         ProjectConfig::default().at(dir.path()),
         named("folder", dir.path()),
     ] {
-        let store = open(&config, clock.clone()).unwrap();
+        let store = open(&config, clock.clone(), outside_git()).unwrap();
         let header = store.lock().unwrap().create_review(new_review()).unwrap();
         assert_eq!(header.created.to_string(), "2026-05-01T08:00:00Z");
         assert!(dir.path().join(TASK_DIR).join(REVIEWS_DIR).is_dir());
@@ -62,13 +63,13 @@ fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
     let dir = TestDir::new();
     let clock = || -> Arc<dyn Clock> { Arc::new(FixedClock::at(Instant::EPOCH)) };
     assert_eq!(
-        open(&named("cloud", dir.path()), clock()).err(),
+        open(&named("cloud", dir.path()), clock(), outside_git()).err(),
         Some(Error::Invalid(
             "the review store \"cloud\" isn't one atm knows (folder)".into()
         ))
     );
     assert_eq!(
-        open(&ProjectConfig::default(), clock()).err(),
+        open(&ProjectConfig::default(), clock(), outside_git()).err(),
         Some(Error::Invalid(
             "a review folder's configuration says no root".into()
         ))
@@ -90,6 +91,7 @@ fn the_folder_store_refuses_a_symlinked_reviews_folder() {
     let refused = open(
         &named("folder", dir.path()),
         Arc::new(FixedClock::at(Instant::EPOCH)),
+        outside_git(),
     )
     .err()
     .unwrap();

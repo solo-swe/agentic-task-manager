@@ -31,6 +31,8 @@ mock = ["dep:mockall"]
 atm-common = { workspace = true, features = ["test-dir"] }
 # The rounds' rules on a mock repository (ATM-918)
 atm-vcs = { workspace = true, features = ["mock"] }
+# git answering from a script: a unit test starts no process (ATM-987)
+atm-fs = { workspace = true, features = ["scripted-git"] }
 mockall.workspace = true
 
 [lints]

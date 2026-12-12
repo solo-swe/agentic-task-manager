@@ -14,6 +14,13 @@ fn agent() -> Actor {
     Actor::from("claude:0f56a916")
 }
 
+/// The review folder store of the task folder `task_dir`, asking the machine's git where the clone counts
+fn on_system_git(task_dir: &Path) -> FileStore {
+    FileStore::open(task_dir)
+        .unwrap()
+        .with_git(atm_fs::git::Git::system())
+}
+
 fn new_review(title: &str) -> NewReview {
     NewReview {
         title: title.into(),
@@ -64,8 +71,8 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
     // Relative to `main`: git takes no path in Windows' extended form (`\\?\C:\…`, the test folder's)
     git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
 
-    let mut here = FileStore::open(&main.join(".agentic-task-manager")).unwrap();
-    let mut there = FileStore::open(&wt.join(".agentic-task-manager")).unwrap();
+    let mut here = on_system_git(&main.join(".agentic-task-manager"));
+    let mut there = on_system_git(&wt.join(".agentic-task-manager"));
     assert_eq!(here.create_review(new_review("one")).unwrap().number, 1);
     assert_eq!(there.create_review(new_review("two")).unwrap().number, 2);
     assert_eq!(here.create_review(new_review("three")).unwrap().number, 3);
@@ -95,7 +102,7 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
     std::fs::create_dir(&main).unwrap();
     git(&["init", "-q", "-b", "main"], &main);
     git(&["commit", "-q", "--allow-empty", "-m", "start"], &main);
-    let mut store = FileStore::open(&main.join(".agentic-task-manager")).unwrap();
+    let mut store = on_system_git(&main.join(".agentic-task-manager"));
     store.create_review(new_review("shared")).unwrap();
     git(&["add", "-A"], &main);
     git(&["commit", "-q", "-m", "review"], &main);
@@ -124,7 +131,7 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
 fn a_subscription_is_told_when_a_review_changes() {
     let dir = TestDir::new();
     let task_dir = dir.path().join(".agentic-task-manager");
-    let mut store = FileStore::open(&task_dir).unwrap();
+    let mut store = on_system_git(&task_dir);
     let (sent, received) = std::sync::mpsc::channel();
     let subscription = store
         .subscribe(Arc::new(move || {

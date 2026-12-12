@@ -102,11 +102,13 @@ fn setup(status: Status) -> Setup {
     Setup { _dir: dir, repo }
 }
 
-/// The project in `root`, opened in an atm of memory parts keeping its drafts in files beside it, as `actor`
+/// The project in `root`, opened in an atm of memory parts on the machine's git, keeping its drafts in files beside
+/// it, as `actor`
 fn open(root: &Path, actor: &str) -> Project {
     let drafts = FileDraftStore::at(&root.parent().unwrap().join("state"));
     crate::runtime::MemoryRuntime::default()
         .runtime()
+        .with_git(atm_db::git::Git::system())
         .with_drafts(std::sync::Arc::new(drafts))
         .open_project(&atm_common::ProjectAddress::of_folder(root), false)
         .unwrap()

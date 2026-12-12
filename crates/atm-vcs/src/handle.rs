@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use atm_common::document::DocumentSubmodule;
 use atm_common::{FileStamp, ObjectId, ProjectPath, Result};
+use atm_fs::git::Git;
 
 use crate::{Diff, GitVcs, Listing, Rev};
 
@@ -88,10 +89,10 @@ impl Vcs {
         Self(inner)
     }
 
-    /// Git, at `root`.
+    /// Git, at `root`, running `git` (the runtime's: a scripted one in the unit tests, ATM-987).
     #[must_use]
-    pub fn git(root: &Path) -> Self {
-        Self(Arc::new(GitVcs::new(root)))
+    pub fn git(root: &Path, git: Git) -> Self {
+        Self(Arc::new(GitVcs::with_git(root, git)))
     }
 }
 

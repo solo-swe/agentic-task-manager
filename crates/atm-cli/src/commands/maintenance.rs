@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use atm_common::dashboard::{PAGE, SCAN_PORTS, SERVER_LOG, home_id, page_tags, parse_version};
-use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of};
+use atm_common::home::{STATE_DIR_KEY, legacy_folder_of};
 
 use atm_common::{
     Clock, CommandLine, Error, PathText, ProcessIdentity, Processes, Result, ServerIdentity,
@@ -16,12 +16,12 @@ use atm_common::{
 };
 use atm_lib::AtmRuntime;
 use atm_lib::check::check_project;
+use atm_lib::runtime::{ServerRecordStore, ServerStartLock};
 use serde::Serialize;
 
 use super::{Context, WorkingFolder, print_json};
 
-/// Held while one `atm service` checks for a server and starts one, so two at once start one.
-const SERVER_LOCK: &str = "server.lock";
+/// How long one `atm service` waits for another's start lock.
 const SERVER_LOCK_WAIT: Duration = Duration::from_secs(15);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 const KILL_WAIT: Duration = Duration::from_secs(2);
@@ -192,49 +192,17 @@ fn own_program() -> Result<PathBuf> {
     std::env::current_exe().map_err(|e| Error::failed(format!("can't find atm's own binary: {e}")))
 }
 
-/// Only one `atm service` at a time looks for a running server and starts one: the OS's lock on a file of the state
-/// folder (ATM-673, audit C7). The OS lets it go when its holder ends, however it ends, so there is never a stale lock
-/// to break, nor two runs breaking one and both starting a server (as the folder lock let them).
-struct ServerLock(#[allow(dead_code)] std::fs::File); // reason: held for its lock, let go when dropped
-
-impl ServerLock {
-    /// The lock of the state folder `home`, waited for on `clock` while another `atm service` holds it.
-    fn take(home: &Path, clock: &dyn Clock) -> Result<Self> {
-        ensure_home(home).map_err(|e| Error::failed(format!("{}: {e}", home.shown())))?;
-        let path = home.join(SERVER_LOCK);
-        let failed = |e: &dyn std::fmt::Display| Error::failed(format!("{}: {e}", path.shown()));
-        // A folder an older atm's lock left there: no one holds it now that this lock is a file
-        if path.is_dir() {
-            let _ = std::fs::remove_dir_all(&path);
-        }
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(|e| failed(&e))?;
-        let mut attempt = Ok(false);
-        wait_until(clock, SERVER_LOCK_WAIT, || {
-            attempt = lock_taken(file.try_lock());
-            !matches!(attempt, Ok(false))
-        });
-        if attempt.map_err(|e| failed(&e))? {
-            Ok(Self(file))
-        } else {
-            Err(failed(
-                &"another `atm service` has been starting the server for too long; try again",
-            ))
-        }
-    }
-}
-
-/// What one try at the server's lock says: taken, held by another (wait), or refused by the system.
-fn lock_taken(tried: std::result::Result<(), std::fs::TryLockError>) -> std::io::Result<bool> {
-    match tried {
-        Ok(()) => Ok(true),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
-        Err(std::fs::TryLockError::Error(e)) => Err(e),
-    }
+/// Only one `atm service` at a time looks for a running server and starts one: the server record store's start lock
+/// (ATM-673, audit C7; the OS's lock on a file of the state folder), waited for on `clock` while another holds it.
+fn take_start_lock(records: &dyn ServerRecordStore, clock: &dyn Clock) -> Result<ServerStartLock> {
+    let mut attempt = Ok(None);
+    wait_until(clock, SERVER_LOCK_WAIT, || {
+        attempt = records.try_start_lock();
+        !matches!(attempt, Ok(None))
+    });
+    attempt?.ok_or_else(|| {
+        Error::failed("another `atm service` has been starting the server for too long; try again")
+    })
 }
 
 /// The user's dashboard server as this atm finds, starts and stops it: its record, as the runtime keeps it; its state
@@ -320,7 +288,7 @@ impl<'a> DashboardService<'a> {
     /// The running server's record, starting the server if none runs: (record, started). Under the server lock, so
     /// two at once start one server, and the second gets the first's.
     fn ensure_server(&self, port: u16) -> Result<(ServerRecord, bool)> {
-        let _lock = ServerLock::take(&self.home, self.clock)?;
+        let _lock = take_start_lock(self.runtime.server_record(), self.clock)?;
         if let Some(record) = self.live_server() {
             return Ok((record, false));
         }
@@ -697,7 +665,7 @@ impl DashboardService<'_> {
         if !outdated(&record) {
             return Ok(None);
         }
-        let _lock = ServerLock::take(&self.home, self.clock)?;
+        let _lock = take_start_lock(self.runtime.server_record(), self.clock)?;
         let Some(live) = self.live_server() else {
             return Ok(None);
         };

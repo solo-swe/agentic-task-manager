@@ -44,11 +44,13 @@ fn write_tasks(root: &Path, tasks: &Value) {
 fn task(id: &str, number: u64, aliases: &[&str]) -> Value {
     json!({ "id": id, "number": number, "aliases": aliases, "name": id, "type": "feature", "status": "todo" })
 }
-/// The project in `root`, opened in an atm of memory parts whose state folder (never written here) is in it
+/// The project in `root`, opened in an atm of memory parts on the machine's git, whose state folder (never written
+/// here) is in it
 fn opened(root: &Path) -> Project {
     crate::runtime::MemoryRuntime::default()
         .with_state_dir(root)
         .runtime()
+        .with_git(atm_db::git::Git::system())
         .open_project(&atm_common::ProjectAddress::of_folder(root), false)
         .unwrap()
 }
@@ -85,7 +87,9 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     let root = &dir.0;
     git(&["init", "-q", "-b", "main"], root);
     write_tasks(root, &json!([task(A, 12, &[])]));
-    let mut store = FileStore::open(&root.join(TASK_DIR)).unwrap();
+    let mut store = FileStore::open(&root.join(TASK_DIR))
+        .unwrap()
+        .with_git(atm_db::git::Git::system());
     let committed = review_of_files(&mut store);
     git(&["add", "-A"], root);
     git(&["commit", "-q", "-m", "A and its review"], root);
@@ -147,7 +151,9 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
     git(&["add", "-A"], root);
     git(&["commit", "-q", "-m", "A held 12"], root);
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
-    let mut store = FileStore::open(&root.join(TASK_DIR)).unwrap();
+    let mut store = FileStore::open(&root.join(TASK_DIR))
+        .unwrap()
+        .with_git(atm_db::git::Git::system());
     let project = opened(root);
     for head in ["HEAD", "main", "--output=x", "HEAD~0"] {
         let header = review(
@@ -201,7 +207,9 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
     let other = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
     git(&["init", "-q", "-b", "main"], root);
     write_tasks(root, &json!([task(other, 12, &[])]));
-    let mut store = FileStore::open(&root.join(TASK_DIR)).unwrap();
+    let mut store = FileStore::open(&root.join(TASK_DIR))
+        .unwrap()
+        .with_git(atm_db::git::Git::system());
     let header = review_of_files(&mut store);
     git(&["add", "-A"], root);
     git(&["commit", "-q", "-m", "another task held 12"], root);

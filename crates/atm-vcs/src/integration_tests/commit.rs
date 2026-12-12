@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn whole_tree_pathspecs_are_refused() {
-    let vcs = GitVcs::new(&std::env::temp_dir());
+    let vcs = super::on_system_git(&std::env::temp_dir());
     for name in WHOLE_TREE.iter().copied().chain([":/x", ":(glob)*.rs"]) {
         let error = vcs.paths(&[name.to_string()], None).unwrap_err();
         assert!(

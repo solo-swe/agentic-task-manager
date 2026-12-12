@@ -34,7 +34,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     .unwrap();
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "base"]);
-    let vcs = atm_vcs::Vcs::git(root);
+    let vcs = atm_vcs::Vcs::git(root, atm_fs::git::Git::system());
     let agent = Actor::from("claude:0f56a916");
 
     // Round 1: line 3 changed
@@ -115,7 +115,7 @@ fn repo(files: &[(&str, &[u8])]) -> (atm_common::test_dir::TestDir, atm_vcs::Vcs
     write(dir.path(), files);
     git(dir.path(), &["add", "-A"]);
     git(dir.path(), &["commit", "-q", "-m", "base"]);
-    let vcs = atm_vcs::Vcs::git(dir.path());
+    let vcs = atm_vcs::Vcs::git(dir.path(), atm_fs::git::Git::system());
     (dir, vcs)
 }
 

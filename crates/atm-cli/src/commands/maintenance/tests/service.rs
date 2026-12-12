@@ -75,11 +75,20 @@ fn among<'a>(
     (folder, runtime)
 }
 
-/// The process atm starts writes its record and answers at the first pause: a server that starts
+/// The process atm starts writes its record and answers at the first pause: a server that starts, always under the
+/// start lock
 fn starts_meanwhile(runtime: &MemoryRuntime, home: &Path, port: u16) {
     let (home, processes) = (home.to_path_buf(), Arc::clone(runtime.processes()));
     let recording = runtime.clone();
     runtime.clock().meanwhile(move || {
+        assert!(
+            recording
+                .server_record()
+                .try_start_lock()
+                .unwrap()
+                .is_none(),
+            "started under the lock"
+        );
         let started = server(&home, FIRST, port);
         write_record(&recording, &started, an_hour_ago());
         processes.serve(port, started);
@@ -203,7 +212,6 @@ fn start_runs_the_server_and_waits_for_it_to_answer() {
         (&only.folder, only.log.as_deref()),
         (&home, Some(home.join(SERVER_LOG).as_path()))
     );
-    assert!(home.join(SERVER_LOCK).is_file(), "started under the lock");
     service(&overview("start"), JSON, &folder).unwrap();
     assert_eq!(
         printed_json(),
@@ -568,31 +576,33 @@ fn refresh_restarts_an_outdated_server_only() {
 
     for recorded in [None, Some(server(&home, PID, PORT))] {
         let dir = TestDir::new();
-        let (folder, _) = among(&dir, running(&home_in(&dir)), recorded.as_ref());
-        service(&refreshed, JSON, &folder).unwrap();
+        let (folder, runtime) = among(&dir, running(&home_in(&dir)), recorded.as_ref());
+        // Held by another: a refresh that took it would be refused after its wait
+        let _held = runtime.server_record().try_start_lock().unwrap();
+        service(&refreshed, JSON, &folder).expect("no lock taken");
         assert_eq!(
             printed_json(),
             json!({"restarted": false, "version": null, "url": null})
         );
-        assert!(!home_in(&dir).join(SERVER_LOCK).exists(), "no lock taken");
     }
 }
 
-/// Another `atm service` holding the lock past the wait: refused; a folder an older atm's lock left is no lock
+/// Another `atm service` holding the start lock past the wait: refused; let go while it waits: taken (ATM-987: the
+/// lock is the runtime's server record store's, in memory here, so no process another test starts can hold it)
 #[test]
-fn the_server_lock_is_waited_for_then_refused() {
+fn the_start_lock_is_waited_for_then_refused() {
     let dir = TestDir::new();
-    let home = home_in(&dir);
-    std::fs::create_dir_all(home.join(SERVER_LOCK)).unwrap();
-    let clock = atm_common::FixedClock::at_iso("2026-01-02T03:04:05Z");
-    let held = ServerLock::take(&home, &clock).expect("an old lock folder is no lock");
-    let refused = ServerLock::take(&home, &clock).err().expect("held");
-    assert!(
-        refused.to_string().ends_with(
-            "another `atm service` has been starting the server for too long; try again"
-        ),
-        "{refused}"
+    let (_, runtime) = among(&dir, FakeProcesses::default(), None);
+    let (records, clock) = (runtime.server_record(), &**runtime.clock());
+    let held = records.try_start_lock().unwrap();
+    let refused = take_start_lock(records, clock).expect_err("held");
+    assert_eq!(
+        refused.to_string(),
+        "another `atm service` has been starting the server for too long; try again"
     );
-    drop(held);
-    assert!(ServerLock::take(&home, &clock).is_ok());
+    clock.meanwhile(move || drop(held));
+    assert!(
+        take_start_lock(records, clock).is_ok(),
+        "let go while waiting"
+    );
 }

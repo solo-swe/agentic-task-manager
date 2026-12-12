@@ -27,7 +27,9 @@ pub use interface::Store;
 pub use jsongit::JsonGitStore;
 pub use memory::{MemoryStore, SharedMemoryStore};
 pub use open::{StoreKind, folder_config, open_store};
-pub use server_record_store::{FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore};
+pub use server_record_store::{
+    FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
+};
 pub use stamp::{CopyStamp, StoreStamp};
 pub use subscription::{OnChange, Subscription, poll_stamp};
 pub use watch_store::{FileWatchStore, MemoryWatchStore, WatchKey, WatchStore};

@@ -20,6 +20,8 @@ pub mod store;
 
 #[cfg(test)]
 mod store_contract;
+#[cfg(test)]
+mod test_support;
 
 pub use atm_common::review as model;
 pub use model::{

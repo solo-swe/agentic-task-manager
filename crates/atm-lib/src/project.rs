@@ -81,9 +81,13 @@ impl Project {
         tolerant: bool,
     ) -> Result<Self> {
         let parts = ProjectParts {
-            store: atm_db::open_store(&config, tolerant, &atm_db::git::Git::system())?,
-            vcs: Some(atm_vcs::open(&config)?),
-            reviews: atm_review::open::open(&config, Arc::clone(runtime.clock()))?,
+            store: atm_db::open_store(&config, tolerant, runtime.git())?,
+            vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
+            reviews: atm_review::open::open(
+                &config,
+                Arc::clone(runtime.clock()),
+                runtime.git().clone(),
+            )?,
         };
         Ok(Self::of_parts(parts, config, runtime, address))
     }

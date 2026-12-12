@@ -140,18 +140,6 @@ fn each_system_opens_the_browser_with_its_own_opener() {
     }
 }
 
-/// The server's lock is taken, waited for while another holds it, or refused as the system refuses it
-#[test]
-fn a_try_at_the_servers_lock_is_taken_waited_for_or_refused() {
-    use std::fs::TryLockError;
-    assert!(lock_taken(Ok(())).unwrap());
-    assert!(!lock_taken(Err(TryLockError::WouldBlock)).unwrap());
-    let refused = lock_taken(Err(TryLockError::Error(std::io::Error::other(
-        "no locks here",
-    ))));
-    assert_eq!(refused.unwrap_err().to_string(), "no locks here");
-}
-
 /// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
 #[test]
 fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {

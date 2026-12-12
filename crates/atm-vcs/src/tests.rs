@@ -18,15 +18,16 @@ fn only_git_is_a_version_control_atm_knows() {
     );
     assert_eq!(VcsKind::of(&config("git")).unwrap(), VcsKind::Git);
     assert_eq!(VcsKind::ALL.map(VcsKind::name), ["git"]);
-    assert!(open(&config("git")).is_ok());
+    let git = || crate::git::test_support::scripted(&std::sync::Arc::default());
+    assert!(open(&config("git"), git()).is_ok());
     assert_eq!(
-        open(&config("hg")).err(),
+        open(&config("hg"), git()).err(),
         Some(Error::Invalid(
             "the version control \"hg\" isn't one atm knows (git)".into()
         ))
     );
     assert_eq!(
-        open(&ProjectConfig::default()).err(),
+        open(&ProjectConfig::default(), git()).err(),
         Some(Error::Invalid(
             "git's configuration says no working copy (no root)".into()
         ))

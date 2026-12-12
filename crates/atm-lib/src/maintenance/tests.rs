@@ -2,20 +2,21 @@
 //! setup, bringing an old task folder up to date, the task-keys migration, the lock hook, and the merge driver routing
 //! each file git merges to its merge.
 
+use atm_common::TASK_DIR;
+use serde_json::{Value, json};
 use std::cell::Cell;
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
-
-use atm_common::{FixedClock, TASK_DIR};
-use serde_json::{Value, json};
 
 use super::{RenumberedTask, StoreMaintenance, StoreSetup, merge_versions_on};
+use crate::runtime::MemoryRuntime;
 use atm_common::test_dir::TestDir;
 
+/// The store's operations on the project in `dir`, in a runtime of memory parts (its git answering nothing: outside
+/// git), at the test's time
 fn project(dir: &TestDir) -> StoreMaintenance {
-    StoreMaintenance::at(dir.path())
-        .with_clock(Arc::new(FixedClock::at_iso("2026-12-09T10:00:00Z")))
+    let runtime = MemoryRuntime::default().at_iso("2026-12-09T10:00:00Z");
+    StoreMaintenance::of(dir.path(), &runtime.runtime())
 }
 
 fn write_json(path: &Path, value: &Value) {

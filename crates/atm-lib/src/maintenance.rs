@@ -5,11 +5,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use atm_common::{Clock, PathText, Processes, Result, SystemClock};
+use atm_common::{Clock, PathText, Processes, Result};
 use atm_db::WorkspaceStore;
 use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
-use atm_fs::processes::SystemProcesses;
+use atm_fs::git::Git;
 use serde::Serialize;
+
+use crate::project::ProjectRuntime;
 
 /// The JSON-in-git store's own operations, for the project at `root`, at its clock's time.
 #[derive(Clone)]
@@ -17,6 +19,7 @@ pub struct StoreMaintenance {
     root: PathBuf,
     clock: Arc<dyn Clock>,
     processes: Arc<dyn Processes>,
+    git: Git,
 }
 
 impl std::fmt::Debug for StoreMaintenance {
@@ -115,33 +118,20 @@ pub struct RenumberedTask {
 }
 
 impl StoreMaintenance {
-    /// The store's operations for the project at or above `folder`, on the system's clock, among the machine's
-    /// processes.
+    /// The store's operations for the project at or above `folder`, run in `runtime`: on its clock, among its
+    /// processes (what migrate's cleanup asks and stops an old dashboard's server through), asking its git.
     #[must_use]
-    pub fn at(folder: &Path) -> Self {
+    pub fn of(folder: &Path, runtime: &dyn ProjectRuntime) -> Self {
         Self {
             root: folder.to_path_buf(),
-            clock: Arc::new(SystemClock),
-            processes: Arc::new(SystemProcesses),
+            clock: Arc::clone(runtime.clock()),
+            processes: Arc::clone(runtime.processes()),
+            git: runtime.git().clone(),
         }
     }
 
-    /// The same, on `clock`.
-    #[must_use]
-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
-        self.clock = clock;
-        self
-    }
-
-    /// The same, among `processes` (what migrate's cleanup asks and stops an old dashboard's server through).
-    #[must_use]
-    pub fn with_processes(mut self, processes: Arc<dyn Processes>) -> Self {
-        self.processes = processes;
-        self
-    }
-
     fn paths(&self) -> Result<Paths> {
-        find_paths(&self.root, &atm_db::git::Git::system())
+        find_paths(&self.root, &self.git)
     }
 
     /// `atm project config`: where the task files are.
@@ -171,7 +161,7 @@ impl StoreMaintenance {
     /// The task folder's checks, a `.gitattributes` that can't be written.
     pub fn set_up(&self) -> Result<StoreSetup> {
         let paths = self.paths()?;
-        let git = atm_vcs::GitVcs::new(&paths.root).in_repository();
+        let git = atm_vcs::GitVcs::with_git(&paths.root, self.git.clone()).in_repository();
         let gitattributes_added = git && atm_db::jsongit::setup::ensure_merge_driver(&paths)?;
         Ok(StoreSetup {
             git,
@@ -258,10 +248,10 @@ impl StoreMaintenance {
 
 /// The task UUIDs on the project's base branch (`meta.workflow.base` of this branch's file, else the remote's default
 /// branch), as `origin/<base>` has them in its task file and archive (ADR-009: a clash moves the task that isn't
-/// there). Git runs a merge driver at the working copy's top; none when git has no such branch here.
-fn tasks_on_base_branch(ours: &Path) -> Vec<String> {
-    // Where atm runs, else git's own idea of it
-    let vcs = atm_vcs::GitVcs::new(&std::env::current_dir().unwrap_or_default());
+/// there), asked of `git` in `here`, where git runs the merge driver (the working copy's top); none when git has no
+/// such branch here.
+fn tasks_on_base_branch(ours: &Path, here: &Path, git: Git) -> Vec<String> {
+    let vcs = atm_vcs::GitVcs::with_git(here, git);
     let document = std::fs::read_to_string(ours)
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
@@ -295,8 +285,8 @@ fn ids_in(text: Option<&str>) -> Vec<String> {
 
 /// `atm db merge-driver` (git runs it, on three files, outside any opened project): merge the versions of a task file
 /// task by task, or of a review's `comments.md` or `review.md` (by `path`, the file git merges; none from a driver
-/// registered before reviews, which merged only task files), writing the result over `ours`. Returns the conflicts
-/// (this branch's version was kept for each).
+/// registered before reviews, which merged only task files), writing the result over `ours`; git run in `here` (where
+/// git runs the driver) as `runtime` runs it. Returns the conflicts (this branch's version was kept for each).
 ///
 /// # Errors
 /// A version that isn't task data (or a review header), or a result that can't be written.
@@ -305,8 +295,12 @@ pub fn merge_versions(
     ours: &Path,
     theirs: &Path,
     path: Option<&str>,
+    here: &Path,
+    runtime: &dyn ProjectRuntime,
 ) -> Result<Vec<String>> {
-    merge_versions_on(base, ours, theirs, path, || tasks_on_base_branch(ours))
+    merge_versions_on(base, ours, theirs, path, || {
+        tasks_on_base_branch(ours, here, runtime.git().clone())
+    })
 }
 
 /// [`merge_versions`], the task UUIDs on the base branch from `on_base` (asked only for a task file).

@@ -64,7 +64,9 @@ fn holder_then(
     key: &str,
 ) -> Option<TaskId> {
     // Another worktree's git: run by the integration tests (`review_keys/integration_tests.rs`)
-    let in_copy = reviews.working_copy().map(|copy| Vcs::git(&copy));
+    let in_copy = reviews
+        .working_copy()
+        .map(|copy| Vcs::git(&copy, project.runtime().git().clone()));
     let vcs = in_copy.or_else(|| project.vcs())?;
     let mut commits: Vec<atm_vcs::Rev> = Vec::new();
     // A submodule's round is of the submodule's commits, which have no tasks.json of the project's. A round's commit

@@ -409,6 +409,8 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
                 &cwd.join(ours),
                 &cwd.join(theirs),
                 path.as_deref(),
+                cwd,
+                folder.runtime()?,
             )?;
             if ctx.json {
                 print_json(&MergeAnswer {

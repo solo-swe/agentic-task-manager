@@ -29,6 +29,22 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
     assert!(project.store_maintenance().is_none());
 }
 
+/// A project in a folder is opened with its parts, its reviews' among them: one its review store refuses (a symlinked
+/// `reviews/`, I6) isn't opened
+#[cfg(unix)]
+#[test]
+fn a_project_whose_review_store_refuses_its_folder_isnt_opened() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let elsewhere = atm_common::test_dir::TestDir::new();
+    let task_dir = dir.path().join(atm_common::TASK_DIR);
+    std::fs::create_dir_all(&task_dir).unwrap();
+    std::os::unix::fs::symlink(elsewhere.path(), task_dir.join("reviews")).unwrap();
+    let runtime = Arc::new(MemoryRuntime::default().runtime());
+    let config = atm_common::ProjectConfig::default().at(dir.path());
+    let refused = Project::open(config, runtime, None, true).err().unwrap();
+    assert!(matches!(refused, Error::Refused(_)), "{refused}");
+}
+
 #[test]
 fn a_project_tells_the_time_by_its_runtimes_clock() {
     let atm = MemoryRuntime::of(tasks()).at_iso("2026-05-01T08:00:00Z");

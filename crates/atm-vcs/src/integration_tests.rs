@@ -35,9 +35,14 @@ fn scratch() -> Scratch {
     Scratch(atm_common::pathtext::canonical(&dir).unwrap())
 }
 
+/// The version control of the working copy at `dir`, on the machine's git: what these tests go through.
+pub(crate) fn on_system_git(dir: &Path) -> GitVcs {
+    GitVcs::with_git(dir, Git::system())
+}
+
 /// Run git in `cwd`, which must work: its output.
 fn git(cwd: &Path, args: &[&str]) -> String {
-    GitVcs::new(cwd).step(args, false).unwrap()
+    on_system_git(cwd).step(args, false).unwrap()
 }
 
 /// A repository at `dir`, with a committer of its own (commit runs git as users do, without `-c`).
@@ -52,7 +57,7 @@ fn init(dir: &Path) -> GitVcs {
     ] {
         git(dir, &["config", key, value]);
     }
-    GitVcs::new(dir)
+    on_system_git(dir)
 }
 
 fn write(vcs: &GitVcs, relative: &str, text: &str) {
@@ -93,7 +98,7 @@ fn r(name: &str) -> Rev {
 fn outside_a_repository_git_answers_nothing() {
     let dir = scratch();
     std::fs::write(dir.0.join("a.txt"), "a").unwrap();
-    let vcs = GitVcs::new(&dir.0);
+    let vcs = on_system_git(&dir.0);
     assert!(!vcs.in_repository());
     assert_eq!(vcs.head(), None);
     assert_eq!(vcs.tracked("a.txt"), None);

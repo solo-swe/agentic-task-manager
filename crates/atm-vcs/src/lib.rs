@@ -84,17 +84,17 @@ impl VcsKind {
     }
 }
 
-/// The version control `config` names (ATM-929), of the working copy at its root.
+/// The version control `config` names (ATM-929), of the working copy at its root, running `git` (the runtime's).
 ///
 /// # Errors
 /// A kind atm doesn't know; a configuration that says no root.
-pub fn open(config: &ProjectConfig) -> Result<Vcs> {
+pub fn open(config: &ProjectConfig, git: Git) -> Result<Vcs> {
     match VcsKind::of(config)? {
         VcsKind::Git => {
             let root = config.root().ok_or_else(|| {
                 Error::Invalid("git's configuration says no working copy (no root)".into())
             })?;
-            Ok(Vcs::from(GitVcs::new(&root)))
+            Ok(Vcs::git(&root, git))
         }
     }
 }
@@ -111,14 +111,8 @@ pub struct GitVcs {
 }
 
 impl GitVcs {
-    /// The version control of the working copy at `root`, on the machine's git.
-    #[must_use]
-    pub fn new(root: &Path) -> Self {
-        Self::with_git(root, Git::system())
-    }
-
-    /// The version control of the working copy at `root`, running `git`: the runtime's, as atm asks who runs it
-    /// before a project is open (`atm_lib::actor`).
+    /// The version control of the working copy at `root`, running `git`: the runtime's (ATM-987: never the machine's
+    /// below it, so a unit test starts no process).
     #[must_use]
     pub fn with_git(root: &Path, git: Git) -> Self {
         Self {

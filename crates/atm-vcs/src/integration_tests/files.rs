@@ -117,7 +117,10 @@ fn the_working_state_changes_with_the_work_only() {
         vcs.working_state().unwrap().contains("new.txt"),
         "a new file"
     );
-    assert_eq!(GitVcs::new(&dir.0.join("not-a-repo")).working_state(), None);
+    assert_eq!(
+        on_system_git(&dir.0.join("not-a-repo")).working_state(),
+        None
+    );
 }
 
 /// ATM-670 (audit H1): a rename's old path, the record after it, lost three bytes (`README.md` read as `DME.md`),
@@ -161,7 +164,7 @@ fn a_burst_counts_when_any_of_its_files_isnt_ignored() {
     );
     assert!(burst(&["new.txt"]), "a new file, not ignored");
     assert!(
-        GitVcs::new(&dir.0.join("not-a-repo")).any_not_ignored(&["a.log".into()]),
+        on_system_git(&dir.0.join("not-a-repo")).any_not_ignored(&["a.log".into()]),
         "outside a repository every file counts"
     );
 }
@@ -318,7 +321,7 @@ fn the_listed_files_are_the_tracked_and_the_untracked_not_ignored_and_the_submod
     assert_eq!(vcs.read_file_start("missing.md", 3), None);
     // Outside a repository: nothing
     assert_eq!(
-        crate::GitVcs::new(&dir.0.join("sub-origin/..")).listed_files(),
+        on_system_git(&dir.0.join("sub-origin/..")).listed_files(),
         None
     );
 }

@@ -245,6 +245,13 @@ atm's stored records and strings typed, and per-user state in stores.
   writing), at no cost without it. `cargo make bench` runs CI's large-file benchmark (`tests/scripts/bench.mjs --cli
   --check`); `cargo make bench-profile` runs a start and a done on 10,000 tasks with a release atm and prints their
   phases (`bench.mjs --profile`). No profiler needed.
+- **A unit test starts no git, and the server's start lock is a part of the runtime** (ATM-987): a service test on
+  macOS found the start lock held by no one. Unit tests started the machine's git where atm-lib, atm-vcs and
+  atm-review called `Git::system()` behind the runtime. A child forked from a test thread kept the lock's file open
+  until it ran git, and the fake clock waited no real time for it. Every layer now runs the git it is given (the
+  runtime's: `atm_vcs::open`, `Vcs::git`, the review store and `merge_versions` take it; `GitVcs::new` is gone).
+  A repository check (`machine-git.test.ts`) lets only the runtime name the machine's git outside integration tests.
+  The start lock is `ServerRecordStore::try_start_lock`: the OS lock on `server.lock` in files, a flag in memory.
 - **Names for what the data is** (ATM-899): about 90 types renamed to nouns across the crates, the app and the
   dashboard, by AGENTS.md's Naming and types; no wire or disk name changed.
 - A decision's check on a task with another project's dependency no longer hangs on a project in memory (ATM-957, a

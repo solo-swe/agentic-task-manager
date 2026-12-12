@@ -15,6 +15,7 @@ use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
 
 use super::listing::SummaryRecord;
 use super::{MAX_SERVED_BYTES, Member};
+use crate::project::ProjectRuntime;
 use crate::settings::get_logo;
 use crate::snapshot::project_stamp;
 use crate::{AtmRuntime, Project};
@@ -243,13 +244,7 @@ impl Workspace {
     /// # Errors
     /// Not a folder, no task file there, a project that opted out of the dashboard, the store.
     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
-        registry::add_project(
-            self.store(),
-            &self.id,
-            target,
-            cwd,
-            &atm_db::git::Git::system(),
-        )
+        registry::add_project(self.store(), &self.id, target, cwd, self.runtime.git())
     }
 
     /// Remove the project with the ID or path `target`.
@@ -257,13 +252,7 @@ impl Workspace {
     /// # Errors
     /// No such project, the store.
     pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
-        registry::remove_project(
-            self.store(),
-            &self.id,
-            target,
-            cwd,
-            &atm_db::git::Git::system(),
-        )
+        registry::remove_project(self.store(), &self.id, target, cwd, self.runtime.git())
     }
 
     /// Move project `project` just before `before`, or last without one (ATM-904: the Projects section's order, the

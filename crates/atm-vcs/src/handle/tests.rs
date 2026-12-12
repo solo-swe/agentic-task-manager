@@ -68,7 +68,10 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
 
 #[test]
 fn git_at_a_folder_is_a_version_control_of_its_own() {
-    let handle = Vcs::git(Path::new("/nowhere"));
+    let handle = Vcs::git(
+        Path::new("/nowhere"),
+        crate::git::test_support::scripted(&Arc::default()),
+    );
     let shared = handle.clone();
     assert!(format!("{shared:?}").contains("/nowhere"));
 }

@@ -47,7 +47,7 @@ impl Repo {
     }
 
     fn vcs(&self) -> Vcs {
-        Vcs::git(&self.0)
+        Vcs::git(&self.0, atm_fs::git::Git::system())
     }
 }
 
@@ -447,7 +447,7 @@ fn outside_git_a_file_is_read_with_no_tracking_and_no_commit() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.md"), "# A\n").unwrap();
-    let vcs = Vcs::git(&dir);
+    let vcs = Vcs::git(&dir, atm_fs::git::Git::system());
     let read = read_document(Some(&vcs), "a.md");
     let _ = std::fs::remove_dir_all(&dir);
     let read = read.unwrap();

@@ -8,10 +8,11 @@ use super::super::{FileStore, WorkingCopyFolder, list_everywhere};
 use super::folders::new_review;
 use crate::model::ReviewRef;
 use crate::store::{ReviewFilter, ReviewStore};
+use crate::test_support::file_store;
 use atm_common::test_dir::TestDir;
 
 fn store_in(dir: &TestDir) -> FileStore {
-    FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap()
+    file_store(&dir.path().join(".agentic-task-manager"))
 }
 
 #[test]

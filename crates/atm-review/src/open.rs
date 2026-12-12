@@ -49,8 +49,8 @@ impl ReviewStoreKind {
     }
 }
 
-/// The review store `config` names, of the project at its root, stamping by `clock`: shared by everything that reads
-/// or writes the project's reviews.
+/// The review store `config` names, of the project at its root, stamping by `clock` and asking `git` (the runtime's):
+/// shared by everything that reads or writes the project's reviews.
 ///
 /// # Errors
 /// A kind atm doesn't know; a configuration that says no root; what the store refuses of its place (the folder store:
@@ -58,13 +58,16 @@ impl ReviewStoreKind {
 pub fn open(
     config: &ProjectConfig,
     clock: Arc<dyn Clock>,
+    git: atm_fs::git::Git,
 ) -> Result<Arc<Mutex<dyn ReviewStore + Send>>> {
     match ReviewStoreKind::of(config)? {
         ReviewStoreKind::Folder => {
             let root = config.root().ok_or_else(|| {
                 Error::Invalid("a review folder's configuration says no root".into())
             })?;
-            let store = FileStore::open(&root.join(TASK_DIR))?.with_clock(clock);
+            let store = FileStore::open(&root.join(TASK_DIR))?
+                .with_clock(clock)
+                .with_git(git);
             Ok(Arc::new(Mutex::new(store)))
         }
     }

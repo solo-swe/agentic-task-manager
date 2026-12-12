@@ -476,7 +476,10 @@ fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
         atm_common::test_dir::TestDir::new(),
         atm_common::test_dir::TestDir::new(),
     );
-    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR)).unwrap();
+    let runtime = crate::runtime::MemoryRuntime::default().runtime();
+    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR))
+        .unwrap()
+        .with_git(crate::project::ProjectRuntime::git(&runtime).clone());
     let header = Reviews::new(&mut files)
         .create(new_review(&["T-1"], Status::Waiting, None))
         .unwrap();
