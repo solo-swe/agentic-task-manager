@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 970,
+    "next_number": 971,
     "review": "async"
   },
   "tasks": [
@@ -16197,6 +16197,42 @@
         "01a2674e-1f0b-73da-b048-4e160bfcf2eb"
       ],
       "number": 969
+    },
+    {
+      "id": "01a26963-9601-7494-8b3b-e29dc3f48566",
+      "name": "Release 0.49.0",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release"
+      ],
+      "description": "Ship the sprint *Simple Multi-user & UI Simplifications* as 0.49.0, as AGENTS.md's *Versions* and *CI* sections describe. It contains:\n- several people on one shared branch;\n- the simplified shell: flat tabs, one layout, Customization, and Settings and Help as pages;\n- CompMD 0.20.0, with documents that render whatever they import, images as they are, and print or save as PDF;\n- the unit-test and coverage work (ATM-918 and its follow-ups);\n- the fixes (Check for Updates, the Final view's flicker, the timeline's sprint names, the app's refused asset loads, a decision reaching its open review).\n\n## Change\n- **The version:** 0.49.0 is already set in `Cargo.toml` (`[workspace.package]`). Check that `Cargo.lock` agrees.\n- **`CHANGELOG.md` and `WHATS-NEW.md`:**\n  - Date the `[0.49.0]` entries the release day.\n  - Check that the changelog has every sprint task, the Security section included (minimatch 11.0.12 for GHSA-3924-r96c-gp9w, ATM-937, and glib's advisory rechecked, ATM-938).\n  - WHATS-NEW keeps 3–6 plain-language bullets. ATM-898, images loading as they are, has no bullet yet: fold it into the documents bullet if it fits.\n- **Help:** `docs/help.md`'s topic \"Layouts and tabs in the app\" still describes the layout setting and New Tab, which ATM-961 removed. Rewrite it for the one layout and the flat tabs, and check the other topics for the same.\n- **Screenshots:**\n  - Regenerate the Linux baselines the sprint changed with `pnpm run test:e2e:visual:update` (Docker). About 72 fail locally now: the flat tabs, Settings and Help as pages, the menus, Omniboard and the rest.\n  - Look at them, commit them, and delete baselines whose test is gone.\n- **The security checklist** (`docs/security-architecture.md` §3): the 0.49.0 entry.\n  - This release changes skills (atm-create-tasks, atm-do-task, atm-loop-tasks, atm-push) and `docs/agent/` (reviews, shared, states, tasks, compmd-llms.txt), so the **agent sandbox** must run before the release PR merges.\n  - It needs a model API key, so Hakan runs it (`ATM_SANDBOX_BIN=<a Linux atm> node tests/sandbox/run.mjs`). The agent never handles the key.\n  - The CI workflow change adds test steps only, no permission.\n  - New routes and fields (`/settings`, `/help`, the features switches, the shared-branch records) are already in the document, from their tasks. Check them there.\n- **macOS printing (ATM-909):** printing or saving a document as PDF was tested on Linux only. Hakan checks it in the macOS app before the release (Print…, then Save as PDF, on a document with a diagram and an image).\n- **Dependabot:** 2 alerts are open on `main`.\n  - minimatch (GHSA-3924-r96c-gp9w, low) is fixed on this branch and closes when the release merges.\n  - glib (GHSA-wrw7-89jp-8q8g, medium): ATM-938 decided the user dismisses it on GitHub as tolerable risk, with `deny.toml`'s reason, and it is still open. The dismissal is Hakan's.\n- **Verify:**\n  - in `dashboard/`: `pnpm run verify` (the screenshots included);\n  - `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all --check` and `cargo deny check`.\n\n## Push\nPushing this task's commits to the sprint branch is fine. The release PR to `main`, merging, tagging and publishing are Hakan's, unless he says to go on.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "Cargo.lock",
+        "CHANGELOG.md",
+        "WHATS-NEW.md",
+        "docs/help.md",
+        "docs/security-architecture.md",
+        "dashboard/tests/e2e/__screenshots__/"
+      ],
+      "created_at": "2026-12-12T08:34:23Z",
+      "updated_at": "2026-12-12T08:34:25Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-12T08:34:23Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 970,
+      "started_at": "2026-12-12T08:34:25Z",
+      "started_by": "claude:04883633"
     }
   ]
 }

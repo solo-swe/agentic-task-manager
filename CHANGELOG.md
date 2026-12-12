@@ -4,11 +4,42 @@ All notable changes to atm and its task dashboard. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 The dashboard comes with atm: upgrading atm updates it everywhere (until 0.32.0, with the Claude Code plugin).
 
-## [0.49.0] - 2026-12-13
+## [0.49.0] - 2026-12-12
 
-The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is its due date, set again on release).
+The sprint _Simple Multi-user & UI Simplifications_: several people, each with their agents, on one shared branch;
+a simpler shell, with flat tabs, one layout in the app, the sidebar's Projects rows, Customization, Features, and
+Settings and Help as pages; CompMD 0.16.0, 0.17.0 and then 0.20.0, documents that render whatever they import and
+show their relative images, and printing to PDF; and underneath, every crate at 100% unit line coverage behind a gate,
+atm's stored records and strings typed, and per-user state in stores.
 
 ### Added
+
+- **Several people on one shared branch** (ATM-900, ADR-014, `atm docs shared`): a project whose workflow says
+  `"shared": true` (`atm project workflow set <type> --shared true`; `atm project workflow` shows _shared branch_) has
+  its loops pull before taking a task, push the start at once, and commit and push the status once more after done;
+  the skills (atm-loop-tasks, atm-do-task, atm-push) say so. A start and a done record the **person** beside the agent
+  session: the working copy's version-control user, `started_by_person` and `completed_by_person` (`{name, email}`,
+  from atm-vcs, nothing without a configured user, no backfill); `atm task details` and the dashboard show the name.
+  A claim whose start a merge overtook (another clone's newer start) is dropped, and its agent told the next time atm
+  reads the claims, where it used to send the task back to to do. The email is personal data in the repository
+  (`docs/security-architecture.md`). ATM-838's designs for the advanced workflows (ADR-011, ADR-012) are for later.
+- **A document renders whatever it imports** (ATM-897, `docs/compmd-viewer-design.md`): CompMD's basics (`foldable`,
+  `steps`, `tabs`, `tab`) are on, `imports: "any"`, and a pack atm doesn't bundle is fetched from npm through atm's
+  **registry proxy** (`compmd/registry/`, compmd-host's `Proxy`, in `atm serve` and the app), so npm never learns about
+  readers; the page resolves a document's packs before processing it. Mermaid and wireframe stay bundled and ambient.
+  atm's own filters over CompMD's sandbox are gone (ATM-896): links, raw HTML and images from the web are CompMD's, the
+  last through its image gate.
+- **A task's files include the paths its text mentions** (ATM-958): `Task::files()` gives the listed files, then each
+  project path its description and notes name in inline code, an inline link or a reference link's definition, each
+  once; `atm task details`, component suggestions and the review watch read them all. `atm doctor` and `atm vcs commit
+  --dir`'s refusal keep to the listed ones, and a task still stores only those.
+- **A project's configuration file** (ATM-918, ADR-013): `.agentic-task-manager/config`, `key = value` lines (`store`,
+  `vcs`), replaces the unused `settings.json`; `atm db migrate` writes it with the defaults when it is missing, and
+  `atm doctor` names a key atm doesn't know in it and in the user's own config file.
+- **`atm db doctor` names each malformed field** (ATM-936, ATM-941): a field of the typed records (tasks, sprints,
+  releases, components, the inbox, the coordination record, the project's settings) that is required and missing or
+  empty, or of the wrong type, is an error naming it; an optional field may be empty. A sprint's release that isn't a
+  release ID is named again.
 
 - **Customization** (ATM-903, docs/ui-simplification-design.md §5; Settings ▸ Header and tabs since ATM-964):
   chooses which tabs projects and All Projects show, and in which order: the Project view, which every project
@@ -56,6 +87,11 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 ### Changed
 
+- **Flat tabs** (ATM-902, docs/ui-simplification-design.md §2, designed in ATM-901 with Ebru, CR-279): a project's and
+  All Projects' views are one row of tabs, no sub-tabs: Tasks' Board, List and Dependencies are **Kanban**, **Task
+  List** and **Dependencies**, and Analysis' Progress and Agents tabs of their own (`SubTabs` gone). With one tab, no
+  tab bar is drawn. A project without a tab in its address opens on Kanban, first by default, no longer on its
+  Overview. Addresses are unchanged (`kanban`, `list`, `graph`, …), so old links open their tab.
 - **Settings is a page** (ATM-964, docs/settings-page-design.md): every setting in one page, its sections down the
   left, a search over their rows at the top, at `/settings/<section>` (`look`, `documents`, `tabs`, `features`,
   `general`, `about`; atm-api's `pages.rs` serves them, any other section a 404), in the app a tab of its own (the menu
@@ -101,6 +137,9 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   disappears, and a card at the window's corner offers _Try the minimal style?_, the two side by side: _Try minimal_
   switches to the defaults, with _Switch back_ for 30 seconds; _Keep everything_ or × closes it. A new user keeps
   the defaults, unasked.
+- **CompMD 0.16.0, then 0.17.0** (ATM-896, ATM-917): from 0.14.0, the packages and the crates, the bundled packs at
+  their newest (Mermaid and wireframe 0.4.1), CompMD's Apache 2.0 license, and `atm docs compmd` refreshed. 0.17.0 gives
+  a rendered code block (Mermaid, a wireframe) and an image box CompMD's own controls: zoom, fit, pan and _Expand_.
 - **CompMD 0.20.0** (ATM-965): the `@compmd/*` packages and the `compmd-host` and `tauri-plugin-compmd` crates
   from 0.17.0. A diagram or drawing now starts fitted to its box's width (a box with `zoom=natural` at its own size);
   the frames speak the sandbox protocol's version 8, built with the page. The packs are unchanged (still their
@@ -160,6 +199,45 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   drawn again a chunk at a time, its Markdown blank meanwhile. `DiffView` started its drawing over whenever its `path`
   prop was given again, which a new file entry for the same file does in Svelte 5; it now starts over only for
   another file. What is drawn stays as it is when the review's text hasn't changed, and a change redraws only itself.
+- **The app says when atm's configuration can't be read** (ATM-918): a message box, and no window, where it panicked.
+- **A review asked of a project outside git** is refused with a 403 (ATM-918), where the server answered 500.
+
+### Security
+
+- **minimatch 11.0.12** (ATM-937): its pnpm override moved from 11.0.8, past GHSA-3924-r96c-gp9w (fixed in 11.0.10). A
+  development dependency of ESLint; nothing ships with it.
+- **glib 0.18's advisory, checked again** (ATM-938, GHSA-wrw7-89jp-8q8g, RUSTSEC-2024-0429): Tauri 2.12.7, the newest
+  2.x, is still on gtk 0.18 (only Tauri 3's alphas move to gtk 0.19), and nothing in the tree calls the unsound
+  `VariantStrIter`. `deny.toml`'s ignore stays, with its reason; the Dependabot alert is dismissed as tolerable risk.
+
+### Developer
+
+- **Unit tests, every crate at 100% line coverage** (ATM-918, ATM-946 to ATM-957, AGENTS.md's Testing conventions): a
+  unit test tests its unit alone, on fakes behind traits that name something real. `cargo make coverage-rust` holds
+  each crate at a floor in `tests/coverage/floors.json` that only goes up, now 100 everywhere, and lists the files with
+  lines missed; the adapters, thin code over the operating system, are on an allowlist the unit and integration tests
+  together must cover. CI runs the dashboard's unit tests with their coverage floor, and its integration tests.
+- **An atm of parts** (ATM-918, ATM-919, ATM-920, ATM-928, ATM-929, ADR-013): `AtmRuntime`, one running atm (its
+  `AtmConfig`, its `WorkspaceStore`, clock, environment, processes and project schemes); a project is its parts (task
+  store, version control, review store), opened from its `ProjectConfig` by its scheme, run in a narrow
+  `ProjectRuntime`; other projects reached through the runtime. `MemoryRuntime` (atm-lib's `memory` feature) builds one
+  of memory parts for every front end's unit tests. The CLI's commands run in a `WorkingFolder`; atm-api's routes are
+  unit-tested on it, its `Source` traits gone. One `FakeRepository` (atm-vcs) and one `TestDir` (atm-common) for every
+  crate (ATM-921, ATM-922).
+- **Per-user state through stores** (ATM-959): drafts, the review watch's cursor and the server record are atm-db
+  stores (`DraftStore`, `WatchStore`, `ServerRecordStore`, each with a file and a memory backend), parts of the runtime;
+  nothing above atm-db names a path in the state folder, and `Project` and `ProjectRuntime` no longer give it.
+- **Typed records and strings** (ATM-923 to ATM-925, ATM-931 to ATM-935, ATM-939 to ATM-944): a task, the project's
+  settings (`ProjectInfo`), sprints, releases, components, the inbox, the coordination record, code reviews and version
+  control's answers are typed fields read and written by serde, read leniently and written back byte for byte; time is
+  atm-common's `Instant`; IDs, keys, branches, revisions and paths are types of their own (`SprintId`, `ProjectKey`,
+  `ObjectId`, `ProjectPath`, …); every REST and CLI JSON answer is a struct. `atm_common::py` is retired. Files, REST
+  and `--json` output are unchanged. `serde_json::Value` stays in the records, merge drivers, migrations and the app
+  for now (ATM-945 reconsiders it).
+- **Names for what the data is** (ATM-899): about 90 types renamed to nouns across the crates, the app and the
+  dashboard, by AGENTS.md's Naming and types; no wire or disk name changed.
+- A decision's check on a task with another project's dependency no longer hangs on a project in memory (ATM-957, a
+  test-only hang). The timeline's specs name sprints by their ID, which is the model's name for them (ATM-960).
 
 ## [0.48.0] - 2026-12-04
 

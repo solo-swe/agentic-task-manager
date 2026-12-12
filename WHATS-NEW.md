@@ -2,17 +2,18 @@
 
 The short version, for people using atm. The full list of changes, for developers, is in CHANGELOG.md.
 
-## [0.49.0] - 2026-12-13
+## [0.49.0] - 2026-12-12
 
 - Settings and Help are pages of their own: every setting in one place, with a search, and the dark and light switch
   still a click away in the ⋯ menu.
 - Choose what you see: your tabs, in your order, the chips on task cards, the header's pills, and the parts of atm
   you use. Your choices follow you to every browser and the app.
-- Print a document, or save it as a PDF, from the document viewer.
 - The app has one layout: your projects at the top of its sidebar, in your order, ⌘1 to ⌘9 to jump to them. Updating
   keeps all you saw, and offers the minimal look.
-- Check for Updates always answers now, and offers an update even if you said Not now to it before.
-- A review's Final view holds still: long files no longer blink and redraw while the review updates.
+- Documents show everything they use, their own images too, and print or save as a PDF from the document viewer.
+- A few people can share one branch for a sprint, each with their own agents, and see who started and finished each
+  task.
+- Check for Updates always answers now, and a review's Final view no longer blinks while the review updates.
 
 ## [0.48.0] - 2026-12-04
 

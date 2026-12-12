@@ -3,7 +3,7 @@ This dashboard shows the tasks of every project you use atm in, from each projec
 reloads every 5 seconds while agents work through the tasks (and does nothing when nothing changed). It only reads the
 files; agents and the `atm` command change them.
 
-Jump to: [your projects](#your-projects), [workspaces](#workspaces), [layouts and tabs in the app](#layouts-and-tabs-in-the-app),
+Jump to: [your projects](#your-projects), [workspaces](#workspaces), [the sidebar and tabs in the app](#the-sidebar-and-tabs-in-the-app),
 [the views](#views),
 [filters and search](#filters-and-search),
 [statuses](#statuses-and-kinds), [waiting on you](#waiting-on-you), [priorities and labels](#priorities-and-labels),
@@ -13,11 +13,13 @@ Jump to: [your projects](#your-projects), [workspaces](#workspaces), [layouts an
 
 ## Your projects
 
-- **Choosing a project:** the chevron next to the title (in the app, the tab's; tab-focused, New Tab's chooser). Type to
-  filter the list; a bar shows each project's progress and a badge counts what waits for you.
-- **All projects** (first in that list) shows a card per project: its progress, the sprint it is in, the agents at
-  work, what needs you and when it last moved. Click a card to open the project, or its "need you" to see those tasks
-  on its board. **Hide inactive projects** hides projects with nothing open and nothing done in the last two weeks.
+- **Choosing a project:** in the app, a row of the sidebar's **Projects** section (below). In a browser, the chevron
+  next to the title: it lists the workspace's projects in the same order, then **All Projects**, then **Configure
+  Workspaces…**. A badge counts what waits for you in each.
+- **All Projects** (after the projects, when the workspace has more than one) opens on its **Overview**, a card per
+  project: its progress, the sprint it is in, the agents at work, what needs you and when it last moved. Click a card
+  to open the project, or its "need you" to see those tasks on its board. **Hide inactive projects** hides projects
+  with nothing open and nothing done in the last two weeks.
 - A project appears here once atm has run in it. Projects are grouped in **workspaces** (below).
 - Updating atm (with Homebrew, or the app's own update) updates this dashboard: when a new version is ready, a line at
   the bottom says so (_atm 0.48.0 is ready_). **Update** reloads the page, or in the app installs the new version and
@@ -26,16 +28,15 @@ Jump to: [your projects](#your-projects), [workspaces](#workspaces), [layouts an
 ## Workspaces
 
 A workspace is a set of projects you look at together, such as _Work_ and _Home_, each with its own icon and color.
-**default** is always there and can't be deleted; a project can be in several workspaces. All projects, New Tab's list
-and search cover the workspace shown.
+**default** is always there and can't be deleted; a project can be in several workspaces. The Projects section, All
+Projects and search cover the workspace shown.
 
-- **Switching:** in the atm app, the **Workspaces** menu, in either layout. Tab-focused, also the icons at the
-  sidebar's bottom: click one, or swipe sideways with two fingers on the sidebar; hover one to see what waits for you
-  there. With the sidebar hidden, its rail shows the current workspace's icon. In a browser, the switcher next to the
-  project chooser.
-- **Each workspace keeps its own tabs** in the app: switching shows the other workspace's tabs as you left them and
-  closes nothing. Tab-focused, pinned tabs belong to the workspace, so every window shows the same ones; open tabs
-  belong to the window.
+- **Switching:** in the atm app, the **Workspaces** menu, or the icons at the sidebar's bottom: click one, or swipe
+  sideways with two fingers on the sidebar; hover one to see what waits for you there. With the sidebar hidden, its
+  rail shows the current workspace's icon. In a browser, **Configure Workspaces…** in the project chooser.
+- **Each workspace keeps its own tabs** in the app: switching shows the other workspace's projects, and its pinned and
+  open tabs as you left them, and closes nothing. Pinned tabs belong to the workspace, so every window shows the same
+  ones; open tabs belong to the window.
 - **The Workspaces screen** lists every workspace and shows the selected one. Open it from the Workspaces menu,
   **Workspaces…** in the **⋯** menu, **+** after the sidebar's icons (a new workspace) or the
   right-click on an icon (**Edit**, **Move left / right**, **Delete**). There you can:
@@ -47,53 +48,45 @@ and search cover the workspace shown.
     whose folder is gone);
   - **Delete** a workspace (not default): its tabs close. Removing and deleting never touch a project's folder or tasks,
     nor the other workspaces it is in.
-- **A project's right-click** in the app (on New Tab's list, All projects' cards and a project's tab): **Add to
-  workspace ▸**, **Move to workspace ▸** and **Remove from <workspace>…**. New Tab's list ends with **Add project…**.
+- **A project's right-click** in the app (on its row in Projects, on All Projects' cards and on a project's tab):
+  **Add to workspace ▸**, **Move to workspace ▸** and **Remove from <workspace>…**.
 - **On the command line:** `atm workspace create`, `edit` (name, icon and color), `move`, `add-project`,
   `remove-project`, `projects` and `prune`.
 
-## Layouts and tabs in the app
+## The sidebar and tabs in the app
 
-The atm app has two layouts; choose one in **Settings ▸ Layout**. It applies at once, with the same tabs, and is
-kept. A browser always shows the project-focused one, without the app's tabs.
+The atm app keeps a sidebar, the window's full height, and gives the page the rest. A browser shows the same pages
+without the sidebar: its chevron menu lists the projects, and the browser's own tabs are its tabs.
 
-**Project-focused** (the default) is the browser's page in the app's window:
-
-- **The tabs** are in the title bar. Each shows one project, or **All projects**: the chevron next to its name
-  changes which, and the project's pages are tabs under it: **Overview**, **Inbox** (things you noted for later, with a
-  count of new ones), **Tasks**, **Code Reviews** (with a count of those waiting on you), **Documents** and
-  **Analysis**. All projects has Overview, Tasks, Code Reviews and Analysis.
-- **+** (or ⌘T) opens a tab on All projects. A task's details and a document open over the page.
-- **One tab per project:** a tab holds everything about its project. Opening a project that already has a tab, or
-  ⌘-clicking one of its tasks or reviews, goes to that tab. There is no pinning or freezing here: those are
-  tab-focused's, and its pinned tabs show here as ordinary tabs.
-
-**Tab-focused** puts the tabs in a sidebar, the window's full height, and gives the page the rest:
-
-- **New Tab** at the top opens a chooser: a project (or All projects) on the left, its pages on the right. The arrow
-  keys move, typing filters the projects, Enter opens.
+- **Projects** comes first: a row per project in the workspace, in your order, then **All Projects**, set apart,
+  when the workspace has more than one. Clicking a row shows that project with your tabs (below), on the tab it was last
+  on; ⌘1 to ⌘9 select the first nine rows. A row is always there: drag it, or press ⌥↑ and ⌥↓ on it, to change the
+  order, and its badge counts what waits for you in that project.
+- **A row keeps its project:** a link in its pages to a task, a review, a document or another project opens in a new
+  tab under **Open**, shown at once, and the row stays where it was. Moving between its tabs, its filters and search,
+  a popup, all stay in the row. A card's click opens the task's page as a new tab, or goes to it when it is open.
 - **Pinned** tabs come next, then the **Open** ones. Drag a row to reorder it, or between the two to pin or unpin it;
   × closes one. Open tabs close when the app quits; pinned ones come back.
+- **Freeze a tab** in Pinned or Open to keep it as it is, as a project's row is: click the snowflake beside it (shown
+  on hover), or right-click ▸ Freeze.
 - **The title bar** carries the tab's search, counts and actions, so the page starts right under it. A task and a
   document open as pages of their own in the tab; Back returns to where you were.
 - **Hidden** (the sidebar button, or View ▸ Show Sidebar), the sidebar leaves a thin rail of icons, each where its row
-  is (**+** for New Tab, **P** and **O** for Pinned and Open); point at it to see the whole sidebar over the page,
-  every row right over its icon.
-- **Freeze a tab** to keep it as it is: click the snowflake beside it (shown on hover), or right-click ▸ Freeze. In a
-  frozen tab, a link to a task, a review, a document or another project opens in a new tab, shown at once, and the
-  frozen tab stays where it was. What stays on its page changes it in place: its views (Board, List, Dependencies),
-  its filters and search, a popup. A project's board kept pinned and frozen is always one click away, with no ⌘-click
-  to remember.
+  is (a project's logo, or its key in its color; **P** and **O** for Pinned and Open); point at it to see the whole
+  sidebar over the page, every row right over its icon.
 - At the sidebar's bottom, the **workspaces** (above).
 
-In both layouts:
+And:
 
-- **A tab's title** says its project and page, such as _ATM - Tasks_ or _All - Code Reviews_; a review or a document
+- **A project's tabs** are the row along the top of its page: **Kanban** at first, and whichever others you turn on in
+  **Settings ▸ Header and tabs**, in your order (the views, below). With only one tab there is no tab bar: the page
+  starts right under the header. A link to a tab you haven't turned on still opens it, at the end of the row, with
+  **Add to my tabs** beside it.
+- **A tab's title** says its project and page, such as _ATM - Kanban_ or _All - Code Reviews_; a review or a document
   open in it names itself (_ATM - CR-134_).
 - **Each tab keeps its own history:** a link opens in the same tab, and Back and Forward (the arrows in the title bar,
-  ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background (project-focused, in its
-  project's tab when it has one); right-click offers Open in New Tab, Open in New Window and Copy Link.
-- **The same tabs in both:** switching layouts keeps your tabs and the one shown.
+  ⌘[ and ⌘]) walk that tab's pages. ⌘-click opens a link in a new tab in the background; right-click offers Open in
+  New Tab, Open in New Window and Copy Link.
 - **Each workspace has its own tabs** (above).
 - **Reopen a closed tab** with ⇧⌘T (File ▸ Reopen Closed Tab): the last one closed comes back where it was, with its
   history; again for the one before.
@@ -116,7 +109,7 @@ the top finds a setting by its name. Changes apply at once.
 - **Look** — the mode, the board (cards, sticky notes or hand-drawn), the color theme, or your own colors for each
   mode, and the chips task cards show, each as text or as a color.
 - **Documents** — how the document viewer shows a document: its style and text size, with a preview.
-- **Header and tabs** — which tabs a project and All projects show, in your order, and the header's Progress and
+- **Header and tabs** — which tabs a project and All Projects show, in your order, and the header's Progress and
   Activity pills: hidden, as information, or as buttons that open their details.
 - **Features** — turn off the parts of atm you don't use (the inbox, the timeline, the charts, workspaces…): their
   tabs, pills and menu items go. Nothing in your tasks changes, and agents work as before.
@@ -127,29 +120,33 @@ Your choices are kept by atm, so they follow you to the app and every browser.
 
 ## Views
 
-A project's pages, as the sidebar's items (or a browser's tabs) name them:
+A project's views, each a tab of its own (turn them on and order them in **Settings ▸ Header and tabs**). A project
+opens on its first tab, Kanban unless you move another before it:
 
+- **Kanban** — a column per status. To Do shows which tasks are ready and which one the loop takes next. Group the
+  board by sprint, or show skipped tasks, with the options above it.
+- **Task List** — every task as a row, grouped and sorted as you choose.
+- **Dependencies** — tasks as boxes, in the order their dependencies allow. Drag to move, use the buttons or
+  Ctrl/⌘ + scroll to zoom. Click a task for its details.
 - **Overview** — the project at a glance: its active sprint, the sprints planned and closed lately, and its tasks by
-  status. Each sprint and count opens the board or the list on it. A project opens here.
+  status. Each sprint and count opens the board or the list on it.
 - **Inbox** — what you noted for later. Add a line in the box at its top; an agent sorts the items into tasks with you
   (`/atm-triage-inbox`). An item another project's agent left for you says where it came from.
-- **Tasks**, in three views:
-  - **Board** — a column per status. To Do shows which tasks are ready and which one the loop takes next. Group the
-    board by sprint, or show skipped tasks, with the options above it.
-  - **List** — every task as a row, grouped and sorted as you choose.
-  - **Dependencies** — tasks as boxes, in the order their dependencies allow. Drag to move, use the buttons or
-    Ctrl/⌘ + scroll to zoom. Click a task for its details.
 - **Code Reviews** — the project's reviews, those waiting on you first; a review opens with its overview, its diffs and
   its comments. What you write in a review (a comment, a reply, the summary) is kept as a draft as you type, so closing
   the tab loses nothing: it is back in its box the next time you open the review. Only what you send counts.
 - **Documents** — the project's documents, as a tree or the most recently changed first, with a search; a click opens
   one in the document viewer.
-- **Analysis**, in two views:
-  - **Progress** — each sprint's progress and an estimate of the agent work left, a burndown chart, and how busy the
-    agents have been.
-  - **Agents** — who worked on what, and when: a lane per agent (🤖) or person (👤), with a bar per task. A green mark
-    at the end of a bar means someone else completed it, usually a reviewer approving it. Zoom and move the time
-    range, or tick **Live** to follow the current time.
+- **Timeline** — the project's history and what's planned on one time axis: its sprints and releases, and the tasks
+  done in them.
+- **Progress** — each sprint's progress and an estimate of the agent work left, a burndown chart, and how busy the
+  agents have been.
+- **Agents** — who worked on what, and when: a lane per agent (🤖) or person (👤), with a bar per task. A green mark
+  at the end of a bar means someone else completed it, usually a reviewer approving it. Zoom and move the time range,
+  or tick **Live** to follow the current time.
+
+**All Projects** has the same views across every project: Overview (the project cards), the **Omniboard** (every
+project's Kanban in one), Task List, Code Reviews, Timeline, Progress and Agents.
 
 ## Filters and search
 

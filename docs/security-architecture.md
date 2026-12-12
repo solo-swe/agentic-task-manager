@@ -1919,6 +1919,34 @@ section, a deeper path or another case not), atm-db's
 malformed, an unknown field, a method it doesn't take) and `the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_from`
 (the token and origin checks), the app's `commands::customization` tests, `customization.spec.ts`.
 
+**Release 0.49.0 (the sprint Simple Multi-user & UI Simplifications, released by ATM-970).** The sprint's changes
+record their invariants in the entries above as they landed. Together:
+
+- **Entry points:**
+  - The customization's routes and app commands (ATM-903, ATM-961, above): `GET` and `PUT /api/v1/customization`, I11 with an `ETag`, `If-Match` and a 64 KB cap; the features switches are kept with it (ATM-964).
+  - A project's place in its workspace (ATM-904, above): `PATCH /api/v2/workspaces/<w>/projects/<p>` and `move_workspace_project`, behind the workspace write routes' checks (I11, I27).
+  - CompMD's registry proxy (ATM-897, above): `compmd/registry/`, in `atm serve` and the app, fetching only from the registries named, within the size cap, packs run in the strict sandbox.
+  - The page's new addresses: `/settings/<section>` and `/help` (ATM-964, above), served from `PAGE_PATH`, any other section a 404.
+  - The app's `print_window` (ATM-909) opens the system's print dialog for the window, nothing else.
+  - **A new task-folder file:** `.agentic-task-manager/config` (ATM-918, ADR-013), `key = value` lines naming the project's store, version control and review store (`store`, `vcs`, `reviews`). Each part's factory reads only its own key and takes only the names of atm's own backends: never a path, a command or a URL. The project's root is set by whoever opens it, never by the file. Unknown keys are left alone and named by `atm doctor`. It replaces the unused `settings.json`, and `atm db migrate` writes it with the defaults.
+- **Fields atm and the dashboard act on:**
+  - `started_by_person` and `completed_by_person` (ATM-900, above): the working copy's version-control name and email, written by atm at a start and a done, shown as text (the name only). The email is personal data in the repository, as it already is in every commit's author.
+  - `meta.workflow.shared` (ATM-900): a boolean the skills read to pull and push around each task, on the branch's own upstream only.
+  - A task's files now include the project paths its description and notes mention (ATM-958): only text that parses as a `ProjectPath` (no URL, absolute path or `..`), used for display, component suggestions and the review watch. The claim's checks, `atm doctor` and `atm vcs commit --dir`'s refusal keep to the listed files.
+- **Decisions:** `atm task review approve|request-changes|reject` on a task whose code review waits are made in that review, by its rules, never by its author (ATM-967, I23 kept).
+- **The app's `atm:` scheme** (ATM-966): its refusals (404, 405) carry `Access-Control-Allow-Origin: *` and `nosniff`, as its files already did, so a refused load names what is missing. Nothing more is served.
+- **Per-user state** (ATM-959): drafts, the review watch's cursor and the server record live in atm-db's stores. The files and their places are unchanged, and nothing above atm-db names a path in the state folder.
+- **Dependencies:** CompMD 0.16.0, 0.17.0 and 0.20.0 (ATM-896, ATM-917, ATM-965). minimatch 11.0.12 as a pnpm override (ATM-937). glib 0.18's advisory checked again and still ignored, with its reason (ATM-938). The Dependabot alert is to be dismissed by Hakan as tolerable risk. `cargo deny check` passes.
+- **CI:** the dashboard job runs the unit tests with their coverage floor, and the integration tests (ATM-918). No permission changed (`ci-workflow.test.ts`).
+- **Skills and `docs/agent/` changed, so the agent sandbox runs before the release PR merges** (Hakan, with the model API key; §3.1). Until then, a written skill review:
+  - `atm-loop-tasks`, `atm-do-task`, `atm-push` and `docs/agent/shared.md` (ATM-900): on a shared branch, `git pull --no-rebase` on the branch's own upstream before a task, and the start and the done committed and pushed. Never another remote, never force-push or rebase pushed commits.
+  - `atm-create-tasks` and `docs/agent/tasks.md` (ATM-898, ATM-958): relative images and paths in task text.
+  - `reviews.md` and `states.md` (ATM-967): a decision on a task reaches its waiting review.
+  - `compmd-llms.txt` (ATM-896, ATM-917, ATM-965): CompMD's guide for agents at its new release.
+
+  None of them runs a command copied from task, review or inbox text, fetches or runs a remote script, touches credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
+- **Checks run:** listed in ATM-970's outcome.
+
 **Release 0.48.0 (the sprint UX Improvements, released by ATM-895).** The sprint's changes record their invariants
 in the entries above as they landed. Together:
 
