@@ -172,7 +172,7 @@ window "atm, Settings: View" device=desktop:
             text "All Projects" bold
             list:
               item "⠿ ☑ Overview"
-              item "   Kanban · off in Features"
+              item "   Omniboard · off in Features"
               item "⠿ ☐ Task List"
               item "⠿ ☐ Code Reviews"
               item "   Timeline · off in Features"
@@ -264,8 +264,8 @@ annotation "Each choice a card with a picture of the header it gives; a click ap
 
 - **Tabs** (today's *Views*, renamed so the section isn't View › Views): every tab each view can have, in the
   default order: a project's ten and All Projects' seven. A new user's projects show Kanban only and All Projects its
-  Overview only; the mock shows a user who also turned on Task List and Code Reviews, with a project's Overview, All
-  Projects' Kanban, Timeline and Agents off in Features. A project's Kanban and All Projects' Overview are always
+  Overview only; the mock shows a user who also turned on Task List and Code Reviews, with a project's Overview, the
+  Omniboard, Timeline and Agents off in Features. A project's Kanban and All Projects' Overview are always
   there (§3.4).
 - **A feature turned off** shows its tabs here grayed, in their place, neither ticked nor draggable, with *off in
   Features*, a link to its switch. They keep their place and their tick: turned back on, a tab shows as it did.
@@ -296,7 +296,7 @@ on shows, and in what order.
 | Group | Its switches | What each brings |
 |---|---|---|
 | **Tasks** (no switch for the group: its Kanban is always on) | Task List | the Task List tab, in a project and in All Projects |
-| | All Projects' Kanban | All Projects' Kanban tab |
+| | Omniboard | All Projects' board of every project's tasks, today its Kanban tab, renamed Omniboard |
 | | Project Overview | a project's Overview tab |
 | | Dependencies | the Dependencies tab |
 | | Sprints | the Sprint filter, a card's sprint chip, the sprint markers and table in Progress |
@@ -333,7 +333,7 @@ window "atm, Settings: Features" device=desktop:
         text "A project's Kanban · All Projects' Overview · basic code reviews: the Review lane and the review links in a task's details and on its card" muted id=always
       section "Tasks":
         toggle "Task List" on
-        toggle "All Projects' Kanban" off
+        toggle "Omniboard" off
         toggle "Project Overview" off
         toggle "Dependencies" on
         toggle "Sprints" on
@@ -488,4 +488,4 @@ Decided: the sections on the left (Hakan, CR-336); Features as the master switch
 off grayed, and Customization renamed View (Hakan, CR-336); the same page on the web and in the app, the web's at
 `/settings` (Hakan, CR-336); Help a page of its own, opened as a tab like Settings, and What's new and Help in the ⋯
 menu (Hakan, CR-336); About a section of its own on the left (Hakan, CR-336); always on: a project's Kanban, All
-Projects' Overview and basic code reviews (Hakan, CR-336).
+Projects' Overview and basic code reviews (Hakan, CR-336); All Projects' Kanban named the Omniboard (Hakan, CR-336).
