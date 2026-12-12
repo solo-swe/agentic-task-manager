@@ -2,12 +2,12 @@
 id = "01a268b2-98cb-7150-8e88-fe5b2caae6ed"
 number = 339
 title = "A task’s decision reaches its open code review, and doctor names reviews left open"
-status = "open"
+status = "approved"
 tasks = ["ATM-967"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-12T05:21:04Z
-updated = 2026-12-12T05:21:04Z
+updated = 2026-12-12T05:22:42Z
 +++
 
 Closes the state machine's hole 2 (docs/task-review-state-machine.md §6.3) and adds the §6.4 check for reviews already left open.
