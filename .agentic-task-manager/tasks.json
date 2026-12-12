@@ -11746,15 +11746,15 @@
       "description": "In Customization (per person): which chips task cards show (labels, components, priority, kind), in which order, and how each shows: as text, or as color. Default: priority only.\n\n## Tests\nUnit tests for the preference (defaults, each chip, order, text or color), component tests for the card with each setting, the Kanban e2e specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-12T05:08:07Z",
+      "updated_at": "2026-12-12T07:49:18Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11774,6 +11774,10 @@
         {
           "id": "01a265be-0c63-75f1-be2d-5f52521ca5ca",
           "ref": "CR-330"
+        },
+        {
+          "id": "01a2693a-297f-7597-b8c3-5c8403c4f25c",
+          "ref": "CR-340"
         }
       ],
       "notes": [
@@ -11788,6 +11792,18 @@
           "kind": "rejection",
           "text": "CR-330 round 1: 1 open comment",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T07:49:09Z",
+          "kind": "review",
+          "text": "CR-340: Settings and Help as pages, and the task cards’ chips in Look",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T07:49:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-340 (round 1)",
+          "by": "Hakan Serce"
         }
       ],
       "reviews": [
@@ -11796,7 +11812,10 @@
           "to": "2026-12-12T04:59:23Z",
           "outcome": "changes_requested"
         }
-      ]
+      ],
+      "review_requested_at": "2026-12-12T07:49:09Z",
+      "review_state": "approved",
+      "reviewed_at": "2026-12-12T07:49:18Z"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0e70c94259",
@@ -15745,15 +15764,15 @@
       "description": "Asked by Hakan (2026-12-11): Settings and Customization become **one full tab**, properly laid out, instead of the ⋯ popup (the web app), the sheet (the app) and the Customization dialog.\n\n## What stays small\n- A small menu keeps the **mode switch** (Dark | Light | System) and a **Settings…** item.\n- Settings… opens the Settings page as a tab: in the app, a tab in Open (or the one already open); on the web, the page at its own address.\n\n## The Settings page\nEverything else, in one screen with **sections**, and tabs inside it where a section needs room:\n- **Look:** theme, mode, the document style and text size.\n- **Notifications:** what needs you, on the app's icon and as notifications (the app).\n- **Customization:** the views and their tabs, task cards' chips, the pills, Show everything and Back to the defaults (today's Customization dialog, ATM-903, ATM-905, ATM-906).\n- **Features:** enabling and disabling features.\n- The rest of today's settings: auto-refresh on the web, About, the version.\n\n## Start with a UI mock\nA wireframe of the page in the design doc (`docs/ui-simplification-design.md`, or a short design doc of its own), with the small menu and the page's sections. It is reviewed with the user before any code.\n\n## Then\n- The page's address (a route, `lib/address.ts`), and how it opens and stays a single tab in the app.\n- The ⋯ menu and the app's Settings… (⌘,) open it.\n- The Customization dialog and the settings sheet go.\n\n## Tests\n- Unit and component tests for the page's sections and the small menu.\n- e2e: Settings… opens the tab, each section changes what it says, and the mode switch stays in the menu.\n- Screenshots regenerated in the release task.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [
         "01a264dc-5fa5-71c1-9cc8-ee299b4837b6"
       ],
       "files": [],
       "created_at": "2026-12-11T22:51:42Z",
-      "updated_at": "2026-12-12T07:42:29Z",
+      "updated_at": "2026-12-12T07:49:18Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -15762,7 +15781,7 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 964,
-      "commit": "2a49f81becb072f21c698a657cb3b8e31cfeae58",
+      "commit": "330aa44e9c2d38e08848fe7947858680e82e0167",
       "notes": [
         {
           "at": "2026-12-11T23:24:43Z",
@@ -15793,6 +15812,18 @@
           "kind": "note",
           "text": "Mock approved in CR-336 (round 13). Implementation waits on ATM-961, still in review as CR-335. Build it from docs/settings-page-design.md.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T07:49:09Z",
+          "kind": "review",
+          "text": "CR-340: Settings and Help as pages, and the task cards’ chips in Look",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T07:49:18Z",
+          "kind": "note",
+          "text": "Approved: in CR-340 (round 1)",
+          "by": "Hakan Serce"
         }
       ],
       "started_at": "2026-12-12T04:31:50Z",
@@ -15801,6 +15832,10 @@
         {
           "id": "01a2676c-3401-7509-98c9-992402283ee3",
           "ref": "CR-336"
+        },
+        {
+          "id": "01a2693a-297f-7597-b8c3-5c8403c4f25c",
+          "ref": "CR-340"
         }
       ],
       "reviews": [
@@ -15809,7 +15844,10 @@
           "to": "2026-12-12T04:31:15Z",
           "outcome": "approved"
         }
-      ]
+      ],
+      "review_requested_at": "2026-12-12T07:49:09Z",
+      "review_state": "approved",
+      "reviewed_at": "2026-12-12T07:49:18Z"
     },
     {
       "id": "01a26772-25fe-702b-9f99-f3d00a8b39d0",

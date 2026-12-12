@@ -7,7 +7,7 @@ tasks = ["ATM-905"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T15:34:43Z
-updated = 2026-12-12T05:05:45Z
+updated = 2026-12-12T07:49:15Z
 +++
 
 Customization's **Task cards** (docs/ui-simplification-design.md §5.2): which of a task's priority, kind, labels and components its cards show, in which order, and each as text or as color.
