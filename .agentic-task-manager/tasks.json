@@ -17185,7 +17185,7 @@
       "description": "On Windows, the dashboard server (started with no console, `crates/atm-fs/src/processes/start.rs`) and the Tauri app (a GUI program) open a console window for every git they run: git is a console program, and Windows gives one started from a program without a console a new window of its own. A refresh runs git several times, so windows flash continuously (ATM-IN-53). CI can't see it: its tests run in a console, which git shares.\n\n## Change\n- `SystemGit` (`crates/atm-fs/src/git/system.rs`), the one place atm starts git, sets `CREATE_NO_WINDOW` (`0x0800_0000`) on Windows.\n- A repository check (`dashboard/tests/checks/`) fails when a non-test Rust file starts a process (`Command::new`) without setting Windows creation flags, so a new place can't bring the windows back.\n\n## Check\nOn Windows: open the dashboard and the app, refresh, and see no console window open.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-fs/src/git/system.rs",
@@ -17193,7 +17193,7 @@
         "CHANGELOG.md"
       ],
       "created_at": "2026-12-12T22:37:40Z",
-      "updated_at": "2026-12-12T22:38:36Z",
+      "updated_at": "2026-12-12T22:39:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17208,7 +17208,24 @@
         "IN-53"
       ],
       "started_at": "2026-12-12T22:38:36Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "c6d5029361c0bd1e8d1f28bc8c6affd3577d1544",
+      "code_reviews": [
+        {
+          "id": "01a26c69-8b5f-738f-ae15-8eda45921e95",
+          "ref": "CR-347"
+        }
+      ],
+      "review_requested_at": "2026-12-12T22:39:46Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-12T22:39:46Z",
+          "kind": "review",
+          "text": "CR-347: Git runs without a console window on Windows",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }

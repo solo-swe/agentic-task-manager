@@ -1,0 +1,27 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "range",
+    "base": "fda1f52c5ebfdb3ba89dd83a2c9af5b6c8e8d72a",
+    "head": "c6d5029361c0bd1e8d1f28bc8c6affd3577d1544"
+  },
+  "files": [
+    {
+      "path": "CHANGELOG.md",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "crates/atm-fs/src/git/system.rs",
+      "status": "modified",
+      "binary": false
+    },
+    {
+      "path": "dashboard/tests/checks/no-console-windows.test.ts",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-12T22:39:46Z"
+}
