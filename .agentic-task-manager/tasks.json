@@ -1816,8 +1816,17 @@
       },
       {
         "id": "Advanced Multi-user",
-        "state": "planned",
-        "goal": "Assignment, ownership, pods, several active sprints and the cross-machine signal (ADR-011, ADR-012)"
+        "state": "closed",
+        "goal": "Assignment, ownership, pods, several active sprints and the cross-machine signal (ADR-011, ADR-012)",
+        "end": "2026-12-12T10:39:21Z",
+        "report": {
+          "done": [],
+          "carried": [
+            "01a2342f-044e-7670-ac47-1bebc6f670b2"
+          ],
+          "added": [],
+          "to": "backlog"
+        }
       },
       {
         "id": "Mobile Apps",
@@ -1860,13 +1869,26 @@
       },
       {
         "id": "Gamification",
-        "state": "planned",
-        "goal": "atm opens up with what a user uses: levels, progress and next steps, and the Help, the first run and the hints that follow them"
+        "state": "closed",
+        "goal": "atm opens up with what a user uses: levels, progress and next steps, and the Help, the first run and the hints that follow them",
+        "end": "2026-12-12T10:39:21Z",
+        "report": {
+          "done": [],
+          "carried": [
+            "01a23b6d-bf82-77b7-afb4-fcfb296d5407"
+          ],
+          "added": [],
+          "to": "backlog"
+        }
       },
       {
         "id": "Code Reviews That Work",
         "state": "planned",
         "goal": "Review rounds record exactly what changed, the review page is steady and fast, and nothing typed is lost"
+      },
+      {
+        "id": "ATM 1.0.0 Release",
+        "state": "planned"
       }
     ],
     "releases": [
@@ -2382,7 +2404,7 @@
       "description": "Each side of a review's file (`documents?path=&at=`) costs atm about 75 ms even for a small file, measured on CompMD's CR-1 (`docs/review-performance.md`, *CR-1 itself*): the project is opened again and git is started about five times (resolve the revision, find the blob, check the ignore rules, read it). A review of 160 sides is 12 s of atm's work.\n\n## Change\n- `crates/atm-docs/src/lib.rs` `read_document_at`: one `git cat-file --batch` for the revision's type and the blob (in atm-vcs, the only crate that starts git, I24).\n- `crates/atm-lib/src/workspaces.rs` `Member::document_at`: the project as opened once per request, not again for its repository.\n- Measure again with `dashboard/tests/e2e/real-review.spec.ts`.\n\nDone when a side of a small file takes under 20 ms.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "crates/atm-docs/src/lib.rs",
@@ -2390,10 +2412,19 @@
         "crates/atm-lib/src/workspaces.rs"
       ],
       "created_at": "2026-11-18T05:31:21Z",
-      "updated_at": "2026-11-18T05:31:21Z",
+      "updated_at": "2026-12-12T10:47:23Z",
       "created_by": "claude:0f56a916",
-      "updated_by": "claude:0f56a916",
-      "number": 602
+      "updated_by": "claude:04883633",
+      "number": 602,
+      "skipped_at": "2026-12-12T10:47:23Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:47:23Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Written against code ATM-918 rewrote. Review speed is now ATM-982.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a1ed23-6191-76ce-bb12-16332b9f42b6",
@@ -2406,17 +2437,26 @@
       "description": "Proposal 6 of `docs/review-performance.md`: the review's page sends every file's patch at once (CompMD's CR-1: 324 KB in 46 ms, so not needed for it). A review of thousands of files (a lock file, generated code) would be megabytes. Past a threshold (say 2 MB or 500 files), the page gets the file list first and each file's patch as its card nears the view.\n\n## Change\n- `crates/atm-lib/src/review_pages.rs` and the reviews route: the list without patches past the threshold, and a file's patch on its own.\n- The dashboard asks for a file's patch when its card is made.\n\n## Tests\nA review past the threshold: the list first, a patch per file asked; under it, as now.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/review_pages.rs",
         "dashboard/src/lib/review-data.ts"
       ],
       "created_at": "2026-11-18T05:31:21Z",
-      "updated_at": "2026-11-18T05:31:21Z",
+      "updated_at": "2026-12-12T10:47:23Z",
       "created_by": "claude:0f56a916",
-      "updated_by": "claude:0f56a916",
-      "number": 603
+      "updated_by": "claude:04883633",
+      "number": 603,
+      "skipped_at": "2026-12-12T10:47:23Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:47:23Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Not needed: the measurement it came from showed a full review page loads fast enough.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a1f085-5db5-7457-84cd-64c4ee4ab844",
@@ -2473,18 +2513,27 @@
       "description": "The rest of ATM-682 (CR-129), from the audit's repetition list ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported)). No behaviour change; the CLI suite is the check. Done in one run, one piece per commit (the retrospective: a task in pieces between other tasks mixes their commits into its review).\n\n## Pieces\n- **Open as the actor:** 38 `agent: Option<String>` fields and 17 `agent_identity` calls. A flattened `#[derive(Args)] struct As { agent: Option<String> }` with `fn open(&self, cwd) -> Result<Project>`. Keep `check_named` (ATM-660) in `main`, where it covers every command.\n- **JSON or text:** 92 `if ctx.json` branches. A `trait Shown { fn json(&self) -> Value; fn lines(&self) -> Vec<String>; }` and one `show(ctx, &out)`; move the commands group by group.\n- **The other dry runs:** the sites ATM-682 left (`release`, `component`, `vcs`, `db`, `claim`, `maintenance`) through `Context::dry`, each after the command has checked and found what it changes (audit C17), with a scenario where a dry run refuses what the real run would.\n\n## Tests\nThe CLI suite unchanged, plus the dry-run scenarios.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands.rs",
         "crates/atm-cli/src/main.rs"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-11-23T22:20:58Z",
+      "updated_at": "2026-12-12T10:47:23Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "review": "async",
-      "number": 743
+      "number": 743,
+      "skipped_at": "2026-12-12T10:47:23Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:47:23Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). ATM-918 reworked the CLI layer, and the next audit finds what is still repeated.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9454f271d96",
@@ -2499,7 +2548,7 @@
       "description": "The rest of ATM-682 (CR-129) for the server and the app ([the report](docs/codebase-audit-2026-11.md#repetition-and-abstractions-reported-1)). No behaviour change.\n\n## Pieces\n- **A `Member { project, stamp }` held for a request:** a document GET opens the project once, not four times (measure before and after with the large-file benchmark, `tests/scripts/bench.mjs`).\n- **`change::<Body, Out>(made, body, op)`** for the eleven review change handlers in `crates/atm-api/src/routes/reviews.rs`; one `json_of`; one `conditional(request, tag, headers, load)`; `off_workers(f)`.\n- **The app's one command list** generating `build.rs`'s manifest and `capabilities/main.json`, so a command added in one place can't be missing from another (a test that compares them first).\n\n## Tests\nThe routes' unit tests with their fakes, the app's tests, the CLI suite's serve tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "crates/atm-api/src/routes.rs",
@@ -2508,11 +2557,20 @@
         "app/src-tauri/capabilities/main.json"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-11-23T22:20:58Z",
+      "updated_at": "2026-12-12T10:47:24Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "review": "async",
-      "number": 744
+      "number": 744,
+      "skipped_at": "2026-12-12T10:47:24Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:47:24Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). ATM-918 reworked the server and the runtime, and the next audit finds what is still repeated.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a9467398cf03",
@@ -2555,15 +2613,15 @@
       "description": "From the Audit and tabs retrospective (ATM-726). Each permission prompt stalls an unattended loop until Hakan is back, and each denial costs a round trip. Look at `.claude/settings.json` (project) and propose rules and hooks that make the safe forms just work and the unsafe ones fail fast with a message saying what to do instead. A change to permission settings is Hakan's to make: propose it in the task's review, apply it on his yes.\n\n## What happened (examples to design against)\n- **Compound commands prompted:** `cmd1 && cmd2`, `cmd ; cmd`, `cmd | grep …`, `cmd > file 2>&1`, `VAR=x cmd`, `cd dir && cmd`, `$(…)`. Plain single commands didn't.\n- **A quoted pattern read as shell syntax:** `grep -n -E \"project_tasks|\\| \\`GET …/tasks\" docs/x.md` (backticks and `|` inside the quotes) was rejected; `grep -n project_tasks docs/x.md` wasn't.\n- **Interpreters and in-place edits:** a `python` call, `node -e \"…writeFileSync…\"`, `perl -0pi -e`, `sed -i`, `cat >> file <<EOF` were rejected; Read/Edit/Write were the way.\n- **Forms the allow list doesn't have:** the agent ran `pnpm --dir dashboard exec vitest …`, `pnpm --dir dashboard run build`, `pnpm --dir dashboard exec playwright test …` and `node --test tests/scripts/…` all session; the list allows `pnpm exec vitest *` and `node tests/scripts/run.mjs *` but not these.\n- **`gh` with filters:** `gh api … --jq '…'` prompted; plain `gh api …`, `gh pr checks`, `gh run list` didn't.\n- **Paths outside the project:** `ls ~/.claude`, `curl -o /dev/null …` prompted.\n- **The auto-mode classifier** (not the settings) denied `atm task review approve` (oversight) and one `gh secret delete` (destructive) even on Hakan's word: note these, as settings may not be the fix.\n\n## To propose\n- Allow rules for the forms above that are read-only or test-only, as exact as the existing ones (never `Bash(node *)` or `Bash(pnpm run *)`).\n- A `PreToolUse` hook on `Bash` that refuses a compound command or an interpreter one-liner with a message naming the plain form (one command per call; Read/Edit/Write for files), so the agent corrects itself instead of waiting on a prompt. Pipe-test it before writing it (the update-config skill's steps).\n- What to keep as it is (the deny list of cat/head/tail/sed/awk/cd).\n\n## Tests\nThe hook pipe-tested with a compound and a plain command; each new allow rule tried once.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         ".claude/settings.json"
       ],
       "created_at": "2026-11-23T22:20:58Z",
-      "updated_at": "2026-11-24T17:37:40Z",
+      "updated_at": "2026-12-12T10:47:23Z",
       "created_by": "Hakan Serce",
-      "updated_by": "claude:ba530ebb",
+      "updated_by": "claude:04883633",
       "review": "async",
       "with": "user",
       "number": 746,
@@ -2592,6 +2650,12 @@
           "kind": "rejection",
           "text": "Moved to the backlog at Hakan's request; the proposal stays in CR-159 for later.",
           "by": "claude:ba530ebb"
+        },
+        {
+          "at": "2026-12-12T10:47:23Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). A shell hook already refuses compound commands and names the plain form, and harness rules are part of ATM-977. CR-159 keeps the old proposal.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -2607,7 +2671,8 @@
           "to": "2026-11-24T15:22:14Z",
           "by": "claude:ba530ebb"
         }
-      ]
+      ],
+      "skipped_at": "2026-12-12T10:47:23Z"
     },
     {
       "id": "01a20a7f-82f6-7703-ac29-a948c68b0fac",
@@ -3612,9 +3677,9 @@
         "docs/feature-hints-design.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-12-03T17:08:25Z",
+      "updated_at": "2026-12-12T10:39:20Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "review": "async",
       "with": "user",
       "number": 793,
@@ -3632,10 +3697,15 @@
         },
         {
           "sprint": "Gamification",
-          "from": "2026-12-03T17:08:25Z"
+          "from": "2026-12-03T17:08:25Z",
+          "to": "2026-12-12T10:39:20Z"
+        },
+        {
+          "sprint": "ATM 1.0.0 Release",
+          "from": "2026-12-12T10:39:20Z"
         }
       ],
-      "sprint": "Gamification",
+      "sprint": "ATM 1.0.0 Release",
       "notes": [
         {
           "at": "2026-12-03T17:00:38Z",
@@ -4171,15 +4241,15 @@
       "description": "The document viewer should render through the same part as CompMD's editor preview (inbox IN-17), `@compmd/devtools` (published, 0.11.0), keeping what atm built on top (the gutter's line numbers, the TOC, links into the viewer, themes and fonts, the review page's rendered side).\n\n## Do\nRead the published package (its README and types, never a local CompMD checkout), compare it with `DocumentViewer.svelte` and `CompMd.svelte`, and write what switching takes: what it gives, what atm keeps, what it costs (size, CSP, both hosts). Propose the tasks, or a request in CompMD's inbox if the page part isn't reusable as is. No code changes.\n\n## Punted to the backlog (Hakan, CR-199 c6, 2026-11-30)\nThe spike ran devtools in atm's page; its results are in [the spike](docs/viewer-on-devtools-spike.md) (e2b6ad0). Hakan's word on them:\n- Mermaid and the other components draw fine with the editor plugins and with devtools on CompMD's website. So W121 (\"no default export to mount\") is **not a CompMD bug**, but most likely how the spike used devtools.\n- He wants to dig into that himself, later. Until then nothing goes to CompMD's inbox.\n- When this comes back: start from why Mermaid failed in the spike, then recheck the other four requirements (a page-only mount with the Inspector behind a right-click item, the `View` on the handle, atm's styles reaching the page, a tree hook before rendering).\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "docs/viewer-on-devtools-spike.md"
       ],
       "created_at": "2026-11-27T23:57:44Z",
-      "updated_at": "2026-12-01T00:37:16Z",
+      "updated_at": "2026-12-12T10:47:15Z",
       "created_by": "claude:1638838a",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "review": "async",
       "number": 800,
       "components": [
@@ -4220,6 +4290,12 @@
           "kind": "handoff",
           "text": "Punted to the backlog (CR-199 c6). W121 is likely how the spike called devtools, not a CompMD bug. Hakan digs into it later. Start there when it comes back. The description has the summary.",
           "by": "claude:c8e6a7cf"
+        },
+        {
+          "at": "2026-12-12T10:47:15Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). The spike and its findings stay in docs/viewer-on-devtools-spike.md.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -4240,7 +4316,8 @@
         "number": 65,
         "url": "https://github.com/solo-swe/agentic-task-manager/pull/65"
       },
-      "merged_at": "2026-12-01T00:35:40Z"
+      "merged_at": "2026-12-01T00:35:40Z",
+      "skipped_at": "2026-12-12T10:47:15Z"
     },
     {
       "id": "01a21f79-ee35-7546-b2dc-bf650e491e3f",
@@ -7198,9 +7275,9 @@
         "docs/adr/ADR-012-atm-changes-for-multi-user-workflows.md"
       ],
       "created_at": "2026-12-02T00:37:06Z",
-      "updated_at": "2026-12-06T20:08:05Z",
+      "updated_at": "2026-12-12T10:39:21Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Workspaces and Designs",
@@ -7214,10 +7291,10 @@
         },
         {
           "sprint": "Advanced Multi-user",
-          "from": "2026-12-06T20:06:50Z"
+          "from": "2026-12-06T20:06:50Z",
+          "to": "2026-12-12T10:39:21Z"
         }
       ],
-      "sprint": "Advanced Multi-user",
       "review": "async",
       "number": 838,
       "code_reviews": [
@@ -9618,18 +9695,16 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [
-        "01a23b6d-bf82-77b7-afb4-fcfb296d5407"
-      ],
+      "dependencies": [],
       "files": [
         "docs/help.md",
         "dashboard/src/lib/dialogs/HelpDialog.svelte",
         "docs/help-overhaul-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-04T10:07:20Z",
+      "updated_at": "2026-12-12T10:47:15Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "number": 881,
       "components": [
         "docs"
@@ -9642,10 +9717,15 @@
         },
         {
           "sprint": "Gamification",
-          "from": "2026-12-03T17:08:25Z"
+          "from": "2026-12-03T17:08:25Z",
+          "to": "2026-12-12T10:39:20Z"
+        },
+        {
+          "sprint": "ATM 1.0.0 Release",
+          "from": "2026-12-12T10:39:20Z"
         }
       ],
-      "sprint": "Gamification",
+      "sprint": "ATM 1.0.0 Release",
       "code_reviews": [
         {
           "id": "01a23b39-8ba5-7303-9e67-2735749cea4a",
@@ -9700,16 +9780,15 @@
       "use_cases": [],
       "status": "todo",
       "dependencies": [
-        "01a23b6d-bf82-77b7-afb4-fcfb296d5407",
         "01a24d02-b6c2-7629-9492-cf09bcc841df"
       ],
       "files": [
         "docs/oobe-design.md"
       ],
       "created_at": "2026-12-03T01:17:20Z",
-      "updated_at": "2026-12-06T20:19:35Z",
+      "updated_at": "2026-12-12T10:47:15Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:c8e6a7cf",
+      "updated_by": "claude:04883633",
       "number": 882,
       "sprint_history": [
         {
@@ -9719,10 +9798,15 @@
         },
         {
           "sprint": "Gamification",
-          "from": "2026-12-03T17:08:25Z"
+          "from": "2026-12-03T17:08:25Z",
+          "to": "2026-12-12T10:39:20Z"
+        },
+        {
+          "sprint": "ATM 1.0.0 Release",
+          "from": "2026-12-12T10:39:20Z"
         }
       ],
-      "sprint": "Gamification",
+      "sprint": "ATM 1.0.0 Release",
       "commit": "d64b48a71aeb3c4678a1c9af344cd9984e3d923d",
       "code_reviews": [
         {
@@ -10242,9 +10326,9 @@
         "docs/gamification-design.md"
       ],
       "created_at": "2026-12-03T10:22:57Z",
-      "updated_at": "2026-12-06T22:42:57Z",
+      "updated_at": "2026-12-12T10:47:15Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "UX Improvements",
@@ -10253,10 +10337,10 @@
         },
         {
           "sprint": "Gamification",
-          "from": "2026-12-03T17:08:25Z"
+          "from": "2026-12-03T17:08:25Z",
+          "to": "2026-12-12T10:39:21Z"
         }
       ],
-      "sprint": "Gamification",
       "review": "async",
       "related": [
         "01a2397a-375d-71c8-ae49-3e0be0cc2361",
@@ -10291,6 +10375,12 @@
           "kind": "note",
           "text": "From CR-279 (Ebru, confused about what a workspace is for): consider whether workspaces should show at all before someone has many projects, e.g. opened by a level rather than shown from the start.",
           "by": "claude:04f0ee31"
+        },
+        {
+          "at": "2026-12-12T10:47:15Z",
+          "kind": "note",
+          "text": "Hakan, 2026-12-12: kept in the backlog, but not a main part of the app’s UX. The Help (ATM-881), the first run (ATM-882) and the hints (ATM-793) no longer wait for it.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -12349,19 +12439,28 @@
       "description": "An idea from CR-279 (Ebru): after the tabs (ATM-903), let people customize the layout itself: where the sidebar, the header, the search and the pills go, what is shown or hidden, perhaps how dense the page is. `docs/ui-simplification-design.md` §5.1 leaves it out of the first iteration.\n\n## To do\nExplore what people would change and whether it is worth the settings it adds; write a short proposal (`docs/layout-customization-proposal.md`) for review, or close this as not needed.\n\n## Tests\nThe proposal's review.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "docs/layout-customization-proposal.md"
       ],
       "created_at": "2026-12-06T22:42:46Z",
-      "updated_at": "2026-12-06T22:42:46Z",
+      "updated_at": "2026-12-12T10:47:23Z",
       "created_by": "claude:04f0ee31",
-      "updated_by": "claude:04f0ee31",
+      "updated_by": "claude:04883633",
       "related": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
-      "number": 914
+      "number": 914,
+      "skipped_at": "2026-12-12T10:47:23Z",
+      "notes": [
+        {
+          "at": "2026-12-12T10:47:23Z",
+          "kind": "note",
+          "text": "Skipped: Skipped (Hakan, 2026-12-12). Not needed: the shell has one layout.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a24d86-26a2-7540-b95c-8292d549a1d9",
@@ -16225,7 +16324,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-12T08:34:23Z",
-      "updated_at": "2026-12-12T10:01:24Z",
+      "updated_at": "2026-12-12T10:32:05Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16238,7 +16337,7 @@
       "number": 970,
       "started_at": "2026-12-12T08:34:25Z",
       "started_by": "claude:04883633",
-      "commit": "1d8b5619b115d085be81966e0684ad731d5cd70f"
+      "commit": "95dd55eb24a37687bc00f64d2edfd8ca25725393"
     },
     {
       "id": "01a2699e-f91d-7123-9dfd-8182d21457a3",
@@ -16362,7 +16461,7 @@
       "labels": [
         "retrospective"
       ],
-      "description": "A retrospective with the user once release 0.49.0 is out: what worked in this sprint and what can be improved.\n\n## To prepare\n- What the sprint set out to do (its goal) and what it delivered: done, skipped, carried over.\n- Where time went: tasks that took several review rounds, blocked tasks, rework.\n- What the release found late:\n  - about 45 tasks without changelog entries;\n  - 72 stale screenshots;\n  - the unverified macOS printing.\n- The pain points raised during the sprint: orphaned reviews and approvals that had to be redone (ATM-974), agents going around the skills (ATM-IN-48), working alone instead of with subagents.\n\n## The hours spent on CI during the release (the user wants to discuss this)\nEach CI run takes about 25 minutes, and each one found new problems, so fixing them was a serial loop of fix, push, dispatch and wait. Every problem, with why it wasn't found earlier:\n\n| # | Problem | Where | Why it wasn't found earlier |\n|---|---|---|---|\n| 1 | The app's CompMD files embedded in the wrong order (ATM-966's `build.rs`), failing an app integration test | Linux, macOS, Windows | ATM-966 was verified with the dashboard's tests and the app's unit tests, not the app's integration tests |\n| 2 | Playwright's WebKit can't fulfill a 304: the e2e fixture broke the contents-corner test after leaving Settings | Playwright | Tasks ran the functional e2e in Chromium; the `webkit` and `timed` projects weren't run |\n| 3 | The build ID check (`cross-checks.test.ts`, ATM-918) failed in CI's lint job, which runs the checks before building the page | Lint | Locally the page is always built, so the check always found it |\n| 4 | Windows clippy: imports used only on Unix (atm-fs's lock and processes, atm-common's and atm-db's tests), then `unnecessary_wraps` in atm-api's `StopSignal` | Windows | No Windows check locally. The `x86_64-pc-windows-gnu` target helps for most crates, but crates using `ring` need a Windows C compiler, so atm-lib, atm-api, atm-cli, atm-docs and the app can't be checked |\n| 5 | The app's REST and command test compared \"you\" from two environments: the runner's user against the app's fake one | Linux, macOS | Locally both are the same user |\n| 6 | Two native-menu tests: macOS makes a native menu only on the main thread, and a test runs on another | macOS | No macOS machine to run them on |\n| 7 | Three app unit tests (ATM-918's coverage work) call a command through the app's page without the Windows skip the integration tests have (T-482, the page's origin differs there) | Windows | Windows only, and no Windows run before the release |\n| 8 | An agents test built an expected path with `/`; atm joins with `\\` on Windows | Windows | Windows only |\n| 9 | The CLI benchmark: writing 10,000 tasks took 9.83 s against an 8 s limit | Linux | Under investigation at the time of writing |\n| 10 | The screenshots: 26 Linux baselines had changed | Playwright | No Docker locally; CI's `update-snapshots` run made them |\n\n### Causes to discuss\n- **CI never ran on the sprint branch.** CI runs on `main`, `dev/**` and pull requests. This sprint's branch, `simple-multi-user-ui-simplifications`, isn't under `dev/` and had no PR, so nothing ran it until the release dispatched runs by hand. Every problem above built up over the sprint, unseen. AGENTS.md says work happens on a release branch such as `dev/v4`.\n- **Failures sat unnoticed.** The run from Dec 11 already failed on several of these, and no one looked at it.\n- **Windows and macOS can't be reproduced locally**, so each of their problems costs a full CI round.\n- **A task's checks are narrower than CI's**: unit tests and Chromium's e2e, not the app's integration tests, WebKit, or another platform.\n- **The CI loop is serial and slow**: about 25 minutes a run, and clippy stops at the first crate that fails, so one round shows one crate's problems at a time.\n\n## With the user\nGo through it together: keep, change, try. Each agreed change becomes a task, or a note in `AGENTS.md` or a skill, as the user decides.\n\n## Done when\nThe outcome is written down where the user wants it, and the agreed follow-up tasks are proposed.\n",
+      "description": "A retrospective with the user once release 0.49.0 is out: what worked in this sprint and what can be improved.\n\n## To prepare\n- What the sprint set out to do (its goal) and what it delivered: done, skipped, carried over.\n- Where time went: tasks that took several review rounds, blocked tasks, rework.\n- What the release found late:\n  - about 45 tasks without changelog entries;\n  - 72 stale screenshots;\n  - the unverified macOS printing.\n- The pain points raised during the sprint: orphaned reviews and approvals that had to be redone (ATM-974), agents going around the skills (ATM-IN-48), working alone instead of with subagents.\n\n## The hours spent on CI during the release (the user wants to discuss this)\nEach CI run takes about 25 minutes, and each one found new problems, so fixing them was a serial loop of fix, push, dispatch and wait. Every problem, with why it wasn't found earlier:\n\n| # | Problem | Where | Why it wasn't found earlier |\n|---|---|---|---|\n| 1 | The app's CompMD files embedded in the wrong order (ATM-966's `build.rs`), failing an app integration test | Linux, macOS, Windows | ATM-966 was verified with the dashboard's tests and the app's unit tests, not the app's integration tests |\n| 2 | Playwright's WebKit can't fulfill a 304: the e2e fixture broke the contents-corner test after leaving Settings | Playwright | Tasks ran the functional e2e in Chromium; the `webkit` and `timed` projects weren't run |\n| 3 | The build ID check (`cross-checks.test.ts`, ATM-918) failed in CI's lint job, which runs the checks before building the page | Lint | Locally the page is always built, so the check always found it |\n| 4 | Windows clippy: imports used only on Unix (atm-fs's lock and processes, atm-common's and atm-db's tests), then `unnecessary_wraps` in atm-api's `StopSignal` | Windows | No Windows check locally. The `x86_64-pc-windows-gnu` target helps for most crates, but crates using `ring` need a Windows C compiler, so atm-lib, atm-api, atm-cli, atm-docs and the app can't be checked |\n| 5 | The app's REST and command test compared \"you\" from two environments: the runner's user against the app's fake one | Linux, macOS | Locally both are the same user |\n| 6 | Two native-menu tests: macOS makes a native menu only on the main thread, and a test runs on another | macOS | No macOS machine to run them on |\n| 7 | Three app unit tests (ATM-918's coverage work) call a command through the app's page without the Windows skip the integration tests have (T-482, the page's origin differs there) | Windows | Windows only, and no Windows run before the release |\n| 8 | An agents test built an expected path with `/`; atm joins with `\\` on Windows | Windows | Windows only |\n| 9 | The CLI benchmark: writing 10,000 tasks took 9.83 s against an 8 s limit | Linux | Not a regression: the run before, with the same product code, took 5.87 s (merge 5.02 s against 8.16 s, also up by about 65%), and locally it takes 4.27 s. A noisy runner, but a normal run already uses about 75% of the limit, so it will fail again |\n| 10 | The screenshots: 26 Linux baselines had changed | Playwright | No Docker locally; CI's `update-snapshots` run made them |\n\n### Causes to discuss\n- **CI never ran on the sprint branch.** CI runs on `main`, `dev/**` and pull requests. This sprint's branch, `simple-multi-user-ui-simplifications`, isn't under `dev/` and had no PR, so nothing ran it until the release dispatched runs by hand. Every problem above built up over the sprint, unseen. AGENTS.md says work happens on a release branch such as `dev/v4`.\n- **Failures sat unnoticed.** The run from Dec 11 already failed on several of these, and no one looked at it.\n- **Windows and macOS can't be reproduced locally**, so each of their problems costs a full CI round.\n- **A task's checks are narrower than CI's**: unit tests and Chromium's e2e, not the app's integration tests, WebKit, or another platform.\n- **The CI loop is serial and slow**: about 25 minutes a run, and clippy stops at the first crate that fails, so one round shows one crate's problems at a time.\n\n## With the user\nGo through it together: keep, change, try. Each agreed change becomes a task, or a note in `AGENTS.md` or a skill, as the user decides.\n\n## Done when\nThe outcome is written down where the user wants it, and the agreed follow-up tasks are proposed.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -16371,7 +16470,7 @@
       ],
       "files": [],
       "created_at": "2026-12-12T10:05:10Z",
-      "updated_at": "2026-12-12T10:30:32Z",
+      "updated_at": "2026-12-12T10:32:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
