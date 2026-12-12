@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 51,
+  "next": 52,
   "items": [
     {
       "id": "IN-2",
@@ -718,6 +718,14 @@
       "created_at": "2026-12-10T07:20:40Z",
       "created_by": "Hakan Serce",
       "updated_at": "2026-12-10T07:20:40Z"
+    },
+    {
+      "id": "IN-51",
+      "text": "Add a note in the beginning of the tasks.json document, or a file in the .agentic-task-manager folder which tells the agents to never read/write this folder directly and instead load atm skills (list them maybe) and use atm through the skills. Otherwise, whatever we do, a rougue agent sometimes goes in and starts reading the files themselves.",
+      "state": "created",
+      "created_at": "2026-12-12T09:11:14Z",
+      "created_by": "Hakan Serce",
+      "updated_at": "2026-12-12T09:11:14Z"
     }
   ]
 }

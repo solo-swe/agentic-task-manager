@@ -82,6 +82,10 @@ fn the_places_are_the_workspaces_and_the_shown_ones_projects() {
 
 /// Each platform's menus build into a native menu, every item and the system's own
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "macOS makes a native menu only on the main thread, and a test runs on another"
+)]
 fn each_platforms_menus_build() {
     let (app, _) = app();
     let places = places_of(app.state::<AppState>().inner().workspaces(), None);

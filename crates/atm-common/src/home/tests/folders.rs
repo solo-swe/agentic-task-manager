@@ -4,9 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::super::{
-    MOVED_NOTE, ensure_home, move_legacy_state, write_private_atomic, write_text_atomic,
-};
+use super::super::{MOVED_NOTE, move_legacy_state, write_text_atomic};
 use crate::FakeEnvironment;
 use crate::scratch::Scratch;
 
@@ -60,6 +58,7 @@ fn a_file_that_cant_be_written_leaves_nothing_behind() {
 #[cfg(unix)]
 #[test]
 fn the_state_folder_and_its_private_files_are_the_owners_only() {
+    use super::super::{ensure_home, write_private_atomic};
     use std::os::unix::fs::PermissionsExt;
     let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let dir = Scratch::new();

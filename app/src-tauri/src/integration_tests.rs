@@ -187,9 +187,10 @@ fn head_of(home: &Path) -> String {
 }
 
 /// What the REST API answers for `path?query`: its status, and its body (as JSON, without `generated_at`, when
-/// it is JSON).
+/// it is JSON). On the app's environment (`workspaces_in`), so who "you" are is the same on both sides, whatever the
+/// machine's `USER`.
 fn rest(home: &Path, path: &str, query: &str) -> (u16, Value, Vec<u8>) {
-    let projects = atm_api::routes::Projects::of(atm_lib::Workspaces::at(home));
+    let projects = atm_api::routes::Projects::of(workspaces_in(home));
     let response = atm_api::routes::serve(
         &projects,
         path,

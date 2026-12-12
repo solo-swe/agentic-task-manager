@@ -5,9 +5,8 @@ use super::*;
 use crate::jsongit::files::read_json;
 use crate::jsongit::paths::find_paths;
 use crate::test_support::outside_git;
-use atm_common::processes::Ending;
 use atm_common::test_dir::TestDir;
-use atm_common::{FakeProcesses, ServerIdentity, TASK_DIR};
+use atm_common::{FakeProcesses, TASK_DIR};
 
 /// No process running, no server answering: what a migration with nothing to stop runs among
 fn none() -> FakeProcesses {
@@ -365,6 +364,8 @@ fn an_old_dashboards_files_are_removed() {
 #[cfg(unix)]
 #[test]
 fn an_old_server_is_stopped_only_when_it_answers_for_this_folder() {
+    use atm_common::ServerIdentity;
+    use atm_common::processes::Ending;
     use std::os::unix::fs::MetadataExt;
     let (_dir, paths) = project(r#"{"tasks": []}"#);
     let me = std::fs::metadata(&paths.tasks).unwrap().uid();

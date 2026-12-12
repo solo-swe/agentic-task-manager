@@ -119,6 +119,10 @@ fn a_workspace_is_made_changed_moved_and_deleted() {
 /// Where the app has its menus (the real app sets them as it starts), a change makes them again, and answers what
 /// it did all the same
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "macOS makes a native menu only on the main thread, and a test runs on another"
+)]
 fn a_change_makes_the_menus_again_where_there_are_some() {
     let atm = atm();
     let app = app_on(&atm);

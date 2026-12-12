@@ -40,11 +40,11 @@ pub fn detached(line: &CommandLine, folder: &Path, log: Option<&Path>) -> Result
             &mut command,
             0x0000_0008 | 0x0000_0200,
         );
-        let inherited = super::windows::stop_inheriting();
-        let child = command.spawn();
-        super::windows::restore(&inherited);
-        return child.map(|c| c.id()).map_err(|e| failed(&e));
     }
-    #[cfg(not(windows))]
-    command.spawn().map(|c| c.id()).map_err(|e| failed(&e))
+    #[cfg(windows)]
+    let inherited = super::windows::stop_inheriting();
+    let child = command.spawn();
+    #[cfg(windows)]
+    super::windows::restore(&inherited);
+    child.map(|c| c.id()).map_err(|e| failed(&e))
 }
