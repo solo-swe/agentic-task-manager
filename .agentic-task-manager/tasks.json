@@ -17028,7 +17028,7 @@
         "crates/atm-cli/src/commands/maintenance/tests/service.rs"
       ],
       "created_at": "2026-12-12T19:12:42Z",
-      "updated_at": "2026-12-12T20:39:41Z",
+      "updated_at": "2026-12-12T20:54:43Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17069,7 +17069,7 @@
       ],
       "started_at": "2026-12-12T19:56:08Z",
       "started_by": "claude:04883633",
-      "commit": "3794ae2016cafab21de6c4223e98efb97568c183",
+      "commit": "3cf549eb35101d388e37ffae19819fb1efe79f63",
       "code_reviews": [
         {
           "id": "01a26be3-7c39-72fd-8099-f305570dbb7d",
