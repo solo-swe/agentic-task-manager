@@ -2254,7 +2254,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 966,
+    "next_number": 967,
     "review": "async"
   },
   "tasks": [
@@ -11726,15 +11726,15 @@
       "description": "In Customization (per person): which chips task cards show (labels, components, priority, kind), in which order, and how each shows: as text, or as color. Default: priority only.\n\n## Tests\nUnit tests for the preference (defaults, each chip, order, text or color), component tests for the card with each setting, the Kanban e2e specs.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-12T04:59:23Z",
+      "updated_at": "2026-12-12T05:08:07Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11747,7 +11747,7 @@
       "from": [
         "IN-36"
       ],
-      "started_at": "2026-12-11T15:22:20Z",
+      "started_at": "2026-12-12T05:08:07Z",
       "started_by": "claude:04883633",
       "commit": "33a834cf5d4d0a15e26935a8d95ed941fb9db172",
       "code_reviews": [
@@ -11756,8 +11756,6 @@
           "ref": "CR-330"
         }
       ],
-      "review_requested_at": "2026-12-11T15:34:43Z",
-      "review_state": "changes_requested",
       "notes": [
         {
           "at": "2026-12-11T15:34:43Z",
@@ -11772,7 +11770,13 @@
           "by": "Hakan Serce"
         }
       ],
-      "reviewed_at": "2026-12-12T04:59:23Z"
+      "reviews": [
+        {
+          "from": "2026-12-11T15:34:43Z",
+          "to": "2026-12-12T04:59:23Z",
+          "outcome": "changes_requested"
+        }
+      ]
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0e70c94259",
@@ -11786,15 +11790,15 @@
       "description": "In Customization (per person), the progress and activity pills take one of three settings: **hidden** (not shown at all), **basic** (plain information, not a button and not clickable, still with its tooltip saying what it is) or **advanced** (buttons that open their popups, as today). The design gives the default.\n\n## Tests\nComponent tests for each setting (hidden, basic with its tooltip and no popup, advanced with its popup), e2e for the pills.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0bf026b84a"
       ],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-12T04:51:57Z",
+      "updated_at": "2026-12-12T05:05:30Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11817,7 +11821,6 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:40:37Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-11T15:40:37Z",
@@ -11830,9 +11833,23 @@
           "kind": "note",
           "text": "Approved: in CR-331 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T05:05:30Z",
+          "kind": "outcome",
+          "text": "Approved in CR-331: the pills hidden, basic or advanced.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-12T04:51:57Z"
+      "reviews": [
+        {
+          "from": "2026-12-11T15:40:37Z",
+          "to": "2026-12-12T04:51:57Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T05:05:30Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf0f1c8eb786",
@@ -11846,13 +11863,13 @@
       "description": "With more than one workspace, the web app shows a workspace selector next to its project selector: a remnant of an older selector. Remove it, and check that the web app still reaches every workspace's projects the way the current design intends.\n\n## Tests\nA component or e2e test with two workspaces: no workspace selector beside the project selector, and the projects still reachable.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-12T05:01:17Z",
+      "updated_at": "2026-12-12T05:05:34Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -11890,6 +11907,12 @@
           "kind": "note",
           "text": "Approved: in CR-332 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T05:05:34Z",
+          "kind": "outcome",
+          "text": "Approved in CR-332: the leftover workspace selector gone, other workspaces reached through Configure Workspaces.",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-11T15:40:39Z",
@@ -11902,8 +11925,15 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:48:43Z",
-      "review_state": "approved",
-      "reviewed_at": "2026-12-12T05:01:17Z"
+      "reviews": [
+        {
+          "from": "2026-12-11T15:48:43Z",
+          "to": "2026-12-12T05:01:17Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T05:05:34Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf1040a120ec",
@@ -12036,13 +12066,13 @@
       "description": "A code review's **Final** view flickers periodically (seen on another project's CR-32). Likely the periodic refresh renders the view again even when nothing changed. Find the cause and keep the view as it is when the review's data hasn't changed; when it has, update it without a blank or a jump.\n\n## Tests\nA component test: a refresh with the same data renders nothing again (the same nodes stay); with changed data, only the change. An e2e test of the Final view across refreshes, with `page.clock`.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-12T05:02:56Z",
+      "updated_at": "2026-12-12T05:05:30Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -12065,7 +12095,6 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:20:59Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-11T15:20:59Z",
@@ -12078,9 +12107,23 @@
           "kind": "note",
           "text": "Approved: in CR-328 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T05:05:30Z",
+          "kind": "outcome",
+          "text": "Approved in CR-328: the Final view no longer flickers on refresh.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-12T05:02:56Z"
+      "reviews": [
+        {
+          "from": "2026-12-11T15:20:59Z",
+          "to": "2026-12-12T05:02:56Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T05:05:30Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d04-5db9-7459-8e98-7b04d3d12388",
@@ -12094,16 +12137,16 @@
       "description": "Asked by Hakan: a task's waiting line (\"Waiting on you · 26 h 13 m\") gets hard to read as the wait grows, and the precision doesn't help. Show how long something has waited in **one unit, its largest**:\n- under an hour: minutes only (`12 m`; under a minute, `just now` as today);\n- an hour or more: hours only (`5 h`);\n- a day or more: days only (`3 d`).\n\nRounded down, as `formatAgoOrDate` and the review list's `waitedFor` already do.\n\n## Where\n- `waitText` in `dashboard/src/lib/waiting.ts` (the cards' and panels' waiting lines: waiting for review, on you, on an agent, blocked) uses `formatMinutes` (`dashboard/src/lib/format.ts`), which says `X h Y m`: give it a largest-unit formatter, sharing the rule with `formatAgoOrDate` rather than a third copy.\n- The other *elapsed* times on cards and lists that say `X h Y m` (`formatAgo`: a card's claim and times) the same way.\n- **Not** durations of work and forecasts (the Progress and Analysis views, a sprint's forecast, time per task, the agents' tab): they keep `formatMinutes`, where `1 h 40 m` of agent work is the information. List in the review summary which callers changed and which didn't.\n\n## Tests\nUnit tests in `tests/unit/format.test.ts` and `tests/unit/waiting.test.ts` at each boundary: 0, 59 s, 1 m, 59 m, 60 m, 61 m, 23 h 59 m, 24 h, 47 h, 30 d and beyond; the e2e specs that read a waiting line.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/format.ts",
         "dashboard/src/lib/waiting.ts"
       ],
       "created_at": "2026-12-06T20:21:01Z",
-      "updated_at": "2026-12-12T04:50:27Z",
+      "updated_at": "2026-12-12T05:05:30Z",
       "created_by": "claude:c8e6a7cf",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -12123,7 +12166,6 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:57:47Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-11T15:57:47Z",
@@ -12136,9 +12178,23 @@
           "kind": "note",
           "text": "Approved: in CR-334 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T05:05:30Z",
+          "kind": "outcome",
+          "text": "Approved in CR-334: waiting times and how long ago in their largest unit.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-12T04:50:27Z"
+      "reviews": [
+        {
+          "from": "2026-12-11T15:57:47Z",
+          "to": "2026-12-12T04:50:27Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T05:05:30Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d86-25c8-71d5-956d-52c49baf6eb7",
@@ -15479,15 +15535,15 @@
       "description": "Split from ATM-904. The Projects section came first, in the sidebar; this is the rest of docs/ui-simplification-design.md §3.3 and §7.\n\n- **One layout:** the Project-focused / Tab-focused choice goes, and the app is the sidebar layout.\n  - What goes: Settings ▸ Appearance ▸ Layout, `LAYOUTS` and `layoutChoice`, and the title bar's project-focused tab strip (`TitleBarTabs`).\n  - The code that is only the project-focused layout's goes too: one tab per project, `projectTab`, and the `tabFocused` switches in the tab actions and menus.\n  - The web app stays as it is.\n- **+ New Tab goes:**\n  - the sidebar's button, File ▸ New Tab (⌘T) in the app's menu, `NewTabPage` and the `new` route's page;\n  - `/new` still opens, as the workspace's first project row (§3.3);\n  - ⌘1 to ⌘9 select the Projects rows.\n- **The upgrade (§7):**\n  - The layout choice is dropped.\n  - Open and pinned tabs at one of a project's tabs become that project's row, on that tab (the active one wins).\n  - All Projects' tabs likewise become its row.\n  - A New Tab is closed.\n  - Reviews, documents and task pages stay where they were.\n- **Customization for existing users (§7, CR-279):**\n  - Someone whose preferences come from an earlier version starts with Show everything; a new user starts with the defaults.\n  - A one-time *Try minimal* invitation at the page's corner shows the sample card and header twice, Everything beside Minimal, with Try minimal and Keep everything.\n  - Trying it leaves a Switch back for a while there, and in Customization for good.\n\n## Tests\n\n- The app's e2e suite moves to the one layout.\n- Unit tests for the upgrade of saved tabs, and for the invitation (shown once, each answer).\n- The CLI suite's menu checks without New Tab.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a24d02-b6c2-7629-9492-cf0c3899dccc"
       ],
       "files": [],
       "created_at": "2026-12-11T11:28:13Z",
-      "updated_at": "2026-12-12T04:53:45Z",
+      "updated_at": "2026-12-12T05:05:30Z",
       "created_by": "claude:04883633",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -15507,7 +15563,6 @@
         }
       ],
       "review_requested_at": "2026-12-11T23:22:06Z",
-      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-11T23:22:06Z",
@@ -15520,9 +15575,23 @@
           "kind": "note",
           "text": "Approved: in CR-335 (round 1)",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T05:05:30Z",
+          "kind": "outcome",
+          "text": "Approved in CR-335: one layout in the app, no New Tab, Try minimal for earlier users.",
+          "by": "claude:04883633"
         }
       ],
-      "reviewed_at": "2026-12-12T04:53:45Z"
+      "reviews": [
+        {
+          "from": "2026-12-11T23:22:06Z",
+          "to": "2026-12-12T04:53:45Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T05:05:30Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a265a1-fb81-7292-900a-aa196c94c098",
@@ -15616,13 +15685,13 @@
       "description": "Asked by Hakan (2026-12-11): Settings and Customization become **one full tab**, properly laid out, instead of the ⋯ popup (the web app), the sheet (the app) and the Customization dialog.\n\n## What stays small\n- A small menu keeps the **mode switch** (Dark | Light | System) and a **Settings…** item.\n- Settings… opens the Settings page as a tab: in the app, a tab in Open (or the one already open); on the web, the page at its own address.\n\n## The Settings page\nEverything else, in one screen with **sections**, and tabs inside it where a section needs room:\n- **Look:** theme, mode, the document style and text size.\n- **Notifications:** what needs you, on the app's icon and as notifications (the app).\n- **Customization:** the views and their tabs, task cards' chips, the pills, Show everything and Back to the defaults (today's Customization dialog, ATM-903, ATM-905, ATM-906).\n- **Features:** enabling and disabling features.\n- The rest of today's settings: auto-refresh on the web, About, the version.\n\n## Start with a UI mock\nA wireframe of the page in the design doc (`docs/ui-simplification-design.md`, or a short design doc of its own), with the small menu and the page's sections. It is reviewed with the user before any code.\n\n## Then\n- The page's address (a route, `lib/address.ts`), and how it opens and stays a single tab in the app.\n- The ⋯ menu and the app's Settings… (⌘,) open it.\n- The Customization dialog and the settings sheet go.\n\n## Tests\n- Unit and component tests for the page's sections and the small menu.\n- e2e: Settings… opens the tab, each section changes what it says, and the mode switch stays in the menu.\n- Screenshots regenerated in the release task.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "in_progress",
       "dependencies": [
         "01a264dc-5fa5-71c1-9cc8-ee299b4837b6"
       ],
       "files": [],
       "created_at": "2026-12-11T22:51:42Z",
-      "updated_at": "2026-12-12T04:28:01Z",
+      "updated_at": "2026-12-12T04:31:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15633,7 +15702,7 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 964,
-      "commit": "bf3bad7dc08261f3175ff3729b778537d463d0ea",
+      "commit": "5e53cafa5059b55a3adbdcfa701db51b84c3c86d",
       "notes": [
         {
           "at": "2026-12-11T23:24:43Z",
@@ -15652,9 +15721,21 @@
           "kind": "note",
           "text": "Scope grew in CR-336: Help becomes a page of its own at /help, opened as a tab like Settings, and the Help dialog goes. Features are master switches with finer ones, and Customization is renamed View. See docs/settings-page-design.md.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T04:31:15Z",
+          "kind": "note",
+          "text": "Approved: in CR-336 (round 13)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T04:31:26Z",
+          "kind": "note",
+          "text": "Mock approved in CR-336 (round 13). Implementation waits on ATM-961, still in review as CR-335. Build it from docs/settings-page-design.md.",
+          "by": "claude:04883633"
         }
       ],
-      "started_at": "2026-12-12T02:04:00Z",
+      "started_at": "2026-12-12T04:31:50Z",
       "started_by": "claude:04883633",
       "code_reviews": [
         {
@@ -15662,8 +15743,13 @@
           "ref": "CR-336"
         }
       ],
-      "review_requested_at": "2026-12-12T02:04:01Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-12T02:04:01Z",
+          "to": "2026-12-12T04:31:15Z",
+          "outcome": "approved"
+        }
+      ]
     },
     {
       "id": "01a26772-25fe-702b-9f99-f3d00a8b39d0",
@@ -15740,6 +15826,32 @@
       ],
       "completed_at": "2026-12-11T23:41:50Z",
       "completed_by": "claude:04883633"
+    },
+    {
+      "id": "01a268a3-348e-7009-830f-9926b5d323dc",
+      "name": "The app’s refused asset loads show as CORS errors",
+      "type": "bugfix",
+      "priority": "P1",
+      "description": "In the atm app, a review's description showed \"Shown as written: the formatting couldn’t load (Cross-origin script load denied by Cross-Origin Resource Sharing policy.)\".\n\nThe app's asset scheme (`app/src-tauri/src/assets.rs`) sends `Access-Control-Allow-Origin` on the files it serves but not on its refusals (404, 405). The page (`tauri://localhost`) imports `compmd.js` from `atm://localhost`, so WebKit reports any refusal as a cross-origin denial, and the page's note names that instead of what was missing.\n\n- Refusals carry `Access-Control-Allow-Origin: *` and `nosniff` too, so the real reason reaches the page.\n- Then find why the import was refused on the user’s app (the CompMD version the page asks for against the one the app embedded, `build.rs`) and fix that.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "app/src-tauri/src/assets.rs"
+      ],
+      "created_at": "2026-12-12T05:04:15Z",
+      "updated_at": "2026-12-12T05:04:15Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-12T05:04:15Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 966
     }
   ]
 }
