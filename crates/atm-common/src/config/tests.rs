@@ -79,14 +79,9 @@ fn parameters_are_values_too_and_their_keys_checked() {
 #[test]
 fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
     let dir = Scratch::new();
-    // An absolute path on every platform (`/abs` isn't one on Windows)
-    let abs = dir.join("elsewhere");
     let file = dir.with_file(
         "conf/atm.conf",
-        &format!(
-            "state.dir = state\nhome.dir = ~/x\nabs = {}\n",
-            abs.display()
-        ),
+        "state.dir = state\nhome.dir = ~/x\nabs = /abs\n",
     );
     let named = FakeEnvironment::of(&[("ATM_CONFIG", file.to_str().unwrap())]);
     let config = ConfigFile::read_in(&named).unwrap();
@@ -97,7 +92,10 @@ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
         Some(dir.join("conf/state")),
         "from the file's folder"
     );
-    assert_eq!(config.path("abs", Some(home)), Some(abs));
+    assert_eq!(
+        config.path("abs", Some(home)).as_deref(),
+        Some(Path::new("/abs"))
+    );
     assert_eq!(config.path("home.dir", Some(home)), Some(home.join("x")));
     assert_eq!(
         config.path("home.dir", None),

@@ -82,12 +82,15 @@ fn a_path_in_home_is_in_the_home_folder_if_there_is_one() {
 #[test]
 fn the_state_folder_is_the_one_its_environment_sets_first() {
     let set = |vars: &[(&str, &str)]| state_dir_in(&FakeEnvironment::of(vars));
-    // Absolute on every platform (`/s/atm` isn't on Windows)
-    let s = std::env::temp_dir().join("s").join("atm");
-    let h = std::env::temp_dir().join("h").join("atm");
-    let (s_text, h_text) = (s.to_str().unwrap(), h.to_str().unwrap());
-    assert_eq!(set(&[("ATM_STATE_DIR", s_text), ("ATM_HOME", h_text)]), s);
-    assert_eq!(set(&[("ATM_HOME", h_text)]), h, "its older name");
+    assert_eq!(
+        set(&[("ATM_STATE_DIR", "/s/atm"), ("ATM_HOME", "/h/atm")]),
+        Path::new("/s/atm")
+    );
+    assert_eq!(
+        set(&[("ATM_HOME", "/h/atm")]),
+        Path::new("/h/atm"),
+        "its older name"
+    );
     assert!(
         set(&[("ATM_STATE_DIR", "rel")]).is_absolute(),
         "from the current folder"
