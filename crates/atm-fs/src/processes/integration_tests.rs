@@ -70,8 +70,8 @@ fn the_shell_and_the_user_are_found() {
     assert_eq!(processes.user(), None);
 }
 
-/// A process started detached writes to its log, runs in the folder given, is stopped by its SIGTERM, and is gone
-/// then; a second signal finds nothing to send to
+/// A process started detached writes to its log, runs in the folder given, is stopped by its SIGTERM (on Windows,
+/// which has none, ended), and is gone then; a second signal finds nothing to send to
 #[test]
 fn a_detached_process_logs_and_is_stopped_by_its_signal() {
     let dir = TestDir::new();
@@ -86,8 +86,14 @@ fn a_detached_process_logs_and_is_stopped_by_its_signal() {
         std::fs::read_to_string(&log).is_ok_and(|t| t.contains("running 1 test"))
     });
     assert!(logged, "its output (the test harness's) is in its log");
+    // Windows has no SIGTERM: none is sent, and `atm service stop` ends the server instead (maintenance.rs)
+    #[cfg(unix)]
     assert!(processes.signal(pid, false));
-    assert!(ends(pid), "gone after its SIGTERM");
+    #[cfg(not(unix))]
+    assert!(!processes.signal(pid, false), "no SIGTERM to send");
+    #[cfg(not(unix))]
+    assert!(processes.signal(pid, true));
+    assert!(ends(pid), "gone after its SIGTERM (Windows: ended)");
     // Not reaped (no one waits for it): there, without a start time; or reaped, not there at all
     let _ = processes.exists(pid);
     // Without a log, its output goes nowhere; a SIGKILL ends it too
