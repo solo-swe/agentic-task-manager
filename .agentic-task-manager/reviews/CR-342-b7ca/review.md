@@ -2,12 +2,12 @@
 id = "01a26951-ed3f-76fd-baa0-b9ebf8fcb7ca"
 number = 342
 title = "ATM-966: the app embeds the CompMD the page asks for"
-status = "open"
+status = "approved"
 tasks = ["ATM-966"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-12T08:15:06Z
-updated = 2026-12-12T08:15:06Z
+updated = 2026-12-12T08:27:05Z
 +++
 
 **Why the app showed "Cross-origin script load denied" over a review's description.** The app embedded whichever CompMD runtime `dashboard/dist/assets/compmd/` held. A page built alone asks for the CompMD version that is installed, so once ATM-965 moved CompMD from 0.17.0 to 0.20.0 the page asked for 0.20.0 while the app still had 0.17.0. The page is built alone by `pnpm run build:page`, and by `watch:page`, which `cargo tauri dev` runs. The `atm:` scheme answered 404, and WebKit reported that as a cross-origin denial.

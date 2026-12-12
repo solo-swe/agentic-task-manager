@@ -15982,13 +15982,13 @@
       "description": "In the atm app, a review's description showed \"Shown as written: the formatting couldn’t load (Cross-origin script load denied by Cross-Origin Resource Sharing policy.)\".\n\nThe app's asset scheme (`app/src-tauri/src/assets.rs`) sends `Access-Control-Allow-Origin` on the files it serves but not on its refusals (404, 405). The page (`tauri://localhost`) imports `compmd.js` from `atm://localhost`, so WebKit reports any refusal as a cross-origin denial, and the page's note names that instead of what was missing.\n\n- Refusals carry `Access-Control-Allow-Origin: *` and `nosniff` too, so the real reason reaches the page.\n- Then find why the import was refused on the user’s app (the CompMD version the page asks for against the one the app embedded, `build.rs`) and fix that.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "app/src-tauri/src/assets.rs"
       ],
       "created_at": "2026-12-12T05:04:15Z",
-      "updated_at": "2026-12-12T08:15:06Z",
+      "updated_at": "2026-12-12T08:27:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16009,15 +16009,35 @@
         }
       ],
       "review_requested_at": "2026-12-12T08:15:06Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-12T08:15:06Z",
           "kind": "review",
           "text": "CR-342: ATM-966: the app embeds the CompMD the page asks for",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T08:27:05Z",
+          "kind": "note",
+          "text": "Approved: in CR-342 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T08:27:13Z",
+          "kind": "outcome",
+          "text": "The app embeds the CompMD runtime the page asks for, approved in CR-342.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-12T08:15:06Z",
+          "to": "2026-12-12T08:27:05Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T08:27:13Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a268aa-3b8f-7616-ba3d-527efc832bda",
