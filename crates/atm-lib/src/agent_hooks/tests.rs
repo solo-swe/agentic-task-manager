@@ -66,14 +66,9 @@ fn install_adds_atms_hook_to_each_event_once_and_keeps_every_other_setting_in_it
     let project = with_settings(&theirs.to_string());
     let first = install_hooks(&settings(&project)).unwrap();
     assert_eq!(first.changed, HOOK_EVENTS.map(String::from));
-    assert_eq!(
-        first.file,
-        project
-            .path()
-            .join(".claude/settings.json")
-            .display()
-            .to_string()
-    );
+    // The file as the system writes its path (`\` between its parts on Windows)
+    assert_eq!(first.file, settings(&project).display().to_string());
+    assert!(first.file.ends_with("settings.json"));
     let after = settings_of(project.path());
     let keys: Vec<&String> = after.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["permissions", "hooks", "model"]);
