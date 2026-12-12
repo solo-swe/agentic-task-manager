@@ -1,0 +1,17 @@
+{
+  "number": 2,
+  "kind": {
+    "kind": "range",
+    "base": "15bad51bc36608b1298b91bceef50f960c0867e2",
+    "head": "1c93e2db09db9646b0b397876e29196f555af7d3"
+  },
+  "files": [
+    {
+      "path": "crates/atm-fs/src/processes/integration_tests.rs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-12T19:54:41Z"
+}

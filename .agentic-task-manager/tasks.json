@@ -17064,7 +17064,7 @@
         "crates/atm-db/src/jsongit/paths/tests.rs"
       ],
       "created_at": "2026-12-12T19:12:42Z",
-      "updated_at": "2026-12-12T19:31:57Z",
+      "updated_at": "2026-12-12T19:54:35Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17077,7 +17077,7 @@
       "number": 988,
       "started_at": "2026-12-12T19:31:26Z",
       "started_by": "claude:04883633",
-      "commit": "15bad51bc36608b1298b91bceef50f960c0867e2",
+      "commit": "1c93e2db09db9646b0b397876e29196f555af7d3",
       "code_reviews": [
         {
           "id": "01a26bbd-97c4-7075-ad88-6c35c487653d",
