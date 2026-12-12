@@ -198,15 +198,19 @@ pub fn overlay_icon(count: u32) -> Vec<u8> {
     pixels
 }
 
-/// Show `count` (none, or 0, for no badge) on the app's icon, through `window`.
+/// Show `count` (none, or 0, for no badge) on the app's icon, through `window`: on Windows, as an overlay icon.
+#[cfg(target_os = "windows")]
 fn show_badge<R: Runtime>(window: &WebviewWindow<R>, count: Option<u32>) -> tauri::Result<()> {
-    #[cfg(target_os = "windows")]
-    return window.set_overlay_icon(
+    window.set_overlay_icon(
         badge_count(count)
             .and(count)
             .map(|n| tauri::image::Image::new_owned(overlay_icon(n), SIZE, SIZE)),
-    );
-    #[cfg(not(target_os = "windows"))]
+    )
+}
+
+/// Show `count` (none, or 0, for no badge) on the app's icon, through `window`.
+#[cfg(not(target_os = "windows"))]
+fn show_badge<R: Runtime>(window: &WebviewWindow<R>, count: Option<u32>) -> tauri::Result<()> {
     window.set_badge_count(badge_count(count))
 }
 

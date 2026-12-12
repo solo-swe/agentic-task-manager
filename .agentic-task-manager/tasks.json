@@ -16220,7 +16220,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-12T08:34:23Z",
-      "updated_at": "2026-12-12T08:48:25Z",
+      "updated_at": "2026-12-12T09:12:28Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16233,7 +16233,7 @@
       "number": 970,
       "started_at": "2026-12-12T08:34:25Z",
       "started_by": "claude:04883633",
-      "commit": "1831ad3688c9a6c7ee293800fe3e74f248f74925"
+      "commit": "bbbc72f20ae88c847569e0c11afe82027956758a"
     }
   ]
 }

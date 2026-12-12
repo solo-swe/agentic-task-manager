@@ -14,6 +14,13 @@ impl StopSignal {
     ///
     /// # Errors
     /// The signals can't be listened for: a server that can't be stopped gracefully isn't started.
+    #[cfg_attr(
+        not(unix),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "the same signature everywhere: only Unix's signals can fail to be listened for"
+        )
+    )]
     pub fn listen() -> std::io::Result<Self> {
         #[cfg(unix)]
         {

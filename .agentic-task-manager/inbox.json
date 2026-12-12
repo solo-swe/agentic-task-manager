@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "next": 52,
+  "next": 53,
   "items": [
     {
       "id": "IN-2",
@@ -726,6 +726,15 @@
       "created_at": "2026-12-12T09:11:14Z",
       "created_by": "Hakan Serce",
       "updated_at": "2026-12-12T09:11:14Z"
+    },
+    {
+      "id": "IN-52",
+      "text": "`atm db init --dry-run` reports changes it would not make\n\nSeen with atm 0.48.0 on a fresh clone whose tasks.json already has a `meta.id`.\n\n- `atm db init --dry-run` printed: `[dry-run] would give tasks.json a meta.id and register the merge driver`\n- `atm db init` then printed: `Registered the tasks.json merge driver (git config merge.atm); .gitattributes already set.` It left tasks.json unchanged, since its `meta.id` was already there.\n\nExpected: the dry run says what the real run would do. Here that means registering the merge driver only, and saying that the `meta.id` and `.gitattributes` are already set.",
+      "state": "created",
+      "created_at": "2026-12-12T09:13:09Z",
+      "created_by": "claude:9fe60669",
+      "updated_at": "2026-12-12T09:13:09Z",
+      "from_project": "FIG"
     }
   ]
 }
