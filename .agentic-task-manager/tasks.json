@@ -16971,13 +16971,13 @@
       "description": "CI's benchmark failed twice in three runs: writing 10,000 tasks took 9.7 s against an 8 s limit. Locally, in release builds, a status change on the benchmark's 10,000-task file takes **0.46 s with atm 0.48.0 and 1.16 s now**, about 2.5 times slower. The merge driver is unchanged (1.8 s both). Something this sprint changed made writes slower.\n\n## Do\n- Profile a status change (`atm task state <id> in_progress`, then `done`) on the benchmark's file (`tests/scripts/bench.mjs`'s `generate(10000)`) and find where the time goes.\n- Fix the cause. If it is a design problem (a store or the runtime doing far more than a write needs), report it to the user before changing it.\n- The benchmark's limits stay as they are.\n\n## Done when\nA status change on 10,000 tasks is back to about 0.48.0's time locally, and CI's benchmark passes.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "tests/scripts/bench.mjs"
       ],
       "created_at": "2026-12-12T19:12:42Z",
-      "updated_at": "2026-12-12T19:12:51Z",
+      "updated_at": "2026-12-12T19:31:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16989,7 +16989,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 986,
       "started_at": "2026-12-12T19:12:51Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "98da6fca76ab3ba42516c277dd94d069de613f70",
+      "code_reviews": [
+        {
+          "id": "01a26bbd-1421-719d-989b-c68dec08e84a",
+          "ref": "CR-343"
+        }
+      ],
+      "review_requested_at": "2026-12-12T19:31:23Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-12T19:31:23Z",
+          "kind": "review",
+          "text": "CR-343: A status change on 10,000 tasks back to 0.48.0 speed, with phase timings and bench targets",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26bab-fac8-7054-a804-15d20046ecbe",
@@ -17032,13 +17049,13 @@
       "description": "`jsongit::paths::tests::the_main_worktree_is_the_folder_of_the_clones_git_folder` fails on Windows: it expects `/work/main`, which isn't an absolute path there, so atm puts a drive in front (`D:\\work\\main`). Use a root that is absolute on every platform, as atm-common's tests now do. Then check the rest of the crates CI hasn't run on Windows yet for the same pattern.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-db/src/jsongit/paths/tests.rs"
       ],
       "created_at": "2026-12-12T19:12:42Z",
-      "updated_at": "2026-12-12T19:12:42Z",
+      "updated_at": "2026-12-12T19:31:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17048,7 +17065,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 988
+      "number": 988,
+      "started_at": "2026-12-12T19:31:26Z",
+      "started_by": "claude:04883633"
     }
   ]
 }
