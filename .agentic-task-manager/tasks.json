@@ -11121,7 +11121,7 @@
       "description": "atm shows a document's images as their alt text unless they are relative. A document's images load when it is opened, as in any document viewer or editor, and task text's too.\n\n## Change\n- CompMD's `origins: \"any\"` for the document viewer and for task text.\n- `safeTree` (`dashboard/src/lib/compmd.ts`) stops replacing remote images (Markdown's, references', raw `<img>`) with their text; relative ones keep resolving to the files route.\n- The page's Content-Security-Policy (`atm serve`'s, the app's, the dev server's in `build/security-headers.ts`) lets them load (`img-src` with `https:`).\n- Images inside a pack's components (`card`, `gallery`) load too.\n- `docs/compmd-viewer-design.md` (V5) and the task-text rules (`atm docs tasks`, the create-tasks skill's line on images) say so.\n\n## Security\n`docs/security-architecture.md`: the change to the page's policy and what an image request tells a remote site; the skills' and `docs/agent/` wording changes, so the agent sandbox review (§3.3).\n\n## Tests\nEach case renders its image: a relative image, a remote `https:` one, a reference, raw `<img>`, one in a pack's component; in a document and in a task's description. The CSP tests.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "01a243ce-6167-75c5-9799-c1df8a6c6909"
       ],
@@ -11135,7 +11135,7 @@
         "docs/agent/tasks.md"
       ],
       "created_at": "2026-12-05T01:25:28Z",
-      "updated_at": "2026-12-11T23:55:30Z",
+      "updated_at": "2026-12-12T05:27:15Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -11172,6 +11172,18 @@
           "kind": "review",
           "text": "CR-338: Relative images resolved by each CompMD view: viewer, review sides, task text, app",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T05:26:56Z",
+          "kind": "note",
+          "text": "Approved: in CR-338 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T05:27:15Z",
+          "kind": "outcome",
+          "text": "Approved in CR-338: relative images resolve per CompMD view",
+          "by": "claude:04883633"
         }
       ],
       "blocks": [
@@ -11191,7 +11203,15 @@
         }
       ],
       "review_requested_at": "2026-12-11T23:55:30Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-11T23:55:30Z",
+          "to": "2026-12-12T05:26:56Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T05:27:15Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24562-cb03-7742-8af6-da02d52e5453",
@@ -12016,11 +12036,11 @@
       "description": "The document viewer gets a **Print / Save as PDF** action: it prints the rendered document (as CompMD rendered it) through the system's print dialog, whose Save as PDF makes the file, in the app and in the browser. atm's print styles show the document alone (no shell, panels or toolbar), with its page style (GitHub, Docs, Magazine), and keep diagrams, code and tables from breaking awkwardly across pages. atm doesn't render or change the content: that stays CompMD's.\n\n## Tests\nComponent tests for the action; an e2e test that printing applies the print styles (`page.emulateMedia({ media: 'print' })`): only the document is visible.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-06T20:19:13Z",
-      "updated_at": "2026-12-11T15:54:45Z",
+      "updated_at": "2026-12-12T05:27:15Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -12045,15 +12065,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:54:45Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T15:54:45Z",
           "kind": "review",
           "text": "CR-333: Print or save a document as PDF from the document viewer",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T05:27:01Z",
+          "kind": "note",
+          "text": "Approved: in CR-333 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T05:27:15Z",
+          "kind": "outcome",
+          "text": "Approved in CR-333: print or save a document as PDF",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T15:54:45Z",
+          "to": "2026-12-12T05:27:01Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T05:27:15Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a24d02-b6c2-7629-9492-cf127db7bbf8",

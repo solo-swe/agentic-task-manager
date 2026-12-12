@@ -2,12 +2,12 @@
 id = "01a265d0-6501-7478-80d1-16d76f7da3a9"
 number = 333
 title = "Print or save a document as PDF from the document viewer"
-status = "open"
+status = "approved"
 tasks = ["ATM-909"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T15:54:45Z
-updated = 2026-12-11T15:54:45Z
+updated = 2026-12-12T05:27:01Z
 +++
 
 **Print / Save as PDF** from the document viewer, and from a document's page. A *Print* button in the viewer's toolbar opens the system's print dialog, whose Save as PDF makes the file. It prints the document as CompMD drew it; atm doesn't render or change it.

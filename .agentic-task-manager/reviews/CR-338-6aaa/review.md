@@ -2,12 +2,12 @@
 id = "01a26788-8632-77a8-a0a7-aea43b2f6aaa"
 number = 338
 title = "Relative images resolved by each CompMD view: viewer, review sides, task text, app"
-status = "open"
+status = "approved"
 tasks = ["ATM-898"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T23:55:30Z
-updated = 2026-12-11T23:55:30Z
+updated = 2026-12-12T05:26:56Z
 +++
 
 ATM-898, unblocked by CompMD 0.18.0’s per-view resolver (atm is on 0.20.0 since ATM-965). Each CompMD view now resolves its text’s relative images itself, where atm used to rewrite them in the tree.
