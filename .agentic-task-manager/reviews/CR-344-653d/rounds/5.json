@@ -1,0 +1,23 @@
+{
+  "number": 5,
+  "kind": {
+    "kind": "commits",
+    "base": "c770cb6b18045edb55ad866818c46ef2cba8e433",
+    "head": "f04dfdb3bbdef41b0b59d575471bf948459333ca",
+    "commits": [
+      "b1945924f0568fa35abcb96d0ccb0595d1cd9c15",
+      "fda1f52c5ebfdb3ba89dd83a2c9af5b6c8e8d72a",
+      "faddcd7f46777869d90082f383e14cc52c03a39c",
+      "f04dfdb3bbdef41b0b59d575471bf948459333ca"
+    ]
+  },
+  "files": [
+    {
+      "path": "crates/atm-vcs/src/git/test_support.rs",
+      "status": "modified",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-12T22:43:02Z"
+}
