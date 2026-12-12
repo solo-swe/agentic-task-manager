@@ -482,10 +482,10 @@ annotation "The headings of today's Help, each a topic, laid out as Settings' se
 2. **Per user or per project:** features as drawn are yours, for every project, as View is. A project that never
    reviews could turn Code reviews off for itself instead; that is a project setting, kept in its task file, for
    everyone working on it. Per user now, per project later?
-3. **The search** at the top of the list: worth it with about twenty settings, or later?
 
 Decided: the sections on the left (Hakan, CR-336); Features as the master switch, with View showing a feature turned
 off grayed, and Customization renamed View (Hakan, CR-336); the same page on the web and in the app, the web's at
 `/settings` (Hakan, CR-336); Help a page of its own, opened as a tab like Settings, and What's new and Help in the ⋯
 menu (Hakan, CR-336); About a section of its own on the left (Hakan, CR-336); always on: a project's Kanban, All
-Projects' Overview and basic code reviews (Hakan, CR-336); All Projects' Kanban named the Omniboard (Hakan, CR-336).
+Projects' Overview and basic code reviews (Hakan, CR-336); All Projects' Kanban named the Omniboard (Hakan, CR-336); the search at the top of the
+sections, there from the start, part of the page and not a feature to switch (Hakan, CR-336).
