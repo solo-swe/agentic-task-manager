@@ -276,7 +276,9 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - **Performance budgets:** the e2e interaction budget is 200 ms locally and twice that in CI
   (`tests/e2e/performance.spec.ts`), and CI runners are about 3× slower than a developer Mac. A failure only in CI
   (e.g. 407 ms against 400) still needs a local measurement and a real fix: never raise the budget or just re-run.
-  The large-file benchmark (`tests/scripts/bench.mjs --check`) has generous limits and fails only far over them.
+  The large-file benchmark (`tests/scripts/bench.mjs --check`, `cargo make bench`) has generous limits and fails only
+  far over them. Over them is a regression to find, not noise: `cargo make bench-profile` prints where a status
+  change on 10,000 tasks spends its time (atm's `ATM_TIMINGS=1` phases, on a release build).
 
 ## Versions
 atm's version is the Rust workspace's (`Cargo.toml`, `[workspace.package]`, with the description, author, license and

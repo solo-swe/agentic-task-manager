@@ -199,6 +199,12 @@ atm's stored records and strings typed, and per-user state in stores.
   drawn again a chunk at a time, its Markdown blank meanwhile. `DiffView` started its drawing over whenever its `path`
   prop was given again, which a new file entry for the same file does in Svelte 5; it now starts over only for
   another file. What is drawn stays as it is when the review's text hasn't changed, and a change redraws only itself.
+- **A status change on a large task file is as fast as in 0.48.0 again** (ATM-986): on 10,000 tasks, 0.5 s in a
+  release build, where this release's typed records had made it 1.16 s (CI's benchmark went over its 8 s limit on the
+  debug build). The store read and checked `tasks.json` twice for one command, parsed it a third time to tell whether
+  a change changed anything, and once more for the output. A change now starts from the command's own snapshot while
+  the file is still the text it was read from (read again otherwise), tells a change that changed nothing by
+  comparing records, and keeps what it wrote as the snapshot.
 - **The app says when atm's configuration can't be read** (ATM-918): a message box, and no window, where it panicked.
 - **A review asked of a project outside git** is refused with a 403 (ATM-918), where the server answered 500.
 
@@ -234,6 +240,11 @@ atm's stored records and strings typed, and per-user state in stores.
   `ObjectId`, `ProjectPath`, …); every REST and CLI JSON answer is a struct. `atm_common::py` is retired. Files, REST
   and `--json` output are unchanged. `serde_json::Value` stays in the records, merge drivers, migrations and the app
   for now (ATM-945 reconsiders it).
+- **Where a command's time goes** (ATM-986): with `ATM_TIMINGS=1`, atm prints each phase's duration to stderr (`atm
+  timing: <phase> <ms> ms`; reading and checking `tasks.json`, the lock, a status change's rules, serializing and
+  writing), at no cost without it. `cargo make bench` runs CI's large-file benchmark (`tests/scripts/bench.mjs --cli
+  --check`); `cargo make bench-profile` runs a start and a done on 10,000 tasks with a release atm and prints their
+  phases (`bench.mjs --profile`). No profiler needed.
 - **Names for what the data is** (ATM-899): about 90 types renamed to nouns across the crates, the app and the
   dashboard, by AGENTS.md's Naming and types; no wire or disk name changed.
 - A decision's check on a task with another project's dependency no longer hangs on a project in memory (ATM-957, a

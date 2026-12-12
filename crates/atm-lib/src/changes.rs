@@ -16,6 +16,7 @@ pub use next::{NextTask, next_task_for};
 pub use note::add_task_note;
 pub use todo::todo_command;
 
+use atm_common::timings::phase;
 use atm_common::{
     Claim, Error, ForeignReference, Person, ProjectRecord, Result, StatusId, Task, TaskId,
     Vocabulary,
@@ -150,15 +151,21 @@ pub(crate) fn move_task_status(
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     // None where the change deferred its error: the store returns that error instead
     let outcome = project.change(|work: &mut ChangeData| {
+        let reading = phase("status: vocabulary and archive");
         let vocab = Vocabulary::of_record(&work.record)?;
         let archive = archived_tasks(work)?;
+        drop(reading);
         // The archived task with an ID, for the dependency rules (ATM-667); whether there is one, for the messages
         let archived_of = |id: &TaskId| Ok(last_archived(&archive, id));
         let in_archive = |id: &TaskId| -> Result<bool> { Ok(archived_of(id)?.is_some()) };
+        let expiring = phase("status: expire claims, apply resolutions");
         let expired = expire(work, &vocab, now);
         worktrees::apply_resolutions(work, &vocab, &archived_of, &foreign, now);
+        drop(expiring);
         let here = work.here().clone();
+        let snapshotting = phase("status: snapshot the tasks");
         let (tasks, at) = snapshot(&work.record, task_id);
+        drop(snapshotting);
         let Some(at) = at else {
             return Err(crate::lookup::no_task(task_id, in_archive(task_id)?));
         };
@@ -197,6 +204,7 @@ pub(crate) fn move_task_status(
             command,
         );
         let others: Vec<&Task> = tasks.iter().collect();
+        let transition = phase("status: the transition");
         let previous = change_status(
             &mut task,
             change,
@@ -209,18 +217,21 @@ pub(crate) fn move_task_status(
             &foreign,
         )?;
         record_person(&mut task, command, person.as_ref());
+        drop(transition);
+        let recording = phase("status: record the change for the clone");
         work.tasks()[at] = task.clone();
-        let record = work.record.clone();
         records::record_change(
             &mut work.coordination,
             &here,
-            &record,
+            &work.record,
             change,
             &task,
             waits_in,
             agent,
             now,
         );
+        drop(recording);
+        let _following = phase("status: what follows (ready tasks, the view)");
         let (all, _) = snapshot(&work.record, task_id);
         let all_refs: Vec<&Task> = all.iter().collect();
         let (unblocked, hint) = if command == Command::Done {

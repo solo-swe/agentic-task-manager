@@ -195,6 +195,25 @@ clear = true
 command = "pnpm"
 args = ["--dir", "dashboard", "run", "size"]
 
+# Performance
+
+[tasks.bench]
+description = "atm's large-file benchmark as CI checks it: a status change and the merge driver on 1k and 10k tasks, on the debug build, failing far over its limits (`tests/scripts/bench.mjs --cli --check`)"
+clear = true
+script = '''
+cargo build --locked
+node tests/scripts/bench.mjs --cli --check
+'''
+
+[tasks.bench-profile]
+description = "Where a status change on 10k tasks spends its time: a release atm run with ATM_TIMINGS, its phases printed (`tests/scripts/bench.mjs --profile`)"
+clear = true
+env = { ATM_RUST_BIN = "${CARGO_MAKE_WORKING_DIRECTORY}/target/release/atm" }
+script = '''
+cargo build --locked --release
+node tests/scripts/bench.mjs --profile
+'''
+
 # Every check
 
 [tasks.ci]

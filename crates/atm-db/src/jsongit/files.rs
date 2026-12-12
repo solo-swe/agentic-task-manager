@@ -10,6 +10,7 @@ use atm_common::ids::{
 };
 use atm_common::inbox::Inbox;
 use atm_common::quote::quoted;
+use atm_common::timings::phase;
 use atm_common::{Error, ProjectRecord, Result, Task, Vocabulary};
 use serde_json::Value;
 
@@ -50,13 +51,44 @@ fn record_of(document: Value, file: &str) -> Result<ProjectRecord> {
 }
 
 fn read_task_file(paths: &Paths) -> Result<Value> {
+    let text = read_task_text(paths)?;
+    task_document(parsed(text.as_deref()), &paths.tasks.shown())
+}
+
+/// `tasks.json`'s text as stored, or none when it can't be read or isn't UTF-8 (which its parse then refuses): what a
+/// change compares with the text its command's snapshot was parsed from, to know whether it must parse the file again
+/// (ATM-986).
+///
+/// # Errors
+/// When there is no task file.
+pub fn read_task_text(paths: &Paths) -> Result<Option<String>> {
     if !paths.tasks.is_file() {
         return Err(Error::failed(format!(
             "no tasks.json in {}. Run /atm-create-tasks first.",
             paths.dir.shown()
         )));
     }
-    task_document(read_json(&paths.tasks), &paths.tasks.shown())
+    Ok(std::fs::read(&paths.tasks)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok()))
+}
+
+/// A file's text parsed as JSON; none for no text or text that isn't JSON.
+fn parsed(text: Option<&str>) -> Option<Value> {
+    serde_json::from_str(text?).ok()
+}
+
+/// `tasks.json`'s text, read as [`load_tasks`] reads the file.
+///
+/// # Errors
+/// As [`load_tasks`].
+pub fn tasks_of_text(text: Option<&str>, paths: &Paths) -> Result<TaskFile> {
+    let file = paths.tasks.shown();
+    let reading = phase("load: parse tasks.json");
+    let document = task_document(parsed(text), &file)?;
+    drop(reading);
+    let _checking = phase("load: check it and make the record");
+    checked_tasks(document, &file)
 }
 
 /// What was read of the task file `file` (none: not JSON), if it is a task file: an object with a `tasks` list.
@@ -136,7 +168,7 @@ fn meta_key_problem(document: &Value) -> Option<String> {
 /// # Errors
 /// When there is no task file, it isn't one, or one of the checks above fails; the message says which.
 pub fn load_tasks(paths: &Paths) -> Result<TaskFile> {
-    checked_tasks(read_task_file(paths)?, &paths.tasks.shown())
+    tasks_of_text(read_task_text(paths)?.as_deref(), paths)
 }
 
 /// A task file read and checked, as the JSON it stores: what the migrations rewrite, whatever format it is in.

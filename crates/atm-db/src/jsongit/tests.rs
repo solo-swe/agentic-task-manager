@@ -155,6 +155,122 @@ fn a_change_writes_what_changed_and_the_store_reads_it_again() {
     );
 }
 
+/// ATM-986: a change starts from the command's snapshot only while the file is still the text it was read from;
+/// changed since (another command, a merge), it starts from the file as it is under the lock
+#[test]
+fn a_change_starts_from_the_file_as_it_is_under_the_lock() {
+    let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
+    assert_eq!(store.list_tasks().unwrap().len(), 1, "the snapshot read");
+    std::fs::write(
+        &store.paths().tasks,
+        "{\"tasks\": [{\"id\": \"T-1\"}, {\"id\": \"T-3\"}]}",
+    )
+    .unwrap();
+    let mut seen = Vec::new();
+    store
+        .change(&mut |work| {
+            seen = work
+                .record
+                .tasks()
+                .iter()
+                .filter_map(|t| t.id().map(ToString::to_string))
+                .collect();
+            work.tasks().push(task(json!({"id": "T-2"})));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(seen, ["T-1", "T-3"]);
+    let ids: Vec<String> = store
+        .list_tasks()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t.id().map(ToString::to_string))
+        .collect();
+    assert_eq!(ids, ["T-1", "T-3", "T-2"]);
+}
+
+/// After a change the store reads what it wrote; a second change starts from it, and one that changes nothing then
+/// leaves the file alone
+#[test]
+fn changes_in_a_row_each_start_from_what_the_last_wrote() {
+    let (_dir, mut store) = project_with("{\"tasks\": []}");
+    for id in ["T-1", "T-2"] {
+        store
+            .change(&mut |work| {
+                work.tasks().push(task(json!({"id": id})));
+                Ok(())
+            })
+            .unwrap();
+    }
+    assert_eq!(store.list_tasks().unwrap().len(), 2);
+    let written = std::fs::read_to_string(&store.paths().tasks).unwrap();
+    assert!(
+        written.contains("T-1") && written.contains("T-2"),
+        "{written}"
+    );
+    let time = std::fs::metadata(&store.paths().tasks)
+        .unwrap()
+        .modified()
+        .unwrap();
+    store.change(&mut |_| Ok(())).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&store.paths().tasks).unwrap(),
+        written
+    );
+    assert_eq!(
+        std::fs::metadata(&store.paths().tasks)
+            .unwrap()
+            .modified()
+            .unwrap(),
+        time,
+        "not written again"
+    );
+}
+
+/// A change that fails writes nothing, and the store still reads the file
+#[test]
+fn after_a_failed_change_the_store_reads_the_file_again() {
+    let tasks = "{\"tasks\": [{\"id\": \"T-1\"}]}";
+    let (_dir, mut store) = project_with(tasks);
+    assert_eq!(store.list_tasks().unwrap().len(), 1);
+    let refused = store.change(&mut |work| {
+        work.tasks().push(task(json!({"id": "T-2"})));
+        Err(atm_common::Error::failed("refused"))
+    });
+    assert_eq!(refused.unwrap_err().to_string(), "refused");
+    assert_eq!(
+        std::fs::read_to_string(&store.paths().tasks).unwrap(),
+        tasks
+    );
+    assert_eq!(store.list_tasks().unwrap().len(), 1);
+}
+
+/// A tolerant store reads the file again after a change, to say what is wrong with it
+#[test]
+fn a_tolerant_store_reads_its_problems_again_after_a_change() {
+    let (dir, _) = project_with("{\"tasks\": [{\"id\": \"T-1\", \"dependencies\": 3}]}");
+    let mut store = JsonGitStore::tolerant(paths::find_paths(dir.path(), &outside_git()).unwrap());
+    assert_eq!(store.problems().unwrap().tasks.len(), 1);
+    std::fs::write(
+        &store.paths().tasks,
+        "{\"tasks\": [{\"id\": \"T-1\"}, {\"id\": \"T-2\", \"dependencies\": 3}]}",
+    )
+    .unwrap();
+    // The change itself is strict: it refuses the file, and the problems are read from it as it is
+    assert!(store.change(&mut |_| Ok(())).is_err());
+    let problems = store.problems().unwrap();
+    assert_eq!(problems.tasks.keys().cloned().collect::<Vec<_>>(), ["T-2"]);
+    std::fs::write(&store.paths().tasks, "{\"tasks\": [{\"id\": \"T-1\"}]}").unwrap();
+    store
+        .change(&mut |work| {
+            work.tasks().push(task(json!({"id": "T-2"})));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(store.list_tasks().unwrap().len(), 2);
+    assert!(store.problems().unwrap().tasks.is_empty());
+}
+
 /// ATM-674, audit R9: a claims store that can't be read stops a change before anything is written
 #[test]
 fn a_change_with_an_unreadable_claims_store_fails_and_writes_nothing() {

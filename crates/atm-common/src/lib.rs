@@ -56,6 +56,7 @@ pub mod task;
 #[cfg(any(test, feature = "test-dir"))]
 pub mod test_dir;
 mod time;
+pub mod timings;
 pub mod vocabulary;
 pub mod workspace_icons;
 pub mod workspace_ids;

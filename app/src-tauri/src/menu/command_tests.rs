@@ -80,7 +80,8 @@ fn the_places_are_the_workspaces_and_the_shown_ones_projects() {
     }
 }
 
-/// Each platform's menus build into a native menu, every item and the system's own
+/// Each platform's menus build into a native menu, every item and the system's own, and a submenu (the Workspaces
+/// menu's Select Workspace, there with the feature on: ATM-964)
 #[test]
 #[cfg_attr(
     target_os = "macos",
@@ -93,9 +94,17 @@ fn each_platforms_menus_build() {
         let shown = MenuState {
             view: Some("kanban".into()),
             sidebar: true,
+            workspaces: true,
             ..MenuState::default()
         };
         let menus = definition(platform, &shown, &places);
+        assert!(
+            menus.iter().any(|m| m
+                .entries
+                .iter()
+                .any(|e| matches!(e, MenuEntry::Submenu { .. }))),
+            "{platform:?}: a submenu to build"
+        );
         let built = build(app.handle(), &menus).expect("built");
         assert_eq!(
             built.items().expect("its menus").len(),

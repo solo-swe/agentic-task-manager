@@ -20,6 +20,7 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::inbox::Inbox;
 use atm_common::json_text::to_json;
+use atm_common::timings::phase;
 use atm_common::{Error, FileStamp, ProjectRecord, Result, Revision, Task, Vocabulary};
 use serde_json::Value;
 
@@ -30,8 +31,8 @@ use crate::subscription::{OnChange, Subscription};
 use crate::working::{ChangeData, WorkLocation, WorkingCopy};
 use claims::{claims_store_path, locked_with_claims, read_store, write_store};
 use files::{
-    TaskFile, archive_document, last_with_id, load_archive, load_tasks, load_tasks_tolerant,
-    read_json,
+    TaskFile, archive_document, last_with_id, load_archive, load_tasks_tolerant, read_json,
+    read_task_text, tasks_of_text,
 };
 use paths::Paths;
 
@@ -40,8 +41,18 @@ use paths::Paths;
 pub struct JsonGitStore {
     paths: Paths,
     tolerant: bool,
-    loaded: OnceCell<Result<(TaskFile, Problems)>>,
+    loaded: OnceCell<Result<TaskSnapshot>>,
     archive: OnceCell<Result<Vec<Task>>>,
+}
+
+/// `tasks.json` as the store's command read it: the file, what is wrong with it (read tolerantly), and, read strictly,
+/// the text it was parsed from. A change finding that text still in the file works on this snapshot rather than
+/// parsing and checking the file again (ATM-986: a 10,000-task file takes about 200 ms to load).
+#[derive(Debug)]
+struct TaskSnapshot {
+    file: TaskFile,
+    problems: Problems,
+    text: Option<String>,
 }
 
 impl JsonGitStore {
@@ -73,13 +84,22 @@ impl JsonGitStore {
         &self.paths
     }
 
-    fn read(&self) -> Result<&(TaskFile, Problems)> {
+    fn read(&self) -> Result<&TaskSnapshot> {
         self.loaded
             .get_or_init(|| {
                 if self.tolerant {
-                    load_tasks_tolerant(&self.paths)
+                    load_tasks_tolerant(&self.paths).map(|(file, problems)| TaskSnapshot {
+                        file,
+                        problems,
+                        text: None,
+                    })
                 } else {
-                    load_tasks(&self.paths).map(|l| (l, Problems::default()))
+                    let text = read_task_text(&self.paths)?;
+                    tasks_of_text(text.as_deref(), &self.paths).map(|file| TaskSnapshot {
+                        file,
+                        problems: Problems::default(),
+                        text,
+                    })
                 }
             })
             .as_ref()
@@ -87,7 +107,7 @@ impl JsonGitStore {
     }
 
     fn loaded(&self) -> Result<&TaskFile> {
-        self.read().map(|(loaded, _)| loaded)
+        self.read().map(|snapshot| &snapshot.file)
     }
 
     /// The task file's path relative to the project's root (the same in every working copy).
@@ -105,22 +125,26 @@ impl JsonGitStore {
             .map_err(Clone::clone)
     }
 
-    /// `tasks.json`, written only when its text changed: a change that changed nothing (`loop next`, a heartbeat)
+    /// `tasks.json`, written only when its data changed: a change that changed nothing (`loop next`, a heartbeat)
     /// leaves the file and its time alone, so open dashboards don't reload for nothing. The same data in another
-    /// layout (a file edited by hand) is unchanged too.
-    fn write_tasks(&self, record: &ProjectRecord) -> Result<()> {
+    /// layout (a file edited by hand) is unchanged too: `record` is still the one read from `stored`, the file's text
+    /// under the lock. The text it is stored as now.
+    fn write_tasks(
+        &self,
+        record: &ProjectRecord,
+        read: &ProjectRecord,
+        stored: Option<&str>,
+    ) -> Result<String> {
+        let serializing = phase("write: serialize tasks.json");
         let text = to_json(record) + "\n";
-        let stored = std::fs::read_to_string(&self.paths.tasks).unwrap_or_default();
-        let same = stored == text
-            || serde_json::from_str::<Value>(&stored)
-                .ok()
-                .zip(serde_json::to_value(record).ok())
-                .is_some_and(|(stored, written)| stored == written);
-        if same {
-            return Ok(());
+        drop(serializing);
+        if stored == Some(text.as_str()) || record == read {
+            return Ok(stored.map_or(text, String::from));
         }
+        let _writing = phase("write: tasks.json to disk");
         write_text_atomic(&self.paths.tasks, &text)
-            .map_err(|e| Error::failed(format!("{}: {e}", self.paths.tasks.shown())))
+            .map_err(|e| Error::failed(format!("{}: {e}", self.paths.tasks.shown())))?;
+        Ok(text)
     }
 
     fn write_archive(&self, archive: &ProjectRecord) -> Result<()> {
@@ -164,8 +188,22 @@ impl JsonGitStore {
     /// # Errors
     /// The lock can't be taken, the files can't be read or written, or `change` fails.
     pub fn apply(&mut self, change: &mut dyn FnMut(&mut ChangeData) -> Result<()>) -> Result<()> {
+        let _applied = phase("store: the whole change");
+        let locking = phase("store: lock");
         let _locks = locked_with_claims(&self.paths)?;
-        let record = load_tasks(&self.paths)?.record;
+        drop(locking);
+        // The file as it is under the lock: the command's snapshot when nothing changed it since, else read again
+        let loading = phase("store: tasks.json under the lock");
+        let stored = read_task_text(&self.paths)?;
+        let read = match self.loaded.take().and_then(Result::ok) {
+            Some(snapshot) if snapshot.text.is_some() && snapshot.text == stored => {
+                snapshot.file.record
+            }
+            _ => tasks_of_text(stored.as_deref(), &self.paths)?.record,
+        };
+        let record = read.clone();
+        drop(loading);
+        let reading = phase("store: claims and the working copy");
         let size = std::fs::metadata(&self.paths.tasks).map_or(0, |m| m.len());
         let root = self.paths.root.clone();
         let here = WorkLocation {
@@ -186,7 +224,10 @@ impl JsonGitStore {
             Box::new(move || files::stored_inbox(&inbox)),
             Box::new(move || files::stored_inbox(&inbox_archive)),
         );
+        drop(reading);
+        let changing = phase("store: the change's rules");
         change(&mut work)?;
+        drop(changing);
         let archive = work.changed_archive().cloned();
         let first = work.archive_first();
         if first && let Some(archive) = &archive {
@@ -194,7 +235,7 @@ impl JsonGitStore {
             // Tasks moved in: the archive merges task by task too
             setup::ensure_archive_merge(&self.paths)?;
         }
-        self.write_tasks(&work.record)?;
+        let text = self.write_tasks(&work.record, &read, stored.as_deref())?;
         if !first && let Some(archive) = &archive {
             self.write_archive(archive)?;
         }
@@ -202,8 +243,19 @@ impl JsonGitStore {
         if work.coordination_changed() {
             write_store(&self.paths, &work.coordination)?;
         }
-        // This store's snapshot is out of date now
+        // The store's snapshot is what it wrote, which what the command shows next reads without reading the file
+        // again; a tolerant store reads it again, to say what is wrong with it
         self.loaded = OnceCell::new();
+        if !self.tolerant {
+            let record = std::mem::take(&mut work.record);
+            if let Ok(vocabulary) = Vocabulary::of_record(&record) {
+                let _ = self.loaded.set(Ok(TaskSnapshot {
+                    file: TaskFile { record, vocabulary },
+                    problems: Problems::default(),
+                    text: Some(text),
+                }));
+            }
+        }
         self.archive = OnceCell::new();
         work.take_deferred().map_or(Ok(()), Err)
     }
@@ -310,7 +362,7 @@ impl Store for JsonGitStore {
     }
 
     fn problems(&self) -> Result<Problems> {
-        self.read().map(|(_, problems)| problems.clone())
+        self.read().map(|snapshot| snapshot.problems.clone())
     }
 
     fn branch(&self) -> Option<atm_common::BranchName> {

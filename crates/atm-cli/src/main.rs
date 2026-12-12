@@ -40,6 +40,7 @@ fn command_line() -> u8 {
 }
 
 fn main() -> ExitCode {
+    let _command = atm_common::timings::phase("the whole command");
     let work = std::thread::Builder::new()
         .name("atm".into())
         .stack_size(STACK);

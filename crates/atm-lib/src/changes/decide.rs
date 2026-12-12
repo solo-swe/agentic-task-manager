@@ -35,25 +35,19 @@ pub fn decide_task(
     id: &TaskId,
     status: Option<&str>,
 ) -> Result<TaskDecision> {
-    let decision = matches!(
-        change,
-        StatusCommand::Approve { .. }
-            | StatusCommand::RequestChanges { .. }
-            | StatusCommand::Reject { .. }
-    );
+    let decision = ReviewDecision::of(change);
     // Only a task in review is decided; one in any other kind is refused by its own table, as before
     let in_review = reviews::kind_of(project, id)?.is_some_and(|(kind, _)| kind == Kind::Review);
-    let awaited = if decision && in_review {
-        reviews::awaited_reviews(project, id)?
-    } else {
-        Vec::new()
+    let awaited = match decision {
+        Some(decision) if in_review => Some((decision, reviews::awaited_reviews(project, id)?)),
+        _ => None,
+    };
+    let Some((decision, awaited)) = awaited.filter(|(_, reviews)| !reviews.is_empty()) else {
+        return change_task_status(project, change, id, status)
+            .map(|change| TaskDecision::OnTask(Box::new(change)));
     };
     let key = reviews::key_of_id(project, id);
     let review = match awaited.as_slice() {
-        [] => {
-            return change_task_status(project, change, id, status)
-                .map(|change| TaskDecision::OnTask(Box::new(change)));
-        }
         [review] => review.clone(),
         several => {
             // Oldest first (the reviews are listed newest first)
@@ -71,34 +65,43 @@ pub fn decide_task(
             review.0
         )));
     }
-    in_review_of(project, &review, change)?;
+    decision.made_in(project, &review)?;
     Ok(TaskDecision::InReview(
         reviews::store(project)?.get_review(&review)?.header,
     ))
 }
 
-/// The decision `change` made in `review`.
-fn in_review_of(project: &mut Project, review: &ReviewRef, change: &StatusCommand) -> Result<()> {
-    match change {
-        StatusCommand::Approve { note } => reviews::submit(
-            project,
-            review,
-            Verdict::Approve,
-            note.as_ref().map(NoteText::as_str),
-            None,
-        ),
-        StatusCommand::RequestChanges { reason } => reviews::submit(
-            project,
-            review,
-            Verdict::RequestChanges,
-            Some(reason.as_str()),
-            None,
-        ),
-        StatusCommand::Reject { reason } => reviews::close(project, review, reason.as_str(), true),
-        other => Err(Error::failed(format!(
-            "{} isn't a review's decision",
-            other.command().name()
-        ))),
+/// A status command that decides a task in review, with its words: what a code review waiting on the task makes.
+#[derive(Debug, Clone, Copy)]
+enum ReviewDecision<'a> {
+    Approve(Option<&'a str>),
+    RequestChanges(&'a str),
+    Reject(&'a str),
+}
+
+impl<'a> ReviewDecision<'a> {
+    /// The decision `change` is; none for another status command.
+    fn of(change: &'a StatusCommand) -> Option<Self> {
+        match change {
+            StatusCommand::Approve { note } => {
+                Some(Self::Approve(note.as_ref().map(NoteText::as_str)))
+            }
+            StatusCommand::RequestChanges { reason } => Some(Self::RequestChanges(reason.as_str())),
+            StatusCommand::Reject { reason } => Some(Self::Reject(reason.as_str())),
+            _ => None,
+        }
+    }
+
+    /// Made in `review`, by its rules: approving and asking for changes submit it, rejecting closes it and rejects
+    /// its tasks.
+    fn made_in(self, project: &mut Project, review: &ReviewRef) -> Result<()> {
+        match self {
+            Self::Approve(note) => reviews::submit(project, review, Verdict::Approve, note, None),
+            Self::RequestChanges(reason) => {
+                reviews::submit(project, review, Verdict::RequestChanges, Some(reason), None)
+            }
+            Self::Reject(reason) => reviews::close(project, review, reason, true),
+        }
     }
 }
 
