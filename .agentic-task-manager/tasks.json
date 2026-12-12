@@ -17021,14 +17021,14 @@
       "description": "`commands::maintenance::tests::service::start_runs_the_server_and_waits_for_it_to_answer` failed once on macOS (CI run 48965887588) and passed in the runs before it, with the same code. Its second `atm service start` was refused: `another atm service has been starting the server for too long`, so the server's lock (`ServerLock`, an OS file lock in the state folder) was still held when the first start had returned.\n\nA unit test that fails sometimes means something is wrong: in the code or in the test. Find the cause: who holds the lock, and why only sometimes, only on macOS. Fix it at the cause, never with a retry or a longer wait. If the cause is bigger than this test (the lock itself, or how atm starts processes), report it to the user first.\n\n## Done when\nThe cause is named in the task's outcome, fixed, and a test shows it can't come back.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands/maintenance.rs",
         "crates/atm-cli/src/commands/maintenance/tests/service.rs"
       ],
       "created_at": "2026-12-12T19:12:42Z",
-      "updated_at": "2026-12-12T19:56:08Z",
+      "updated_at": "2026-12-12T20:13:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17059,10 +17059,25 @@
           "kind": "answer",
           "text": "Cause: unit tests start real git (about ten atm-lib calls to Git::system() go around the runtime seam). Under cargo test a git fork in another thread inherits the ServerLock file until exec, and the fake clock makes the wait take no real time. Fix: (A) those calls through the runtime git, plus a check that only the runtime names Git::system, and (B) ServerLock a runtime part, memory in unit tests. Do A and B before the release? → The user: passed this time is not an excuse, fix it. Doing A and B.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T20:13:20Z",
+          "kind": "review",
+          "text": "CR-345: Unit tests start no git, and the start lock is a runtime part",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-12T19:56:08Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "b084d6edaddf49da33401d2a7dedf42d122ded43",
+      "code_reviews": [
+        {
+          "id": "01a26be3-7c39-72fd-8099-f305570dbb7d",
+          "ref": "CR-345"
+        }
+      ],
+      "review_requested_at": "2026-12-12T20:13:20Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a26bab-fac8-7054-a804-15d32448b8c0",

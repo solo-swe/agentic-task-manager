@@ -1,0 +1,1732 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 214fab56..809c446d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -245,6 +245,13 @@ atm's stored records and strings typed, and per-user state in stores.
+   writing), at no cost without it. `cargo make bench` runs CI's large-file benchmark (`tests/scripts/bench.mjs --cli
+   --check`); `cargo make bench-profile` runs a start and a done on 10,000 tasks with a release atm and prints their
+   phases (`bench.mjs --profile`). No profiler needed.
++- **A unit test starts no git, and the server's start lock is a part of the runtime** (ATM-987): a service test on
++  macOS found the start lock held by no one. Unit tests started the machine's git where atm-lib, atm-vcs and
++  atm-review called `Git::system()` behind the runtime. A child forked from a test thread kept the lock's file open
++  until it ran git, and the fake clock waited no real time for it. Every layer now runs the git it is given (the
++  runtime's: `atm_vcs::open`, `Vcs::git`, the review store and `merge_versions` take it; `GitVcs::new` is gone).
++  A repository check (`machine-git.test.ts`) lets only the runtime name the machine's git outside integration tests.
++  The start lock is `ServerRecordStore::try_start_lock`: the OS lock on `server.lock` in files, a flag in memory.
+ - **Names for what the data is** (ATM-899): about 90 types renamed to nouns across the crates, the app and the
+   dashboard, by AGENTS.md's Naming and types; no wire or disk name changed.
+ - A decision's check on a task with another project's dependency no longer hangs on a project in memory (ATM-957, a
+diff --git a/crates/atm-cli/src/commands/db.rs b/crates/atm-cli/src/commands/db.rs
+index 6572c63a..348e05f1 100644
+--- a/crates/atm-cli/src/commands/db.rs
++++ b/crates/atm-cli/src/commands/db.rs
+@@ -409,6 +409,8 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
+                 &cwd.join(ours),
+                 &cwd.join(theirs),
+                 path.as_deref(),
++                cwd,
++                folder.runtime()?,
+             )?;
+             if ctx.json {
+                 print_json(&MergeAnswer {
+diff --git a/crates/atm-cli/src/commands/maintenance.rs b/crates/atm-cli/src/commands/maintenance.rs
+index 7be232fb..e1103559 100644
+--- a/crates/atm-cli/src/commands/maintenance.rs
++++ b/crates/atm-cli/src/commands/maintenance.rs
+@@ -8,7 +8,7 @@ use std::sync::Arc;
+ use std::time::Duration;
+ 
+ use atm_common::dashboard::{PAGE, SCAN_PORTS, SERVER_LOG, home_id, page_tags, parse_version};
+-use atm_common::home::{STATE_DIR_KEY, ensure_home, legacy_folder_of};
++use atm_common::home::{STATE_DIR_KEY, legacy_folder_of};
+ 
+ use atm_common::{
+     Clock, CommandLine, Error, PathText, ProcessIdentity, Processes, Result, ServerIdentity,
+@@ -16,12 +16,12 @@ use atm_common::{
+ };
+ use atm_lib::AtmRuntime;
+ use atm_lib::check::check_project;
++use atm_lib::runtime::{ServerRecordStore, ServerStartLock};
+ use serde::Serialize;
+ 
+ use super::{Context, WorkingFolder, print_json};
+ 
+-/// Held while one `atm service` checks for a server and starts one, so two at once start one.
+-const SERVER_LOCK: &str = "server.lock";
++/// How long one `atm service` waits for another's start lock.
+ const SERVER_LOCK_WAIT: Duration = Duration::from_secs(15);
+ const STOP_WAIT: Duration = Duration::from_secs(5);
+ const KILL_WAIT: Duration = Duration::from_secs(2);
+@@ -192,49 +192,17 @@ fn own_program() -> Result<PathBuf> {
+     std::env::current_exe().map_err(|e| Error::failed(format!("can't find atm's own binary: {e}")))
+ }
+ 
+-/// Only one `atm service` at a time looks for a running server and starts one: the OS's lock on a file of the state
+-/// folder (ATM-673, audit C7). The OS lets it go when its holder ends, however it ends, so there is never a stale lock
+-/// to break, nor two runs breaking one and both starting a server (as the folder lock let them).
+-struct ServerLock(#[allow(dead_code)] std::fs::File); // reason: held for its lock, let go when dropped
+-
+-impl ServerLock {
+-    /// The lock of the state folder `home`, waited for on `clock` while another `atm service` holds it.
+-    fn take(home: &Path, clock: &dyn Clock) -> Result<Self> {
+-        ensure_home(home).map_err(|e| Error::failed(format!("{}: {e}", home.shown())))?;
+-        let path = home.join(SERVER_LOCK);
+-        let failed = |e: &dyn std::fmt::Display| Error::failed(format!("{}: {e}", path.shown()));
+-        // A folder an older atm's lock left there: no one holds it now that this lock is a file
+-        if path.is_dir() {
+-            let _ = std::fs::remove_dir_all(&path);
+-        }
+-        let file = std::fs::OpenOptions::new()
+-            .create(true)
+-            .truncate(false)
+-            .write(true)
+-            .open(&path)
+-            .map_err(|e| failed(&e))?;
+-        let mut attempt = Ok(false);
+-        wait_until(clock, SERVER_LOCK_WAIT, || {
+-            attempt = lock_taken(file.try_lock());
+-            !matches!(attempt, Ok(false))
+-        });
+-        if attempt.map_err(|e| failed(&e))? {
+-            Ok(Self(file))
+-        } else {
+-            Err(failed(
+-                &"another `atm service` has been starting the server for too long; try again",
+-            ))
+-        }
+-    }
+-}
+-
+-/// What one try at the server's lock says: taken, held by another (wait), or refused by the system.
+-fn lock_taken(tried: std::result::Result<(), std::fs::TryLockError>) -> std::io::Result<bool> {
+-    match tried {
+-        Ok(()) => Ok(true),
+-        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
+-        Err(std::fs::TryLockError::Error(e)) => Err(e),
+-    }
++/// Only one `atm service` at a time looks for a running server and starts one: the server record store's start lock
++/// (ATM-673, audit C7; the OS's lock on a file of the state folder), waited for on `clock` while another holds it.
++fn take_start_lock(records: &dyn ServerRecordStore, clock: &dyn Clock) -> Result<ServerStartLock> {
++    let mut attempt = Ok(None);
++    wait_until(clock, SERVER_LOCK_WAIT, || {
++        attempt = records.try_start_lock();
++        !matches!(attempt, Ok(None))
++    });
++    attempt?.ok_or_else(|| {
++        Error::failed("another `atm service` has been starting the server for too long; try again")
++    })
+ }
+ 
+ /// The user's dashboard server as this atm finds, starts and stops it: its record, as the runtime keeps it; its state
+@@ -320,7 +288,7 @@ impl<'a> DashboardService<'a> {
+     /// The running server's record, starting the server if none runs: (record, started). Under the server lock, so
+     /// two at once start one server, and the second gets the first's.
+     fn ensure_server(&self, port: u16) -> Result<(ServerRecord, bool)> {
+-        let _lock = ServerLock::take(&self.home, self.clock)?;
++        let _lock = take_start_lock(self.runtime.server_record(), self.clock)?;
+         if let Some(record) = self.live_server() {
+             return Ok((record, false));
+         }
+@@ -697,7 +665,7 @@ impl DashboardService<'_> {
+         if !outdated(&record) {
+             return Ok(None);
+         }
+-        let _lock = ServerLock::take(&self.home, self.clock)?;
++        let _lock = take_start_lock(self.runtime.server_record(), self.clock)?;
+         let Some(live) = self.live_server() else {
+             return Ok(None);
+         };
+diff --git a/crates/atm-cli/src/commands/maintenance/tests.rs b/crates/atm-cli/src/commands/maintenance/tests.rs
+index 990ee711..83dc265e 100644
+--- a/crates/atm-cli/src/commands/maintenance/tests.rs
++++ b/crates/atm-cli/src/commands/maintenance/tests.rs
+@@ -140,18 +140,6 @@ fn each_system_opens_the_browser_with_its_own_opener() {
+     }
+ }
+ 
+-/// The server's lock is taken, waited for while another holds it, or refused as the system refuses it
+-#[test]
+-fn a_try_at_the_servers_lock_is_taken_waited_for_or_refused() {
+-    use std::fs::TryLockError;
+-    assert!(lock_taken(Ok(())).unwrap());
+-    assert!(!lock_taken(Err(TryLockError::WouldBlock)).unwrap());
+-    let refused = lock_taken(Err(TryLockError::Error(std::io::Error::other(
+-        "no locks here",
+-    ))));
+-    assert_eq!(refused.unwrap_err().to_string(), "no locks here");
+-}
+-
+ /// T-501: a server answering on the record's port is the recorded one only with its pid and this state folder's ID
+ #[test]
+ fn a_server_answers_for_the_record_with_its_pid_and_this_folder() {
+diff --git a/crates/atm-cli/src/commands/maintenance/tests/service.rs b/crates/atm-cli/src/commands/maintenance/tests/service.rs
+index e7ca8481..d5798031 100644
+--- a/crates/atm-cli/src/commands/maintenance/tests/service.rs
++++ b/crates/atm-cli/src/commands/maintenance/tests/service.rs
+@@ -75,11 +75,20 @@ fn among<'a>(
+     (folder, runtime)
+ }
+ 
+-/// The process atm starts writes its record and answers at the first pause: a server that starts
++/// The process atm starts writes its record and answers at the first pause: a server that starts, always under the
++/// start lock
+ fn starts_meanwhile(runtime: &MemoryRuntime, home: &Path, port: u16) {
+     let (home, processes) = (home.to_path_buf(), Arc::clone(runtime.processes()));
+     let recording = runtime.clone();
+     runtime.clock().meanwhile(move || {
++        assert!(
++            recording
++                .server_record()
++                .try_start_lock()
++                .unwrap()
++                .is_none(),
++            "started under the lock"
++        );
+         let started = server(&home, FIRST, port);
+         write_record(&recording, &started, an_hour_ago());
+         processes.serve(port, started);
+@@ -203,7 +212,6 @@ fn start_runs_the_server_and_waits_for_it_to_answer() {
+         (&only.folder, only.log.as_deref()),
+         (&home, Some(home.join(SERVER_LOG).as_path()))
+     );
+-    assert!(home.join(SERVER_LOCK).is_file(), "started under the lock");
+     service(&overview("start"), JSON, &folder).unwrap();
+     assert_eq!(
+         printed_json(),
+@@ -568,31 +576,33 @@ fn refresh_restarts_an_outdated_server_only() {
+ 
+     for recorded in [None, Some(server(&home, PID, PORT))] {
+         let dir = TestDir::new();
+-        let (folder, _) = among(&dir, running(&home_in(&dir)), recorded.as_ref());
+-        service(&refreshed, JSON, &folder).unwrap();
++        let (folder, runtime) = among(&dir, running(&home_in(&dir)), recorded.as_ref());
++        // Held by another: a refresh that took it would be refused after its wait
++        let _held = runtime.server_record().try_start_lock().unwrap();
++        service(&refreshed, JSON, &folder).expect("no lock taken");
+         assert_eq!(
+             printed_json(),
+             json!({"restarted": false, "version": null, "url": null})
+         );
+-        assert!(!home_in(&dir).join(SERVER_LOCK).exists(), "no lock taken");
+     }
+ }
+ 
+-/// Another `atm service` holding the lock past the wait: refused; a folder an older atm's lock left is no lock
++/// Another `atm service` holding the start lock past the wait: refused; let go while it waits: taken (ATM-987: the
++/// lock is the runtime's server record store's, in memory here, so no process another test starts can hold it)
+ #[test]
+-fn the_server_lock_is_waited_for_then_refused() {
++fn the_start_lock_is_waited_for_then_refused() {
+     let dir = TestDir::new();
+-    let home = home_in(&dir);
+-    std::fs::create_dir_all(home.join(SERVER_LOCK)).unwrap();
+-    let clock = atm_common::FixedClock::at_iso("2026-01-02T03:04:05Z");
+-    let held = ServerLock::take(&home, &clock).expect("an old lock folder is no lock");
+-    let refused = ServerLock::take(&home, &clock).err().expect("held");
++    let (_, runtime) = among(&dir, FakeProcesses::default(), None);
++    let (records, clock) = (runtime.server_record(), &**runtime.clock());
++    let held = records.try_start_lock().unwrap();
++    let refused = take_start_lock(records, clock).expect_err("held");
++    assert_eq!(
++        refused.to_string(),
++        "another `atm service` has been starting the server for too long; try again"
++    );
++    clock.meanwhile(move || drop(held));
+     assert!(
+-        refused.to_string().ends_with(
+-            "another `atm service` has been starting the server for too long; try again"
+-        ),
+-        "{refused}"
++        take_start_lock(records, clock).is_ok(),
++        "let go while waiting"
+     );
+-    drop(held);
+-    assert!(ServerLock::take(&home, &clock).is_ok());
+ }
+diff --git a/crates/atm-db/src/lib.rs b/crates/atm-db/src/lib.rs
+index 8145a9c6..e0215717 100644
+--- a/crates/atm-db/src/lib.rs
++++ b/crates/atm-db/src/lib.rs
+@@ -27,7 +27,9 @@ pub use interface::Store;
+ pub use jsongit::JsonGitStore;
+ pub use memory::{MemoryStore, SharedMemoryStore};
+ pub use open::{StoreKind, folder_config, open_store};
+-pub use server_record_store::{FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore};
++pub use server_record_store::{
++    FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
++};
+ pub use stamp::{CopyStamp, StoreStamp};
+ pub use subscription::{OnChange, Subscription, poll_stamp};
+ pub use watch_store::{FileWatchStore, MemoryWatchStore, WatchKey, WatchStore};
+diff --git a/crates/atm-db/src/server_record_store.rs b/crates/atm-db/src/server_record_store.rs
+index ffb97790..80df2a10 100644
+--- a/crates/atm-db/src/server_record_store.rs
++++ b/crates/atm-db/src/server_record_store.rs
+@@ -1,21 +1,51 @@
+ //! Where the user's dashboard server's record is kept (docs/multi-project-api.md): written by the server once it
+ //! listens, read by `atm service` to find, check, refresh and stop it, and removed when it ends. One per user. What it
+-//! says is atm-common's [`ServerRecord`].
++//! says is atm-common's [`ServerRecord`]. Beside it, the lock one `atm service` holds while it looks for the server
++//! and starts one ([`ServerStartLock`]), so two at once start one server.
+ //!
+-//! Its backends: a file in the state folder ([`FileServerRecordStore`], `server.json`) and memory
+-//! ([`MemoryServerRecordStore`], for tests).
++//! Its backends: a file in the state folder ([`FileServerRecordStore`], `server.json`, its lock the OS's lock on
++//! `server.lock`) and memory ([`MemoryServerRecordStore`], for tests).
+ 
+ use std::path::{Path, PathBuf};
+-use std::sync::{Mutex, PoisonError};
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::{Arc, Mutex, PoisonError};
+ 
+ use atm_common::dashboard::SERVER_RECORD;
+-use atm_common::home::write_private_atomic;
++use atm_common::home::{ensure_home, write_private_atomic};
+ use atm_common::json_text::to_json;
+ use atm_common::server_record::ServerRecord;
+ use atm_common::{Error, PathText, Result};
+ 
++/// The state folder's file whose OS lock is the [`ServerStartLock`] of a [`FileServerRecordStore`].
++pub const SERVER_LOCK: &str = "server.lock";
++
++/// Held while one `atm service` looks for the running server and starts one (ATM-673, audit C7); let go when dropped.
++#[derive(Debug)]
++pub enum ServerStartLock {
++    /// The OS's lock on the state folder's [`SERVER_LOCK`]: let go by the OS when its holder ends, however it ends, so
++    /// there is never a stale lock to break
++    File(std::fs::File),
++    /// A memory store's: its flag, cleared when dropped
++    Memory(Arc<AtomicBool>),
++}
++
++impl Drop for ServerStartLock {
++    fn drop(&mut self) {
++        if let Self::Memory(held) = self {
++            held.store(false, Ordering::SeqCst);
++        }
++    }
++}
++
+ /// The user's dashboard server's record, kept somewhere.
+ pub trait ServerRecordStore: Send + Sync {
++    /// The lock to look for the server and start one under: none while another holds it (the caller waits, on its
++    /// clock).
++    ///
++    /// # Errors
++    /// It can't be had: the state folder can't be written, or the system refuses the lock.
++    fn try_start_lock(&self) -> Result<Option<ServerStartLock>>;
++
+     /// The record kept; none when there is none, or it isn't one.
+     fn record(&self) -> Option<ServerRecord>;
+ 
+@@ -39,6 +69,7 @@ pub trait ServerRecordStore: Send + Sync {
+ /// The record in its file in a state folder.
+ #[derive(Debug, Clone)]
+ pub struct FileServerRecordStore {
++    home: PathBuf,
+     file: PathBuf,
+ }
+ 
+@@ -47,12 +78,41 @@ impl FileServerRecordStore {
+     #[must_use]
+     pub fn at(home: &Path) -> Self {
+         Self {
++            home: home.to_path_buf(),
+             file: home.join(SERVER_RECORD),
+         }
+     }
+ }
+ 
++/// What one try at an OS lock says: taken, held by another (wait), or refused by the system.
++fn lock_taken(tried: std::result::Result<(), std::fs::TryLockError>) -> std::io::Result<bool> {
++    match tried {
++        Ok(()) => Ok(true),
++        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
++        Err(std::fs::TryLockError::Error(e)) => Err(e),
++    }
++}
++
+ impl ServerRecordStore for FileServerRecordStore {
++    fn try_start_lock(&self) -> Result<Option<ServerStartLock>> {
++        ensure_home(&self.home)
++            .map_err(|e| Error::failed(format!("{}: {e}", self.home.shown())))?;
++        let path = self.home.join(SERVER_LOCK);
++        let failed = |e: &dyn std::fmt::Display| Error::failed(format!("{}: {e}", path.shown()));
++        // A folder an older atm's lock left there: no one holds it now that this lock is a file
++        if path.is_dir() {
++            let _ = std::fs::remove_dir_all(&path);
++        }
++        let file = std::fs::OpenOptions::new()
++            .create(true)
++            .truncate(false)
++            .write(true)
++            .open(&path)
++            .map_err(|e| failed(&e))?;
++        let taken = lock_taken(file.try_lock()).map_err(|e| failed(&e))?;
++        Ok(taken.then_some(ServerStartLock::File(file)))
++    }
++
+     fn record(&self) -> Option<ServerRecord> {
+         ServerRecord::parse(&std::fs::read_to_string(&self.file).ok()?)
+     }
+@@ -67,13 +127,22 @@ impl ServerRecordStore for FileServerRecordStore {
+     }
+ }
+ 
+-/// The record in memory.
++/// The record in memory, its lock a flag.
+ #[derive(Debug, Default)]
+ pub struct MemoryServerRecordStore {
+     record: Mutex<Option<ServerRecord>>,
++    starting: Arc<AtomicBool>,
+ }
+ 
+ impl ServerRecordStore for MemoryServerRecordStore {
++    fn try_start_lock(&self) -> Result<Option<ServerStartLock>> {
++        let taken = self
++            .starting
++            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
++            .is_ok();
++        Ok(taken.then(|| ServerStartLock::Memory(Arc::clone(&self.starting))))
++    }
++
+     fn record(&self) -> Option<ServerRecord> {
+         self.record
+             .lock()
+diff --git a/crates/atm-db/src/server_record_store/tests.rs b/crates/atm-db/src/server_record_store/tests.rs
+index 21271f96..3db21a11 100644
+--- a/crates/atm-db/src/server_record_store/tests.rs
++++ b/crates/atm-db/src/server_record_store/tests.rs
+@@ -1,12 +1,14 @@
+ //! The server's record, on each backend: none at first, kept, forgotten only when it names the server, removed; the
+ //! file's own cases: written private to the user as one JSON line, one that isn't a record read as none, one that
+-//! can't be written refused.
++//! can't be written refused. The start lock on each backend.
+ 
+ use atm_common::dashboard::SERVER_RECORD;
+ use atm_common::server_record::{ServerIdentity, ServerRecord};
+ use atm_common::test_dir::TestDir;
+ 
+-use super::{FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore};
++use super::{
++    FileServerRecordStore, MemoryServerRecordStore, SERVER_LOCK, ServerRecordStore, lock_taken,
++};
+ 
+ fn record(pid: u32) -> ServerRecord {
+     ServerRecord {
+@@ -71,3 +73,55 @@ fn the_file_is_the_users_alone_and_one_that_isnt_a_record_is_none() {
+         .unwrap_err();
+     assert!(refused.to_string().contains(SERVER_RECORD), "{refused}");
+ }
++
++/// The memory store's lock: taken, none while held, taken again once let go
++#[test]
++fn the_memory_lock_is_taken_by_one_at_a_time() {
++    let store = MemoryServerRecordStore::default();
++    let held = store.try_start_lock().unwrap().expect("taken");
++    assert!(store.try_start_lock().unwrap().is_none(), "held");
++    drop(held);
++    assert!(store.try_start_lock().unwrap().is_some(), "let go");
++}
++
++/// The file's lock: the OS's on `server.lock`, its state folder made; none while held; a folder an older atm's lock
++/// left is no lock; a state folder that can't be made refused. Taking it again once let go is the integration tests'
++/// (`tests/server_lock.rs`): a process another test thread starts holds an OS lock until it runs its program, so in a
++/// unit test binary that would fail now and then (ATM-987)
++#[test]
++fn the_files_lock_is_the_os_lock_on_its_file() {
++    let dir = TestDir::new();
++    let home = dir.path().join("state");
++    let store = FileServerRecordStore::at(&home);
++    let _held = store.try_start_lock().unwrap().expect("taken");
++    assert!(home.join(SERVER_LOCK).is_file());
++    assert!(store.try_start_lock().unwrap().is_none(), "held");
++
++    let old = TestDir::new();
++    std::fs::create_dir_all(old.path().join(SERVER_LOCK).join("owner")).unwrap();
++    let store = FileServerRecordStore::at(old.path());
++    assert!(
++        store.try_start_lock().unwrap().is_some(),
++        "an old lock folder is no lock"
++    );
++    assert!(old.path().join(SERVER_LOCK).is_file());
++
++    let blocked = TestDir::new();
++    std::fs::write(blocked.path().join("state"), "").unwrap();
++    let refused = FileServerRecordStore::at(&blocked.path().join("state"))
++        .try_start_lock()
++        .unwrap_err();
++    assert!(refused.to_string().contains("state"), "{refused}");
++}
++
++/// What one try at an OS lock says: taken, held by another, or the system's refusal
++#[test]
++fn a_try_at_an_os_lock_is_taken_held_or_refused() {
++    use std::fs::TryLockError;
++    assert!(lock_taken(Ok(())).unwrap());
++    assert!(!lock_taken(Err(TryLockError::WouldBlock)).unwrap());
++    let refused = lock_taken(Err(TryLockError::Error(std::io::Error::other(
++        "no locks here",
++    ))));
++    assert_eq!(refused.unwrap_err().to_string(), "no locks here");
++}
+diff --git a/crates/atm-db/tests/server_lock.rs b/crates/atm-db/tests/server_lock.rs
+new file mode 100644
+index 00000000..b7fd2813
+--- /dev/null
++++ b/crates/atm-db/tests/server_lock.rs
+@@ -0,0 +1,24 @@
++//! The server's start lock in a state folder, for real (ATM-987): the OS's lock, let go when its holder drops it, so
++//! the next `atm service` takes it. A binary of its own, which starts no process: an OS lock is held by every process
++//! that holds its open file, and a process another test thread starts holds it until it runs its program, so beside
++//! tests that start processes, taking it again at once would fail now and then.
++
++use atm_common::test_dir::TestDir;
++use atm_db::{FileServerRecordStore, ServerRecordStore};
++
++#[test]
++fn the_lock_is_one_holders_at_a_time_and_let_go_when_dropped() {
++    let dir = TestDir::new();
++    let one = FileServerRecordStore::at(dir.path());
++    let other = FileServerRecordStore::at(dir.path());
++    let held = one.try_start_lock().unwrap().expect("taken");
++    assert!(other.try_start_lock().unwrap().is_none(), "another's, held");
++    drop(held);
++    let again = other
++        .try_start_lock()
++        .unwrap()
++        .expect("let go: taken again");
++    assert!(one.try_start_lock().unwrap().is_none(), "held again");
++    drop(again);
++    assert!(one.try_start_lock().unwrap().is_some());
++}
+diff --git a/crates/atm-docs/src/integration_tests.rs b/crates/atm-docs/src/integration_tests.rs
+index 5bb8b068..8861dece 100644
+--- a/crates/atm-docs/src/integration_tests.rs
++++ b/crates/atm-docs/src/integration_tests.rs
+@@ -47,7 +47,7 @@ impl Repo {
+     }
+ 
+     fn vcs(&self) -> Vcs {
+-        Vcs::git(&self.0)
++        Vcs::git(&self.0, atm_fs::git::Git::system())
+     }
+ }
+ 
+@@ -447,7 +447,7 @@ fn outside_git_a_file_is_read_with_no_tracking_and_no_commit() {
+     let _ = std::fs::remove_dir_all(&dir);
+     std::fs::create_dir_all(&dir).unwrap();
+     std::fs::write(dir.join("a.md"), "# A\n").unwrap();
+-    let vcs = Vcs::git(&dir);
++    let vcs = Vcs::git(&dir, atm_fs::git::Git::system());
+     let read = read_document(Some(&vcs), "a.md");
+     let _ = std::fs::remove_dir_all(&dir);
+     let read = read.unwrap();
+diff --git a/crates/atm-docs/src/listing/integration_tests.rs b/crates/atm-docs/src/listing/integration_tests.rs
+index 47c94919..68d61ec8 100644
+--- a/crates/atm-docs/src/listing/integration_tests.rs
++++ b/crates/atm-docs/src/listing/integration_tests.rs
+@@ -61,7 +61,7 @@ impl Repo {
+     }
+ 
+     fn vcs(&self) -> Vcs {
+-        Vcs::git(&self.0)
++        Vcs::git(&self.0, atm_fs::git::Git::system())
+     }
+ 
+     fn list(&self, query: &str) -> Value {
+@@ -262,7 +262,7 @@ fn without_git_there_are_no_documents_and_no_stamp() {
+     let dir = std::env::temp_dir().join(format!("atm-docs-listing-nogit-{}", std::process::id()));
+     std::fs::create_dir_all(&dir).unwrap();
+     std::fs::write(dir.join("a.md"), "# A\n").unwrap();
+-    let vcs = Vcs::git(&dir);
++    let vcs = Vcs::git(&dir, atm_fs::git::Git::system());
+     let none = json!({"git": false, "documents": [], "submodules": [], "more": 0});
+     // A folder outside any repository (the temp dir may itself be inside one: then skip)
+     if !vcs.in_repository() {
+diff --git a/crates/atm-lib/src/maintenance.rs b/crates/atm-lib/src/maintenance.rs
+index 8100a73d..efd30162 100644
+--- a/crates/atm-lib/src/maintenance.rs
++++ b/crates/atm-lib/src/maintenance.rs
+@@ -5,18 +5,21 @@
+ use std::path::{Path, PathBuf};
+ use std::sync::Arc;
+ 
+-use atm_common::{Clock, PathText, Processes, Result, SystemClock};
++use atm_common::{Clock, PathText, Processes, Result};
+ use atm_db::WorkspaceStore;
+ use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
+-use atm_fs::processes::SystemProcesses;
++use atm_fs::git::Git;
+ use serde::Serialize;
+ 
++use crate::project::ProjectRuntime;
++
+ /// The JSON-in-git store's own operations, for the project at `root`, at its clock's time.
+ #[derive(Clone)]
+ pub struct StoreMaintenance {
+     root: PathBuf,
+     clock: Arc<dyn Clock>,
+     processes: Arc<dyn Processes>,
++    git: Git,
+ }
+ 
+ impl std::fmt::Debug for StoreMaintenance {
+@@ -115,33 +118,20 @@ pub struct RenumberedTask {
+ }
+ 
+ impl StoreMaintenance {
+-    /// The store's operations for the project at or above `folder`, on the system's clock, among the machine's
+-    /// processes.
++    /// The store's operations for the project at or above `folder`, run in `runtime`: on its clock, among its
++    /// processes (what migrate's cleanup asks and stops an old dashboard's server through), asking its git.
+     #[must_use]
+-    pub fn at(folder: &Path) -> Self {
++    pub fn of(folder: &Path, runtime: &dyn ProjectRuntime) -> Self {
+         Self {
+             root: folder.to_path_buf(),
+-            clock: Arc::new(SystemClock),
+-            processes: Arc::new(SystemProcesses),
++            clock: Arc::clone(runtime.clock()),
++            processes: Arc::clone(runtime.processes()),
++            git: runtime.git().clone(),
+         }
+     }
+ 
+-    /// The same, on `clock`.
+-    #[must_use]
+-    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+-        self.clock = clock;
+-        self
+-    }
+-
+-    /// The same, among `processes` (what migrate's cleanup asks and stops an old dashboard's server through).
+-    #[must_use]
+-    pub fn with_processes(mut self, processes: Arc<dyn Processes>) -> Self {
+-        self.processes = processes;
+-        self
+-    }
+-
+     fn paths(&self) -> Result<Paths> {
+-        find_paths(&self.root, &atm_db::git::Git::system())
++        find_paths(&self.root, &self.git)
+     }
+ 
+     /// `atm project config`: where the task files are.
+@@ -171,7 +161,7 @@ impl StoreMaintenance {
+     /// The task folder's checks, a `.gitattributes` that can't be written.
+     pub fn set_up(&self) -> Result<StoreSetup> {
+         let paths = self.paths()?;
+-        let git = atm_vcs::GitVcs::new(&paths.root).in_repository();
++        let git = atm_vcs::GitVcs::with_git(&paths.root, self.git.clone()).in_repository();
+         let gitattributes_added = git && atm_db::jsongit::setup::ensure_merge_driver(&paths)?;
+         Ok(StoreSetup {
+             git,
+@@ -258,10 +248,10 @@ impl StoreMaintenance {
+ 
+ /// The task UUIDs on the project's base branch (`meta.workflow.base` of this branch's file, else the remote's default
+ /// branch), as `origin/<base>` has them in its task file and archive (ADR-009: a clash moves the task that isn't
+-/// there). Git runs a merge driver at the working copy's top; none when git has no such branch here.
+-fn tasks_on_base_branch(ours: &Path) -> Vec<String> {
+-    // Where atm runs, else git's own idea of it
+-    let vcs = atm_vcs::GitVcs::new(&std::env::current_dir().unwrap_or_default());
++/// there), asked of `git` in `here`, where git runs the merge driver (the working copy's top); none when git has no
++/// such branch here.
++fn tasks_on_base_branch(ours: &Path, here: &Path, git: Git) -> Vec<String> {
++    let vcs = atm_vcs::GitVcs::with_git(here, git);
+     let document = std::fs::read_to_string(ours)
+         .ok()
+         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+@@ -295,8 +285,8 @@ fn ids_in(text: Option<&str>) -> Vec<String> {
+ 
+ /// `atm db merge-driver` (git runs it, on three files, outside any opened project): merge the versions of a task file
+ /// task by task, or of a review's `comments.md` or `review.md` (by `path`, the file git merges; none from a driver
+-/// registered before reviews, which merged only task files), writing the result over `ours`. Returns the conflicts
+-/// (this branch's version was kept for each).
++/// registered before reviews, which merged only task files), writing the result over `ours`; git run in `here` (where
++/// git runs the driver) as `runtime` runs it. Returns the conflicts (this branch's version was kept for each).
+ ///
+ /// # Errors
+ /// A version that isn't task data (or a review header), or a result that can't be written.
+@@ -305,8 +295,12 @@ pub fn merge_versions(
+     ours: &Path,
+     theirs: &Path,
+     path: Option<&str>,
++    here: &Path,
++    runtime: &dyn ProjectRuntime,
+ ) -> Result<Vec<String>> {
+-    merge_versions_on(base, ours, theirs, path, || tasks_on_base_branch(ours))
++    merge_versions_on(base, ours, theirs, path, || {
++        tasks_on_base_branch(ours, here, runtime.git().clone())
++    })
+ }
+ 
+ /// [`merge_versions`], the task UUIDs on the base branch from `on_base` (asked only for a task file).
+diff --git a/crates/atm-lib/src/maintenance/tests.rs b/crates/atm-lib/src/maintenance/tests.rs
+index 627e0ea4..c499116f 100644
+--- a/crates/atm-lib/src/maintenance/tests.rs
++++ b/crates/atm-lib/src/maintenance/tests.rs
+@@ -2,20 +2,21 @@
+ //! setup, bringing an old task folder up to date, the task-keys migration, the lock hook, and the merge driver routing
+ //! each file git merges to its merge.
+ 
++use atm_common::TASK_DIR;
++use serde_json::{Value, json};
+ use std::cell::Cell;
+ use std::fs;
+ use std::path::Path;
+-use std::sync::Arc;
+-
+-use atm_common::{FixedClock, TASK_DIR};
+-use serde_json::{Value, json};
+ 
+ use super::{RenumberedTask, StoreMaintenance, StoreSetup, merge_versions_on};
++use crate::runtime::MemoryRuntime;
+ use atm_common::test_dir::TestDir;
+ 
++/// The store's operations on the project in `dir`, in a runtime of memory parts (its git answering nothing: outside
++/// git), at the test's time
+ fn project(dir: &TestDir) -> StoreMaintenance {
+-    StoreMaintenance::at(dir.path())
+-        .with_clock(Arc::new(FixedClock::at_iso("2026-12-09T10:00:00Z")))
++    let runtime = MemoryRuntime::default().at_iso("2026-12-09T10:00:00Z");
++    StoreMaintenance::of(dir.path(), &runtime.runtime())
+ }
+ 
+ fn write_json(path: &Path, value: &Value) {
+diff --git a/crates/atm-lib/src/project.rs b/crates/atm-lib/src/project.rs
+index 2754580d..c3eb69c2 100644
+--- a/crates/atm-lib/src/project.rs
++++ b/crates/atm-lib/src/project.rs
+@@ -81,9 +81,13 @@ impl Project {
+         tolerant: bool,
+     ) -> Result<Self> {
+         let parts = ProjectParts {
+-            store: atm_db::open_store(&config, tolerant, &atm_db::git::Git::system())?,
+-            vcs: Some(atm_vcs::open(&config)?),
+-            reviews: atm_review::open::open(&config, Arc::clone(runtime.clock()))?,
++            store: atm_db::open_store(&config, tolerant, runtime.git())?,
++            vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
++            reviews: atm_review::open::open(
++                &config,
++                Arc::clone(runtime.clock()),
++                runtime.git().clone(),
++            )?,
+         };
+         Ok(Self::of_parts(parts, config, runtime, address))
+     }
+diff --git a/crates/atm-lib/src/project/folder.rs b/crates/atm-lib/src/project/folder.rs
+index 4d41943f..32fadbc2 100644
+--- a/crates/atm-lib/src/project/folder.rs
++++ b/crates/atm-lib/src/project/folder.rs
+@@ -1,7 +1,5 @@
+ //! What only a project in a folder has: the default workspace it joins, and what only its store has.
+ 
+-use std::sync::Arc;
+-
+ use atm_common::Result;
+ use atm_db::StoreKind;
+ 
+@@ -18,7 +16,7 @@ impl Project {
+         let root = self.root().ok_or_else(|| {
+             atm_common::Error::Invalid("a project without a folder joins no workspace".into())
+         })?;
+-        let paths = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())?;
++        let paths = atm_db::jsongit::paths::find_paths(root, self.runtime().git())?;
+         let store = self.runtime().workspace_store();
+         atm_db::registry::register(store, &paths, true)?;
+         Ok(atm_db::registry::registered_id(store, &paths))
+@@ -29,7 +27,7 @@ impl Project {
+     /// Never fails: the hook must not disturb a tool call.
+     pub fn join_default_workspace_if_needed(&self) {
+         if let Some(root) = self.root()
+-            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())
++            && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, self.runtime().git())
+         {
+             let _ = atm_db::registry::register_if_needed(self.runtime().workspace_store(), &paths);
+         }
+@@ -40,11 +38,8 @@ impl Project {
+     #[must_use]
+     pub fn store_maintenance(&self) -> Option<StoreMaintenance> {
+         let root = self.root()?;
+-        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit)).then(|| {
+-            StoreMaintenance::at(root)
+-                .with_clock(Arc::clone(self.clock()))
+-                .with_processes(Arc::clone(self.processes()))
+-        })
++        matches!(StoreKind::of(self.config()), Ok(StoreKind::JsonGit))
++            .then(|| StoreMaintenance::of(root, self.runtime()))
+     }
+ }
+ 
+diff --git a/crates/atm-lib/src/project/tests.rs b/crates/atm-lib/src/project/tests.rs
+index afdfceca..570e3585 100644
+--- a/crates/atm-lib/src/project/tests.rs
++++ b/crates/atm-lib/src/project/tests.rs
+@@ -29,6 +29,22 @@ fn a_project_in_memory_has_no_folder_and_no_maintenance_and_says_its_store_is_in
+     assert!(project.store_maintenance().is_none());
+ }
+ 
++/// A project in a folder is opened with its parts, its reviews' among them: one its review store refuses (a symlinked
++/// `reviews/`, I6) isn't opened
++#[cfg(unix)]
++#[test]
++fn a_project_whose_review_store_refuses_its_folder_isnt_opened() {
++    let dir = atm_common::test_dir::TestDir::new();
++    let elsewhere = atm_common::test_dir::TestDir::new();
++    let task_dir = dir.path().join(atm_common::TASK_DIR);
++    std::fs::create_dir_all(&task_dir).unwrap();
++    std::os::unix::fs::symlink(elsewhere.path(), task_dir.join("reviews")).unwrap();
++    let runtime = Arc::new(MemoryRuntime::default().runtime());
++    let config = atm_common::ProjectConfig::default().at(dir.path());
++    let refused = Project::open(config, runtime, None, true).err().unwrap();
++    assert!(matches!(refused, Error::Refused(_)), "{refused}");
++}
++
+ #[test]
+ fn a_project_tells_the_time_by_its_runtimes_clock() {
+     let atm = MemoryRuntime::of(tasks()).at_iso("2026-05-01T08:00:00Z");
+diff --git a/crates/atm-lib/src/review_drafts/integration_tests.rs b/crates/atm-lib/src/review_drafts/integration_tests.rs
+index 2ecba3da..b0937e9e 100644
+--- a/crates/atm-lib/src/review_drafts/integration_tests.rs
++++ b/crates/atm-lib/src/review_drafts/integration_tests.rs
+@@ -102,11 +102,13 @@ fn setup(status: Status) -> Setup {
+     Setup { _dir: dir, repo }
+ }
+ 
+-/// The project in `root`, opened in an atm of memory parts keeping its drafts in files beside it, as `actor`
++/// The project in `root`, opened in an atm of memory parts on the machine's git, keeping its drafts in files beside
++/// it, as `actor`
+ fn open(root: &Path, actor: &str) -> Project {
+     let drafts = FileDraftStore::at(&root.parent().unwrap().join("state"));
+     crate::runtime::MemoryRuntime::default()
+         .runtime()
++        .with_git(atm_db::git::Git::system())
+         .with_drafts(std::sync::Arc::new(drafts))
+         .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+         .unwrap()
+diff --git a/crates/atm-lib/src/review_keys.rs b/crates/atm-lib/src/review_keys.rs
+index ba9f1100..0ce8d6cd 100644
+--- a/crates/atm-lib/src/review_keys.rs
++++ b/crates/atm-lib/src/review_keys.rs
+@@ -64,7 +64,9 @@ fn holder_then(
+     key: &str,
+ ) -> Option<TaskId> {
+     // Another worktree's git: run by the integration tests (`review_keys/integration_tests.rs`)
+-    let in_copy = reviews.working_copy().map(|copy| Vcs::git(&copy));
++    let in_copy = reviews
++        .working_copy()
++        .map(|copy| Vcs::git(&copy, project.runtime().git().clone()));
+     let vcs = in_copy.or_else(|| project.vcs())?;
+     let mut commits: Vec<atm_vcs::Rev> = Vec::new();
+     // A submodule's round is of the submodule's commits, which have no tasks.json of the project's. A round's commit
+diff --git a/crates/atm-lib/src/review_keys/integration_tests.rs b/crates/atm-lib/src/review_keys/integration_tests.rs
+index 4f893ded..58932316 100644
+--- a/crates/atm-lib/src/review_keys/integration_tests.rs
++++ b/crates/atm-lib/src/review_keys/integration_tests.rs
+@@ -44,11 +44,13 @@ fn write_tasks(root: &Path, tasks: &Value) {
+ fn task(id: &str, number: u64, aliases: &[&str]) -> Value {
+     json!({ "id": id, "number": number, "aliases": aliases, "name": id, "type": "feature", "status": "todo" })
+ }
+-/// The project in `root`, opened in an atm of memory parts whose state folder (never written here) is in it
++/// The project in `root`, opened in an atm of memory parts on the machine's git, whose state folder (never written
++/// here) is in it
+ fn opened(root: &Path) -> Project {
+     crate::runtime::MemoryRuntime::default()
+         .with_state_dir(root)
+         .runtime()
++        .with_git(atm_db::git::Git::system())
+         .open_project(&atm_common::ProjectAddress::of_folder(root), false)
+         .unwrap()
+ }
+@@ -85,7 +87,9 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
+     let root = &dir.0;
+     git(&["init", "-q", "-b", "main"], root);
+     write_tasks(root, &json!([task(A, 12, &[])]));
+-    let mut store = FileStore::open(&root.join(TASK_DIR)).unwrap();
++    let mut store = FileStore::open(&root.join(TASK_DIR))
++        .unwrap()
++        .with_git(atm_db::git::Git::system());
+     let committed = review_of_files(&mut store);
+     git(&["add", "-A"], root);
+     git(&["commit", "-q", "-m", "A and its review"], root);
+@@ -147,7 +151,9 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
+     git(&["add", "-A"], root);
+     git(&["commit", "-q", "-m", "A held 12"], root);
+     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
+-    let mut store = FileStore::open(&root.join(TASK_DIR)).unwrap();
++    let mut store = FileStore::open(&root.join(TASK_DIR))
++        .unwrap()
++        .with_git(atm_db::git::Git::system());
+     let project = opened(root);
+     for head in ["HEAD", "main", "--output=x", "HEAD~0"] {
+         let header = review(
+@@ -201,7 +207,9 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
+     let other = "0193a5b2-7c1d-7e2f-8a3b-4c5d6e7f8003";
+     git(&["init", "-q", "-b", "main"], root);
+     write_tasks(root, &json!([task(other, 12, &[])]));
+-    let mut store = FileStore::open(&root.join(TASK_DIR)).unwrap();
++    let mut store = FileStore::open(&root.join(TASK_DIR))
++        .unwrap()
++        .with_git(atm_db::git::Git::system());
+     let header = review_of_files(&mut store);
+     git(&["add", "-A"], root);
+     git(&["commit", "-q", "-m", "another task held 12"], root);
+diff --git a/crates/atm-lib/src/review_pages/tests.rs b/crates/atm-lib/src/review_pages/tests.rs
+index f9f2c6d6..b3534968 100644
+--- a/crates/atm-lib/src/review_pages/tests.rs
++++ b/crates/atm-lib/src/review_pages/tests.rs
+@@ -476,7 +476,10 @@ fn a_reviews_whole_comes_from_its_working_copy_else_from_the_store() {
+         atm_common::test_dir::TestDir::new(),
+         atm_common::test_dir::TestDir::new(),
+     );
+-    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR)).unwrap();
++    let runtime = crate::runtime::MemoryRuntime::default().runtime();
++    let mut files = FileStore::open(&copy.path().join(atm_common::TASK_DIR))
++        .unwrap()
++        .with_git(crate::project::ProjectRuntime::git(&runtime).clone());
+     let header = Reviews::new(&mut files)
+         .create(new_review(&["T-1"], Status::Waiting, None))
+         .unwrap();
+diff --git a/crates/atm-lib/src/reviews/commands.rs b/crates/atm-lib/src/reviews/commands.rs
+index 7392e143..f2c6d5ef 100644
+--- a/crates/atm-lib/src/reviews/commands.rs
++++ b/crates/atm-lib/src/reviews/commands.rs
+@@ -46,7 +46,7 @@ pub fn create(project: &mut Project, mut new: NewReview) -> Result<ReviewHeader>
+     let header = Reviews::new(&mut reviews).create(new)?;
+     // The first review: its files merge by atm on branches too (staged with the review's folder, by whoever commits)
+     if let Some(root) = project.root()
+-        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, &atm_db::git::Git::system())
++        && let Ok(paths) = atm_db::jsongit::paths::find_paths(root, project.runtime().git())
+     {
+         let _ = atm_db::jsongit::setup::ensure_review_merge(&paths);
+     }
+diff --git a/crates/atm-lib/src/runtime.rs b/crates/atm-lib/src/runtime.rs
+index d4173480..929bffc6 100644
+--- a/crates/atm-lib/src/runtime.rs
++++ b/crates/atm-lib/src/runtime.rs
+@@ -11,7 +11,7 @@ use atm_common::{
+ };
+ use atm_db::{
+     CustomizationStore, DraftStore, FileCustomizationStore, FileDraftStore, FileServerRecordStore,
+-    FileWatchStore, FileWorkspaceStore, ServerRecordStore, WatchStore, WorkspaceStore,
++    FileWatchStore, FileWorkspaceStore, WatchStore, WorkspaceStore,
+ };
+ use atm_fs::git::Git;
+ use atm_fs::processes::SystemProcesses;
+@@ -27,6 +27,9 @@ mod memory;
+ #[cfg(any(test, feature = "memory"))]
+ pub use memory::MemoryRuntime;
+ 
++/// The server record's store as a front end uses it: `atm service` waits for its start lock (ATM-987)
++pub use atm_db::server_record_store::{ServerRecordStore, ServerStartLock};
++
+ /// What one running atm has.
+ #[derive(Clone)]
+ pub struct AtmRuntime {
+diff --git a/crates/atm-lib/src/schemes.rs b/crates/atm-lib/src/schemes.rs
+index f048eb8d..ed651f8f 100644
+--- a/crates/atm-lib/src/schemes.rs
++++ b/crates/atm-lib/src/schemes.rs
+@@ -56,7 +56,7 @@ impl ProjectScheme for FileScheme {
+         let folder = address
+             .folder()
+             .ok_or_else(|| Error::Invalid(format!("{address}: not a folder's address")))?;
+-        let config = atm_db::folder_config(&folder, &atm_db::git::Git::system())?;
++        let config = atm_db::folder_config(&folder, runtime.git())?;
+         let root = config.root().map(|root| ProjectAddress::of_folder(&root));
+         Project::open(config, runtime, root, tolerant)
+     }
+diff --git a/crates/atm-lib/src/workspaces/membership.rs b/crates/atm-lib/src/workspaces/membership.rs
+index f8fbb7c2..a0c2cf0c 100644
+--- a/crates/atm-lib/src/workspaces/membership.rs
++++ b/crates/atm-lib/src/workspaces/membership.rs
+@@ -9,7 +9,10 @@ use serde::ser::SerializeStruct;
+ use serde::{Deserialize, Serialize, Serializer};
+ use serde_json::{Map, json};
+ 
++use atm_fs::git::Git;
++
+ use super::Workspaces;
++use crate::project::ProjectRuntime;
+ 
+ /// A project atm knows, joining a workspace (the server's POST body): its ID in the workspace that lists it.
+ #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+@@ -62,25 +65,20 @@ impl Serialize for FolderAddition {
+ 
+ /// The project's root for a folder the user picked (ATM-840): it must be an absolute path to a folder, and its task
+ /// folder neither a symlink nor leading outside the project (I6), as `atm db init` checks where it runs.
+-fn project_folder(folder: &Path) -> Result<PathBuf> {
++fn project_folder(folder: &Path, git: &Git) -> Result<PathBuf> {
+     if !folder.is_absolute() || !folder.is_dir() {
+         return Err(Error::Invalid(format!(
+             "{}: not a folder",
+             folder.to_string_lossy()
+         )));
+     }
+-    Ok(atm_db::jsongit::paths::find_paths(folder, &atm_db::git::Git::system())?.root)
++    Ok(atm_db::jsongit::paths::find_paths(folder, git)?.root)
+ }
+ 
+-/// Whether the project at `root` has its task file, there or in its main worktree.
+-fn has_task_file(root: &Path) -> bool {
++/// Whether the project at `root` has its task file, there or in its main worktree (as `git` says).
++fn has_task_file(root: &Path, git: &Git) -> bool {
+     let tasks = |r: &Path| r.join(atm_common::TASK_DIR).join(atm_common::TASKS_FILE);
+-    tasks(root).is_file()
+-        || tasks(&atm_db::jsongit::paths::main_worktree(
+-            root,
+-            &atm_db::git::Git::system(),
+-        ))
+-        .is_file()
++    tasks(root).is_file() || tasks(&atm_db::jsongit::paths::main_worktree(root, git)).is_file()
+ }
+ 
+ impl Workspaces {
+@@ -149,8 +147,9 @@ impl Workspaces {
+     /// dashboard, the state folder's lock or the file.
+     pub fn add_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<FolderAddition> {
+         let to = self.workspace(id)?;
+-        let root = project_folder(folder)?;
+-        if !has_task_file(&root) {
++        let git = self.runtime().git();
++        let root = project_folder(folder, git)?;
++        if !has_task_file(&root, git) {
+             return Ok(FolderAddition::NoProject(root));
+         }
+         to.add_project(Some(&folder.to_string_lossy()), folder)
+@@ -166,8 +165,9 @@ impl Workspaces {
+     /// As [`Self::add_folder`], and what setting it up refuses (a store or git error).
+     pub fn set_up_folder(&self, id: &WorkspaceId, folder: &Path) -> Result<AddedProject> {
+         let to = self.workspace(id)?;
+-        let root = project_folder(folder)?;
+-        let set_up = !has_task_file(&root);
++        let git = self.runtime().git();
++        let root = project_folder(folder, git)?;
++        let set_up = !has_task_file(&root, git);
+         if set_up {
+             let name = root
+                 .file_name()
+diff --git a/crates/atm-lib/src/workspaces/workspace.rs b/crates/atm-lib/src/workspaces/workspace.rs
+index b4d4371c..1119b4bf 100644
+--- a/crates/atm-lib/src/workspaces/workspace.rs
++++ b/crates/atm-lib/src/workspaces/workspace.rs
+@@ -15,6 +15,7 @@ use atm_db::{OnChange, StoreStamp, Subscription, WorkspaceStore, registry};
+ 
+ use super::listing::SummaryRecord;
+ use super::{MAX_SERVED_BYTES, Member};
++use crate::project::ProjectRuntime;
+ use crate::settings::get_logo;
+ use crate::snapshot::project_stamp;
+ use crate::{AtmRuntime, Project};
+@@ -243,13 +244,7 @@ impl Workspace {
+     /// # Errors
+     /// Not a folder, no task file there, a project that opted out of the dashboard, the store.
+     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
+-        registry::add_project(
+-            self.store(),
+-            &self.id,
+-            target,
+-            cwd,
+-            &atm_db::git::Git::system(),
+-        )
++        registry::add_project(self.store(), &self.id, target, cwd, self.runtime.git())
+     }
+ 
+     /// Remove the project with the ID or path `target`.
+@@ -257,13 +252,7 @@ impl Workspace {
+     /// # Errors
+     /// No such project, the store.
+     pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
+-        registry::remove_project(
+-            self.store(),
+-            &self.id,
+-            target,
+-            cwd,
+-            &atm_db::git::Git::system(),
+-        )
++        registry::remove_project(self.store(), &self.id, target, cwd, self.runtime.git())
+     }
+ 
+     /// Move project `project` just before `before`, or last without one (ATM-904: the Projects section's order, the
+diff --git a/crates/atm-review/Cargo.toml b/crates/atm-review/Cargo.toml
+index bee91b5f..a0178c78 100644
+--- a/crates/atm-review/Cargo.toml
++++ b/crates/atm-review/Cargo.toml
+@@ -31,6 +31,8 @@ mock = ["dep:mockall"]
+ atm-common = { workspace = true, features = ["test-dir"] }
+ # The rounds' rules on a mock repository (ATM-918)
+ atm-vcs = { workspace = true, features = ["mock"] }
++# git answering from a script: a unit test starts no process (ATM-987)
++atm-fs = { workspace = true, features = ["scripted-git"] }
+ mockall.workspace = true
+ 
+ [lints]
+diff --git a/crates/atm-review/src/folder.rs b/crates/atm-review/src/folder.rs
+index 67b04fd6..7ee7318d 100644
+--- a/crates/atm-review/src/folder.rs
++++ b/crates/atm-review/src/folder.rs
+@@ -73,6 +73,9 @@ pub struct FileStore {
+     /// a store opened only to be read never needs
+     counter_dir: Arc<OnceLock<PathBuf>>,
+     clock: Arc<dyn atm_common::Clock>,
++    /// The git it asks for the clone's common folder, to number a review: the runtime's (ATM-987: a scripted one in
++    /// the unit tests, never the machine's below the runtime); none for a store opened only to be read
++    git: Option<atm_fs::git::Git>,
+ }
+ 
+ impl std::fmt::Debug for FileStore {
+@@ -149,7 +152,8 @@ fn number_references(held: &mut [StoredReview]) {
+ }
+ 
+ impl FileStore {
+-    /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`).
++    /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`), to read; one that numbers
++    /// new reviews needs its git too ([`Self::with_git`]).
+     ///
+     /// # Errors
+     /// The task folder, or its `reviews/`, is a symlink (I6).
+@@ -167,9 +171,17 @@ impl FileStore {
+             reviews_dir,
+             counter_dir: Arc::default(),
+             clock: Arc::new(atm_common::SystemClock),
++            git: None,
+         })
+     }
+ 
++    /// The same store, asking `git` where the clone keeps the counter of review numbers: the runtime's.
++    #[must_use]
++    pub fn with_git(mut self, git: atm_fs::git::Git) -> Self {
++        self.git = Some(git);
++        self
++    }
++
+     /// The same store, stamping by `clock`.
+     #[must_use]
+     pub fn with_clock(mut self, clock: Arc<dyn atm_common::Clock>) -> Self {
+@@ -179,12 +191,20 @@ impl FileStore {
+ 
+     /// The folder of the counter the clone's worktrees share (`<git common dir>/atm/reviews/`), the reviews' folder
+     /// outside git: found the first time it is needed.
+-    fn counter_dir(&self) -> &Path {
+-        self.counter_dir.get_or_init(|| {
+-            let common =
+-                atm_fs::git::Git::system().where_in("--git-common-dir", self.project_root());
+-            self.counter_dir_in(common.as_deref())
+-        })
++    ///
++    /// # Errors
++    /// A store opened only to be read, without its git: it can't know where the clone counts.
++    fn counter_dir(&self) -> Result<&Path> {
++        if let Some(found) = self.counter_dir.get() {
++            return Ok(found);
++        }
++        let git = self.git.as_ref().ok_or_else(|| {
++            Error::failed("this review store was opened to read: it numbers no review")
++        })?;
++        let common = git.where_in("--git-common-dir", self.project_root());
++        Ok(self
++            .counter_dir
++            .get_or_init(|| self.counter_dir_in(common.as_deref())))
+     }
+ 
+     /// The project's folder: the task folder's.
+@@ -476,7 +496,7 @@ impl FileStore {
+ 
+     /// The next number, from the counter the clone's worktrees share, never below what this folder already has.
+     fn take_number(&self) -> Result<u32> {
+-        let counter_dir = self.counter_dir();
++        let counter_dir = self.counter_dir()?;
+         std::fs::create_dir_all(counter_dir).map_err(io(counter_dir))?;
+         let _lock = atm_fs::lock::lock(counter_dir, None)?;
+         let path = counter_dir.join(COUNTER_FILE);
+diff --git a/crates/atm-review/src/folder/integration_tests.rs b/crates/atm-review/src/folder/integration_tests.rs
+index 7c71b370..13a85118 100644
+--- a/crates/atm-review/src/folder/integration_tests.rs
++++ b/crates/atm-review/src/folder/integration_tests.rs
+@@ -14,6 +14,13 @@ fn agent() -> Actor {
+     Actor::from("claude:0f56a916")
+ }
+ 
++/// The review folder store of the task folder `task_dir`, asking the machine's git where the clone counts
++fn on_system_git(task_dir: &Path) -> FileStore {
++    FileStore::open(task_dir)
++        .unwrap()
++        .with_git(atm_fs::git::Git::system())
++}
++
+ fn new_review(title: &str) -> NewReview {
+     NewReview {
+         title: title.into(),
+@@ -64,8 +71,8 @@ fn worktrees_of_one_clone_never_take_the_same_number_and_are_listed_together() {
+     // Relative to `main`: git takes no path in Windows' extended form (`\\?\C:\…`, the test folder's)
+     git(&["worktree", "add", "-q", "-b", "agent-2", "../wt"], &main);
+ 
+-    let mut here = FileStore::open(&main.join(".agentic-task-manager")).unwrap();
+-    let mut there = FileStore::open(&wt.join(".agentic-task-manager")).unwrap();
++    let mut here = on_system_git(&main.join(".agentic-task-manager"));
++    let mut there = on_system_git(&wt.join(".agentic-task-manager"));
+     assert_eq!(here.create_review(new_review("one")).unwrap().number, 1);
+     assert_eq!(there.create_review(new_review("two")).unwrap().number, 2);
+     assert_eq!(here.create_review(new_review("three")).unwrap().number, 3);
+@@ -95,7 +102,7 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
+     std::fs::create_dir(&main).unwrap();
+     git(&["init", "-q", "-b", "main"], &main);
+     git(&["commit", "-q", "--allow-empty", "-m", "start"], &main);
+-    let mut store = FileStore::open(&main.join(".agentic-task-manager")).unwrap();
++    let mut store = on_system_git(&main.join(".agentic-task-manager"));
+     store.create_review(new_review("shared")).unwrap();
+     git(&["add", "-A"], &main);
+     git(&["commit", "-q", "-m", "review"], &main);
+@@ -124,7 +131,7 @@ fn a_review_made_in_a_worktree_merged_into_main_is_listed_once_from_main() {
+ fn a_subscription_is_told_when_a_review_changes() {
+     let dir = TestDir::new();
+     let task_dir = dir.path().join(".agentic-task-manager");
+-    let mut store = FileStore::open(&task_dir).unwrap();
++    let mut store = on_system_git(&task_dir);
+     let (sent, received) = std::sync::mpsc::channel();
+     let subscription = store
+         .subscribe(Arc::new(move || {
+diff --git a/crates/atm-review/src/folder/tests/folders.rs b/crates/atm-review/src/folder/tests/folders.rs
+index 0afd3e2f..5881195b 100644
+--- a/crates/atm-review/src/folder/tests/folders.rs
++++ b/crates/atm-review/src/folder/tests/folders.rs
+@@ -12,6 +12,7 @@ use crate::model::{
+ };
+ use crate::rules::{Reviews, Verdict};
+ use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
++use crate::test_support::file_store;
+ use atm_common::test_dir::TestDir;
+ 
+ fn agent() -> Actor {
+@@ -49,7 +50,7 @@ pub(super) fn new_review(title: &str) -> NewReview {
+ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
+     let dir = TestDir::new();
+     let task_dir = dir.path().join(".agentic-task-manager");
+-    let mut store = FileStore::open(&task_dir).unwrap();
++    let mut store = file_store(&task_dir);
+     let mut reviews = Reviews::new(&mut store);
+     let header = reviews.create(new_review("Claim hold on Windows")).unwrap();
+     assert_eq!(header.reference, ReviewRef::numbered(1));
+@@ -117,7 +118,7 @@ fn a_review_is_kept_in_its_folder_and_read_back_by_another_store() {
+ fn a_round_whose_diff_cant_be_written_is_no_round() {
+     let dir = TestDir::new();
+     let task_dir = dir.path().join(".agentic-task-manager");
+-    let mut store = FileStore::open(&task_dir).unwrap();
++    let mut store = file_store(&task_dir);
+     let mut reviews = Reviews::new(&mut store);
+     let header = reviews.create(new_review("Rounds")).unwrap();
+     let rounds = task_dir
+@@ -139,12 +140,28 @@ fn a_round_whose_diff_cant_be_written_is_no_round() {
+ fn outside_git_the_counter_is_in_the_reviews_folder() {
+     let dir = TestDir::new();
+     let task_dir = dir.path().join(".agentic-task-manager");
+-    let mut store = FileStore::open(&task_dir).unwrap();
++    let mut store = file_store(&task_dir);
+     store.create_review(new_review("one")).unwrap();
+     assert!(task_dir.join("reviews/counter.json").is_file());
+     assert_eq!(store.create_review(new_review("two")).unwrap().number, 2);
+ }
+ 
++/// ATM-987: a store opened only to read has no git to ask where the clone counts, so it numbers no review and
++/// writes nothing
++#[test]
++fn a_store_opened_to_read_numbers_no_review() {
++    let dir = TestDir::new();
++    let task_dir = dir.path().join(".agentic-task-manager");
++    let mut store = FileStore::open(&task_dir).unwrap();
++    let refused = store.create_review(new_review("one")).unwrap_err();
++    assert!(refused.to_string().contains("opened to read"), "{refused}");
++    assert!(!task_dir.join("reviews").join("counter.json").exists());
++    assert_eq!(
++        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
++        0
++    );
++}
++
+ /// A review written as another clone would have, with its own number.
+ fn plant(task_dir: &Path, number: u32, title: &str, created: &str) -> ReviewHeader {
+     let id = ReviewId::new();
+@@ -177,7 +194,7 @@ fn two_clones_cr_8_are_cr_8_1_and_cr_8_2_and_cr_8_names_both() {
+     let later = plant(&task_dir, 8, "Mine", "2026-11-17T05:00:00Z");
+     let earlier = plant(&task_dir, 8, "Theirs", "2026-11-17T04:00:00Z");
+     plant(&task_dir, 7, "Alone", "2026-11-17T03:00:00Z");
+-    let store = FileStore::open(&task_dir).unwrap();
++    let store = file_store(&task_dir);
+     assert_eq!(
+         store
+             .get_review(&ReviewRef("CR-8.1".into()))
+@@ -262,7 +279,7 @@ fn a_symlinked_reviews_folder_or_review_is_refused() {
+ /// A store on a fresh task folder outside git, and the folder (kept while the store is used).
+ fn fresh() -> (TestDir, FileStore) {
+     let dir = TestDir::new();
+-    let store = FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap();
++    let store = file_store(&dir.path().join(".agentic-task-manager"));
+     (dir, store)
+ }
+ 
+@@ -600,7 +617,7 @@ fn the_counter_is_never_behind_the_folder_nor_the_folder_behind_the_counter() {
+ #[test]
+ fn outside_git_only_the_folders_own_reviews_are_listed_with_no_branch() {
+     let dir = TestDir::new();
+-    let mut store = FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap();
++    let mut store = file_store(&dir.path().join(".agentic-task-manager"));
+     store.create_review(new_review("alone")).unwrap();
+     let only = |dir: &TestDir| {
+         let copy = WorkingCopyFolder {
+diff --git a/crates/atm-review/src/folder/tests/places.rs b/crates/atm-review/src/folder/tests/places.rs
+index 8dfa7b79..f61a6a5f 100644
+--- a/crates/atm-review/src/folder/tests/places.rs
++++ b/crates/atm-review/src/folder/tests/places.rs
+@@ -8,10 +8,11 @@ use super::super::{FileStore, WorkingCopyFolder, list_everywhere};
+ use super::folders::new_review;
+ use crate::model::ReviewRef;
+ use crate::store::{ReviewFilter, ReviewStore};
++use crate::test_support::file_store;
+ use atm_common::test_dir::TestDir;
+ 
+ fn store_in(dir: &TestDir) -> FileStore {
+-    FileStore::open(&dir.path().join(".agentic-task-manager")).unwrap()
++    file_store(&dir.path().join(".agentic-task-manager"))
+ }
+ 
+ #[test]
+diff --git a/crates/atm-review/src/lib.rs b/crates/atm-review/src/lib.rs
+index 994f4b5a..cc2858b5 100644
+--- a/crates/atm-review/src/lib.rs
++++ b/crates/atm-review/src/lib.rs
+@@ -20,6 +20,8 @@ pub mod store;
+ 
+ #[cfg(test)]
+ mod store_contract;
++#[cfg(test)]
++mod test_support;
+ 
+ pub use atm_common::review as model;
+ pub use model::{
+diff --git a/crates/atm-review/src/open.rs b/crates/atm-review/src/open.rs
+index f3bcc1fc..6b57083e 100644
+--- a/crates/atm-review/src/open.rs
++++ b/crates/atm-review/src/open.rs
+@@ -49,8 +49,8 @@ impl ReviewStoreKind {
+     }
+ }
+ 
+-/// The review store `config` names, of the project at its root, stamping by `clock`: shared by everything that reads
+-/// or writes the project's reviews.
++/// The review store `config` names, of the project at its root, stamping by `clock` and asking `git` (the runtime's):
++/// shared by everything that reads or writes the project's reviews.
+ ///
+ /// # Errors
+ /// A kind atm doesn't know; a configuration that says no root; what the store refuses of its place (the folder store:
+@@ -58,13 +58,16 @@ impl ReviewStoreKind {
+ pub fn open(
+     config: &ProjectConfig,
+     clock: Arc<dyn Clock>,
++    git: atm_fs::git::Git,
+ ) -> Result<Arc<Mutex<dyn ReviewStore + Send>>> {
+     match ReviewStoreKind::of(config)? {
+         ReviewStoreKind::Folder => {
+             let root = config.root().ok_or_else(|| {
+                 Error::Invalid("a review folder's configuration says no root".into())
+             })?;
+-            let store = FileStore::open(&root.join(TASK_DIR))?.with_clock(clock);
++            let store = FileStore::open(&root.join(TASK_DIR))?
++                .with_clock(clock)
++                .with_git(git);
+             Ok(Arc::new(Mutex::new(store)))
+         }
+     }
+diff --git a/crates/atm-review/src/open/tests.rs b/crates/atm-review/src/open/tests.rs
+index 4e023e89..ad10187e 100644
+--- a/crates/atm-review/src/open/tests.rs
++++ b/crates/atm-review/src/open/tests.rs
+@@ -11,6 +11,7 @@ use super::*;
+ use crate::folder::REVIEWS_DIR;
+ use crate::model::{Actor, Patch, RoundKind, Status};
+ use crate::store::{NewReview, NewRound};
++use crate::test_support::outside_git;
+ 
+ fn new_review() -> NewReview {
+     NewReview {
+@@ -50,7 +51,7 @@ fn a_project_keeps_its_reviews_in_its_task_folder_by_default_on_the_clock_given(
+         ProjectConfig::default().at(dir.path()),
+         named("folder", dir.path()),
+     ] {
+-        let store = open(&config, clock.clone()).unwrap();
++        let store = open(&config, clock.clone(), outside_git()).unwrap();
+         let header = store.lock().unwrap().create_review(new_review()).unwrap();
+         assert_eq!(header.created.to_string(), "2026-05-01T08:00:00Z");
+         assert!(dir.path().join(TASK_DIR).join(REVIEWS_DIR).is_dir());
+@@ -62,13 +63,13 @@ fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
+     let dir = TestDir::new();
+     let clock = || -> Arc<dyn Clock> { Arc::new(FixedClock::at(Instant::EPOCH)) };
+     assert_eq!(
+-        open(&named("cloud", dir.path()), clock()).err(),
++        open(&named("cloud", dir.path()), clock(), outside_git()).err(),
+         Some(Error::Invalid(
+             "the review store \"cloud\" isn't one atm knows (folder)".into()
+         ))
+     );
+     assert_eq!(
+-        open(&ProjectConfig::default(), clock()).err(),
++        open(&ProjectConfig::default(), clock(), outside_git()).err(),
+         Some(Error::Invalid(
+             "a review folder's configuration says no root".into()
+         ))
+@@ -90,6 +91,7 @@ fn the_folder_store_refuses_a_symlinked_reviews_folder() {
+     let refused = open(
+         &named("folder", dir.path()),
+         Arc::new(FixedClock::at(Instant::EPOCH)),
++        outside_git(),
+     )
+     .err()
+     .unwrap();
+diff --git a/crates/atm-review/src/rounds/integration_tests.rs b/crates/atm-review/src/rounds/integration_tests.rs
+index 9c96ccf4..51d61767 100644
+--- a/crates/atm-review/src/rounds/integration_tests.rs
++++ b/crates/atm-review/src/rounds/integration_tests.rs
+@@ -34,7 +34,7 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
+     .unwrap();
+     git(&["add", "-A"]);
+     git(&["commit", "-q", "-m", "base"]);
+-    let vcs = atm_vcs::Vcs::git(root);
++    let vcs = atm_vcs::Vcs::git(root, atm_fs::git::Git::system());
+     let agent = Actor::from("claude:0f56a916");
+ 
+     // Round 1: line 3 changed
+@@ -115,7 +115,7 @@ fn repo(files: &[(&str, &[u8])]) -> (atm_common::test_dir::TestDir, atm_vcs::Vcs
+     write(dir.path(), files);
+     git(dir.path(), &["add", "-A"]);
+     git(dir.path(), &["commit", "-q", "-m", "base"]);
+-    let vcs = atm_vcs::Vcs::git(dir.path());
++    let vcs = atm_vcs::Vcs::git(dir.path(), atm_fs::git::Git::system());
+     (dir, vcs)
+ }
+ 
+diff --git a/crates/atm-review/src/rounds/integration_tests/own_commits.rs b/crates/atm-review/src/rounds/integration_tests/own_commits.rs
+index 1715fefd..41c6f580 100644
+--- a/crates/atm-review/src/rounds/integration_tests/own_commits.rs
++++ b/crates/atm-review/src/rounds/integration_tests/own_commits.rs
+@@ -38,7 +38,7 @@ impl Repo {
+             git(&["commit", "-q", "-m", message]);
+             commits.push(git(&["rev-parse", "HEAD"]).trim().to_string());
+         }
+-        let vcs = Vcs::git(&root);
++        let vcs = Vcs::git(&root, atm_fs::git::Git::system());
+         Self {
+             _dir: dir,
+             vcs,
+diff --git a/crates/atm-review/src/rounds/integration_tests/views.rs b/crates/atm-review/src/rounds/integration_tests/views.rs
+index a2ee0322..43ddf84e 100644
+--- a/crates/atm-review/src/rounds/integration_tests/views.rs
++++ b/crates/atm-review/src/rounds/integration_tests/views.rs
+@@ -52,7 +52,7 @@ impl Repo {
+             git(&["commit", "-q", "-m", &format!("step {n}")]);
+             commits.push(git(&["rev-parse", "HEAD"]).trim().to_string());
+         }
+-        let vcs = Vcs::git(&root);
++        let vcs = Vcs::git(&root, atm_fs::git::Git::system());
+         Self { dir, vcs, commits }
+     }
+ 
+diff --git a/crates/atm-review/src/test_support.rs b/crates/atm-review/src/test_support.rs
+new file mode 100644
+index 00000000..f13ed35b
+--- /dev/null
++++ b/crates/atm-review/src/test_support.rs
+@@ -0,0 +1,20 @@
++//! What the unit tests share: git answering nothing, as outside a repository, and a review folder store on it
++//! (ATM-987: a unit test starts no process).
++
++use std::path::Path;
++use std::sync::Arc;
++
++use atm_fs::git::scripted::ScriptedGit;
++use atm_fs::git::{Git, GitCommands};
++
++use crate::folder::FileStore;
++
++/// A git that answers nothing: every folder outside a repository.
++pub(crate) fn outside_git() -> Git {
++    Git::of(Arc::new(ScriptedGit::new()) as Arc<dyn GitCommands>)
++}
++
++/// The review folder store of the task folder `task_dir`, outside git: it counts in its own folder.
++pub(crate) fn file_store(task_dir: &Path) -> FileStore {
++    FileStore::open(task_dir).unwrap().with_git(outside_git())
++}
+diff --git a/crates/atm-vcs/src/diff/integration_tests.rs b/crates/atm-vcs/src/diff/integration_tests.rs
+index 6ac3b724..8a7d4c93 100644
+--- a/crates/atm-vcs/src/diff/integration_tests.rs
++++ b/crates/atm-vcs/src/diff/integration_tests.rs
+@@ -29,7 +29,7 @@ fn repo() -> (Repo, GitVcs) {
+     std::fs::create_dir_all(&dir).unwrap();
+     // Without Windows' `\\?\` prefix, as atm and git name the folder (a submodule's URL too)
+     let dir = atm_common::pathtext::canonical(&dir).unwrap();
+-    let vcs = GitVcs::new(&dir);
++    let vcs = crate::integration_tests::on_system_git(&dir);
+     git(&vcs, &["init", "-q"]);
+     (Repo(dir), vcs)
+ }
+@@ -222,7 +222,7 @@ fn with_submodule() -> (Repo, GitVcs, Repo, GitVcs) {
+         ],
+     );
+     commit(&vcs, "base");
+-    let checkout = GitVcs::new(&vcs.root.join("lib"));
++    let checkout = crate::integration_tests::on_system_git(&vcs.root.join("lib"));
+     (repo, vcs, sub_repo, checkout)
+ }
+ 
+diff --git a/crates/atm-vcs/src/handle.rs b/crates/atm-vcs/src/handle.rs
+index 596fb2a3..d29091e9 100644
+--- a/crates/atm-vcs/src/handle.rs
++++ b/crates/atm-vcs/src/handle.rs
+@@ -9,6 +9,7 @@ use std::sync::Arc;
+ 
+ use atm_common::document::DocumentSubmodule;
+ use atm_common::{FileStamp, ObjectId, ProjectPath, Result};
++use atm_fs::git::Git;
+ 
+ use crate::{Diff, GitVcs, Listing, Rev};
+ 
+@@ -88,10 +89,10 @@ impl Vcs {
+         Self(inner)
+     }
+ 
+-    /// Git, at `root`.
++    /// Git, at `root`, running `git` (the runtime's: a scripted one in the unit tests, ATM-987).
+     #[must_use]
+-    pub fn git(root: &Path) -> Self {
+-        Self(Arc::new(GitVcs::new(root)))
++    pub fn git(root: &Path, git: Git) -> Self {
++        Self(Arc::new(GitVcs::with_git(root, git)))
+     }
+ }
+ 
+diff --git a/crates/atm-vcs/src/handle/tests.rs b/crates/atm-vcs/src/handle/tests.rs
+index bccca261..ef05e346 100644
+--- a/crates/atm-vcs/src/handle/tests.rs
++++ b/crates/atm-vcs/src/handle/tests.rs
+@@ -68,7 +68,10 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
+ 
+ #[test]
+ fn git_at_a_folder_is_a_version_control_of_its_own() {
+-    let handle = Vcs::git(Path::new("/nowhere"));
++    let handle = Vcs::git(
++        Path::new("/nowhere"),
++        crate::git::test_support::scripted(&Arc::default()),
++    );
+     let shared = handle.clone();
+     assert!(format!("{shared:?}").contains("/nowhere"));
+ }
+diff --git a/crates/atm-vcs/src/integration_tests.rs b/crates/atm-vcs/src/integration_tests.rs
+index 3efe2eda..2ae5d4fc 100644
+--- a/crates/atm-vcs/src/integration_tests.rs
++++ b/crates/atm-vcs/src/integration_tests.rs
+@@ -35,9 +35,14 @@ fn scratch() -> Scratch {
+     Scratch(atm_common::pathtext::canonical(&dir).unwrap())
+ }
+ 
++/// The version control of the working copy at `dir`, on the machine's git: what these tests go through.
++pub(crate) fn on_system_git(dir: &Path) -> GitVcs {
++    GitVcs::with_git(dir, Git::system())
++}
++
+ /// Run git in `cwd`, which must work: its output.
+ fn git(cwd: &Path, args: &[&str]) -> String {
+-    GitVcs::new(cwd).step(args, false).unwrap()
++    on_system_git(cwd).step(args, false).unwrap()
+ }
+ 
+ /// A repository at `dir`, with a committer of its own (commit runs git as users do, without `-c`).
+@@ -52,7 +57,7 @@ fn init(dir: &Path) -> GitVcs {
+     ] {
+         git(dir, &["config", key, value]);
+     }
+-    GitVcs::new(dir)
++    on_system_git(dir)
+ }
+ 
+ fn write(vcs: &GitVcs, relative: &str, text: &str) {
+@@ -93,7 +98,7 @@ fn r(name: &str) -> Rev {
+ fn outside_a_repository_git_answers_nothing() {
+     let dir = scratch();
+     std::fs::write(dir.0.join("a.txt"), "a").unwrap();
+-    let vcs = GitVcs::new(&dir.0);
++    let vcs = on_system_git(&dir.0);
+     assert!(!vcs.in_repository());
+     assert_eq!(vcs.head(), None);
+     assert_eq!(vcs.tracked("a.txt"), None);
+diff --git a/crates/atm-vcs/src/integration_tests/commit.rs b/crates/atm-vcs/src/integration_tests/commit.rs
+index 0631832f..9407a11d 100644
+--- a/crates/atm-vcs/src/integration_tests/commit.rs
++++ b/crates/atm-vcs/src/integration_tests/commit.rs
+@@ -4,7 +4,7 @@ use super::*;
+ 
+ #[test]
+ fn whole_tree_pathspecs_are_refused() {
+-    let vcs = GitVcs::new(&std::env::temp_dir());
++    let vcs = super::on_system_git(&std::env::temp_dir());
+     for name in WHOLE_TREE.iter().copied().chain([":/x", ":(glob)*.rs"]) {
+         let error = vcs.paths(&[name.to_string()], None).unwrap_err();
+         assert!(
+diff --git a/crates/atm-vcs/src/integration_tests/files.rs b/crates/atm-vcs/src/integration_tests/files.rs
+index a6b16c1e..6bffcae9 100644
+--- a/crates/atm-vcs/src/integration_tests/files.rs
++++ b/crates/atm-vcs/src/integration_tests/files.rs
+@@ -117,7 +117,10 @@ fn the_working_state_changes_with_the_work_only() {
+         vcs.working_state().unwrap().contains("new.txt"),
+         "a new file"
+     );
+-    assert_eq!(GitVcs::new(&dir.0.join("not-a-repo")).working_state(), None);
++    assert_eq!(
++        on_system_git(&dir.0.join("not-a-repo")).working_state(),
++        None
++    );
+ }
+ 
+ /// ATM-670 (audit H1): a rename's old path, the record after it, lost three bytes (`README.md` read as `DME.md`),
+@@ -161,7 +164,7 @@ fn a_burst_counts_when_any_of_its_files_isnt_ignored() {
+     );
+     assert!(burst(&["new.txt"]), "a new file, not ignored");
+     assert!(
+-        GitVcs::new(&dir.0.join("not-a-repo")).any_not_ignored(&["a.log".into()]),
++        on_system_git(&dir.0.join("not-a-repo")).any_not_ignored(&["a.log".into()]),
+         "outside a repository every file counts"
+     );
+ }
+@@ -318,7 +321,7 @@ fn the_listed_files_are_the_tracked_and_the_untracked_not_ignored_and_the_submod
+     assert_eq!(vcs.read_file_start("missing.md", 3), None);
+     // Outside a repository: nothing
+     assert_eq!(
+-        crate::GitVcs::new(&dir.0.join("sub-origin/..")).listed_files(),
++        on_system_git(&dir.0.join("sub-origin/..")).listed_files(),
+         None
+     );
+ }
+diff --git a/crates/atm-vcs/src/lib.rs b/crates/atm-vcs/src/lib.rs
+index 6a507b51..fedcd6fb 100644
+--- a/crates/atm-vcs/src/lib.rs
++++ b/crates/atm-vcs/src/lib.rs
+@@ -84,17 +84,17 @@ impl VcsKind {
+     }
+ }
+ 
+-/// The version control `config` names (ATM-929), of the working copy at its root.
++/// The version control `config` names (ATM-929), of the working copy at its root, running `git` (the runtime's).
+ ///
+ /// # Errors
+ /// A kind atm doesn't know; a configuration that says no root.
+-pub fn open(config: &ProjectConfig) -> Result<Vcs> {
++pub fn open(config: &ProjectConfig, git: Git) -> Result<Vcs> {
+     match VcsKind::of(config)? {
+         VcsKind::Git => {
+             let root = config.root().ok_or_else(|| {
+                 Error::Invalid("git's configuration says no working copy (no root)".into())
+             })?;
+-            Ok(Vcs::from(GitVcs::new(&root)))
++            Ok(Vcs::git(&root, git))
+         }
+     }
+ }
+@@ -111,14 +111,8 @@ pub struct GitVcs {
+ }
+ 
+ impl GitVcs {
+-    /// The version control of the working copy at `root`, on the machine's git.
+-    #[must_use]
+-    pub fn new(root: &Path) -> Self {
+-        Self::with_git(root, Git::system())
+-    }
+-
+-    /// The version control of the working copy at `root`, running `git`: the runtime's, as atm asks who runs it
+-    /// before a project is open (`atm_lib::actor`).
++    /// The version control of the working copy at `root`, running `git`: the runtime's (ATM-987: never the machine's
++    /// below it, so a unit test starts no process).
+     #[must_use]
+     pub fn with_git(root: &Path, git: Git) -> Self {
+         Self {
+diff --git a/crates/atm-vcs/src/tests.rs b/crates/atm-vcs/src/tests.rs
+index cd2def09..4cc22fab 100644
+--- a/crates/atm-vcs/src/tests.rs
++++ b/crates/atm-vcs/src/tests.rs
+@@ -18,15 +18,16 @@ fn only_git_is_a_version_control_atm_knows() {
+     );
+     assert_eq!(VcsKind::of(&config("git")).unwrap(), VcsKind::Git);
+     assert_eq!(VcsKind::ALL.map(VcsKind::name), ["git"]);
+-    assert!(open(&config("git")).is_ok());
++    let git = || crate::git::test_support::scripted(&std::sync::Arc::default());
++    assert!(open(&config("git"), git()).is_ok());
+     assert_eq!(
+-        open(&config("hg")).err(),
++        open(&config("hg"), git()).err(),
+         Some(Error::Invalid(
+             "the version control \"hg\" isn't one atm knows (git)".into()
+         ))
+     );
+     assert_eq!(
+-        open(&ProjectConfig::default()).err(),
++        open(&ProjectConfig::default(), git()).err(),
+         Some(Error::Invalid(
+             "git's configuration says no working copy (no root)".into()
+         ))
+diff --git a/dashboard/tests/checks/machine-git.test.ts b/dashboard/tests/checks/machine-git.test.ts
+new file mode 100644
+index 00000000..49c95cb5
+--- /dev/null
++++ b/dashboard/tests/checks/machine-git.test.ts
+@@ -0,0 +1,53 @@
++// @vitest-environment node
++// The machine's git is the runtime's (ATM-987): the runtime makes it once (`Git::system()` in atm-lib's
++// `runtime.rs`), and every layer below runs the git it is given, so a unit test, on a runtime of memory parts, starts
++// no git. One that did started a process from a test thread, and the child held what the process had open (the
++// server's start lock) until it ran git: on macOS, where that takes longest, another test then found the lock held.
++// Integration tests run the machine's git on purpose and are left out; unit tests are not.
++import { readdirSync, readFileSync } from 'node:fs';
++import { join, relative } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import { describe, expect, it } from 'vitest';
++
++const root = fileURLToPath(new URL('../../..', import.meta.url));
++
++/** Where the machine's git may be named, and why */
++const ALLOWED: Record<string, string> = {
++  'crates/atm-lib/src/runtime.rs': 'the runtime is made of the machine’s parts there, its git one of them',
++};
++
++/** An integration test (a crate's `tests/`, or an `integration_tests` module), left out */
++function isIntegrationTest(path: string): boolean {
++  return /^(crates\/[^/]+|app\/src-tauri)\/tests\//.test(path) || /(^|\/)integration_tests(\.rs|\/)/.test(path);
++}
++
++function rustFiles(folder: string): string[] {
++  return readdirSync(join(root, folder), { recursive: true, withFileTypes: true })
++    .filter((entry) => entry.isFile() && entry.name.endsWith('.rs'))
++    .map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
++    .filter((path) => !isIntegrationTest(path));
++}
++
++function folders(): string[] {
++  const crates = readdirSync(join(root, 'crates'), { withFileTypes: true })
++    .filter((entry) => entry.isDirectory())
++    .map((entry) => `crates/${entry.name}`);
++  return [...crates, 'app/src-tauri/src'];
++}
++
++describe('the machine’s git', () => {
++  it('is named only by the runtime, outside integration tests', () => {
++    const naming = folders()
++      .flatMap(rustFiles)
++      .filter((path) => readFileSync(join(root, path), 'utf8').includes('Git::system('));
++    expect(naming.sort()).toEqual(Object.keys(ALLOWED).sort());
++  });
++
++  it('a crate’s integration tests are told apart from its unit tests', () => {
++    expect(isIntegrationTest('crates/atm-db/tests/server_lock.rs')).toBe(true);
++    expect(isIntegrationTest('crates/atm-vcs/src/integration_tests/files.rs')).toBe(true);
++    expect(isIntegrationTest('crates/atm-vcs/src/integration_tests.rs')).toBe(true);
++    expect(isIntegrationTest('crates/atm-vcs/src/handle/tests.rs')).toBe(false);
++    expect(isIntegrationTest('crates/atm-review/src/folder/tests/folders.rs')).toBe(false);
++  });
++});
