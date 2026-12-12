@@ -2281,7 +2281,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 989,
+    "next_number": 990,
     "review": "async"
   },
   "tasks": [
@@ -17126,6 +17126,36 @@
           "by": "claude:04883633"
         }
       ]
+    },
+    {
+      "id": "01a26c35-b51a-77d0-bec7-98cde6888dd7",
+      "name": "README: getting started per platform, the app on each, and a developer section",
+      "type": "docs",
+      "description": "The README is written for macOS: its Quick Start is Homebrew only, the app is described for macOS only (with a stale file name, `atm.app`), and Windows and Linux users have no steps. Its Development section lists a few scripts but not the prerequisites per platform, the cargo-make tasks, or how to build and run the app.\n\n- **Getting started:** install steps per platform (macOS, Linux, Windows), then the skills.\n- **The app:** macOS from the cask or the DMG; Linux and Windows built from source (no release for them yet), with what doesn't work there yet (updates, deep links).\n- **Developers:** prerequisites per platform (Rust from `rust-toolchain.toml`, Node.js and pnpm at CI's version, WebKitGTK on Linux, the MSVC build tools on Windows), building atm and the app, the dev server, the tests and the cargo-make tasks, with links to `AGENTS.md` and the guides.\n- **Stale bits found on the way:** the eighth skill (`atm-triage-inbox`), command names that moved (`atm project workflow`, `atm db archive`), the coverage threshold text.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "README.md"
+      ],
+      "created_at": "2026-12-12T21:43:08Z",
+      "updated_at": "2026-12-12T21:43:10Z",
+      "created_by": "claude:9e6d9d56",
+      "updated_by": "claude:9e6d9d56",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-12T21:43:08Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 989,
+      "components": [
+        "docs"
+      ],
+      "started_at": "2026-12-12T21:43:10Z",
+      "started_by": "claude:9e6d9d56"
     }
   ]
 }
