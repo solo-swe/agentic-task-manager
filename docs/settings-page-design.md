@@ -176,13 +176,87 @@ window "atm, Settings: Customization" device=desktop:
 annotation "Dragged by ⠿, or ⌥↑ and ⌥↓; one tab always stays" target="project-view" position=bottom
 ```
 
+```wireframe {alt="Customization's Task cards tab: the four chips, each checked or not, dragged to order, each shown as text or color, beside a sample card"}
+window "atm, Settings: Customization, Task cards" device=desktop:
+  row:
+    col 200:
+      panel:
+        list:
+          item "Look"
+          item "Documents"
+          item "Customization" chevron
+          item "Features"
+          item "Notifications"
+          item "General"
+    col fill:
+      section "Customization":
+        tabs:
+          tab "Views"
+          tab "Task cards" active
+          tab "Header"
+        row:
+          col fill:
+            text "The chips a card shows" bold
+            list id=chips:
+              item "⠿ ☑ Priority      [Text | Color]"
+              item "⠿ ☑ Kind          [Text | Color]"
+              item "⠿ ☐ Labels        [Text | Color]"
+              item "⠿ ☐ Components    [Text | Color]"
+            text "Where a task stands (its sprint, stage, review, branch) shows when it applies" muted size=small
+          col fill:
+            text "A card, as it will look" bold
+            panel id=card:
+              text "ATM-964" muted size=small
+              text "Settings as a full tab" bold
+              row:
+                button "P1"
+                button "feature"
+        separator
+        row justify=end:
+          button "Show everything"
+          button "Back to the defaults"
+annotation "Dragged by ⠿, or ⌥↑ and ⌥↓; a card may show no chip" target="chips" position=bottom
+annotation "Updated as you choose: Color shows a swatch, its name in the tooltip" target="card" position=right
+```
+
+```wireframe {alt="Customization's Header tab: the Progress and Activity pills as Hidden, Basic or Advanced, each choice with a picture of the header it gives"}
+window "atm, Settings: Customization, Header" device=desktop:
+  row:
+    col 200:
+      panel:
+        list:
+          item "Look"
+          item "Documents"
+          item "Customization" chevron
+          item "Features"
+          item "Notifications"
+          item "General"
+    col fill:
+      section "Customization":
+        tabs:
+          tab "Views"
+          tab "Task cards"
+          tab "Header" active
+        text "The Progress and Activity pills in a page's header" bold
+        grid cols=3 rows=1 id=pills:
+          cell "○ Hidden: no pills" row=1 col=1
+          cell "● Basic: 12/40 done · 3 active, a tooltip on each" row=1 col=2
+          cell "○ Advanced: the same, as buttons opening their popups" row=1 col=3
+        separator
+        row justify=end:
+          button "Show everything"
+          button "Back to the defaults"
+annotation "Each choice a card with a picture of the header it gives; a click applies it" target="pills" position=bottom
+```
+
 - **Views**: every tab each view can have, in the default order: a project's ten and All Projects' seven. A new
   user's projects show Kanban only and All Projects its Overview only; the mock shows a user who also turned on Task
   List and Code Reviews.
 - **Task cards**: the chips a card shows (priority, kind, labels, components), in their order, each as text or as
-  color, beside a sample card that shows the choice (today's *Task cards* part, ATM-905).
-- **Header**: how the Progress and Activity pills show, hidden, basic or advanced, each with a picture of what it
-  looks like (ATM-906).
+  color, beside a sample card that shows the choice (today's *Task cards* part, ATM-905). The mock shows priority
+  and kind turned on; a new user's cards show priority only, as text.
+- **Header**: how the Progress and Activity pills show, hidden, basic (a new user's) or advanced, each with a
+  picture of what it looks like (ATM-906).
 - *Show everything* and *Back to the defaults* stay at the section's foot and still ask first; they reset the three
   tabs together, as today.
 
