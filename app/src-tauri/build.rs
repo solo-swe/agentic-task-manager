@@ -182,10 +182,11 @@ fn embed_assets(version: &str) {
     println!("cargo:rerun-if-changed={}", root.display());
     let dir = root.join(version);
     let mut found = Vec::new();
+    // In name order, as the folder listed them before (the app's integration test names them so)
     for file in [
         "compmd.js",
-        "compmd_wasm_bg.wasm",
         "compmd_host_wasm_bg.wasm",
+        "compmd_wasm_bg.wasm",
     ] {
         if dir.join(file).is_file() {
             println!("cargo:rerun-if-changed={}", dir.join(file).display());

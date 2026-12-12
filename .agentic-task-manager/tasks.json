@@ -16220,7 +16220,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-12T08:34:23Z",
-      "updated_at": "2026-12-12T08:34:25Z",
+      "updated_at": "2026-12-12T08:39:58Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16232,7 +16232,8 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 970,
       "started_at": "2026-12-12T08:34:25Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "65298e391180867ce1afaf52b3797d4c3b606650"
     }
   ]
 }
