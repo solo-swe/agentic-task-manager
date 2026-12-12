@@ -17049,13 +17049,13 @@
       "description": "`jsongit::paths::tests::the_main_worktree_is_the_folder_of_the_clones_git_folder` fails on Windows: it expects `/work/main`, which isn't an absolute path there, so atm puts a drive in front (`D:\\work\\main`). Use a root that is absolute on every platform, as atm-common's tests now do. Then check the rest of the crates CI hasn't run on Windows yet for the same pattern.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-db/src/jsongit/paths/tests.rs"
       ],
       "created_at": "2026-12-12T19:12:42Z",
-      "updated_at": "2026-12-12T19:31:26Z",
+      "updated_at": "2026-12-12T19:31:57Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17067,7 +17067,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 988,
       "started_at": "2026-12-12T19:31:26Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "15bad51bc36608b1298b91bceef50f960c0867e2",
+      "code_reviews": [
+        {
+          "id": "01a26bbd-97c4-7075-ad88-6c35c487653d",
+          "ref": "CR-344"
+        }
+      ],
+      "review_requested_at": "2026-12-12T19:31:57Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-12T19:31:57Z",
+          "kind": "review",
+          "text": "CR-344: Windows: two tests built paths that are not absolute there",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }
