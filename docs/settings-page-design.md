@@ -409,7 +409,7 @@ annotation "On the web only: the app updates as tasks change" target="refresh" p
    reviews could turn Code reviews off for itself instead; that is a project setting, kept in its task file, for
    everyone working on it. Per user now, per project later?
 3. **The search** at the top of the list: worth it with about twenty settings, or later?
-4. **On the web**, the same page at `/settings`, or the web keeps the ⋯ popup and only the app gets the page?
 
 Decided: the sections on the left (Hakan, CR-336); Features as the master switch, with View showing a feature turned
-off grayed, and Customization renamed View (Hakan, CR-336).
+off grayed, and Customization renamed View (Hakan, CR-336); the same page on the web and in the app, the web's at
+`/settings` (Hakan, CR-336).
