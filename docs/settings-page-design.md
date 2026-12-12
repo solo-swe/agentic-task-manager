@@ -161,7 +161,7 @@ window "atm, Settings: View" device=desktop:
               item "⠿ ☑ Kanban"
               item "⠿ ☑ Task List"
               item "⠿ ☐ Dependencies"
-              item "⠿ ☐ Overview"
+              item "   Overview · off in Features"
               item "⠿ ☐ Inbox"
               item "⠿ ☑ Code Reviews"
               item "⠿ ☐ Documents"
@@ -172,7 +172,7 @@ window "atm, Settings: View" device=desktop:
             text "All Projects" bold
             list:
               item "⠿ ☑ Overview"
-              item "⠿ ☐ Kanban"
+              item "   Kanban · off in Features"
               item "⠿ ☐ Task List"
               item "⠿ ☐ Code Reviews"
               item "   Timeline · off in Features"
@@ -264,8 +264,9 @@ annotation "Each choice a card with a picture of the header it gives; a click ap
 
 - **Tabs** (today's *Views*, renamed so the section isn't View › Views): every tab each view can have, in the
   default order: a project's ten and All Projects' seven. A new user's projects show Kanban only and All Projects its
-  Overview only; the mock shows a user who also turned on Task List and Code Reviews, with Timeline and Agents off
-  in Features.
+  Overview only; the mock shows a user who also turned on Task List and Code Reviews, with a project's Overview, All
+  Projects' Kanban, Timeline and Agents off in Features. A project's Kanban and All Projects' Overview are always
+  there (§3.4).
 - **A feature turned off** shows its tabs here grayed, in their place, neither ticked nor draggable, with *off in
   Features*, a link to its switch. They keep their place and their tick: turned back on, a tab shows as it did.
 - **Task cards**: the chips a card shows (priority, kind, labels, components), in their order, each as text or as
@@ -284,16 +285,24 @@ annotation "Each choice a card with a picture of the header it gives; a click ap
 anywhere, a count in the sidebar, a menu item, a chip on a card, a pill. View (§3.3) then chooses how much of what is
 on shows, and in what order.
 
+**Always on**, with no switch, at least for now (Hakan, CR-336):
+- **A project's Kanban** (not All Projects').
+- **All Projects' Overview.**
+- **Basic code reviews:** the Review lane, and the review links in a task's details and on its card while it is in
+  review, which open the review to read, comment on and decide.
+
 **Features in groups.** Each group is one part of atm, with a switch for the whole and a switch for each thing in it.
 
 | Group | Its switches | What each brings |
 |---|---|---|
-| **Tasks** (always on: no switch for the group) | Kanban and Task List (always on) | the boards |
+| **Tasks** (no switch for the group: its Kanban is always on) | Task List | the Task List tab, in a project and in All Projects |
+| | All Projects' Kanban | All Projects' Kanban tab |
+| | Project Overview | a project's Overview tab |
 | | Dependencies | the Dependencies tab |
 | | Sprints | the Sprint filter, a card's sprint chip, the sprint markers and table in Progress |
 | | Releases | the release view and its chips |
 | | Components | the Components chip on cards (View's Task cards), the components table in Progress |
-| **Code reviews** | Reviews view | the Code Reviews tab in both views, its count, a card's review chip and its link |
+| **Code reviews** (beyond the basic ones, always on) | Reviews view | the Code Reviews tab in both views and its count |
 | | Live reviews | reviewing your working copy as it is being made |
 | | Review metrics (soon) | shown, grayed, *soon* |
 | | Agent reviews (soon) | shown, grayed, *soon* |
@@ -320,15 +329,19 @@ window "atm, Settings: Features" device=desktop:
           item "General"
           item "About"
     col fill:
+      section "Always on":
+        text "A project's Kanban · All Projects' Overview · basic code reviews: the Review lane and the review links in a task's details and on its card" muted id=always
       section "Tasks":
-        text "Kanban and Task List are always on" muted size=small
+        toggle "Task List" on
+        toggle "All Projects' Kanban" off
+        toggle "Project Overview" off
         toggle "Dependencies" on
         toggle "Sprints" on
         toggle "Releases" on
         toggle "Components" off
       section "Code reviews":
         row justify=between:
-          text "Review an agent's work, comment and decide" muted
+          text "More than the Review lane: the Code Reviews tab, live reviews" muted
           toggle "" on id=group
         toggle "Reviews view" on
         toggle "Live reviews" on
@@ -362,16 +375,17 @@ window "atm, Settings: Features" device=desktop:
         toggle "Agents" off
 annotation "The group's switch: off grays its switches and keeps what they were, so on brings them back" target="group" position=right
 annotation "A group of one thing has its switch on the group's line" target="inbox" position=left
+annotation "Listed, without switches, so it is clear what can't be turned off" target="always" position=right
 ```
 
 - **The group's switch** turns the whole part off; its own switches gray out and keep their setting, so turning the
   group on again restores them (Timeline above). A group with one thing (Inbox, Documents) is one switch.
 - **Coming features** are listed grayed with *soon*, so people know they are planned; they can't be turned on.
 - **Off is what the dashboard shows, never what atm does.** No task, review or note is deleted or changed, and agents
-  work as before. Where that matters, the switch says so: turning Reviews view off in a project whose tasks are
-  reviewed warns that its reviews will wait with no place here to decide them.
-- **A link to something turned off** (an address, a review named in a note) still opens it, with a bar: *Code reviews
-  are off · Turn on*.
+  work as before. With Code reviews off, a task in review is still decided: from the Review lane and its review link,
+  which are always on.
+- **A link to something turned off** (an address, a Timeline named in a note) still opens it, with a bar: *Timeline
+  is off · Turn on*.
 - **Turned on**, a feature's tabs are ticked in View and come back where they were in the order; a feature never
   turned on before puts them at the end.
 - **A new user's** features: every group and switch on, except what is *soon*; View's defaults (Kanban only) keep the
@@ -473,4 +487,5 @@ annotation "The headings of today's Help, each a topic, laid out as Settings' se
 Decided: the sections on the left (Hakan, CR-336); Features as the master switch, with View showing a feature turned
 off grayed, and Customization renamed View (Hakan, CR-336); the same page on the web and in the app, the web's at
 `/settings` (Hakan, CR-336); Help a page of its own, opened as a tab like Settings, and What's new and Help in the ⋯
-menu (Hakan, CR-336); About a section of its own on the left (Hakan, CR-336).
+menu (Hakan, CR-336); About a section of its own on the left (Hakan, CR-336); always on: a project's Kanban, All
+Projects' Overview and basic code reviews (Hakan, CR-336).
