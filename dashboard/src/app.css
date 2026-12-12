@@ -1885,8 +1885,9 @@ button.menu-trigger:hover,
 .project-logo.monogram {
   background: color-mix(in srgb, var(--monogram-color) 22%, var(--surface));
   color: color-mix(in srgb, var(--monogram-color) 60%, var(--text));
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  /* Larger and heavier than a label's letters (ATM-964): at 16 px, two initials still read */
+  font-weight: 800;
+  letter-spacing: -0.04em;
 }
 .project-logo.monogram::before {
   content: attr(data-initials);

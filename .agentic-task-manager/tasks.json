@@ -15751,7 +15751,7 @@
       ],
       "files": [],
       "created_at": "2026-12-11T22:51:42Z",
-      "updated_at": "2026-12-12T07:34:01Z",
+      "updated_at": "2026-12-12T07:42:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15762,7 +15762,7 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 964,
-      "commit": "a979370f7413790b4b1b6de30bccdac04fd32790",
+      "commit": "2a49f81becb072f21c698a657cb3b8e31cfeae58",
       "notes": [
         {
           "at": "2026-12-11T23:24:43Z",
