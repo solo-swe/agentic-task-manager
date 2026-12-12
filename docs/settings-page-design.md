@@ -1,6 +1,7 @@
 # Settings as a page: design
 
-**Status: proposal (ATM-964), a mock to review before any code.**
+**Status: built (ATM-964, reviewed in CR-336 and CR-340).** The sections below are the proposal as reviewed; §6 says
+where what was built differs from it.
 
 Settings today is in three places: the ⋯ popup on the web, a sheet in the app, and the Customization dialog that
 opens from either. This design puts them in **one Settings page**, opened as a tab, with a small menu left for the one
@@ -490,3 +491,37 @@ All with Hakan, in CR-336:
 - The search at the top of the sections, there from the start, part of the page and not a feature to switch.
 - Help a page of its own, opened as a tab like Settings; What's new and Help in the ⋯ menu.
 - About a section of its own on the left.
+
+## 6. As built (ATM-964)
+
+What changed from the proposal while it was built, with Hakan in CR-340:
+
+- **Six sections:** Look, Documents, Header and tabs, Features, General, About (`/settings/<section>`: `look`,
+  `documents`, `tabs`, `features`, `general`, `about`; `/settings` is Look). View became **Header and tabs**, its
+  Task cards moved to Look, and Notifications joined General.
+- **Look:** the mode; the **board** (Cards, Sticky notes or Hand-drawn), apart from the colors; the **color theme**, a
+  combo box rather than cards, the drawn boards' palettes in it as Blackboard and Notebook, and **Custom**: one's own
+  colors for each mode, from the current theme's, with *Reset*; then **Task cards**, the chips and their looks beside
+  a sample card.
+- **Documents:** the style, the text size as a slider from Tiny to Huge, and a preview drawn in both.
+- **Header and tabs:** a project's tabs and All Projects', each shown or not and dragged or moved with ⌥↑ and ⌥↓,
+  with *Show all* and *Reset*; then the pills, as three cards. A tab of a feature turned off is grayed, *Off in
+  Features* linking to its switch.
+- **Features:** fewer switches than §3.4's table. A view that is only a tab (Task List, the Omniboard, Dependencies, a
+  project's Overview, Documents, Code Reviews, Agents) has none: Header and tabs shows or hides it. The groups:
+  Tasks (Sprints and Releases, *soon*; Components), Code reviews (Live reviews; Review metrics and Agent reviews
+  coming), Inbox, Timeline (with *Timeline strip on Overview*, the customization's own choice), Analysis (Progress;
+  Forecasts, *soon*; Activity) and **Projects** (Workspaces; Remote projects coming). Sprints, Releases and Forecasts
+  are listed but can't be switched yet: taking them out of the pages is a task of its own. Workspaces off hides the ⋯
+  menu's *Workspaces…*, and in the app the menu bar's Workspaces menu and the sidebar's workspace switcher.
+- **General:** Updates (the web's auto-refresh; in the app, that the page updates as tasks change) and
+  Notifications (the app's count on its icon and its notification; on the web, a line saying the app does them).
+- **About:** atm's name, version, author, license, source and what renders its text; no *What's new* button. The
+  title bar's version chip is gone: the ⋯ menu's *What's new* says *new* while this version's notes are unread.
+- **The ⋯ menu:** the mode, then *Settings…* (⌘,), *Workspaces…* (with the feature on), *What's new* and *Help*; on
+  the web, when the tasks were last loaded. The same menu in the app; its sheet is gone.
+- **One tab each:** Settings, Help and the Workspaces screen open in the app in a tab of their own, or show the one
+  open, from the menu bar, the ⋯ menu or a shortcut; on the web they are pages, Back returning where you were.
+- **Help's topic** is in its query (`/help?topic=the-task-details`), not a `#` anchor, which the app's links don't
+  carry.
+- **Back buttons** name a page as its tab does: *Code Reviews*, *Omniboard*, *Overview*.

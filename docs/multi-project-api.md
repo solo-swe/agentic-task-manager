@@ -337,6 +337,8 @@ text the page reads, never a file it looks up.
 | `/projects` | the overview's project cards; `/board`, `/progress`, `/agents`, `/timeline` (each project's sprints and releases over time, ATM-818: the window as a project's Timeline has it, the projects left out as the Board's `?hide=`) and `/reviews` (every project's reviews, ATM-575, narrowed to some projects by `?projects=atm,compmd`, ATM-757) its other tabs; `/list` every project's tasks as a list (the sidebar's Tasks item, ATM-751; its page is ATM-752's) |
 | `/projects/<id>` | a project on its Overview (the `project` tab; until ATM-751 its saved tab); `/projects/<id>/<tab>` on a tab (`kanban`, `list`, `graph`, `progress`, `agents`, `project`, `reviews`, and the sidebar's `inbox` and `documents`, ATM-751). The Reviews list's filter and search in the query (ATM-697): `?q=&status=waiting,live&author=&reviewer=&tasks=&branch=` |
 | `/new` | the app's new tab: a chooser of scope and item (docs/sidebar-overhaul-design.md §3, ATM-755) |
+| `/settings`, `/settings/<section>` | the Settings page (ATM-964, docs/settings-page-design.md): its sections down the left, the one named on the right (Look without one): `look`, `documents`, `tabs`, `features`, `general`, `about` |
+| `/help` | the Help page (ATM-964): Help's headings as topics down the left, `?topic=<slug>` the one shown (the first without it) |
 | `/workspaces` | the Workspaces screen (ATM-844, docs/workspaces-sidebar-design.md §5.1): every workspace, `?w=<id>` the one selected (else the one shown), `&add` its Add project… open, `?draft` a new, unsaved workspace. The same page in the app and the browser; its changes are §2.8's |
 | `/projects/<id>/reviews/<CR>` | a review's page (ATM-574; its reference letters, digits, `-` and `.`, at most 64) on its Overview, `…/<CR>/diffs` and `…/<CR>/comments` its other sub-tabs (ATM-697), with `?round=&against=&file=` the view and the file gone to and `?comment=c12` a comment in view (never a `#` anchor: the app's `atm://` links carry none), titled by the project's key, the reference and the title. A click opens it in place; ⌘ or Ctrl, or a middle click, in a new tab (ATM-698). In the browser it is a page of its own, without the dashboard's title bar and view tabs; in the app it is in a tab, under the window's title bar and its tabs (ATM-574) |
 | `/projects/<id>/tasks/<key>` | a task's own page (ATM-805, docs/tab-focused-layout-design.md §5.3; its key or ID letters, digits, `-` and `.`, at most 64, found as `?task=` finds one: an earlier key, an alias or the ID too): the details panel's content at the page's width, in the project's page, Back returning to where it was opened from. The details panel links to it (*Open as a page*) |
@@ -349,8 +351,9 @@ document in the viewer. So are a project's filters and search (ATM-894, `filter-
 (T-323: `active`, `backlog`, a sprint's name, `all`), `release`, `component`, `type`, `status`, `priority`, `stage`,
 `label` and `agent` the others (`?status=in_review&status=blocked`), `q` the search. They are the tab's: each tab its
 own, Back walks them, a link carries them; a step to another page leaves them behind. Settings and Help are pages
-(ATM-964): `/settings/<section>` (`look`, `documents`, `view`, `features`, `notifications`, `general`, `about`) and
-`/help?topic=<topic>`, under `/w/<workspace>/` too; What's new and Connect your agents are dialogs above every tab, in
+(ATM-964): `/settings` (on Look) and `/settings/<section>` (`look`, `documents`, `tabs` (Header and tabs),
+`features`, `general`, `about`; any other section gets `404`), and `/help?topic=<topic>` (a heading of Help, its
+slug; the first without one), under `/w/<workspace>/` too; What's new and Connect your agents are dialogs above every tab, in
 no address (ATM-697). An older address's `?about` or `?help` is no longer read. The server ignores the query. The paths are atm-api's `pages.rs` (and `PAGE_PATH` in
 `dashboard/src/lib/address.ts`): a tab is lowercase letters, nothing deeper than a tab but a review under `reviews`
 and its `diffs` or `comments`, a task under `tasks`, and a document's path under `documents`; any other path gets

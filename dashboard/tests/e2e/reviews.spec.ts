@@ -413,7 +413,7 @@ test.describe('the reviews tab', () => {
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
     expect(shown(page)).toBe(reviewPath(tasksServer, '/CR-2'));
     expect(page.context().pages()).toHaveLength(1);
-    await page.getByRole('link', { name: 'Reviews', exact: true }).click();
+    await page.getByRole('link', { name: 'Code Reviews', exact: true }).click();
     await expect(page.locator('#review-list')).toBeVisible();
     expect(shown(page)).toBe(reviewPath(tasksServer));
     await page.getByRole('button', { name: /Next review needing you/ }).click();
@@ -558,7 +558,8 @@ test.describe('the reviews tab', () => {
       tasksServer,
     }) => {
       await openReviews(page, tasksServer, 'CR-2');
-      await expect(back(page)).toHaveText('Reviews');
+      // Its reviews as their tab names them (ATM-964)
+      await expect(back(page)).toHaveText('Code Reviews');
       const depth = await page.evaluate(() => history.length);
       await back(page).click();
       await expect(page.locator('#review-list')).toBeVisible();
@@ -570,7 +571,7 @@ test.describe('the reviews tab', () => {
       await openReviews(page, tasksServer);
       await page.locator('.review-row[data-review="CR-2"] .review-link').click();
       await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-      await expect(back(page)).toHaveText('Reviews');
+      await expect(back(page)).toHaveText('Code Reviews');
       await back(page).click();
       await expect(page.locator('#review-list')).toBeVisible();
       await page.goForward();
@@ -602,7 +603,7 @@ test.describe('the reviews tab', () => {
       await page.goForward();
       await selected(page, /^Comments/);
       // A sub-tab is the review's own page: its back button still says where the review came from
-      await expect(page.locator('.review-back')).toHaveText('Reviews');
+      await expect(page.locator('.review-back')).toHaveText('Code Reviews');
     });
 
     test('a comment in view is in the query: going to it from the Comments tab, a link to it, Back', async ({
@@ -719,7 +720,7 @@ test.describe('a review’s page', () => {
     await expect(page.locator('.review-title .review-title-task').first()).toHaveAttribute('href', /task=/);
     await expect(page.locator('.review-title .review-project')).toHaveCount(0);
     // Back to the list, in the dashboard again
-    await page.getByRole('link', { name: 'Reviews', exact: true }).click();
+    await page.getByRole('link', { name: 'Code Reviews', exact: true }).click();
     await expect(page.locator('#review-list')).toBeVisible();
     await expect(page.locator('#tab-reviews')).toHaveAttribute('aria-selected', 'true');
   });

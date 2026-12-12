@@ -333,7 +333,7 @@
           taskHref={taskPage}
           tasks={taskLinks}
           backHref={inApp ? undefined : (cameFrom ?? listAddress)}
-          backLabel={cameFrom ? placeName(cameFrom) : 'Reviews'}
+          backLabel={placeName(cameFrom ?? listAddress)}
           onback={inApp ? undefined : () => (cameFrom ? goBack() : go(listAddress, true))}
           {busy}
           {problem}

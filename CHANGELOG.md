@@ -10,10 +10,10 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 ### Added
 
-- **Customization** (ATM-903, docs/ui-simplification-design.md §5): Settings' _Customize…_ (the ⋯ menu, in the app and
-  the browser) opens a dialog that chooses which tabs projects and All Projects show, and in which order: the Project
-  view, which every project shows, and the All Projects view with Overview's timeline strip. Checked or not, dragged by ⠿ or moved with ⌥↑ and ⌥↓; one tab always stays. _Show everything_ and _Back
-  to the defaults_ ask first. A new user's defaults: Kanban only, Overview only, no strip.
+- **Customization** (ATM-903, docs/ui-simplification-design.md §5; Settings ▸ Header and tabs since ATM-964):
+  chooses which tabs projects and All Projects show, and in which order: the Project view, which every project
+  shows, and the All Projects view (Overview's timeline strip is Features' now). Checked or not, dragged by ⠿ or
+  moved with ⌥↑ and ⌥↓; one tab always stays. A new user's defaults: Kanban only, Overview only, no strip.
 - **A link to a tab not shown** visits it: at the row's end, dashed, with _Add to my tabs_, until it is left (§2.3). A
   project without a tab in its address opens on its view's first.
 - **Kept by atm** (§6): `GET` and `PUT /api/v1/customization` (an `ETag` of its revision, `If-Match` on a change, a
@@ -32,7 +32,7 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   `{"before": <project> | null}` (last), as JSON from atm's own page with its token, and the app's
   `move_workspace_project` command, from atm-lib's `Workspaces::move_listed_project`; a project before itself is a
   400, one the workspace doesn't list a 404. It answers the workspace's order.
-- **The chips task cards show** (ATM-905, §5.2): Customization's _Task cards_ chooses which of a task's priority, kind,
+- **The chips task cards show** (ATM-905, §5.2): _Task cards_ (Settings ▸ Look) chooses which of a task's priority, kind,
   labels and components cards show, in which order (dragged by ⠿, or ⌥↑ and ⌥↓), and each _as text_ (its badge) or
   _as color_ (a swatch, named in its tooltip and for screen readers; a label's or component's color is its ID's, the
   same on every board). Kanban's cards, the Task List's, the Omniboard's and All Projects' Task List's alike; the chips
@@ -40,8 +40,8 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
   is a choice too. A new user's cards show their priority only; _Show everything_ shows every chip as text, as cards
   were. Kept with the rest as `card_chips` (`{chip, shown, look}`), read leniently: a chip this atm doesn't know is
   left out, one missing added hidden.
-- **The Progress and Activity pills, hidden, basic or advanced** (ATM-906, §5.3): Customization's _Progress and
-  activity pills_ chooses how the two at the right of the header show: _Hidden_, not at all; _Basic_, the ring and its
+- **The Progress and Activity pills, hidden, basic or advanced** (ATM-906, §5.3): Settings ▸ Header and tabs' _Header_
+  chooses how the two at the right of the header show: _Hidden_, not at all; _Basic_, the ring and its
   share, and the sparkline, as plain information, not buttons, each named for screen readers and its tooltip saying
   what it is (without _click for details_), opening nothing; _Advanced_, the buttons that open their details, as
   before. A new user's are basic; _Show everything_ makes them advanced. Kept with the rest as `pills`, read
@@ -56,6 +56,34 @@ The sprint _Simple Multi-user & UI Simplifications_ (in progress: the date is it
 
 ### Changed
 
+- **Settings is a page** (ATM-964, docs/settings-page-design.md): every setting in one page, its sections down the
+  left, a search over their rows at the top, at `/settings/<section>` (`look`, `documents`, `tabs`, `features`,
+  `general`, `about`; atm-api's `pages.rs` serves them, any other section a 404), in the app a tab of its own (the menu
+  bar's _Settings…_ or ⌘, shows the one open). _Look_: the mode, the board (Cards, Sticky notes, Hand-drawn), the
+  color theme (the drawn boards' palettes as Blackboard and Notebook, and _Custom_, one's own colors per mode with
+  _Reset_), and the task cards' chips beside a sample card. _Documents_: the style, the text size as a slider, a
+  preview. _Header and tabs_: the views' tabs with _Show all_ and _Reset_, and the pills as three cards. _General_:
+  auto-refresh on the web, and the app's notifications. _About_: atm's facts, the About dialog's. The ⋯ menu, the
+  same in the app (its sheet is gone), keeps the mode, then _Settings…_, _Workspaces…_, _What's new_ and _Help_, and
+  on the web when the tasks were last loaded. Gone: the settings sheet, the Customize… dialog, the About and Help
+  dialogs (an address's `?about` or `?help` is no longer read), and the title bar's version chip (the ⋯ menu's
+  _What's new_ says _new_ while the notes are unread).
+- **Features** (ATM-964, §3.4): Settings ▸ Features turns parts of atm on or off for the dashboard (never what atm
+  does): Components, Live reviews, Inbox, Timeline (with the timeline strip on Overview), Analysis with Progress and
+  Activity, and Workspaces; Sprints, Releases and Forecasts are listed, _soon_, and Review metrics, Agent reviews and
+  Remote projects as coming. A feature off takes out its tabs (grayed in Header and tabs, _Off in Features_), its
+  pill, its sidebar count and its menu items: Workspaces off, the ⋯ menu's _Workspaces…_, and in the app the menu
+  bar's Workspaces menu and the sidebar's workspace switcher. Kept with the customization as `features` (`{feature,
+  on}`, each one of atm-common's `FEATURES`, none twice; one unknown refused, one no longer there read without). A new
+  user's are all off; a user of an earlier version has them all on, and Header and tabs' _Show all_ and _Reset_ and
+  _Try minimal_ never turn one on or off.
+- **Help is a page** (ATM-964, §4): `/help`, Help's headings as topics down the left, `?topic=<slug>` the one shown;
+  in the app a tab of its own, like Settings and the Workspaces screen, each opened or shown from wherever it is
+  asked for (the Workspaces screen replaced the tab it was asked from). The menu bar's _Configure Workspaces…_ is
+  _Workspaces…_.
+- **All Projects' board is the Omniboard again** (ATM-964): its tab, and back buttons name a page as its tab does
+  (_Code Reviews_ for the reviews list, from a project or All Projects, where they said _Reviews_ or _All reviews_).
+  The projects' logos' monograms are larger and bolder, everywhere they show.
 - **One layout in the app** (ATM-961, docs/ui-simplification-design.md): the sidebar's, with its Projects rows; the
   project-focused layout, its strip of tabs in the title bar and Settings' _Layout_ choice are gone (`layout` in the
   page's preferences is no longer read; the page's `data-layout` is `tab` in the app, `project` in the browser).

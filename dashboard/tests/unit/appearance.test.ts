@@ -53,13 +53,39 @@ describe('appearance', () => {
     for (const bad of ['gigantic', '', null, 2]) expect(knownDocSize(bad)).toBe('medium');
   });
 
-  it('applies theme, mode, text size and layout as attributes on the root element', () => {
-    // The root element is the function's parameter: a fake one with the dataset it writes
-    const root = { dataset: {} } as HTMLElement;
+  /** A fake root element: the dataset and the style properties applyAppearance writes */
+  function fakeRoot() {
+    const properties = new Map<string, string>();
+    const style = {
+      setProperty: (name: string, value: string) => properties.set(name, value),
+      removeProperty: (name: string) => properties.delete(name),
+    };
+    return { root: { dataset: {}, style } as unknown as HTMLElement, properties };
+  }
+
+  it('applies theme, mode, text size, layout and board as attributes on the root element', () => {
+    const { root } = fakeRoot();
     applyAppearance(root, 'default', 'light');
-    expect(root.dataset).toMatchObject({ theme: 'default', mode: 'light', docSize: 'medium', layout: 'project' });
-    applyAppearance(root, 'default', 'dark', 'large', 'tab');
-    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab' });
+    expect(root.dataset).toMatchObject({
+      theme: 'default',
+      mode: 'light',
+      docSize: 'medium',
+      layout: 'project',
+      board: 'cards',
+    });
+    applyAppearance(root, 'default', 'dark', 'large', 'tab', 'sticky-notes');
+    expect(root.dataset).toMatchObject({ mode: 'dark', docSize: 'large', layout: 'tab', board: 'sticky-notes' });
+  });
+
+  it('a person’s own colors (ATM-964): the mode’s set on the root, the other mode’s not; none left once cleared', () => {
+    const { root, properties } = fakeRoot();
+    const overrides = { dark: { bg: '#112233', accent: '#445566' }, light: { bg: '#eeeeee' } };
+    applyAppearance(root, 'default', 'dark', 'medium', 'project', 'cards', overrides);
+    expect(Object.fromEntries(properties)).toEqual({ '--bg': '#112233', '--accent': '#445566' });
+    applyAppearance(root, 'default', 'light', 'medium', 'project', 'cards', overrides);
+    expect(Object.fromEntries(properties)).toEqual({ '--bg': '#eeeeee' });
+    applyAppearance(root, 'default', 'light');
+    expect(properties.size).toBe(0);
   });
 
   it('the layout (ATM-961): the app’s sidebar in the app, the web app’s page in the browser, no choice', () => {

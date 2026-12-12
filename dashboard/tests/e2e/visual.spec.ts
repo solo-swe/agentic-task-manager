@@ -264,23 +264,24 @@ for (const mode of ['dark', 'light'] as const) {
       });
     });
 
+    // Settings ▸ About and the Help page (ATM-964; dialogs before)
     test('About and Help', async ({ page, tasksServer }) => {
       await openDashboard(page, tasksServer, 'v4');
       await page.locator('#footer-about').click();
       // The version changes with every release: masked
-      await expect(page.locator('#about-panel')).toHaveScreenshot(`v4-${mode}-about.png`, {
-        mask: [page.locator('#about-panel dd').nth(0)],
+      await expect(page.locator('#settings-about')).toHaveScreenshot(`v4-${mode}-about.png`, {
+        mask: [page.locator('#about-version')],
       });
-      await page.keyboard.press('Escape');
+      await page.goBack();
       await page.locator('#footer-help').click();
-      await expect(page.locator('#help-panel .compmd')).toHaveAttribute('data-compmd', 'ready');
-      await expect(page.locator('#help-panel')).toHaveScreenshot(`v4-${mode}-help.png`);
+      await expect(page.locator('#help-topic .compmd')).toHaveAttribute('data-compmd', 'ready');
+      await expect(page.locator('#help-topic')).toHaveScreenshot(`v4-${mode}-help.png`);
     });
   });
 }
 
-// The ⋯ settings menu (T-323): auto-refresh, the mode switch, the theme combo box with the current theme's swatch,
-// and resetting the project's view
+// The ⋯ menu (T-323, ATM-964): the mode switch, then Settings…, Workspaces…, What's new and Help, and when the tasks
+// were last loaded
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: settings menu (${mode})`, async ({ page, tasksServer }) => {
     await page.addInitScript(

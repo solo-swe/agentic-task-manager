@@ -59,11 +59,17 @@ export async function leaveSettings(page: Page) {
   await expect(page.locator('#settings-page')).toHaveCount(0);
 }
 
-/** Settings ▸ View, where the views, the cards' chips and the pills are chosen (ATM-903, ATM-964) */
-export async function openCustomization(page: Page) {
+/** The Settings page on `section` (look, documents, tabs, features, general, about), from the ⋯ menu */
+export async function openSettingsSection(page: Page, section: string) {
   await openSettings(page);
-  await page.locator('#settings-item-view').click();
-  await expect(page.locator('#settings-view')).toBeVisible();
+  await page.locator(`#settings-item-${section}`).click();
+  await expect(page.locator(`#settings-${section}`)).toBeVisible();
+}
+
+/** Settings ▸ Header and tabs, where the views' tabs and the pills are chosen (ATM-903, ATM-964); the cards' chips
+ * are Look's */
+export async function openCustomization(page: Page) {
+  await openSettingsSection(page, 'tabs');
 }
 
 /** The workspaces the specs use, their tabs already turned into Projects rows (ATM-961) */

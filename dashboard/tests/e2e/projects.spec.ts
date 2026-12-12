@@ -19,7 +19,7 @@ test.describe('projects', () => {
     await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
   });
 
-  test("About names the open project, and has no project section on the overview (it was the last project's)", async ({
+  test('Settings ▸ About is atm’s alone, from a project as from the overview: a project’s facts are its Overview tab’s (ATM-964)', async ({
     page,
     tasksServer,
   }) => {
@@ -27,17 +27,7 @@ test.describe('projects', () => {
     await openDashboard(page, tasksServer, 'standard');
     await page.locator('.project-card[data-id="second"] .project-card-open').click();
     await page.locator('#footer-about').click();
-    await expect(page.locator('#about-project')).toHaveText('Minimal Project');
-    await expect(page.locator('#about-project .project-logo')).toHaveCount(1);
-    await expect(page.locator('#about-vocab')).toBeVisible();
-    await page.keyboard.press('Escape');
-
-    // To All projects in the same page, so the last project's data is still loaded
-    await page.locator('#project-selector').click();
-    await page.locator('#project-option-overview').click();
-    await expect(page.locator('#landing')).toHaveAttribute('data-page', 'overview');
-    await page.locator('#footer-about').click();
-    await expect(page.locator('#about-panel')).toContainText('Version');
+    await expect(page.locator('#settings-about')).toContainText('Version');
     await expect(page.locator('#about-project')).toHaveCount(0);
     await expect(page.locator('#about-vocab')).toHaveCount(0);
   });
@@ -563,7 +553,7 @@ test.describe('projects', () => {
     await expect(page.locator('#active-projects-only')).toHaveCount(0);
   });
 
-  test('overview cards: one line of stats; About links to the Project tab (T-255)', async ({ page, tasksServer }) => {
+  test('overview cards: one line of stats (T-255)', async ({ page, tasksServer }) => {
     await page.clock.setFixedTime(new Date('2026-10-26T12:00:00Z'));
     const stats = { started: '2026-08-12T12:00:00Z', tasks: 236, agent_minutes: 4440 };
     tasksServer
@@ -576,14 +566,6 @@ test.describe('projects', () => {
     );
     // An older server sends no stats: no line
     await expect(page.locator('.project-card[data-id="old"] .project-card-stats')).toHaveCount(0);
-
-    await page.locator('.project-card[data-id="busy"] .project-card-open').click();
-    await page.locator('#footer-about').click();
-    await page.locator('#about-project-details').click();
-    await expect(page.locator('#about-overlay.open')).toHaveCount(0);
-    await expect(page.locator('#tab-project')).toHaveAttribute('aria-selected', 'true');
-    // About links to the project's Overview, its Project tab (T-255)
-    await expect(page).toHaveURL(/\/projects\/busy\/project(\?|$)/);
   });
 
   test('a project whose folder is gone says how to remove it', async ({ page, tasksServer }) => {

@@ -410,14 +410,15 @@ test.describe('All projects board', () => {
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(720);
   });
 
-  test('Its Kanban and Task List tabs (ATM-902); the ⓘ says what they show and where the details are (T-266)', async ({
+  test('Its Omniboard and Task List tabs (ATM-902, ATM-964); the ⓘ says what they show and where the details are (T-266)', async ({
     page,
     tasksServer,
   }) => {
     await openBoard(page, tasksServer);
     await expect(page.getByRole('tablist', { name: 'All projects' }).getByRole('tab')).toHaveText([
       'Overview',
-      'Kanban',
+      // Every project's tasks: the Omniboard, a Features switch of its own (docs/settings-page-design.md §4)
+      'Omniboard',
       'Task List',
       'Code Reviews',
       'Timeline',

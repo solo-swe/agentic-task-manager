@@ -4,9 +4,10 @@ The short version, for people using atm. The full list of changes, for developer
 
 ## [0.49.0] - 2026-12-13
 
-- Choose what you see: Customize… in the ⋯ menu picks the tabs projects and All Projects show, in your order, the
-  chips on task cards, and the header's progress and activity pills.
-- Your choices follow you to the app and every browser, and a link to a tab you don't show still opens it.
+- Settings and Help are pages of their own: every setting in one place, with a search, and the dark and light switch
+  still a click away in the ⋯ menu.
+- Choose what you see: your tabs, in your order, the chips on task cards, the header's pills, and the parts of atm
+  you use. Your choices follow you to every browser and the app.
 - Print a document, or save it as a PDF, from the document viewer.
 - The app has one layout: your projects at the top of its sidebar, in your order, ⌘1 to ⌘9 to jump to them. Updating
   keeps all you saw, and offers the minimal look.

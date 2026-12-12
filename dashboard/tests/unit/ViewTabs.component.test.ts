@@ -52,7 +52,7 @@ describe('ViewTabs', () => {
     expect(container.querySelectorAll('[role=tablist]')).toHaveLength(1);
   });
 
-  it('All projects’: Overview first, then Kanban and Task List', () => {
+  it('All projects’: Overview first, then the Omniboard and Task List', () => {
     const views = ALL_TABS.map((id) => ({ id, label: OVERVIEW_LABELS[id], icon: OVERVIEW_ICONS[id] }));
     const { container } = render(ViewTabs<(typeof ALL_TABS)[number]>, {
       views,
@@ -64,14 +64,15 @@ describe('ViewTabs', () => {
     });
     expect(names(container)).toEqual([
       'Overview',
-      'Kanban',
+      // Every project's tasks: the Omniboard (ATM-964)
+      'Omniboard',
       'Task List',
       'Code Reviews',
       'Timeline',
       'Progress',
       'Agents',
     ]);
-    expect(container.querySelector('#overview-tab-board')).toHaveTextContent('Kanban');
+    expect(container.querySelector('#overview-tab-board')).toHaveTextContent('Omniboard');
   });
 
   it('a click selects a tab; the arrow keys move to the next and the previous, wrapping', async () => {

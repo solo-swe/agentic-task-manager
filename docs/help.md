@@ -104,10 +104,26 @@ In both layouts:
 - **Activity** — tasks completed over time. Click it for the details: completions by type, agents at work, time per
   task and idle stretches, for a period you choose.
 - **N need you** — tasks waiting for your review or for your answer. Click it for the Kanban board.
-- **Refresh** — in a browser, reload now, or change how often the dashboard reloads by itself. The app needs none: it
-  shows each change as it happens.
-- **Appearance** — light or dark mode, one of 11 themes, picked from a drop-down list, and the document viewer's
-  style.
+- **Refresh** — in a browser, reload now; how often the dashboard reloads by itself is in **Settings ▸ General**. The
+  app needs none: it shows each change as it happens.
+- **⋯** — light, dark or system mode, then **Settings…** (⌘,), **Workspaces…**, **What's new** and **Help**.
+
+## Settings
+
+**Settings…** in the **⋯** menu (or ⌘,) opens every setting in one page, in the app a tab of its own; the search at
+the top finds a setting by its name. Changes apply at once.
+
+- **Look** — the mode, the board (cards, sticky notes or hand-drawn), the color theme, or your own colors for each
+  mode, and the chips task cards show, each as text or as a color.
+- **Documents** — how the document viewer shows a document: its style and text size, with a preview.
+- **Header and tabs** — which tabs a project and All projects show, in your order, and the header's Progress and
+  Activity pills: hidden, as information, or as buttons that open their details.
+- **Features** — turn off the parts of atm you don't use (the inbox, the timeline, the charts, workspaces…): their
+  tabs, pills and menu items go. Nothing in your tasks changes, and agents work as before.
+- **General** — the browser's auto-refresh, and the app's count and notification when a task starts needing you.
+- **About** — atm's version, license and source.
+
+Your choices are kept by atm, so they follow you to the app and every browser.
 
 ## Views
 
@@ -243,7 +259,7 @@ A task's files and the documents it refers to open in the **document viewer**, a
 - **The window** — drag its title bar to move it and its corner to resize it (or the arrow keys, Shift to resize); it
   keeps its place. **Copy path** copies the file's path with its lines, for an agent; **Open on GitHub** shows the
   file in the repository. **‹** goes back to the document before, **×** closes it;
-- **Its look** — **Document style** in the settings menu, under the theme: **Auto** writes the document on the
+- **Its look** — the style in **Settings ▸ Documents**, beside the text size: **Theme** writes the document on the
   theme's own page, **GitHub** as a README, **Docs** in a narrow serif column for reading, **Magazine** with display
   headings and a drop cap. Each follows light and dark mode.
 

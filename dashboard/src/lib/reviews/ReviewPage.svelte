@@ -65,7 +65,7 @@
     taskHref,
     tasks,
     backHref,
-    backLabel = 'Reviews',
+    backLabel = 'Code Reviews',
     busy = false,
     problem = null,
     docStyle = null,
@@ -109,7 +109,7 @@
     tasks?: TaskLinks;
     /** Where the back button goes: the page the review was opened from, else the reviews page (ATM-686) */
     backHref?: string;
-    /** That place's name, on the button */
+    /** That place's name, on the button, as its tab names it (ATM-964) */
     backLabel?: string;
     busy?: boolean;
     problem?: string | null;
@@ -905,7 +905,7 @@
           <a
             class="review-back"
             href={backHref ?? '#'}
-            title={backLabel === 'Reviews' ? 'All reviews' : `Back to ${backLabel}`}
+            title="Back to {backLabel}"
             onclick={(e) => {
               if (!onback) return;
               e.preventDefault();

@@ -17,6 +17,9 @@ import {
 const tabNames = (page: Page, list = '#graph-section [role=tablist]') =>
   page.locator(`${list} [role=tab]`).allTextContents();
 
+/** A switch turned over as the user does: a click on it, its label (its box is drawn by the track beside it) */
+const flip = (page: Page, id: string) => page.locator(`label:has(> #${id})`).click();
+
 test.describe('customization', () => {
   test('a new user’s defaults: a project shows its Kanban alone, no tab row; All projects its Overview, no strip', async ({
     page,
@@ -66,8 +69,8 @@ test.describe('customization', () => {
     await tasksServer.customize(DEFAULTS);
     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
     await openCustomization(page);
-    await page.locator('#customize-project-list').check();
-    await page.locator('#customize-project-agents').check();
+    await flip(page, 'customize-project-list');
+    await flip(page, 'customize-project-agents');
     await page.locator('#customize-project-agents').press('Alt+ArrowUp');
     await expect(page.locator('#customize-project-agents')).toBeFocused();
     await leaveSettings(page);
@@ -87,8 +90,10 @@ test.describe('customization', () => {
     await openDashboard(page, tasksServer, 'standard');
     await expect(page.locator('#projects-grid')).toBeVisible();
     await openCustomization(page);
-    await page.locator('#customize-all-list').check();
-    await page.locator('#customize-timeline-strip').check();
+    await flip(page, 'customize-all-list');
+    // The strip: an option of Features ▸ Timeline (ATM-964)
+    await page.locator('#settings-item-features').click();
+    await flip(page, 'customize-timeline-strip');
     await leaveSettings(page);
     expect(await tabNames(page, '#projects-overview [role=tablist]')).toEqual(['Overview', 'Task List']);
     await expect(page.locator('#all-recent-title')).toBeVisible();
@@ -108,12 +113,13 @@ test.describe('customization', () => {
     const card = page.locator('.kanban-card[data-id="T-007"]');
     await expect(card.locator('.priority-badge')).toBeVisible();
     await expect(card.locator('.kind-chip, .label-chip, .component-chip, .chip-swatch')).toHaveCount(0);
-    await openCustomization(page);
-    await page.locator('#view-part-cards').click();
-    await page.locator('#customize-chips-kind').check();
+    // Settings ▸ Look ▸ Task cards (ATM-964)
+    await openSettings(page);
+    await flip(page, 'customize-chips-kind');
     await page.locator('#customize-chips-kind').press('Alt+ArrowUp');
-    await page.locator('#customize-chips-labels').check();
-    await page.locator('#customize-chips-labels-look').selectOption('color');
+    await flip(page, 'customize-chips-labels');
+    await page.locator('#customize-chips-labels-color').click();
+    await expect(page.locator('#customize-chips-labels-color')).toHaveAttribute('aria-checked', 'true');
     await leaveSettings(page);
     await expect(card.locator('.kanban-card-top > .kind-chip')).toHaveText('feature');
     // The kind first now, then the priority
@@ -135,22 +141,28 @@ test.describe('customization', () => {
     await expect(row.locator('.chip-swatch[data-label]').first()).toBeVisible();
   });
 
-  test('Show everything asks first, then shows every tab and the strip; Back to the defaults likewise', async ({
+  test('Show everything asks first, then shows every tab of both views; Back to the defaults likewise', async ({
     page,
     tasksServer,
   }) => {
-    await tasksServer.customize(DEFAULTS);
+    await tasksServer.customize({ ...DEFAULTS, pills: 'advanced' });
     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
     await openCustomization(page);
     await page.locator('#customize-everything').click();
     await expect(page.locator('#customize-confirm-no')).toBeFocused();
     await page.locator('#customize-confirm-yes').click();
-    // Every tab, and the features left as they were (ATM-964)
-    await expect.poll(() => tasksServer.customization).toEqual({ ...EVERYTHING, features: ALL_FEATURES });
+    // Every tab of both views; the rest (the cards' chips, the strip, the pills, the features) as it was (ATM-964)
+    const everyTab = {
+      ...DEFAULTS,
+      pills: 'advanced',
+      project_view: EVERYTHING.project_view,
+      all_projects_view: EVERYTHING.all_projects_view,
+      features: ALL_FEATURES,
+    };
+    await expect.poll(() => tasksServer.customization).toEqual(everyTab);
     await leaveSettings(page);
     expect(await tabNames(page)).toHaveLength(10);
-    await page.goto('/projects');
-    await expect(page.locator('#all-recent-title')).toBeVisible();
+    // Back to the defaults: the tabs and the pills a new user's
     await openCustomization(page);
     await page.locator('#customize-defaults').click();
     await page.locator('#customize-confirm-yes').click();
@@ -167,7 +179,7 @@ test.describe('customization', () => {
     await openDashboard(page, tasksServer, 'standard', { tab: 'kanban' });
     await openCustomization(page);
     // Its tab listed, off, with a link to its switch
-    await expect(page.locator('#customize-project-inbox-off')).toContainText('off in Features');
+    await expect(page.locator('#customize-project-inbox-off')).toContainText('Off in Features');
     await page.locator('#customize-project-inbox-off button').click();
     await expect(page).toHaveURL(/\/settings\/features$/);
     await expect(page.locator('#feature-inbox')).toBeFocused();
@@ -263,9 +275,11 @@ test.describe('customization', () => {
     // Another window's change, after this page read it
     tasksServer.customization = { ...DEFAULTS, timeline_strip: true };
     await tasksServer.customize(tasksServer.customization);
-    await page.locator('#customize-project-list').check();
+    await flip(page, 'customize-project-list');
     await expect(page.locator('#customize-problem')).toContainText('another window');
     await expect(page.locator('#customize-project-list')).not.toBeChecked();
+    // Theirs shown: the strip on, in Features ▸ Timeline
+    await page.locator('#settings-item-features').click();
     await expect(page.locator('#customize-timeline-strip')).toBeChecked();
   });
 });

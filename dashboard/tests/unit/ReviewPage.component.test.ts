@@ -162,7 +162,8 @@ describe('ReviewPage: the top bar', () => {
     expect(container.querySelector('.review-top .review-project')).toBeNull();
     expect(top.getByText('Waiting for review')).toBeTruthy();
     expect(top.getByText('Needs you')).toBeTruthy();
-    const back = top.getByRole('link', { name: 'Reviews' });
+    const back = top.getByRole('link', { name: 'Code Reviews' });
+    expect(back.getAttribute('title')).toBe('Back to Code Reviews');
     expect(back.querySelector('.icon-arrow-left')).not.toBeNull();
     expect(back.getAttribute('href')).toBe('/projects/p1/reviews');
     await fireEvent.click(back);
@@ -204,7 +205,7 @@ describe('ReviewPage: the top bar', () => {
       'CR-7 Trim the names',
     );
     expect(screen.queryByText('Needs you')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Reviews' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Code Reviews' })).toBeNull();
   });
 
   it('shows a problem as an alert', () => {

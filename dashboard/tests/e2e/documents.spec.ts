@@ -1,7 +1,18 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
-import { expect, openDashboard, openMenu, projectDocument, test, type TasksServer, follow, addressOf } from './helpers';
+import {
+  expect,
+  openDashboard,
+  openMenu,
+  openSettingsSection,
+  leaveSettings,
+  projectDocument,
+  test,
+  type TasksServer,
+  follow,
+  addressOf,
+} from './helpers';
 
 // The document viewer (T-393, docs/compmd-viewer-design.md §2, §6): a window over the details panel that shows a
 // file of the project through the documents route, rendered by CompMD. Opened here by its address (?doc=), as a
@@ -20,6 +31,14 @@ async function openWithDocument(page: Page, tasksServer: TasksServer, query = 'd
   tasksServer.setDocument(projectDocument('docs/design.md', DESIGN));
   await openDashboard(page, tasksServer, PROJECT, { tab: 'list' });
   await follow(page, `${addressOf(page)}?${query}`);
+  await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
+}
+
+/** `choose` done in Settings ▸ Documents (ATM-964), then Back to the document, open again as it was */
+async function chooseDocuments(page: Page, choose: (page: Page) => Promise<unknown>) {
+  await openSettingsSection(page, 'documents');
+  await choose(page);
+  await leaveSettings(page);
   await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
 }
 
@@ -327,7 +346,7 @@ test.describe('the document viewer', () => {
       (sel ? page_.locator(sel) : page_).evaluate((el, p) => getComputedStyle(el)[p], prop);
     // A reader who never chose one gets GitHub (ATM-706)
     await expect(viewer(page)).toHaveAttribute('data-doc-style', 'github');
-    await openMenu(page, '#settings-btn');
+    await openSettingsSection(page, 'documents');
     await expect(page.locator('#doc-style-select')).toHaveValue('github');
     await expect(page.locator('#doc-style-select option')).toHaveText([
       'GitHub',
@@ -335,13 +354,15 @@ test.describe('the document viewer', () => {
       'Magazine',
       'Theme (the theme’s page)',
     ]);
-    // Every style's page is GitHub's width, its type its own
+    await leaveSettings(page);
+    // Every style's page is GitHub's width, its type its own: each chosen in Settings ▸ Documents, then Back to the
+    // document, open as it was (ATM-964)
     for (const [id, font, size, width] of [
       ['docs', 'Charter', '18px', '980px'],
       ['magazine', 'Bodoni', '17px', '980px'],
       ['github', 'Segoe UI', '16px', '980px'],
     ]) {
-      await page.locator('#doc-style-select').selectOption(id);
+      await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption(id));
       await expect(viewer(page)).toHaveAttribute('data-doc-style', id);
       expect(await style('fontSize')).toBe(size);
       expect(await style('maxWidth', '')).toBe(width);
@@ -350,12 +371,11 @@ test.describe('the document viewer', () => {
       const heading = await page_.locator('h1').evaluate((el) => getComputedStyle(el).fontFamily);
       expect(id === 'magazine' ? heading : await style('fontFamily')).toContain(font);
     }
-    await page.locator('#doc-style-select').selectOption('magazine');
+    await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption('magazine'));
     await page.reload();
     await expect(viewer(page).locator('.compmd')).toHaveAttribute('data-compmd', 'ready');
     await expect(viewer(page)).toHaveAttribute('data-doc-style', 'magazine');
-    await openMenu(page, '#settings-btn');
-    await page.locator('#doc-style-select').selectOption('auto');
+    await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption('auto'));
     await expect(viewer(page)).not.toHaveAttribute('data-doc-style');
     expect(await style('backgroundImage', '')).toContain('repeating-linear-gradient');
   });
@@ -369,17 +389,24 @@ test.describe('the document viewer', () => {
     const page_ = viewer(page).locator('.doc-page');
     const size = () => page_.locator('.compmd').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     const medium = await size();
-    await openMenu(page, '#settings-btn');
-    await expect(page.locator('#doc-size-select')).toHaveValue('medium');
-    await expect(page.locator('#doc-size-select option')).toHaveText(['Tiny', 'Small', 'Medium', 'Large', 'Huge']);
+    // A slider over the sizes, Tiny to Huge (ATM-964: Settings ▸ Documents), Medium by default
+    const slider = (p: Page) => p.locator('#doc-size-slider');
+    await openSettingsSection(page, 'documents');
+    await expect(slider(page)).toHaveValue('2');
+    await expect(slider(page)).toHaveAttribute('aria-valuetext', 'Medium');
+    await expect(page.locator('#doc-size-stops option').first()).toHaveAttribute('label', 'Tiny');
+    await expect(page.locator('#doc-size-stops option').last()).toHaveAttribute('label', 'Huge');
+    await leaveSettings(page);
     // The theme's page: its own size, scaled
-    await page.locator('#doc-size-select').selectOption('huge');
+    await chooseDocuments(page, (p) => slider(p).fill('4'));
     await expect.poll(size).toBeCloseTo(medium * 1.3, 1);
-    await page.locator('#doc-size-select').selectOption('tiny');
+    await chooseDocuments(page, (p) => slider(p).fill('0'));
     await expect.poll(size).toBeCloseTo(medium * 0.8, 1);
     // A style's page: the style's size, scaled; the heading with it
-    await page.locator('#doc-style-select').selectOption('github');
-    await page.locator('#doc-size-select').selectOption('large');
+    await chooseDocuments(page, async (p) => {
+      await p.locator('#doc-style-select').selectOption('github');
+      await slider(p).fill('3');
+    });
     await expect.poll(size).toBeCloseTo(16 * 1.15, 1);
     const heading = page_.locator('.compmd-page h1');
     expect(await heading.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(16 * 1.15 * 2, 1);
@@ -923,11 +950,7 @@ test.describe('the document viewer: contents', () => {
     async ({ page, tasksServer }) => {
       await open(page, tasksServer);
       for (const id of ['github', 'docs', 'magazine', 'auto']) {
-        await openMenu(page, '#settings-btn');
-        await page.locator('#doc-style-select').selectOption(id);
-        // The settings closed by their button again (Escape would close the viewer under them)
-        await page.locator('#settings-btn').click();
-        await expect(page.locator('#settings-menu')).toHaveCount(0);
+        await chooseDocuments(page, (p) => p.locator('#doc-style-select').selectOption(id));
         expect(await fromCorner(page), id).toEqual({ left: 6, top: 6 });
         // Left of where the text starts, never over it
         const text = await viewer(page).locator('.compmd-page').first().boundingBox();

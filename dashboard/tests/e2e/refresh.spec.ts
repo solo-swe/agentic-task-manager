@@ -6,7 +6,8 @@ import {
   matchCount,
   openDashboard,
   openFilters,
-  openMenu,
+  leaveSettings,
+  openSettingsSection,
   openView,
   test,
 } from './helpers';
@@ -46,9 +47,9 @@ test.describe('reload', () => {
 
 test.describe('auto-refresh', () => {
   const requests = (tasksServer: { requests: number }) => expect.poll(() => tasksServer.requests);
-  // The settings are in the ⋯ menu next to the Reload button (T-323)
-  const menu = (page: Page) => openMenu(page, '#settings-btn');
-  const toggle = (page: Page) => page.locator('.auto-refresh-toggle');
+  // Settings ▸ General ▸ Updates (ATM-964; the ⋯ menu's before, T-323)
+  const general = (page: Page) => openSettingsSection(page, 'general');
+  const toggle = (page: Page) => page.locator('label:has(#auto-refresh-check)');
   const check = (page: Page) => page.locator('#auto-refresh-check');
   const interval = (page: Page) => page.locator('#auto-refresh-interval');
   const state = (page: Page) => page.locator('#reload-btn .refresh-state');
@@ -57,20 +58,25 @@ test.describe('auto-refresh', () => {
     await page.clock.install();
     // A fresh browser profile: no stored preferences, so the dashboard's defaults apply
     await openDashboard(page, tasksServer, 'standard', { autoRefresh: true });
-    await menu(page);
   });
 
   test('is on by default and polls every 5 seconds', async ({ page, tasksServer }) => {
     await expect(state(page)).toHaveText('5s');
+    await general(page);
     await expect(check(page)).toBeChecked();
     await expect(interval(page)).toHaveValue('5');
+    // Back on the project, whose tasks it polls
+    await leaveSettings(page);
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+    const before = tasksServer.requests;
     await page.clock.runFor(5_000);
-    await requests(tasksServer).toBe(2);
+    await requests(tasksServer).toBe(before + 1);
     await page.clock.runFor(5_000);
-    await requests(tasksServer).toBe(3);
+    await requests(tasksServer).toBe(before + 2);
   });
 
   test('stops polling when switched off', async ({ page, tasksServer }) => {
+    await general(page);
     await toggle(page).click();
     await expect(check(page)).not.toBeChecked();
     await expect(state(page)).toHaveText(''); // a pause icon instead of the interval
@@ -79,9 +85,10 @@ test.describe('auto-refresh', () => {
   });
 
   test('switching it off is remembered across reloads', async ({ page, tasksServer }) => {
+    await general(page);
     await toggle(page).click();
+    // The page reloaded is Settings ▸ General still
     await page.reload();
-    await menu(page);
     await expect(check(page)).not.toBeChecked();
     const afterReload = tasksServer.requests;
     await page.clock.runFor(30_000);
@@ -99,7 +106,6 @@ test.describe('auto-refresh', () => {
     tasksServer,
   }) => {
     // A marker on a rendered card survives only if the card isn't rendered again
-    await page.keyboard.press('Escape'); // the settings menu
     await openView(page, 'list');
     await page.locator('.task-card[data-id="T-005"]').evaluate((el) => el.setAttribute('data-marker', '1'));
     await page.clock.runFor(10_000);
@@ -114,21 +120,25 @@ test.describe('auto-refresh', () => {
   });
 
   test('a changed interval applies immediately and is remembered', async ({ page, tasksServer }) => {
+    await general(page);
     await interval(page).fill('2');
     await interval(page).press('Tab');
+    // Back on the project, whose tasks it polls
+    await leaveSettings(page);
+    const before = tasksServer.requests;
     await page.clock.runFor(2_000);
-    await requests(tasksServer).toBe(2);
+    await requests(tasksServer).toBe(before + 1);
     await page.clock.runFor(2_000);
-    await requests(tasksServer).toBe(3);
+    await requests(tasksServer).toBe(before + 2);
     await page.reload();
     await expect(state(page)).toHaveText('2s');
-    await menu(page);
+    await general(page);
     await expect(interval(page)).toHaveValue('2');
     await expect(check(page)).toBeChecked();
   });
 });
 
-test('the ⋯ settings menu: auto-refresh, mode and theme; closes on Escape and on a click outside (T-323)', async ({
+test('the ⋯ menu: the mode, then Settings…, Workspaces…, What’s new and Help; closes on Escape and on a click outside (T-323, ATM-964)', async ({
   page,
   tasksServer,
 }) => {
@@ -137,15 +147,9 @@ test('the ⋯ settings menu: auto-refresh, mode and theme; closes on Escape and 
   await button.click();
   const settings = page.locator('#settings-menu');
   await expect(settings).toBeVisible();
-  await expect(settings.locator('.menu-label')).toHaveText([
-    'Auto-refresh',
-    'Mode',
-    'Theme',
-    'Document style',
-    'Text size',
-    // Its Customize… opens a dialog of its own (ATM-903)
-    'Customization',
-  ]);
+  await expect(settings.locator('.menu-label')).toHaveText(['Mode']);
+  // The rest of the settings are on the Settings page
+  await expect(settings.locator('.menu-item')).toHaveText(['Settings…⌘,', 'Workspaces…', /^What’s new/, 'Help']);
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
   await expect(settings).toHaveCount(0);

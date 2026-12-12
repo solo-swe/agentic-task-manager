@@ -1,5 +1,15 @@
 import type { Page } from '@playwright/test';
-import { EVERYTHING, expect, follow, loadFixture, openCustomization, openDashboard, sparkline, test } from './helpers';
+import {
+  EVERYTHING,
+  expect,
+  follow,
+  leaveSettings,
+  loadFixture,
+  openCustomization,
+  openDashboard,
+  sparkline,
+  test,
+} from './helpers';
 
 // The top bar: compact Progress and Activity pills between the title and the controls; a click opens the details.
 // Numbers from fixtures/agents.md: 6 of 8 tasks done, completions between 08:00 and 11:00 UTC.
@@ -497,7 +507,7 @@ test.describe('the pills as customized', () => {
     await expect(page.locator('header.topbar .widget button')).toHaveCount(0);
   });
 
-  test('hidden: neither is drawn; chosen in Customize… they go at once, and advanced brings the buttons back', async ({
+  test('hidden: neither is drawn; Advanced in Settings ▸ Header and tabs brings the buttons back', async ({
     page,
     tasksServer,
   }) => {
@@ -507,8 +517,10 @@ test.describe('the pills as customized', () => {
     await expect(progressPill(page)).toHaveCount(0);
     await expect(activityPill(page)).toHaveCount(0);
     await openCustomization(page);
-    await page.locator('#customize-pills-advanced').check();
-    await page.keyboard.press('Escape');
+    // The card is the radio's label
+    await page.locator('label:has(> #customize-pills-advanced)').click();
+    await expect(page.locator('#customize-pills-advanced')).toBeChecked();
+    await leaveSettings(page);
     await expect(progressPill(page)).toHaveRole('button');
     await progressPill(page).click();
     await expect(page.locator('#progress-panel')).toBeVisible();

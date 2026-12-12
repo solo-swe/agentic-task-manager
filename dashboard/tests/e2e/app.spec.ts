@@ -1,6 +1,6 @@
 // The dashboard in the atm app (T-457): the same page, its data from the app's commands over Tauri's IPC (mocked here
 // as `@tauri-apps/api/mocks` does, backed by the fixture's data), never from HTTP.
-import { addressOf, expect, loadFixture, openView, projectDocument, test } from './helpers';
+import { addressOf, expect, loadFixture, openSettings, openView, projectDocument, test } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
 test.describe('the dashboard in the atm app', () => {
@@ -53,11 +53,13 @@ test.describe('the dashboard in the atm app', () => {
     await page.keyboard.press('Escape');
     await expect.poll(() => tasksServer.menuState?.filters).toBe(false);
 
+    // About is Settings' last section (ATM-964; a dialog before)
     await tasksServer.chooseMenu({ kind: 'about' });
-    await expect(page.locator('#about-overlay')).toHaveClass(/open/);
+    await expect(page.locator('#settings-about')).toBeVisible();
+    await expect.poll(() => addressOf(page)).toMatch(/\/settings\/about$/);
   });
 
-  test('Settings is a sheet (T-517): from the menu’s Settings… and the ⋯, with the badge’s switch', async ({
+  test('Settings is a page of its own (ATM-964; a sheet before, T-517): from the ⋯ menu and the menu bar’s Settings…, with the badge’s switch', async ({
     page,
     tasksServer,
   }) => {
@@ -65,34 +67,34 @@ test.describe('the dashboard in the atm app', () => {
     tasksServer.use('standard');
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
-    // No popup in the app: the sheet only
-    await expect(page.locator('#settings-menu')).toHaveCount(0);
 
-    await tasksServer.chooseMenu({ kind: 'settings' });
-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
-    const sheet = page.locator('#settings-sheet');
-    await expect(sheet.locator('#mode-control')).toBeVisible();
-    await expect(sheet.locator('#theme-select')).toBeVisible();
-    await expect(sheet.locator('#doc-style-select')).toBeVisible();
-    // The badge's switch, remembered
-    const badge = sheet.locator('#needs-you-badge-check');
+    // The title bar's ⋯ is the small menu, as in the browser: the mode, then Settings…
+    await page.locator('#settings-btn').click();
+    await expect(page.locator('#settings-menu #mode-control')).toBeVisible();
+    await page.locator('#settings-open').click();
+    await expect(page.locator('#settings-page')).toBeVisible();
+    await expect.poll(() => addressOf(page)).toMatch(/\/settings(\/look)?$/);
+    await expect(page.locator('#settings-theme')).toBeVisible();
+    // A setting applies at once
+    await page.locator('#settings-mode-dark').click();
+    await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
+
+    // General: the page follows each change, nothing to set; the badge's switch, remembered
+    await page.locator('#settings-item-general').click();
+    await expect(page.locator('#general-live')).toBeVisible();
+    await expect(page.locator('#auto-refresh-check')).toHaveCount(0);
+    const badge = page.locator('#needs-you-badge-check');
     await expect(badge).toBeChecked();
-    await sheet.locator('label:has(#needs-you-badge-check)').click();
+    await page.locator('label:has(#needs-you-badge-check)').click();
     await expect(badge).not.toBeChecked();
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('atm-dashboard') ?? '{}').needsYouBadge)).toBe(
       false,
     );
-    // A setting applies at once
-    await sheet.locator('[data-mode="dark"]').click();
-    await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
 
-    // The title bar's ⋯ opens it too
-    await page.locator('#settings-btn').click();
-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
+    // The menu bar's Settings… shows the same page
+    await tasksServer.chooseMenu({ kind: 'settings' });
+    await expect(page.locator('#settings-page')).toBeVisible();
+    await expect(page.locator('#settings-page')).toHaveCount(1);
   });
 
   // ATM-809 (docs/tab-focused-layout-design.md §5.2, §8.2): a click opens a page in the tab, as a link in a browser
@@ -136,8 +138,8 @@ test.describe('the dashboard in the atm app', () => {
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
     await expect(page.locator('#kanban .kanban-card').first()).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-layout', 'project');
-    await page.locator('#settings-btn').click();
-    await expect(page.locator('#theme-select')).toBeVisible();
+    await openSettings(page);
+    await expect(page.locator('#settings-theme')).toBeVisible();
     await expect(page.locator('#layout-control')).toHaveCount(0);
   });
 
@@ -692,7 +694,7 @@ test.describe('the dashboard in the atm app', () => {
   });
 
   // Tab-focused: the same review open in two tabs (project-focused keeps one tab per project, ATM-892)
-  test('a Submit review form left open is there again on its tab; Settings stays open across a switch', async ({
+  test('a Submit review form left open is there again on its tab, Settings opened in a tab of its own meanwhile', async ({
     page,
     tasksServer,
   }) => {
@@ -743,13 +745,12 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
     await expect(page.getByLabel('Summary')).toHaveCount(0);
 
-    // Settings is the app's: open across a switch of tab
+    // Settings is a tab of its own (ATM-964; a sheet over every tab before): the form stays in the review's tab
     await tasksServer.chooseMenu({ kind: 'settings' });
-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
-    // The link's tab opened right of the first; the one before it is the first, with its form
-    await tasksServer.chooseMenu({ kind: 'previous_tab' });
-    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
+    await expect(tabs).toHaveCount(4);
+    await expect(page.locator('#settings-page')).toBeVisible();
+    await tabs.nth(0).click();
+    await expect(page.locator('#settings-page')).toHaveCount(0);
     await expect(page.getByLabel('Summary')).toHaveValue('Half written');
   });
 
@@ -878,13 +879,13 @@ test.describe('the dashboard in the atm app', () => {
     await expect(page.locator('#app-sidebar-open .app-sidebar-name')).toHaveText(['Standard Project - CR-2']);
     // The window's own bar and sidebar toggle are there, as on every tab
     await expect(page.locator('#app-titlebar')).toBeVisible();
-    // ATM-691 (Hakan): and the ⋯ at its right end, which opens Settings, the document's text size with them
+    // ATM-691 (Hakan): and the ⋯ at its right end, whose Settings… opens Settings, the document's text size in its
+    // Documents (ATM-964)
     await page.locator('#app-titlebar-end #settings-btn').click();
-    await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
-    await page.locator('#settings-sheet #doc-size-select').selectOption('large');
+    await page.locator('#settings-open').click();
+    await page.locator('#settings-item-documents').click();
+    await page.locator('#doc-size-slider').fill('3');
     await expect(page.locator('html')).toHaveAttribute('data-doc-size', 'large');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
     expect(tasksServer.httpRequests).toEqual([]);
   });
 
@@ -1492,12 +1493,12 @@ test.describe('the dashboard in the atm app', () => {
       await expect(bar).toBeVisible();
       for (const scrolled of [0, 200]) {
         await page.evaluate((y) => window.scrollTo(0, y), scrolled);
+        // The ⋯ menu (ATM-964; a sheet before)
         await page.locator('#app-titlebar-end #settings-btn').click();
-        await expect(page.locator('#settings-overlay')).toHaveClass(/open/);
-        await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+        await expect(page.locator('#settings-menu')).toBeVisible();
         expect((await bar.boundingBox())!.y, `scrolled ${scrolled}`).toBe(0);
         await page.keyboard.press('Escape');
-        await expect(page.locator('#settings-overlay')).not.toHaveClass(/open/);
+        await expect(page.locator('#settings-menu')).toHaveCount(0);
         expect((await bar.boundingBox())!.y).toBe(0);
       }
     },
@@ -1803,8 +1804,9 @@ test.describe('the dashboard in the atm app', () => {
     await bar.locator('#footer-version').click();
     await expect(page.locator('#whats-new-overlay')).toHaveClass(/open/);
     await page.keyboard.press('Escape');
+    // About: Settings ▸ About (ATM-964)
     await bar.locator('#footer-about').click();
-    await expect(page.locator('#about-overlay')).toHaveClass(/open/);
+    await expect(page.locator('#settings-about')).toBeVisible();
   });
 
   test('Connect your agents (T-458): opening it only reads the status; a click connects, saying what it wrote where', async ({
@@ -2455,11 +2457,12 @@ test.describe('the dashboard in the atm app', () => {
     const card = page.locator(`#kanban .kanban-card[data-id="${task.id}"]`);
     await expect(card).toContainText(task.name);
 
-    // No interval on the reload button, no auto-refresh in the settings
+    // No interval on the reload button, and no "last loaded" in the ⋯ menu (Settings ▸ General says the page updates
+    // as tasks change, with no auto-refresh to set: the Settings test above)
     await expect(page.locator('#reload-btn .refresh-state')).toHaveCount(0);
     await page.locator('#settings-btn').click();
-    await expect(page.locator('#auto-refresh-check')).toHaveCount(0);
-    await expect(page.locator('#last-loaded')).toContainText('Updates as tasks change');
+    await expect(page.locator('#settings-menu')).toBeVisible();
+    await expect(page.locator('#last-loaded')).toHaveCount(0);
     await page.keyboard.press('Escape');
 
     // It watches its workspace and the open project
@@ -2649,10 +2652,12 @@ test.describe('the dashboard in the atm app', () => {
       if (/\/compmd\/frames\/[0-9a-f]{16}\/strict\.html$/.test(url)) frames.push(url);
     });
     await page.goto('/');
-    // Help ▸ Help (the app's footer is a status bar, T-516)
+    // Help ▸ Help (the app's footer is a status bar, T-516), the Help page, on the topic with the diagram (ATM-964)
     await expect(page.locator('#dashboard-title')).not.toBeEmpty();
     await tasksServer.chooseMenu({ kind: 'help' });
-    const svg = page.frameLocator('#help-panel iframe').locator('svg').first();
+    await expect(page.locator('#help-topic')).toBeVisible();
+    await page.getByRole('button', { name: 'The task details' }).click();
+    const svg = page.frameLocator('#help-topic iframe').locator('svg').first();
     await expect(svg).toBeVisible({ timeout: 15_000 });
     await expect(svg).toContainText('In progress');
     // The frame came from the origin the plugin gave the page, under the bundle's hash; the pack's module was loaded
@@ -2692,14 +2697,13 @@ test.describe('the dashboard in the atm app', () => {
     expect(tasksServer.openedUrls).toHaveLength(2);
     await page.keyboard.press('Escape');
 
-    // About's source link, and Help ▸ CompMD
+    // About's source link (Settings ▸ About, ATM-964), and Help ▸ CompMD
     await tasksServer.chooseMenu({ kind: 'about' });
-    const source = page.locator('#about-overlay .about-facts a').first();
+    const source = page.locator('#settings-about .about-facts a').first();
     const repository = (await source.getAttribute('href'))!;
     expect(repository).toMatch(/^https:\/\//);
     await source.click();
     await expect.poll(() => tasksServer.openedUrls.at(-1)).toBe(repository);
-    await page.keyboard.press('Escape');
     await tasksServer.chooseMenu({ kind: 'compmd' });
     await expect.poll(() => tasksServer.openedUrls.at(-1)).toBe('https://compmd.dev/');
     expect(tasksServer.openedUrls).toHaveLength(4);
@@ -2718,7 +2722,7 @@ test.describe('the dashboard in the atm app', () => {
     await expect(commit).toHaveAttribute('rel', 'noopener noreferrer');
     await page.keyboard.press('Escape');
     await page.locator('#footer-about').click();
-    const source = page.locator('#about-overlay .about-facts a').first();
+    const source = page.locator('#settings-about .about-facts a').first();
     await expect(source).toHaveAttribute('target', '_blank');
     await expect(source).toHaveAttribute('rel', 'noopener noreferrer');
     expect(tasksServer.openedUrls).toEqual([]);
