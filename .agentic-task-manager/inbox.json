@@ -954,11 +954,25 @@
     {
       "id": "IN-53",
       "text": "On Windows, webapp opens terminal windows (multiple of them) with every refresh, and turning off refressh didn't help.\n\nThe same goes for the tauri app as well. Tauri app is still usable somewhow, as after a few rounds, we don't see terminals opening closing in quick succession that oftern.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-12T21:33:29Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-12T21:54:16Z",
-      "updated_by": "Hakan Serce"
+      "updated_at": "2026-12-12T22:38:04Z",
+      "updated_by": "Hakan Serce",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T22:38:04Z",
+          "body": "Became ATM-990 (P1, this sprint). atm starts git without hiding its window, so on Windows the background dashboard server and the app, which have no console, open a window for each git they run. The fix hides git's window, and a repository check keeps it so. It is not what failed in CI: there the tests run in a console, which git shares."
+        }
+      ],
+      "tasks": [
+        "ATM-990"
+      ],
+      "decided_at": "2026-12-12T22:38:04Z",
+      "decided_by": "claude:04883633"
     }
   ]
 }
