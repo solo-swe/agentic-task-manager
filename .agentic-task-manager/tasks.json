@@ -8845,14 +8845,14 @@
       "description": "Double-click a rendered diagram (a Mermaid diagram, a wireframe) in the document viewer to open it in an overlay where it can be zoomed and panned.\n\n## Change\n- The overlay (a Bits UI dialog) shows the diagram as CompMD rendered it: wheel and pinch zoom around the pointer, drag to pan, buttons for zoom in, zoom out and fit, Escape or the close button to leave.\n- It opens on a double-click, and from a small *Expand* button shown on hover or focus, so keyboard users reach it too.\n- **CompMD boundary:** CompMD renders the diagram; atm only shows that output larger. If this needs CompMD to render a diagram differently (a larger size, a vector form it doesn't give), stop and ask instead of rendering it in atm.\n\n## Tests\nA component test for opening, zooming, panning, fit and closing; an e2e spec on a document with a Mermaid diagram and a wireframe.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/documents/",
         "dashboard/tests/e2e/"
       ],
       "created_at": "2026-12-02T07:16:55Z",
-      "updated_at": "2026-12-11T23:55:48Z",
+      "updated_at": "2026-12-12T08:31:17Z",
       "created_by": "claude:c8e6a7cf",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -8872,19 +8872,28 @@
       ],
       "started_at": "2026-12-02T09:02:32Z",
       "started_by": "claude:c8e6a7cf",
-      "waiting_on": "user",
-      "questions": [
-        "Diagrams draw in CompMD’s strict cross-origin frames: atm can’t read their SVG, a double-click or wheel inside one never reaches atm, and moving a frame into a dialog reloads it. Showing one larger needs CompMD: (a) an API to render one component again into the overlay and to hear a double-click on a frame, or (b) CompMD says which source lines a frame came from, so atm renders that block again through CompMD. Which, or wait on a CompMD feature?"
-      ],
-      "blocked_at": "2026-12-02T09:03:10Z",
       "notes": [
         {
           "at": "2026-12-11T23:55:48Z",
           "kind": "note",
           "text": "CompMD 0.17.0 gives this itself: a rendered code block (Mermaid, wireframe) and an image box get CompMD’s controls, zoom, fit, pan and Expand (the box over the window), and since 0.18.0 a drawing starts fitted. atm only colors them. Likely skip this task, or narrow it to the double-click. Your call.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T08:31:17Z",
+          "kind": "note",
+          "text": "Skipped: CompMD 0.17 and later give rendered diagrams and images zoom, fit, pan and Expand themselves. Skipped by the user’s decision on 2026-12-12.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "blocks": [
+        {
+          "from": "2026-12-02T09:03:10Z",
+          "to": "2026-12-12T08:31:17Z",
+          "on": "user"
+        }
+      ],
+      "skipped_at": "2026-12-12T08:31:17Z"
     },
     {
       "id": "01a235a7-a970-75b0-9341-c949997df47c",
@@ -15370,7 +15379,7 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-11T04:58:35Z",
-      "updated_at": "2026-12-11T08:02:17Z",
+      "updated_at": "2026-12-12T08:31:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 957,
@@ -15392,7 +15401,14 @@
           "text": "CR-319: Another project's dependency checked from a project in memory, no hang",
           "by": "claude:04883633"
         }
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-12T08:31:13Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications"
     },
     {
       "id": "01a2641e-5051-75a8-acd2-c25b2cd434e4",
