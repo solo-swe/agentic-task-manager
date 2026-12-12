@@ -136,7 +136,12 @@ fn installed_as_json_names_what_was_written_and_an_unknown_harness_is_refused() 
 fn without_a_project_the_hook_and_the_skills_are_the_users() {
     let dir = TestDir::new();
     let mut f = folder_in(&dir, json!([]));
-    let settings = dir.path().join("home/.claude/settings.json");
+    // Joined by part, as atm joins it: on Windows, with the platform's separator between each
+    let settings = dir
+        .path()
+        .join("home")
+        .join(".claude")
+        .join("settings.json");
     let (_, added) = agents(&mut f, &["hooks", "install"], TEXT).unwrap();
     assert!(
         added.starts_with(&format!("atm's hook added to {}: ", settings.display())),

@@ -1862,6 +1862,11 @@
         "id": "Gamification",
         "state": "planned",
         "goal": "atm opens up with what a user uses: levels, progress and next steps, and the Help, the first run and the hints that follow them"
+      },
+      {
+        "id": "Code Reviews That Work",
+        "state": "planned",
+        "goal": "Review rounds record exactly what changed, the review page is steady and fast, and nothing typed is lost"
       }
     ],
     "releases": [
@@ -2254,7 +2259,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 975,
+    "next_number": 986,
     "review": "async"
   },
   "tasks": [
@@ -16220,7 +16225,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-12T08:34:23Z",
-      "updated_at": "2026-12-12T09:34:54Z",
+      "updated_at": "2026-12-12T10:01:24Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16233,7 +16238,7 @@
       "number": 970,
       "started_at": "2026-12-12T08:34:25Z",
       "started_by": "claude:04883633",
-      "commit": "7633474223f93847740eec7638a5eccc377620fe"
+      "commit": "1d8b5619b115d085be81966e0684ad731d5cd70f"
     },
     {
       "id": "01a2699e-f91d-7123-9dfd-8182d21457a3",
@@ -16322,7 +16327,7 @@
       "labels": [
         "reviews"
       ],
-      "description": "Getting a reviewed task to done keeps getting stuck. The user has had to work around it 3 to 5 times in a few days, using todo, review and approve again for work that was already approved. This task starts with a deep analysis of the causes, then a design, before anything is built.\n\n## The cases to analyze\n1. **A review outlives its agent's session** (ATM-IN-49).\n   - Authorship ends with the session: CR-415 and CR-413 belonged to `claude:b9a31f8c`, so the next session's watch ignored them. Even taking the task left its review naming the old author.\n   - No one is told a review is orphaned, although atm knows from the watch's lease whether anyone is listening.\n   - The watch reminder fires only for one's own reviews, so it never fired.\n   - Ideas from the item: `atm review adopt` (and `--orphaned`), recorded in the review's history, carrying over the read position. Starting a task adopts its open review. Status, the stderr nudge and the dashboard say which open reviews have no one listening.\n2. **Several people.** A task goes into review on one machine and is pushed. Another person pulls, reviews it and pushes. Whose decision is it, how does it reach the first machine's agent, and what happens to claims, leases and the watch across clones? It builds on ATM-900's shared branch.\n3. **An approval stays valid.** When an approved review is the task's only code review, the task counts as approved. Taking it back to in progress for work that isn't code, or that moved to another task, never needs a new review. A commit after the approval makes it stale. This overlaps ATM-IN-45 and ATM-IN-46, still in the inbox.\n4. **User-defined workflows (later, food for thought).** The user is thinking of replacing the built-in state machine with workflows a project defines. The design shouldn't make that harder, and should say what it would change.\n\n## The design covers\n- Where each case gets stuck today, traced through the code and the skills, with the CMD incidents as examples.\n- One model of who owns a review, who may decide it, and when a decision counts for its task: across sessions, clones and people, under I23 (only a person decides).\n- What each front end shows (CLI, status, dashboard), and what the skills and `docs/agent/` say.\n- The build tasks it splits into, in order.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed.",
+      "description": "Getting a reviewed task to done keeps getting stuck. The user has had to work around it 3 to 5 times in a few days, using todo, review and approve again for work that was already approved. This task starts with a deep analysis of the causes, then a design, before anything is built.\n\n## The cases to analyze\n1. **A review outlives its agent's session** (ATM-IN-49).\n   - Authorship ends with the session: CR-415 and CR-413 belonged to `claude:b9a31f8c`, so the next session's watch ignored them. Even taking the task left its review naming the old author.\n   - No one is told a review is orphaned, although atm knows from the watch's lease whether anyone is listening.\n   - The watch reminder fires only for one's own reviews, so it never fired.\n   - Ideas from the item: `atm review adopt` (and `--orphaned`), recorded in the review's history, carrying over the read position. Starting a task adopts its open review. Status, the stderr nudge and the dashboard say which open reviews have no one listening.\n2. **Several people.** A task goes into review on one machine and is pushed. Another person pulls, reviews it and pushes. Whose decision is it, how does it reach the first machine's agent, and what happens to claims, leases and the watch across clones? It builds on ATM-900's shared branch.\n3. **An approval stays valid** (ATM-IN-45, ATM-IN-46). **The state machine knows a task's code review is approved, and lets the task be marked done.** No new review, no detour through claims, to do and in progress.\n   - The CMD-639 case: its review CR-400 was approved. The agent took the task back to in progress for work that wasn't code, and that work then moved to another task. With no commit after the approval:\n     - `done` was refused for the agent, which was asked for a new review;\n     - the user's `done` was blocked by the agent's claim;\n     - the agent set the task back to to do to release its claim;\n     - the user's `done` was then refused because the task was to do;\n     - the user had to set it in progress, then done.\n   - The rule to design: when an approved review is the task's only code review, the task counts as approved, and `done` is accepted, its note naming the review. A commit after the approval makes the approval stale.\n   - Bypass commands for people (the item's second part) are left out for now.\n4. **User-defined workflows (later, food for thought).** The user is thinking of replacing the built-in state machine with workflows a project defines. The design shouldn't make that harder, and should say what it would change.\n\n## The design covers\n- Where each case gets stuck today, traced through the code and the skills, with the CMD incidents as examples.\n- One model of who owns a review, who may decide it, and when a decision counts for its task: across sessions, clones and people, under I23 (only a person decides).\n- What each front end shows (CLI, status, dashboard), and what the skills and `docs/agent/` say.\n- The build tasks it splits into, in order. Case 3 is the most urgent, so it can be built first.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -16331,13 +16336,366 @@
         "docs/review-ownership-design.md"
       ],
       "created_at": "2026-12-12T09:52:16Z",
-      "updated_at": "2026-12-12T09:52:16Z",
+      "updated_at": "2026-12-12T10:21:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "with": "user",
       "number": 974,
       "from": [
-        "IN-49"
+        "IN-49",
+        "IN-45",
+        "IN-46"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:21:20Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work"
+    },
+    {
+      "id": "01a269b6-b341-738b-8151-98b49d70c682",
+      "name": "Retrospective: Simple Multi-user & UI Simplifications",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "retrospective"
+      ],
+      "description": "A retrospective with the user once release 0.49.0 is out: what worked in this sprint and what can be improved.\n\n## To prepare\n- What the sprint set out to do (its goal) and what it delivered: done, skipped, carried over.\n- Where time went: tasks that took several review rounds, blocked tasks, rework.\n- What the release found late:\n  - about 45 tasks without changelog entries;\n  - 72 stale screenshots;\n  - the unverified macOS printing.\n- The pain points raised during the sprint: orphaned reviews and approvals that had to be redone (ATM-974), agents going around the skills (ATM-IN-48), working alone instead of with subagents.\n\n## The hours spent on CI during the release (the user wants to discuss this)\nEach CI run takes about 25 minutes, and each one found new problems, so fixing them was a serial loop of fix, push, dispatch and wait. Every problem, with why it wasn't found earlier:\n\n| # | Problem | Where | Why it wasn't found earlier |\n|---|---|---|---|\n| 1 | The app's CompMD files embedded in the wrong order (ATM-966's `build.rs`), failing an app integration test | Linux, macOS, Windows | ATM-966 was verified with the dashboard's tests and the app's unit tests, not the app's integration tests |\n| 2 | Playwright's WebKit can't fulfill a 304: the e2e fixture broke the contents-corner test after leaving Settings | Playwright | Tasks ran the functional e2e in Chromium; the `webkit` and `timed` projects weren't run |\n| 3 | The build ID check (`cross-checks.test.ts`, ATM-918) failed in CI's lint job, which runs the checks before building the page | Lint | Locally the page is always built, so the check always found it |\n| 4 | Windows clippy: imports used only on Unix (atm-fs's lock and processes, atm-common's and atm-db's tests), then `unnecessary_wraps` in atm-api's `StopSignal` | Windows | No Windows check locally. The `x86_64-pc-windows-gnu` target helps for most crates, but crates using `ring` need a Windows C compiler, so atm-lib, atm-api, atm-cli, atm-docs and the app can't be checked |\n| 5 | The app's REST and command test compared \"you\" from two environments: the runner's user against the app's fake one | Linux, macOS | Locally both are the same user |\n| 6 | Two native-menu tests: macOS makes a native menu only on the main thread, and a test runs on another | macOS | No macOS machine to run them on |\n| 7 | Three app unit tests (ATM-918's coverage work) call a command through the app's page without the Windows skip the integration tests have (T-482, the page's origin differs there) | Windows | Windows only, and no Windows run before the release |\n| 8 | An agents test built an expected path with `/`; atm joins with `\\` on Windows | Windows | Windows only |\n| 9 | The CLI benchmark: writing 10,000 tasks took 9.83 s against an 8 s limit | Linux | Under investigation at the time of writing |\n| 10 | The screenshots: 26 Linux baselines had changed | Playwright | No Docker locally; CI's `update-snapshots` run made them |\n\n### Causes to discuss\n- **CI never ran on the sprint branch.** CI runs on `main`, `dev/**` and pull requests. This sprint's branch, `simple-multi-user-ui-simplifications`, isn't under `dev/` and had no PR, so nothing ran it until the release dispatched runs by hand. Every problem above built up over the sprint, unseen. AGENTS.md says work happens on a release branch such as `dev/v4`.\n- **Failures sat unnoticed.** The run from Dec 11 already failed on several of these, and no one looked at it.\n- **Windows and macOS can't be reproduced locally**, so each of their problems costs a full CI round.\n- **A task's checks are narrower than CI's**: unit tests and Chromium's e2e, not the app's integration tests, WebKit, or another platform.\n- **The CI loop is serial and slow**: about 25 minutes a run, and clippy stops at the first crate that fails, so one round shows one crate's problems at a time.\n\n## With the user\nGo through it together: keep, change, try. Each agreed change becomes a task, or a note in `AGENTS.md` or a skill, as the user decides.\n\n## Done when\nThe outcome is written down where the user wants it, and the agreed follow-up tasks are proposed.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26963-9601-7494-8b3b-e29dc3f48566"
+      ],
+      "files": [],
+      "created_at": "2026-12-12T10:05:10Z",
+      "updated_at": "2026-12-12T10:30:32Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-12T10:05:10Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "with": "user",
+      "number": 975
+    },
+    {
+      "id": "01a269b6-b341-738b-8151-98b5f0257592",
+      "name": "Agents find the skills: a resume skill, docs that lead with skills, situation triggers",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "skills"
+      ],
+      "description": "An agent took over a project and used the atm CLI by hand, never noticing the skills (ATM-IN-48). It skipped the review watch and set tasks in progress without doing them. Make the skills the obvious path.\n\n## Change\n- **An `atm-resume` skill** for \"where are we\", \"take over\", \"continue\" and \"status\". It shows the project's status, takes over the earlier session's work and reviews (as ATM-974 decides), and starts the review watch.\n- **Docs lead with skills.** `atm docs commands` begins each workflow with its skill (\"working on a task: the atm-do-task skill; these are the commands it runs\"). The AGENTS.md text atm suggests names the skills too.\n- **Situation triggers.** Skill descriptions also trigger on situations, not only user phrases: \"before running `atm task state` yourself\", \"when a review of your task is decided\".\n\n## Security\nSkills and `docs/agent/` change, so the agent sandbox runs before the release PR merges.\n\n## Tests\nThe skills checks (`dashboard/tests/checks/`) cover the new skill and its pre-approved commands in `skills/claude-code.json`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "files": [
+        "skills/atm-resume/SKILL.md",
+        "skills/claude-code.json",
+        "docs/agent/commands.md"
+      ],
+      "created_at": "2026-12-12T10:05:10Z",
+      "updated_at": "2026-12-12T10:05:10Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 976,
+      "from": [
+        "IN-48"
+      ]
+    },
+    {
+      "id": "01a269b6-b341-738b-8151-98b6847a5b89",
+      "name": "Design: atm enforces its workflow on facts, for agents",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "skills",
+        "security"
+      ],
+      "description": "Skills and docs are advice, and an agent can skip advice (ATM-IN-48). The usual answer for agents is a deterministic layer: the agent proposes an action, and a runtime that holds the workflow's state allows or refuses it. It judges facts, not what the agent says about itself. atm already does this in places: it refuses `in_review` without a code review. A marker a skill sets was considered and left out: the agent asserts it itself, so it enforces nothing.\n\n## The design covers\n- The CMD incidents, each traced to the rule that would have caught it.\n- New rules on facts atm can check, for example:\n  - claiming a task, as an agent, needs its review watch running (atm knows it from the watch's lease);\n  - `done` needs a commit since the task started, or a note saying why there is none.\n- Refusals that name the skill and the step to take.\n- Harness rules that `atm agents install` writes: deny rules or PreToolUse hooks against reading or editing `.agentic-task-manager/*.json` directly, for each harness that supports them.\n- An MCP server as an option: typed arguments instead of shell lines, and one process per session, against its context cost and a fourth front end to maintain.\n- How the rules fit people's commands (a person isn't held to an agent's rules) and the user-defined workflows ATM-974 leaves room for.\n- The build tasks it splits into.\n\n## Done when\nThe design is in `docs/`, reviewed and approved with the user, and its build tasks are proposed.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19"
+      ],
+      "files": [
+        "docs/agent-enforcement-design.md",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-12T10:05:10Z",
+      "updated_at": "2026-12-12T10:05:10Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "with": "user",
+      "number": 977,
+      "from": [
+        "IN-48"
+      ]
+    },
+    {
+      "id": "01a269ba-02f4-72c9-82a5-6417934f15ce",
+      "name": "Zoom in the diff viewer and the document viewer: the page when rendered, the text when raw",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "documents",
+        "ux"
+      ],
+      "description": "Zoom where people read: the code review's diff viewer and the document viewer, only there (ATM-IN-47, ATM-IN-37).\n\n## Behavior\n- **Rendered view:** zoom scales the page as a whole, like zooming a PDF. The page keeps its layout, and the text size doesn't change relative to the page.\n- **Raw or text view:** zoom changes the text size.\n- **Keys:** ⌘+, ⌘= and ⌘− zoom, and ⌘0 resets (Ctrl on Windows and Linux), in the browser and the app, only while the viewer is open. Everywhere else the keys do what they did before.\n- **Header controls:** zoom out, the level (a click resets it), zoom in.\n- The level is remembered for each view (rendered or raw) in each viewer.\n\n## Pinch to zoom: take extra care\nA trackpad pinch normally zooms the whole page: the browser's page zoom, or the webview's in the app. Inside the viewer, a pinch should zoom the page shown, and two fingers should pan it, without zooming the app around it. Check for conflicts in Chromium, WebKit (Safari and the app on macOS) and the app on Windows and Linux:\n- a pinch that starts in the viewer and ends outside it;\n- the browser's own zoom still at work around the viewer;\n- scrolling with two fingers versus panning a zoomed page.\n\n**If pinching would be confusing or would conflict anywhere, leave it out**, keep the keys and the buttons, and say so in the task's outcome.\n\n## Tests\n- Unit tests for the zoom state: the steps and limits, reset, and a level remembered for each view.\n- e2e: the keys and buttons in both viewers, the keys left alone outside them, the rendered page scaled and the raw text resized. Tag the tests that depend on layout `@webkit`.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-12T10:08:47Z",
+      "updated_at": "2026-12-12T10:21:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 978,
+      "from": [
+        "IN-47",
+        "IN-37"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:21:20Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work"
+    },
+    {
+      "id": "01a269c3-2d6c-71e3-864f-ea51d8a0b63f",
+      "name": "Review rounds: scenario tests that find what is broken, from one round to interleaved work and binary files",
+      "type": "test",
+      "priority": "P0",
+      "labels": [
+        "reviews"
+      ],
+      "description": "Rounds are the review feature's biggest problem, and not only for binary files: in general, a round often doesn't record what changed, and the diff between rounds is wrong. Before fixing anything, write the tests that find the problems. Fixing is easier once each one is a failing test.\n\n## The scenarios, in order\n1. **Simple, one task, several rounds.** Create a review, then rounds by range, then by `--file`, then a mix. Each round holds exactly the files its commits or snapshot changed, and the diff between rounds is exactly what changed between them: added, changed, deleted, renamed, a file changed back to how it was, a round with nothing new.\n2. **Interleaved work.** Other tasks' commits land between this task's commits and between its rounds, on the same branch, touching other files and the same files. A round shows only this task's own changes and never mixes in another task's (ATM-IN-43 reports exactly that). Also cover a merge from the base branch between rounds, a rebase that rewrites the task's commits, and a range that starts before the last round's end.\n3. **Binary files** (ATM-IN-44: CR-400 in CompMD). A binary file added, changed, deleted and changed again across rounds, by range and by `--file`, alone in a commit and beside text files. A changed binary file is recorded as changed: never 0 files, never left out of the snapshot, never shown as deleted between rounds.\n\n## How\n- **Unit tests only**, no integration or e2e: rounds over atm-vcs's `FakeRepository` (or `MockVersionControl`) and the review store in memory, as `crates/atm-review/src/rounds/tests/` does. A scenario is a table: the commits and rounds in order, then what each round must hold and what each diff between rounds must show.\n- Write the tests first, as `#[ignore = \"<the problem it finds>\"]` while they fail, so the suite stays green and each one names its problem.\n- **If the scenarios find fewer than five major problems, the tests aren't searching hard enough yet**: add harder cases (longer histories, more interleaving, odd orders) before stopping.\n\n## Done when\n- The scenario tables are in, each failing test ignored with the problem it shows.\n- The problems are listed in the task's outcome, each with its failing test, its likely cause and how severe it is.\n- Fix tasks are proposed to the user from that list, each one turning its tests back on.\n",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "crates/atm-review/src/rounds.rs",
+        "crates/atm-review/src/rounds/tests/repository.rs"
+      ],
+      "created_at": "2026-12-12T10:18:48Z",
+      "updated_at": "2026-12-12T10:21:20Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 979,
+      "from": [
+        "IN-44",
+        "IN-43"
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:21:20Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work"
+    },
+    {
+      "id": "01a269c5-6c8d-76d9-bdb1-227cfc9b7358",
+      "name": "A draft comment survives every update to the review page",
+      "type": "bugfix",
+      "priority": "P0",
+      "labels": [
+        "reviews"
+      ],
+      "description": "A comment being typed on a code review is sometimes lost when the page updates (ATM-IN-43).\n\n## Change\nFind each update that can replace or re-render a draft: a new round, another comment or reply, a resolve, a decision, the task changing, the review's files reloading, and the drafts store's own writes. Keep a draft in place through all of them: its text, its caret, and its place on the line it comments.\n\n## Tests\nA table of updates: for each one, type a draft, send the update, and check the draft is untouched. Component tests in jsdom for the page, and unit tests for the drafts store.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-12T10:21:15Z",
+      "updated_at": "2026-12-12T10:21:15Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:21:15Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 980,
+      "from": [
+        "IN-43"
+      ]
+    },
+    {
+      "id": "01a269c5-6c8d-76d9-bdb1-227d3fe946cc",
+      "name": "The review page updates without flicker",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "The code review page flickers when it updates (ATM-IN-43).\n\n## Change\nFind each re-render an update causes: polling, the review's events, a round, a comment. Keep what didn't change in place: the file list, the open diff, the comment threads and the scroll position. Only what changed renders again.\n\n## Tests\nComponent tests: an update that changes nothing leaves the DOM as it was. One that changes a comment replaces that comment only. The scroll position is kept.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-12T10:21:15Z",
+      "updated_at": "2026-12-12T10:21:15Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:21:15Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 981,
+      "from": [
+        "IN-43"
+      ]
+    },
+    {
+      "id": "01a269c5-6c8d-76d9-bdb1-227ee42fdd40",
+      "name": "Comment, Resolve and Approve answer at once",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "performance"
+      ],
+      "description": "Resolving a comment or approving a review takes a second or two (ATM-IN-43). Sending a comment with ⌘Enter lags too (ATM-IN-40).\n\n## Change\n- First measure where the time goes for each action: the request, atm's work (locks, git, writing the review's files), the page's re-render, and waiting for the next poll.\n- Then fix it: the page shows the result at once and confirms it when atm answers, and atm's side does only what the action needs.\n\n## Tests\n- A timed e2e (`@timed`) for each action against the interaction budget, as `tests/e2e/performance.spec.ts` does.\n- Unit tests for whatever atm's side changes.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/tests/e2e/performance.spec.ts"
+      ],
+      "created_at": "2026-12-12T10:21:15Z",
+      "updated_at": "2026-12-12T10:25:07Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:21:15Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 982,
+      "from": [
+        "IN-43",
+        "IN-40"
+      ]
+    },
+    {
+      "id": "01a269c7-b287-71c7-b879-46ca76f8a395",
+      "name": "A rendered page is never squished: fixed page size, scrolling when the window is narrower",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "documents",
+        "ux"
+      ],
+      "description": "The document viewer shows a document as a page, as Google Docs or Microsoft Word do. That page must never be squished. Today, narrowing the window shrinks the page and reflows it in odd ways (ATM-IN-42). The diff viewer's rendered view uses the same viewer, so both are fixed at once.\n\n## Change\n- The page has a fixed size, like a sheet of paper, and never reflows as the window narrows.\n- When the window or the pane is narrower than the page, the viewer scrolls sideways, as a word processor does.\n- It behaves the same in the document viewer, in the diff viewer side by side and alone, and in split view.\n- With ATM-978's zoom, zooming scales the fixed page. Its layout never changes.\n\n## Tests\n- e2e at several widths, down to narrower than the page: the page's width and its text's line breaks are unchanged, and the viewer scrolls sideways. Run for the document viewer and for the diff viewer's rendered view, tagged `@webkit`.\n- A screenshot of a narrow window, to catch a squished page.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-12T10:23:44Z",
+      "updated_at": "2026-12-12T10:23:44Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:23:44Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 983,
+      "from": [
+        "IN-42"
+      ]
+    },
+    {
+      "id": "01a269ca-26e1-7564-b29a-22d81110d032",
+      "name": "Collapse and expand a review comment thread by clicking it",
+      "type": "feature",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "description": "Long comment threads take up too much room in a code review's side panel (ATM-IN-39).\n\n## Change\n- Clicking a thread's header (who, when, the first line) collapses the thread to that one line, and clicking again expands it. Clicks on links, buttons or the reply box don't toggle it.\n- Resolved threads start collapsed, and open ones expanded.\n- **Collapse all** and **Expand all** sit at the top of the panel.\n- Which threads are collapsed is remembered for each review while the page stays open.\n- A collapsed thread still shows how many replies it has and whether it waits on you.\n- Keyboard: Enter or Space on the header toggles it, and the header carries `aria-expanded`.\n\n## Tests\n- Component tests: toggling, resolved threads starting collapsed, collapse and expand all, the keyboard, and clicks on links and buttons not toggling.\n- An e2e that clicks a thread to collapse and expand it.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-12T10:26:25Z",
+      "updated_at": "2026-12-12T10:26:25Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:26:25Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 984,
+      "from": [
+        "IN-39"
+      ]
+    },
+    {
+      "id": "01a269ca-e730-74ff-b609-f95c92b8d843",
+      "name": "Split view of a new document shows it whole, not beside an empty side",
+      "type": "bugfix",
+      "priority": "P2",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "description": "In a code review, split view shows a file's old version on the left and its new one on the right. For a document added in the review there is no old version, so the left side stays empty and the document gets only half the window (ATM-IN-38).\n\n## Change\n- When a file has no old version (added) or no new one (deleted), split view shows the one version it has across the full width, labeled **New file** or **Deleted**.\n- The split toggle stays where it is, and split view comes back as soon as a file has both sides.\n- It covers the rendered view and the raw view.\n\n## Tests\n- Component tests: an added, a deleted and a changed file in split view, each in the rendered and the raw view.\n- An e2e with a review of one new document.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [],
+      "created_at": "2026-12-12T10:27:14Z",
+      "updated_at": "2026-12-12T10:27:14Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-12T10:27:14Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "number": 985,
+      "from": [
+        "IN-38"
       ]
     }
   ]

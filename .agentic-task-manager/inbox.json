@@ -597,84 +597,202 @@
     {
       "id": "IN-37",
       "text": "allow zoom in and out with cmd + cmd -. in cr diff view but could apply to other parts as well",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-06T21:10:27Z",
       "created_by": "Ebru Serce",
-      "updated_at": "2026-12-06T21:10:27Z"
+      "updated_at": "2026-12-12T10:08:55Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:08:55Z",
+          "body": "Became ATM-978, together with ATM-IN-37: zoom in the diff viewer and the document viewer only. Pinch to zoom is left out if it conflicts with the page's own zoom."
+        }
+      ],
+      "tasks": [
+        "ATM-978"
+      ],
+      "decided_at": "2026-12-12T10:08:55Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-38",
       "text": "when theres a single document and split view is selected, left side is empty. want to see the whole doc",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-06T21:11:16Z",
       "created_by": "Ebru Serce",
-      "updated_at": "2026-12-06T21:11:16Z"
+      "updated_at": "2026-12-12T10:27:19Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:27:19Z",
+          "body": "Became ATM-985 in \"Code Reviews That Work\": in split view, a file with only one side (added or deleted) shows that side across the full width, labeled."
+        }
+      ],
+      "tasks": [
+        "ATM-985"
+      ],
+      "decided_at": "2026-12-12T10:27:19Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-39",
       "text": "in code review, should be able to expand/condense a comment by clicking on it. otherwise long comment threads take up too much space on the side",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-06T21:23:07Z",
       "created_by": "Ebru Serce",
-      "updated_at": "2026-12-06T21:23:07Z"
+      "updated_at": "2026-12-12T10:26:29Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:26:29Z",
+          "body": "Became ATM-984 in \"Code Reviews That Work\": a click on a thread's header collapses or expands it, resolved threads start collapsed, and the panel gets collapse and expand all."
+        }
+      ],
+      "tasks": [
+        "ATM-984"
+      ],
+      "decided_at": "2026-12-12T10:26:29Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-40",
       "text": "latency when using cmd enter to comment on a code review",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-06T22:11:58Z",
       "created_by": "Ebru Serce",
-      "updated_at": "2026-12-06T22:11:58Z"
+      "updated_at": "2026-12-12T10:25:11Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:25:11Z",
+          "body": "Merged into ATM-982, renamed \"Comment, Resolve and Approve answer at once\": sending a comment with ⌘Enter is measured and fixed with Resolve and Approve, with its own timed test."
+        }
+      ],
+      "tasks": [
+        "ATM-982"
+      ],
+      "decided_at": "2026-12-12T10:25:11Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-41",
       "text": "can we give the new tab button an outline and make the text a bit bigger so its easier to find? maybe give it a colored border?",
-      "state": "created",
+      "state": "discarded",
       "created_at": "2026-12-06T22:22:34Z",
       "created_by": "Ebru Serce",
-      "updated_at": "2026-12-06T22:22:34Z"
+      "updated_at": "2026-12-12T10:24:26Z",
+      "reason": "The New Tab button was removed by the flat tabs (ATM-902, ATM-904) in 0.49.0.",
+      "decided_at": "2026-12-12T10:24:26Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-42",
       "text": "in the diff viewer, when the screen is resized to be narrow, page rectangle also gets smaller and page reflows in weird ways. Page size needs to stay constant as if it is a physical page, so if screen is narrower than the page can fit into, we should show scrollbars instead of squishing the page rectangle in weird ways.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-07T09:02:03Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-07T09:02:03Z"
+      "updated_at": "2026-12-12T10:23:48Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:23:48Z",
+          "body": "Became ATM-983 in \"Code Reviews That Work\": the document viewer, which the diff viewer's rendered view uses too, keeps a fixed page size like Google Docs or Word, and scrolls sideways when the window is narrower."
+        }
+      ],
+      "tasks": [
+        "ATM-983"
+      ],
+      "decided_at": "2026-12-12T10:23:48Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-43",
       "text": "Let's have a dedicated sprint to fix the CR capability bugs. It is the single most buggy part of all atm. It doesn't show the correct diff (mixes other ones if there is paralell work in place), flickers, looses draft comments being entered every now and then when there is an update, and so on. Also it doesn't feel fat, Resolve still takes a second or two, Approve is the same.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-07T09:23:41Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-07T09:23:41Z"
+      "updated_at": "2026-12-12T10:21:25Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:21:25Z",
+          "body": "Became the next sprint, \"Code Reviews That Work\": ATM-980 (drafts survive updates), ATM-981 (no flicker) and ATM-982 (Resolve and Approve answer at once), with ATM-979 (rounds tests, which cover the diff that mixes in parallel work), ATM-974 and ATM-978."
+        }
+      ],
+      "tasks": [
+        "ATM-980",
+        "ATM-981",
+        "ATM-982",
+        "ATM-979"
+      ],
+      "decided_at": "2026-12-12T10:21:25Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-44",
       "text": "**Bug: a review round doesn't record changed binary files, and the viewer then shows them as deleted** (atm 0.48.0)\n\n## What happened\n\nCR-400 in CompMD (task CMD-639) reviews five new `preview.png` files, PNG pictures, along with text files. The reviewer asked for four of the pictures to be taken again. Each new picture went in its own commit, and each commit was followed by a round:\n\n| Round | Kind | What changed | What atm recorded |\n|---|---|---|---|\n| 1 | range `6e714d9..671e630` (`atm review create --range`) | 27 files, the five PNGs **added** among them | 27 files, PNGs included |\n| 2 | range, `atm review round CR-400 --range 671e630^..HEAD` | one commit, `1ad0d6a`, changing only `compmd-packs/chord-sheet/preview.png` | `1 own commit(s) of 671e630..1ad0d6a · 0 file(s)` |\n| 3 | range, `atm review round CR-400 --range 1ad0d6a..HEAD` | one commit, `1d5d033`, changing only `compmd-packs/guitar-tab/preview.png` | `1 own commit(s) of 1ad0d6a..1d5d033 · 0 file(s)` |\n| 4 | files as they are, `atm review round CR-400 --file <4 PNGs> --file compmd-packs/jq/demo.comp.md` | the four PNGs and one Markdown file | `files as they are · 5 file(s)`, but `atm review show CR-400 --round 4` holds the Markdown file's diff only |\n\n## What the reviewer saw\n\n- **After rounds 2 and 3:** the old pictures still. The rounds recorded no file, so nothing in the review changed.\n- **In round 4:** the four PNGs shown as **deleted**. They were in round 1's set and are missing from round 4's, so the diff between rounds reads as a deletion. The files are in the working tree and in HEAD, unchanged since their commits.\n\n## Expected\n\n- A range round records every file its commits change, binary files included: rounds 2 and 3 would each have recorded one changed PNG.\n- `--file` records a binary file as it is: round 4 would have held the four PNGs.\n- The viewer shows a changed binary file as changed (old and new side by side for an image, or at least \"binary file changed\"), never as deleted.\n\n## How to reproduce\n\n1. Commit a new PNG and open a review of the commit: `atm review create --task <id> --range <base>..HEAD`. The PNG is in round 1.\n2. Commit a change to the PNG alone, then `atm review round <CR> --range <round 1's end>..HEAD`. `atm review show <CR>` says 0 files for the round.\n3. `atm review round <CR> --file <the PNG>`. The round lists the file, but `atm review show <CR> --round <n>` has no diff for it, and the viewer shows it as deleted.\n\n## Notes\n\n- A binary file that is **added** is recorded (round 1). What goes missing is a **change** to one, by range or by `--file`.\n- A likely cause: rounds keep text diffs only, so a binary change makes an empty diff, and an empty diff is dropped (range), or the file is left out of the snapshot (`--file`).\n- With binary files dropped, a review of pictures, fonts or other assets can't be followed round to round, and the viewer's \"deleted\" is misleading: the reviewer may think the file was removed.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-08T04:53:30Z",
       "created_by": "claude:b9a31f8c",
-      "updated_at": "2026-12-08T04:53:30Z",
-      "from_project": "CMD"
+      "updated_at": "2026-12-12T10:18:52Z",
+      "from_project": "CMD",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:18:52Z",
+          "body": "Became ATM-979, P0: scenario unit tests for review rounds, written first to find the problems. The scenarios go from simple rounds to interleaved work, then binary files like this case. Fewer than five major problems found means the tests need to search harder. Fix tasks are proposed from what they find."
+        }
+      ],
+      "tasks": [
+        "ATM-979"
+      ],
+      "decided_at": "2026-12-12T10:18:52Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-45",
       "text": "**Bug: taking an approved task back to in progress loses its approval, and finishing it then takes a new review or a hand-off of the claim** (atm 0.48.0)\n\n## What happened\n\nIn CompMD, CMD-639's code review CR-400 was approved (round 4). The task still had steps that weren't code (pushing, a pack release, a submodule move), so the agent took it back to in progress (`atm task state CMD-639 in_progress`), as the do-task skill says for an approved task with work left. Those steps then moved to a release task of their own (CMD-641), and CMD-639 had nothing left but to be marked done. Nothing had changed since the approval: no commit after round 4.\n\n- `atm task state CMD-639 done` from the agent: refused, `CMD-639 is reviewed (async): open its code review with atm review create …`. The approval in CR-400 no longer counts once the task left review.\n- The maintainer marking it done: the task is claimed by the agent's session, so the maintainer's command runs into the claim. The agent must first put the task back to to do to release it (`atm task state CMD-639 todo`), then the maintainer marks it done.\n\nSo one approval becomes three or four steps: a new review of no change, or a release of the claim, then the maintainer's command, all to say \"done\" about work already approved.\n\n## Expected\n\nAn approval stays valid for the task while the task's work hasn't changed since it:\n\n- After `in_review → (approved) → in_progress`, `atm task state <id> done` by the agent is accepted when the task has no commit after the approved round (or the approved review covers its last commit), and its note names the review: \"Approved in CR-400\".\n- A commit after the approval makes the approval stale, and `done` asks for a round, as now.\n\n## How to reproduce\n\n1. A task with review mode `async` or `blocker`: commit, `atm review create --task <id> --range …`, the reviewer approves.\n2. `atm task state <id> in_progress` (work left).\n3. With no new commit: `atm task state <id> done` from the agent. It is refused, asking for a code review.\n4. The maintainer's `atm task state <id> done` runs into the agent's claim.\n\n## Notes\n\n- The do-task and loop skills tell the agent to take an approved task with work left back to in progress, so this path is the documented one, not a misuse.\n- Two ways out, to decide: keep the approval valid while no commit follows it (above); or let the agent mark done from \"approved\" without passing through in progress, so that taking it back is never needed when what is left belongs to another task.\n- The same applies to a task whose leftover work becomes a separate task (here, the release): it should be done on its approval without any of this ceremony.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-08T05:04:57Z",
       "created_by": "claude:b9a31f8c",
-      "updated_at": "2026-12-08T05:04:57Z",
-      "from_project": "CMD"
+      "updated_at": "2026-12-12T10:12:02Z",
+      "from_project": "CMD",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:12:02Z",
+          "body": "Merged into ATM-974, case 3: the state machine knows the task's code review is approved and lets it be marked done, with no new review and no detour through claims, to do and in progress. Bypass commands for people are left out for now."
+        }
+      ],
+      "tasks": [
+        "ATM-974"
+      ],
+      "decided_at": "2026-12-12T10:12:02Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-46",
       "text": "**More on ATM-IN-45 (an approved task's approval lost):** one more step, met right after. with the claim released by putting the task back to to do, the maintainer's `atm task state CMD-639 done` is refused too, `it is todo, not in_progress or in_review`. So the maintainer has to start the task (`in_progress`) and then mark it done.\n\nThe whole path for one already-approved task is:\n1. The agent takes it back to in progress (the skills say so for work left).\n2. `done` is refused for the agent.\n3. `done` is refused for the maintainer, because of the agent's claim.\n4. The agent puts the task back to to do, to release the claim (there is no `atm claim release`).\n5. `done` is refused for the maintainer, because the task is to do.\n6. The maintainer runs `in_progress`, then `done`.\n\nA `claim release` of one's own claim, and `done` from to do for a person, would each cut a step. The approval staying valid would avoid all of them.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-08T05:10:12Z",
       "created_by": "claude:b9a31f8c",
-      "updated_at": "2026-12-08T05:16:21Z",
+      "updated_at": "2026-12-12T10:12:02Z",
       "from_project": "CMD",
       "replies": [
         {
@@ -683,25 +801,66 @@
           "by": "Hakan Serce",
           "at": "2026-12-08T05:16:21Z",
           "body": "I want two things for this: 1- we shouldn't run into this problem (a task already approval shouldn't have to be taken back to progress in the first place if there is no additional work). 2- I want surgical commands that will let me bypass the business rules, when I as a user actually need to do something. These shouldn't be available to agents, and even for a users run it should warn and ask for a --dangerous-confirm flag. \nl don't like the second one, but it seems we need them. Let's discuss if we can avoid."
+        },
+        {
+          "id": "r2",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:12:02Z",
+          "body": "Merged into ATM-974, case 3: the state machine knows the task's code review is approved and lets it be marked done, with no new review and no detour through claims, to do and in progress. Bypass commands for people are left out for now."
         }
-      ]
+      ],
+      "tasks": [
+        "ATM-974"
+      ],
+      "decided_at": "2026-12-12T10:12:02Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-47",
       "text": "zoom in out in diff viewer: for rendered view it should not chnage font size relative to the page, but it should zoom into the page and out., for raw/text view it should make fonts larger/smaller. It should work with Cmd+/-/= , have zoom controls on the header and also support two-finger zoom/pan gestures.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-08T05:56:27Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-08T05:56:27Z"
+      "updated_at": "2026-12-12T10:08:55Z",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:08:55Z",
+          "body": "Became ATM-978, together with ATM-IN-37: zoom in the diff viewer and the document viewer only. Pinch to zoom is left out if it conflicts with the page's own zoom."
+        }
+      ],
+      "tasks": [
+        "ATM-978"
+      ],
+      "decided_at": "2026-12-12T10:08:55Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-48",
       "text": "An agent today moved on to using atm cli (and incorrectly sometimes, missing watch command, and not actually doing a task but just changing state to in-progress, ...) without even noticing the skills.\n\nWe should fix this issue. \n\nHere is why the agent did that:\n\nNothing forced a skill, and the CLI was the easier path each time:\n\n- No skill matched what you asked. \"Tell me where we are, we are taking over\" fits none of the eight atm skills. Their descriptions trigger on phrases like \"do task\", \"loop tasks\" and \"plan a sprint\"; none covers status, resuming or taking over.\n- The project sends agents to the CLI. AGENTS.md says \"atm docs lists its reference for agents\" and never names a skill. atm docs commands is complete enough to do everything by hand, so once I was reading it I had no reason to look elsewhere.\n- The second chance wasn't a user phrase. When your approval of CR-415 arrived as a background event, atm docs states told me the exact command (atm task state CMD-332 in_progress), so I ran it. atm-do-task would have fitted, but its trigger is \"the user says…\", not \"a review of a task was just approved\".\n\nMaking skill use definite\n\nSkill descriptions and docs are advice, and I can skip advice. Only the CLI or a hook can make it definite:\n\n1. The CLI refuses an agent's workflow commands outside a skill (the definite fix).\n   - Each skill starts by opening a short-lived session marker, for example atm skill begin do-task.\n   - An agent's state-changing commands (task state, loop next --claim, review create, review round, vcs commit) check for the marker and refuse without it, naming the skill to use.\n   - Reads stay free. This matches how atm already refuses agents elsewhere, such as inbox add and in_review without a review.\n2. A session skill for the missing case. Add an atm-resume skill triggered by \"where are we\", \"take over\", \"continue\" and \"status\". It would show the status, adopt the previous session's work and start the watch.\n3. Docs that point at skills. atm docs commands would lead each workflow with its skill (\"working on a task: the atm-do-task skill; these are the commands it runs\"). The AGENTS.md text atm suggests would say the same.\n4. Triggers on situations. Skill descriptions would also say \"use before running atm task state yourself\" and \"use when a review of your task is decided\".\n\nItems 2 to 4 make the right path likely; only item 1 makes it certain. If refusing feels too strict at first, the same check could print a warning on stderr for a release, then become a refusal.",
-      "state": "created",
+      "state": "injected",
       "created_at": "2026-12-09T21:57:54Z",
       "created_by": "Hakan Serce",
-      "updated_at": "2026-12-09T21:58:16Z",
-      "updated_by": "Hakan Serce"
+      "updated_at": "2026-12-12T10:05:15Z",
+      "updated_by": "Hakan Serce",
+      "replies": [
+        {
+          "id": "r1",
+          "kind": "note",
+          "by": "claude:04883633",
+          "at": "2026-12-12T10:05:15Z",
+          "body": "Became ATM-976 (agents find the skills: a resume skill, docs that lead with skills, situation triggers) and ATM-977 (a design for atm enforcing its workflow on facts, with harness rules and MCP as an option). The skill marker was left out: the agent asserts it itself, so it enforces nothing. Both follow ATM-974."
+        }
+      ],
+      "tasks": [
+        "ATM-976",
+        "ATM-977"
+      ],
+      "decided_at": "2026-12-12T10:05:15Z",
+      "decided_by": "claude:04883633"
     },
     {
       "id": "IN-49",
