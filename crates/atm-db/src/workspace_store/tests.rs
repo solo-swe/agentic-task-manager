@@ -59,7 +59,7 @@ macro_rules! on_both {
         mod files {
             $(#[test] fn $case() {
                 let dir = atm_common::test_dir::TestDir::new();
-                super::$case(&super::FileWorkspaceStore::at(dir.path()));
+                super::$case(&super::FileWorkspaceStore::at(dir.path(), None));
             })*
         }
         mod memory {
@@ -480,7 +480,7 @@ fn a_memory_store_can_start_with_a_workspace_listing_projects() {
 #[test]
 fn a_store_in_files_watches_its_workspaces_folder() {
     let dir = TestDir::new();
-    let store = FileWorkspaceStore::at(dir.path());
+    let store = FileWorkspaceStore::at(dir.path(), None);
     store.create(&w("work")).unwrap();
     drop(store.subscribe(std::sync::Arc::new(|| {})).unwrap());
 }
@@ -488,9 +488,9 @@ fn a_store_in_files_watches_its_workspaces_folder() {
 #[test]
 fn a_store_in_a_folder_of_its_own_is_another_store() {
     let (one, two) = (TestDir::new(), TestDir::new());
-    FileWorkspaceStore::at(one.path())
+    FileWorkspaceStore::at(one.path(), None)
         .create(&w("work"))
         .unwrap();
-    assert!(!FileWorkspaceStore::at(two.path()).exists(&w("work")));
-    assert_eq!(FileWorkspaceStore::at(one.path()).home(), one.path());
+    assert!(!FileWorkspaceStore::at(two.path(), None).exists(&w("work")));
+    assert_eq!(FileWorkspaceStore::at(one.path(), None).home(), one.path());
 }

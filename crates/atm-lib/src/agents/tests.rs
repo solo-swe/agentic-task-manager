@@ -169,12 +169,8 @@ fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and
     let folders = in_env(&[("HOME", "/h")]);
     assert_eq!(folders.home, Path::new("/h"));
     assert_eq!(folders.state, Path::new("/s/state"));
-    // No HOME in it: the user's home folder, else `~`
-    let home = in_env(&[]).home;
-    assert_eq!(
-        home,
-        atm_common::home::home_dir().unwrap_or_else(|| Path::new("~").to_path_buf())
-    );
+    // No home folder in it: `~`, never the user's
+    assert_eq!(in_env(&[]).home, Path::new("~"));
 }
 
 /// Claude Code's settings file, atm's hook's, is the project's, else the one in the runtime's home

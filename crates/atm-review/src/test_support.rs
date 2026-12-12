@@ -14,7 +14,16 @@ pub(crate) fn outside_git() -> Git {
     Git::of(Arc::new(ScriptedGit::new()) as Arc<dyn GitCommands>)
 }
 
-/// The review folder store of the task folder `task_dir`, outside git: it counts in its own folder.
+/// The unit tests' clock, at a time of their own.
+pub(crate) fn fixed_clock() -> Arc<dyn atm_common::Clock> {
+    Arc::new(atm_common::FixedClock::at_iso("2026-05-01T08:00:00Z"))
+}
+
+/// The review folder store of the task folder `task_dir`, on the unit tests' clock, outside git: it counts in its own
+/// folder.
 pub(crate) fn file_store(task_dir: &Path) -> FileStore {
-    FileStore::open(task_dir).unwrap().with_git(outside_git())
+    FileStore::open(task_dir)
+        .unwrap()
+        .with_clock(fixed_clock())
+        .with_git(outside_git())
 }

@@ -171,11 +171,11 @@ impl ConfigFile {
         })
     }
 
-    /// Key `key` as a path: `~` the home folder, and a relative path from the file's folder.
+    /// Key `key` as a path: `~` the home folder `home`, and a relative path from the file's folder.
     #[must_use]
-    pub fn path(&self, key: &str) -> Option<PathBuf> {
+    pub fn path(&self, key: &str, home: Option<&Path>) -> Option<PathBuf> {
         let value = self.values.get(key)?;
-        let path = crate::home::expand(Path::new(value));
+        let path = crate::home::expand(Path::new(value), home);
         Some(match self.file.as_deref().and_then(Path::parent) {
             Some(folder) if path.is_relative() => folder.join(path),
             _ => path,
@@ -185,9 +185,11 @@ impl ConfigFile {
 
 fn place_in(environment: &dyn Environment) -> Option<PathBuf> {
     if let Some(named) = environment.var(CONFIG_VARIABLE) {
-        return Some(crate::home::absolute(&crate::home::expand(Path::new(
-            &named,
-        ))));
+        let home = environment.home_folder();
+        return Some(crate::home::absolute(&crate::home::expand(
+            Path::new(&named),
+            home.as_deref(),
+        )));
     }
     let [folder, name] = CONFIG_PLACE;
     Some(environment.config_folder()?.join(folder).join(name))

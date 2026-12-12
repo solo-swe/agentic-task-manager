@@ -109,6 +109,28 @@ fn the_legacy_folder_moves_once_and_leaves_a_note() {
     );
 }
 
+/// T-501: with nothing set, the state folder is the platform's, which takes in the legacy folder in the environment's
+/// home folder the first time; that state folder has it as its legacy folder from then on, and no other folder does
+#[test]
+fn the_platforms_state_folder_takes_in_the_legacy_folder_of_its_home() {
+    let dir = Scratch::new();
+    let home = dir.join("home");
+    fs::create_dir_all(home.join(".agentic-task-manager")).unwrap();
+    fs::write(home.join(".agentic-task-manager/projects.json"), "{}").unwrap();
+    let env = FakeEnvironment::of(&[("HOME", home.to_str().unwrap())]);
+    let state = super::super::state_dir_in(&env);
+    assert_eq!(state, home.join(super::super::APP_ID));
+    assert!(state.join("projects.json").is_file(), "moved");
+    assert_eq!(
+        super::super::legacy_folder_of(&state, &env),
+        Some(home.join(".agentic-task-manager"))
+    );
+    assert_eq!(
+        super::super::legacy_folder_of(&dir.join("other"), &env),
+        None
+    );
+}
+
 #[test]
 fn nothing_moves_without_a_legacy_folder_or_into_an_existing_state_or_twice() {
     let dir = Scratch::new();

@@ -1,8 +1,8 @@
 // @vitest-environment node
 // Unit tests run on the test runtime (ATM-987): atm-lib's `MemoryRuntime`, of fakes (a scripted git, fake processes,
 // a fixed clock, an empty environment, a state folder of the test's own). The real runtime is built only where atm
-// starts, and the machine's git only by the real runtime, so no unit test calls git, starts a process or reads the
-// user's configuration. One that did started git from a test thread, and the child held what the process had open
+// starts, and the machine's git, clock and environment only by the real runtime, so no unit test calls git, starts a
+// process, reads the time or reads the user's configuration, home or state folder. One that did started git from a test thread, and the child held what the process had open
 // (the server's start lock) until it ran git: another test then found the lock held, on macOS and then on Linux.
 // Integration tests run the real thing on purpose and are left out; unit tests and their helpers are not.
 import { readdirSync, readFileSync } from 'node:fs';
@@ -15,6 +15,24 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 /** Where the machine's git may be made, and why */
 const MAKING_GIT: Record<string, string> = {
   'crates/atm-lib/src/runtime.rs': 'the real runtime is made of the machine’s parts there, its git one of them',
+};
+
+/** Where the system's clock may be named, and why */
+const NAMING_SYSTEM_CLOCK: Record<string, string> = {
+  'crates/atm-common/src/clock/system.rs': 'the adapter itself',
+  'crates/atm-common/src/clock.rs': 'its module, which exports it',
+  'crates/atm-common/src/lib.rs': 'the crate, which exports it',
+  'crates/atm-lib/src/runtime.rs': 'the real runtime is made of the machine’s parts there, its clock one of them',
+};
+
+/** Where the process's environment may be named, and why */
+const NAMING_SYSTEM_ENVIRONMENT: Record<string, string> = {
+  'crates/atm-common/src/environment/system.rs': 'the adapter itself',
+  'crates/atm-common/src/environment.rs': 'its module, which exports it',
+  'crates/atm-common/src/lib.rs': 'the crate, which exports it',
+  'crates/atm-lib/src/runtime.rs': 'the real runtime is made of the machine’s parts there',
+  'crates/atm-cli/src/real_runtime.rs': 'the CLI’s process loads its runtime in it, where it starts',
+  'app/src-tauri/src/start.rs': 'the app loads its runtime in it, where it starts',
 };
 
 /** Where the real runtime may be built (beside its own constructors, which say `Self`), and why */
@@ -69,6 +87,14 @@ function naming(pattern: RegExp): string[] {
 describe('unit tests run on the test runtime', () => {
   it('the machine’s git is made only by the real runtime', () => {
     expect(naming(/Git::system\(/)).toEqual(Object.keys(MAKING_GIT).sort());
+  });
+
+  it('the system’s clock is named only by its adapter and the real runtime', () => {
+    expect(naming(/\bSystemClock\b/)).toEqual(Object.keys(NAMING_SYSTEM_CLOCK).sort());
+  });
+
+  it('the process’s environment is named only by its adapter, the real runtime and where atm starts', () => {
+    expect(naming(/\bSystemEnvironment\b/)).toEqual(Object.keys(NAMING_SYSTEM_ENVIRONMENT).sort());
   });
 
   it('the real runtime is built only where atm starts, and by the test runtime', () => {

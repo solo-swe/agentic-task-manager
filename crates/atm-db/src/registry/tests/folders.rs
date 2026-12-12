@@ -83,8 +83,17 @@ fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
     let dir = TestDir::new();
     let store = work_listing(&[]);
     let path = a_project(dir.path(), "one");
-    let added =
-        json!(add_project(&store, &w("work"), Some("one"), dir.path(), &outside_git()).unwrap());
+    let added = json!(
+        add_project(
+            &store,
+            &w("work"),
+            Some("one"),
+            dir.path(),
+            &outside_git(),
+            None
+        )
+        .unwrap()
+    );
     assert_eq!(
         added.get("set_up"),
         None,
@@ -101,6 +110,7 @@ fn adding_a_project_lists_it_once_by_its_folder_relative_to_here() {
         None,
         &dir.path().join("one").join(TASK_DIR),
         &outside_git(),
+        None,
     )
     .unwrap();
     assert_eq!(again.result, Registration::Unchanged);
@@ -120,13 +130,27 @@ fn adding_refuses_what_is_not_a_listed_project_and_writes_nothing() {
         ("empty", "no tasks.json in ", 1),
         ("out", "", 1),
     ] {
-        let error =
-            add_project(&store, &w("work"), Some(target), dir.path(), &outside_git()).unwrap_err();
+        let error = add_project(
+            &store,
+            &w("work"),
+            Some(target),
+            dir.path(),
+            &outside_git(),
+            None,
+        )
+        .unwrap_err();
         assert!(error.to_string().starts_with(message), "{target}: {error}");
         assert_eq!(error.code(), code, "{target}");
     }
-    let error =
-        add_project(&store, &w("work"), Some("out"), dir.path(), &outside_git()).unwrap_err();
+    let error = add_project(
+        &store,
+        &w("work"),
+        Some("out"),
+        dir.path(),
+        &outside_git(),
+        None,
+    )
+    .unwrap_err();
     assert!(
         error.to_string().contains("opts out of the dashboard"),
         "{error}"
@@ -137,7 +161,14 @@ fn adding_refuses_what_is_not_a_listed_project_and_writes_nothing() {
         "nothing was written"
     );
     assert!(matches!(
-        add_project(&store, &w("nope"), Some("fine"), dir.path(), &outside_git()),
+        add_project(
+            &store,
+            &w("nope"),
+            Some("fine"),
+            dir.path(),
+            &outside_git(),
+            None
+        ),
         Err(Error::NotFound(_))
     ));
 }
@@ -146,34 +177,60 @@ fn adding_refuses_what_is_not_a_listed_project_and_writes_nothing() {
 fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
     let dir = TestDir::new();
     let store = work_listing(&[]);
+    // `~` the home folder it is given
+    let home = Some(dir.path());
     for name in ["one", "two"] {
         a_project(dir.path(), name);
-        add_project(&store, &w("work"), Some(name), dir.path(), &outside_git()).unwrap();
+        let target = format!("~/{name}");
+        add_project(
+            &store,
+            &w("work"),
+            Some(&target),
+            Path::new("/"),
+            &outside_git(),
+            home,
+        )
+        .unwrap();
     }
     assert_eq!(
-        remove_project(&store, &w("work"), "one", Path::new("/"), &outside_git())
-            .unwrap()
-            .removed
-            .id()
-            .map(ProjectId::as_str),
+        remove_project(
+            &store,
+            &w("work"),
+            "one",
+            Path::new("/"),
+            &outside_git(),
+            None
+        )
+        .unwrap()
+        .removed
+        .id()
+        .map(ProjectId::as_str),
         Some("one")
     );
     assert_eq!(
-        remove_project(&store, &w("work"), "two", dir.path(), &outside_git())
-            .unwrap()
-            .removed
-            .id()
-            .map(ProjectId::as_str),
+        remove_project(
+            &store,
+            &w("work"),
+            "~/two",
+            Path::new("/"),
+            &outside_git(),
+            home
+        )
+        .unwrap()
+        .removed
+        .id()
+        .map(ProjectId::as_str),
         Some("two")
     );
     assert_eq!(listed(&store, "work"), Vec::<Value>::new());
-    let error = remove_project(&store, &w("work"), "one", dir.path(), &outside_git()).unwrap_err();
+    let error =
+        remove_project(&store, &w("work"), "one", dir.path(), &outside_git(), None).unwrap_err();
     assert_eq!(
         error.to_string(),
         "no project one in the workspace work (see `atm workspace projects`)"
     );
     assert_eq!(
-        remove_project(&store, &w("work"), "", dir.path(), &outside_git())
+        remove_project(&store, &w("work"), "", dir.path(), &outside_git(), None)
             .unwrap_err()
             .code(),
         2
@@ -192,6 +249,7 @@ fn removing_by_path_finds_the_project_by_a_folder_inside_it() {
         TASK_DIR,
         &dir.path().join("one"),
         &outside_git(),
+        None,
     )
     .unwrap();
     assert_eq!(removed.removed.id().map(ProjectId::as_str), Some("x"));
@@ -264,7 +322,7 @@ fn a_folder_without_a_project_isnt_registered_and_one_that_opted_out_leaves_defa
 fn registering_without_waiting_skips_while_another_change_is_under_way() {
     let dir = TestDir::new();
     let home = dir.path().join("state");
-    let store = FileWorkspaceStore::at(&home);
+    let store = FileWorkspaceStore::at(&home, None);
     let folder = a_project(dir.path(), "web");
     let paths = find_paths(Path::new(&folder), &outside_git()).unwrap();
     std::fs::create_dir_all(&home).unwrap();
@@ -380,7 +438,7 @@ fn projects_an_older_atm_listed_after_the_move_join_default() {
 /// `~` and `~/…` are in the home folder; another path, or one without a home folder, as it is
 #[test]
 fn a_tilde_is_the_home_folder() {
-    let home = || Some(PathBuf::from("/home/ana"));
+    let home = || Some(Path::new("/home/ana"));
     assert_eq!(expand_home_in("~", home()), Path::new("/home/ana"));
     assert_eq!(expand_home_in("~/p", home()), Path::new("/home/ana/p"));
     assert_eq!(expand_home_in("~ana/p", home()), Path::new("~ana/p"));

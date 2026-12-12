@@ -32,29 +32,9 @@ pub enum WakeUp {
     TimeUp,
 }
 
-/// The system's clock; in a debug build `ATM_NOW` replaces it ([`Instant::now`]).
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SystemClock;
+mod system;
 
-impl Clock for SystemClock {
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-
-    fn wait(&self, told: &Receiver<()>, at_most: Duration) -> WakeUp {
-        let start = std::time::Instant::now();
-        match told.recv_timeout(at_most) {
-            Ok(()) => WakeUp::Told {
-                after: start.elapsed(),
-            },
-            Err(_) => WakeUp::TimeUp,
-        }
-    }
-
-    fn pause(&self, span: Duration) {
-        std::thread::sleep(span);
-    }
-}
+pub use system::SystemClock;
 
 /// What happens while a [`FixedClock`] waits, as a test scripts it.
 type Event = Box<dyn FnOnce() + Send>;
@@ -205,25 +185,5 @@ mod tests {
         assert!(heard.try_recv().is_ok());
         assert_eq!(clock.now().to_string(), "2026-05-01T08:01:10Z");
         assert_eq!(format!("{clock:?}"), "FixedClock(2026-05-01T08:01:10Z)");
-    }
-
-    #[test]
-    fn the_system_clock_is_atms_now() {
-        let before = Instant::now();
-        let read = SystemClock.now();
-        assert!(read >= before && read <= Instant::now());
-    }
-
-    /// Without waiting: a change told before the wait, and no time to wait
-    #[test]
-    fn the_system_clocks_wait_ends_on_a_change_told_or_its_time() {
-        let (sent, told) = std::sync::mpsc::channel();
-        sent.send(()).unwrap();
-        assert!(matches!(
-            SystemClock.wait(&told, Duration::from_secs(60)),
-            WakeUp::Told { .. }
-        ));
-        assert_eq!(SystemClock.wait(&told, Duration::ZERO), WakeUp::TimeUp);
-        SystemClock.pause(Duration::ZERO);
     }
 }

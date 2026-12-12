@@ -37,6 +37,9 @@ pub const RECENT_FILE: &str = "recent.json";
 #[derive(Debug, Clone)]
 pub struct FileWorkspaceStore {
     home: PathBuf,
+    /// The folder an older atm may still list projects in, taken into `default` (T-501): the runtime's environment
+    /// names it ([`atm_common::home::legacy_folder_of`]); none for any state folder but the platform's
+    legacy: Option<PathBuf>,
 }
 
 /// `default`'s file in the state folder `home`: an old `projects.json` there is renamed into place first (one atomic
@@ -97,11 +100,12 @@ pub(crate) fn write_record(file: &Path, record: &WorkspaceRecord) -> Result<()> 
 }
 
 impl FileWorkspaceStore {
-    /// The workspaces of the state folder `home`.
+    /// The workspaces of the state folder `home`, taking in an older atm's projects from `legacy` when there is one.
     #[must_use]
-    pub fn at(home: &Path) -> Self {
+    pub fn at(home: &Path, legacy: Option<PathBuf>) -> Self {
         Self {
             home: home.to_path_buf(),
+            legacy,
         }
     }
 
@@ -219,7 +223,7 @@ impl FileWorkspaceStore {
     /// The projects an older atm listed in the legacy folder, taken into `default` (T-501); read before `default` is.
     fn adopt_moved_away_projects(&self, workspace: &WorkspaceId) {
         if workspace.is_default() {
-            crate::registry::adopt_moved_away_projects(&self.home);
+            crate::registry::adopt_moved_away_projects(self.legacy.as_deref(), &self.home);
         }
     }
 

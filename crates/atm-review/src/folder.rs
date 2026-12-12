@@ -72,7 +72,9 @@ pub struct FileStore {
     /// The folder of the counter of review numbers, found when a review is first numbered: finding it runs git, which
     /// a store opened only to be read never needs
     counter_dir: Arc<OnceLock<PathBuf>>,
-    clock: Arc<dyn atm_common::Clock>,
+    /// What stamps its changes: the runtime's (ATM-987: a fixed one in the unit tests, never the system's below the
+    /// runtime); none for a store opened only to be read
+    clock: Option<Arc<dyn atm_common::Clock>>,
     /// The git it asks for the clone's common folder, to number a review: the runtime's (ATM-987: a scripted one in
     /// the unit tests, never the machine's below the runtime); none for a store opened only to be read
     git: Option<atm_fs::git::Git>,
@@ -152,8 +154,8 @@ fn number_references(held: &mut [StoredReview]) {
 }
 
 impl FileStore {
-    /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`), to read; one that numbers
-    /// new reviews needs its git too ([`Self::with_git`]).
+    /// The reviews of the project whose task folder is `task_dir` (`.agentic-task-manager`), to read; one that changes
+    /// them needs its clock ([`Self::with_clock`]), and one that numbers new reviews its git too ([`Self::with_git`]).
     ///
     /// # Errors
     /// The task folder, or its `reviews/`, is a symlink (I6).
@@ -170,7 +172,7 @@ impl FileStore {
         Ok(Self {
             reviews_dir,
             counter_dir: Arc::default(),
-            clock: Arc::new(atm_common::SystemClock),
+            clock: None,
             git: None,
         })
     }
@@ -185,7 +187,7 @@ impl FileStore {
     /// The same store, stamping by `clock`.
     #[must_use]
     pub fn with_clock(mut self, clock: Arc<dyn atm_common::Clock>) -> Self {
-        self.clock = clock;
+        self.clock = Some(clock);
         self
     }
 
@@ -205,6 +207,17 @@ impl FileStore {
         Ok(self
             .counter_dir
             .get_or_init(|| self.counter_dir_in(common.as_deref())))
+    }
+
+    /// The time a change is stamped with: its clock's.
+    ///
+    /// # Errors
+    /// A store opened only to be read, without its clock: it stamps no change.
+    fn now(&self) -> Result<atm_common::Instant> {
+        let clock = self.clock.as_ref().ok_or_else(|| {
+            Error::failed("this review store was opened to read: it stamps no change")
+        })?;
+        Ok(clock.now())
     }
 
     /// The project's folder: the task folder's.
@@ -485,11 +498,12 @@ impl FileStore {
 
     /// Change one review under its lock: read again there, apply `edit`, mark it updated, write it.
     fn change<T>(&self, id: &ReviewId, edit: impl FnOnce(&mut Review) -> Result<T>) -> Result<T> {
+        let now = self.now()?;
         let folder = self.by_id(id)?.folder;
         let _lock = atm_fs::lock::lock(&folder, None)?;
         let mut held = Self::read_review(&folder)?;
         let out = edit(&mut held.review)?;
-        held.review.header.updated = self.clock.now();
+        held.review.header.updated = now;
         Self::write_review(&held)?;
         Ok(out)
     }
@@ -577,9 +591,9 @@ impl ReviewStore for FileStore {
     }
 
     fn create_review(&mut self, new: NewReview) -> Result<ReviewHeader> {
+        let now = self.now()?;
         let number = self.take_number()?;
         let id = ReviewId::new();
-        let now = self.clock.now();
         let folder = self.reviews_dir.join(folder_name(number, &id));
         std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         let _lock = atm_fs::lock::lock(&folder, None)?;
@@ -642,7 +656,7 @@ impl ReviewStore for FileStore {
 
     fn add_round(&mut self, id: &ReviewId, round: NewRound) -> Result<u32> {
         let folder = self.by_id(id)?.folder;
-        let stamp = self.clock.now();
+        let stamp = self.now()?;
         self.change(id, |review| {
             let number = review.push_round(&round, stamp);
             let added = review.rounds.last().expect("just added");
@@ -674,7 +688,7 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now();
+        let stamp = self.now()?;
         self.change(id, |review| Ok(review.push_chain(anchor, body, by, stamp)))
     }
 
@@ -685,7 +699,7 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now();
+        let stamp = self.now()?;
         self.change(id, |review| Ok(review.push_poke(anchor, body, by, stamp)))
     }
 
@@ -696,7 +710,7 @@ impl ReviewStore for FileStore {
         body: &str,
         by: &Actor,
     ) -> Result<CommentId> {
-        let stamp = self.clock.now();
+        let stamp = self.now()?;
         self.change(id, |review| review.push_reply(to, body, by, stamp))
     }
 

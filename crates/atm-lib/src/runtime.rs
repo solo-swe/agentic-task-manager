@@ -62,15 +62,22 @@ impl AtmRuntime {
     /// As [`AtmConfig::load_in`].
     pub fn load_in(environment: Arc<dyn Environment>, parameters: &ConfigValues) -> Result<Self> {
         let config = AtmConfig::load_in(&*environment, parameters)?;
-        Ok(Self::of(config).with_environment(environment))
+        // An older atm's projects taken in from the legacy folder the environment names (T-501)
+        let legacy = atm_common::home::legacy_folder_of(config.state_dir(), &*environment);
+        let workspaces = Arc::new(FileWorkspaceStore::at(config.state_dir(), legacy));
+        Ok(Self {
+            workspaces,
+            ..Self::of(config)
+        }
+        .with_environment(environment))
     }
 
-    /// The runtime `config` says: its workspaces in its state folder's files, its projects in folders, on the system's
-    /// clock in the process's environment. What it reads of other projects is shared with every runtime of the same
-    /// state folder in the process ([`ForeignProjectCache`]).
+    /// The runtime `config` says: its workspaces in its state folder's files (taking in no older atm's), its projects
+    /// in folders, on the system's clock in the process's environment. What it reads of other projects is shared with
+    /// every runtime of the same state folder in the process ([`ForeignProjectCache`]).
     #[must_use]
     pub fn of(config: AtmConfig) -> Self {
-        let workspaces = Arc::new(FileWorkspaceStore::at(config.state_dir()));
+        let workspaces = Arc::new(FileWorkspaceStore::at(config.state_dir(), None));
         let foreign = ForeignProjectCache::of_state_folder(config.state_dir());
         Self {
             foreign,

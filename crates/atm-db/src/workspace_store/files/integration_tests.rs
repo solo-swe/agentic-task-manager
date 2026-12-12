@@ -14,7 +14,7 @@ use atm_common::test_dir::TestDir;
 #[test]
 fn a_subscription_tells_when_a_list_or_the_workspaces_change() {
     let dir = TestDir::new();
-    let store = FileWorkspaceStore::at(dir.path());
+    let store = FileWorkspaceStore::at(dir.path(), None);
     let default = WorkspaceId::default_workspace();
     store.update(&default, &mut |_| Ok(true)).unwrap();
     let (on_change, received) = told();

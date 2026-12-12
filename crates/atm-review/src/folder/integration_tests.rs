@@ -14,10 +14,12 @@ fn agent() -> Actor {
     Actor::from("claude:0f56a916")
 }
 
-/// The review folder store of the task folder `task_dir`, asking the machine's git where the clone counts
+/// The review folder store of the task folder `task_dir`, on the system's clock, asking the machine's git where the
+/// clone counts
 fn on_system_git(task_dir: &Path) -> FileStore {
     FileStore::open(task_dir)
         .unwrap()
+        .with_clock(Arc::new(atm_common::SystemClock))
         .with_git(atm_fs::git::Git::system())
 }
 

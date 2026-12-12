@@ -257,6 +257,19 @@ atm's stored records and strings typed, and per-user state in stores.
   runtime is built only where atm starts: the CLI's `real_runtime` adapter (a `WorkingFolder` takes its loader), the
   app's start, `atm _serve`. A repository check (`test-runtime.test.ts`) holds it: outside integration tests, only
   the runtime makes the machine's git, and only those starts and the test runtime build an `AtmRuntime`.
+  The machine's clock and environment are the runtime's too:
+  - The system clock and environment are adapters of their own (`clock/system.rs`, `environment/system.rs`), tested
+    by atm-common's `tests/system_parts.rs`. Only the runtime and atm's starts name them (the same check).
+  - The user's home and data folders are parts of the environment (`Environment::home_folder`, `data_folder`).
+    atm-common's state folder, `~` in a config path and the legacy folder (`legacy_folder_of`) read them there.
+    `home::home_dir`, `in_home` and `state_dir` are gone.
+  - The workspace store is given its legacy folder (`FileWorkspaceStore::at(state, legacy)`). The registry is given
+    the home folder for a `~` target.
+  - A review folder store opened to read has no clock and refuses to stamp a change. The memory store stamps by a
+    fixed clock unless given the runtime's.
+
+  Before this, a unit test of the state folder with nothing set read the user's data folder and could move their
+  `~/.agentic-task-manager`.
 - **Names for what the data is** (ATM-899): about 90 types renamed to nouns across the crates, the app and the
   dashboard, by AGENTS.md's Naming and types; no wire or disk name changed.
 - A decision's check on a task with another project's dependency no longer hangs on a project in memory (ATM-957, a

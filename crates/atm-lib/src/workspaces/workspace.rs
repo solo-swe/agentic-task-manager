@@ -239,20 +239,25 @@ impl Workspace {
         registry::list_projects(self.store(), &self.id)
     }
 
-    /// Add the project at `target` (a folder in it; `cwd` when none).
+    /// Add the project at `target` (a folder in it; `cwd` when none; `~` the home folder its runtime's environment
+    /// names).
     ///
     /// # Errors
     /// Not a folder, no task file there, a project that opted out of the dashboard, the store.
     pub fn add_project(&self, target: Option<&str>, cwd: &Path) -> Result<AddedProject> {
-        registry::add_project(self.store(), &self.id, target, cwd, self.runtime.git())
+        let home = self.runtime.environment().home_folder();
+        let git = self.runtime.git();
+        registry::add_project(self.store(), &self.id, target, cwd, git, home.as_deref())
     }
 
-    /// Remove the project with the ID or path `target`.
+    /// Remove the project with the ID or path `target` (`~` the home folder its runtime's environment names).
     ///
     /// # Errors
     /// No such project, the store.
     pub fn remove_project(&self, target: &str, cwd: &Path) -> Result<RemovedProject> {
-        registry::remove_project(self.store(), &self.id, target, cwd, self.runtime.git())
+        let home = self.runtime.environment().home_folder();
+        let git = self.runtime.git();
+        registry::remove_project(self.store(), &self.id, target, cwd, git, home.as_deref())
     }
 
     /// Move project `project` just before `before`, or last without one (ATM-904: the Projects section's order, the

@@ -89,6 +89,7 @@ fn an_old_key_another_task_holds_now_is_the_task_that_held_it_at_the_reviews_com
     write_tasks(root, &json!([task(A, 12, &[])]));
     let mut store = FileStore::open(&root.join(TASK_DIR))
         .unwrap()
+        .with_clock(std::sync::Arc::new(atm_common::SystemClock))
         .with_git(atm_db::git::Git::system());
     let committed = review_of_files(&mut store);
     git(&["add", "-A"], root);
@@ -153,6 +154,7 @@ fn a_rounds_commit_is_read_only_when_it_is_a_full_sha() {
     write_tasks(root, &json!([task(A, 13, &["ATM-12"]), task(B, 12, &[])]));
     let mut store = FileStore::open(&root.join(TASK_DIR))
         .unwrap()
+        .with_clock(std::sync::Arc::new(atm_common::SystemClock))
         .with_git(atm_db::git::Git::system());
     let project = opened(root);
     for head in ["HEAD", "main", "--output=x", "HEAD~0"] {
@@ -209,6 +211,7 @@ fn a_commit_naming_neither_task_leaves_the_holder_now() {
     write_tasks(root, &json!([task(other, 12, &[])]));
     let mut store = FileStore::open(&root.join(TASK_DIR))
         .unwrap()
+        .with_clock(std::sync::Arc::new(atm_common::SystemClock))
         .with_git(atm_db::git::Git::system());
     let header = review_of_files(&mut store);
     git(&["add", "-A"], root);

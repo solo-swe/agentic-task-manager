@@ -64,17 +64,15 @@ struct UserFolders {
 }
 
 impl UserFolders {
-    /// As `runtime` has them: its environment's `HOME`, else the user's home folder (as `in_home` names one it can't
-    /// find: `~`), and its state folder, as atm's configuration says. The one folder atm-lib takes from the
-    /// configuration (ATM-959): the skills' copies there are files the harnesses' folders link to, so they are at a
-    /// path, as the harnesses' own folders are.
+    /// As `runtime` has them: its environment's home folder (`~` when it names none, as `in_home_of` does), and its
+    /// state folder, as atm's configuration says. The one folder atm-lib takes from the configuration (ATM-959): the
+    /// skills' copies there are files the harnesses' folders link to, so they are at a path, as the harnesses' own
+    /// folders are.
     fn of(runtime: &AtmRuntime) -> Self {
         Self {
             home: runtime
                 .environment()
-                .var("HOME")
-                .map(PathBuf::from)
-                .or_else(atm_common::home::home_dir)
+                .home_folder()
                 .unwrap_or_else(|| PathBuf::from("~")),
             state: runtime.config().state_dir().to_path_buf(),
         }

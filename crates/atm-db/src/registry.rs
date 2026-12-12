@@ -85,11 +85,11 @@ pub fn adopt_legacy_projects(legacy: &Path, home: &Path) -> Result<Vec<String>> 
     Ok(added)
 }
 
-/// [`adopt_legacy_projects`] for the state folder `home`, when an older atm may still write to the legacy folder
-/// (`legacy_folder_of`). A failure leaves the `default` workspace as it was and is said on stderr (the server's log,
-/// for the server); the next read tries again.
-pub(crate) fn adopt_moved_away_projects(home: &Path) {
-    let said = adopted_from(atm_common::home::legacy_folder_of(home), home);
+/// [`adopt_legacy_projects`] for the state folder `home` from `legacy`, the folder an older atm may still write to
+/// (`legacy_folder_of`), when there is one. A failure leaves the `default` workspace as it was and is said on stderr
+/// (the server's log, for the server); the next read tries again.
+pub(crate) fn adopt_moved_away_projects(legacy: Option<&Path>, home: &Path) {
+    let said = adopted_from(legacy.map(Path::to_path_buf), home);
     // Nothing at all when nothing is said
     eprint!("{}", said.map(|line| line + "\n").unwrap_or_default());
 }
@@ -303,9 +303,10 @@ fn resolve_project(
     target: Option<&str>,
     cwd: &Path,
     git: &Git,
+    home: Option<&Path>,
 ) -> Result<(PathBuf, ProjectRecord)> {
     let folder = match target.filter(|t| !t.is_empty()) {
-        Some(t) => crate::jsongit::logo::normalize(&cwd.join(expand_home(t))),
+        Some(t) => crate::jsongit::logo::normalize(&cwd.join(expand_home_in(t, home))),
         None => cwd.to_path_buf(),
     };
     if !folder.is_dir() {
@@ -327,13 +328,8 @@ fn resolve_project(
     Ok((path, project))
 }
 
-/// `~` and `~/…` as the user's home folder.
-fn expand_home(path: &str) -> PathBuf {
-    expand_home_in(path, atm_common::home::home_dir())
-}
-
 /// `~` and `~/…` in `home`; any other path, or without a home folder, as it is.
-fn expand_home_in(path: &str, home: Option<PathBuf>) -> PathBuf {
+fn expand_home_in(path: &str, home: Option<&Path>) -> PathBuf {
     match (path.strip_prefix('~'), home) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
             home.join(rest.trim_start_matches('/'))
@@ -363,7 +359,8 @@ pub fn list_projects(store: &dyn WorkspaceStore, workspace: &WorkspaceId) -> Res
     })
 }
 
-/// Add the project at `target` (a folder in it; `cwd` when none) to `workspace`: what that did, and its entry.
+/// Add the project at `target` (a folder in it; `cwd` when none; `~` the user's `home`) to `workspace`: what that did,
+/// and its entry.
 ///
 /// # Errors
 /// Not a folder, no tasks.json there, a project that opted out of the dashboard, no such workspace, the store.
@@ -373,8 +370,9 @@ pub fn add_project(
     target: Option<&str>,
     cwd: &Path,
     git: &Git,
+    home: Option<&Path>,
 ) -> Result<AddedProject> {
-    let (path, stored) = resolve_project(target, cwd, git)?;
+    let (path, stored) = resolve_project(target, cwd, git, home)?;
     if !stored.on_dashboard() {
         return Err(Error::failed(format!(
             "{} opts out of the dashboard (meta.dashboard.listed is false)",
@@ -398,7 +396,7 @@ pub fn add_project(
     })
 }
 
-/// Remove the project with the ID or path `target` from `workspace`: its entry.
+/// Remove the project with the ID or path `target` (`~` the user's `home`) from `workspace`: its entry.
 ///
 /// # Errors
 /// No target, no such project or workspace, the store.
@@ -408,6 +406,7 @@ pub fn remove_project(
     target: &str,
     cwd: &Path,
     git: &Git,
+    home: Option<&Path>,
 ) -> Result<RemovedProject> {
     if target.is_empty() {
         return Err(Error::Invalid(
@@ -417,7 +416,7 @@ pub fn remove_project(
     let mut candidates = vec![
         target.to_string(),
         text(&crate::jsongit::logo::normalize(
-            &cwd.join(expand_home(target)),
+            &cwd.join(expand_home_in(target, home)),
         )),
     ];
     let folder = cwd.join(target);

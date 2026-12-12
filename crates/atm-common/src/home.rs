@@ -1,28 +1,16 @@
-//! The user's folders and atomic writes: the home folder, atm's state folder (ADR-003 §2: `ATM_STATE_DIR`, else the
-//! platform's app data folder for atm's identifier), and replacing a file so readers never see half of it.
+//! The user's folders and atomic writes: atm's state folder (ADR-003 §2: `ATM_STATE_DIR`, else the platform's app data
+//! folder for atm's identifier), `~` in a path, each as an environment names them (ATM-987: the runtime's, a fake one
+//! in the unit tests), and replacing a file so readers never see half of it.
 
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// The user's home folder (`HOME`, or the platform's own), or None when there isn't one. `HOME` comes first on
-/// Windows too, where Rust's own reads only `USERPROFILE` (Git for Windows sets `HOME` to the same folder).
-#[must_use]
-pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
-        .or_else(std::env::home_dir)
-}
-
-/// `~/<rest>` as a path: in the home folder, or the text as it is when there is none.
-#[must_use]
-pub fn in_home(rest: &str) -> PathBuf {
-    in_home_of(home_dir(), rest)
-}
+use crate::Environment;
 
 /// `~/<rest>` in `home`, or the text as it is when there is none.
-fn in_home_of(home: Option<PathBuf>, rest: &str) -> PathBuf {
+#[must_use]
+pub fn in_home_of(home: Option<&Path>, rest: &str) -> PathBuf {
     home.map_or_else(
         || PathBuf::from(format!("~/{rest}")),
         |home| home.join(rest),
@@ -39,37 +27,37 @@ pub const LEGACY_FOLDER: &str = ".agentic-task-manager";
 /// The note left in the legacy folder once its content moved.
 pub const MOVED_NOTE: &str = "MOVED.txt";
 
-/// atm's state folder (the workspaces, the server's record, the installed skills; ADR-003 §2): `ATM_STATE_DIR` when
-/// set, else `ATM_HOME` (its older name), else the platform's app data folder for [`APP_ID`]
-/// (`~/Library/Application Support/…` on macOS, `$XDG_DATA_HOME/…` on Linux, `%APPDATA%\…` on Windows). Without
-/// either variable, the content of `~/.agentic-task-manager` is moved there the first time (`move_legacy_state`).
-#[must_use]
-pub fn state_dir() -> PathBuf {
-    state_dir_in(&crate::SystemEnvironment)
-}
-
 /// The configuration key naming atm's state folder (ADR-013 §5; its variable is `ATM_STATE_DIR`).
 pub const STATE_DIR_KEY: &str = "state.dir";
 
-/// atm's state folder as [`state_dir`] finds it, `ATM_STATE_DIR` and `ATM_HOME` read from `environment` (ATM-918: a
-/// project's, a fake one in a unit test, so the test never writes the user's), then the config file's `state.dir`
-/// (one that can't be read is passed over here; `AtmConfig` refuses it).
+/// The variables that set atm's state folder, the first set winning: `ATM_STATE_DIR`, then `ATM_HOME` (its older name).
+const STATE_DIR_VARIABLES: [&str; 2] = ["ATM_STATE_DIR", "ATM_HOME"];
+
+/// atm's state folder (the workspaces, the server's record, the installed skills; ADR-003 §2) as `environment` names
+/// it (ATM-918: the runtime's, a fake one in a unit test, so the test never writes the user's): `ATM_STATE_DIR` when
+/// set, else `ATM_HOME`, then the config file's `state.dir` (one that can't be read is passed over here; `AtmConfig`
+/// refuses it), else the platform's app data folder for [`APP_ID`] (`~/Library/Application Support/…` on macOS,
+/// `$XDG_DATA_HOME/…` on Linux, `%APPDATA%\…` on Windows). That one takes in the content of
+/// `~/.agentic-task-manager` the first time (`move_legacy_state`).
 #[must_use]
-pub fn state_dir_in(environment: &dyn crate::Environment) -> PathBuf {
-    let set = ["ATM_STATE_DIR", "ATM_HOME"]
+pub fn state_dir_in(environment: &dyn Environment) -> PathBuf {
+    let home = environment.home_folder();
+    let set = STATE_DIR_VARIABLES
         .iter()
         .find_map(|name| environment.var(name));
     if let Some(folder) = set {
-        return absolute(&expand(Path::new(&folder)));
+        return absolute(&expand(Path::new(&folder), home.as_deref()));
     }
     let configured = crate::config::ConfigFile::read_in(environment)
         .ok()
-        .and_then(|config| config.path(STATE_DIR_KEY));
+        .and_then(|config| config.path(STATE_DIR_KEY, home.as_deref()));
     if let Some(folder) = configured {
         return absolute(&folder);
     }
-    let state = platform_state_dir();
-    move_legacy_state(&in_home(LEGACY_FOLDER), &state);
+    let state = platform_state_dir(environment);
+    if let Some(home) = &home {
+        move_legacy_state(&home.join(LEGACY_FOLDER), &state);
+    }
     state
 }
 
@@ -82,20 +70,27 @@ pub fn keyed_file_name(key: &str, ext: &str) -> String {
 
 /// The legacy folder an older atm may still write to, when `home` is the state folder its content moved to (T-501):
 /// `~/.agentic-task-manager` once it holds the move's note, and only for the platform's state folder, never one set
-/// with `ATM_STATE_DIR` or `ATM_HOME` (a test's or another setup's must never take in the user's projects).
+/// with `ATM_STATE_DIR` or `ATM_HOME` (a test's or another setup's must never take in the user's projects). Both
+/// folders as `environment` names them.
 #[must_use]
-pub fn legacy_folder_of(home: &Path) -> Option<PathBuf> {
-    let overridden = ["ATM_STATE_DIR", "ATM_HOME"]
+pub fn legacy_folder_of(home: &Path, environment: &dyn Environment) -> Option<PathBuf> {
+    let overridden = STATE_DIR_VARIABLES
         .iter()
-        .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
-    let legacy = in_home(LEGACY_FOLDER);
-    (!overridden && home == platform_state_dir() && legacy.join(MOVED_NOTE).is_file())
-        .then_some(legacy)
+        .any(|name| environment.var(name).is_some());
+    if overridden || home != platform_state_dir(environment) {
+        return None;
+    }
+    let legacy = environment.home_folder()?.join(LEGACY_FOLDER);
+    legacy.join(MOVED_NOTE).is_file().then_some(legacy)
 }
 
-/// The platform's app data folder for atm (the user's home folder's when the platform names none).
-fn platform_state_dir() -> PathBuf {
-    dirs::data_dir().map_or_else(|| in_home(APP_ID), |data| data.join(APP_ID))
+/// The platform's app data folder for atm, as `environment` names it (the user's home folder's when the platform names
+/// none).
+fn platform_state_dir(environment: &dyn Environment) -> PathBuf {
+    environment.data_folder().map_or_else(
+        || in_home_of(environment.home_folder().as_deref(), APP_ID),
+        |data| data.join(APP_ID),
+    )
 }
 
 /// Move the legacy folder's content to `state`, once: only while `state` doesn't exist yet. The folder itself is
@@ -122,9 +117,9 @@ pub fn move_legacy_state(legacy: &Path, state: &Path) {
     }
 }
 
-/// A leading `~` as the home folder.
-pub(crate) fn expand(path: &Path) -> PathBuf {
-    match (path.strip_prefix("~"), home_dir()) {
+/// A leading `~` as the home folder `home`; the path as it is without one.
+pub(crate) fn expand(path: &Path, home: Option<&Path>) -> PathBuf {
+    match (path.strip_prefix("~"), home) {
         (Ok(rest), Some(home)) => home.join(rest),
         _ => path.to_path_buf(),
     }

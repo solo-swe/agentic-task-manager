@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use atm_common::subscription::{OnChange, Subscription};
-use atm_common::{Clock, Error, Result, SystemClock, TaskHandle};
+use atm_common::{Clock, Error, FixedClock, Instant, Result, TaskHandle};
 
 use crate::model::{
     Actor, Anchor, Chain, Comment, CommentId, Patch, Review, ReviewHeader, ReviewId, ReviewRef,
@@ -16,7 +16,8 @@ use crate::store::{CommentFilter, NewReview, NewRound, ReviewFilter, ReviewStore
 
 type Listeners = Arc<Mutex<Vec<(u64, OnChange)>>>;
 
-/// Reviews in memory, stamped by its clock's time.
+/// Reviews in memory, stamped by its clock's time: a fixed one unless given another ([`MemoryStore::with_clock`]: the
+/// test runtime's), never the system's (ATM-987).
 pub struct MemoryStore {
     reviews: Vec<Review>,
     patches: HashMap<(ReviewId, u32), Patch>,
@@ -34,7 +35,7 @@ impl Default for MemoryStore {
             patches: HashMap::new(),
             listeners: Listeners::default(),
             next_listener: AtomicU64::new(0),
-            clock: Arc::new(SystemClock),
+            clock: Arc::new(FixedClock::at(Instant::EPOCH)),
             changes: 0,
         }
     }

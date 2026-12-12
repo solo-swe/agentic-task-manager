@@ -12,7 +12,7 @@ use crate::model::{
 };
 use crate::rules::{Reviews, Verdict};
 use crate::store::{NewReview, NewRound, ReviewFilter, ReviewStore};
-use crate::test_support::file_store;
+use crate::test_support::{file_store, fixed_clock};
 use atm_common::test_dir::TestDir;
 
 fn agent() -> Actor {
@@ -152,13 +152,52 @@ fn outside_git_the_counter_is_in_the_reviews_folder() {
 fn a_store_opened_to_read_numbers_no_review() {
     let dir = TestDir::new();
     let task_dir = dir.path().join(".agentic-task-manager");
-    let mut store = FileStore::open(&task_dir).unwrap();
-    let refused = store.create_review(new_review("one")).unwrap_err();
-    assert!(refused.to_string().contains("opened to read"), "{refused}");
-    assert!(!task_dir.join("reviews").join("counter.json").exists());
+    // Without its git, it can't number one; without its clock either, it stamps nothing
+    let without_git = FileStore::open(&task_dir)
+        .unwrap()
+        .with_clock(fixed_clock());
+    for (mut store, refusal) in [
+        (without_git, "it numbers no review"),
+        (FileStore::open(&task_dir).unwrap(), "it stamps no change"),
+    ] {
+        let refused = store.create_review(new_review("one")).unwrap_err();
+        assert!(refused.to_string().contains(refusal), "{refused}");
+        assert!(!task_dir.join("reviews").join("counter.json").exists());
+        assert_eq!(
+            store.list_reviews(&ReviewFilter::default()).unwrap().len(),
+            0
+        );
+    }
+}
+
+/// ATM-987: a store opened to read, without its clock, changes no review: refused before anything is written
+#[test]
+fn a_store_opened_to_read_changes_no_review() {
+    let dir = TestDir::new();
+    let task_dir = dir.path().join(".agentic-task-manager");
+    let header = file_store(&task_dir)
+        .create_review(new_review("one"))
+        .unwrap();
+    let mut reader = FileStore::open(&task_dir).unwrap();
+    let before = std::fs::read_to_string(reader.folder_of(&header).join("review.md")).unwrap();
+    let refused = reader
+        .add_comment(&header.id, Anchor::default(), "a comment", &hakan())
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("it stamps no change"),
+        "{refused}"
+    );
+    let refused = reader
+        .set_status(&header.id, Status::Approved, &hakan())
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("it stamps no change"),
+        "{refused}"
+    );
     assert_eq!(
-        store.list_reviews(&ReviewFilter::default()).unwrap().len(),
-        0
+        std::fs::read_to_string(reader.folder_of(&header).join("review.md")).unwrap(),
+        before,
+        "nothing written"
     );
 }
 

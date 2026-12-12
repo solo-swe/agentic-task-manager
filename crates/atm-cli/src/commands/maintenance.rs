@@ -225,7 +225,7 @@ impl<'a> DashboardService<'a> {
     pub fn of(runtime: &'a AtmRuntime) -> Self {
         let home = runtime.config().state_dir().to_path_buf();
         Self {
-            legacy: legacy_folder_of(&home),
+            legacy: legacy_folder_of(&home, &**runtime.environment()),
             home,
             runtime,
             processes: &**runtime.processes(),

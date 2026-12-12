@@ -29,6 +29,16 @@
       "tested_by": "atm-api's integration_tests: a SIGTERM raised stops the server and removes its record"
     },
     {
+      "file": "crates/atm-common/src/clock/system.rs",
+      "why": "the system's clock: reads the time, waits on a channel, sleeps; unit tests run on FixedClock, and only the real runtime names it (test-runtime.test.ts, ATM-987)",
+      "tested_by": "atm-common's tests/system_parts.rs"
+    },
+    {
+      "file": "crates/atm-common/src/environment/system.rs",
+      "why": "the process's environment: its variables and the platform's config, data and home folders; unit tests run on FakeEnvironment, and only the real runtime and atm's starts name it (test-runtime.test.ts, ATM-987)",
+      "tested_by": "atm-common's tests/system_parts.rs"
+    },
+    {
       "file": "crates/atm-fs/src/git/system.rs",
       "why": "starts the git installed on the machine, for every store (ATM-949); what atm asks it and makes of its answers is unit-tested on ScriptedGit",
       "tested_by": "atm-fs's, atm-vcs's and atm-db's integration_tests, on throwaway repositories"

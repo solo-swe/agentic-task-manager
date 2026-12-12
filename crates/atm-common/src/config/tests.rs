@@ -1,6 +1,8 @@
 //! The config file's lines, its keys and their variables, where the file is, and what is refused, in a folder of the
 //! test's own (never the user's: a `FakeEnvironment` names no config folder).
 
+use std::path::Path;
+
 use super::{ConfigFile, ConfigValues, valid_key, variable_name};
 use crate::scratch::Scratch;
 use crate::{Error, FakeEnvironment};
@@ -89,16 +91,20 @@ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
     let named = FakeEnvironment::of(&[("ATM_CONFIG", file.to_str().unwrap())]);
     let config = ConfigFile::read_in(&named).unwrap();
     assert_eq!(config.file.as_deref(), Some(file.as_path()));
+    let home = Path::new("/home/ana");
     assert_eq!(
-        config.path("state.dir"),
+        config.path("state.dir", Some(home)),
         Some(dir.join("conf/state")),
         "from the file's folder"
     );
-    assert_eq!(config.path("abs"), Some(abs));
-    if let Some(home) = crate::home::home_dir() {
-        assert_eq!(config.path("home.dir"), Some(home.join("x")));
-    }
-    assert_eq!(config.path("other"), None);
+    assert_eq!(config.path("abs", Some(home)), Some(abs));
+    assert_eq!(config.path("home.dir", Some(home)), Some(home.join("x")));
+    assert_eq!(
+        config.path("home.dir", None),
+        Some(dir.join("conf/~/x")),
+        "without a home folder, ~ is a folder's name"
+    );
+    assert_eq!(config.path("other", Some(home)), None);
     // A file that isn't there is empty; an environment with no config folder names none
     let missing = FakeEnvironment::of(&[("ATM_CONFIG", dir.join("none").to_str().unwrap())]);
     assert_eq!(
