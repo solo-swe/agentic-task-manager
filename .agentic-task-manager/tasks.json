@@ -15525,14 +15525,14 @@
       "description": "The timeline names a sprint by its ID instead of its name: `crates/atm-lib/src/timeline.rs` builds each `SprintSpan` with `name: s.id()`, since 9fc867bb (ATM-918) replaced the JSON with typed fields. Before, it was the sprint's `name`, else its ID.\n\nWhat it breaks:\n- the project's Timeline tab and its Overview strip, and All Projects' Timeline and strip: each sprint's bar and label read `S1`, not `First`;\n- `atm project timeline` and its `--json`;\n- five e2e specs in `dashboard/tests/e2e/timeline.spec.ts` fail (`a tab of its own (ATM-827)`, `the last two weeks`, `All projects’ Overview has their last two weeks (ATM-829)`, `a lane per project`, `a project’s name opens its own Timeline`).\n\nFix: the sprint's name, else its ID, as `ReleaseMark` already does. Add a unit test in atm-lib's timeline tests with a named sprint and one without a name, and check the e2e specs pass.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/timeline.rs",
         "dashboard/tests/e2e/timeline.spec.ts"
       ],
       "created_at": "2026-12-11T10:39:48Z",
-      "updated_at": "2026-12-11T15:22:18Z",
+      "updated_at": "2026-12-12T05:28:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -15553,15 +15553,35 @@
         }
       ],
       "review_requested_at": "2026-12-11T15:22:18Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-11T15:22:18Z",
           "kind": "review",
           "text": "CR-329: Timeline specs name sprints by their ID, the model’s name",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-12T05:28:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-329 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-12T05:28:29Z",
+          "kind": "outcome",
+          "text": "Approved in CR-329: Timeline specs name sprints by their ID",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-11T15:22:18Z",
+          "to": "2026-12-12T05:28:23Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-12T05:28:29Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a264dc-5fa5-71c1-9cc8-ee299b4837b6",

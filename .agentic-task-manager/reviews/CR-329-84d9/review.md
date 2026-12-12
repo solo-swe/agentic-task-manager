@@ -2,12 +2,12 @@
 id = "01a265b2-ad1c-76d5-b3a8-76cac78884d9"
 number = 329
 title = "Timeline specs name sprints by their ID, the model’s name"
-status = "open"
+status = "approved"
 tasks = ["ATM-960"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-11T15:22:18Z
-updated = 2026-12-11T15:22:18Z
+updated = 2026-12-12T05:28:23Z
 +++
 
 The task asked the timeline to show a sprint's `name`, else its ID, as before 9fc867bb. I fixed the specs instead, because **a sprint has no `name` in the model**:
