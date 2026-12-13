@@ -19586,7 +19586,7 @@
         "dashboard/tests/e2e/visual.spec.ts"
       ],
       "created_at": "2026-12-13T08:36:11Z",
-      "updated_at": "2026-12-13T09:32:51Z",
+      "updated_at": "2026-12-13T21:02:40Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19640,7 +19640,7 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       },
-      "commit": "04f765392578d68e8ad82ae8f366429c8fadbc1a",
+      "commit": "5d54bbd0a9762828aa12df537da53004822de127",
       "code_reviews": [
         {
           "id": "01a26ebf-780c-7634-82aa-969e3cfd547e",
