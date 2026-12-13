@@ -2,12 +2,12 @@
 id = "01a26dae-258c-7041-9769-4b16ae3e827a"
 number = 355
 title = "Fake paths in unit tests are absolute on every platform"
-status = "open"
+status = "approved"
 tasks = ["ATM-994"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T04:34:19Z
-updated = 2026-12-13T04:47:33Z
+updated = 2026-12-13T04:52:43Z
 +++
 
 CR-348, cause A: unit tests made up Unix paths (`/repo`, `/home/ana`, `/work/main`) and gave them to code that takes them as real paths. On Windows `/repo` isn't absolute, so atm made it absolute from the current folder (`D:\repo`), and the tests failed there.
