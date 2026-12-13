@@ -160,7 +160,13 @@
     if (!first) void load(keyOf(source, ref.path), source, ref.path, true);
   });
 
-  const title = $derived(doc ? documentTitle(doc) : (ref?.path.split('/').pop() ?? ''));
+  /** The document's first heading as CompMD drew it (ATM-1017): its expressions evaluated, `{{md.doc.title}}` the
+   * title its frontmatter gives, so whatever CompMD can put in a heading shows here as it does on the page */
+  let drawnTitle = $state<{ path: string; text: string } | null>(null);
+  // Until it is drawn, the heading as written (or the file's name)
+  const title = $derived(
+    doc ? (drawnTitle?.path === doc.path ? drawnTitle.text : documentTitle(doc)) : (ref?.path.split('/').pop() ?? ''),
+  );
   // Open on GitHub (or the project's host), as the source says
   const repoFile = $derived(doc && ref && source ? source.repositoryLink(doc, ref) : null);
 
@@ -286,6 +292,10 @@
       if (toc.length) toc = [];
       return;
     }
+    const first = pageEl.querySelector<HTMLElement>('.compmd-page :is(h1, h2, h3, h4, h5, h6)');
+    const text = (first?.textContent ?? '').trim();
+    if (doc && text && (drawnTitle?.path !== doc.path || drawnTitle.text !== text))
+      drawnTitle = { path: doc.path, text };
     const next = [...pageEl.querySelectorAll<HTMLElement>('.compmd-page :is(h1, h2, h3)')]
       .map((el) => ({ level: Number(el.tagName[1]), text: (el.textContent ?? '').trim(), el }))
       .filter((h) => h.text);

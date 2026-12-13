@@ -19411,13 +19411,13 @@
       "description": "A test with Hakan: a code review of `docs/tests/compmd-components.comp.md`, a document using four CompMD packs that atm doesn't bundle, loaded from the registry (ATM-897):\n- `@comp-markdown/chart` (a bar chart of the 0.49.0 release's CI runs),\n- `@comp-markdown/data-table` (the same rows, sortable and searchable),\n- `@comp-markdown/embed-spotify` (Today's Top Hits),\n- `@comp-markdown/embed-youtube`.\n\nCheck in the review page and the document viewer that each draws, and that the embeds ask before opening the player (the packs are strict by default). Whatever doesn't work becomes a task.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-13T08:38:44Z",
+      "updated_at": "2026-12-13T23:26:01Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19434,8 +19434,6 @@
       "sprint": "Remote Projects",
       "with": "user",
       "number": 1017,
-      "started_at": "2026-12-13T08:38:41Z",
-      "started_by": "claude:04883633",
       "commit": "edbde08c6f2670cd4ca07bb4a0a3a3762a50fd1a",
       "code_reviews": [
         {
@@ -19461,6 +19459,12 @@
           "kind": "rejection",
           "text": "CR-359 round 1: 3 open comments",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T23:25:56Z",
+          "kind": "answer",
+          "text": "Is the next CompMD release out, so the embeds test can run again? → Hakan, 2026-12-13: no CompMD release needed. The embeds draw with 0.20.0, and the player is refused by atm’s own frame-src. Allow any https: page in frame-src (option 2), CompMD asks before opening one.",
+          "by": "claude:04883633"
         }
       ],
       "reviews": [
@@ -19470,15 +19474,26 @@
           "outcome": "changes_requested"
         }
       ],
+      "blocks": [
+        {
+          "from": "2026-12-13T08:38:44Z",
+          "to": "2026-12-13T23:25:56Z",
+          "on": "user"
+        }
+      ],
+      "attempts": [
+        {
+          "from": "2026-12-13T08:38:41Z",
+          "to": "2026-12-13T08:38:44Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-13T23:26:01Z",
+      "started_by": "claude:04883633",
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Is the next CompMD release out, so the embeds test can run again?"
-      ],
-      "blocked_at": "2026-12-13T08:38:44Z"
+      }
     },
     {
       "id": "01a26e7a-269b-76bd-845d-1d125d09cc6f",
