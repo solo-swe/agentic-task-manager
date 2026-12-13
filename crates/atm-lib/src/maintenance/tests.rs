@@ -3,6 +3,7 @@
 //! each file git merges to its merge.
 
 use atm_common::TASK_DIR;
+use atm_common::pathtext::PathText;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::fs;
@@ -275,7 +276,12 @@ fn the_inbox_is_merged_item_by_item_an_empty_version_being_an_empty_inbox() {
         never_asked,
     )
     .unwrap_err();
-    assert!(refused.to_string().contains("theirs"), "{refused}");
+    assert!(
+        refused
+            .to_string()
+            .starts_with(&format!("{}: ", theirs.shown())),
+        "named as atm shows a path (ATM-995): {refused}"
+    );
 }
 
 #[test]
@@ -301,5 +307,10 @@ fn a_reviews_files_are_merged_by_the_review_merge() {
     fs::remove_file(&theirs).unwrap();
     let refused =
         merge_versions_on(&base, &ours, &theirs, Some("comments.md"), never_asked).unwrap_err();
-    assert!(refused.to_string().contains("theirs"), "{refused}");
+    assert!(
+        refused
+            .to_string()
+            .starts_with(&format!("{}: ", theirs.shown())),
+        "named as atm shows a path (ATM-995): {refused}"
+    );
 }

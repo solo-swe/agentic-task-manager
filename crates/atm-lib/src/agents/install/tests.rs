@@ -146,16 +146,18 @@ fn a_folder_atm_didnt_write_is_left_alone() {
     std::fs::create_dir_all(&theirs).unwrap();
     std::fs::write(theirs.join("SKILL.md"), "someone else's").unwrap();
     let report = install_skills(&f, Some("claude"), None, false, "1.0").unwrap();
+    // Named as atm shows a path, `/` between every part (T-480, ATM-995)
+    let shown = atm_common::PathText::shown(&theirs);
     assert_eq!(
         report.refused,
         [RefusedFolder {
-            path: theirs.to_string_lossy().into_owned(),
+            path: shown.clone(),
             reason: "is there already, and atm didn't put it there"
         }]
     );
     assert_eq!(
         json!(report.refused[0]),
-        json!({"path": theirs.to_string_lossy(), "reason": "is there already, and atm didn't put it there"})
+        json!({"path": shown, "reason": "is there already, and atm didn't put it there"})
     );
     assert_eq!(
         std::fs::read_to_string(theirs.join("SKILL.md")).unwrap(),
@@ -181,7 +183,7 @@ fn uninstalling_removes_only_what_was_recorded_for_the_scope_asked() {
     assert!(
         removed
             .iter()
-            .all(|p| p.starts_with(&project.to_string_lossy().to_string()))
+            .all(|p| p.starts_with(&format!("{}/", atm_common::PathText::shown(&project))))
     );
     assert!(
         f.home.join(".claude/skills").join(SKILLS[0].name).exists(),

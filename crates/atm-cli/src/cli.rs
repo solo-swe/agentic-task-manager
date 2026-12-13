@@ -6,7 +6,7 @@
 //! current folder and output's settings) is `main.rs`'s.
 
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use atm_common::Error;
 use atm_common::json_text::to_json;
@@ -326,7 +326,10 @@ pub fn working_folder(
 ) -> Result<PathBuf, u8> {
     let as_json = wants_json(args);
     if let Some(target) = refused_dir {
-        let message = format!("--dir: no folder '{}'", target.to_string_lossy());
+        let message = format!(
+            "--dir: no folder '{}'",
+            atm_common::PathText::shown(Path::new(target))
+        );
         report(&message, 2, as_json);
         return Err(2);
     }

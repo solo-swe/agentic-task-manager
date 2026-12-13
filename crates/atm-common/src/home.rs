@@ -111,7 +111,7 @@ pub fn move_legacy_state(legacy: &Path, state: &Path) {
         let note = format!(
             "atm's state (its workspaces, the dashboard server's record, the installed skills) moved to\n{}\n\
              Set ATM_STATE_DIR to use another folder.\n",
-            state.display()
+            crate::PathText::shown(state)
         );
         let _ = write_text_atomic(&legacy.join(MOVED_NOTE), &note);
     }

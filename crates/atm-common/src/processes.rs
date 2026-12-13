@@ -319,9 +319,10 @@ impl Processes for FakeProcesses {
     fn start_detached(&self, line: &CommandLine, folder: &Path, log: Option<&Path>) -> Result<u32> {
         let mut state = self.state();
         if state.starts_fail {
+            // As the system's says it, the program named as atm shows a path
             return Err(Error::failed(format!(
-                "{}: no such program",
-                line.program.display()
+                "can't start {}: no such program",
+                crate::PathText::shown(line.program.as_path())
             )));
         }
         let pid = state.next_pid;

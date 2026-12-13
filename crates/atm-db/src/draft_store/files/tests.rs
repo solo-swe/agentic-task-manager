@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use atm_common::PathText;
 use atm_common::review::ReviewId;
 use atm_common::test_dir::TestDir;
 
@@ -83,31 +84,30 @@ fn drafts_that_cant_be_read_are_said_so() {
     let store = FileDraftStore::at(dir.path());
     add(&store, "One.").unwrap();
     let file = the_file(&dir);
+    // The file named as atm shows a path, `/` between every part (T-480, ATM-995)
+    let cant_read = format!("the drafts in {} can't be read: ", file.shown());
     std::fs::write(&file, "not json").unwrap();
     for error in [
         store.drafts(&key()).unwrap_err().to_string(),
         add(&store, "Two.").unwrap_err().to_string(),
     ] {
-        assert!(
-            error.starts_with("the drafts in ") && error.contains("can't be read"),
-            "{error}"
-        );
+        assert!(error.starts_with(&cant_read), "{error}");
     }
     // One that isn't a file at all
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir(&file).unwrap();
     std::fs::write(file.join("inside"), "x").unwrap();
     let error = store.drafts(&key()).unwrap_err().to_string();
-    assert!(
-        error.starts_with("the drafts in ") && error.contains("can't be read"),
-        "{error}"
-    );
+    assert!(error.starts_with(&cant_read), "{error}");
     // Nor written over
     let error = FileDraftStore::write(&file, &atm_common::review_draft::DraftList::default())
         .unwrap_err()
         .to_string();
     assert!(
-        error.starts_with("the drafts in ") && error.contains("can't be written"),
+        error.starts_with(&format!(
+            "the drafts in {} can't be written: ",
+            file.shown()
+        )),
         "{error}"
     );
 }
@@ -120,5 +120,11 @@ fn a_drafts_folder_that_cant_be_made_is_said_so() {
     let error = add(&FileDraftStore::at(dir.path()), "One.")
         .unwrap_err()
         .to_string();
-    assert!(error.contains("can't be made"), "{error}");
+    assert!(
+        error.starts_with(&format!(
+            "{} can't be made: ",
+            dir.path().join(DRAFTS_FOLDER).shown()
+        )),
+        "{error}"
+    );
 }

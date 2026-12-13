@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use atm_common::home::{keyed_file_name, write_private_atomic};
 use atm_common::review_draft::DraftList;
-use atm_common::{Error, Result};
+use atm_common::{Error, PathText, Result};
 
 use super::{DraftChange, DraftKey, DraftStore};
 use crate::jsongit::lock::lock;
@@ -34,10 +34,7 @@ impl FileDraftStore {
 
     fn read(file: &Path) -> Result<DraftList> {
         let unreadable = |e: &dyn std::fmt::Display| {
-            Error::failed(format!(
-                "the drafts in {} can't be read: {e}",
-                file.display()
-            ))
+            Error::failed(format!("the drafts in {} can't be read: {e}", file.shown()))
         };
         match std::fs::read_to_string(file) {
             Ok(text) => serde_json::from_str(&text).map_err(|e| unreadable(&e)),
@@ -52,7 +49,7 @@ impl FileDraftStore {
         write_private_atomic(file, &text).map_err(|e| {
             Error::failed(format!(
                 "the drafts in {} can't be written: {e}",
-                file.display()
+                file.shown()
             ))
         })
     }
@@ -65,7 +62,7 @@ impl DraftStore for FileDraftStore {
 
     fn update(&self, key: &DraftKey, change: DraftChange<'_>) -> Result<()> {
         std::fs::create_dir_all(&self.dir)
-            .map_err(|e| Error::failed(format!("{} can't be made: {e}", self.dir.display())))?;
+            .map_err(|e| Error::failed(format!("{} can't be made: {e}", self.dir.shown())))?;
         let _lock = lock(&self.dir, None)?;
         let file = self.file(key);
         let mut kept = Self::read(&file)?;

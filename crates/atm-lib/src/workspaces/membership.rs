@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use atm_common::workspace_record::{AddedProject, RemovedProject};
-use atm_common::{Error, ProjectId, Result, WorkspaceId};
+use atm_common::{Error, PathText, ProjectId, Result, WorkspaceId};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, json};
@@ -55,7 +55,7 @@ impl Serialize for FolderAddition {
             Self::NoProject(root) => {
                 let mut fields = serializer.serialize_struct("FolderAddition", 2)?;
                 fields.serialize_field("result", "no_project")?;
-                fields.serialize_field("folder", &root.to_string_lossy())?;
+                fields.serialize_field("folder", &root.shown())?;
                 fields.end()
             }
             Self::Added(added) => added.serialize(serializer),
@@ -67,10 +67,7 @@ impl Serialize for FolderAddition {
 /// folder neither a symlink nor leading outside the project (I6), as `atm db init` checks where it runs.
 fn project_folder(folder: &Path, git: &Git) -> Result<PathBuf> {
     if !folder.is_absolute() || !folder.is_dir() {
-        return Err(Error::Invalid(format!(
-            "{}: not a folder",
-            folder.to_string_lossy()
-        )));
+        return Err(Error::Invalid(format!("{}: not a folder", folder.shown())));
     }
     Ok(atm_db::jsongit::paths::find_paths(folder, git)?.root)
 }

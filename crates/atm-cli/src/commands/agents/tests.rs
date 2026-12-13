@@ -139,7 +139,10 @@ fn without_a_project_the_hook_and_the_skills_are_the_users() {
     let settings = dir.path().join("home/.claude/settings.json");
     let (_, added) = agents(&mut f, &["hooks", "install"], TEXT).unwrap();
     assert!(
-        added.starts_with(&format!("atm's hook added to {}: ", settings.display())),
+        added.starts_with(&format!(
+            "atm's hook added to {}: ",
+            atm_common::pathtext::PathText::shown(&settings)
+        )),
         "{added}"
     );
     let mut on: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();

@@ -68,11 +68,7 @@ fn install_adds_atms_hook_to_each_event_once_and_keeps_every_other_setting_in_it
     assert_eq!(first.changed, HOOK_EVENTS.map(String::from));
     assert_eq!(
         first.file,
-        project
-            .path()
-            .join(".claude/settings.json")
-            .display()
-            .to_string()
+        atm_common::pathtext::PathText::shown(&settings(&project))
     );
     let after = settings_of(project.path());
     let keys: Vec<&String> = after.as_object().unwrap().keys().collect();
@@ -201,6 +197,43 @@ fn a_settings_file_that_isnt_a_json_object_or_hooks_that_arent_is_left_alone() {
         assert_eq!(hooks_status(&settings(&project)).1, NONE, "{text}: none on");
     }
     assert!(uninstall_hooks(&settings(&with_settings("[1]"))).is_err());
+}
+
+/// Every time the hooks name their settings file (what install, uninstall and status say, and their refusals), it is in
+/// the form atm shows a path, `/` between every part, the folders joined onto the project's included (T-480, ATM-995)
+#[test]
+fn the_settings_file_is_named_in_the_form_atm_shows_a_path() {
+    use atm_common::pathtext::PathText;
+    let project = TestDir::new();
+    let shown = settings(&project).shown();
+    assert_eq!(install_hooks(&settings(&project)).unwrap().file, shown);
+    assert_eq!(hooks_status(&settings(&project)).0, shown);
+    assert_eq!(uninstall_hooks(&settings(&project)).unwrap().file, shown);
+    let odd = with_settings("[1]");
+    assert_eq!(
+        install_hooks(&settings(&odd)).unwrap_err().to_string(),
+        format!(
+            "{}: not a JSON object; atm leaves it alone",
+            settings(&odd).shown()
+        )
+    );
+    for text in [r#"{"hooks": []}"#, r#"{"hooks": {"Stop": {}}}"#] {
+        let odd = with_settings(text);
+        let refused = install_hooks(&settings(&odd)).unwrap_err().to_string();
+        assert!(
+            refused.starts_with(&format!("{}: `hooks", settings(&odd).shown())),
+            "{refused}"
+        );
+    }
+    let unreadable = TestDir::new();
+    std::fs::create_dir_all(settings(&unreadable)).unwrap();
+    let refused = install_hooks(&settings(&unreadable))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.starts_with(&format!("{}: ", settings(&unreadable).shown())),
+        "{refused}"
+    );
 }
 
 #[test]

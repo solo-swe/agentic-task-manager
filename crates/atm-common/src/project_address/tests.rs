@@ -66,6 +66,19 @@ fn only_a_file_address_has_a_folder() {
     assert_eq!(ProjectAddress::parse("memory:app").unwrap().folder(), None);
 }
 
+/// A folder of several parts is addressed as atm writes a path, `/` between every part, so the address a workspace
+/// keeps and shows is the same on every platform (T-480, ATM-995)
+#[test]
+fn a_folders_address_has_its_path_as_atm_writes_one() {
+    let base = crate::test_dir::TestDir::new();
+    let folder = base.path().join("work").join("app");
+    let address = ProjectAddress::of_folder(&folder);
+    let shown = crate::PathText::shown(&folder);
+    assert_eq!(address.location(), shown);
+    assert_eq!(address.to_string(), format!("file://{shown}"));
+    assert_eq!(address.folder(), Some(PathBuf::from(&shown)));
+}
+
 #[test]
 fn nothing_or_a_scheme_with_nothing_after_it_is_no_address() {
     for text in ["", "memory:", "file://"] {

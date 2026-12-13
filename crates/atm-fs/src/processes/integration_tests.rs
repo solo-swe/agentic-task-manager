@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use atm_common::test_dir::TestDir;
-use atm_common::{CommandLine, Instant, Processes};
+use atm_common::{CommandLine, Instant, PathText, Processes};
 
 use super::SystemProcesses;
 
@@ -111,11 +111,24 @@ fn a_detached_process_logs_and_is_stopped_as_its_platform_stops_one() {
 fn a_program_or_a_log_that_cant_be_had_is_refused() {
     let dir = TestDir::new();
     let missing = CommandLine::of(&dir.path().join("no-such-program"), [""; 0]);
-    let refused = SystemProcesses.start_detached(&missing, dir.path(), None);
-    assert!(refused.unwrap_err().to_string().contains("can't start"));
+    // Each named as atm shows a path, `/` between every part (T-480, ATM-995)
+    let refused = SystemProcesses
+        .start_detached(&missing, dir.path(), None)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.starts_with(&format!("can't start {}: ", missing.program.shown())),
+        "{refused}"
+    );
     let unwritable = dir.path().join("no-such-folder").join("log");
-    let refused = SystemProcesses.start_detached(&sleeper_line(), dir.path(), Some(&unwritable));
-    assert!(refused.unwrap_err().to_string().contains("no-such-folder"));
+    let refused = SystemProcesses
+        .start_detached(&sleeper_line(), dir.path(), Some(&unwritable))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.starts_with(&format!("{}: ", unwritable.shown())),
+        "{refused}"
+    );
 }
 
 /// A port that answers nothing in time, or nothing listening, is no atm server; one answering whoami as an atm server

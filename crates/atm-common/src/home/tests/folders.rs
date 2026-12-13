@@ -92,7 +92,11 @@ fn the_legacy_folder_moves_once_and_leaves_a_note() {
     assert!(state.join("projects.json").exists() && state.join("server.json").exists());
     assert!(state.join("skills/claude-code").is_dir());
     let note = fs::read_to_string(legacy.join(MOVED_NOTE)).unwrap();
-    assert!(note.contains("com.solo-swe.atm"));
+    // The new folder named as atm shows a path, `/` between every part (T-480, ATM-995)
+    assert!(
+        note.contains(&format!("\n{}\n", crate::PathText::shown(&state))),
+        "{note}"
+    );
     assert_eq!(
         fs::read_dir(&legacy).unwrap().count(),
         1,

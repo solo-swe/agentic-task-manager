@@ -7,12 +7,12 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use atm_common::{CommandLine, Error, Result};
+use atm_common::{CommandLine, Error, PathText, Result};
 
 /// `line` started in `folder`, detached, its output and errors appended to `log` (none: dropped): its pid
 pub fn detached(line: &CommandLine, folder: &Path, log: Option<&Path>) -> Result<u32> {
     let failed = |e: &dyn std::fmt::Display| {
-        Error::failed(format!("can't start {}: {e}", line.program.display()))
+        Error::failed(format!("can't start {}: {e}", line.program.shown()))
     };
     let output = |log: Option<&Path>| -> Result<Stdio> {
         let Some(log) = log else {
@@ -23,7 +23,7 @@ pub fn detached(line: &CommandLine, folder: &Path, log: Option<&Path>) -> Result
             .append(true)
             .open(log);
         file.map(Stdio::from)
-            .map_err(|e| Error::failed(format!("{}: {e}", log.display())))
+            .map_err(|e| Error::failed(format!("{}: {e}", log.shown())))
     };
     let mut command = Command::new(&line.program);
     command

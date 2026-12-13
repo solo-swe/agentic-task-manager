@@ -323,7 +323,7 @@ fn merge_versions_on(
                 return Ok(serde_json::json!(atm_common::inbox::Inbox::empty()));
             }
             serde_json::from_str(&text)
-                .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.display())))
+                .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.shown())))
         };
         // A number given on both branches is renumbered, not a conflict: the item says so (`renumbered_from`)
         let (merged, _renumbered) =
@@ -332,7 +332,7 @@ fn merge_versions_on(
             ours,
             &(atm_common::json_text::to_json(&merged) + "\n"),
         )
-        .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.display())))?;
+        .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.shown())))?;
         return Ok(Vec::new());
     }
     if !matches!(name, Some("comments.md" | "review.md")) {
@@ -344,7 +344,7 @@ fn merge_versions_on(
     }
     let read = |p: &Path| {
         std::fs::read_to_string(p)
-            .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.display())))
+            .map_err(|e| atm_common::Error::failed(format!("{}: {e}", p.shown())))
     };
     // The base is empty when both branches added the file
     let (b, o, t) = (
@@ -358,7 +358,7 @@ fn merge_versions_on(
         (atm_review::merge::merge_review(&b, &o, &t)?, Vec::new())
     };
     atm_common::home::write_text_atomic(ours, &text)
-        .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.display())))?;
+        .map_err(|e| atm_common::Error::failed(format!("{}: {e}", ours.shown())))?;
     Ok(conflicts)
 }
 

@@ -197,12 +197,12 @@ fn a_folder_without_a_project_says_so_and_joins_once_set_up_there_only() {
     std::fs::create_dir_all(&plain).unwrap();
     let none = workspaces.add_folder(&work, &plain).unwrap();
     assert!(matches!(none, FolderAddition::NoProject(_)), "{none:?}");
-    // Served in this order
+    // Served in this order, the folder as atm shows a path, `/` between every part (T-480, ATM-995)
     assert_eq!(
         json!(none).to_string(),
         format!(
             r#"{{"result":"no_project","folder":{}}}"#,
-            json!(plain.to_string_lossy())
+            json!(atm_common::PathText::shown(&plain))
         )
     );
     assert!(
@@ -264,9 +264,14 @@ fn a_picked_folder_that_isnt_one_or_links_its_task_folder_is_refused() {
             workspaces.add_folder(&work, &folder).map(|a| json!(a)),
             workspaces.set_up_folder(&work, &folder).map(|a| json!(a)),
         ] {
-            assert!(
-                matches!(result, Err(Error::Invalid(_))),
-                "{folder:?}: {result:?}"
+            // Named as atm shows a path (ATM-995)
+            assert_eq!(
+                result.unwrap_err(),
+                Error::Invalid(format!(
+                    "{}: not a folder",
+                    atm_common::PathText::shown(&folder)
+                )),
+                "{folder:?}"
             );
         }
     }

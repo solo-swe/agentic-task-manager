@@ -49,7 +49,7 @@ impl ProjectAddress {
     pub fn of_folder(folder: &Path) -> Self {
         Self {
             scheme: FILE_SCHEME.into(),
-            location: folder.to_string_lossy().into_owned(),
+            location: crate::PathText::shown(folder),
         }
     }
 

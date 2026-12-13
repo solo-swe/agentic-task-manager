@@ -13,6 +13,7 @@ pub use answer::{HookAnswer, HookContext, hook_answer};
 
 use std::path::{Path, PathBuf};
 
+use atm_common::pathtext::PathText;
 use atm_common::{Error, Result};
 use serde_json::{Map, Value, json};
 
@@ -60,7 +61,7 @@ fn read_settings(file: &Path) -> Result<Map<String, Value>> {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
-        Err(e) => return Err(Error::failed(format!("{}: {e}", file.display()))),
+        Err(e) => return Err(Error::failed(format!("{}: {e}", file.shown()))),
     };
     if text.trim().is_empty() {
         return Ok(Map::new());
@@ -69,19 +70,19 @@ fn read_settings(file: &Path) -> Result<Map<String, Value>> {
         Ok(Value::Object(map)) => Ok(map),
         _ => Err(Error::Invalid(format!(
             "{}: not a JSON object; atm leaves it alone",
-            file.display()
+            file.shown()
         ))),
     }
 }
 
 fn write_settings(file: &Path, settings: &Map<String, Value>) -> Result<()> {
     file.parent().map_or(Ok(()), |dir| {
-        std::fs::create_dir_all(dir).map_err(|e| Error::failed(format!("{}: {e}", dir.display())))
+        std::fs::create_dir_all(dir).map_err(|e| Error::failed(format!("{}: {e}", dir.shown())))
     })?;
     let text = serde_json::to_string_pretty(&Value::Object(settings.clone()))
         .map_err(|e| Error::failed(e.to_string()))?;
     atm_common::home::write_text_atomic(file, &format!("{text}\n"))
-        .map_err(|e| Error::failed(format!("{}: {e}", file.display())))
+        .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
 }
 
 /// Whether a hook entry (one command) is atm's.
@@ -119,7 +120,7 @@ pub fn install_hooks(file: &Path) -> Result<HooksChange> {
     let Value::Object(hooks) = hooks else {
         return Err(Error::Invalid(format!(
             "{}: `hooks` isn't an object; atm leaves it alone",
-            file.display()
+            file.shown()
         )));
     };
     let mut changed = Vec::new();
@@ -133,7 +134,7 @@ pub fn install_hooks(file: &Path) -> Result<HooksChange> {
         let Value::Array(groups) = groups else {
             return Err(Error::Invalid(format!(
                 "{}: `hooks.{event}` isn't a list; atm leaves it alone",
-                file.display()
+                file.shown()
             )));
         };
         groups.push(json!({
@@ -145,7 +146,7 @@ pub fn install_hooks(file: &Path) -> Result<HooksChange> {
         write_settings(file, &settings)?;
     }
     Ok(HooksChange {
-        file: file.display().to_string(),
+        file: file.shown(),
         changed,
     })
 }
@@ -183,7 +184,7 @@ pub fn uninstall_hooks(file: &Path) -> Result<HooksChange> {
         write_settings(file, &settings)?;
     }
     Ok(HooksChange {
-        file: file.display().to_string(),
+        file: file.shown(),
         changed,
     })
 }
@@ -203,7 +204,7 @@ pub fn hooks_status(file: &Path) -> (String, Vec<String>) {
         })
         .map(|e| (*e).to_string())
         .collect();
-    (file.display().to_string(), on)
+    (file.shown(), on)
 }
 
 #[cfg(test)]

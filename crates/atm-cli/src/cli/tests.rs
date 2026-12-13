@@ -235,6 +235,17 @@ fn atm_runs_in_the_current_folder_or_says_why_not() {
         (refused, printed_err()),
         (Err(2), "atm: --dir: no folder 'x'\n".into())
     );
+    // A folder of several parts, named as atm shows a path, `/` between every part (T-480, ATM-995)
+    let nested = std::path::Path::new("parent").join("child");
+    let refused = working_folder(
+        &args(&["version"]),
+        Some(nested.as_os_str()),
+        Ok(here.clone()),
+    );
+    assert_eq!(
+        (refused, printed_err()),
+        (Err(2), "atm: --dir: no folder 'parent/child'\n".into())
+    );
     let refused = working_folder(&args(&["-j", "version"]), Some(OsStr::new("")), Ok(here));
     let answer: serde_json::Value = serde_json::from_str(&printed_err()).unwrap();
     assert_eq!(
