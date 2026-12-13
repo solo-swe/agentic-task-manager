@@ -18,6 +18,11 @@ pub(super) fn normalize(path: &Path) -> PathBuf {
 }
 
 /// The path with its links resolved: for one that doesn't exist, its nearest existing folder's.
+///
+/// Only for **comparing** two paths (is a file inside the working copy?), and always on **both** sides, on every
+/// platform (ATM-998): on Unix the current folder comes back with its links resolved, so a project opened through a
+/// link would otherwise have its own files outside it. What atm keeps or shows keeps the folder as given
+/// (`atm_common::pathtext::real`, T-480); never store or print what this returns.
 pub(super) fn real_path(path: &Path) -> PathBuf {
     // atm-common's `canonical`: on Windows without `\\?\`, so it compares with the root
     let normal = normalize(path);

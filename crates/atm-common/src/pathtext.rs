@@ -52,6 +52,10 @@ fn windows_form(text: &str) -> String {
 /// On Windows, `path`'s real form: the long names of its folders (no 8.3 short names) and its drive letter as the
 /// system has it, without the `\\?\` prefix `canonicalize` adds, with `/` between the parts; the path as it is when
 /// it doesn't exist. On Unix the path as it is: atm keeps the folders it is given (a symlinked folder stays itself).
+///
+/// This is the rule for a path atm **keeps or shows**. To **compare** two paths (is a file inside a folder?), resolve
+/// both sides' links with [`canonical`] on every platform, as atm-vcs does (ATM-998): one spelled through a link and
+/// one resolved are the same folder.
 #[must_use]
 #[cfg(windows)]
 pub fn real(path: &Path) -> PathBuf {

@@ -29,7 +29,7 @@ impl GitVcs {
                 )));
             }
             let full = real_path(&cwd.unwrap_or(&self.root).join(name));
-            let relative = relative_to(&full, &self.root);
+            let relative = relative_to(&full, &real_path(&self.root));
             if relative == "." || relative == ".." || relative.starts_with("../") {
                 return Err(Error::Invalid(format!("{name} is outside the repository")));
             }
@@ -70,7 +70,7 @@ impl GitVcs {
         let mut picked: Vec<ProjectPath> = Vec::new();
         for name in folders {
             let full = real_path(&cwd.unwrap_or(&self.root).join(name));
-            let relative = relative_to(&full, &self.root);
+            let relative = relative_to(&full, &real_path(&self.root));
             if relative == "." || relative == ".." || relative.starts_with("../") {
                 return Err(Error::Invalid(format!(
                     "--dir {name}: name a folder inside the repository, not the repository itself or above it"

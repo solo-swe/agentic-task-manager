@@ -94,6 +94,45 @@ fn a_folder_is_refused_and_a_file_there_is_named_from_where_atm_runs() {
     );
 }
 
+/// A link to `target` at `link`: a symlinked folder (on Windows, a directory symlink, which GitHub's runners may make).
+fn link_folder(target: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("a symlink");
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(target, link).expect("a directory symlink");
+}
+
+/// A project opened through a link (macOS's `/var` is one) compares a file named through either spelling with its root
+/// resolved, as the file's path is: inside, never "outside the repository" (ATM-998, CR-348's mechanism R)
+#[test]
+fn a_project_opened_through_a_link_has_its_files_inside_it_whichever_way_they_are_named() {
+    let dir = atm_common::test_dir::TestDir::new();
+    dir.with_file("real/src/a.rs", "a");
+    let real = dir.path().join("real");
+    let linked = dir.path().join("linked");
+    link_folder(&real, &linked);
+    let git = Arc::new(ScriptedGit::new());
+    for (root, cwd) in [
+        (&linked, linked.join("src")),
+        (&linked, real.join("src")),
+        (&real, linked.join("src")),
+    ] {
+        let vcs = GitVcs::with_git(root, crate::git::test_support::scripted(&git));
+        assert_eq!(
+            vcs.paths(&["a.rs".into()], Some(&cwd)).unwrap(),
+            ["src/a.rs"],
+            "root {}, run from {}",
+            root.display(),
+            cwd.display()
+        );
+        let folder = vcs.changes_under(&["..".into()], Some(&cwd)).unwrap_err();
+        assert!(
+            folder.to_string().contains("not the repository itself"),
+            "{folder}"
+        );
+    }
+}
+
 #[test]
 fn the_changes_under_a_folder_are_what_git_status_lists_there_renames_with_both_names() {
     let listed =

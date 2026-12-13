@@ -17526,9 +17526,9 @@
         "AGENTS.md"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:17:13Z",
+      "updated_at": "2026-12-13T04:18:23Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -17547,15 +17547,22 @@
         }
       ],
       "review_requested_at": "2026-12-13T04:17:13Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-13T04:17:13Z",
           "kind": "review",
           "text": "CR-351: CI on every branch except task-only pushes, nextest with no-fail-fast",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T04:18:23Z",
+          "kind": "note",
+          "text": "Approved: in CR-351 (round 1)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-13T04:18:23Z"
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b575ef3ff22c",
@@ -17627,15 +17634,15 @@
       "description": "CR-348 mechanism P. `a_detached_process_logs_and_is_stopped_by_its_signal` assumes SIGTERM, which Windows doesn't have (`atm service stop` ends the server there instead, `maintenance.rs`). The test checks what each platform does: the signal on Unix, ending the process on Windows. Not switched off on any platform.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-fs/src/processes/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:17:37Z",
+      "updated_at": "2026-12-13T04:20:29Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Simple Multi-user & UI Simplifications",
@@ -17645,7 +17652,31 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 996,
       "started_at": "2026-12-13T04:17:37Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "20315705b245de3630edbdbb3dc88de3ec30e365",
+      "code_reviews": [
+        {
+          "id": "01a26d9f-9c39-7674-a8f8-cdb2ec0dab0d",
+          "ref": "CR-352"
+        }
+      ],
+      "review_requested_at": "2026-12-13T04:18:26Z",
+      "review_state": "approved",
+      "notes": [
+        {
+          "at": "2026-12-13T04:18:26Z",
+          "kind": "review",
+          "text": "CR-352: The process test says what each platform does to stop a process",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T04:20:29Z",
+          "kind": "note",
+          "text": "Approved: in CR-352 (round 1)",
+          "by": "Hakan Serce"
+        }
+      ],
+      "reviewed_at": "2026-12-13T04:20:29Z"
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b578fca858aa",
@@ -17686,16 +17717,16 @@
       "labels": [
         "windows"
       ],
-      "description": "CR-348 question 4, decided: `atm-vcs`'s `real_path` resolves links on every platform, while T-480 says atm keeps folders as given on Unix and resolves only on Windows (`pathtext::real`). Make `atm-vcs` follow T-480 (use `pathtext::real`), keeping the comparison with git's root right: unit tests for a folder under a link on Unix, and the Windows long form.",
+      "description": "CR-348 question 4, decided again with Hakan once the code was read: **two rules, for two purposes.**\n\n- **Comparing** two paths (is this file inside the working copy?) resolves both sides on every platform: atm-vcs's `real_path`. On Unix the current folder comes back with links resolved, so comparing as given would refuse files under a linked project folder.\n- **Keeping or showing** a path keeps the folder as given on Unix (T-480's `pathtext::real`), and the long form on Windows.\n\n## The bug\n`atm vcs commit`'s file and `--dir` checks (`commit.rs`) resolve the file's path but compare it with the root as given, so a project opened through a link (macOS's `/var` is one) has its files refused as \"outside the repository\". This was mechanism R's real cause.\n\n## Change\n- `paths` and `changes_under` compare with the root resolved too, as `submodule_containing` already does.\n- Unit tests: a project whose root is under a link (the root given through the link, the file named through either spelling), on Unix; the same comparison with the root's short or long form is what Windows needs.\n- The two rules written down: `real_path`'s doc, `pathtext::real`'s, and T-480's place in `docs/` where the path rules are.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-vcs/src/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:17:20Z",
+      "updated_at": "2026-12-13T04:21:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17705,7 +17736,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 998
+      "number": 998,
+      "started_at": "2026-12-13T04:18:36Z",
+      "started_by": "claude:04883633"
     }
   ]
 }
