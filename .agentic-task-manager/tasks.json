@@ -16467,7 +16467,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-12T08:34:23Z",
-      "updated_at": "2026-12-13T04:54:01Z",
+      "updated_at": "2026-12-13T04:55:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16478,7 +16478,7 @@
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 970,
-      "commit": "fc568eabfd1454ad1bdefa2ed49da16ecf7df81a",
+      "commit": "e2b3c1d314cdc8de93bcb3322fbd2c5cd330b229",
       "attempts": [
         {
           "from": "2026-12-12T08:34:25Z",

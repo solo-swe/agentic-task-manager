@@ -186,7 +186,7 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
             &store,
             &w("work"),
             Some(&target),
-            Path::new("/"),
+            &atm_common::test_path::absolute(""),
             &outside_git(),
             home,
         )
@@ -197,7 +197,7 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
             &store,
             &w("work"),
             "one",
-            Path::new("/"),
+            &atm_common::test_path::absolute(""),
             &outside_git(),
             None
         )
@@ -212,7 +212,7 @@ fn a_project_is_removed_by_its_id_or_its_path_and_an_unknown_one_is_an_error() {
             &store,
             &w("work"),
             "~/two",
-            Path::new("/"),
+            &atm_common::test_path::absolute(""),
             &outside_git(),
             home
         )
