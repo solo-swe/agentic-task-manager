@@ -17367,11 +17367,11 @@
       "description": "In a code review, split view shows a file's old version on the left and its new one on the right. For a document added in the review there is no old version, so the left side stays empty and the document gets only half the window (ATM-IN-38).\n\n## Change\n- When a file has no old version (added) or no new one (deleted), split view shows the one version it has across the full width, labeled **New file** or **Deleted**.\n- The split toggle stays where it is, and split view comes back as soon as a file has both sides.\n- It covers the rendered view and the raw view.\n\n## Tests\n- Component tests: an added, a deleted and a changed file in split view, each in the rendered and the raw view.\n- An e2e with a review of one new document.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-12T10:27:14Z",
-      "updated_at": "2026-12-13T09:07:53Z",
+      "updated_at": "2026-12-13T09:18:46Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17395,7 +17395,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "85fccefcafd0c9a47c08506e962833307d0f5e43",
+      "code_reviews": [
+        {
+          "id": "01a26eb2-9306-72f1-9a8c-26d5723934de",
+          "ref": "CR-365"
+        }
+      ],
+      "review_requested_at": "2026-12-13T09:18:46Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T09:18:46Z",
+          "kind": "review",
+          "text": "CR-365: Split view of a one-sided file: one column, labeled",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26bab-fac8-7054-a804-15d1aed046a9",
