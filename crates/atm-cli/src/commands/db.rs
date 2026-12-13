@@ -7,7 +7,7 @@ use atm_common::{Error, Result, SprintId, TaskId};
 use atm_lib::Project;
 use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
 use atm_lib::maintenance::{StoreMaintenance, merge_versions};
-use atm_lib::settings::{ProjectSetup, set_up_project};
+use atm_lib::settings::{ProjectSetup, ProjectSetupPlan, plan_project_setup, set_up_project};
 use clap::Subcommand;
 use serde::Serialize;
 use serde_json::Value;
@@ -232,7 +232,20 @@ struct InitAnswer<'a, K, P, R> {
     project_id: &'a P,
     repository: &'a R,
     git: bool,
+    driver_registered: bool,
     gitattributes_added: bool,
+}
+
+/// `atm db init --dry-run --json`: what the real run would do, decided as it decides (ATM-971), and the `meta.id`
+/// the project has already; the git keys as the real run's answer has them.
+#[derive(Serialize)]
+struct InitPlanAnswer<'a, K, P, R, S> {
+    meta: Option<MetaWritten<'a, K>>,
+    project_id: &'a P,
+    gives_id: bool,
+    repository: &'a R,
+    #[serde(flatten)]
+    store: &'a S,
 }
 
 /// `atm db merge-driver --json`: the conflicting edits kept as this branch had them.
@@ -298,13 +311,6 @@ fn init(
     cwd: &Path,
     meta_file: Option<&str>,
 ) -> Result<()> {
-    if ctx.dry_run {
-        say!(
-            folder,
-            "[dry-run] would give tasks.json a meta.id and register the merge driver"
-        );
-        return Ok(());
-    }
     let new = match meta_file.filter(|m| !m.is_empty()) {
         Some(meta_file) => {
             let text = crate::option_file::read_option_file(cwd, "meta-file", meta_file)?;
@@ -317,6 +323,26 @@ fn init(
         }
         None => None,
     };
+    if ctx.dry_run {
+        let plan = plan_project_setup(folder.runtime()?, cwd, new.as_ref())?;
+        if ctx.json {
+            print_json(&InitPlanAnswer {
+                meta: plan
+                    .meta
+                    .as_ref()
+                    .map(|(created, keys)| MetaWritten { created, keys }),
+                project_id: &plan.project_id,
+                gives_id: plan.gives_id,
+                repository: &plan.repository,
+                store: &plan.store,
+            });
+            return Ok(());
+        }
+        for line in plan_lines(&plan) {
+            say!(folder, "{line}");
+        }
+        return Ok(());
+    }
     let setup = set_up_project(folder.runtime()?, cwd, new.as_ref())?;
     // The dashboard lists every project atm runs in
     folder.open(cwd, false)?.join_default_workspace()?;
@@ -330,6 +356,7 @@ fn init(
             project_id: &setup.project_id,
             repository: &setup.repository,
             git: setup.git,
+            driver_registered: setup.driver_registered,
             gitattributes_added: setup.gitattributes_added,
         });
         return Ok(());
@@ -371,13 +398,76 @@ fn init_lines(setup: &ProjectSetup) -> Vec<String> {
         return lines;
     }
     lines.push(format!(
-        "Registered the tasks.json merge driver (git config merge.atm){}",
+        "{} the tasks.json merge driver (git config merge.atm){}",
+        if setup.driver_registered {
+            "Registered"
+        } else {
+            "Already registered"
+        },
         if setup.gitattributes_added {
             " and added .agentic-task-manager/.gitattributes (staged)."
         } else {
             "; .gitattributes already set."
         }
     ));
+    lines
+}
+
+/// What `atm db init --dry-run` says: the steps the real run would take, then what is already in place.
+fn plan_lines(plan: &ProjectSetupPlan) -> Vec<String> {
+    let mut steps = Vec::new();
+    let mut in_place = Vec::new();
+    if let Some((created, keys)) = &plan.meta {
+        let keys = if keys.is_empty() {
+            "-".to_string()
+        } else {
+            keys.join(", ")
+        };
+        steps.push(if *created {
+            format!("create tasks.json with the meta keys {keys}")
+        } else {
+            format!("update the tasks.json meta keys {keys}")
+        });
+    }
+    if plan.gives_id {
+        steps.push("give this project a meta.id in tasks.json".to_owned());
+    } else if let Some(id) = &plan.project_id {
+        in_place.push(format!("the project's meta.id ({id})"));
+    }
+    if let Some(repository) = &plan.repository {
+        steps.push(format!("record the repository address ({repository})"));
+    }
+    let store = &plan.store;
+    if store.git {
+        if store.driver_registered {
+            steps.push("register the tasks.json merge driver (git config merge.atm)".to_owned());
+        } else {
+            in_place.push("the merge driver in git config".to_owned());
+        }
+        if store.gitattributes_added {
+            steps.push("add .agentic-task-manager/.gitattributes (staged)".to_owned());
+        } else {
+            in_place.push(".gitattributes".to_owned());
+        }
+    }
+    let mut lines: Vec<String> = steps
+        .iter()
+        .map(|s| format!("[dry-run] would {s}"))
+        .collect();
+    if steps.is_empty() {
+        lines.push("[dry-run] nothing to do".to_owned());
+    }
+    if !in_place.is_empty() {
+        lines.push(format!(
+            "[dry-run] already in place: {}",
+            in_place.join(", ")
+        ));
+    }
+    if !store.git {
+        lines.push(
+            "[dry-run] not in a git repository: there is no merge driver to set up".to_owned(),
+        );
+    }
     lines
 }
 

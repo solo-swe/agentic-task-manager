@@ -74,15 +74,15 @@ fn the_task_paths_say_where_the_files_are_and_a_legacy_file_left_behind() {
 }
 
 #[test]
-fn outside_git_the_setup_adds_no_merge_driver() {
+fn outside_git_the_setup_adds_no_merge_driver_and_plans_none() {
     let dir = TestDir::new();
-    assert_eq!(
-        project(&dir).set_up().unwrap(),
-        StoreSetup {
-            git: false,
-            gitattributes_added: false
-        }
-    );
+    let none = StoreSetup {
+        git: false,
+        driver_registered: false,
+        gitattributes_added: false,
+    };
+    assert_eq!(project(&dir).set_up_plan().unwrap(), none);
+    assert_eq!(project(&dir).set_up().unwrap(), none);
 }
 
 #[test]

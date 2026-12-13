@@ -30,13 +30,25 @@ impl std::fmt::Debug for StoreMaintenance {
     }
 }
 
-/// What `atm db init` set up in the store's working copy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What `atm db init` set up in the store's working copy (or, planned, would set up). `--json` prints it as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct StoreSetup {
     /// Whether the project is in a git repository.
     pub git: bool,
+    /// Whether the clone's git config gained the merge driver (it was missing, or pointed at another atm).
+    pub driver_registered: bool,
     /// Whether `.gitattributes` gained the merge driver's line (staged).
     pub gitattributes_added: bool,
+}
+
+impl From<atm_db::jsongit::setup::MergeDriverSetup> for StoreSetup {
+    fn from(setup: atm_db::jsongit::setup::MergeDriverSetup) -> Self {
+        Self {
+            git: setup.git,
+            driver_registered: setup.register,
+            gitattributes_added: setup.add_gitattributes,
+        }
+    }
 }
 
 /// What `atm db migrate` did: its result, the same in words, and whether there is a task file now.
@@ -161,12 +173,16 @@ impl StoreMaintenance {
     /// The task folder's checks, a `.gitattributes` that can't be written.
     pub fn set_up(&self) -> Result<StoreSetup> {
         let paths = self.paths()?;
-        let git = atm_vcs::GitVcs::with_git(&paths.root, self.git.clone()).in_repository();
-        let gitattributes_added = git && atm_db::jsongit::setup::ensure_merge_driver(&paths)?;
-        Ok(StoreSetup {
-            git,
-            gitattributes_added,
-        })
+        Ok(atm_db::jsongit::setup::set_up_merge_driver(&paths)?.into())
+    }
+
+    /// What [`StoreMaintenance::set_up`] would do now, changing nothing (`atm db init --dry-run`).
+    ///
+    /// # Errors
+    /// The task folder's checks.
+    pub fn set_up_plan(&self) -> Result<StoreSetup> {
+        let paths = self.paths()?;
+        Ok(atm_db::jsongit::setup::merge_driver_setup(&paths).into())
     }
 
     /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With the
