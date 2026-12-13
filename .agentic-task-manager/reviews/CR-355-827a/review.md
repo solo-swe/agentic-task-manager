@@ -7,7 +7,7 @@ tasks = ["ATM-994"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T04:34:19Z
-updated = 2026-12-13T04:34:19Z
+updated = 2026-12-13T04:47:33Z
 +++
 
 CR-348, cause A: unit tests made up Unix paths (`/repo`, `/home/ana`, `/work/main`) and gave them to code that takes them as real paths. On Windows `/repo` isn't absolute, so atm made it absolute from the current folder (`D:\repo`), and the tests failed there.
