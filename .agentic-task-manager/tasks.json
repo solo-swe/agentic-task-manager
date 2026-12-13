@@ -2286,7 +2286,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1018,
+    "next_number": 1019,
     "review": "async"
   },
   "tasks": [
@@ -18714,6 +18714,44 @@
           "text": "CR-359: Test: chart, data table, Spotify and YouTube in a CompMD document",
           "by": "claude:04883633"
         }
+      ]
+    },
+    {
+      "id": "01a26e7a-269b-76bd-845d-1d125d09cc6f",
+      "name": "No AI attribution in commit messages, enforced by a git hook and a CI check",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "security",
+        "ci"
+      ],
+      "description": "AGENTS.md and CLAUDE.md say a commit message carries no AI attribution, but an agent can skip them: 22 commits with `Co-Authored-By` trailers reached `main` in 0.49.0 (retrospective P9, [the retrospective](docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md)). Enforce it.\n\n## Change\n- A `commit-msg` hook kept in the repository (for example `.githooks/commit-msg`, a small Node or shell script) that refuses a message with an AI attribution trailer (`Co-Authored-By` naming an AI model or assistant), a session trailer (`Claude-Session:`) or a link to an AI session, and says why.\n- `atm db init` sets it up for the clone, as it already registers atm's merge driver, so every machine gets it. Decide in the review whether atm sets `core.hooksPath` for the repository's hooks folder or installs the one hook, and what happens to a clone with hooks of its own.\n- A CI check on every push, in the lint job, that fails on such a message in the commits being pushed (the backstop for `--no-verify` or a clone without the hook).\n- `docs/security-architecture.md`: the rule, as an invariant with its checks.\n\n## Tests\nThe message check's cases as unit tests (each trailer form, a mention in the body that is not a trailer, an ordinary message); the hook and the CI check run that same check.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        ".githooks/commit-msg",
+        ".github/workflows/ci.yml",
+        "crates/atm-cli/src/commands/db.rs",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-13T08:17:08Z",
+      "updated_at": "2026-12-13T08:17:14Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T08:17:08Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1018,
+      "components": [
+        "ci",
+        "docs"
       ]
     }
   ]
