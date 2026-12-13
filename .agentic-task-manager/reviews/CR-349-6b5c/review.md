@@ -2,12 +2,12 @@
 id = "01a26d3c-2e5e-717d-907a-c57ae0e86b5c"
 number = 349
 title = "Printed lines labeled by the command project or folder, no process-wide labeler"
-status = "open"
+status = "approved"
 tasks = ["ATM-991"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T02:29:50Z
-updated = 2026-12-13T02:29:50Z
+updated = 2026-12-13T03:36:55Z
 +++
 
 Every line atm prints for people that can name a task is now labeled by the command's own project or folder. Nothing process-wide is kept.
