@@ -1,0 +1,1230 @@
+diff --git a/crates/atm-cli/src/commands/db.rs b/crates/atm-cli/src/commands/db.rs
+index a8501c97..b81a5af7 100644
+--- a/crates/atm-cli/src/commands/db.rs
++++ b/crates/atm-cli/src/commands/db.rs
+@@ -6,6 +6,7 @@ use std::path::Path;
+ use atm_common::{Error, Result, SprintId, TaskId};
+ use atm_lib::Project;
+ use atm_lib::archive::{ArchiveRequest, KeptTask, archive_finished, unarchive_tasks};
++use atm_lib::maintenance::ReadmeState;
+ use atm_lib::maintenance::{StoreMaintenance, merge_versions};
+ use atm_lib::settings::{ProjectSetup, ProjectSetupPlan, plan_project_setup, set_up_project};
+ use clap::Subcommand;
+@@ -234,6 +235,7 @@ struct InitAnswer<'a, K, P, R> {
+     git: bool,
+     driver_registered: bool,
+     gitattributes_added: bool,
++    readme: Option<ReadmeState>,
+ }
+ 
+ /// `atm db init --dry-run --json`: what the real run would do, decided as it decides (ATM-971), and the `meta.id`
+@@ -358,6 +360,7 @@ fn init(
+             git: setup.git,
+             driver_registered: setup.driver_registered,
+             gitattributes_added: setup.gitattributes_added,
++            readme: setup.readme,
+         });
+         return Ok(());
+     }
+@@ -367,6 +370,11 @@ fn init(
+     Ok(())
+ }
+ 
++/// The task folder's README, as `db init` names it.
++const README: &str = ".agentic-task-manager/README.md";
++/// What the README is for, said after it is written.
++const README_SAYS: &str = "which tells agents to use atm through its skills";
++
+ /// What `atm db init` says it did.
+ fn init_lines(setup: &ProjectSetup) -> Vec<String> {
+     let mut lines = Vec::new();
+@@ -393,6 +401,13 @@ fn init_lines(setup: &ProjectSetup) -> Vec<String> {
+             "Recorded the repository address ({repository}), for commit and PR links on the dashboard."
+         ));
+     }
++    match setup.readme {
++        Some(ReadmeState::Missing) => lines.push(format!("Wrote {README}, {README_SAYS}.")),
++        Some(ReadmeState::Stale) => {
++            lines.push(format!("Brought {README} up to date, {README_SAYS}."));
++        }
++        Some(ReadmeState::Current) | None => {}
++    }
+     if !setup.git {
+         lines.push("Not in a git repository: there is no merge driver to set up.".to_owned());
+         return lines;
+@@ -438,6 +453,12 @@ fn plan_lines(plan: &ProjectSetupPlan) -> Vec<String> {
+         steps.push(format!("record the repository address ({repository})"));
+     }
+     let store = &plan.store;
++    match store.readme {
++        Some(ReadmeState::Missing) => steps.push(format!("write {README}")),
++        Some(ReadmeState::Stale) => steps.push(format!("bring {README} up to date")),
++        Some(ReadmeState::Current) => in_place.push(README.to_owned()),
++        None => {}
++    }
+     if store.git {
+         if store.driver_registered {
+             steps.push("register the tasks.json merge driver (git config merge.atm)".to_owned());
+diff --git a/crates/atm-cli/src/commands/db/tests.rs b/crates/atm-cli/src/commands/db/tests.rs
+index 75d7a7c9..044c430b 100644
+--- a/crates/atm-cli/src/commands/db/tests.rs
++++ b/crates/atm-cli/src/commands/db/tests.rs
+@@ -12,6 +12,7 @@ use super::super::test_project::{
+ };
+ use super::{DbCommand, describe_ids, init_lines, plan_lines, run};
+ use crate::commands::{Context, WorkingFolder};
++use atm_lib::maintenance::ReadmeState;
+ use atm_lib::settings::{ProjectSetup, ProjectSetupPlan};
+ 
+ fn db(f: &mut WorkingFolder, words: &[&str], ctx: Context) -> Result<String> {
+@@ -215,7 +216,8 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
+         out,
+         format!(
+             "Created tasks.json; meta: project\nGave this project an id ({id}) in tasks.json meta, for the dashboard's \
+-             saved view.\nNot in a git repository: there is no merge driver to set up.\n"
++             saved view.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n\
++             Not in a git repository: there is no merge driver to set up.\n"
+         )
+     );
+     let listed = f.workspaces().unwrap().default_workspace().entries().len();
+@@ -227,7 +229,8 @@ fn init_gives_a_folders_project_an_id_and_lists_it() {
+     assert_eq!(
+         again,
+         json!({"meta": {"created": false, "keys": ["project"]}, "project_id": null,
+-               "repository": null, "git": false, "driver_registered": false, "gitattributes_added": false})
++               "repository": null, "git": false, "driver_registered": false, "gitattributes_added": false,
++               "readme": "current"})
+     );
+ }
+ 
+@@ -249,19 +252,22 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
+             None,
+             true,
+             "[dry-run] would create tasks.json with the meta keys project\n\
+-             [dry-run] would give this project a meta.id in tasks.json\n",
++             [dry-run] would give this project a meta.id in tasks.json\n\
++             [dry-run] would write .agentic-task-manager/README.md\n",
+         ),
+         (
+             "task data without a meta.id",
+             Some(tasks(json!({"project": "Shop"}))),
+             false,
+-            "[dry-run] would give this project a meta.id in tasks.json\n",
++            "[dry-run] would give this project a meta.id in tasks.json\n\
++             [dry-run] would write .agentic-task-manager/README.md\n",
+         ),
+         (
+             "task data with a meta.id",
+             Some(tasks(json!({"project": "Shop", "id": "0123abcd"}))),
+             true,
+             "[dry-run] would update the tasks.json meta keys project\n\
++             [dry-run] would write .agentic-task-manager/README.md\n\
+              [dry-run] already in place: the project's meta.id (0123abcd)\n",
+         ),
+     ];
+@@ -288,6 +294,8 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
+             before,
+             "{case}: wrote nothing"
+         );
++        let readme = dir.path().join(atm_common::TASK_DIR).join("README.md");
++        assert!(!readme.exists(), "{case}: wrote no README");
+         let done: Value =
+             serde_json::from_str(&db(&mut project_folder_in(&dir), &words, JSON).unwrap()).unwrap();
+         assert_eq!(plan["meta"], done["meta"], "{case}");
+@@ -301,6 +309,7 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
+             "git",
+             "driver_registered",
+             "gitattributes_added",
++            "readme",
+         ] {
+             assert_eq!(plan[key], done[key], "{case}: {key}");
+         }
+@@ -310,35 +319,42 @@ fn inits_dry_run_announces_the_steps_the_real_run_takes() {
+ /// What `db init` says, for each part of its work
+ #[test]
+ fn init_says_what_it_did() {
+-    let setup = |meta: Option<(bool, Vec<String>)>, git: bool, gitattributes_added: bool| {
++    let setup = |meta: Option<(bool, Vec<String>)>, added: bool, readme: Option<ReadmeState>| {
+         init_lines(&ProjectSetup {
+             meta,
+             project_id: None,
+             repository: Some("https://example.com/shop".to_owned()),
+-            git,
+-            driver_registered: gitattributes_added,
+-            gitattributes_added,
++            git: true,
++            driver_registered: added,
++            gitattributes_added: added,
++            readme,
+         })
+     };
+     assert_eq!(
+-        setup(Some((false, Vec::new())), true, true),
++        setup(Some((false, Vec::new())), true, Some(ReadmeState::Missing)),
+         [
+             "Updated tasks.json meta: -",
+             "Recorded the repository address (https://example.com/shop), for commit and PR links on the dashboard.",
++            "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.",
+             "Registered the tasks.json merge driver (git config merge.atm) and added \
+              .agentic-task-manager/.gitattributes (staged).",
+         ]
+     );
+     assert_eq!(
+-        setup(None, true, false)[1],
+-        "Already registered the tasks.json merge driver (git config merge.atm); .gitattributes already set."
++        setup(None, false, Some(ReadmeState::Stale))[1..],
++        [
++            "Brought .agentic-task-manager/README.md up to date, which tells agents to use atm through its skills.",
++            "Already registered the tasks.json merge driver (git config merge.atm); .gitattributes already set.",
++        ]
+     );
++    // A current README isn't said
++    assert_eq!(setup(None, false, Some(ReadmeState::Current)).len(), 2);
+ }
+ 
+ /// What `db init --dry-run` says in git: each step it would take, then what is in place, for each part of the work
+ #[test]
+ fn inits_dry_run_says_what_it_would_do_in_git() {
+-    let plan = |project_id: Option<&str>, registered: bool, added: bool| {
++    let plan = |project_id: Option<&str>, added: bool, readme: ReadmeState| {
+         plan_lines(&ProjectSetupPlan {
+             meta: None,
+             gives_id: project_id.is_none(),
+@@ -346,28 +362,36 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
+             repository: Some("https://example.com/shop".to_owned()),
+             store: atm_lib::maintenance::StoreSetup {
+                 git: true,
+-                driver_registered: registered,
++                driver_registered: true,
+                 gitattributes_added: added,
++                readme: Some(readme),
+             },
+         })
+     };
+     assert_eq!(
+-        plan(None, true, true),
++        plan(None, true, ReadmeState::Missing),
+         [
+             "[dry-run] would give this project a meta.id in tasks.json",
+             "[dry-run] would record the repository address (https://example.com/shop)",
++            "[dry-run] would write .agentic-task-manager/README.md",
+             "[dry-run] would register the tasks.json merge driver (git config merge.atm)",
+             "[dry-run] would add .agentic-task-manager/.gitattributes (staged)",
+         ]
+     );
+     // FIG's fresh clone (ATM-971): its meta.id and .gitattributes committed, the driver not yet in its config
+     assert_eq!(
+-        plan(Some("0123abcd"), true, false)[1..],
++        plan(Some("0123abcd"), false, ReadmeState::Stale)[1..],
+         [
++            "[dry-run] would bring .agentic-task-manager/README.md up to date",
+             "[dry-run] would register the tasks.json merge driver (git config merge.atm)",
+             "[dry-run] already in place: the project's meta.id (0123abcd), .gitattributes",
+         ]
+     );
++    assert_eq!(
++        plan(Some("0123abcd"), false, ReadmeState::Current)[2],
++        "[dry-run] already in place: the project's meta.id (0123abcd), .agentic-task-manager/README.md, \
++         .gitattributes"
++    );
+ }
+ 
+ /// `db migrate` in a folder whose task file an older atm left in `docs/`: moved into the task folder, said, as text
+diff --git a/crates/atm-common/src/skills.rs b/crates/atm-common/src/skills.rs
+index d8893aea..23347958 100644
+--- a/crates/atm-common/src/skills.rs
++++ b/crates/atm-common/src/skills.rs
+@@ -36,6 +36,38 @@ impl Skill {
+         SKILLS.iter().find(|s| s.name == name)
+     }
+ 
++    /// What it is for: its frontmatter's `description` on one line, up to the "Use when …" that tells a harness when
++    /// to start it. Empty when the description can't be found.
++    #[must_use]
++    pub fn summary(&self) -> String {
++        let Some(head) = self
++            .text
++            .strip_prefix("---\n")
++            .and_then(|t| t.split_once("\n---\n"))
++        else {
++            return String::new();
++        };
++        let mut lines = head
++            .0
++            .lines()
++            .skip_while(|l| !l.starts_with("description:"));
++        let Some(first) = lines.next() else {
++            return String::new();
++        };
++        let first = first.trim_start_matches("description:").trim();
++        let mut words: Vec<&str> = if first == ">" || first == "|" {
++            Vec::new()
++        } else {
++            vec![first]
++        };
++        words.extend(lines.take_while(|l| l.starts_with(' ')).map(str::trim));
++        let text = words.join(" ");
++        text.split_once(" Use when")
++            .map_or(text.as_str(), |(what, _)| what)
++            .trim()
++            .to_owned()
++    }
++
+     /// Claude Code's pre-approved commands for it (its `allowed-tools`, from `skills/claude-code.json`); none when
+     /// it has none, or an empty list.
+     #[must_use]
+diff --git a/crates/atm-common/src/skills/tests.rs b/crates/atm-common/src/skills/tests.rs
+index 6e558302..2bb16e0a 100644
+--- a/crates/atm-common/src/skills/tests.rs
++++ b/crates/atm-common/src/skills/tests.rs
+@@ -59,6 +59,36 @@ fn the_pre_approvals_close_the_frontmatter() {
+     );
+ }
+ 
++/// What a skill is for: its description on one line, without when to start it; every built-in skill has one
++#[test]
++fn a_skills_summary_is_its_description_before_when_to_use_it() {
++    let skill = |text| Skill {
++        name: "atm-x",
++        text,
++    };
++    let cases = [
++        (
++            "---\nname: atm-x\ndescription: >\n  Do a thing, then\n  another. Use when asked.\nother: 1\n---\nbody",
++            "Do a thing, then another.",
++        ),
++        (
++            "---\nname: atm-x\ndescription: Plain text.\n---\nbody",
++            "Plain text.",
++        ),
++        ("---\nname: atm-x\n---\nbody", ""),
++        ("no frontmatter", ""),
++        ("---\ndescription: never closed", ""),
++    ];
++    for (text, summary) in cases {
++        assert_eq!(skill(text).summary(), summary, "{text}");
++    }
++    for skill in SKILLS {
++        let summary = skill.summary();
++        assert!(!summary.is_empty(), "{}", skill.name);
++        assert!(!summary.contains("Use when"), "{}", skill.name);
++    }
++}
++
+ #[test]
+ fn a_skill_without_pre_approvals_or_a_closed_frontmatter_is_left_as_it_is() {
+     let open = Skill {
+diff --git a/crates/atm-db/src/jsongit.rs b/crates/atm-db/src/jsongit.rs
+index 28f9561e..2e06ceb9 100644
+--- a/crates/atm-db/src/jsongit.rs
++++ b/crates/atm-db/src/jsongit.rs
+@@ -10,6 +10,7 @@ pub mod logo;
+ pub mod merge;
+ pub mod migrate;
+ pub mod paths;
++pub mod readme;
+ pub mod setup;
+ pub mod worktrees;
+ 
+diff --git a/crates/atm-db/src/jsongit/migrate.rs b/crates/atm-db/src/jsongit/migrate.rs
+index 40580835..8878af93 100644
+--- a/crates/atm-db/src/jsongit/migrate.rs
++++ b/crates/atm-db/src/jsongit/migrate.rs
+@@ -577,6 +577,14 @@ fn set_up_folder(paths: &Paths, result: &mut Map<String, Value>) -> Result<()> {
+         }
+         result.insert("config_created".into(), json!({"staged": staged}));
+     }
++    let readme = super::readme::ensure_readme(&paths.dir)?;
++    if readme != super::readme::ReadmeState::Current {
++        let staged = in_git(paths);
++        if staged {
++            stage(paths, &[&paths.dir.join(super::readme::README_FILE)]);
++        }
++        result.insert("readme".into(), json!({"was": readme, "staged": staged}));
++    }
+     result.insert(
+         "merge_driver_updated".into(),
+         json!(ensure_merge_driver(paths)?),
+@@ -625,7 +633,7 @@ fn ensure_gitignore(task_dir: &Path) -> Result<bool> {
+ 
+ /// Move a legacy `tasks.json` into the task folder (staged with `git mv` when git tracks it), set the folder up, and
+ /// bring the task data up to date. What it did: `{moved, removed_dashboard, warning, gitignore_updated, config_created,
+-/// merge_driver_updated, cleaned_up, finish_times_filled, sprints_from_phases, with_user_from_label,
++/// readme, merge_driver_updated, cleaned_up, finish_times_filled, sprints_from_phases, with_user_from_label,
+ /// key_final_dropped, renumbered[, suggest]}`.
+ ///
+ /// # Errors
+@@ -642,6 +650,7 @@ pub fn migrate(
+         "warning": null,
+         "gitignore_updated": false,
+         "config_created": false,
++        "readme": null,
+         "merge_driver_updated": false,
+         "cleaned_up": null,
+         "finish_times_filled": 0,
+@@ -751,6 +760,25 @@ fn describe_config_created(r: &Map<String, Value>, paths: &Paths) -> Option<Stri
+     ))
+ }
+ 
++/// The line for the README a migration wrote or brought up to date, if it did (ATM-972).
++fn describe_readme(r: &Map<String, Value>, paths: &Paths) -> Option<String> {
++    let readme = r.get("readme").and_then(Value::as_object)?;
++    let file = rel(&paths.root, &paths.dir.join(super::readme::README_FILE));
++    let staged = if readme.get("staged") == Some(&Value::Bool(true)) {
++        " (staged, not committed)"
++    } else {
++        ""
++    };
++    let done = if readme.get("was").and_then(Value::as_str) == Some("missing") {
++        format!("Wrote {file}")
++    } else {
++        format!("Brought {file} up to date")
++    };
++    Some(format!(
++        "{done}, which tells agents to use atm through its skills{staged}."
++    ))
++}
++
+ /// What a migration did, in words, a line each ("Nothing to migrate." when nothing).
+ #[must_use]
+ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String> {
+@@ -779,6 +807,7 @@ pub fn describe_migration(r: &Map<String, Value>, paths: &Paths) -> Vec<String>
+         lines.push("No tasks.json found. Run /atm-create-tasks to create one.".into());
+     }
+     lines.extend(describe_config_created(r, paths));
++    lines.extend(describe_readme(r, paths));
+     if let Some(cleaned) = r.get("cleaned_up").and_then(Value::as_object) {
+         let mut line = "Removed this project's old dashboard files".to_string();
+         if let Some(pid) = cleaned.get("server").filter(|s| !s.is_null()) {
+diff --git a/crates/atm-db/src/jsongit/migrate/tests/files.rs b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+index 6408039d..4e4ed106 100644
+--- a/crates/atm-db/src/jsongit/migrate/tests/files.rs
++++ b/crates/atm-db/src/jsongit/migrate/tests/files.rs
+@@ -82,6 +82,35 @@ fn a_project_without_a_config_file_gets_one_saying_the_defaults_and_one_there_is
+     assert_eq!(std::fs::read_to_string(&config).unwrap(), "vcs = git\n");
+ }
+ 
++/// The README telling agents to use atm's skills (ATM-972): written, said, rewritten when out of date, left when current
++#[test]
++fn the_task_folders_readme_is_written_and_kept_up_to_date() {
++    let (_dir, paths) = project(r#"{"tasks": []}"#);
++    let readme = paths.dir.join(crate::jsongit::readme::README_FILE);
++    let result = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
++    assert_eq!(result["readme"], json!({"was": "missing", "staged": false}));
++    assert_eq!(
++        std::fs::read_to_string(&readme).unwrap(),
++        crate::jsongit::readme::readme_text()
++    );
++    let wrote =
++        "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.";
++    assert!(describe_migration(&result, &paths).contains(&wrote.to_owned()));
++    // Current: nothing to do
++    let again = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
++    assert_eq!(again["readme"], Value::Null);
++    // Out of date: rewritten, and said so; staged in git
++    std::fs::write(&readme, "an older atm's text").unwrap();
++    let stale = migrate(&paths, atm_common::Instant::now(), &none()).unwrap();
++    assert_eq!(stale["readme"], json!({"was": "stale", "staged": false}));
++    let staged = json!({"readme": {"was": "stale", "staged": true}});
++    assert_eq!(
++        describe_migration(staged.as_object().unwrap(), &paths)[0],
++        "Brought .agentic-task-manager/README.md up to date, which tells agents to use atm through its skills \
++         (staged, not committed)."
++    );
++}
++
+ #[test]
+ fn finish_times_and_with_user_are_filled_in_once() {
+     let (_dir, paths) = project(
+diff --git a/crates/atm-db/src/jsongit/readme.rs b/crates/atm-db/src/jsongit/readme.rs
+new file mode 100644
+index 00000000..dff2571d
+--- /dev/null
++++ b/crates/atm-db/src/jsongit/readme.rs
+@@ -0,0 +1,89 @@
++//! The task folder's `README.md` (ATM-972): it tells whoever opens the folder, an agent above all, that its files are
++//! atm's, and which of atm's skills to use instead. atm writes it from its built-in skills and never reads it back,
++//! so it holds only atm's own text.
++
++use std::path::Path;
++
++use atm_common::skills::SKILLS;
++use atm_common::{PathText, Result};
++use serde::Serialize;
++
++/// The file's name in the task folder.
++pub const README_FILE: &str = "README.md";
++
++/// Where a task folder's README stands against the text this atm writes.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
++#[serde(rename_all = "snake_case")]
++pub enum ReadmeState {
++    /// It holds this atm's text.
++    Current,
++    /// There is none.
++    Missing,
++    /// It holds other text: an older atm's, or an edit.
++    Stale,
++}
++
++/// The README's text: the folder is atm's, the skills to use and what each is for, then `atm docs`.
++#[must_use]
++pub fn readme_text() -> String {
++    let mut text = String::from(
++        "# This folder is atm's\n\n\
++         The files here (`tasks.json`, `inbox.json`, the code reviews, …) are kept by atm, the Agentic Task Manager. \
++         **Never read or edit them directly**, by hand or with a script: atm reads and writes them, keeping the \
++         project's rules, its locks and its history, and an edit made around it can lose someone else's change or \
++         break the file.\n\n\
++         ## Agents: use atm through its skills\n\n\
++         `atm agents install` writes them where your harness reads skills.\n\n",
++    );
++    for skill in SKILLS {
++        text.extend(["- `", skill.name, "`: ", &skill.summary(), "\n"]);
++    }
++    text.push_str(
++        "\nFor everything else, run atm itself: `atm docs` lists its reference for agents (`atm docs commands`, \
++         `atm docs rules`, …), and `atm --help` its commands.\n\n\
++         atm writes this file (`atm db init`, `atm db migrate`) and rewrites it when its text is out of date.\n",
++    );
++    text
++}
++
++/// Where the README in `task_dir` stands.
++#[must_use]
++pub fn readme_state(task_dir: &Path) -> ReadmeState {
++    match std::fs::read_to_string(task_dir.join(README_FILE)) {
++        Ok(text) if text == readme_text() => ReadmeState::Current,
++        Ok(_) => ReadmeState::Stale,
++        Err(_) if task_dir.join(README_FILE).exists() => ReadmeState::Stale,
++        Err(_) => ReadmeState::Missing,
++    }
++}
++
++/// Write the README in `task_dir` unless it is current. Where it stood before.
++///
++/// # Errors
++/// When it can't be written.
++pub fn ensure_readme(task_dir: &Path) -> Result<ReadmeState> {
++    let state = readme_state(task_dir);
++    if state != ReadmeState::Current {
++        let path = task_dir.join(README_FILE);
++        std::fs::write(&path, readme_text())
++            .map_err(|e| atm_common::Error::failed(format!("{}: {e}", path.shown())))?;
++    }
++    Ok(state)
++}
++
++/// `atm doctor`'s warning about the README in `task_dir`, when it is missing or out of date.
++#[must_use]
++pub fn readme_warning(task_dir: &Path) -> Option<String> {
++    let said = match readme_state(task_dir) {
++        ReadmeState::Current => return None,
++        ReadmeState::Missing => "is missing",
++        ReadmeState::Stale => "is out of date",
++    };
++    Some(format!(
++        "{}/{README_FILE} {said}: it tells agents to use atm through its skills (atm db migrate writes it)",
++        atm_common::TASK_DIR
++    ))
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/atm-db/src/jsongit/readme/tests.rs b/crates/atm-db/src/jsongit/readme/tests.rs
+new file mode 100644
+index 00000000..4c634dc0
+--- /dev/null
++++ b/crates/atm-db/src/jsongit/readme/tests.rs
+@@ -0,0 +1,78 @@
++//! The task folder's README: its text from the built-in skills, written when missing or out of date and left alone when
++//! current, and the doctor's warning for each.
++
++use atm_common::skills::SKILLS;
++use atm_common::test_dir::TestDir;
++
++use super::{README_FILE, ReadmeState, ensure_readme, readme_state, readme_text, readme_warning};
++
++#[test]
++fn the_text_says_the_files_are_atms_and_lists_every_skill_with_what_it_is_for() {
++    let text = readme_text();
++    assert!(text.starts_with("# This folder is atm's\n"));
++    assert!(text.contains("**Never read or edit them directly**"));
++    for skill in SKILLS {
++        assert!(
++            text.contains(&format!("- `{}`: {}\n", skill.name, skill.summary())),
++            "{}",
++            skill.name
++        );
++    }
++    assert!(text.contains("`atm docs`"));
++}
++
++#[test]
++fn it_is_written_when_missing_or_out_of_date_and_left_alone_when_current() {
++    let dir = TestDir::new();
++    let file = dir.path().join(README_FILE);
++    // (what is there, where it stood)
++    let cases = [
++        (None, ReadmeState::Missing),
++        (Some("an older atm's text".to_owned()), ReadmeState::Stale),
++        (Some(readme_text()), ReadmeState::Current),
++    ];
++    for (there, state) in cases {
++        match &there {
++            Some(text) => std::fs::write(&file, text).unwrap(),
++            None => drop(std::fs::remove_file(&file)),
++        }
++        assert_eq!(readme_state(dir.path()), state);
++        assert_eq!(ensure_readme(dir.path()).unwrap(), state);
++        assert_eq!(std::fs::read_to_string(&file).unwrap(), readme_text());
++        assert_eq!(readme_state(dir.path()), ReadmeState::Current);
++    }
++}
++
++#[test]
++fn a_readme_that_cant_be_written_is_an_error() {
++    let dir = TestDir::new();
++    let missing = dir.path().join("no-such-folder");
++    let error = ensure_readme(&missing).unwrap_err().to_string();
++    assert!(error.contains(README_FILE), "{error}");
++}
++
++#[test]
++fn the_doctor_warns_of_a_missing_or_stale_readme_only() {
++    let dir = TestDir::new();
++    let file = dir.path().join(README_FILE);
++    assert_eq!(
++        readme_warning(dir.path()).as_deref(),
++        Some(
++            ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills \
++             (atm db migrate writes it)"
++        )
++    );
++    std::fs::write(&file, "edited").unwrap();
++    assert!(
++        readme_warning(dir.path())
++            .unwrap()
++            .starts_with(".agentic-task-manager/README.md is out of date:")
++    );
++    // A folder where the file should be: neither readable nor missing
++    std::fs::remove_file(&file).unwrap();
++    std::fs::create_dir(&file).unwrap();
++    assert_eq!(readme_state(dir.path()), ReadmeState::Stale);
++    std::fs::remove_dir(&file).unwrap();
++    std::fs::write(&file, readme_text()).unwrap();
++    assert_eq!(readme_warning(dir.path()), None);
++}
+diff --git a/crates/atm-lib/src/check.rs b/crates/atm-lib/src/check.rs
+index cb2cdd9b..a224962c 100644
+--- a/crates/atm-lib/src/check.rs
++++ b/crates/atm-lib/src/check.rs
+@@ -230,6 +230,10 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
+             &file,
+             &project.config().unknown_keys(),
+         ));
++        // The README telling agents to use atm's skills (ATM-972)
++        warnings.extend(atm_db::jsongit::readme::readme_warning(
++            &root.join(atm_common::TASK_DIR),
++        ));
+     }
+     warnings.extend(crate::config::config_file_warnings(
+         project.environment().as_ref(),
+diff --git a/crates/atm-lib/src/check/tests.rs b/crates/atm-lib/src/check/tests.rs
+index 47612d46..413d2ce5 100644
+--- a/crates/atm-lib/src/check/tests.rs
++++ b/crates/atm-lib/src/check/tests.rs
+@@ -511,15 +511,21 @@ fn the_config_files_keys_atm_doesnt_know_are_named_the_projects_and_the_users()
+                 "{}: atm doesn't know the key vsc (a newer atm's, or a typo?) and ignores it",
+                 shown(&dir.path().join(atm_common::TASK_DIR).join("config"))
+             ),
++            // The task folder's README for agents, missing (ATM-972)
++            ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills \
++             (atm db migrate writes it)"
++                .to_owned(),
+             format!(
+                 "{}: atm doesn't know the keys future.key, stat.dir (a newer atm's, or a typo?) and ignores them",
+                 shown(&users)
+             ),
+         ]
+     );
+-    // A config file of the user's that can't be read is said too
++    // A config file of the user's that can't be read is said too; a current README isn't
+     std::fs::write(&users, "nonsense\n").unwrap();
++    atm_db::jsongit::readme::ensure_readme(&dir.path().join(atm_common::TASK_DIR)).unwrap();
+     let warnings = check_project(&project, false).unwrap().warnings;
++    assert_eq!(warnings.len(), 2, "{warnings:?}");
+     assert!(
+         warnings[1].ends_with("line 1: not `key = value`"),
+         "{warnings:?}"
+diff --git a/crates/atm-lib/src/maintenance.rs b/crates/atm-lib/src/maintenance.rs
+index 6615946a..1c7cc0f9 100644
+--- a/crates/atm-lib/src/maintenance.rs
++++ b/crates/atm-lib/src/maintenance.rs
+@@ -8,6 +8,8 @@ use std::sync::Arc;
+ use atm_common::{Clock, PathText, Processes, Result};
+ use atm_db::WorkspaceStore;
+ use atm_db::jsongit::paths::{DASHBOARD_FILE, Paths, find_paths, legacy_files};
++use atm_db::jsongit::readme;
++pub use atm_db::jsongit::readme::ReadmeState;
+ use atm_fs::git::Git;
+ use serde::Serialize;
+ 
+@@ -39,14 +41,17 @@ pub struct StoreSetup {
+     pub driver_registered: bool,
+     /// Whether `.gitattributes` gained the merge driver's line (staged).
+     pub gitattributes_added: bool,
++    /// Where the task folder's README stood before (written unless current, ATM-972); none without task data.
++    pub readme: Option<ReadmeState>,
+ }
+ 
+-impl From<atm_db::jsongit::setup::MergeDriverSetup> for StoreSetup {
+-    fn from(setup: atm_db::jsongit::setup::MergeDriverSetup) -> Self {
++impl StoreSetup {
++    fn of(setup: atm_db::jsongit::setup::MergeDriverSetup, readme: Option<ReadmeState>) -> Self {
+         Self {
+             git: setup.git,
+             driver_registered: setup.register,
+             gitattributes_added: setup.add_gitattributes,
++            readme,
+         }
+     }
+ }
+@@ -173,7 +178,17 @@ impl StoreMaintenance {
+     /// The task folder's checks, a `.gitattributes` that can't be written.
+     pub fn set_up(&self) -> Result<StoreSetup> {
+         let paths = self.paths()?;
+-        Ok(atm_db::jsongit::setup::set_up_merge_driver(&paths)?.into())
++        let driver = atm_db::jsongit::setup::set_up_merge_driver(&paths)?;
++        let readme = if paths.tasks.is_file() {
++            let state = readme::ensure_readme(&paths.dir)?;
++            if state != ReadmeState::Current {
++                atm_db::jsongit::setup::stage(&paths, &[&paths.dir.join(readme::README_FILE)]);
++            }
++            Some(state)
++        } else {
++            None
++        };
++        Ok(StoreSetup::of(driver, readme))
+     }
+ 
+     /// What [`StoreMaintenance::set_up`] would do now, changing nothing (`atm db init --dry-run`).
+@@ -182,7 +197,14 @@ impl StoreMaintenance {
+     /// The task folder's checks.
+     pub fn set_up_plan(&self) -> Result<StoreSetup> {
+         let paths = self.paths()?;
+-        Ok(atm_db::jsongit::setup::merge_driver_setup(&paths).into())
++        let readme = paths
++            .tasks
++            .is_file()
++            .then(|| readme::readme_state(&paths.dir));
++        Ok(StoreSetup::of(
++            atm_db::jsongit::setup::merge_driver_setup(&paths),
++            readme,
++        ))
+     }
+ 
+     /// `atm db migrate` (and `atm service`, before it shows a project): bring the task folder up to date. With the
+diff --git a/crates/atm-lib/src/maintenance/tests.rs b/crates/atm-lib/src/maintenance/tests.rs
+index 9417e9b4..e0f80e76 100644
+--- a/crates/atm-lib/src/maintenance/tests.rs
++++ b/crates/atm-lib/src/maintenance/tests.rs
+@@ -80,6 +80,7 @@ fn outside_git_the_setup_adds_no_merge_driver_and_plans_none() {
+         git: false,
+         driver_registered: false,
+         gitattributes_added: false,
++        readme: None,
+     };
+     assert_eq!(project(&dir).set_up_plan().unwrap(), none);
+     assert_eq!(project(&dir).set_up().unwrap(), none);
+diff --git a/crates/atm-lib/src/settings/init.rs b/crates/atm-lib/src/settings/init.rs
+index 75904a72..0052b658 100644
+--- a/crates/atm-lib/src/settings/init.rs
++++ b/crates/atm-lib/src/settings/init.rs
+@@ -146,6 +146,8 @@ pub struct ProjectSetup {
+     pub driver_registered: bool,
+     /// Whether `.gitattributes` gained the merge driver's line (staged).
+     pub gitattributes_added: bool,
++    /// Where the task folder's README stood before it was written (ATM-972); none without task data.
++    pub readme: Option<atm_db::jsongit::readme::ReadmeState>,
+ }
+ 
+ /// What [`set_up_project`] would do in a folder now, decided as it decides each step and changing nothing:
+@@ -198,10 +200,14 @@ pub fn plan_project_setup(
+     } else {
+         None
+     };
+-    let store = project
++    let mut store = project
+         .store_maintenance()
+         .ok_or_else(|| Error::Invalid("this project's store has no task files to maintain".into()))?
+         .set_up_plan()?;
++    if will_exist && store.readme.is_none() {
++        // The meta file makes the task data first, then the README goes beside it
++        store.readme = Some(atm_db::jsongit::readme::ReadmeState::Missing);
++    }
+     Ok(ProjectSetupPlan {
+         meta,
+         gives_id: will_exist && project_id.is_none(),
+@@ -248,6 +254,7 @@ pub fn set_up_project(
+         git: setup.git,
+         driver_registered: setup.driver_registered,
+         gitattributes_added: setup.gitattributes_added,
++        readme: setup.readme,
+     })
+ }
+ 
+diff --git a/docs/security-architecture.md b/docs/security-architecture.md
+index 1fe90779..016aece5 100644
+--- a/docs/security-architecture.md
++++ b/docs/security-architecture.md
+@@ -1919,6 +1919,18 @@ section, a deeper path or another case not), atm-db's
+ malformed, an unknown field, a method it doesn't take) and `the_customization_is_read_and_a_checked_put_names_the_revision_it_was_made_from`
+ (the token and origin checks), the app's `commands::customization` tests, `customization.spec.ts`.
+ 
++**The task folder's README (ATM-972).** A new task-folder file, `.agentic-task-manager/README.md`, tells whoever
++opens the folder (an agent above all) that its files are atm's and never read or edited directly, and lists atm's
++skills with what each is for, then `atm docs`. `atm db init` and `atm db migrate` write it (staged in git, never
++committed by atm) whenever its text isn't this atm's, and `atm doctor` warns when it is missing or out of date. Its
++text is atm's own, made from the skills built into the binary (each one's frontmatter `description`, up to its
++"Use when"); **atm never reads it back**, so what a clone's copy says (an edit, a merged change) can't steer atm or
++reach an agent through atm: the next migrate replaces it. It names no command to run but atm's own. Tests: atm-db's
++`readme` tests (the text, written when missing or stale and left when current, an unwritable folder, the doctor's
++warning), `migrate`'s `the_task_folders_readme_is_written_and_kept_up_to_date`, atm-common's
++`a_skills_summary_is_its_description_before_when_to_use_it`, atm-lib's `check` tests, and `db init`'s tests (its
++dry run announces the README too, ATM-971).
++
+ **Release 0.49.0 (the sprint Simple Multi-user & UI Simplifications, released by ATM-970).** The sprint's changes
+ record their invariants in the entries above as they landed. Together:
+ 
+diff --git a/tests/scripts/dry-run.test.mjs b/tests/scripts/dry-run.test.mjs
+index c5dbdd91..3c5f9fdb 100644
+--- a/tests/scripts/dry-run.test.mjs
++++ b/tests/scripts/dry-run.test.mjs
+@@ -89,6 +89,7 @@ const CASES = [
+   [
+     ['db', 'init'],
+     '[dry-run] would give this project a meta.id in tasks.json\n' +
++      '[dry-run] would write .agentic-task-manager/README.md\n' +
+       '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
+       '[dry-run] would add .agentic-task-manager/.gitattributes (staged)\n',
+   ],
+@@ -199,7 +200,8 @@ describe('atm db init --dry-run on a fresh clone', () => {
+     assert.equal(dry.code, 0, dry.stderr);
+     assert.equal(
+       dry.stdout,
+-      '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
++      '[dry-run] would write .agentic-task-manager/README.md\n' +
++        '[dry-run] would register the tasks.json merge driver (git config merge.atm)\n' +
+         "[dry-run] already in place: the project's meta.id (0123abcd), .gitattributes\n",
+     );
+     assert.deepEqual(snapshot(root), before);
+@@ -207,6 +209,7 @@ describe('atm db init --dry-run on a fresh clone', () => {
+     assert.equal(real.code, 0, real.stderr);
+     const done = JSON.parse(real.stdout);
+     assert.equal(done.project_id, null);
++    assert.equal(done.readme, 'missing');
+     assert.equal(done.driver_registered, true);
+     assert.equal(done.gitattributes_added, false);
+     // Now everything is in place
+@@ -214,7 +217,8 @@ describe('atm db init --dry-run on a fresh clone', () => {
+     assert.equal(
+       again.stdout,
+       '[dry-run] nothing to do\n' +
+-        "[dry-run] already in place: the project's meta.id (0123abcd), the merge driver in git config, .gitattributes\n",
++        "[dry-run] already in place: the project's meta.id (0123abcd), .agentic-task-manager/README.md, the merge " +
++        'driver in git config, .gitattributes\n',
+     );
+   });
+ });
+diff --git a/tests/scripts/scenarios/archive.json b/tests/scripts/scenarios/archive.json
+index fccdcb88..d9fc379a 100644
+--- a/tests/scripts/scenarios/archive.json
++++ b/tests/scripts/scenarios/archive.json
+@@ -635,7 +635,7 @@
+     "args": ["doctor"],
+     "expect": {
+       "exit": 1,
+-      "stdout": "error: T-1: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)\n"
++      "stdout": "error: T-1: in both tasks.json and the archive (atm db archive keeps the tasks.json copy)\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
+     }
+   },
+   {
+diff --git a/tests/scripts/scenarios/components.json b/tests/scripts/scenarios/components.json
+index ac375154..cb3b6abe 100644
+--- a/tests/scripts/scenarios/components.json
++++ b/tests/scripts/scenarios/components.json
+@@ -142,7 +142,7 @@
+     },
+     "args": ["doctor"],
+     "expect": {
+-      "stdout": "warning: T-1: its files match no component (meta.components' paths)\ntasks.json is fine (3 tasks, 1 warnings)\n"
++      "stdout": "warning: T-1: its files match no component (meta.components' paths)\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (3 tasks, 2 warnings)\n"
+     }
+   },
+   {
+diff --git a/tests/scripts/scenarios/edit.json b/tests/scripts/scenarios/edit.json
+index 0c551bb1..f7684570 100644
+--- a/tests/scripts/scenarios/edit.json
++++ b/tests/scripts/scenarios/edit.json
+@@ -270,7 +270,9 @@
+       }
+     },
+     "args": ["doctor"],
+-    "expect": { "stdout": "tasks.json is fine (2 tasks)\n" }
++    "expect": {
++      "stdout": "warning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (2 tasks, 1 warnings)\n"
++    }
+   },
+   {
+     "name": "check: errors and warnings, exit code 1",
+@@ -305,7 +307,7 @@
+     "args": ["doctor"],
+     "expect": {
+       "exit": 1,
+-      "stdout": "error: T-4: the ID is used by 2 tasks\nerror: T-2: the status 'waiting' is not one of the project's statuses\nerror: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is\nerror: T-2: 'labels' holds 'Bad Label', which atm can't read and leaves as it is\nerror: T-3: depends on T-404, which doesn't exist\nerror: dependency cycle: T-1 -> T-3 -> T-1\nwarning: T-2: the type 'spike' is not one of the project's types\nwarning: T-2: the priority 'P9' is not one of the project's priorities\n"
++      "stdout": "error: T-4: the ID is used by 2 tasks\nerror: T-2: the status 'waiting' is not one of the project's statuses\nerror: T-2: 'phase' holds 'zero', which atm can't read and leaves as it is\nerror: T-2: 'labels' holds 'Bad Label', which atm can't read and leaves as it is\nerror: T-3: depends on T-404, which doesn't exist\nerror: dependency cycle: T-1 -> T-3 -> T-1\nwarning: T-2: the type 'spike' is not one of the project's types\nwarning: T-2: the priority 'P9' is not one of the project's priorities\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
+     }
+   },
+   {
+@@ -321,7 +323,12 @@
+     "args": ["doctor", "--json"],
+     "expect": {
+       "exit": 1,
+-      "json": { "errors": ["meta.statuses needs at least one status of the kind 'active'"], "warnings": [] }
++      "json": {
++        "errors": ["meta.statuses needs at least one status of the kind 'active'"],
++        "warnings": [
++          ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)"
++        ]
++      }
+     }
+   },
+   {
+@@ -334,7 +341,9 @@
+       }
+     },
+     "args": ["doctor"],
+-    "expect": { "stdout": "tasks.json is fine (1 tasks)\n" }
++    "expect": {
++      "stdout": "warning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (1 tasks, 1 warnings)\n"
++    }
+   },
+   {
+     "name": "check --files: a finished task's files that don't exist are warnings",
+@@ -358,7 +367,7 @@
+     },
+     "args": ["doctor", "--files"],
+     "expect": {
+-      "stdout": "warning: T-1: the file src/gone.ts doesn't exist\ntasks.json is fine (2 tasks, 1 warnings)\n"
++      "stdout": "warning: T-1: the file src/gone.ts doesn't exist\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (2 tasks, 2 warnings)\n"
+     }
+   }
+ ]
+diff --git a/tests/scripts/scenarios/finish-times.json b/tests/scripts/scenarios/finish-times.json
+index a3714a51..320c79d5 100644
+--- a/tests/scripts/scenarios/finish-times.json
++++ b/tests/scripts/scenarios/finish-times.json
+@@ -54,7 +54,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Filled in the finish time of 3 finished tasks that had none, from the last update (completed_at/skipped_at).\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nFilled in the finish time of 3 finished tasks that had none, from the last update (completed_at/skipped_at).\n",
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+           "tasks": [
+diff --git a/tests/scripts/scenarios/migrate-phases.json b/tests/scripts/scenarios/migrate-phases.json
+index 271003b7..e6650f86 100644
+--- a/tests/scripts/scenarios/migrate-phases.json
++++ b/tests/scripts/scenarios/migrate-phases.json
+@@ -73,7 +73,7 @@
+     "args": ["db", "migrate"],
+     "env": { "ATM_NOW": "2026-02-01T00:00:00Z" },
+     "expect": {
+-      "stdout": "Phases are now sprints: turned 4 phases into sprints (staged, not committed).\nClosed (all their tasks finished): Foundations.\nPlanned: Phase 1, Foundations (phase 2), Later.\nNone is active yet: plan one with /atm-plan-sprint.\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills (staged, not committed).\nPhases are now sprints: turned 4 phases into sprints (staged, not committed).\nClosed (all their tasks finished): Foundations.\nPlanned: Phase 1, Foundations (phase 2), Later.\nNone is active yet: plan one with /atm-plan-sprint.\n",
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+           "meta": {
+@@ -160,7 +160,11 @@
+         }
+       },
+       "git": {
+-        "staged": ["M .agentic-task-manager/tasks.json", "M .agentic-task-manager/tasks-archive.json"]
++        "staged": [
++          "M .agentic-task-manager/tasks.json",
++          "M .agentic-task-manager/tasks-archive.json",
++          "A .agentic-task-manager/README.md"
++        ]
+       }
+     }
+   },
+@@ -188,6 +192,7 @@
+         "warning": null,
+         "gitignore_updated": true,
+         "config_created": { "staged": false },
++        "readme": { "was": "missing", "staged": false },
+         "merge_driver_updated": false,
+         "cleaned_up": null,
+         "finish_times_filled": 0,
+@@ -264,7 +269,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Moved the tasks' phases to their sprints (staged, not committed).\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nMoved the tasks' phases to their sprints (staged, not committed).\n",
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+           "meta": {
+@@ -302,7 +307,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Nothing to migrate.\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+           "tasks": [{ "id": "T-1", "status": "todo" }]
+diff --git a/tests/scripts/scenarios/migrate.json b/tests/scripts/scenarios/migrate.json
+index 953f987e..d9a2be10 100644
+--- a/tests/scripts/scenarios/migrate.json
++++ b/tests/scripts/scenarios/migrate.json
+@@ -16,7 +16,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed); removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
++      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json (staged with git mv, not committed); removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills (staged, not committed).\n",
+       "files": {
+         "docs/tasks.json": false,
+         "docs/tasks-dashboard.html": false,
+@@ -39,6 +39,7 @@
+           "D docs/tasks-dashboard.html",
+           "A .agentic-task-manager/.gitignore",
+           "A .agentic-task-manager/config",
++          "A .agentic-task-manager/README.md",
+           "A .agentic-task-manager/.gitattributes"
+         ]
+       }
+@@ -67,6 +68,7 @@
+         "warning": null,
+         "gitignore_updated": true,
+         "config_created": { "staged": true },
++        "readme": { "was": "missing", "staged": true },
+         "merge_driver_updated": true,
+         "cleaned_up": null,
+         "finish_times_filled": 0,
+@@ -90,7 +92,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Moved tasks.json to .agentic-task-manager/tasks.json.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
++      "stdout": "Moved tasks.json to .agentic-task-manager/tasks.json.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills (staged, not committed).\n",
+       "files": {
+         "tasks.json": false,
+         ".agentic-task-manager/tasks.json": {
+@@ -102,6 +104,7 @@
+         "staged": [
+           "A .agentic-task-manager/.gitignore",
+           "A .agentic-task-manager/config",
++          "A .agentic-task-manager/README.md",
+           "A .agentic-task-manager/.gitattributes"
+         ]
+       }
+@@ -120,7 +123,7 @@
+     "cwd": "docs",
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json; removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults.\n",
++      "stdout": "Moved docs/tasks.json to .agentic-task-manager/tasks.json; removed docs/tasks-dashboard.html (the dashboard now comes with atm: /atm-serve).\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults.\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
+       "files": {
+         "docs/tasks.json": false,
+         "docs/tasks-dashboard.html": false,
+@@ -147,7 +150,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "warning: both docs/tasks.json and .agentic-task-manager/tasks.json exist; using .agentic-task-manager/tasks.json. Remove the old file when you no longer need it.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\n",
++      "stdout": "warning: both docs/tasks.json and .agentic-task-manager/tasks.json exist; using .agentic-task-manager/tasks.json. Remove the old file when you no longer need it.\nWrote .agentic-task-manager/config, this project's atm configuration: its store and version control, the defaults (staged, not committed).\nWrote .agentic-task-manager/README.md, which tells agents to use atm through its skills (staged, not committed).\n",
+       "files": {
+         "docs/tasks.json": {
+           "tasks": ["old"]
+@@ -160,13 +163,14 @@
+         "staged": [
+           "A .agentic-task-manager/.gitignore",
+           "A .agentic-task-manager/config",
++          "A .agentic-task-manager/README.md",
+           "A .agentic-task-manager/.gitattributes"
+         ]
+       }
+     }
+   },
+   {
+-    "name": "already set up: nothing to do, files untouched",
++    "name": "set up by an older atm: only the README is written, the other files untouched",
+     "setup": {
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+@@ -178,7 +182,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Nothing to migrate.\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
+       "files": {
+         ".agentic-task-manager/.gitignore": "tasks-dashboard.html\n.server.json\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n",
+         ".agentic-task-manager/config": "# mine\nvcs = git\n",
+@@ -199,7 +203,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Nothing to migrate.\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
+       "files": {
+         ".agentic-task-manager/.gitignore": "notes.txt\n.server.json\ntasks-dashboard.html\n.server.log\nclaims.json\nclaims-store.json\n.lock/\n"
+       }
+@@ -219,7 +223,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Removed this project's old dashboard files: one dashboard for all your projects now comes with atm (/atm-serve).\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nRemoved this project's old dashboard files: one dashboard for all your projects now comes with atm (/atm-serve).\n",
+       "files": {
+         ".agentic-task-manager/tasks-dashboard.html": false
+       }
+@@ -250,6 +254,7 @@
+         "warning": null,
+         "gitignore_updated": false,
+         "config_created": false,
++        "readme": { "was": "missing", "staged": false },
+         "merge_driver_updated": false,
+         "cleaned_up": { "dashboard": false, "server": null },
+         "finish_times_filled": 0,
+diff --git a/tests/scripts/scenarios/projects.json b/tests/scripts/scenarios/projects.json
+index c5b7b038..d50f2c44 100644
+--- a/tests/scripts/scenarios/projects.json
++++ b/tests/scripts/scenarios/projects.json
+@@ -76,7 +76,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Nothing to migrate.\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n",
+       "files": { ".atm-home/workspaces/default.json": true }
+     }
+   },
+diff --git a/tests/scripts/scenarios/releases.json b/tests/scripts/scenarios/releases.json
+index 651d35d1..107b5f96 100644
+--- a/tests/scripts/scenarios/releases.json
++++ b/tests/scripts/scenarios/releases.json
+@@ -582,7 +582,7 @@
+     "args": ["doctor"],
+     "expect": {
+       "exit": 1,
+-      "stdout": "error: T-1: the release '2.0' is not one of meta.releases\nerror: the sprint 'A': the release '1.0' is not one of meta.releases\n"
++      "stdout": "error: T-1: the release '2.0' is not one of meta.releases\nerror: the sprint 'A': the release '1.0' is not one of meta.releases\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
+     }
+   },
+   {
+diff --git a/tests/scripts/scenarios/resolution.json b/tests/scripts/scenarios/resolution.json
+index 703721ab..a6453fb8 100644
+--- a/tests/scripts/scenarios/resolution.json
++++ b/tests/scripts/scenarios/resolution.json
+@@ -222,7 +222,7 @@
+     "args": ["doctor"],
+     "expect": {
+       "exit": 1,
+-      "stdout": "error: T-1: has a resolution (obsolete) but isn't done or skipped\nerror: T-2: 'resolution' holds 'finished', which atm can't read and leaves as it is\nerror: T-3: duplicate_of needs the resolution duplicate\nerror: T-3: duplicate_of 'T-9' isn't another task\nerror: T-4: related to T-4, which isn't another task\nerror: T-4: related to T-8, which isn't another task\n"
++      "stdout": "error: T-1: has a resolution (obsolete) but isn't done or skipped\nerror: T-2: 'resolution' holds 'finished', which atm can't read and leaves as it is\nerror: T-3: duplicate_of needs the resolution duplicate\nerror: T-3: duplicate_of 'T-9' isn't another task\nerror: T-4: related to T-4, which isn't another task\nerror: T-4: related to T-8, which isn't another task\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
+     }
+   },
+   {
+diff --git a/tests/scripts/scenarios/security.json b/tests/scripts/scenarios/security.json
+index 5ad2989f..b5be1521 100644
+--- a/tests/scripts/scenarios/security.json
++++ b/tests/scripts/scenarios/security.json
+@@ -120,7 +120,9 @@
+       "exit": 1,
+       "json": {
+         "errors": ["task #2: 'id' holds 'T-2$(x)', which atm can't read and leaves as it is"],
+-        "warnings": []
++        "warnings": [
++          ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)"
++        ]
+       }
+     }
+   }
+diff --git a/tests/scripts/scenarios/sprints.json b/tests/scripts/scenarios/sprints.json
+index 80b15520..0b9d3b52 100644
+--- a/tests/scripts/scenarios/sprints.json
++++ b/tests/scripts/scenarios/sprints.json
+@@ -21,7 +21,9 @@
+       }
+     },
+     "args": ["doctor"],
+-    "expect": { "stdout": "tasks.json is fine (1 tasks)\n" }
++    "expect": {
++      "stdout": "warning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\ntasks.json is fine (1 tasks, 1 warnings)\n"
++    }
+   },
+   {
+     "name": "only one sprint can be active",
+@@ -67,7 +69,7 @@
+     "args": ["doctor"],
+     "expect": {
+       "exit": 1,
+-      "stdout": "error: the sprint 'Themes': 'state' holds 'finished', which atm can't read and leaves as it is\n"
++      "stdout": "error: the sprint 'Themes': 'state' holds 'finished', which atm can't read and leaves as it is\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
+     }
+   },
+   {
+@@ -83,7 +85,7 @@
+     "args": ["doctor"],
+     "expect": {
+       "exit": 1,
+-      "stdout": "error: the sprint 'Themes': 'due' holds 'next week', which atm can't read and leaves as it is\n"
++      "stdout": "error: the sprint 'Themes': 'due' holds 'next week', which atm can't read and leaves as it is\nwarning: .agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)\n"
+     }
+   },
+   {
+@@ -292,7 +294,8 @@
+       "json": {
+         "errors": [],
+         "warnings": [
+-          "T-1: todo in the closed sprint 'Old', where the loop won't take it: atm sprint move T-1 --to backlog (or --to active)"
++          "T-1: todo in the closed sprint 'Old', where the loop won't take it: atm sprint move T-1 --to backlog (or --to active)",
++          ".agentic-task-manager/README.md is missing: it tells agents to use atm through its skills (atm db migrate writes it)"
+         ]
+       }
+     }
+diff --git a/tests/scripts/scenarios/with-user.json b/tests/scripts/scenarios/with-user.json
+index dd858b79..70c45a4f 100644
+--- a/tests/scripts/scenarios/with-user.json
++++ b/tests/scripts/scenarios/with-user.json
+@@ -74,7 +74,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Gave 1 task labeled interactive `with: user` (done together with you; unattended loops skip them).\nMoved the label interactive to `with: user` on 2 tasks, finished ones too: `with: user` alone says the work was done with you.\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nGave 1 task labeled interactive `with: user` (done together with you; unattended loops skip them).\nMoved the label interactive to `with: user` on 2 tasks, finished ones too: `with: user` alone says the work was done with you.\n",
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+           "meta": { "migrations": ["interactive-label", "interactive-label-moved"] },
+@@ -101,7 +101,7 @@
+     },
+     "args": ["db", "migrate"],
+     "expect": {
+-      "stdout": "Moved the label interactive to `with: user` on 1 task, finished ones too: `with: user` alone says the work was done with you.\n",
++      "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\nMoved the label interactive to `with: user` on 1 task, finished ones too: `with: user` alone says the work was done with you.\n",
+       "files": {
+         ".agentic-task-manager/tasks.json": {
+           "meta": { "migrations": ["interactive-label", "interactive-label-moved"] },
+@@ -123,6 +123,6 @@
+       }
+     },
+     "args": ["db", "migrate"],
+-    "expect": { "stdout": "Nothing to migrate.\n" }
++    "expect": { "stdout": "Wrote .agentic-task-manager/README.md, which tells agents to use atm through its skills.\n" }
+   }
+ ]
