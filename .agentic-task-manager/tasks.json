@@ -16773,14 +16773,14 @@
       "description": "Reported by FIG's agent with atm 0.48.0, on a fresh clone whose `tasks.json` already had a `meta.id`. `atm db init --dry-run` said it would give `tasks.json` a `meta.id` and register the merge driver. The real run only registered the merge driver, and said `.gitattributes` was already set.\n\n## Change\n- The dry run decides each step the same way the real run does.\n- It lists only the steps that would change something.\n- It names what is already in place: the `meta.id` and `.gitattributes`.\n\n## Tests\nOne table-driven test in `crates/atm-cli/src/commands/db/tests.rs`. For each starting state (fresh; a `meta.id`; `.gitattributes` set; both), it runs the dry run and then the real run on the same folder. It checks that the steps the dry run announced are the ones the real run took.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands/db.rs",
         "crates/atm-cli/src/commands/db/tests.rs"
       ],
       "created_at": "2026-12-12T09:39:15Z",
-      "updated_at": "2026-12-13T08:42:26Z",
+      "updated_at": "2026-12-13T08:48:42Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 971,
@@ -16799,7 +16799,24 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "a7d1e4cf0cbaba77d807f78ae580d8928da3db41",
+      "code_reviews": [
+        {
+          "id": "01a26e97-0dcc-7122-a0af-11d85c8cb6fe",
+          "ref": "CR-361"
+        }
+      ],
+      "review_requested_at": "2026-12-13T08:48:42Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T08:48:42Z",
+          "kind": "review",
+          "text": "CR-361: atm db init --dry-run says what the real run would do",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a269a1-4a6f-7334-a8a8-f7c358bd4dc7",
