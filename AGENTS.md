@@ -225,9 +225,10 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
 - **Screenshots** (`visual.spec.ts`) have **Linux baselines only**, made and checked in the pinned Playwright
   container, the same as CI's; on macOS the tests skip. With Docker running: `pnpm run test:e2e:visual` compares,
   `pnpm run test:e2e:visual:update` regenerates the changed ones (delete a baseline whose test is gone). Both first
-  build a Linux atm for the fixture (`pnpm run build:atm-linux`: the official `rust` image at the pinned toolchain,
-  pinned by digest, into `target/linux/`; the Playwright container runs it as `ATM_E2E_BIN`), as CI's e2e job runs its
-  `atm-linux` build; bump that image's digest with the toolchain (T-485). They are of
+  build a Linux atm for the fixture (`pnpm run build:atm-linux`: the official `rust:1-bullseye` image, pinned by
+  digest, Debian 11's glibc 2.31, atm's floor on Linux (ATM-578), its rustup installing the pinned toolchain, into
+  `target/linux/`; the Playwright container runs it as `ATM_E2E_BIN`), as CI's e2e job builds its `atm-linux` and the
+  release its Linux archives, in the same image (`ci-workflow.test.ts` checks). They are of
   parts (a panel, a menu, a card, a theme's Kanban column) rather than whole pages, so one change touches few; a
   few dozen differing pixels pass (anti-aliasing), a real change doesn't.
 - A test that waits in real time is a slow test: the tests reduce motion (`reducedMotion`), so scrolls and fits are

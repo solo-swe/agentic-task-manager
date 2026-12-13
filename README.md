@@ -190,8 +190,8 @@ for all your projects: each one appears in it as soon as atm runs there.
   `~/.agents/skills`)
 - `git`, for the project's history (atm runs it for commits and merges)
 
-The `atm` command is released for macOS (Apple silicon, Intel), Linux (x86_64, arm64; glibc 2.35 or later, Ubuntu
-22.04's) and Windows (x86_64). Every [release](https://github.com/solo-swe/agentic-task-manager/releases) has an
+The `atm` command is released for macOS (Apple silicon, Intel), Linux (x86_64, arm64; glibc 2.31 or later: Ubuntu
+20.04, Debian 11 and newer) and Windows (x86_64). Every [release](https://github.com/solo-swe/agentic-task-manager/releases) has an
 archive per platform (`atm-<version>-<target>.tar.gz`, `.zip` for Windows) and `SHA256SUMS`. The app is released for
 macOS only so far: on Linux and Windows you build it yourself
 ([The Agentic Task Manager app](#the-agentic-task-manager-app)).
@@ -221,7 +221,7 @@ tar -xzf atm-<version>-aarch64-apple-darwin.tar.gz -C ~/.local/bin
 
 Download your machine's archive and `SHA256SUMS` from the
 [releases](https://github.com/solo-swe/agentic-task-manager/releases): `x86_64-unknown-linux-gnu`, or
-`aarch64-unknown-linux-gnu` on arm64 (glibc 2.35 or later). Check it, and unpack `atm` into a folder on your PATH:
+`aarch64-unknown-linux-gnu` on arm64 (glibc 2.31 or later). Check it, and unpack `atm` into a folder on your PATH:
 
 ```bash
 VERSION=0.49.0                    # the latest release's version
@@ -238,7 +238,7 @@ tar -xzf atm-$VERSION-$TARGET.tar.gz -C ~/.local/bin
 instead. A new version is a new download, unpacked over the old one.
 
 With [Homebrew](https://brew.sh) on Linux, `brew install solo-swe/tap/atm` installs it too, and `brew upgrade`
-updates it. For a machine without glibc 2.35 (an older distribution, or musl), build it
+updates it. For a machine without glibc 2.31 (an older distribution, or musl), build it
 [from source](#from-source).
 
 ### Windows

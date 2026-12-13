@@ -226,6 +226,24 @@ describe('release workflows (I18, I19; T-452)', () => {
     expect(sign).toMatch(/universal-apple-darwin 2>&1 \| tee "\$RUNNER_TEMP\/bundle\.log"/);
     expect(sign).toMatch(/if grep -q 'Compiling ' "\$RUNNER_TEMP\/bundle\.log"; then\n(.*\n){0,3} {12}exit 1/);
   });
+
+  // ATM-578: glibc 2.31 is atm's floor on Linux. The release's Linux builds, CI's e2e binary and build:atm-linux (the
+  // screenshots' atm) are built in one image, Debian 11's, pinned by digest, whatever the runner's Ubuntu
+  it('every Linux build runs in the one pinned Debian 11 image (glibc 2.31)', () => {
+    const image = /rust:1-bullseye@sha256:[0-9a-f]{64}/;
+    const pinned = (text: string) => [...text.matchAll(new RegExp(image, 'g'))].map((m) => m[0]);
+    const releaseImages = [...release.matchAll(/target: ([\w-]+linux-gnu), container: "([^"]+)"/g)];
+    expect(releaseImages.map((m) => m[1])).toEqual(['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu']);
+    const build = jobsOf(release).find((j) => j.startsWith('build:'))!;
+    expect(build).toMatch(/^ {4}container: \$\{\{ matrix\.container \}\}$/m);
+    const ciJob = workflow.slice(workflow.indexOf('\n  atm-linux:'), workflow.indexOf('\n  e2e:'));
+    const script = JSON.parse(read('../../dashboard/package.json')).scripts['build:atm-linux'] as string;
+    const all = [...releaseImages.map((m) => m[2]), ...pinned(ciJob), ...pinned(script)];
+    expect(all).toHaveLength(4);
+    for (const one of all) expect(one).toMatch(image);
+    expect(new Set(all).size).toBe(1);
+    expect(release + ciJob).not.toMatch(/ubuntu-22\.04/);
+  });
 });
 
 describe('Dependabot (I19, T-275)', () => {

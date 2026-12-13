@@ -45,11 +45,16 @@ jobs:
           # Runners pinned by version, as CI's are (A11)
           - { os: macos-15, target: aarch64-apple-darwin }
           - { os: macos-15, target: x86_64-apple-darwin }
-          # The oldest supported Ubuntu, so the binary runs on systems with an older glibc too
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          # Linux: built in Debian 11 (glibc 2.31, the floor atm supports: ATM-578), whatever the runner's Ubuntu, so
+          # the binary runs on Ubuntu 20.04, Debian 11 and newer. The official rust image's bullseye variant, pinned by
+          # digest (it stopped being updated with Debian 11's support, in August 2026: a build image only); rustup in
+          # it installs the toolchain rust-toolchain.toml pins. CI's e2e binary and build:atm-linux use the same one
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, container: "rust:1-bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, container: "rust:1-bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9" }
           - { os: windows-2025, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
+    # None on macOS and Windows: their builds run on the runner itself
+    container: ${{ matrix.container }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

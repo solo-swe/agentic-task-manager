@@ -147,11 +147,13 @@ jobs:
       - run: cargo install cargo-deny --locked --version 0.20.2
       - run: cargo deny check
 
-  # The binary the e2e job's fixture runs (its task views and summaries are atm's own): built on the oldest Ubuntu the
-  # release supports, so it runs in the Playwright image too
+  # The binary the e2e job's fixture runs (its task views and summaries are atm's own): built as the release's Linux
+  # builds are, in Debian 11 (glibc 2.31, ATM-578), so it runs in the Playwright image too, and as build:atm-linux
+  # builds the screenshots' atm locally. rustup in the image installs the toolchain rust-toolchain.toml pins
   atm-linux:
     name: atm for the e2e suite
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    container: rust:1-bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9
     defaults:
       run:
         working-directory: .
