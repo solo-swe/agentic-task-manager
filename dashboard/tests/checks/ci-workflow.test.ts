@@ -71,7 +71,11 @@ describe('when CI runs, and what a run reports (ATM-993)', () => {
 
   it('the Rust tests run under a pinned cargo-nextest that doesn’t stop at the first failure', () => {
     expect(lines.filter((line) => /run: .*cargo test(?! --doc)/.test(line))).toEqual([]);
-    expect(workflow).toMatch(/^ {6}- run: cargo install cargo-nextest --locked --version \d+\.\d+\.\d+$/m);
+    // Its published binary at a pinned version, checksum-checked by the action, never compiled (ATM-1000)
+    expect(workflow).toMatch(
+      /^ {6}- uses: taiki-e\/install-action@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}tool: cargo-nextest@\d+\.\d+\.\d+\n {10}fallback: none$/m,
+    );
+    expect(lines.filter((line) => /cargo install cargo-nextest/.test(line))).toEqual([]);
     expect(workflow).toMatch(/^ {6}- run: cargo nextest run --workspace --locked --no-fail-fast$/m);
   });
 });

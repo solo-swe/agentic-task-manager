@@ -1931,6 +1931,14 @@ warning), `migrate`'s `the_task_folders_readme_is_written_and_kept_up_to_date`, 
 `a_skills_summary_is_its_description_before_when_to_use_it`, atm-lib's `check` tests, and `db init`'s tests (its
 dry run announces the README too, ATM-971).
 
+**cargo-nextest installed pre-built (ATM-1000).** CI's Rust jobs no longer compile cargo-nextest from crates.io: a new
+third-party action, `taiki-e/install-action`, pinned by commit SHA like every action (I19, Dependabot proposes its
+updates), downloads nextest's published release binary at the pinned version and checks it against the SHA-256 in the
+action's own manifest at that commit before running it; `fallback: none`, so a version or platform the manifest lacks
+fails the job instead of building from source. The token stays read-only and no secret is passed to it; the binary only
+runs the tests, as the compiled one did. Tests: `ci-workflow.test.ts` (the action pinned, the version pinned, no
+fallback, no `cargo install cargo-nextest`).
+
 **Release 0.49.0 (the sprint Simple Multi-user & UI Simplifications, released by ATM-970).** The sprint's changes
 record their invariants in the entries above as they landed. Together:
 
