@@ -55,6 +55,8 @@ pub mod subscription;
 pub mod task;
 #[cfg(any(test, feature = "test-dir"))]
 pub mod test_dir;
+#[cfg(any(test, feature = "test-dir"))]
+pub mod test_path;
 mod time;
 pub mod timings;
 pub mod vocabulary;

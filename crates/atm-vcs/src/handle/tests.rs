@@ -21,7 +21,10 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(!handle.in_repository());
     assert_eq!(handle.shown_folder(), None);
     assert!(handle.submodule_at("lib").is_none());
-    assert_eq!(handle.submodule_containing(Path::new("/repo/lib")), None);
+    assert_eq!(
+        handle.submodule_containing(&atm_common::test_path::absolute("repo/lib")),
+        None
+    );
     assert!(handle.in_submodule("lib/a.md").is_none());
     assert_eq!(handle.submodule_of(&file), None);
     assert_eq!(handle.file_stamp(&file), None);

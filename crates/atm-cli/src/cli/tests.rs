@@ -3,8 +3,6 @@
 //! parse error and an error are reported, and the claims renewed and the reminder given around a command, in a folder
 //! in memory (ATM-927). The process itself (its arguments, current folder, exit code and stack) is the CLI suite's.
 
-use std::path::Path;
-
 use serde_json::json;
 
 use super::*;
@@ -296,7 +294,7 @@ fn an_agents_session_is_refused_a_persons_name() {
             atm_common::FakeEnvironment::of(&[("CLAUDE_CODE_SESSION_ID", "abc")]),
         );
     let mut f = commands::WorkingFolder::with(
-        Path::new("/no/project/here"),
+        crate::commands::test_project::nowhere_folder(),
         memory.runtime(),
         memory.open("p1"),
     );
@@ -313,7 +311,7 @@ fn an_agents_session_is_refused_a_persons_name() {
 fn only_an_agent_with_something_to_watch_is_reminded() {
     let memory = atm_lib::runtime::MemoryRuntime::of(atm_lib::MemoryStore::without_data());
     let mut as_person = commands::WorkingFolder::with(
-        Path::new("/no/project/here"),
+        crate::commands::test_project::nowhere_folder(),
         memory.runtime(),
         memory.open("p1").with_actor(Some("Hakan".into())),
     );
@@ -369,7 +367,7 @@ fn a_server_whose_configuration_cant_be_loaded_ends_with_1() {
             atm_common::FakeEnvironment::of(&[("ATM_WORKSPACES_STORE", "cloud")]),
         );
     let mut f = commands::WorkingFolder::with(
-        Path::new("/no/project/here"),
+        crate::commands::test_project::nowhere_folder(),
         memory.runtime(),
         memory.open("p1"),
     );

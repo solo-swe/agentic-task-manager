@@ -9,6 +9,7 @@ use super::{
     APP_ID, absolute, expand, in_home_of, keyed_file_name, legacy_folder_of, platform_state_dir,
     state_dir_in,
 };
+use crate::test_path::{absolute as made_up, absolute_text as made_up_text};
 use crate::{Environment, FakeEnvironment};
 
 #[test]
@@ -32,7 +33,7 @@ impl Environment for Platform {
         None
     }
     fn data_folder(&self) -> Option<std::path::PathBuf> {
-        Some("/data".into())
+        Some(made_up("data"))
     }
     fn platform_home_folder(&self) -> Option<std::path::PathBuf> {
         None
@@ -42,16 +43,13 @@ impl Environment for Platform {
 /// The platform's data folder's, else the home folder's, else `~/…` as written: named by the identifier
 #[test]
 fn the_platforms_state_folder_is_named_by_the_identifier_in_its_folder() {
-    assert_eq!(
-        platform_state_dir(&Platform),
-        Path::new("/data").join(APP_ID)
-    );
+    assert_eq!(platform_state_dir(&Platform), made_up("data").join(APP_ID));
     assert_eq!(Platform.var("HOME"), None);
     assert_eq!(Platform.config_folder(), None);
     assert_eq!(Platform.platform_home_folder(), None);
     assert_eq!(
-        platform_state_dir(&FakeEnvironment::of(&[("HOME", "/home/ana")])),
-        Path::new("/home/ana").join(APP_ID)
+        platform_state_dir(&FakeEnvironment::of(&[("HOME", &made_up_text("home/ana"))])),
+        made_up("home/ana").join(APP_ID)
     );
     assert_eq!(
         platform_state_dir(&FakeEnvironment::default()),
@@ -63,32 +61,28 @@ fn the_platforms_state_folder_is_named_by_the_identifier_in_its_folder() {
 /// `~/<rest>` in the home folder; written as it is without one
 #[test]
 fn a_path_in_home_is_in_the_home_folder_if_there_is_one() {
-    assert_eq!(
-        in_home_of(Some(Path::new("/home/ana")), ".x/y"),
-        Path::new("/home/ana/.x/y")
-    );
+    let home = made_up("home/ana");
+    assert_eq!(in_home_of(Some(&home), ".x/y"), home.join(".x/y"));
     assert_eq!(in_home_of(None, ".x/y"), Path::new("~/.x/y"));
-    assert_eq!(
-        expand(Path::new("~/st"), Some(Path::new("/home/ana"))),
-        Path::new("/home/ana/st")
-    );
+    assert_eq!(expand(Path::new("~/st"), Some(&home)), home.join("st"));
     assert_eq!(expand(Path::new("~/st"), None), Path::new("~/st"));
-    assert_eq!(
-        expand(Path::new("st/~"), Some(Path::new("/home/ana"))),
-        Path::new("st/~")
-    );
+    assert_eq!(expand(Path::new("st/~"), Some(&home)), Path::new("st/~"));
 }
 
 #[test]
 fn the_state_folder_is_the_one_its_environment_sets_first() {
     let set = |vars: &[(&str, &str)]| state_dir_in(&FakeEnvironment::of(vars));
+    let (state, older) = (made_up_text("s/atm"), made_up_text("h/atm"));
     assert_eq!(
-        set(&[("ATM_STATE_DIR", "/s/atm"), ("ATM_HOME", "/h/atm")]),
-        Path::new("/s/atm")
+        set(&[
+            ("ATM_STATE_DIR", state.as_str()),
+            ("ATM_HOME", older.as_str())
+        ]),
+        made_up("s/atm")
     );
     assert_eq!(
-        set(&[("ATM_HOME", "/h/atm")]),
-        Path::new("/h/atm"),
+        set(&[("ATM_HOME", older.as_str())]),
+        made_up("h/atm"),
         "its older name"
     );
     assert!(
@@ -107,14 +101,13 @@ fn the_state_folder_is_the_one_its_environment_sets_first() {
 /// Another folder is told apart by its path alone, so nothing is read
 #[test]
 fn only_the_platforms_state_folder_has_a_legacy_folder() {
-    let env = FakeEnvironment::of(&[("HOME", "/nowhere/home")]);
-    assert_eq!(
-        legacy_folder_of(Path::new("/nowhere/other-home"), &env),
-        None
-    );
+    let home = made_up_text("nowhere/home");
+    let env = FakeEnvironment::of(&[("HOME", &home)]);
+    assert_eq!(legacy_folder_of(&made_up("nowhere/other-home"), &env), None);
     assert_eq!(legacy_folder_of(Path::new("relative"), &env), None);
-    let platform = Path::new("/nowhere/home").join(APP_ID);
-    let overridden = FakeEnvironment::of(&[("HOME", "/nowhere/home"), ("ATM_HOME", "/elsewhere")]);
+    let platform = made_up("nowhere/home").join(APP_ID);
+    let overridden =
+        FakeEnvironment::of(&[("HOME", &home), ("ATM_HOME", &made_up_text("elsewhere"))]);
     assert_eq!(legacy_folder_of(&platform, &overridden), None);
     assert_eq!(
         legacy_folder_of(&Path::new("~").join(APP_ID), &FakeEnvironment::default()),

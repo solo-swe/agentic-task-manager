@@ -79,14 +79,17 @@ fn parameters_are_values_too_and_their_keys_checked() {
 #[test]
 fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
     let dir = Scratch::new();
+    // Absolute on every platform (a drive on Windows: ATM-994)
+    let absolute = crate::test_path::absolute_text("abs");
     let file = dir.with_file(
         "conf/atm.conf",
-        "state.dir = state\nhome.dir = ~/x\nabs = /abs\n",
+        &format!("state.dir = state\nhome.dir = ~/x\nabs = {absolute}\n"),
     );
     let named = FakeEnvironment::of(&[("ATM_CONFIG", file.to_str().unwrap())]);
     let config = ConfigFile::read_in(&named).unwrap();
     assert_eq!(config.file.as_deref(), Some(file.as_path()));
-    let home = Path::new("/home/ana");
+    let home = crate::test_path::absolute("home/ana");
+    let home = home.as_path();
     assert_eq!(
         config.path("state.dir", Some(home)),
         Some(dir.join("conf/state")),
@@ -94,7 +97,7 @@ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
     );
     assert_eq!(
         config.path("abs", Some(home)).as_deref(),
-        Some(Path::new("/abs"))
+        Some(Path::new(&absolute))
     );
     assert_eq!(config.path("home.dir", Some(home)), Some(home.join("x")));
     assert_eq!(

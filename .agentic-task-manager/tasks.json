@@ -17589,13 +17589,13 @@
       "description": "CR-348 mechanism A (`docs/windows-macos-failures.md` §4, §7.2). Unit tests that use fakes made up Unix paths (`/repo`, `/home/ana`, `/work/main`); Windows doesn't count them as absolute.\n\n## Change\n- A helper in atm-common's test support that gives a fake folder absolute on the platform running the test, not on the disk (`/repo` on Unix, `C:\\repo` on Windows), and one for a path under it. Where a test needs a real folder, `TestDir` (already resolved, so macOS's `/var` link and Windows' `RUNNER~1` short name compare right).\n- Every made-up path a test uses as a real path (handed to code that checks `is_absolute`, joins, resolves or compares it) moves to the helper: `Path::new(\"/…\")`, `PathBuf::from(\"/…\")` and strings given to `FakeEnvironment` or the scripted git. Literals that are only text (an id, a URL path) stay.\n- Expected text built from such a path uses what atm shows for it (`pathtext::shown`).\n\n## Check\nThe Windows CI run (with new-1) passes these crates' unit tests; Linux and macOS stay green.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "crates/atm-common/src/test_support/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:17:19Z",
+      "updated_at": "2026-12-13T04:29:27Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17605,7 +17605,9 @@
         }
       ],
       "sprint": "Simple Multi-user & UI Simplifications",
-      "number": 994
+      "number": 994,
+      "started_at": "2026-12-13T04:29:27Z",
+      "started_by": "claude:04883633"
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b576747f3aad",

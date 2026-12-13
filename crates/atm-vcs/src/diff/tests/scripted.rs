@@ -2,7 +2,6 @@
 //! files marked, renames with both names), the temporary index each working diff uses, a round's tree rebuilt, and a
 //! submodule's paths shown under its folder.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::git::test_support::vcs;
@@ -347,7 +346,7 @@ fn the_diff_between_two_rounds_is_of_the_paths_named_or_all_but_those_left_out()
 /// A submodule's repository, `lib`, running `git`.
 fn submodule(git: &Arc<ScriptedGit>) -> GitVcs {
     GitVcs {
-        root: PathBuf::from("/repo/lib"),
+        root: atm_common::test_path::absolute("repo/lib"),
         shown: "lib/".into(),
         git: crate::git::test_support::scripted(git),
     }

@@ -275,7 +275,8 @@ mod tests {
     /// In a harness's session a person can't be named, by `--agent` or `ATM_AGENT`; outside one anyone can
     #[test]
     fn a_session_is_refused_a_persons_name() {
-        let cwd = Path::new("/no/project/here");
+        let cwd = atm_common::test_path::absolute("no/project/here");
+        let cwd = cwd.as_path();
         let session = [("CLAUDE_CODE_SESSION_ID", "abc")];
         let atm = runtime(&session, ScriptedGit::new());
         let refused = check_named(&atm, Some("Hakan"), cwd).unwrap_err();

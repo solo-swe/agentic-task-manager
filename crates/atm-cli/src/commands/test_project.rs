@@ -39,12 +39,16 @@ pub const DRY: Context = Context {
 };
 
 /// A path where there is no project, nor anything else: a test's folder is there, so what would open the project from
-/// the folder again finds nothing rather than this repository's.
-const NOWHERE: &str = "/no/project/here";
+/// the folder again finds nothing rather than this repository's. Made up, absolute on every platform (ATM-994).
+pub fn nowhere_folder() -> &'static Path {
+    static NOWHERE: std::sync::LazyLock<std::path::PathBuf> =
+        std::sync::LazyLock::new(|| atm_common::test_path::absolute("no/project/here"));
+    &NOWHERE
+}
 
 /// A folder whose project holds `list` and `meta`, and whose archive holds `archive`.
 pub fn folder(list: Value, archive: Value, meta: Value) -> WorkingFolder<'static> {
-    in_memory(Path::new(NOWHERE), &runtime_of(store(list, archive, meta)))
+    in_memory(nowhere_folder(), &runtime_of(store(list, archive, meta)))
 }
 
 /// A folder whose project holds `list`, in the worktree `/wt/main` on `main`, its clone's records (claims, completed,
@@ -65,7 +69,7 @@ pub fn folder_with_records_among(
         .with_here("/wt/main", "main");
     let runtime = runtime_of(store).among(processes);
     let processes = Arc::clone(runtime.processes());
-    (in_memory(Path::new(NOWHERE), &runtime), processes)
+    (in_memory(nowhere_folder(), &runtime), processes)
 }
 
 /// A folder whose project holds `list` and `meta`, its inbox `items` (its archive empty).
@@ -78,7 +82,7 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
     let store = MemoryStore::new(tasks(list), Vec::new(), &object(meta))
         .expect("a store")
         .with_inbox(inbox, Inbox::empty());
-    in_memory(Path::new(NOWHERE), &runtime_of(store))
+    in_memory(nowhere_folder(), &runtime_of(store))
 }
 
 /// A folder whose project holds `list`, its version control `repository` (a fake: its files and commits).
@@ -87,7 +91,7 @@ pub fn folder_in_repository(
     repository: &atm_lib::FakeRepository,
 ) -> WorkingFolder<'static> {
     let runtime = runtime_of(store(list, json!([]), json!({}))).with_vcs("p1", repository.handle());
-    in_memory(Path::new(NOWHERE), &runtime)
+    in_memory(nowhere_folder(), &runtime)
 }
 
 /// An atm at [`NOW`] whose `default` workspace lists two projects: `p1` with the settings `meta`, and `p2` with
@@ -103,7 +107,7 @@ pub fn two_projects(meta: Value, other_meta: Value) -> MemoryRuntime {
 /// A folder on project `id` of `runtime`, worked on by `actor`.
 pub fn folder_on(runtime: &MemoryRuntime, id: &str, actor: &str) -> WorkingFolder<'static> {
     WorkingFolder::with(
-        Path::new(NOWHERE),
+        nowhere_folder(),
         runtime.runtime(),
         runtime.open(id).with_actor(Some(actor.into())),
     )
@@ -119,7 +123,7 @@ pub fn claim(task: &str, agent: &str, until: &str) -> Value {
 /// folder, git or processes): a command that reads or writes task data there fails, so one that only refuses or says
 /// what it would do is seen not to.
 pub fn nowhere() -> WorkingFolder<'static> {
-    WorkingFolder::in_runtime(Path::new(NOWHERE), MemoryRuntime::default().runtime(), None)
+    WorkingFolder::in_runtime(nowhere_folder(), MemoryRuntime::default().runtime(), None)
 }
 
 /// The project's settings now, as the task file has them (`meta`).

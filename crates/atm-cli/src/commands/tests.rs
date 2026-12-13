@@ -1,8 +1,7 @@
 //! The folder a command runs in: its project opened once, when asked, and who works on it.
 
-use std::path::Path;
-
 use atm_common::test_dir::TestDir;
+use atm_common::test_path::absolute as made_up;
 use atm_common::{Date, FieldChange};
 use serde_json::json;
 
@@ -14,19 +13,20 @@ use super::{WorkingFolder, date_change, date_option};
 #[test]
 fn a_folder_runs_in_the_runtime_it_was_given_and_its_load_error_is_every_use_of_it() {
     let given = atm_lib::runtime::MemoryRuntime::default().runtime();
-    let folder = WorkingFolder::new(Path::new("/nowhere"), Ok(given.clone()));
+    let (here, there) = (made_up("nowhere"), made_up("elsewhere"));
+    let folder = WorkingFolder::new(&here, Ok(given.clone()));
     let state = given.config().state_dir();
     assert_eq!(folder.runtime().unwrap().config().state_dir(), state);
-    let elsewhere = folder.elsewhere(Path::new("/elsewhere"));
+    let elsewhere = folder.elsewhere(&there);
     assert_eq!(elsewhere.runtime().unwrap().config().state_dir(), state);
 
     let unread = atm_common::Error::Invalid("atm's configuration can't be read".into());
-    let mut refused = WorkingFolder::new(Path::new("/nowhere"), Err(unread.clone()));
+    let mut refused = WorkingFolder::new(&here, Err(unread.clone()));
     let message = Some(unread.to_string());
     assert_eq!(refused.runtime().err().map(|e| e.to_string()), message);
     assert_eq!(refused.workspaces().err().map(|e| e.to_string()), message);
     assert_eq!(refused.project().err().map(|e| e.to_string()), message);
-    let elsewhere = refused.elsewhere(Path::new("/elsewhere"));
+    let elsewhere = refused.elsewhere(&there);
     assert_eq!(elsewhere.runtime().err().map(|e| e.to_string()), message);
 }
 
@@ -64,7 +64,7 @@ fn a_date_option_keeps_removes_or_sets_its_field() {
 #[test]
 fn a_folder_without_a_project_has_no_task_data_to_read() {
     let mut empty = nowhere();
-    assert_eq!(empty.path(), Path::new("/no/project/here"));
+    assert_eq!(empty.path(), super::test_project::nowhere_folder());
     assert!(empty.project().unwrap().store().list_tasks().is_err());
     assert_eq!(printed(), "");
 }

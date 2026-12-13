@@ -13,6 +13,7 @@ use super::{
     to_install, to_uninstall,
 };
 use atm_common::test_dir::TestDir;
+use atm_common::test_path::{absolute as made_up, absolute_text as made_up_text};
 
 pub(super) fn folders(dir: &TestDir) -> UserFolders {
     UserFolders {
@@ -90,8 +91,9 @@ fn an_install_takes_the_default_folders_and_those_whose_harnesses_are_found() {
 
 #[test]
 fn a_folder_is_the_users_in_the_home_folder_or_a_projects_unless_another_is_the_same_there() {
-    let home = Path::new("/home/u");
-    let project = Path::new("/work/p");
+    // Made-up folders, absolute on every platform (ATM-994)
+    let (home, project) = (made_up("home/u"), made_up("work/p"));
+    let (home, project) = (home.as_path(), project.as_path());
     assert_eq!(
         folder("claude").place(None, home),
         Some((home.join(".claude/skills"), SkillScope::User))
@@ -161,14 +163,14 @@ fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and
     let in_env = |vars: &[(&str, &str)]| {
         crate::runtime::MemoryRuntime::default()
             .in_environment(atm_common::environment::FakeEnvironment::of(vars))
-            .with_state_dir(Path::new("/s"))
+            .with_state_dir(&made_up("s"))
             .runtime()
             .harnesses()
             .folders
     };
-    let folders = in_env(&[("HOME", "/h")]);
-    assert_eq!(folders.home, Path::new("/h"));
-    assert_eq!(folders.state, Path::new("/s/state"));
+    let folders = in_env(&[("HOME", made_up_text("h").as_str())]);
+    assert_eq!(folders.home, made_up("h"));
+    assert_eq!(folders.state, made_up("s").join("state"));
     // No home folder in it: `~`, never the user's
     assert_eq!(in_env(&[]).home, Path::new("~"));
 }
@@ -178,17 +180,18 @@ fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and
 fn the_hooks_file_is_the_projects_else_the_one_in_the_runtimes_home() {
     let harnesses = crate::runtime::MemoryRuntime::default()
         .in_environment(atm_common::environment::FakeEnvironment::of(&[(
-            "HOME", "/h",
+            "HOME",
+            made_up_text("h").as_str(),
         )]))
         .runtime()
         .harnesses();
     assert_eq!(
-        harnesses.hooks_file(Some(Path::new("/p"))),
-        Path::new("/p/.claude/settings.json")
+        harnesses.hooks_file(Some(&made_up("p"))),
+        made_up("p").join(".claude").join("settings.json")
     );
     assert_eq!(
         harnesses.hooks_file(None),
-        Path::new("/h/.claude/settings.json")
+        made_up("h").join(".claude").join("settings.json")
     );
 }
 

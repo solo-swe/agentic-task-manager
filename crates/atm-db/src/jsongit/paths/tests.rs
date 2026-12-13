@@ -87,15 +87,18 @@ fn a_submodule_without_tasks_uses_the_nearest_superproject_with_them() {
 /// and a common folder not named `.git` (a bare clone's) leaves the root as it is
 #[test]
 fn the_main_worktree_is_the_folder_of_the_clones_git_folder() {
-    let root = std::path::Path::new("/work/linked");
+    // Made-up folders, absolute on every platform (ATM-994)
+    let root = atm_common::test_path::absolute("work/linked");
+    let root = root.as_path();
     let git = git_answering(&[("--git-common-dir", "../main/.git")]);
     assert_eq!(
         main_worktree(root, &git),
-        std::path::Path::new("/work/main")
+        atm_common::test_path::absolute("work/main")
     );
     let git = git_answering(&[("--git-common-dir", ".git")]);
     assert_eq!(main_worktree(root, &git), root);
-    let git = git_answering(&[("--git-common-dir", "/srv/repo.git")]);
+    let bare = atm_common::test_path::absolute_text("srv/repo.git");
+    let git = git_answering(&[("--git-common-dir", &bare)]);
     assert_eq!(main_worktree(root, &git), root);
 }
 
