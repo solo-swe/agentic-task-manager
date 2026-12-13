@@ -165,8 +165,9 @@ rows under it: everything else stays the same.
 | Dragging by the bars, a double click maximizing and restoring | Yes |
 
 So only snap layouts on hover are missing. The page's button can't get them without a hack: subclassing the window
-to answer Windows' hit test with `HTMAXBUTTON` over the page's button. Whether that is worth the fallback (the
-system's title bar on Windows) is the open decision.
+to answer Windows' hit test with `HTMAXBUTTON` over the page's button. **Decided (Hakan, 2026-12-13): kept as
+is for now:** the page's title bar on Windows, without snap layouts on hover (Win+Z has them); neither the fallback nor
+the hack.
 
 ## 3. Tabs
 
@@ -274,7 +275,7 @@ Paste, …), and `AboutMetadata` for About.
   **On Windows 11 they don't** (ATM-519): with the menu hidden, Ctrl+B and Ctrl+, do nothing, while the same items
   work from the page's menus and the keys reach the page (Ctrl+A selects it). WebView2 has the keyboard, and the hidden
   menu never sees the keys. So on Windows, the decided fallback applies: the page handles the menu's keys from its
-  definition.
+  definition (ATM-1024).
 
 Either way an item sends the page an action on a channel, as the deep links do (`subscribe_links`): `subscribe_menu`
 gives the page a channel of `MenuAction`s (a closed enum, generated into the page's types by tauri-specta), which the

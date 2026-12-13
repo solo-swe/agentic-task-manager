@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1024,
+    "next_number": 1026,
     "review": "async"
   },
   "tasks": [
@@ -19731,6 +19731,72 @@
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
       }
+    },
+    {
+      "id": "01a2713d-7515-7018-bb19-f0f34d0f2a05",
+      "name": "On Windows and Linux, the page handles the menu's shortcuts",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "desktop-ui",
+        "windows"
+      ],
+      "description": "On Windows 11 the hidden native menu's accelerators never fire: WebView2 has the keyboard ([ATM-519's report](docs/test-reports/ATM-519/report.md)). The design's decided fallback ([§6](docs/app-desktop-ui-design.md#6-menus-and-shortcuts)): the page handles the menu's keys from its definition.\n\n## Change\n- Where the app hides its menu (Windows, Linux), the page reads the shortcuts from the menu's definition it already gets (the `menu` command) and, on a matching keydown, sends the same `MenuAction` an item's click sends.\n- Every item with a shortcut: Ctrl+T, Ctrl+W, Ctrl+B, Ctrl+,, Alt+Ctrl+1–6, Ctrl+R, Alt+←/→, F1, Ctrl+Tab, …\n- macOS unchanged: the system menu bar keeps its accelerators.\n- No key fires twice: the keys the page handles already (Ctrl+1–9 for tabs, Find) are reconciled with the menu's.\n- In a field you type in, its own keys stay (Ctrl+A, Ctrl+C, …).\n\n## Tests\nUnit tests of matching a keydown against the definition (modifiers, Alt+arrows, F-keys, a key in a field); a component test that a matching key sends its action; then a check in the Windows VM, with a test report in `docs/test-reports/`.\n\nLinux: whether its hidden menu's accelerators fire is ATM-1014's check; the page's handling covers it either way.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "552bb19e-0754-86d6-8368-4716563bc7e4"
+      ],
+      "files": [
+        "dashboard/src/lib/shell/",
+        "app/src-tauri/src/menu.rs",
+        "docs/app-desktop-ui-design.md"
+      ],
+      "created_at": "2026-12-13T21:09:42Z",
+      "updated_at": "2026-12-13T21:09:42Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T21:09:42Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1024
+    },
+    {
+      "id": "01a2713d-7515-7018-bb19-f0f44b1a7100",
+      "name": "The diff view's code-block headers look as compmd.dev's blog posts' do",
+      "type": "polish",
+      "priority": "P1",
+      "labels": [
+        "reviews",
+        "ux"
+      ],
+      "description": "Since CompMD 0.20.0 (ATM-965) every run of a diff draws CompMD's code-block header (the language, the line count, a Copy button), in split and unified layouts. Keep the headers (Hakan, 2026-12-13), but make them look good: today the Copy button is the browser's plain gray button and the header sits unstyled over each run ([ATM-985's report](docs/test-reports/ATM-985/report.md) shows it).\n\n## Change\n- Style the code-block header after the code blocks of the blog posts on compmd.dev (look at one there): its label, line count and Copy button in the page's tokens (`var(--space-N)`, `var(--radius-…)`, `var(--text-…)`, the themes' colors), in light and dark and the themes.\n- The same header wherever CompMD draws code: the diff, task text, documents (and the document viewer's source files: check how one header over a whole file looks).\n\n## Tests\nAn e2e check of the header's look (the Copy button has the page's button style, not the browser's); a test report with before and after screenshots in `docs/test-reports/`, light and dark.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "dashboard/src/lib/reviews/DiffCode.svelte",
+        "dashboard/src/app.css"
+      ],
+      "created_at": "2026-12-13T21:09:42Z",
+      "updated_at": "2026-12-13T21:09:42Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T21:09:42Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1025
     }
   ]
 }
