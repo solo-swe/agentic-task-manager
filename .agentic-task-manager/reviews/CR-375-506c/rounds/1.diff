@@ -1,0 +1,491 @@
+diff --git a/app/src-tauri/src/windows.rs b/app/src-tauri/src/windows.rs
+index 84886eeb..fe8cd854 100644
+--- a/app/src-tauri/src/windows.rs
++++ b/app/src-tauri/src/windows.rs
+@@ -23,8 +23,12 @@ pub struct Shell {
+     /// The system's menu bar has the app's menus (macOS): the page draws none.
+     pub system_menu_bar: bool,
+     /// The system draws the window's buttons over the page (macOS's traffic lights): the page leaves room for them;
+-    /// otherwise it draws its own (Windows and Linux, once their windows have no decorations, T-513).
++    /// otherwise it draws its own (Linux, whose window has no decorations, T-513).
+     pub system_window_buttons: bool,
++    /// The system draws the window's title bar above the page (Windows, ATM-1026: its snap layouts come only with the
++    /// system's maximize button): its buttons, dragging and a double click are the system's, so the page draws none
++    /// and drags nothing; its menus and tabs keep their row.
++    pub system_title_bar: bool,
+ }
+ 
+ /// This platform's shell.
+@@ -33,6 +37,7 @@ pub const fn shell_of() -> Shell {
+     Shell {
+         system_menu_bar: cfg!(target_os = "macos"),
+         system_window_buttons: cfg!(target_os = "macos"),
++        system_title_bar: cfg!(target_os = "windows"),
+     }
+ }
+ 
+@@ -84,15 +89,21 @@ pub fn build_window<R: Runtime>(
+ }
+ 
+ /// The window's frame as the page's title bar wants it (T-513, §2): on macOS the configuration's overlay title bar
+-/// (the system's buttons over the page); on Windows and Linux no decorations, the page draws its own buttons, and
+-/// Windows 11 gives it rounded corners and a border with a shadow.
++/// (the system's buttons over the page); on Windows the system's title bar, the configuration's decorations kept
++/// (ATM-1026); on Linux no decorations, the page draws its own buttons.
+ pub fn dress<R: Runtime>(window: &WebviewWindow<R>) {
+-    if !shell_of().system_window_buttons {
++    if page_draws_frame(shell_of()) {
+         let _ = window.set_decorations(false);
+         let _ = window.set_shadow(true);
+     }
+ }
+ 
++/// Whether the page draws the window's frame (its buttons, and drags it), the system drawing none of it.
++#[must_use]
++pub const fn page_draws_frame(shell: Shell) -> bool {
++    !shell.system_window_buttons && !shell.system_title_bar
++}
++
+ /// The window in front: the last focused, else `main`, else any; none when no window is open.
+ pub fn front<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+     let state = app.state::<AppState>();
+diff --git a/app/src-tauri/src/windows/tests.rs b/app/src-tauri/src/windows/tests.rs
+index 447ceb74..836a30cf 100644
+--- a/app/src-tauri/src/windows/tests.rs
++++ b/app/src-tauri/src/windows/tests.rs
+@@ -7,6 +7,25 @@ fn the_shell_is_the_platforms() {
+     let shell = shell_of();
+     assert_eq!(shell.system_menu_bar, cfg!(target_os = "macos"));
+     assert_eq!(shell.system_window_buttons, cfg!(target_os = "macos"));
++    assert_eq!(shell.system_title_bar, cfg!(target_os = "windows"));
++    // The page draws the frame on Linux only
++    assert_eq!(page_draws_frame(shell), cfg!(target_os = "linux"));
++}
++
++#[test]
++fn the_page_draws_the_frame_only_when_the_system_draws_none_of_it() {
++    let shell = |system_window_buttons, system_title_bar| Shell {
++        system_menu_bar: false,
++        system_window_buttons,
++        system_title_bar,
++    };
++    // Linux: nothing of the system's
++    assert!(page_draws_frame(shell(false, false)));
++    // macOS: its buttons over the page
++    assert!(!page_draws_frame(shell(true, false)));
++    // Windows: its title bar above the page
++    assert!(!page_draws_frame(shell(false, true)));
++    assert!(!page_draws_frame(shell(true, true)));
+ }
+ 
+ #[test]
+diff --git a/dashboard/src/lib/api/shell.ts b/dashboard/src/lib/api/shell.ts
+index 6fc292f3..8e78ed59 100644
+--- a/dashboard/src/lib/api/shell.ts
++++ b/dashboard/src/lib/api/shell.ts
+@@ -10,10 +10,17 @@ export interface AppShell {
+   system_menu_bar: boolean;
+   /** The system draws the window's buttons over the page (macOS): the page leaves room for them */
+   system_window_buttons: boolean;
++  /** The system draws the window's title bar above the page (Windows, ATM-1026): its buttons, dragging and a double
++   * click are the system's, so the page draws no window buttons and drags nothing */
++  system_title_bar: boolean;
+ }
+ 
+ /** In the browser, and when the app can't say: the page's own shell, as now */
+-export const NO_SHELL: AppShell = { system_menu_bar: false, system_window_buttons: false };
++export const NO_SHELL: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
++
++/** Whether the page draws the window's frame: its buttons, and its bars drag the window (Linux; the app's
++ * `page_draws_frame`) */
++export const pageDrawsFrame = (shell: AppShell): boolean => !shell.system_window_buttons && !shell.system_title_bar;
+ 
+ let asked: Promise<AppShell> | null = null;
+ 
+diff --git a/dashboard/src/lib/shell/AppTitleBar.svelte b/dashboard/src/lib/shell/AppTitleBar.svelte
+index d130ddb1..113e9780 100644
+--- a/dashboard/src/lib/shell/AppTitleBar.svelte
++++ b/dashboard/src/lib/shell/AppTitleBar.svelte
+@@ -1,8 +1,9 @@
+ <script lang="ts">
+   // The atm app's title bar (T-513, docs/app-desktop-ui-design.md §2): one row, drawn by the page, the same on every
+-  // desktop. Room for macOS's window buttons, or the page's menus and its own buttons on Windows and Linux; the tab's
+-  // title (the tabs are the sidebar's, ATM-961: the one layout) and the tab's own bar (ATM-830); the ⋯ settings.
+-  // Dragging the bar moves the window, a double click maximizes it. The browser keeps its own title bar.
++  // desktop. Room for macOS's window buttons, or the page's menus, and its own buttons on Linux; the tab's title (the
++  // tabs are the sidebar's, ATM-961: the one layout) and the tab's own bar (ATM-830); the ⋯ settings. Dragging the bar
++  // moves the window, a double click maximizes it. On Windows the system's title bar is above it (ATM-1026), with the
++  // buttons and the dragging: the bar keeps the menus and the rest. The browser keeps its own title bar.
+   import { onMount, type Snippet } from 'svelte';
+   import { reviewOf, workspaceOf } from '../address';
+   import { reviewWindow } from '../reviews/window.svelte';
+@@ -12,6 +13,7 @@
+     closeWindow,
+     minimizeWindow,
+     onBarMouseDown,
++    pageDrawsFrame,
+     setWindowTitle,
+     toggleMaximizeWindow,
+     type AppShell,
+@@ -71,14 +73,15 @@
+   }
+ </script>
+ 
+-<!-- A mouse-down on the bar's free space drags the window (a pointer gesture, as the system's title bar's) -->
++<!-- A mouse-down on the bar's free space drags the window (a pointer gesture, as the system's title bar's); not under
++     the system's own title bar (Windows, ATM-1026), which does that -->
+ <!-- svelte-ignore a11y_no_static_element_interactions -->
+ <header
+   class="app-titlebar"
+   class:system-buttons={shell?.system_window_buttons && !sidebarOpen}
+   class:flush={sidebarOpen && shell?.system_menu_bar !== false}
+   id="app-titlebar"
+-  onmousedown={onBarMouseDown}
++  onmousedown={shell?.system_title_bar ? undefined : onBarMouseDown}
+ >
+   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
+   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
+@@ -106,7 +109,7 @@
+   </div>
+   <!-- At the bar's right end, on the tab's line: the workspace picker, the charts, the ⋯ -->
+   <div class="app-titlebar-end" id="app-titlebar-end" data-no-drag>{@render end?.()}</div>
+-  {#if shell && !shell.system_window_buttons}
++  {#if shell && pageDrawsFrame(shell)}
+     <div class="window-buttons" id="window-buttons">
+       <button class="window-button" id="window-minimize" title="Minimize" onclick={() => void minimizeWindow()}
+         >─</button
+diff --git a/dashboard/src/lib/shell/Sidebar.svelte b/dashboard/src/lib/shell/Sidebar.svelte
+index aa337b63..63d37a63 100644
+--- a/dashboard/src/lib/shell/Sidebar.svelte
++++ b/dashboard/src/lib/shell/Sidebar.svelte
+@@ -593,7 +593,7 @@
+         class="app-sidebar-top"
+         class:system-buttons={shell?.system_window_buttons}
+         id="app-sidebar-top"
+-        onmousedown={onBarMouseDown}
++        onmousedown={shell?.system_title_bar ? undefined : onBarMouseDown}
+       >
+         <SidebarToggle />
+         <HistoryArrows />
+diff --git a/dashboard/tests/e2e/app.spec.ts b/dashboard/tests/e2e/app.spec.ts
+index 75cd9b7b..55565ba3 100644
+--- a/dashboard/tests/e2e/app.spec.ts
++++ b/dashboard/tests/e2e/app.spec.ts
+@@ -172,8 +172,8 @@ test.describe('the dashboard in the atm app', () => {
+       await page.mouse.click(sidebar.x + sidebar.width - 10, strip.y + 10);
+       await expect.poll(() => tasksServer.windowCalls).toContain('start_dragging');
+ 
+-      // Windows and Linux: the page's window buttons and its menus
+-      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false };
++      // Linux: the page's window buttons and its menus
++      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
+       tasksServer.windowCalls = [];
+       await page.reload();
+       await expect(page.locator('#window-buttons')).toBeVisible();
+@@ -183,6 +183,21 @@ test.describe('the dashboard in the atm app', () => {
+       await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
+       await page.getByRole('menuitemcheckbox', { name: /List/ }).click();
+       await expect.poll(() => addressOf(page)).toMatch(/\/list(\?|$)/);
++
++      // Windows, under its own title bar (ATM-1026): the page's menus, no buttons of its own, and its bars drag nothing
++      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
++      await page.reload();
++      await expect(page.locator('#app-menus')).toBeVisible();
++      await expect(page.locator('#window-buttons')).toHaveCount(0);
++      tasksServer.windowCalls = [];
++      const title = (await page.locator('#app-titlebar-title').boundingBox())!;
++      await page.mouse.click(title.x + 5, title.y + title.height / 2);
++      await page.mouse.dblclick(title.x + 5, title.y + title.height / 2);
++      const top = (await page.locator('#app-sidebar-top').boundingBox())!;
++      await page.mouse.click(top.x + top.width - 10, top.y + 10);
++      expect(tasksServer.windowCalls).toEqual([]);
++      await page.locator('#app-menus').getByRole('menuitem', { name: 'View' }).click();
++      await expect(page.getByRole('menuitemcheckbox', { name: /List/ })).toBeVisible();
+     },
+   );
+ 
+diff --git a/dashboard/tests/e2e/helpers.ts b/dashboard/tests/e2e/helpers.ts
+index 710d48af..4a301788 100644
+--- a/dashboard/tests/e2e/helpers.ts
++++ b/dashboard/tests/e2e/helpers.ts
+@@ -1439,8 +1439,9 @@ export class TasksServer {
+   agentCalls: string[] = [];
+   /** The titles the page gave its window (`set_title`, T-511), in order */
+   windowTitles: string[] = [];
+-  /** What the window has of the platform's own (`shell`): macOS's by default, `{false, false}` for Windows' */
+-  windowShell = { system_menu_bar: true, system_window_buttons: true };
++  /** What the window has of the platform's own (`shell`): macOS's by default; Linux's has none of it, Windows' its
++   * title bar (`system_title_bar`, ATM-1026) */
++  windowShell = { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
+   /** The window commands the page called (T-513), in order */
+   windowCalls: string[] = [];
+   /** The addresses the page opened a new window at (`open_window`), in order */
+diff --git a/dashboard/tests/unit/AppTitleBar.component.test.ts b/dashboard/tests/unit/AppTitleBar.component.test.ts
+index f05c1f5a..ac3d95a1 100644
+--- a/dashboard/tests/unit/AppTitleBar.component.test.ts
++++ b/dashboard/tests/unit/AppTitleBar.component.test.ts
+@@ -1,7 +1,7 @@
+ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+-import { render, waitFor } from '@testing-library/svelte';
++import { fireEvent, render, waitFor } from '@testing-library/svelte';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+-import { resetAppShell } from '../../src/lib/api/shell';
++import { resetAppShell, type AppShell } from '../../src/lib/api/shell';
+ import { appTabs } from '../../src/lib/app-tabs.svelte';
+ import AppTitleBar from '../../src/lib/shell/AppTitleBar.svelte';
+ import { dashboard } from '../../src/lib/state.svelte';
+@@ -14,15 +14,32 @@ vi.mock('../../src/lib/api/http', async (original) => ({
+   inApp: true,
+ }));
+ 
++const MACOS: AppShell = { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
++const LINUX: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
++const WINDOWS: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
++
++/** The window commands the page sent */
++let sent: string[] = [];
++
+ /** The app answers `shell` with `shell`, a short menu for `menu`, and nothing else */
+-function app(shell: { system_menu_bar: boolean; system_window_buttons: boolean }) {
++function app(shell: AppShell) {
++  sent = [];
+   mockIPC((command) => {
+     if (command === 'shell') return shell;
+     if (command === 'menu') return [{ label: 'View', windows: false, entries: [] }];
++    sent.push(command);
+     return null;
+   });
+ }
+ 
++/** A press on the bar's free space: the window commands it sent */
++async function pressBar(container: HTMLElement): Promise<string[]> {
++  sent = [];
++  await fireEvent.mouseDown(container.querySelector('#app-titlebar-title')!, { button: 0, detail: 1 });
++  await Promise.resolve();
++  return sent.filter((c) => c !== 'set_title');
++}
++
+ describe('AppTitleBar (T-513)', () => {
+   beforeEach(() => {
+     resetAppShell();
+@@ -32,7 +49,7 @@ describe('AppTitleBar (T-513)', () => {
+   afterEach(() => clearMocks());
+ 
+   it('on macOS leaves room for the system’s buttons while the sidebar is closed, and draws no menus (T-535)', async () => {
+-    app({ system_menu_bar: true, system_window_buttons: true });
++    app(MACOS);
+     dashboard.sidebarOpen = false;
+     const { container } = render(AppTitleBar, { title: 'Standard Project' });
+     await waitFor(() => expect(container.querySelector('.app-titlebar.system-buttons')).not.toBeNull());
+@@ -49,7 +66,7 @@ describe('AppTitleBar (T-513)', () => {
+   });
+ 
+   it('shows the active tab’s title and icon, no strip of tabs and no New Tab (ATM-807, ATM-961)', () => {
+-    app({ system_menu_bar: true, system_window_buttons: true });
++    app(MACOS);
+     appTabs.open('/projects/fixture/reviews');
+     const { container } = render(AppTitleBar, { title: 'Standard Project' });
+     expect(container.querySelector('.title-bar-tab')).toBeNull();
+@@ -60,13 +77,24 @@ describe('AppTitleBar (T-513)', () => {
+     );
+   });
+ 
+-  it('on Windows and Linux draws its own buttons and the app’s menus', async () => {
+-    app({ system_menu_bar: false, system_window_buttons: false });
++  it('on Linux draws its own buttons and the app’s menus, and the bar drags the window', async () => {
++    app(LINUX);
+     const { container } = render(AppTitleBar, { title: 'Standard Project' });
+     await waitFor(() => expect(container.querySelector('#window-buttons')).not.toBeNull());
+     expect(container.querySelector('#app-menus')).not.toBeNull();
+     expect(container.querySelector('.app-titlebar.system-buttons')).toBeNull();
+     for (const id of ['#window-minimize', '#window-maximize', '#window-close'])
+       expect(container.querySelector(id), id).not.toBeNull();
++    expect(await pressBar(container)).toEqual(['start_dragging']);
++  });
++
++  it('under Windows’ own title bar (ATM-1026): the app’s menus, no buttons of its own, no dragging', async () => {
++    app(WINDOWS);
++    const { container } = render(AppTitleBar, { title: 'Standard Project' });
++    await waitFor(() => expect(container.querySelector('#app-menus')).not.toBeNull());
++    expect(container.querySelector('#window-buttons')).toBeNull();
++    expect(container.querySelector('.app-titlebar.system-buttons')).toBeNull();
++    expect(container.querySelector('#dashboard-title')).toHaveTextContent('fixture - Tasks');
++    expect(await pressBar(container)).toEqual([]);
+   });
+ });
+diff --git a/dashboard/tests/unit/InTitleBar.component.test.ts b/dashboard/tests/unit/InTitleBar.component.test.ts
+index 1133093e..27a814b1 100644
+--- a/dashboard/tests/unit/InTitleBar.component.test.ts
++++ b/dashboard/tests/unit/InTitleBar.component.test.ts
+@@ -24,7 +24,9 @@ const part = (id: string, text: string) =>
+ describe('InTitleBar (ATM-830)', () => {
+   beforeEach(() => {
+     resetAppShell();
+-    mockIPC((command) => (command === 'shell' ? { system_menu_bar: true, system_window_buttons: true } : null));
++    mockIPC((command) =>
++      command === 'shell' ? { system_menu_bar: true, system_window_buttons: true, system_title_bar: false } : null,
++    );
+     loadIntoDashboard(standard);
+     appTabs.start('/projects/fixture/kanban');
+   });
+diff --git a/dashboard/tests/unit/shell.test.ts b/dashboard/tests/unit/shell.test.ts
+index 158879e7..6d631dab 100644
+--- a/dashboard/tests/unit/shell.test.ts
++++ b/dashboard/tests/unit/shell.test.ts
+@@ -8,6 +8,7 @@ import {
+   onBarMouseDown,
+   openUrl,
+   openWindow,
++  pageDrawsFrame,
+   reloadWindow,
+   resetAppShell,
+   reportNeedsYou,
+@@ -28,13 +29,29 @@ describe('the app’s window (T-511)', () => {
+     const asked: string[] = [];
+     mockIPC((command) => {
+       asked.push(command);
+-      return { system_menu_bar: true, system_window_buttons: true };
++      return { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
+     });
+-    expect(await appShell()).toEqual({ system_menu_bar: true, system_window_buttons: true });
+-    expect(await appShell()).toEqual({ system_menu_bar: true, system_window_buttons: true });
++    const macos = { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
++    expect(await appShell()).toEqual(macos);
++    expect(await appShell()).toEqual(macos);
+     expect(asked).toEqual(['shell']);
+   });
+ 
++  it('the page draws the window’s frame only when the system draws none of it (ATM-1026)', () => {
++    const shell = (system_window_buttons: boolean, system_title_bar: boolean) => ({
++      system_menu_bar: false,
++      system_window_buttons,
++      system_title_bar,
++    });
++    expect(pageDrawsFrame(NO_SHELL)).toBe(true);
++    // Linux
++    expect(pageDrawsFrame(shell(false, false))).toBe(true);
++    // macOS: its buttons over the page
++    expect(pageDrawsFrame(shell(true, false))).toBe(false);
++    // Windows: its title bar above the page
++    expect(pageDrawsFrame(shell(false, true))).toBe(false);
++  });
++
+   it('the tabs it comes back with are the dashboard’s pages only; keeping them and the badge (T-518)', async () => {
+     const calls: [string, unknown][] = [];
+     let answer: unknown = { addresses: ['/projects/a', 'https://example.com', '/board'], active: 2 };
+diff --git a/docs/app-desktop-ui-design.md b/docs/app-desktop-ui-design.md
+index 0eb6f01a..3357474e 100644
+--- a/docs/app-desktop-ui-design.md
++++ b/docs/app-desktop-ui-design.md
+@@ -170,7 +170,9 @@ to answer Windows' hit test with `HTMAXBUTTON` over the page's button. **Decided
+ on Windows** (ATM-1026): the system's title bar, with the page's two rows (its menus and the tabs) under it, so
+ snap layouts, the buttons, dragging and a double click are the system's own; the page draws no window buttons there
+ and doesn't drag the window. Not the hack. macOS and Linux stay as above. The menu's shortcuts are unchanged by it:
+-the native menu stays hidden, so the page handles them (§6, ATM-1024).
++the native menu stays hidden, so the page handles them (§6, ATM-1024). Built in ATM-1026: the app tells the page
++`system_title_bar` in its shell (`windows.rs`), keeps the window decorated, and the page's bars neither draw buttons
++nor start a drag; checked in the Windows 11 VM (`docs/test-reports/ATM-1026/`).
+ 
+ ## 3. Tabs
+ 
+diff --git a/docs/test-reports/ATM-1026/01-before-page-drawn-bar.png b/docs/test-reports/ATM-1026/01-before-page-drawn-bar.png
+new file mode 100644
+index 00000000..9da78291
+Binary files /dev/null and b/docs/test-reports/ATM-1026/01-before-page-drawn-bar.png differ
+diff --git a/docs/test-reports/ATM-1026/02-system-title-bar.png b/docs/test-reports/ATM-1026/02-system-title-bar.png
+new file mode 100644
+index 00000000..96f0e1ac
+Binary files /dev/null and b/docs/test-reports/ATM-1026/02-system-title-bar.png differ
+diff --git a/docs/test-reports/ATM-1026/03-snap-layouts.png b/docs/test-reports/ATM-1026/03-snap-layouts.png
+new file mode 100644
+index 00000000..3294243b
+Binary files /dev/null and b/docs/test-reports/ATM-1026/03-snap-layouts.png differ
+diff --git a/docs/test-reports/ATM-1026/04-alt-space.png b/docs/test-reports/ATM-1026/04-alt-space.png
+new file mode 100644
+index 00000000..ad155aae
+Binary files /dev/null and b/docs/test-reports/ATM-1026/04-alt-space.png differ
+diff --git a/docs/test-reports/ATM-1026/05-double-click-maximized.png b/docs/test-reports/ATM-1026/05-double-click-maximized.png
+new file mode 100644
+index 00000000..9c2df5ac
+Binary files /dev/null and b/docs/test-reports/ATM-1026/05-double-click-maximized.png differ
+diff --git a/docs/test-reports/ATM-1026/06-double-click-restored.png b/docs/test-reports/ATM-1026/06-double-click-restored.png
+new file mode 100644
+index 00000000..9f583704
+Binary files /dev/null and b/docs/test-reports/ATM-1026/06-double-click-restored.png differ
+diff --git a/docs/test-reports/ATM-1026/07-dragged.png b/docs/test-reports/ATM-1026/07-dragged.png
+new file mode 100644
+index 00000000..27442c57
+Binary files /dev/null and b/docs/test-reports/ATM-1026/07-dragged.png differ
+diff --git a/docs/test-reports/ATM-1026/08-page-row-not-dragging.png b/docs/test-reports/ATM-1026/08-page-row-not-dragging.png
+new file mode 100644
+index 00000000..39a253ae
+Binary files /dev/null and b/docs/test-reports/ATM-1026/08-page-row-not-dragging.png differ
+diff --git a/docs/test-reports/ATM-1026/09-view-menu.png b/docs/test-reports/ATM-1026/09-view-menu.png
+new file mode 100644
+index 00000000..da21fb39
+Binary files /dev/null and b/docs/test-reports/ATM-1026/09-view-menu.png differ
+diff --git a/docs/test-reports/ATM-1026/report.md b/docs/test-reports/ATM-1026/report.md
+new file mode 100644
+index 00000000..862291f1
+--- /dev/null
++++ b/docs/test-reports/ATM-1026/report.md
+@@ -0,0 +1,59 @@
++# Test report: ATM-1026, the system's title bar on Windows
++
++Tested on 2026-12-13 in the Windows 11 VM (WebView2 158). The app is this branch's release build, cross-compiled
++(`cargo xwin`) and installed with its NSIS installer. The project has a task with a Mermaid diagram (MER-1).
++
++## Results
++
++| Check | Result |
++|---|---|
++| Windows draws the title bar: the window's name, its own minimize, maximize and close buttons | ✅ |
++| The page's two rows sit under it: the menus and the tab's title, with no window buttons drawn by the page | ✅ |
++| Snap layouts on hovering maximize | ✅ |
++| Alt+Space opens the system menu (Restore, Move, Size, Minimize, Maximize, Close) | ✅ |
++| A double click on the title bar maximizes, and again restores | ✅ |
++| Dragging the title bar moves the window | ✅ |
++| Dragging on the page's menu row doesn't move the window | ✅ |
++| The page's menus open, with their shortcuts (View) | ✅ |
++
++The page's side is also covered by the tests:
++- the Windows shell in `AppTitleBar.component.test.ts`: menus, no window buttons, a press on the bar sends nothing;
++- the e2e title bar test's Windows step: no buttons, and a click, double click or press on the sidebar's top
++  calls no window command;
++- `windows.rs`'s unit tests: the shell, and `page_draws_frame` only on Linux.
++
++## Screenshots
++
++Before: the undecorated window, with the page drawing its own buttons (ATM-519's spike).
++
++![Before](01-before-page-drawn-bar.png)
++
++After: Windows' title bar, with the page's rows under it.
++
++![The system's title bar](02-system-title-bar.png)
++
++Snap layouts, on hovering maximize:
++
++![Snap layouts](03-snap-layouts.png)
++
++Alt+Space:
++
++![The system menu](04-alt-space.png)
++
++A double click on the title bar maximizes it, and another restores it:
++
++![Maximized](05-double-click-maximized.png)
++
++![Restored](06-double-click-restored.png)
++
++Dragged by the title bar:
++
++![Dragged](07-dragged.png)
++
++A drag on the page's menu row leaves the window where it was:
++
++![Not dragged](08-page-row-not-dragging.png)
++
++The page's View menu:
++
++![View menu](09-view-menu.png)
