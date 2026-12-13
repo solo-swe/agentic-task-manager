@@ -19421,14 +19421,14 @@
       "description": "Hakan saw the Submit review popup's styling broken on 2026-12-13 (CR-359, on macOS), with atm 0.49.0. It was fine before, so this is a regression.\n\n## What the screenshot shows\nThe popup itself (its box, the **Finish your review** heading, the text box, the note under the buttons) is styled. Its three buttons are not: **Comment**, **Request changes** and **Approve** render as the browser's default buttons, gray with square corners and no padding of their own, and Approve's check icon sits above its label instead of beside it. So the buttons' own styles stopped reaching them: a class renamed or moved, a stylesheet scoped to another component, or a shared button style dropped.\n\n## 1. Root cause first\n- Reproduce it: open a code review, start Submit review, and compare with 0.48.0 (its release archive).\n- Find the commit that broke it (`git bisect` between v0.48.0 and v0.49.0 on the built dashboard is one way). Candidates from that sprint: Settings as a page (ATM-964, which moved shared parts around), the one layout (ATM-961), the tokens and theme changes, a Bits UI or CompMD upgrade (ATM-965).\n- Say why no test caught it: which screenshot or spec covers the popup's buttons, and whether a baseline was regenerated over the break at the release (72 screenshots were regenerated then).\n- Look for other buttons that lost the same style.\n- Write the cause and the gap in a note on this task, and show Hakan before fixing.\n\n## 2. Then the fix\nThe fix, with a screenshot test of the popup with its buttons (`visual.spec.ts`) and, if the cause was a shared style, a check that keeps it from breaking again.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "blocked",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/",
         "dashboard/tests/e2e/visual.spec.ts"
       ],
       "created_at": "2026-12-13T08:36:11Z",
-      "updated_at": "2026-12-13T08:37:03Z",
+      "updated_at": "2026-12-13T09:20:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19441,7 +19441,26 @@
       "number": 1022,
       "components": [
         "dashboard"
-      ]
+      ],
+      "started_at": "2026-12-13T09:18:51Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "notes": [
+        {
+          "at": "2026-12-13T09:20:40Z",
+          "kind": "note",
+          "text": "Cause: ATM-863 (cb884c15, in 0.47.0) moved the Submit and Poke forms into a Bits UI portal at body. The shared .review-button styles only apply under .review-page or .review-title-row (ATM-830, 0.46.0), so the portaled buttons lost them: measured in Chromium, 0 px radius and padding. So it broke in 0.47.0, not 0.49.0. Gap: no screenshot covers the review page, and the specs check roles and states, not looks. Only these two popups are affected.",
+          "by": "claude:04883633"
+        }
+      ],
+      "waiting_on": "user",
+      "questions": [
+        "Proposed fix: add the popups’ own class, .review-submit, to the selector so the button styles reach them. Also a screenshot test of the Submit popup, and an e2e check that its buttons have the same radius and padding as the title bar’s Submit review button, which would catch this kind of scoping break. Go ahead?"
+      ],
+      "blocked_at": "2026-12-13T09:20:44Z"
     }
   ]
 }
