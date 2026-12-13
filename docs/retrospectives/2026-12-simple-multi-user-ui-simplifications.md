@@ -119,7 +119,7 @@ session ended, a claim got in the way, or the task had been moved back (ATM-974,
 
 | # | Proposal | Becomes |
 |---|---|---|
-| P1 | **Read the last CI run before starting a task.** `atm loop next` (or the skills) shows the branch's latest run, and a red one is fixed first. | A task (atm and the skills) |
+| P1 | **A red CI run becomes a P0 task, and work goes on.** Before starting a task, the agent reads the branch's latest run. A failed one becomes a P0 task in the current sprint (naming the run and its failing jobs, unless one already does), and the agent carries on: the P0 task is taken next by priority, so nothing waits on it. | A task (atm and the skills) |
 | P2 | **A task's done checks include what CI would catch for what it touched**: the app's integration tests when the app changes, WebKit when layout changes, the benchmark when the task store changes, `cargo make coverage-rust` always. One `cargo make` target per kind, named in AGENTS.md. | A task (`Makefile.toml`, AGENTS.md) |
 | P3 | **The Rust coverage gate in CI**, so a gap fails the push and not the release. | A task (a CI change, your call) |
 | P4 | **A changelog line in each task's commit**, checked when the task is marked done (or by `pnpm run check` against the sprint's done tasks). | A task |
