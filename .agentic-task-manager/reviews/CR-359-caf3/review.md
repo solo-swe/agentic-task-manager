@@ -2,12 +2,12 @@
 id = "01a26e5c-cbd1-7702-b751-02ac5ee2caf3"
 number = 359
 title = "Test: chart, data table, Spotify and YouTube in a CompMD document"
-status = "open"
+status = "changes_requested"
 tasks = ["ATM-1017"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T07:45:04Z
-updated = 2026-12-13T07:53:09Z
+updated = 2026-12-13T08:38:47Z
 +++
 
 A test document with four CompMD packs atm doesn't bundle, so they load from the registry (ATM-897).
