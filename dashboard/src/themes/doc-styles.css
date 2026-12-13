@@ -369,3 +369,10 @@
     font-size: 0.85em;
   }
 }
+
+/* A code block's frame in every style (ATM-1025, app.css): the style's own code block is the code under the frame's
+   bar, so it takes no margin or corners of its own there; the frame keeps the style's margin */
+:is(.doc-viewer, .doc-sheet)[data-doc-style] .doc-page[data-kind='markdown'] .compmd-page .compmd-code > pre {
+  margin: 0;
+  border-radius: 0;
+}

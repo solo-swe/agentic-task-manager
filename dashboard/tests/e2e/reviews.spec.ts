@@ -1649,6 +1649,58 @@ test.describe('a review’s page', () => {
     await expect(diffOf(page, 'src/a.rs').locator('.diff-run').first().locator('.diff-column')).toHaveCount(2);
   });
 
+  // ATM-1025: CompMD's code-block bar over each run (since CompMD 0.20.0) in the page's style, not the browser's
+  test('a run’s code bar: its language and lines, and Copy a text button in the page’s style', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDiffs(page, tasksServer);
+    const bar = diffOf(page, 'src/a.rs').locator('.compmd-code-bar').first();
+    await expect(bar).toBeVisible();
+    const label = await bar.evaluate((el) => ({
+      language: getComputedStyle(el, '::before').content,
+      lines: getComputedStyle(el, '::after').content,
+    }));
+    expect(label).toEqual({ language: '"rust"', lines: '"· 2 lines"' });
+    const copy = bar.locator('.compmd-code-copy');
+    const style = () =>
+      copy.evaluate((el) => {
+        const s = getComputedStyle(el);
+        const page = getComputedStyle(document.documentElement);
+        return {
+          background: s.backgroundColor,
+          border: s.borderTopColor,
+          radius: s.borderTopLeftRadius,
+          font: s.fontFamily === getComputedStyle(document.body).fontFamily,
+          // The theme's border color, as a computed color (a token's value is as written)
+          themeBorder: (() => {
+            const probe = document.createElement('div');
+            probe.style.color = page.getPropertyValue('--border');
+            document.body.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+          })(),
+        };
+      });
+    const resting = await style();
+    // No fill and no edge at rest: a text button, not the browser's gray one
+    expect(resting).toMatchObject({
+      background: 'rgba(0, 0, 0, 0)',
+      border: 'rgba(0, 0, 0, 0)',
+      radius: '4px',
+      font: true,
+    });
+    // On hover, the theme's edge
+    await copy.hover();
+    await expect
+      .poll(async () => {
+        const hovered = await style();
+        return hovered.border === hovered.themeBorder && hovered.background !== 'rgba(0, 0, 0, 0)';
+      })
+      .toBe(true);
+  });
+
   // ATM-596 (Hakan: CompMD's CR-1 had pnpm-lock.yaml last in the tree, mid-way in the diffs)
   test('the diffs come in the tree’s order, not git’s; the next file is the tree’s next', async ({
     page,
