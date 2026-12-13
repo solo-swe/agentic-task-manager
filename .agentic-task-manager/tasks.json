@@ -19224,7 +19224,7 @@
       "description": "A failed CI run sat unread for a day in 0.49.0's sprint (retrospective P1, [the retrospective](docs/retrospectives/2026-12-simple-multi-user-ui-simplifications.md)). Make a red run impossible to miss without making anyone wait.\n\n## Change\n- `atm loop next` (and the atm-do-task and atm-loop-tasks skills, through it) reads the branch's latest CI run before handing out a task.\n- A failed run becomes a P0 task in the current sprint, naming the run and its failing jobs, unless a task already names that run.\n- The agent then takes its task as usual: the P0 task comes next by priority, so nothing waits on it.\n- Without `gh` or a GitHub remote, it says so once and goes on.\n- `docs/agent/` and the skills say what happens.\n\n## Security\nThe skills and `docs/agent/` change: the agent sandbox runs in Hakan's weekly pass.\n\n## Tests\nUnit tests on a faked CI reader: a green run, a red run with no task yet, a red run already named by a task, no `gh`, no remote.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "crates/atm-lib/src/loop_next.rs",
@@ -19233,7 +19233,7 @@
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-13T08:18:36Z",
-      "updated_at": "2026-12-13T08:32:23Z",
+      "updated_at": "2026-12-13T09:07:44Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19251,6 +19251,21 @@
       "number": 1019,
       "components": [
         "docs"
+      ],
+      "started_at": "2026-12-13T09:06:50Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      },
+      "skipped_at": "2026-12-13T09:07:44Z",
+      "notes": [
+        {
+          "at": "2026-12-13T09:07:44Z",
+          "kind": "note",
+          "text": "Skipped: Hakan: atm loop next should stay offline, not call gh on every run",
+          "by": "claude:04883633"
+        }
       ]
     },
     {
