@@ -48,8 +48,8 @@ assignment to a property of that name on *any* object that inherits it throws, e
 property. Any library that assigns `toString` or `valueOf` on its prototypes breaks the same way: Day.js is the
 first one Mermaid reaches.
 
-This matches what Hakan saw on a Windows machine (diagrams draw once the freeze is kept out of the frames). The
-message in WebView2's own console is to be checked in the Windows VM (§5).
+This matches what Hakan saw on a Windows machine (diagrams draw once the freeze is kept out of the frames), and §5
+confirms it in the app on Windows 11: the same error, at the same place, in the frame's console.
 
 ### 1.3 A finding beyond Mermaid
 
@@ -59,14 +59,16 @@ case today, and it isn't changed by any option below. What stands between a fram
 
 - the strict frame's own policy, `default-src 'none'` with no `connect-src`, so the IPC script's `fetch` to
   `ipc://localhost` (or `http://ipc.localhost`) is refused;
-- the fallback, `window.ipc.postMessage` → `window.chrome.webview.postMessage`: whether WebView2 delivers a frame's
-  message to the webview's `WebMessageReceived` (wry listens only there, not on `CoreWebView2Frame`) is to be checked
-  on Windows (§5);
+- the fallback, `window.ipc.postMessage` → `window.chrome.webview.postMessage`: wry listens only on the webview's
+  `WebMessageReceived`, not on `CoreWebView2Frame`'s, and on Windows 11 a frame's `invoke` through it gets no answer
+  and no callback reaches the main page either, for a real command or an unknown one (§5): the message doesn't reach
+  the app;
 - and if it did, Tauri's check of the request's origin against the capability: `compmd:` is refused in both forms
   (`the_main_windows_capability_lets_it_call_the_commands`, I25), and the frame's origin is opaque.
 
-So a frame shouldn't reach a command, but it holds the key. It is worth its own task, whatever is decided here: a
-check on Windows that a frame's `invoke` is refused, and the question to Tauri upstream.
+So a frame doesn't reach a command, but it holds the key, and only these layers keep it from using it. It is worth
+its own task, whatever is decided here: the check of §5 kept as a test of the Windows smoke test (ATM-519), and the
+question to Tauri upstream.
 
 ## 2. The ways to freeze the main page only
 
@@ -139,8 +141,25 @@ macOS, costs one small plugin, and doesn't depend on wry or WebView2 changing. S
   test that a window's page reports `Object.isFrozen(Object.prototype)`, where the app's tests run a webview; and in
   ATM-519's Windows smoke test, a document with a Mermaid diagram drawn.
 
-## 5. To check in the Windows VM
+## 5. Checked on Windows
 
-- The error in WebView2's console in the frame (expected: §1.2's).
-- After A: a diagram drawn, and in the devtools console of the main page `Object.isFrozen(Object.prototype)` true.
-- §1.3: in the frame's console, `window.__TAURI_INTERNALS__` defined, and an `invoke` refused.
+In a Windows 11 VM (WebView2 158), the app at this commit, cross-compiled (`cargo xwin`, release), with a project
+whose task has a Mermaid flowchart. A test build whose window adds `--remote-debugging-port` to WebView2's arguments
+(Tauri's `TAURI_CONFIG` at build time, nothing committed) let Playwright attach over CDP and read each frame.
+
+| | The app's page | CompMD's strict frame |
+|---|---|---|
+| `Object.isFrozen(Object.prototype)` | true | **true** (wry's injection, §1.1) |
+| `__TAURI_INTERNALS__`, `window.ipc`, `chrome.webview.postMessage` | present | **present** (§1.3) |
+| an `invoke('agents_status')` | answered | `fetch` refused by the frame's CSP, then no answer to the `postMessage` fallback, and no callback in the main page |
+| the diagram | — | not drawn: CompMD shows the code, "A mermaid here couldn't be drawn" |
+
+The frame's console, as in §1.2:
+
+```
+TypeError: Cannot assign to read only property 'valueOf' of object '#<_>'
+    at http://compmd.localhost/packs/@comp-markdown/mermaid@0.4.1/dist/mermaid.js:1:4508
+```
+
+To check after A, the same way: the page frozen, the frame not, the diagram drawn, and the frame's `invoke` still
+unanswered.
