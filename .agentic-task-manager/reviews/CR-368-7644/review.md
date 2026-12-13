@@ -7,5 +7,7 @@ tasks = ["ATM-1016"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T09:48:30Z
-updated = 2026-12-13T18:17:12Z
+updated = 2026-12-13T21:00:33Z
 +++
+
+Round 3 adds a test report with a screenshot: [docs/test-reports/ATM-1016/report.md](docs/test-reports/ATM-1016/report.md). It shows MER-1's diagram not drawn in the installed Windows app today, with CompMD's note. The analysis is unchanged. Once option A is approved and made, the report gets the "after" screenshot.

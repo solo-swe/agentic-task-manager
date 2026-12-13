@@ -1,0 +1,20 @@
+{
+  "number": 3,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/test-reports/ATM-1016/report.md",
+      "status": "added",
+      "binary": false
+    },
+    {
+      "path": "docs/windows-mermaid-freeze-prototype.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-13T21:00:33Z"
+}
