@@ -61,6 +61,21 @@ describe('CI workflow hardening (T-230)', () => {
   });
 });
 
+// ADR-015: a sprint branch is tested as its code changes, and one run shows every failure (ATM-993)
+describe('when CI runs, and what a run reports (ATM-993)', () => {
+  it('every branch’s push runs, except one that changes only the task folder', () => {
+    expect(workflow).toMatch(
+      /^ {2}push:\n {4}branches: \["\*\*"\]\n {4}paths-ignore: \["\.agentic-task-manager\/\*\*"\]$/m,
+    );
+  });
+
+  it('the Rust tests run under a pinned cargo-nextest that doesn’t stop at the first failure', () => {
+    expect(lines.filter((line) => /run: .*cargo test(?! --doc)/.test(line))).toEqual([]);
+    expect(workflow).toMatch(/^ {6}- run: cargo install cargo-nextest --locked --version \d+\.\d+\.\d+$/m);
+    expect(workflow).toMatch(/^ {6}- run: cargo nextest run --workspace --locked --no-fail-fast$/m);
+  });
+});
+
 // The ruleset requires checks by their names (I21): a job renamed in ci.yml would block every merge to main
 describe('the ruleset names CI’s jobs (ATM-487)', () => {
   const ruleset = JSON.parse(readFileSync(new URL('../../../.github/rulesets/main.json', import.meta.url), 'utf8')) as {

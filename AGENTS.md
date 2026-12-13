@@ -247,9 +247,11 @@ the app, depend on `atm-lib` and `atm-common` only: ADR-003 §4); the toolchain 
   README.
 - **Workflow:** `pull-request` (also in `tasks.json` `meta.workflow`, so `/atm-push` knows): work happens on a
   release branch (e.g. `dev/v4`) and reaches `main` through **one combined PR per release branch**.
-- **When CI runs** (ATM-487, [docs/ci-review.md](docs/ci-review.md)): on every push to `main` and `dev/**`, on pull
-  requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
+- **When CI runs** (ATM-487, [docs/ci-review.md](docs/ci-review.md), [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md)):
+  on every push to any branch, except one that changes only `.agentic-task-manager/` (task starts, review files), on
+  pull requests, and dispatched (`gh workflow run CI --ref <branch>`, for `update-snapshots`). A newer push cancels the
   branch's run still going (not on `main`); with the release PR open, a push runs twice, the push's and the PR's.
+  The Rust tests run under cargo-nextest with `--no-fail-fast`, so a run lists every failing test on every platform.
   The jobs are named by platform (`Rust (Linux)`, …), and `.github/rulesets/main.json` requires them by those names:
   rename a job and the ruleset together (`ci-workflow.test.ts` checks), and apply the ruleset on GitHub.
 - **The Rust build cache** (`Swatinem/rust-cache`): per platform, saved from `main` only, so a branch's first run

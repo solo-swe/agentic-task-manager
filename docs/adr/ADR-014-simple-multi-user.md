@@ -12,8 +12,9 @@
 
 ### 1. The workflow
 
-1. The team works on **one shared branch** for the sprint, named outside CI's `dev/**` (for example `team/<sprint>`),
-   so a push runs no CI. The project says so: `atm project workflow set <type> --shared true`
+1. The team works on **one shared branch** for the sprint (for example `team/<sprint>`). *Replaced by
+   [ADR-015](ADR-015-ci-on-every-branch.md): it was named outside CI's `dev/**` so a push ran no CI; now CI runs on
+   every branch, except a push that changes only the task folder.* The project says so: `atm project workflow set <type> --shared true`
    (`meta.workflow.shared`), which the skills read.
 2. Each person's loop **pulls before taking a task and pushes its start at once** (`tasks.json` alone, committed), and
    **pushes its done status with its work**: `tasks.json` is committed once more before each push, so the others'

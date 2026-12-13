@@ -1,10 +1,13 @@
 name: CI
 
 on:
-  # Pushes to main and to the release branches (ATM-487: runs are free for open source); a pull request runs too, so
-  # with one open a push to its branch runs twice (the push's, the pull request's)
+  # Pushes to every branch (ATM-487: runs are free for open source), so a sprint branch is tested on every platform as
+  # it goes (ATM-993: Windows didn't run on one for five days), except a push that changes only the task folder: a
+  # shared branch's task starts and review files (ADR-015). A pull request runs too, so with one open a push to its
+  # branch runs twice (the push's, the pull request's)
   push:
-    branches: [main, "dev/**"]
+    branches: ["**"]
+    paths-ignore: [".agentic-task-manager/**"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -100,7 +103,11 @@ jobs:
         working-directory: dashboard
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      # The tests under cargo-nextest (pinned, from crates.io), the runner `cargo make` uses, with --no-fail-fast: one
+      # run reports every failing test on every platform, where `cargo test` stopped at the first test binary that
+      # failed (ATM-993). The workspace has no doctests, which nextest doesn't run
+      - run: cargo install cargo-nextest --locked --version 0.9.152
+      - run: cargo nextest run --workspace --locked --no-fail-fast
       - run: cargo build --locked
       # On the three platforms (ATM-482, approved by Hakan 2026-11-17)
       - name: The suite

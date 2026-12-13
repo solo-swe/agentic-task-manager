@@ -4,7 +4,9 @@
 images pinned and the jobs named by platform (Hakan applies the ruleset); 2.4 the ruleset test; 2.5 CI on every push
 to `dev/**` too, automatically ("runs are free for open source"), with cancel-in-progress, and a push runs twice while
 the PR is open; 2.7 the screenshots as their own step, regenerated in the release task as before; 2.6 a backlog task.
-Made in ATM-487's commit.
+Made in ATM-487's commit. **Later (2026-12-13, ATM-993):** CI runs on every branch's push except one that changes
+only the task folder, and the Rust tests under cargo-nextest with `--no-fail-fast`
+([ADR-015](adr/ADR-015-ci-on-every-branch.md)).
 
 What CI taught us from the Rust port to 0.38.0, and the changes proposed for `.github/workflows/`. Each change is
 Hakan's decision (editing CI is the user's call); the decisions to make are at the end, §4.
