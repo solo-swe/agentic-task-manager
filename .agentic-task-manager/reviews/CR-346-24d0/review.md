@@ -7,7 +7,7 @@ tasks = ["ATM-989"]
 author = "claude:9e6d9d56"
 reviewers = []
 created = 2026-12-12T21:46:06Z
-updated = 2026-12-12T21:46:06Z
+updated = 2026-12-13T00:13:47Z
 +++
 
 The README was written for macOS. This rewrites its install and development parts for every platform; nothing else changes.

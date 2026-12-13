@@ -2,12 +2,12 @@
 id = "01a26c69-8b5f-738f-ae15-8eda45921e95"
 number = 347
 title = "Git runs without a console window on Windows"
-status = "open"
+status = "approved"
 tasks = ["ATM-990"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-12T22:39:46Z
-updated = 2026-12-12T22:39:46Z
+updated = 2026-12-13T01:42:28Z
 +++
 
 On Windows the dashboard and the app opened a console window for every git atm ran (ATM-IN-53).
