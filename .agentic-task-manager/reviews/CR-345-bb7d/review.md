@@ -2,12 +2,12 @@
 id = "01a26be3-7c39-72fd-8099-f305570dbb7d"
 number = 345
 title = "Unit tests start no git, and the start lock is a runtime part"
-status = "open"
+status = "approved"
 tasks = ["ATM-987"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-12T20:13:20Z
-updated = 2026-12-13T02:08:21Z
+updated = 2026-12-13T02:13:59Z
 +++
 
 The macOS service test that found the server's start lock held by no one: the cause, and both fixes.

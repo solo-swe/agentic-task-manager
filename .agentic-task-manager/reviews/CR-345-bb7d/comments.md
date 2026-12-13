@@ -1,5 +1,5 @@
 ## (the review) · round 4 · t1
-- [ ] **Hakan Serce** · 2026-12-13T01:59:09Z · c1
+- [x] **Hakan Serce** · 2026-12-13T01:59:09Z · c1
   real_runtime:
 
   what is this? I don't want any static global functions for this. These should be accessed via the runtime directly. Tests use MemoryRuntime so get the test/fake folders, real code will get real folders via the runtime, the call sites shouldn't have to deal with this.
