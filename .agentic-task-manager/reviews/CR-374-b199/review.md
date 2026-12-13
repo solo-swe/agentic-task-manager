@@ -2,12 +2,12 @@
 id = "01a2719a-6e0a-77db-ada5-bf2361efb199"
 number = 374
 title = "Rounds of a review’s own commits carry their binary files"
-status = "open"
+status = "approved"
 tasks = ["ATM-1027"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T22:51:15Z
-updated = 2026-12-13T22:51:15Z
+updated = 2026-12-13T22:56:37Z
 +++
 
 A later round made of the review's own commits (ATM-786) is rebuilt from the round before plus the commits' text diffs, and binary files never travel in a text diff. So the round's tree lacked them, its file list didn't name them, and a report's screenshots added in such a round came back 404.
