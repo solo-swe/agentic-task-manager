@@ -16467,7 +16467,7 @@
         "dashboard/tests/e2e/__screenshots__/"
       ],
       "created_at": "2026-12-12T08:34:23Z",
-      "updated_at": "2026-12-13T05:57:01Z",
+      "updated_at": "2026-12-13T05:59:21Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -16514,6 +16514,12 @@
           "at": "2026-12-13T05:57:01Z",
           "kind": "review",
           "text": "CR-357: Release 0.49.0",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T05:59:21Z",
+          "kind": "note",
+          "text": "Agent sandbox not run for 0.49.0: Hakan decided to release without it (he does not run it with his API key). PR merged at once on his word, on CI run 49070453526 (green, 011d821a).",
           "by": "claude:04883633"
         }
       ],
