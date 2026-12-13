@@ -2,12 +2,12 @@
 id = "01a271a9-31e5-730a-91ab-43297635506c"
 number = 375
 title = "Windows keeps the system title bar"
-status = "open"
+status = "approved"
 tasks = ["ATM-1026"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T23:07:23Z
-updated = 2026-12-13T23:07:23Z
+updated = 2026-12-13T23:17:11Z
 +++
 
 On Windows the app keeps the system's title bar, as decided in CR-372. Snap layouts, the buttons, dragging and the double click are all Windows' own. The page's two rows (menus and tabs) sit under the title bar.
