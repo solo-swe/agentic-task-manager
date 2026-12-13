@@ -1889,6 +1889,11 @@
       {
         "id": "ATM 1.0.0 Release",
         "state": "planned"
+      },
+      {
+        "id": "Fast Releases",
+        "state": "planned",
+        "goal": "CI under 10 minutes on every platform, a tag to a drafted release under 10 minutes, and the Windows app installer"
       }
     ],
     "releases": [
@@ -2281,36 +2286,38 @@
     "key_history": [
       "T"
     ],
-    "next_number": 999,
+    "next_number": 1016,
     "review": "async"
   },
   "tasks": [
     {
       "id": "552bb19e-0754-86d6-8368-4716563bc7e4",
       "number": 519,
-      "name": "Desktop app spike on Windows and Linux: the undecorated window and the hidden menu",
+      "name": "Desktop app spike on Windows 11: the undecorated window, the hidden menu and the installed app",
       "type": "infra",
       "priority": "P2",
       "labels": [
         "app",
-        "desktop-ui"
+        "desktop-ui",
+        "windows"
       ],
-      "description": "The spike of [the desktop app design](docs/app-desktop-ui-design.md) [§2](docs/app-desktop-ui-design.md#2-the-title-bar) and §6, on Windows 11 and on Linux (X11 and Wayland, GNOME): with the page's own title bar (`decorations: false`), check\n- Windows 11's snap layouts from the page's maximize button;\n- resizing the window from its edges;\n- the system window menu (Alt+Space on Windows);\n- the menu's accelerators firing while the native menu is hidden (`hide_menu`).\n\nRecord the results in the design doc. Where one can't be had without a hack, switch that platform to the system's title bar with the same two rows under it (the decided fallback); if the accelerators don't fire, the page handles those keys from the menu's definition.",
+      "description": "The spike of [the desktop app design](docs/app-desktop-ui-design.md) [§2](docs/app-desktop-ui-design.md#2-the-title-bar) and §6 on Windows 11, with Hakan on his Windows machine, using the installer from ATM-1011. With the page's own title bar (`decorations: false`), check\n- Windows 11's snap layouts from the page's maximize button;\n- resizing the window from its edges;\n- the system window menu (Alt+Space);\n- the menu's accelerators firing while the native menu is hidden (`hide_menu`).\n\nAlso a smoke test of the installed app: the installer runs (past SmartScreen while unsigned), `atm` is on PATH in a new terminal, a project opens, printing works, and Check for Updates answers.\n\nRecord the results in the design doc. Where one can't be had without a hack, Windows switches to the system's title bar with the same two rows under it (the decided fallback); if the accelerators don't fire, the page handles those keys from the menu's definition.\n\nThe Linux half is ATM-1014.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
       "dependencies": [
         "533cb942-ef69-88be-99b9-a1a613dafc31",
-        "9153a747-c75d-8428-b697-bb04fcd9768c"
+        "9153a747-c75d-8428-b697-bb04fcd9768c",
+        "01a26e0b-26ca-73fe-9313-08cf1a30ebc2"
       ],
       "files": [
         "docs/app-desktop-ui-design.md",
         "app/src-tauri/tauri.conf.json"
       ],
       "created_at": "2026-11-09T23:14:59Z",
-      "updated_at": "2026-11-17T07:03:50Z",
+      "updated_at": "2026-12-13T06:16:17Z",
       "created_by": "Hakan Serce",
-      "updated_by": "claude:0f56a916",
+      "updated_by": "claude:04883633",
       "components": [
         "docs"
       ],
@@ -2319,6 +2326,10 @@
           "sprint": "Keys follow-ups and housekeeping",
           "from": "2026-11-17T01:47:59Z",
           "to": "2026-11-17T07:03:50Z"
+        },
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:16:17Z"
         }
       ],
       "notes": [
@@ -2328,7 +2339,9 @@
           "text": "Back to the backlog (Hakan, 2026-11-17): it needs a Windows 11 and a Linux desktop (X11 and Wayland) to try the window on; CI can’t. Its dependencies are done.",
           "by": "claude:0f56a916"
         }
-      ]
+      ],
+      "sprint": "Fast Releases",
+      "with": "user"
     },
     {
       "id": "01a1e83f-8c1c-74d3-83f6-0e29c7ba9fca",
@@ -17967,6 +17980,628 @@
       ],
       "completed_at": "2026-12-13T04:27:43Z",
       "completed_by": "claude:04883633"
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08c341b34b79",
+      "name": "CI and release times measured, per job and step, against the 10-minute targets",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release-speed",
+        "ci"
+      ],
+      "description": "Measure where CI and the release spend their time, so every later task in the sprint can show what it saved.\n\n## Change\n- A script, `tests/ci/timings.mjs`, that reads a workflow run with `gh run view <id> --json jobs` and prints each job's steps with their durations, longest first, and the job's total.\n- `docs/ci-timings.md`: the table for the last three green CI runs on the sprint branch and the release runs of 0.48.0 and 0.49.0, with the targets: every CI job under 10 minutes, and a pushed tag to a drafted release under 10 minutes.\n\n## Known baseline\nThe green 0.49.0 run's Windows job took 43 min (clippy 10.5, the nextest install 6.7, the test compile 13, the tests 2.2, the build and the CLI suite 9). Linux and macOS took about 20 min, and the 0.48.0 release 27 min.\n\n## Tests\nThe script's table formatting has unit tests on a saved `gh` JSON sample.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "tests/ci/timings.mjs",
+        "docs/ci-timings.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:02Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "number": 999,
+      "components": [
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
+      "name": "CI installs cargo-nextest pre-built",
+      "type": "infra",
+      "priority": "P0",
+      "labels": [
+        "release-speed",
+        "ci"
+      ],
+      "description": "CI compiles cargo-nextest from source in every Rust job (`cargo install`, 6.7 min on Windows). Install the published binary of the same pinned version instead, its checksum checked, through an action pinned by commit SHA (as the CI rules in AGENTS.md ask), on Linux, macOS and Windows.\n\n## Change\n- `.github/workflows/ci.yml`: the nextest install step.\n- `dashboard/tests/checks/ci-workflow.test.ts`: checks the pinned version and that nextest is not compiled.\n\n## Done when\nThe install step takes under 30 s on every platform (measured with new-1's script).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        ".github/workflows/ci.yml",
+        "dashboard/tests/checks/ci-workflow.test.ts"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:02Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1000,
+      "components": [
+        "dashboard",
+        "ci"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08c5437d0b54",
+      "name": "CI compiles the workspace once per platform",
+      "type": "infra",
+      "priority": "P0",
+      "labels": [
+        "release-speed",
+        "ci"
+      ],
+      "description": "Clippy and the tests each compile the whole workspace, one after the other (23 min on Windows). Compile once per platform and run the rest beside it.\n\n## Change\n- A build job per platform makes a nextest archive (`cargo nextest archive`) of the tests and uploads it with the `atm` binary the CLI suite needs.\n- Clippy runs in its own job, in parallel with the build, not before it.\n- The test and CLI suite jobs download the archive and run from it, with no compile.\n- The required job names in `.github/rulesets/main.json` are kept in step (`ci-workflow.test.ts` checks), and the ruleset change is noted for Hakan to apply on GitHub.\n\n## Done when\nNo job compiles the workspace twice, and a failing test still lists every failure (`--no-fail-fast`).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        ".github/workflows/ci.yml",
+        ".github/rulesets/main.json",
+        "dashboard/tests/checks/ci-workflow.test.ts"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:02Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1001,
+      "components": [
+        "dashboard",
+        "ci"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08c6c2baa1dd",
+      "name": "ADR-016: fast CI and releases (the cache, one run per commit, the runners)",
+      "type": "docs",
+      "priority": "P0",
+      "labels": [
+        "release-speed",
+        "ci",
+        "security"
+      ],
+      "description": "Three decisions Hakan makes, recorded as `docs/adr/ADR-016-fast-ci-and-releases.md`, replacing the parts of [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md) it changes. Bring each with its options, their cost in minutes (from new-1) and their risk.\n\n1. **The branch build cache.** Branches never save their build cache (I19, against cache poisoning), so each branch run rebuilds nearly everything. Options: sccache with a backend only CI writes, a cache per branch that only that branch reads, or keeping I19 as it is.\n2. **One run per commit.** The release PR runs the whole of CI again on a commit the branch already tested. Options: a merge queue, or the PR's required checks satisfied by the branch run of the same commit.\n3. **The runners.** GitHub's standard hosted runners, larger hosted runners (paid), or a self-hosted runner. The repository is public: a self-hosted runner runs only this repository's own pushes, in a throwaway VM, with no release secrets.\n\nAlso record the agent sandbox's place if Hakan decides it here: in CI with a GitHub secret when skills or `docs/agent/` change, on a schedule or by hand, or retired.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08c341b34b79"
+      ],
+      "files": [
+        "docs/adr/ADR-016-fast-ci-and-releases.md",
+        "docs/adr/ADR-015-ci-on-every-branch.md",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:02Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "with": "user",
+      "number": 1002,
+      "components": [
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08c7d02e6e71",
+      "name": "Branch runs reuse a build cache, as ADR-016 decides",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release-speed",
+        "ci",
+        "security"
+      ],
+      "description": "Implement the build cache ADR-016 chose, in `ci.yml` (and `release.yml` if the ADR says so). Update I19 in `docs/security-architecture.md` and its check in `dashboard/tests/checks/` to the new rule, in the same commit.\n\n## Done when\nA second push to a branch, with one crate changed, compiles only that crate and what depends on it (measured with new-1's script).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
+      ],
+      "files": [
+        ".github/workflows/ci.yml",
+        "docs/security-architecture.md",
+        "dashboard/tests/checks/ci-workflow.test.ts"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:03Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1003,
+      "components": [
+        "dashboard",
+        "ci",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08c8660ecbea",
+      "name": "The tests and the CLI suite run split across machines",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release-speed",
+        "ci",
+        "windows"
+      ],
+      "description": "Split the slowest work so no job runs past 10 minutes.\n\n## Change\n- The Rust tests run from new-3's archive with `cargo nextest run --partition count:N/M`, one job per shard where a platform needs it.\n- The CLI suite (`tests/scripts/run.mjs`, 7 min on Windows) takes a shard option (`--shard N/M`, splitting its files evenly by name), one job per shard on Windows.\n- Required job names in `.github/rulesets/main.json` kept in step.\n\n## Tests\n`run.mjs`'s sharding: every file runs in exactly one shard, for 1, 2 and 3 shards.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08c5437d0b54"
+      ],
+      "files": [
+        ".github/workflows/ci.yml",
+        "tests/scripts/run.mjs",
+        ".github/rulesets/main.json"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:03Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1004,
+      "components": [
+        "cli",
+        "ci"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08c90781f799",
+      "name": "The release PR doesn't run CI again on a tested commit",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release-speed",
+        "ci"
+      ],
+      "description": "Implement ADR-016's choice for the release PR (a merge queue, or the branch run's checks satisfying the PR), in `ci.yml` and `.github/rulesets/main.json`, with `ci-workflow.test.ts` updated and AGENTS.md's CI section saying how a release PR merges now. Applying the ruleset on GitHub is Hakan's.\n\n## Done when\nOpening the release PR on a commit whose branch run passed lets it merge with no new full run.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
+      ],
+      "files": [
+        ".github/workflows/ci.yml",
+        ".github/rulesets/main.json",
+        "AGENTS.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:03Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1005,
+      "components": [
+        "ci"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08cade5f8132",
+      "name": "The release builds every platform in parallel from tested work, under 10 minutes",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "release-speed",
+        "ci",
+        "distribution"
+      ],
+      "description": "The release (`release.yml`, 27 min for 0.48.0) compiles every platform from nothing. Make a pushed tag reach a drafted GitHub release in under 10 minutes.\n\n## Change\n- Each platform's build runs in parallel, starting from the cache or the CI artifacts of the tagged commit, as ADR-016 allows.\n- Signing and notarizing stay as they are (no secret in a build step's environment, ATM-661).\n- `packaging/README.md` says what the release reuses.\n\n## Done when\nA test tag on a branch (not pushed as a release) shows the timing, with new-1's script.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08c5437d0b54",
+        "01a26e0b-26ca-73fe-9313-08c6c2baa1dd"
+      ],
+      "files": [
+        ".github/workflows/release.yml",
+        "packaging/README.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:03Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1006,
+      "components": [
+        "ci"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08cb39a97194",
+      "name": "cargo make dev catches Windows and macOS build failures locally",
+      "type": "infra",
+      "priority": "P2",
+      "labels": [
+        "release-speed",
+        "windows",
+        "macos"
+      ],
+      "description": "A platform failure shows up 40 minutes into CI today. Catch it on the developer's machine in seconds.\n\n## Change\n- `cargo make dev` also runs clippy for the `x86_64-pc-windows-gnu` target (cross-compiled, as done by hand in ATM-994), when that target is installed, and says how to install it when it isn't.\n- `cargo make cross`: `cargo check --all-targets` for the Windows and macOS targets that can be checked from the machine.\n- AGENTS.md's cargo-make line lists them.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "Makefile.toml",
+        "AGENTS.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:15:54Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "number": 1007
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08cc98006e2f",
+      "name": "CI and the release measured against the 10-minute target, with a budget warning",
+      "type": "test",
+      "priority": "P2",
+      "labels": [
+        "release-speed",
+        "ci"
+      ],
+      "description": "Measure again with new-1's script and update `docs/ci-timings.md` with before and after. Add a last step to each CI job that writes a warning annotation when the job ran over its budget (10 minutes). Report what is still over, and by how much, in a note on this task.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08c4a7e78dbd",
+        "01a26e0b-26ca-73fe-9313-08c5437d0b54",
+        "01a26e0b-26ca-73fe-9313-08c7d02e6e71",
+        "01a26e0b-26ca-73fe-9313-08c8660ecbea",
+        "01a26e0b-26ca-73fe-9313-08c90781f799",
+        "01a26e0b-26ca-73fe-9313-08cade5f8132"
+      ],
+      "files": [
+        "docs/ci-timings.md",
+        ".github/workflows/ci.yml"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:08Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "number": 1008,
+      "components": [
+        "ci",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08cd68aa1e3c",
+      "name": "Faster runners, only if a platform is still over 10 minutes",
+      "type": "infra",
+      "priority": "P3",
+      "labels": [
+        "release-speed",
+        "ci",
+        "security"
+      ],
+      "description": "Only if new-10 shows a platform still over its budget; otherwise skip this task with that reason.\n\nMove that platform to the runner ADR-016 chose as the next step: a larger GitHub-hosted runner, or a self-hosted one that runs only this repository's own pushes (never forks' pull requests), in a throwaway VM per job, with no release secrets on it. Update `docs/security-architecture.md` for a self-hosted runner.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08cc98006e2f"
+      ],
+      "files": [
+        ".github/workflows/ci.yml",
+        "docs/security-architecture.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1009,
+      "components": [
+        "ci",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08cef51a03a2",
+      "name": "cross-spawn raised to 7.1.1 (Dependabot's high alert)",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "security",
+        "dashboard"
+      ],
+      "description": "Dependabot's high alert on `main`: `cross-spawn` 7.1.0, a transitive development dependency of the dashboard (`dashboard/pnpm-lock.yaml`), allows command injection on Windows when the command is not a plain program name. Fixed in 7.1.1.\n\n## Change\nAn override in `pnpm-workspace.yaml` raising it to `>=7.1.1`, with the reason beside the other security pins; the lockfile updated by one `pnpm install` (the override is a deliberate change), then `pnpm install --frozen-lockfile` passing.\n\n## Checks\n`pnpm --dir dashboard run check` and the unit tests.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "pnpm-workspace.yaml",
+        "dashboard/pnpm-lock.yaml"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "number": 1010,
+      "components": [
+        "dashboard"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08cf1a30ebc2",
+      "name": "The release ships the app for Windows as an installer (unsigned at first)",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "distribution",
+        "windows"
+      ],
+      "description": "Windows gets only the CLI's `.zip` today; the app is macOS-only (ATM-460). Since ATM-997 the app builds and its tests pass on Windows.\n\n## Change\n- `release.yml`: an `app-windows` job on `windows-2025` that bundles the app with Tauri's NSIS installer (x86_64), the `atm` CLI bundled in it and put on the user's PATH by the installer (as the macOS cask links it), in parallel with the other jobs.\n- The updater: a `windows-x86_64` entry in `latest.json`, signed with the updater key the app already uses, so Check for Updates works on Windows.\n- Unsigned for now (new-14 signs it): `packaging/README.md` and the README's Windows install section say SmartScreen warns about an unsigned installer and how to go past it (More info, Run anyway).\n\n## Checks\nThe bundle built locally or on a branch run installs, puts `atm` on PATH and opens the app; Hakan tries it on Windows 11 with ATM-519.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        ".github/workflows/release.yml",
+        "app/src-tauri/tauri.release.conf.json",
+        "packaging/README.md",
+        "README.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "number": 1011,
+      "components": [
+        "ci",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08d07033002f",
+      "name": "The Windows installer is signed",
+      "type": "infra",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "distribution",
+        "windows",
+        "security"
+      ],
+      "description": "An unsigned installer gets SmartScreen's warning, and some managed machines refuse it. With Hakan: he picks the signing service (Azure Trusted Signing, or an OV code-signing certificate), sets up the account and adds the secret to the release environment. Then the `app-windows` job signs the installer and the app's binaries (no secret in a build step's environment, ATM-661), `packaging/README.md` lists the secret, `docs/security-architecture.md` names it, and the README drops the SmartScreen note.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08cf1a30ebc2"
+      ],
+      "files": [
+        ".github/workflows/release.yml",
+        "packaging/README.md",
+        "docs/security-architecture.md",
+        "README.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Fast Releases",
+          "from": "2026-12-13T06:15:54Z"
+        }
+      ],
+      "sprint": "Fast Releases",
+      "review": "blocker",
+      "with": "user",
+      "number": 1012,
+      "components": [
+        "ci",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08d1af1b8da6",
+      "name": "The release ships the app for Linux desktops: AppImage, .deb and .rpm",
+      "type": "infra",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "distribution",
+        "linux"
+      ],
+      "description": "Linux gets only the CLI's archives today. One build per architecture works on every desktop (GNOME, KDE and the rest): what differs between Linux machines is the package format and the system libraries (glibc, WebKitGTK), not the desktop.\n\n## Change\n- `release.yml`: an `app-linux` job on `ubuntu-22.04` and `ubuntu-22.04-arm` (the older glibc, as the CLI builds) bundling the app with Tauri's bundler as an AppImage (runs anywhere, carries its libraries), a `.deb` (Debian, Ubuntu) and an `.rpm` (Fedora, openSUSE), each with the `atm` CLI: in `/usr/bin` for the `.deb` and `.rpm`; for the AppImage, the README says how to link it.\n- The updater: `linux-x86_64` and `linux-aarch64` entries in `latest.json` for the AppImage (Tauri's updater updates only the AppImage on Linux; the packages update through a new download).\n- `packaging/README.md` and the README's Linux install section.\n\n## Checks\nEach package installs and opens the app on a fresh Ubuntu 24.04 and Fedora container or VM; new-16 tries it on real desktops.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        ".github/workflows/release.yml",
+        "app/src-tauri/tauri.release.conf.json",
+        "packaging/README.md",
+        "README.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 1013,
+      "components": [
+        "ci",
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08d2887f8c72",
+      "name": "Desktop app spike on Linux: GNOME and KDE, Wayland and X11",
+      "type": "infra",
+      "priority": "P2",
+      "labels": [
+        "app",
+        "desktop-ui",
+        "linux"
+      ],
+      "description": "ATM-519's Linux half, with Hakan on real desktops: the installed app (new-15) on GNOME and KDE, each on Wayland and on X11. With the page's own title bar (`decorations: false`), check resizing from the edges, the window menu, maximize and snapping, and the menu's accelerators firing while the native menu is hidden; also the tray or dock icon, opening links and printing.\n\nRecord the results in [the desktop app design](docs/app-desktop-ui-design.md). Where one can't be had without a hack, that platform uses the system's title bar with the same two rows under it (the decided fallback).",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08d1af1b8da6"
+      ],
+      "files": [
+        "docs/app-desktop-ui-design.md",
+        "app/src-tauri/tauri.conf.json"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:16:09Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "with": "user",
+      "number": 1014,
+      "components": [
+        "docs"
+      ]
+    },
+    {
+      "id": "01a26e0b-26ca-73fe-9313-08d3755b119a",
+      "name": "The app on Flathub",
+      "type": "infra",
+      "priority": "P3",
+      "labels": [
+        "app",
+        "distribution",
+        "linux"
+      ],
+      "description": "After the AppImage and packages (new-15): a Flatpak manifest for the app, built from the release's sources, submitted to Flathub, so users of any distribution install and update it from their software center (GNOME Software, KDE Discover). Flathub's review and its sandbox permissions (the project folders the app reads, running git and the bundled `atm`) decide what the manifest needs; record them in `packaging/README.md`. Decide with Hakan before submitting.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "01a26e0b-26ca-73fe-9313-08d1af1b8da6"
+      ],
+      "files": [
+        "packaging/flatpak/",
+        "packaging/README.md"
+      ],
+      "created_at": "2026-12-13T06:15:54Z",
+      "updated_at": "2026-12-13T06:15:54Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 1015
     }
   ]
 }
