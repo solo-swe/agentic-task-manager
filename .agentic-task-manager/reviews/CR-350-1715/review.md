@@ -7,7 +7,7 @@ tasks = ["ATM-992"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T03:43:56Z
-updated = 2026-12-13T03:43:56Z
+updated = 2026-12-13T03:53:45Z
 +++
 
 The README revision that answers CR-346's comments c1 to c7 (dd0ae3c). It continues ATM-989's README (6119a3d6, reviewed in CR-346). CR-346 was closed so that this revision gets a review whose rounds can be added, because atm lets only a review's author add rounds.
