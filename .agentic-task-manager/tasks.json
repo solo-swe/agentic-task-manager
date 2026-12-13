@@ -2447,7 +2447,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1020,
+    "next_number": 1022,
     "review": "async"
   },
   "tasks": [
@@ -18973,6 +18973,76 @@
       "number": 1019,
       "components": [
         "docs"
+      ]
+    },
+    {
+      "id": "01a26e7e-42b1-714a-a68b-893918c59d57",
+      "name": "Audit: every rule atm enforces, its reason, and a path away from the baseless ones",
+      "type": "docs",
+      "priority": "P1",
+      "labels": [
+        "rules",
+        "reviews"
+      ],
+      "description": "Rules without a real reason make edge cases hard: a session ends, a computer restarts, a task changes hands, and atm refuses what should just work. Analyze them all before changing any.\n\n## The analysis\n- **Every refusal atm makes**, found in the code (task states, reviews, claims, the inbox, version control, the server's routes): what it refuses, for whom (agent or person), and why.\n- **Each rule sorted:** (a) it protects data or security, keep it; (b) it has a reason a cheaper rule would serve, change it; (c) it has no real reason, remove it.\n- **Starting from Hakan's examples:**\n  - only a review's first author can add a round: a task handed to another agent, or a new session after a crash, can't go on;\n  - a task in review has to be rejected before it can be skipped, which is only extra work for the user;\n  - what only a user may do could be allowed with the user's consent as proof, where a harness shows it (which harnesses do);\n  - a diff can't list a submodule's files;\n  - a review of a task in review can't take new comments or be reopened;\n  - the CMD-697 case: an approved task handed back by `atm loop next` lost its approval, and `done` was refused.\n\n## Output\n`docs/rules-audit.md`: a table of every rule with its reason, its class and the recommendation, and the build tasks in order. Reviewed with Hakan. ATM-974 (reviews and approvals) and ATM-977 (enforcement on facts) take its findings in their areas.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/rules-audit.md"
+      ],
+      "created_at": "2026-12-13T08:21:38Z",
+      "updated_at": "2026-12-13T08:21:43Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Code Reviews That Work",
+          "from": "2026-12-13T08:21:38Z"
+        }
+      ],
+      "sprint": "Code Reviews That Work",
+      "with": "user",
+      "related": [
+        "01a269aa-e40e-7798-a17f-b083e78a5d19",
+        "01a269b6-b341-738b-8151-98b6847a5b89"
+      ],
+      "number": 1020,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-54"
+      ]
+    },
+    {
+      "id": "01a26e7e-42b1-714a-a68b-893a9305afd2",
+      "name": "Design: token usage and cost per task, sprint and agent, from ccusage, in the Agents and Analysis tabs",
+      "type": "docs",
+      "priority": "P2",
+      "labels": [
+        "agents",
+        "analysis"
+      ],
+      "description": "Show what the agents' work costs: tokens and cost per task, per sprint and per agent, in the Agents and Analysis tabs. [ccusage](https://github.com/ryoppippi/ccusage) reports Claude Code's usage from its local session logs; atm already knows each agent's session (`claude:<session>`).\n\n## The design covers\n- **How atm gets the numbers:** running `ccusage` and reading its JSON output, or reading the session logs itself. Compared on dependencies, accuracy (cache tokens, model prices) and which harnesses each covers (Codex and the others keep their own logs).\n- **Mapping usage onto tasks:** the claims and timestamps atm records, and a session that worked on several tasks.\n- **What the tabs show**, with a wireframe, and what shows when ccusage isn't installed.\n- **Privacy and multi-user:** nothing leaves the machine; on a shared branch, whose costs are shown.\n- The build tasks it splits into.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [],
+      "files": [
+        "docs/agent-usage-design.md"
+      ],
+      "created_at": "2026-12-13T08:21:38Z",
+      "updated_at": "2026-12-13T08:21:43Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "number": 1021,
+      "components": [
+        "docs"
+      ],
+      "from": [
+        "IN-55"
       ]
     }
   ]
