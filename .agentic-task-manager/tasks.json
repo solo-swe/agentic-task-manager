@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1026,
+    "next_number": 1027,
     "review": "async"
   },
   "tasks": [
@@ -19779,14 +19779,14 @@
       "description": "Since CompMD 0.20.0 (ATM-965) every run of a diff draws CompMD's code-block header (the language, the line count, a Copy button), in split and unified layouts. Keep the headers (Hakan, 2026-12-13), but make them look good: today the Copy button is the browser's plain gray button and the header sits unstyled over each run ([ATM-985's report](docs/test-reports/ATM-985/report.md) shows it).\n\n## Change\n- Style the code-block header after the code blocks of the blog posts on compmd.dev (look at one there): its label, line count and Copy button in the page's tokens (`var(--space-N)`, `var(--radius-…)`, `var(--text-…)`, the themes' colors), in light and dark and the themes.\n- The same header wherever CompMD draws code: the diff, task text, documents (and the document viewer's source files: check how one header over a whole file looks).\n\n## Tests\nAn e2e check of the header's look (the Copy button has the page's button style, not the browser's); a test report with before and after screenshots in `docs/test-reports/`, light and dark.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/DiffCode.svelte",
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-13T21:09:42Z",
-      "updated_at": "2026-12-13T21:09:42Z",
+      "updated_at": "2026-12-13T21:13:29Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19796,7 +19796,50 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1025
+      "number": 1025,
+      "started_at": "2026-12-13T21:13:29Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a27144-ddcd-7400-9538-57c4ebc0c8ba",
+      "name": "On Windows, the app uses the system's title bar",
+      "type": "feature",
+      "priority": "P1",
+      "labels": [
+        "app",
+        "desktop-ui",
+        "windows"
+      ],
+      "description": "Decided (Hakan, 2026-12-13), after ATM-519: on Windows the app's window keeps the system's title bar, the fallback of [the design's §2](docs/app-desktop-ui-design.md#2-the-title-bar), so it has snap layouts on hovering maximize, which the page's own button can't have. The page's two rows (its menus and the tabs) stay under it, as they are. macOS and Linux don't change.\n\n## Change\n- `app/src-tauri/src/windows.rs`: `Shell` says what the window has of the system's in one more case: a system title bar above the page (Windows), besides the buttons over the page (macOS's overlay). Name the field after what it is. `dress` keeps the decorations on Windows (no `set_decorations(false)`, no `set_shadow`); Linux as it is.\n- The page (`dashboard/src/lib/shell/AppTitleBar.svelte`, `Sidebar.svelte`, `dashboard/src/lib/api/shell.ts`): with a system title bar, no minimize, maximize and close of its own, no dragging the window by its bars and no double click maximizing (the system's title bar does those); the menus and tabs keep their row.\n- The bindings (`.generated/app/bindings.ts`) follow from the app's tests.\n- `docs/app-desktop-ui-design.md` §2 says it is built.\n\nThe menu's shortcuts are ATM-1024's: the native menu stays hidden.\n\n## Tests\n- Rust unit tests of `shell_of` per platform's fields; the page's component tests of the title bar with each shell (no buttons with a system title bar; the menus still there).\n- In the Windows VM, the installed app: the system's title bar with the page's rows under it, snap layouts on hovering maximize, dragging, double click, resizing, Alt+Space. A test report with screenshots in `docs/test-reports/`, added to the task's review.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "todo",
+      "dependencies": [
+        "552bb19e-0754-86d6-8368-4716563bc7e4"
+      ],
+      "files": [
+        "app/src-tauri/src/windows.rs",
+        "dashboard/src/lib/shell/AppTitleBar.svelte",
+        "dashboard/src/lib/shell/Sidebar.svelte",
+        "dashboard/src/lib/api/shell.ts",
+        "docs/app-desktop-ui-design.md"
+      ],
+      "created_at": "2026-12-13T21:17:48Z",
+      "updated_at": "2026-12-13T21:17:48Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T21:17:48Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1026
     }
   ]
 }
