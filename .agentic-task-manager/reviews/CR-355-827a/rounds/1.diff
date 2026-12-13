@@ -1,0 +1,584 @@
+diff --git a/crates/atm-cli/src/cli/tests.rs b/crates/atm-cli/src/cli/tests.rs
+index 1a86ae8b..1d132a28 100644
+--- a/crates/atm-cli/src/cli/tests.rs
++++ b/crates/atm-cli/src/cli/tests.rs
+@@ -3,8 +3,6 @@
+ //! parse error and an error are reported, and the claims renewed and the reminder given around a command, in a folder
+ //! in memory (ATM-927). The process itself (its arguments, current folder, exit code and stack) is the CLI suite's.
+ 
+-use std::path::Path;
+-
+ use serde_json::json;
+ 
+ use super::*;
+@@ -296,7 +294,7 @@ fn an_agents_session_is_refused_a_persons_name() {
+             atm_common::FakeEnvironment::of(&[("CLAUDE_CODE_SESSION_ID", "abc")]),
+         );
+     let mut f = commands::WorkingFolder::with(
+-        Path::new("/no/project/here"),
++        crate::commands::test_project::nowhere_folder(),
+         memory.runtime(),
+         memory.open("p1"),
+     );
+@@ -313,7 +311,7 @@ fn an_agents_session_is_refused_a_persons_name() {
+ fn only_an_agent_with_something_to_watch_is_reminded() {
+     let memory = atm_lib::runtime::MemoryRuntime::of(atm_lib::MemoryStore::without_data());
+     let mut as_person = commands::WorkingFolder::with(
+-        Path::new("/no/project/here"),
++        crate::commands::test_project::nowhere_folder(),
+         memory.runtime(),
+         memory.open("p1").with_actor(Some("Hakan".into())),
+     );
+@@ -369,7 +367,7 @@ fn a_server_whose_configuration_cant_be_loaded_ends_with_1() {
+             atm_common::FakeEnvironment::of(&[("ATM_WORKSPACES_STORE", "cloud")]),
+         );
+     let mut f = commands::WorkingFolder::with(
+-        Path::new("/no/project/here"),
++        crate::commands::test_project::nowhere_folder(),
+         memory.runtime(),
+         memory.open("p1"),
+     );
+diff --git a/crates/atm-cli/src/commands/test_project.rs b/crates/atm-cli/src/commands/test_project.rs
+index da4b1023..0c4c83b6 100644
+--- a/crates/atm-cli/src/commands/test_project.rs
++++ b/crates/atm-cli/src/commands/test_project.rs
+@@ -39,12 +39,16 @@ pub const DRY: Context = Context {
+ };
+ 
+ /// A path where there is no project, nor anything else: a test's folder is there, so what would open the project from
+-/// the folder again finds nothing rather than this repository's.
+-const NOWHERE: &str = "/no/project/here";
++/// the folder again finds nothing rather than this repository's. Made up, absolute on every platform (ATM-994).
++pub fn nowhere_folder() -> &'static Path {
++    static NOWHERE: std::sync::LazyLock<std::path::PathBuf> =
++        std::sync::LazyLock::new(|| atm_common::test_path::absolute("no/project/here"));
++    &NOWHERE
++}
+ 
+ /// A folder whose project holds `list` and `meta`, and whose archive holds `archive`.
+ pub fn folder(list: Value, archive: Value, meta: Value) -> WorkingFolder<'static> {
+-    in_memory(Path::new(NOWHERE), &runtime_of(store(list, archive, meta)))
++    in_memory(nowhere_folder(), &runtime_of(store(list, archive, meta)))
+ }
+ 
+ /// A folder whose project holds `list`, in the worktree `/wt/main` on `main`, its clone's records (claims, completed,
+@@ -65,7 +69,7 @@ pub fn folder_with_records_among(
+         .with_here("/wt/main", "main");
+     let runtime = runtime_of(store).among(processes);
+     let processes = Arc::clone(runtime.processes());
+-    (in_memory(Path::new(NOWHERE), &runtime), processes)
++    (in_memory(nowhere_folder(), &runtime), processes)
+ }
+ 
+ /// A folder whose project holds `list` and `meta`, its inbox `items` (its archive empty).
+@@ -78,7 +82,7 @@ pub fn folder_with_inbox(list: Value, items: Value, meta: Value) -> WorkingFolde
+     let store = MemoryStore::new(tasks(list), Vec::new(), &object(meta))
+         .expect("a store")
+         .with_inbox(inbox, Inbox::empty());
+-    in_memory(Path::new(NOWHERE), &runtime_of(store))
++    in_memory(nowhere_folder(), &runtime_of(store))
+ }
+ 
+ /// A folder whose project holds `list`, its version control `repository` (a fake: its files and commits).
+@@ -87,7 +91,7 @@ pub fn folder_in_repository(
+     repository: &atm_lib::FakeRepository,
+ ) -> WorkingFolder<'static> {
+     let runtime = runtime_of(store(list, json!([]), json!({}))).with_vcs("p1", repository.handle());
+-    in_memory(Path::new(NOWHERE), &runtime)
++    in_memory(nowhere_folder(), &runtime)
+ }
+ 
+ /// An atm at [`NOW`] whose `default` workspace lists two projects: `p1` with the settings `meta`, and `p2` with
+@@ -103,7 +107,7 @@ pub fn two_projects(meta: Value, other_meta: Value) -> MemoryRuntime {
+ /// A folder on project `id` of `runtime`, worked on by `actor`.
+ pub fn folder_on(runtime: &MemoryRuntime, id: &str, actor: &str) -> WorkingFolder<'static> {
+     WorkingFolder::with(
+-        Path::new(NOWHERE),
++        nowhere_folder(),
+         runtime.runtime(),
+         runtime.open(id).with_actor(Some(actor.into())),
+     )
+@@ -119,7 +123,7 @@ pub fn claim(task: &str, agent: &str, until: &str) -> Value {
+ /// folder, git or processes): a command that reads or writes task data there fails, so one that only refuses or says
+ /// what it would do is seen not to.
+ pub fn nowhere() -> WorkingFolder<'static> {
+-    WorkingFolder::in_runtime(Path::new(NOWHERE), MemoryRuntime::default().runtime(), None)
++    WorkingFolder::in_runtime(nowhere_folder(), MemoryRuntime::default().runtime(), None)
+ }
+ 
+ /// The project's settings now, as the task file has them (`meta`).
+diff --git a/crates/atm-cli/src/commands/tests.rs b/crates/atm-cli/src/commands/tests.rs
+index e9470f51..801d8df1 100644
+--- a/crates/atm-cli/src/commands/tests.rs
++++ b/crates/atm-cli/src/commands/tests.rs
+@@ -1,8 +1,7 @@
+ //! The folder a command runs in: its project opened once, when asked, and who works on it.
+ 
+-use std::path::Path;
+-
+ use atm_common::test_dir::TestDir;
++use atm_common::test_path::absolute as made_up;
+ use atm_common::{Date, FieldChange};
+ use serde_json::json;
+ 
+@@ -14,19 +13,20 @@ use super::{WorkingFolder, date_change, date_option};
+ #[test]
+ fn a_folder_runs_in_the_runtime_it_was_given_and_its_load_error_is_every_use_of_it() {
+     let given = atm_lib::runtime::MemoryRuntime::default().runtime();
+-    let folder = WorkingFolder::new(Path::new("/nowhere"), Ok(given.clone()));
++    let (here, there) = (made_up("nowhere"), made_up("elsewhere"));
++    let folder = WorkingFolder::new(&here, Ok(given.clone()));
+     let state = given.config().state_dir();
+     assert_eq!(folder.runtime().unwrap().config().state_dir(), state);
+-    let elsewhere = folder.elsewhere(Path::new("/elsewhere"));
++    let elsewhere = folder.elsewhere(&there);
+     assert_eq!(elsewhere.runtime().unwrap().config().state_dir(), state);
+ 
+     let unread = atm_common::Error::Invalid("atm's configuration can't be read".into());
+-    let mut refused = WorkingFolder::new(Path::new("/nowhere"), Err(unread.clone()));
++    let mut refused = WorkingFolder::new(&here, Err(unread.clone()));
+     let message = Some(unread.to_string());
+     assert_eq!(refused.runtime().err().map(|e| e.to_string()), message);
+     assert_eq!(refused.workspaces().err().map(|e| e.to_string()), message);
+     assert_eq!(refused.project().err().map(|e| e.to_string()), message);
+-    let elsewhere = refused.elsewhere(Path::new("/elsewhere"));
++    let elsewhere = refused.elsewhere(&there);
+     assert_eq!(elsewhere.runtime().err().map(|e| e.to_string()), message);
+ }
+ 
+@@ -64,7 +64,7 @@ fn a_date_option_keeps_removes_or_sets_its_field() {
+ #[test]
+ fn a_folder_without_a_project_has_no_task_data_to_read() {
+     let mut empty = nowhere();
+-    assert_eq!(empty.path(), Path::new("/no/project/here"));
++    assert_eq!(empty.path(), super::test_project::nowhere_folder());
+     assert!(empty.project().unwrap().store().list_tasks().is_err());
+     assert_eq!(printed(), "");
+ }
+diff --git a/crates/atm-common/src/config/tests.rs b/crates/atm-common/src/config/tests.rs
+index 7bad6a13..ad03d0bb 100644
+--- a/crates/atm-common/src/config/tests.rs
++++ b/crates/atm-common/src/config/tests.rs
+@@ -79,14 +79,17 @@ fn parameters_are_values_too_and_their_keys_checked() {
+ #[test]
+ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
+     let dir = Scratch::new();
++    // Absolute on every platform (a drive on Windows: ATM-994)
++    let absolute = crate::test_path::absolute_text("abs");
+     let file = dir.with_file(
+         "conf/atm.conf",
+-        "state.dir = state\nhome.dir = ~/x\nabs = /abs\n",
++        &format!("state.dir = state\nhome.dir = ~/x\nabs = {absolute}\n"),
+     );
+     let named = FakeEnvironment::of(&[("ATM_CONFIG", file.to_str().unwrap())]);
+     let config = ConfigFile::read_in(&named).unwrap();
+     assert_eq!(config.file.as_deref(), Some(file.as_path()));
+-    let home = Path::new("/home/ana");
++    let home = crate::test_path::absolute("home/ana");
++    let home = home.as_path();
+     assert_eq!(
+         config.path("state.dir", Some(home)),
+         Some(dir.join("conf/state")),
+@@ -94,7 +97,7 @@ fn the_file_is_the_one_atm_config_names_and_none_is_empty() {
+     );
+     assert_eq!(
+         config.path("abs", Some(home)).as_deref(),
+-        Some(Path::new("/abs"))
++        Some(Path::new(&absolute))
+     );
+     assert_eq!(config.path("home.dir", Some(home)), Some(home.join("x")));
+     assert_eq!(
+diff --git a/crates/atm-common/src/home/tests.rs b/crates/atm-common/src/home/tests.rs
+index 4e3f11d1..caec5947 100644
+--- a/crates/atm-common/src/home/tests.rs
++++ b/crates/atm-common/src/home/tests.rs
+@@ -9,6 +9,7 @@ use super::{
+     APP_ID, absolute, expand, in_home_of, keyed_file_name, legacy_folder_of, platform_state_dir,
+     state_dir_in,
+ };
++use crate::test_path::{absolute as made_up, absolute_text as made_up_text};
+ use crate::{Environment, FakeEnvironment};
+ 
+ #[test]
+@@ -32,7 +33,7 @@ impl Environment for Platform {
+         None
+     }
+     fn data_folder(&self) -> Option<std::path::PathBuf> {
+-        Some("/data".into())
++        Some(made_up("data"))
+     }
+     fn platform_home_folder(&self) -> Option<std::path::PathBuf> {
+         None
+@@ -42,16 +43,13 @@ impl Environment for Platform {
+ /// The platform's data folder's, else the home folder's, else `~/…` as written: named by the identifier
+ #[test]
+ fn the_platforms_state_folder_is_named_by_the_identifier_in_its_folder() {
+-    assert_eq!(
+-        platform_state_dir(&Platform),
+-        Path::new("/data").join(APP_ID)
+-    );
++    assert_eq!(platform_state_dir(&Platform), made_up("data").join(APP_ID));
+     assert_eq!(Platform.var("HOME"), None);
+     assert_eq!(Platform.config_folder(), None);
+     assert_eq!(Platform.platform_home_folder(), None);
+     assert_eq!(
+-        platform_state_dir(&FakeEnvironment::of(&[("HOME", "/home/ana")])),
+-        Path::new("/home/ana").join(APP_ID)
++        platform_state_dir(&FakeEnvironment::of(&[("HOME", &made_up_text("home/ana"))])),
++        made_up("home/ana").join(APP_ID)
+     );
+     assert_eq!(
+         platform_state_dir(&FakeEnvironment::default()),
+@@ -63,32 +61,28 @@ fn the_platforms_state_folder_is_named_by_the_identifier_in_its_folder() {
+ /// `~/<rest>` in the home folder; written as it is without one
+ #[test]
+ fn a_path_in_home_is_in_the_home_folder_if_there_is_one() {
+-    assert_eq!(
+-        in_home_of(Some(Path::new("/home/ana")), ".x/y"),
+-        Path::new("/home/ana/.x/y")
+-    );
++    let home = made_up("home/ana");
++    assert_eq!(in_home_of(Some(&home), ".x/y"), home.join(".x/y"));
+     assert_eq!(in_home_of(None, ".x/y"), Path::new("~/.x/y"));
+-    assert_eq!(
+-        expand(Path::new("~/st"), Some(Path::new("/home/ana"))),
+-        Path::new("/home/ana/st")
+-    );
++    assert_eq!(expand(Path::new("~/st"), Some(&home)), home.join("st"));
+     assert_eq!(expand(Path::new("~/st"), None), Path::new("~/st"));
+-    assert_eq!(
+-        expand(Path::new("st/~"), Some(Path::new("/home/ana"))),
+-        Path::new("st/~")
+-    );
++    assert_eq!(expand(Path::new("st/~"), Some(&home)), Path::new("st/~"));
+ }
+ 
+ #[test]
+ fn the_state_folder_is_the_one_its_environment_sets_first() {
+     let set = |vars: &[(&str, &str)]| state_dir_in(&FakeEnvironment::of(vars));
++    let (state, older) = (made_up_text("s/atm"), made_up_text("h/atm"));
+     assert_eq!(
+-        set(&[("ATM_STATE_DIR", "/s/atm"), ("ATM_HOME", "/h/atm")]),
+-        Path::new("/s/atm")
++        set(&[
++            ("ATM_STATE_DIR", state.as_str()),
++            ("ATM_HOME", older.as_str())
++        ]),
++        made_up("s/atm")
+     );
+     assert_eq!(
+-        set(&[("ATM_HOME", "/h/atm")]),
+-        Path::new("/h/atm"),
++        set(&[("ATM_HOME", older.as_str())]),
++        made_up("h/atm"),
+         "its older name"
+     );
+     assert!(
+@@ -107,14 +101,13 @@ fn the_state_folder_is_the_one_its_environment_sets_first() {
+ /// Another folder is told apart by its path alone, so nothing is read
+ #[test]
+ fn only_the_platforms_state_folder_has_a_legacy_folder() {
+-    let env = FakeEnvironment::of(&[("HOME", "/nowhere/home")]);
+-    assert_eq!(
+-        legacy_folder_of(Path::new("/nowhere/other-home"), &env),
+-        None
+-    );
++    let home = made_up_text("nowhere/home");
++    let env = FakeEnvironment::of(&[("HOME", &home)]);
++    assert_eq!(legacy_folder_of(&made_up("nowhere/other-home"), &env), None);
+     assert_eq!(legacy_folder_of(Path::new("relative"), &env), None);
+-    let platform = Path::new("/nowhere/home").join(APP_ID);
+-    let overridden = FakeEnvironment::of(&[("HOME", "/nowhere/home"), ("ATM_HOME", "/elsewhere")]);
++    let platform = made_up("nowhere/home").join(APP_ID);
++    let overridden =
++        FakeEnvironment::of(&[("HOME", &home), ("ATM_HOME", &made_up_text("elsewhere"))]);
+     assert_eq!(legacy_folder_of(&platform, &overridden), None);
+     assert_eq!(
+         legacy_folder_of(&Path::new("~").join(APP_ID), &FakeEnvironment::default()),
+diff --git a/crates/atm-common/src/home/tests/folders.rs b/crates/atm-common/src/home/tests/folders.rs
+index 98c7830e..87b1eee8 100644
+--- a/crates/atm-common/src/home/tests/folders.rs
++++ b/crates/atm-common/src/home/tests/folders.rs
+@@ -2,7 +2,6 @@
+ //! owner's only, and the legacy folder moved once.
+ 
+ use std::fs;
+-use std::path::Path;
+ 
+ use super::super::{MOVED_NOTE, move_legacy_state, write_text_atomic};
+ use crate::FakeEnvironment;
+@@ -15,7 +14,11 @@ fn the_config_files_state_folder_comes_after_the_variables_and_a_broken_file_is_
+     let config = ("ATM_CONFIG", file.to_str().unwrap());
+     let state = |vars: &[(&str, &str)]| super::super::state_dir_in(&FakeEnvironment::of(vars));
+     assert_eq!(state(&[config]), dir.join("atm/kept"));
+-    assert_eq!(state(&[config, ("ATM_HOME", "/h")]), Path::new("/h"));
++    let set = crate::test_path::absolute_text("h");
++    assert_eq!(
++        state(&[config, ("ATM_HOME", set.as_str())]),
++        crate::test_path::absolute("h")
++    );
+     let broken = dir.with_file("broken", "nonsense\n");
+     assert_ne!(
+         state(&[("ATM_CONFIG", broken.to_str().unwrap())]),
+@@ -60,7 +63,7 @@ fn a_file_that_cant_be_written_leaves_nothing_behind() {
+ fn the_state_folder_and_its_private_files_are_the_owners_only() {
+     use super::super::{ensure_home, write_private_atomic};
+     use std::os::unix::fs::PermissionsExt;
+-    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
++    let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+     let dir = Scratch::new();
+     let home = dir.join("home");
+     ensure_home(&home).unwrap();
+diff --git a/crates/atm-common/src/lib.rs b/crates/atm-common/src/lib.rs
+index 9f725fd4..c96d7d96 100644
+--- a/crates/atm-common/src/lib.rs
++++ b/crates/atm-common/src/lib.rs
+@@ -55,6 +55,8 @@ pub mod subscription;
+ pub mod task;
+ #[cfg(any(test, feature = "test-dir"))]
+ pub mod test_dir;
++#[cfg(any(test, feature = "test-dir"))]
++pub mod test_path;
+ mod time;
+ pub mod timings;
+ pub mod vocabulary;
+diff --git a/crates/atm-common/src/test_path.rs b/crates/atm-common/src/test_path.rs
+new file mode 100644
+index 00000000..dadd0a2e
+--- /dev/null
++++ b/crates/atm-common/src/test_path.rs
+@@ -0,0 +1,68 @@
++//! Made-up absolute paths for the unit tests whose fakes never touch the disk (a scripted git's working copy, a fake
++//! environment's home folder, a project the memory store lists): absolute on the platform running the test, so the
++//! code under test takes them as it takes a real one (ATM-994, CR-348's mechanism A). `/repo` isn't absolute on
++//! Windows, which needs a drive: there atm would make it absolute from the current folder (`D:\repo`), and a file in
++//! it would land outside it.
++//!
++//! A test that needs a real folder on the disk uses [`crate::test_dir::TestDir`] instead. Shared by every crate's tests
++//! through atm-common's `test-dir` feature, as `TestDir` is.
++
++use std::path::PathBuf;
++
++/// What a made-up absolute path starts with on this platform: `/` on Unix, a drive on Windows.
++const ROOT: &str = if cfg!(windows) { "C:/" } else { "/" };
++
++/// The made-up absolute path `rest` names from the root (`repo`, `home/ana/.claude`), in the form atm writes one
++/// (`/` between its parts, T-480): `/repo` on Unix, `C:/repo` on Windows. Never on the disk.
++///
++/// # Panics
++/// When `rest` starts with `/` or names a drive: it is the part after the root.
++#[must_use]
++pub fn absolute(rest: &str) -> PathBuf {
++    PathBuf::from(absolute_text(rest))
++}
++
++/// [`absolute`]'s path as text, for what takes a path as text (a fake environment's variables, a scripted git's
++/// answer, a workspace file's entry).
++///
++/// # Panics
++/// As [`absolute`].
++#[must_use]
++pub fn absolute_text(rest: &str) -> String {
++    assert!(
++        !rest.starts_with('/') && !rest.contains(':'),
++        "{rest:?}: the part after the root"
++    );
++    format!("{ROOT}{rest}")
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{absolute, absolute_text};
++    use crate::PathText;
++
++    #[test]
++    fn a_made_up_path_is_absolute_here_and_written_as_atm_writes_one() {
++        for rest in ["repo", "home/ana/.claude", ""] {
++            let path = absolute(rest);
++            assert!(path.is_absolute(), "{rest:?}: {path:?}");
++            assert_eq!(path.shown(), absolute_text(rest));
++        }
++        assert_eq!(
++            absolute_text("work/main"),
++            if cfg!(windows) {
++                "C:/work/main"
++            } else {
++                "/work/main"
++            }
++        );
++        // A part joined onto it is in it
++        assert!(absolute("repo").join("a.txt").starts_with(absolute("repo")));
++    }
++
++    #[test]
++    #[should_panic(expected = "the part after the root")]
++    fn a_rooted_rest_is_refused() {
++        let _ = absolute("/repo");
++    }
++}
+diff --git a/crates/atm-db/src/jsongit/paths/tests.rs b/crates/atm-db/src/jsongit/paths/tests.rs
+index b9746b97..e0d2af89 100644
+--- a/crates/atm-db/src/jsongit/paths/tests.rs
++++ b/crates/atm-db/src/jsongit/paths/tests.rs
+@@ -87,15 +87,18 @@ fn a_submodule_without_tasks_uses_the_nearest_superproject_with_them() {
+ /// and a common folder not named `.git` (a bare clone's) leaves the root as it is
+ #[test]
+ fn the_main_worktree_is_the_folder_of_the_clones_git_folder() {
+-    let root = std::path::Path::new("/work/linked");
++    // Made-up folders, absolute on every platform (ATM-994)
++    let root = atm_common::test_path::absolute("work/linked");
++    let root = root.as_path();
+     let git = git_answering(&[("--git-common-dir", "../main/.git")]);
+     assert_eq!(
+         main_worktree(root, &git),
+-        std::path::Path::new("/work/main")
++        atm_common::test_path::absolute("work/main")
+     );
+     let git = git_answering(&[("--git-common-dir", ".git")]);
+     assert_eq!(main_worktree(root, &git), root);
+-    let git = git_answering(&[("--git-common-dir", "/srv/repo.git")]);
++    let bare = atm_common::test_path::absolute_text("srv/repo.git");
++    let git = git_answering(&[("--git-common-dir", &bare)]);
+     assert_eq!(main_worktree(root, &git), root);
+ }
+ 
+diff --git a/crates/atm-lib/src/actor.rs b/crates/atm-lib/src/actor.rs
+index 74ba2463..49235963 100644
+--- a/crates/atm-lib/src/actor.rs
++++ b/crates/atm-lib/src/actor.rs
+@@ -275,7 +275,8 @@ mod tests {
+     /// In a harness's session a person can't be named, by `--agent` or `ATM_AGENT`; outside one anyone can
+     #[test]
+     fn a_session_is_refused_a_persons_name() {
+-        let cwd = Path::new("/no/project/here");
++        let cwd = atm_common::test_path::absolute("no/project/here");
++        let cwd = cwd.as_path();
+         let session = [("CLAUDE_CODE_SESSION_ID", "abc")];
+         let atm = runtime(&session, ScriptedGit::new());
+         let refused = check_named(&atm, Some("Hakan"), cwd).unwrap_err();
+diff --git a/crates/atm-lib/src/agents/tests.rs b/crates/atm-lib/src/agents/tests.rs
+index 654886fa..64d0c1b7 100644
+--- a/crates/atm-lib/src/agents/tests.rs
++++ b/crates/atm-lib/src/agents/tests.rs
+@@ -13,6 +13,7 @@ use super::{
+     to_install, to_uninstall,
+ };
+ use atm_common::test_dir::TestDir;
++use atm_common::test_path::{absolute as made_up, absolute_text as made_up_text};
+ 
+ pub(super) fn folders(dir: &TestDir) -> UserFolders {
+     UserFolders {
+@@ -90,8 +91,9 @@ fn an_install_takes_the_default_folders_and_those_whose_harnesses_are_found() {
+ 
+ #[test]
+ fn a_folder_is_the_users_in_the_home_folder_or_a_projects_unless_another_is_the_same_there() {
+-    let home = Path::new("/home/u");
+-    let project = Path::new("/work/p");
++    // Made-up folders, absolute on every platform (ATM-994)
++    let (home, project) = (made_up("home/u"), made_up("work/p"));
++    let (home, project) = (home.as_path(), project.as_path());
+     assert_eq!(
+         folder("claude").place(None, home),
+         Some((home.join(".claude/skills"), SkillScope::User))
+@@ -161,14 +163,14 @@ fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and
+     let in_env = |vars: &[(&str, &str)]| {
+         crate::runtime::MemoryRuntime::default()
+             .in_environment(atm_common::environment::FakeEnvironment::of(vars))
+-            .with_state_dir(Path::new("/s"))
++            .with_state_dir(&made_up("s"))
+             .runtime()
+             .harnesses()
+             .folders
+     };
+-    let folders = in_env(&[("HOME", "/h")]);
+-    assert_eq!(folders.home, Path::new("/h"));
+-    assert_eq!(folders.state, Path::new("/s/state"));
++    let folders = in_env(&[("HOME", made_up_text("h").as_str())]);
++    assert_eq!(folders.home, made_up("h"));
++    assert_eq!(folders.state, made_up("s").join("state"));
+     // No home folder in it: `~`, never the user's
+     assert_eq!(in_env(&[]).home, Path::new("~"));
+ }
+@@ -178,17 +180,18 @@ fn a_runtimes_harnesses_are_in_the_home_its_environment_names_else_the_users_and
+ fn the_hooks_file_is_the_projects_else_the_one_in_the_runtimes_home() {
+     let harnesses = crate::runtime::MemoryRuntime::default()
+         .in_environment(atm_common::environment::FakeEnvironment::of(&[(
+-            "HOME", "/h",
++            "HOME",
++            made_up_text("h").as_str(),
+         )]))
+         .runtime()
+         .harnesses();
+     assert_eq!(
+-        harnesses.hooks_file(Some(Path::new("/p"))),
+-        Path::new("/p/.claude/settings.json")
++        harnesses.hooks_file(Some(&made_up("p"))),
++        made_up("p").join(".claude").join("settings.json")
+     );
+     assert_eq!(
+         harnesses.hooks_file(None),
+-        Path::new("/h/.claude/settings.json")
++        made_up("h").join(".claude").join("settings.json")
+     );
+ }
+ 
+diff --git a/crates/atm-vcs/src/diff/tests/scripted.rs b/crates/atm-vcs/src/diff/tests/scripted.rs
+index bdadab3d..2e701d23 100644
+--- a/crates/atm-vcs/src/diff/tests/scripted.rs
++++ b/crates/atm-vcs/src/diff/tests/scripted.rs
+@@ -2,7 +2,6 @@
+ //! files marked, renames with both names), the temporary index each working diff uses, a round's tree rebuilt, and a
+ //! submodule's paths shown under its folder.
+ 
+-use std::path::PathBuf;
+ use std::sync::Arc;
+ 
+ use crate::git::test_support::vcs;
+@@ -347,7 +346,7 @@ fn the_diff_between_two_rounds_is_of_the_paths_named_or_all_but_those_left_out()
+ /// A submodule's repository, `lib`, running `git`.
+ fn submodule(git: &Arc<ScriptedGit>) -> GitVcs {
+     GitVcs {
+-        root: PathBuf::from("/repo/lib"),
++        root: atm_common::test_path::absolute("repo/lib"),
+         shown: "lib/".into(),
+         git: crate::git::test_support::scripted(git),
+     }
+diff --git a/crates/atm-vcs/src/git/test_support.rs b/crates/atm-vcs/src/git/test_support.rs
+index fed9d9b2..4eac3faf 100644
+--- a/crates/atm-vcs/src/git/test_support.rs
++++ b/crates/atm-vcs/src/git/test_support.rs
+@@ -1,7 +1,6 @@
+ //! The version control of a working copy whose git answers from a script (atm-fs's `ScriptedGit`), for the unit tests
+ //! of what this crate asks git and makes of its answers.
+ 
+-use std::path::Path;
+ use std::sync::Arc;
+ 
+ use atm_fs::git::scripted::ScriptedGit;
+@@ -14,7 +13,8 @@ pub(crate) fn scripted(script: &Arc<ScriptedGit>) -> Git {
+     Git::of(Arc::clone(script) as Arc<dyn GitCommands>)
+ }
+ 
+-/// The version control of a working copy at `/repo`, running `git`.
++/// The version control of a working copy at a made-up `/repo` (absolute on every platform, never on the disk:
++/// ATM-994), running `git`.
+ pub(crate) fn vcs(git: &Arc<ScriptedGit>) -> GitVcs {
+-    GitVcs::with_git(Path::new("/repo"), scripted(git))
++    GitVcs::with_git(&atm_common::test_path::absolute("repo"), scripted(git))
+ }
+diff --git a/crates/atm-vcs/src/handle/tests.rs b/crates/atm-vcs/src/handle/tests.rs
+index ef05e346..150c4e29 100644
+--- a/crates/atm-vcs/src/handle/tests.rs
++++ b/crates/atm-vcs/src/handle/tests.rs
+@@ -21,7 +21,10 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
+     assert!(!handle.in_repository());
+     assert_eq!(handle.shown_folder(), None);
+     assert!(handle.submodule_at("lib").is_none());
+-    assert_eq!(handle.submodule_containing(Path::new("/repo/lib")), None);
++    assert_eq!(
++        handle.submodule_containing(&atm_common::test_path::absolute("repo/lib")),
++        None
++    );
+     assert!(handle.in_submodule("lib/a.md").is_none());
+     assert_eq!(handle.submodule_of(&file), None);
+     assert_eq!(handle.file_stamp(&file), None);
