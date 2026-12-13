@@ -174,8 +174,9 @@ describe('release workflows (I18, I19; T-452)', () => {
     expect(tag).toMatch(/fetch-depth: 0/);
     expect(tag).toMatch(/grep -qx "version = \\"\$version\\"" Cargo\.toml/);
     expect(tag).toMatch(/git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
-    for (const name of ['build', 'app-macos']) expect(job(name)).toMatch(/^ {4}needs: tag$/m);
-    expect(job('release')).toMatch(/^ {4}needs: \[build, app-macos\]$/m);
+    for (const name of ['build', 'app-macos', 'app-windows']) expect(job(name)).toMatch(/^ {4}needs: tag$/m);
+    expect(job('updater-manifest')).toMatch(/^ {4}needs: \[app-macos, app-windows\]$/m);
+    expect(job('release')).toMatch(/^ {4}needs: \[build, app-macos, app-windows, updater-manifest\]$/m);
   });
 
   // ATM-661 (audit A1, A5, A11): the signing and deploy secrets are kept from everything that compiles
@@ -213,31 +214,54 @@ describe('release workflows (I18, I19; T-452)', () => {
     });
   }
 
-  it('the app compiles with no secret before it is bundled and signed', () => {
-    const app = jobsOf(release).find((j) => j.startsWith('app-macos:'))!;
-    const steps = stepsOf(app);
-    const compile = steps.findIndex((s) => /app:bundle --target universal-apple-darwin --no-bundle/.test(s));
-    const sign = steps.findIndex((s) => /app:bundle --target universal-apple-darwin 2>&1/.test(s));
-    expect(compile).toBeGreaterThan(0);
-    expect(steps[compile]).not.toMatch(/env:/);
-    expect(sign).toBeGreaterThan(compile);
-  });
+  // Each app job, with what its bundle command names (the macOS app's universal target, Windows' installer: ATM-1011)
+  const appJobs = [
+    ['app-macos', '--target universal-apple-darwin'],
+    ['app-windows', '--bundles nsis'],
+  ] as const;
 
-  // ATM-749: the first compile of a fresh checkout leaves atm-app dirty once (its generated permissions are newer
-  // than its build script's run), so one pass wasn't enough and the signing step compiled it with the secrets
-  it('the no-secrets step compiles until a pass compiles nothing, and the signing step fails if anything compiles', () => {
-    const app = jobsOf(release).find((j) => j.startsWith('app-macos:'))!;
-    const steps = stepsOf(app);
-    const compile = steps.find((s) => /--no-bundle/.test(s))!;
-    expect(compile).toMatch(/set -o pipefail/);
-    expect(compile).toMatch(/for pass in 1 2 3; do/);
-    expect(compile).toMatch(/--no-bundle 2>&1 \| tee "\$RUNNER_TEMP\/compile\.log"/);
-    expect(compile).toMatch(/grep -q 'Compiling ' "\$RUNNER_TEMP\/compile\.log" \|\| exit 0\n {10}done/);
-    expect(compile).toMatch(/exit 1$/m);
-    const sign = steps.find((s) => /secrets\.TAURI_SIGNING_PRIVATE_KEY/.test(s))!;
-    expect(sign).toMatch(/set -o pipefail/);
-    expect(sign).toMatch(/universal-apple-darwin 2>&1 \| tee "\$RUNNER_TEMP\/bundle\.log"/);
-    expect(sign).toMatch(/if grep -q 'Compiling ' "\$RUNNER_TEMP\/bundle\.log"; then\n(.*\n){0,3} {12}exit 1/);
+  for (const [name, bundle] of appJobs) {
+    it(`${name}: the app compiles with no secret before it is bundled and signed`, () => {
+      const app = jobsOf(release).find((j) => j.startsWith(`${name}:`))!;
+      const steps = stepsOf(app);
+      const compile = steps.findIndex((s) => s.includes(`app:bundle ${bundle} --no-bundle`));
+      const sign = steps.findIndex((s) => s.includes(`app:bundle ${bundle} 2>&1`));
+      expect(compile).toBeGreaterThan(0);
+      expect(steps[compile]).not.toMatch(/env:/);
+      expect(sign).toBeGreaterThan(compile);
+    });
+
+    // ATM-749: the first compile of a fresh checkout leaves atm-app dirty once (its generated permissions are newer
+    // than its build script's run), so one pass wasn't enough and the signing step compiled it with the secrets
+    it(`${name}: the no-secrets step compiles until a pass compiles nothing, and the signing step fails if anything compiles`, () => {
+      const app = jobsOf(release).find((j) => j.startsWith(`${name}:`))!;
+      const steps = stepsOf(app);
+      const compile = steps.find((s) => /--no-bundle/.test(s))!;
+      expect(compile).toMatch(/set -o pipefail/);
+      expect(compile).toMatch(/for pass in 1 2 3; do/);
+      expect(compile).toMatch(/--no-bundle 2>&1 \| tee "\$RUNNER_TEMP\/compile\.log"/);
+      expect(compile).toMatch(/grep -q 'Compiling ' "\$RUNNER_TEMP\/compile\.log" \|\| exit 0\n {10}done/);
+      expect(compile).toMatch(/exit 1$/m);
+      const sign = steps.find((s) => /secrets\.TAURI_SIGNING_PRIVATE_KEY/.test(s))!;
+      expect(sign).toMatch(/set -o pipefail/);
+      expect(sign).toContain(`app:bundle ${bundle} 2>&1 | tee "$RUNNER_TEMP/bundle.log"`);
+      expect(sign).toMatch(/if grep -q 'Compiling ' "\$RUNNER_TEMP\/bundle\.log"; then\n(.*\n){0,3} {12}exit 1/);
+    });
+  }
+
+  // ATM-1011: Check for Updates works on every platform the app ships on, from one manifest written with no secret
+  it('the update manifest names both apps, and is written by a read-only job with no secret', () => {
+    const manifest = jobsOf(release).find((j) => j.startsWith('updater-manifest:'))!;
+    expect(manifest).not.toMatch(/secrets\.|environment:|permissions:/);
+    expect(manifest).toMatch(/pattern: app-\*/);
+    expect(manifest).toContain(
+      'node packaging/updater-manifest.mjs "${GITHUB_REF_NAME#v}" WHATS-NEW.md apps > dist/latest.json',
+    );
+    for (const [name] of appJobs) {
+      const app = jobsOf(release).find((j) => j.startsWith(`${name}:`))!;
+      expect(app, name).toMatch(/\.sig" "dist\/atm-app-\$version-[\w.-]+\.sig"$/m);
+      expect(app, name).not.toMatch(/updater-manifest\.mjs/);
+    }
   });
 
   // ATM-578: glibc 2.31 is atm's floor on Linux. The release's Linux builds, CI's e2e binary and build:atm-linux (the

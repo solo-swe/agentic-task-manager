@@ -71,7 +71,7 @@ jobs:
         working-directory: dashboard
       - run: pnpm run build
         working-directory: dashboard
-      # The CLI only: the app has a job of its own (app-macos)
+      # The CLI only: the app has jobs of its own (app-macos, app-windows)
       - run: cargo build --release --locked --target ${{ matrix.target }} -p atm-cli
 
       - name: Import the Developer ID certificate
@@ -163,7 +163,7 @@ jobs:
           CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
         run: sh packaging/keychain-macos.sh
       # Also the updater's archive of the app (Agentic Task Manager.app.tar.gz, productName's), signed with the updater key (T-483; not the Developer
-      # ID: the app checks it against the public key built into it), and the update manifest naming it (latest.json)
+      # ID: the app checks it against the public key built into it), with its signature, for the update manifest
       - name: Build, sign and notarize the app and its DMG
         env:
           NOTARY_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
@@ -194,17 +194,103 @@ jobs:
           cp "$dmg" "dist/atm-app-$version-universal.dmg"
           bundle=target/universal-apple-darwin/release/bundle/macos
           cp "$bundle/Agentic Task Manager.app.tar.gz" "dist/atm-app-$version-universal.app.tar.gz"
-          node packaging/updater-manifest.mjs "$version" "atm-app-$version-universal.app.tar.gz" \
-            "$bundle/Agentic Task Manager.app.tar.gz.sig" WHATS-NEW.md > dist/latest.json
+          cp "$bundle/Agentic Task Manager.app.tar.gz.sig" "dist/atm-app-$version-universal.app.tar.gz.sig"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-macos
           path: dist/*
           if-no-files-found: error
 
+  # The atm app for Windows (ATM-1011): Tauri's NSIS installer (x86_64), installed for the user (no administrator), its
+  # atm CLI bundled beside the app and its folder put on the user's Path (app/src-tauri/windows/installer-hooks.nsh), as
+  # the macOS cask links it. Not signed with a certificate yet, so SmartScreen warns (packaging/README.md); the installer
+  # is the updater's artifact, signed with the updater key as the macOS archive is
+  app-windows:
+    name: The app (Windows installer)
+    needs: tag
+    environment: release
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.14.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: dashboard
+      - run: pnpm run build
+        working-directory: dashboard
+      # The CLI the app bundles, where tauri.release.conf.json's externalBin wants it (binaries/atm-<target>.exe)
+      - name: The atm CLI
+        run: |
+          cargo build --release --locked -p atm-cli
+          mkdir -p app/src-tauri/binaries
+          cp target/release/atm.exe app/src-tauri/binaries/atm-x86_64-pc-windows-msvc.exe
+      # As app-macos does (ATM-661, ATM-749): compiled with no secret, until a pass compiles nothing
+      - name: Compile the app, with no secrets
+        run: |
+          set -o pipefail
+          for pass in 1 2 3; do
+            pnpm --dir dashboard run app:bundle --bundles nsis --no-bundle 2>&1 | tee "$RUNNER_TEMP/compile.log"
+            grep -q 'Compiling ' "$RUNNER_TEMP/compile.log" || exit 0
+          done
+          echo "::error::the app still compiles after three passes: the signing step would compile it with the secrets"
+          exit 1
+      - name: Build the installer and sign it for the updater
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          pnpm --dir dashboard run app:bundle --bundles nsis 2>&1 | tee "$RUNNER_TEMP/bundle.log"
+          # Nothing compiles here (ATM-749): a compile with the secrets is a release to look into, not to publish
+          if grep -q 'Compiling ' "$RUNNER_TEMP/bundle.log"; then
+            echo "::error::the signing step compiled code with the secrets in its environment"
+            exit 1
+          fi
+          setup=$(ls target/release/bundle/nsis/*-setup.exe)
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          cp "$setup" "dist/atm-app-$version-x86_64-setup.exe"
+          cp "$setup.sig" "dist/atm-app-$version-x86_64-setup.exe.sig"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-windows
+          path: dist/*
+          if-no-files-found: error
+
+  # The update manifest the app's updater reads (latest.json, T-483): both apps' updater artifacts with their signatures,
+  # and the version's What's new. No secret, read-only: it only writes a file from the two jobs' artifacts
+  updater-manifest:
+    name: The update manifest
+    needs: [app-macos, app-windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: app-*
+          path: apps
+          merge-multiple: true
+      - run: |
+          mkdir -p dist
+          node packaging/updater-manifest.mjs "${GITHUB_REF_NAME#v}" WHATS-NEW.md apps > dist/latest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: updater-manifest
+          path: dist/latest.json
+          if-no-files-found: error
+
   release:
     name: Draft the GitHub release
-    needs: [build, app-macos]
+    needs: [build, app-macos, app-windows, updater-manifest]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

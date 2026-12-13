@@ -134,7 +134,11 @@ atm agents install
   Or download `atm-app-<version>-universal.dmg` from the
   [releases](https://github.com/solo-swe/agentic-task-manager/releases) and drag the app to Applications. The app
   brings its own `atm` command, puts it on your PATH, and updates itself.
-- **Windows and Linux:** the app isn't released for them yet. Build it from source as
+- **Windows** (x86_64): download `atm-app-<version>-x86_64-setup.exe` from the
+  [releases](https://github.com/solo-swe/agentic-task-manager/releases) and run it. It isn't code-signed yet, so
+  SmartScreen warns first: **More info**, then **Run anyway**. The app brings its own `atm` command, puts it on your
+  PATH, and updates itself.
+- **Linux:** the app isn't released for it yet. Build it from source as
   [The Agentic Task Manager app](#the-agentic-task-manager-app) shows, and put the `atm` command it builds on your
   PATH.
 
@@ -193,14 +197,14 @@ for all your projects: each one appears in it as soon as atm runs there.
 The `atm` command is released for macOS (Apple silicon, Intel), Linux (x86_64, arm64; glibc 2.31 or later: Ubuntu
 20.04, Debian 11 and newer) and Windows (x86_64). Every [release](https://github.com/solo-swe/agentic-task-manager/releases) has an
 archive per platform (`atm-<version>-<target>.tar.gz`, `.zip` for Windows) and `SHA256SUMS`. The app is released for
-macOS only so far: on Linux and Windows you build it yourself
+macOS and Windows: on Linux you build it yourself
 ([The Agentic Task Manager app](#the-agentic-task-manager-app)).
 
 | Platform | The `atm` command                                                      | The app                   |
 | -------- | ---------------------------------------------------------------------- | ------------------------- |
 | macOS    | Homebrew, or `aarch64-apple-darwin` / `x86_64-apple-darwin`            | Homebrew cask, or the DMG |
 | Linux    | Homebrew, or `x86_64-unknown-linux-gnu` / `aarch64-unknown-linux-gnu` | From source               |
-| Windows  | `x86_64-pc-windows-msvc`                                               | From source               |
+| Windows  | `x86_64-pc-windows-msvc`, or the app's installer                       | The installer             |
 
 ### macOS
 
@@ -287,9 +291,17 @@ It brings its own `atm` and puts it on PATH, so it replaces the `atm` formula: u
 (`brew uninstall atm`). Or download `atm-app-<version>-universal.dmg` from a release and drag the app to
 Applications. The app updates itself, its `atm` with it.
 
-**Linux and Windows** (not released yet): build it from source, with the prerequisites in
-[Development](#development) (on Linux, WebKitGTK's development packages; on Windows, the MSVC build tools and the
-WebView2 runtime Windows 10 and 11 already have):
+**Windows** (released for x86_64, not code-signed yet): download `atm-app-<version>-x86_64-setup.exe` from a
+release and run it. Until the installer is signed, SmartScreen warns about an unknown publisher: **More info**, then
+**Run anyway** (check its hash against `SHA256SUMS` first, `Get-FileHash` as for the CLI below). It installs for you
+alone, without administrator rights, into `%LOCALAPPDATA%\Agentic Task Manager`, with a Start menu shortcut; it brings
+its own `atm` and adds its folder to your PATH, so it replaces the `.zip`'s `atm.exe`: take that one's folder off your
+PATH. Open a new terminal to get the new PATH. The app updates itself, its `atm` with it; uninstalling it (Settings,
+Apps) takes its folder off your PATH again.
+
+**Linux** (not released yet): build it from source, with the prerequisites in [Development](#development) (WebKitGTK's
+development packages). On Windows, the same builds it, with the MSVC build tools and the WebView2 runtime Windows 10
+and 11 already have:
 
 ```bash
 git clone https://github.com/solo-swe/agentic-task-manager.git

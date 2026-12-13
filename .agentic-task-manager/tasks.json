@@ -18983,10 +18983,15 @@
         ".github/workflows/release.yml",
         "app/src-tauri/tauri.release.conf.json",
         "packaging/README.md",
-        "README.md"
+        "README.md",
+        "app/src-tauri/windows/installer-hooks.nsh",
+        "packaging/updater-manifest.mjs",
+        "tests/scripts/packaging.test.mjs",
+        "dashboard/tests/checks/ci-workflow.test.ts",
+        "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T19:52:32Z",
+      "updated_at": "2026-12-13T20:08:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
