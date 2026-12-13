@@ -97,20 +97,14 @@
     },
     {
       "file": "crates/atm-cli/src/output/process.rs",
-      "why": "atm's process's output settings, set once: its terminal's styles and width, and the folder whose project labels its lines, through the labeler of the runtime atm loads; how lines are styled, cut and labeled is output.rs's and commands.rs's, unit-tested (ATM-956)",
+      "why": "atm's process's output settings, set once: its terminal's styles and width, and the folder whose project labels its lines, through the labeler of the command's runtime (ATM-987); how lines are styled, cut and labeled is output.rs's and commands.rs's, unit-tested (ATM-956)",
       "tested_by": "the CLI suite, which runs every command through the built atm, piped (plain, uncut) and labeled by task keys",
       "run_by": "program"
     },
     {
       "file": "crates/atm-cli/src/commands/completion/shell.rs",
-      "why": "answers the shell's completion request in the folder it is in, in the runtime atm loads there; what each argument completes to is candidates_in's, unit-tested (ATM-956)",
+      "why": "answers the shell's completion request in the folder it is in, in the runtime the process loaded (ATM-987); what each argument completes to is candidates_in's, unit-tested (ATM-956)",
       "tested_by": "the CLI suite's completion tests (cli.test.mjs), which ask the built atm for completions as a shell does",
-      "run_by": "program"
-    },
-    {
-      "file": "crates/atm-cli/src/real_runtime.rs",
-      "why": "loads the real runtime where atm's process starts: atm's configuration in the process's environment, on the machine's clock, processes and git; when a folder loads its runtime is WorkingFolder's, unit-tested on loaders of the test runtime, and no unit test is on the real one (test-runtime.test.ts, ATM-987)",
-      "tested_by": "the CLI suite (tests/scripts), which runs every command through the built atm",
       "run_by": "program"
     },
     {

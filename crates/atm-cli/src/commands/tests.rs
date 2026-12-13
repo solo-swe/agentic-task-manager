@@ -9,49 +9,25 @@ use serde_json::json;
 use super::test_project::{AGENT, folder, nowhere, printed, project_folder_in};
 use super::{Labeler, WorkingFolder, date_change, date_option, relabeled};
 
-/// The loader of a folder a unit test gives its runtime: never called, as the runtime is there
-pub(super) fn given_its_runtime() -> atm_common::Result<atm_lib::AtmRuntime> {
-    unreachable!("a unit test's folder is given its runtime")
-}
-
-/// How often [`counted_load`] ran
-static LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// A loader of the test runtime, counting its calls
-#[allow(
-    clippy::unnecessary_wraps,
-    reason = "a folder's loader, which may refuse, as the real one does"
-)]
-fn counted_load() -> atm_common::Result<atm_lib::AtmRuntime> {
-    LOADS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    Ok(atm_lib::runtime::MemoryRuntime::default().runtime())
-}
-
-/// A loader that can't load: atm's configuration unreadable
-fn refused_load() -> atm_common::Result<atm_lib::AtmRuntime> {
-    Err(atm_common::Error::Invalid(
-        "atm's configuration can't be read".into(),
-    ))
-}
-
-/// ATM-987: a folder loads its runtime with the loader it was given, once, when first asked for (another folder made
-/// from it before then loads with the same loader); a loader's refusal is the folder's
+/// ATM-987: a folder runs in the runtime it was given, and so does another folder made from it; a runtime that couldn't
+/// be loaded is the error of whatever needs it there, the project and the workspaces too
 #[test]
-fn a_folder_loads_its_runtime_once_by_its_loader_when_first_asked() {
-    let folder = WorkingFolder::loading(Path::new("/nowhere"), counted_load);
-    let before = LOADS.load(std::sync::atomic::Ordering::SeqCst);
+fn a_folder_runs_in_the_runtime_it_was_given_and_its_load_error_is_every_use_of_it() {
+    let given = atm_lib::runtime::MemoryRuntime::default().runtime();
+    let folder = WorkingFolder::new(Path::new("/nowhere"), Ok(given.clone()));
+    let state = given.config().state_dir();
+    assert_eq!(folder.runtime().unwrap().config().state_dir(), state);
     let elsewhere = folder.elsewhere(Path::new("/elsewhere"));
-    assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), before);
-    folder.runtime().unwrap();
-    folder.runtime().unwrap();
-    assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), before + 1);
-    elsewhere.runtime().unwrap();
-    assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), before + 2);
-    let refused = WorkingFolder::loading(Path::new("/nowhere"), refused_load);
-    assert_eq!(
-        refused.runtime().err().map(|e| e.to_string()),
-        Some("atm's configuration can't be read".to_string())
-    );
+    assert_eq!(elsewhere.runtime().unwrap().config().state_dir(), state);
+
+    let unread = atm_common::Error::Invalid("atm's configuration can't be read".into());
+    let mut refused = WorkingFolder::new(Path::new("/nowhere"), Err(unread.clone()));
+    let message = Some(unread.to_string());
+    assert_eq!(refused.runtime().err().map(|e| e.to_string()), message);
+    assert_eq!(refused.workspaces().err().map(|e| e.to_string()), message);
+    assert_eq!(refused.project().err().map(|e| e.to_string()), message);
+    let elsewhere = refused.elsewhere(Path::new("/elsewhere"));
+    assert_eq!(elsewhere.runtime().err().map(|e| e.to_string()), message);
 }
 
 #[test]

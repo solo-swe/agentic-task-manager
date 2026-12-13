@@ -9,7 +9,7 @@ use anstyle::{AnsiColor, Effects, Style};
 use atm_common::vocabulary::{Kind, Vocabulary};
 
 mod process;
-pub use process::{init, set_project_dir};
+pub use process::{init, label_in};
 
 /// `--color`: when atm styles its output.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]

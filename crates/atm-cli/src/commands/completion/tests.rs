@@ -127,25 +127,39 @@ fn candidates_carry_their_help_and_a_failure_is_nothing() {
     assert_eq!(failing.len(), 0);
 }
 
-/// `settle` puts the completers on the arguments of the whole tree, keeps each positional where it was, and drops the
-/// `help` subcommands
+/// `settle` keeps each positional where it was and drops the `help` subcommands; the tree shell completion reads has the
+/// completers on the arguments, in the runtime it was given (ATM-987), the tree clap parses with none
 #[test]
-fn the_tree_is_settled_with_its_completers() {
-    let tree = crate::cli::cli_command();
-    let state = tree
-        .find_subcommand("task")
-        .and_then(|t| t.find_subcommand("state"))
-        .expect("task state");
-    let positionals: Vec<&str> = state
-        .get_positionals()
-        .map(|a| a.get_id().as_str())
-        .collect();
-    assert_eq!(positionals[..2], ["task_id", "next_state"]);
-    assert!(
+fn the_tree_is_settled_with_its_completers_only_for_completion() {
+    let runtime = Ok(atm_lib::runtime::MemoryRuntime::default().runtime());
+    let completing = crate::cli::completing_command(&runtime);
+    for tree in [crate::cli::cli_command(), completing.clone()] {
+        let state = tree
+            .find_subcommand("task")
+            .and_then(|t| t.find_subcommand("state"))
+            .expect("task state");
+        let positionals: Vec<&str> = state
+            .get_positionals()
+            .map(|a| a.get_id().as_str())
+            .collect();
+        assert_eq!(positionals[..2], ["task_id", "next_state"]);
+        assert!(
+            tree.find_subcommand("task")
+                .and_then(|t| t.find_subcommand("help"))
+                .is_none()
+        );
+    }
+    let completer = |tree: &clap::Command| {
         tree.find_subcommand("task")
-            .and_then(|t| t.find_subcommand("help"))
-            .is_none()
-    );
+            .and_then(|t| t.find_subcommand("state"))
+            .and_then(|s| s.get_arguments().find(|a| a.get_id() == "task_id"))
+            .is_some_and(|a| {
+                a.get::<clap_complete::engine::ArgValueCandidates>()
+                    .is_some()
+            })
+    };
+    assert!(completer(&completing));
+    assert!(!completer(&crate::cli::cli_command()));
 }
 
 #[test]

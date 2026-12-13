@@ -56,7 +56,7 @@ pub struct AtmRuntime {
 impl AtmRuntime {
     /// atm's configuration loaded in `environment` ([`AtmConfig::load_in`]), its workspaces in its state folder's
     /// files, its projects in folders, on the system's clock. A real run's is the process's environment, loaded where
-    /// atm starts (the CLI's `real_runtime`, the app's `start`); a unit test runs on [`MemoryRuntime`] instead.
+    /// atm starts (once, by the CLI's `main` and the app's `start`); a unit test runs on [`MemoryRuntime`] instead.
     ///
     /// # Errors
     /// As [`AtmConfig::load_in`].

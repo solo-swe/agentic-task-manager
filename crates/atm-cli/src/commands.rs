@@ -52,11 +52,9 @@ impl Context {
 /// back after the command.
 pub struct WorkingFolder<'a> {
     path: &'a std::path::Path,
-    /// The atm it runs in, loaded by `load` when first needed; a unit test's given
-    runtime: std::cell::OnceCell<atm_lib::AtmRuntime>,
-    /// What loads its runtime: where the process starts, the real one ([`crate::real_runtime`]); never called for a
-    /// folder given its runtime (a unit test's: ATM-987)
-    load: fn() -> atm_common::Result<atm_lib::AtmRuntime>,
+    /// The atm it runs in, as it was loaded where the process started (a unit test's of memory parts); a configuration
+    /// that couldn't be read is the error of every command that needs it (ATM-987)
+    runtime: atm_common::Result<atm_lib::AtmRuntime>,
     /// Where its project is, as its runtime opens it: the folder's, but a unit test's project in memory
     address: atm_common::ProjectAddress,
     project: Option<atm_lib::Project>,
@@ -71,16 +69,15 @@ pub struct WorkingFolder<'a> {
 pub const INPUT_BYTES: u64 = 1024 * 1024;
 
 impl<'a> WorkingFolder<'a> {
-    /// The folder at `path`, its runtime loaded by `load` when first asked for and its project not opened yet.
+    /// The folder at `path` in `runtime`, its project not opened yet.
     #[must_use]
-    pub fn loading(
+    pub fn new(
         path: &'a std::path::Path,
-        load: fn() -> atm_common::Result<atm_lib::AtmRuntime>,
+        runtime: atm_common::Result<atm_lib::AtmRuntime>,
     ) -> Self {
         Self {
             path,
-            runtime: std::cell::OnceCell::new(),
-            load,
+            runtime,
             address: atm_common::ProjectAddress::of_folder(path),
             project: None,
             runner: None,
@@ -97,8 +94,7 @@ impl<'a> WorkingFolder<'a> {
     ) -> Self {
         Self {
             path,
-            runtime: std::cell::OnceCell::from(runtime),
-            load: tests::given_its_runtime,
+            runtime: Ok(runtime),
             address: project
                 .address()
                 .unwrap_or_else(|| atm_common::ProjectAddress::of_folder(path)),
@@ -118,8 +114,7 @@ impl<'a> WorkingFolder<'a> {
     ) -> Self {
         Self {
             path,
-            runtime: std::cell::OnceCell::from(runtime),
-            load: tests::given_its_runtime,
+            runtime: Ok(runtime),
             address: atm_common::ProjectAddress::of_folder(path),
             project: None,
             runner,
@@ -133,16 +128,12 @@ impl<'a> WorkingFolder<'a> {
         self.path
     }
 
-    /// The atm it runs in, loaded now if it wasn't yet.
+    /// The atm it runs in.
     ///
     /// # Errors
-    /// Its runtime can't be loaded (atm's configuration can't be read).
+    /// Its runtime couldn't be loaded (atm's configuration can't be read).
     pub fn runtime(&self) -> atm_common::Result<&atm_lib::AtmRuntime> {
-        if let Some(runtime) = self.runtime.get() {
-            return Ok(runtime);
-        }
-        let loaded = (self.load)()?;
-        Ok(self.runtime.get_or_init(|| loaded))
+        self.runtime.as_ref().map_err(Clone::clone)
     }
 
     /// The project at or above `folder`, opened in its runtime; with `tolerant`, a task file with problems is read as
@@ -217,7 +208,6 @@ impl<'a> WorkingFolder<'a> {
         WorkingFolder {
             path,
             runtime: self.runtime.clone(),
-            load: self.load,
             address: if here {
                 self.address.clone()
             } else {
@@ -362,7 +352,7 @@ pub fn print_json<T: serde::Serialize + ?Sized>(value: &T) {
 /// One [`Labeler`] a process (ATM-679, audit C8): each printed line used to open the project and read its archive
 /// again. It is opened again when the task file changed since it read it (the command wrote it: a key changed, a task
 /// added), or when a line names a task it doesn't know. `open` opens the labeler of a folder (the process's: in the
-/// runtime atm loads, `output::process`).
+/// command's runtime, `output::process`).
 #[must_use]
 pub fn labeled_with(
     cwd: &std::path::Path,

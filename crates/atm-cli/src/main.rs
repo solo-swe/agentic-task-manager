@@ -11,7 +11,6 @@ mod cli;
 mod commands;
 mod option_file;
 mod output;
-mod real_runtime;
 mod standard_input;
 
 use std::ffi::OsString;
@@ -21,10 +20,19 @@ use std::process::ExitCode;
 /// commands outgrew in 0.41.0 (every command overflowed it, in CI's Windows suite); the same everywhere.
 const STACK: usize = 8 * 1024 * 1024;
 
+/// atm's runtime, loaded once where the process starts (ATM-987): its configuration as the process's environment has
+/// it, on the machine's clock, processes and git. A configuration that can't be read is the error of the commands that
+/// need the runtime; the rest (help, `atm version`, `atm docs`) run without it.
+fn real_runtime() -> atm_common::Result<atm_lib::AtmRuntime> {
+    let environment = std::sync::Arc::new(atm_common::SystemEnvironment);
+    atm_lib::AtmRuntime::load_in(environment, &atm_common::ConfigValues::default())
+}
+
 /// The command line run in its folder: `--dir`'s, gone into (relative paths count from there), else the current one.
 fn command_line() -> u8 {
+    let runtime = real_runtime();
     // `COMPLETE=<shell> atm …`: the shell asks for completions (`atm completion <shell>` prints the line that does)
-    clap_complete::CompleteEnv::with_factory(cli::cli_command).complete();
+    clap_complete::CompleteEnv::with_factory(|| cli::completing_command(&runtime)).complete();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let (dir, args) = cli::leading_dir(&args);
     let refused = dir.filter(|dir| std::env::set_current_dir(dir).is_err());
@@ -35,9 +43,9 @@ fn command_line() -> u8 {
         Err(code) => return code,
     };
     output::init(cli.color, cli.json);
-    // The project whose task keys the printed lines use for its tasks' UUIDs (ATM-557)
-    output::set_project_dir(&cwd);
-    cli::run(cli, args, &mut real_runtime::folder(&cwd))
+    // The project whose task keys the printed lines use for its tasks' UUIDs (ATM-557), in the command's runtime
+    output::label_in(&cwd, runtime.clone());
+    cli::run(cli, args, &mut commands::WorkingFolder::new(&cwd, runtime))
 }
 
 fn main() -> ExitCode {

@@ -258,8 +258,9 @@ atm's stored records and strings typed, and per-user state in stores.
   Unit tests always run on the test runtime (atm-lib's `MemoryRuntime`). About 50 atm-cli tests had run commands
   in a folder that loaded the user's real runtime (`nowhere()`), and about 20 atm-lib workspaces tests used
   `Workspaces::at`; both now run on the test runtime. `Workspaces::at` and `AtmRuntime::load` are gone. The real
-  runtime is built only where atm starts: the CLI's `real_runtime` adapter (a `WorkingFolder` takes its loader), the
-  app's start, `atm _serve`. A repository check (`test-runtime.test.ts`) holds it: outside integration tests, only
+  runtime is built only where atm starts: once by the CLI's `main` (as a `Result`, which a `WorkingFolder` is given:
+  a configuration that can't be read is the error of the commands that need the runtime; the task labels in printed
+  lines and shell completion use the same runtime rather than loading their own), the app's start, `atm _serve`. A repository check (`test-runtime.test.ts`) holds it: outside integration tests, only
   the runtime makes the machine's git, and only those starts and the test runtime build an `AtmRuntime`.
   The machine's clock and environment are the runtime's too:
   - The system clock and environment are adapters of their own (`clock/system.rs`, `environment/system.rs`), tested

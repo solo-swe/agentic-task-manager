@@ -31,7 +31,7 @@ const NAMING_SYSTEM_ENVIRONMENT: Record<string, string> = {
   'crates/atm-common/src/environment.rs': 'its module, which exports it',
   'crates/atm-common/src/lib.rs': 'the crate, which exports it',
   'crates/atm-lib/src/runtime.rs': 'the real runtime is made of the machine’s parts there',
-  'crates/atm-cli/src/real_runtime.rs': 'the CLI’s process loads its runtime in it, where it starts',
+  'crates/atm-cli/src/main.rs': 'the CLI’s process loads its runtime in it, where it starts',
   'app/src-tauri/src/start.rs': 'the app loads its runtime in it, where it starts',
 };
 
@@ -39,22 +39,20 @@ const NAMING_SYSTEM_ENVIRONMENT: Record<string, string> = {
 const BUILDING_RUNTIME: Record<string, string> = {
   'crates/atm-lib/src/runtime/memory.rs': 'the test runtime is built on them, its parts all fakes',
   'crates/atm-lib/src/runtime/tests.rs': 'the constructors’ own tests, on fakes before anything runs',
-  'crates/atm-cli/src/real_runtime.rs': 'the CLI’s process loads it where it starts (an adapter)',
+  'crates/atm-cli/src/main.rs': 'the CLI’s process loads it once where it starts (an adapter)',
   'crates/atm-cli/src/commands/maintenance.rs': 'the server process loads it where it starts (`atm _serve`)',
   'app/src-tauri/src/start.rs': 'the app loads it where it starts (an adapter)',
 };
 
-/** Where a CLI folder may load its runtime by a loader of its own, and why */
-const FOLDER_LOADING: Record<string, string> = {
-  'crates/atm-cli/src/real_runtime.rs': 'the real runtime’s loader, where the process starts',
-  'crates/atm-cli/src/commands/tests.rs': 'the loading’s own tests, with loaders of the test runtime',
-};
-
-/** Where a CLI folder may be on the real runtime, and why */
-const FOLDER_ON_REAL_RUNTIME: Record<string, string> = {
-  'crates/atm-cli/src/main.rs': 'a command, where the process starts',
-  'crates/atm-cli/src/output/process.rs': 'the process’s task labels, where the process starts',
-  'crates/atm-cli/src/commands/completion/shell.rs': 'the shell’s completions, where the process starts',
+/**
+ * Where a CLI folder may be made in a runtime handed to it (the one the process loaded, or a test's), and why: a
+ * command's code gets its folder, never makes one in a runtime of its own choosing
+ */
+const FOLDER_GIVEN_A_RUNTIME: Record<string, string> = {
+  'crates/atm-cli/src/main.rs': 'a command, in the runtime the process loaded',
+  'crates/atm-cli/src/output/process.rs': 'the process’s task labels, in the command’s runtime',
+  'crates/atm-cli/src/commands/completion/shell.rs': 'the shell’s completions, in the runtime the process loaded',
+  'crates/atm-cli/src/commands/tests.rs': 'the folder’s own tests, in the test runtime',
 };
 
 /** An integration test (a crate's `tests/`, or an `integration_tests` module), left out */
@@ -101,12 +99,8 @@ describe('unit tests run on the test runtime', () => {
     expect(naming(/\bAtmRuntime::(new|of|load|load_in)\(/)).toEqual(Object.keys(BUILDING_RUNTIME).sort());
   });
 
-  it('a CLI folder loads its runtime by a loader of its own only in the real runtime and the loading’s tests', () => {
-    expect(naming(/\bWorkingFolder::loading\(/)).toEqual(Object.keys(FOLDER_LOADING).sort());
-  });
-
-  it('a CLI folder is on the real runtime only where the process starts', () => {
-    expect(naming(/\breal_runtime::folder\(/)).toEqual(Object.keys(FOLDER_ON_REAL_RUNTIME).sort());
+  it('a CLI folder is made in a runtime handed to it only where the process starts, and in its own tests', () => {
+    expect(naming(/\bWorkingFolder::new\(/)).toEqual(Object.keys(FOLDER_GIVEN_A_RUNTIME).sort());
   });
 
   it('a crate’s integration tests are told apart from its unit tests', () => {

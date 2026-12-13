@@ -475,7 +475,9 @@ and the front ends need nothing else:
 use atm_common::{ConfigValues, ProjectAddress, SystemEnvironment};
 use atm_lib::AtmRuntime;
 
-// atm as its configuration has it, built only where atm starts (the CLI's real_runtime, the app's start; ATM-987)
+// atm as its configuration has it, loaded once where atm starts (the CLI's main, the app's start; ATM-987), and handed
+// to what needs it: a CLI command gets it in its WorkingFolder, as a Result (a configuration that can't be read is the
+// error of the commands that need the runtime), and unit tests hand it a MemoryRuntime instead
 let runtime = AtmRuntime::load_in(Arc::new(SystemEnvironment), &ConfigValues::default())?;
 let project = runtime
     .open_project(&ProjectAddress::of_folder(cwd), false)? // the project at or above cwd, as its config says

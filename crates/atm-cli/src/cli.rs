@@ -301,10 +301,16 @@ fn parse_error(e: &clap::Error, as_json: bool) -> u8 {
     2
 }
 
-/// The command tree, as clap parses it and shell completion reads it: the derived tree, with no `help` subcommand in
-/// any group (`atm help` is atm's own) and atm's values completed (task IDs, sprints, statuses, …).
+/// The command tree, as clap parses it: the derived tree, with no `help` subcommand in any group (`atm help` is atm's
+/// own).
 pub fn cli_command() -> clap::Command {
-    commands::completion::settle(Cli::command(), "")
+    commands::completion::settle(Cli::command(), "", None)
+}
+
+/// The command tree as shell completion reads it: [`cli_command`]'s, with atm's values completed in `runtime` (task
+/// IDs, sprints, statuses, …).
+pub fn completing_command(runtime: &atm_common::Result<atm_lib::AtmRuntime>) -> clap::Command {
+    commands::completion::settle(Cli::command(), "", Some(runtime))
 }
 
 /// The folder atm runs in: the current one, `--dir`'s when it gave one (`refused_dir` when it isn't a folder atm could

@@ -192,10 +192,14 @@ fn candidates_in(values: Values, folder: &mut WorkingFolder) -> Vec<CompletionCa
         .collect()
 }
 
-/// The command at `path` and its subcommands, with atm's completers on their arguments, and no `help` subcommand in
-/// any group (`atm help` is atm's own).
+/// The command at `path` and its subcommands, with no `help` subcommand in any group (`atm help` is atm's own) and, given
+/// a runtime, atm's completers on their arguments, completing in it.
 #[must_use]
-pub fn settle(command: clap::Command, path: &str) -> clap::Command {
+pub fn settle(
+    command: clap::Command,
+    path: &str,
+    runtime: Option<&atm_common::Result<atm_lib::AtmRuntime>>,
+) -> clap::Command {
     let ids: Vec<String> = command
         .get_arguments()
         .map(|a| a.get_id().to_string())
@@ -210,9 +214,12 @@ pub fn settle(command: clap::Command, path: &str) -> clap::Command {
         command = command.mut_arg(id, |a| a.index(at + 1));
     }
     for id in ids {
-        if let Some(values) = values_for(path, &id) {
+        if let (Some(values), Some(runtime)) = (values_for(path, &id), runtime) {
+            let runtime = runtime.clone();
             command = command.mut_arg(id, |a| {
-                a.add(ArgValueCandidates::new(move || shell::candidates(values)))
+                a.add(ArgValueCandidates::new(move || {
+                    shell::candidates(values, runtime.clone())
+                }))
             });
         }
     }
@@ -226,7 +233,7 @@ pub fn settle(command: clap::Command, path: &str) -> clap::Command {
         } else {
             format!("{path} {name}")
         };
-        command = command.mut_subcommand(name, |s| settle(s, &sub_path));
+        command = command.mut_subcommand(name, |s| settle(s, &sub_path, runtime));
     }
     command
 }
