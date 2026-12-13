@@ -1,0 +1,15 @@
+{
+  "number": 1,
+  "kind": {
+    "kind": "files"
+  },
+  "files": [
+    {
+      "path": "docs/windows-mermaid-freeze-prototype.md",
+      "status": "added",
+      "binary": false
+    }
+  ],
+  "by": "claude:04883633",
+  "at": "2026-12-13T09:48:30Z"
+}
