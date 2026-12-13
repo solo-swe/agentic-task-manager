@@ -2564,7 +2564,7 @@
       "description": "From [the CI review §2.6](docs/ci-review.md#:~:text=2.6%20The%20Linux%20build) (Hakan: a backlog task). The release's Linux builds (`release.yml`, `ubuntu-22.04` and `ubuntu-22.04-arm`) and CI's `atm for the e2e suite` run on Ubuntu 22.04 for its glibc (2.35), so atm runs on older systems. GitHub retires runner images around the end of their release's standard support (22.04: April 2027; watch GitHub's announcement).\n\n## To decide with Hakan\nThe glibc floor atm supports, then where the Linux builds run:\n- a pinned container on a newer runner, as `pnpm run build:atm-linux` builds the screenshots' atm (the `rust` image, Debian 12, glibc 2.36: drops Ubuntu 22.04 users), or an older Debian image (`bullseye`, glibc 2.31);\n- the e2e binary and the release built the same way, so the screenshots' local and CI binaries match.\n\nEditing the workflows is Hakan's call: block on him with the options before changing them.",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "todo",
       "dependencies": [],
       "files": [
         ".github/workflows/release.yml",
@@ -2572,7 +2572,7 @@
         "dashboard/package.json"
       ],
       "created_at": "2026-11-17T06:54:52Z",
-      "updated_at": "2026-12-13T09:20:59Z",
+      "updated_at": "2026-12-13T09:22:37Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "components": [
@@ -2587,17 +2587,28 @@
         }
       ],
       "sprint": "Remote Projects",
-      "started_at": "2026-12-13T09:20:58Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
-      "waiting_on": "user",
-      "questions": [
-        "Which glibc floor should atm’s Linux builds support? (a) 2.31: build in a pinned rust:bullseye container on a newer runner, which keeps Ubuntu 20.04+ and Debian 11+. (b) 2.36: the rust:bookworm image that build:atm-linux already uses, which drops Ubuntu 22.04. (c) Stay on ubuntu-22.04 runners (2.35) until GitHub retires them (about April 2027). I’d suggest (a), with the e2e binary built the same way so the screenshots’ local and CI binaries match."
+      "blocks": [
+        {
+          "from": "2026-12-13T09:20:59Z",
+          "to": "2026-12-13T09:22:37Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-13T09:20:59Z"
+      "attempts": [
+        {
+          "from": "2026-12-13T09:20:58Z",
+          "to": "2026-12-13T09:20:59Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "notes": [
+        {
+          "at": "2026-12-13T09:22:37Z",
+          "kind": "answer",
+          "text": "Which glibc floor should atm’s Linux builds support? (a) 2.31: build in a pinned rust:bullseye container on a newer runner, which keeps Ubuntu 20.04+ and Debian 11+. (b) 2.36: the rust:bookworm image that build:atm-linux already uses, which drops Ubuntu 22.04. (c) Stay on ubuntu-22.04 runners (2.35) until GitHub retires them (about April 2027). I’d suggest (a), with the e2e binary built the same way so the screenshots’ local and CI binaries match. → Hakan: (a) glibc 2.31, built in a pinned rust:bullseye container, the e2e binary built the same way.",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a1ed23-6191-76ce-bb12-1632b6d23986",
@@ -19432,14 +19443,14 @@
       "description": "Hakan saw the Submit review popup's styling broken on 2026-12-13 (CR-359, on macOS), with atm 0.49.0. It was fine before, so this is a regression.\n\n## What the screenshot shows\nThe popup itself (its box, the **Finish your review** heading, the text box, the note under the buttons) is styled. Its three buttons are not: **Comment**, **Request changes** and **Approve** render as the browser's default buttons, gray with square corners and no padding of their own, and Approve's check icon sits above its label instead of beside it. So the buttons' own styles stopped reaching them: a class renamed or moved, a stylesheet scoped to another component, or a shared button style dropped.\n\n## 1. Root cause first\n- Reproduce it: open a code review, start Submit review, and compare with 0.48.0 (its release archive).\n- Find the commit that broke it (`git bisect` between v0.48.0 and v0.49.0 on the built dashboard is one way). Candidates from that sprint: Settings as a page (ATM-964, which moved shared parts around), the one layout (ATM-961), the tokens and theme changes, a Bits UI or CompMD upgrade (ATM-965).\n- Say why no test caught it: which screenshot or spec covers the popup's buttons, and whether a baseline was regenerated over the break at the release (72 screenshots were regenerated then).\n- Look for other buttons that lost the same style.\n- Write the cause and the gap in a note on this task, and show Hakan before fixing.\n\n## 2. Then the fix\nThe fix, with a screenshot test of the popup with its buttons (`visual.spec.ts`) and, if the cause was a shared style, a check that keeps it from breaking again.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "blocked",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/",
         "dashboard/tests/e2e/visual.spec.ts"
       ],
       "created_at": "2026-12-13T08:36:11Z",
-      "updated_at": "2026-12-13T09:20:44Z",
+      "updated_at": "2026-12-13T09:22:37Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19453,25 +19464,40 @@
       "components": [
         "dashboard"
       ],
-      "started_at": "2026-12-13T09:18:51Z",
-      "started_by": "claude:04883633",
-      "started_by_person": {
-        "name": "Hakan Serce",
-        "email": "hakanserce@gmail.com"
-      },
       "notes": [
         {
           "at": "2026-12-13T09:20:40Z",
           "kind": "note",
           "text": "Cause: ATM-863 (cb884c15, in 0.47.0) moved the Submit and Poke forms into a Bits UI portal at body. The shared .review-button styles only apply under .review-page or .review-title-row (ATM-830, 0.46.0), so the portaled buttons lost them: measured in Chromium, 0 px radius and padding. So it broke in 0.47.0, not 0.49.0. Gap: no screenshot covers the review page, and the specs check roles and states, not looks. Only these two popups are affected.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T09:22:36Z",
+          "kind": "answer",
+          "text": "Proposed fix: add the popups’ own class, .review-submit, to the selector so the button styles reach them. Also a screenshot test of the Submit popup, and an e2e check that its buttons have the same radius and padding as the title bar’s Submit review button, which would catch this kind of scoping break. Go ahead? → Hakan: go with the proposal.",
+          "by": "claude:04883633"
         }
       ],
-      "waiting_on": "user",
-      "questions": [
-        "Proposed fix: add the popups’ own class, .review-submit, to the selector so the button styles reach them. Also a screenshot test of the Submit popup, and an e2e check that its buttons have the same radius and padding as the title bar’s Submit review button, which would catch this kind of scoping break. Go ahead?"
+      "blocks": [
+        {
+          "from": "2026-12-13T09:20:44Z",
+          "to": "2026-12-13T09:22:36Z",
+          "on": "user"
+        }
       ],
-      "blocked_at": "2026-12-13T09:20:44Z"
+      "attempts": [
+        {
+          "from": "2026-12-13T09:18:51Z",
+          "to": "2026-12-13T09:20:44Z",
+          "by": "claude:04883633"
+        }
+      ],
+      "started_at": "2026-12-13T09:22:37Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

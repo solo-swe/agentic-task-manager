@@ -1711,8 +1711,10 @@
     white-space: nowrap;
   }
   /* Buttons, as the dashboard's dialogs draw theirs; a comment box's are ComposerActions' (ATM-612), which these reach.
-     The title row's too, which tab-focused is up in the app's title bar, out of the page (ATM-830) */
-  :is(.review-page, .review-title-row) :global(.review-button) {
+     The title row's too, which tab-focused is up in the app's title bar, out of the page (ATM-830), and the Submit and
+     Poke popups', which Bits UI draws at the document's top level, out of both (ATM-863; their buttons lost these
+     styles until ATM-1022) */
+  :is(.review-page, .review-title-row, .review-submit) :global(.review-button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1728,10 +1730,10 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  :is(.review-page, .review-title-row) :global(.review-button:hover:not(:disabled)) {
+  :is(.review-page, .review-title-row, .review-submit) :global(.review-button:hover:not(:disabled)) {
     border-color: color-mix(in srgb, var(--text-muted) 60%, var(--border));
   }
-  :is(.review-page, .review-title-row) :global(.review-button.primary) {
+  :is(.review-page, .review-title-row, .review-submit) :global(.review-button.primary) {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
@@ -1743,7 +1745,7 @@
   .review-button.danger {
     color: var(--red);
   }
-  :is(.review-page, .review-title-row) :global(.review-button:disabled) {
+  :is(.review-page, .review-title-row, .review-submit) :global(.review-button:disabled) {
     opacity: 0.5;
     cursor: default;
   }

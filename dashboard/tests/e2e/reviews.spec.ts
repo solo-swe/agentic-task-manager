@@ -3625,6 +3625,31 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.getByRole('separator', { name: 'Resize the files' })).toHaveAttribute('aria-valuenow', width!);
   });
 
+  // ATM-1022: the Submit and Poke popups are drawn at the document's top level (ATM-863), out of the page and its title
+  // row, and their buttons had lost the page's button styles there: drawn as the browser's own. Each popup's buttons
+  // look as the title row's do
+  test('the Submit and Poke popups’ buttons look as the title row’s', async ({ page, tasksServer }) => {
+    await openReviews(page, tasksServer, 'CR-2');
+    const look = (button: Locator) =>
+      button.evaluate((e) => {
+        const s = getComputedStyle(e);
+        return { radius: s.borderRadius, padding: s.padding, font: s.fontSize, row: s.display.endsWith('flex') };
+      });
+    const titleRow = await look(page.locator('#review-poke'));
+    expect(titleRow.radius).not.toBe('0px');
+    await page.getByRole('button', { name: /^(Submit review|Other decisions)/ }).click();
+    const submit = page.locator('.review-submit.floating[aria-label="Submit"]');
+    await expect(submit).toBeVisible();
+    const decisions = submit.locator('.review-actions .review-button');
+    expect(await decisions.count()).toBeGreaterThan(1);
+    for (const button of await decisions.all()) expect(await look(button)).toEqual(titleRow);
+    await page.keyboard.press('Escape');
+    await page.locator('#review-poke').click();
+    const poke = page.getByRole('form', { name: 'Poke' });
+    await expect(poke).toBeVisible();
+    for (const button of await poke.locator('.review-button').all()) expect(await look(button)).toEqual(titleRow);
+  });
+
   // ATM-611: a poke, from the review's page with a message, and from its row on the list
   test('poke: from the page with a message, and from the list; each is sent as the user', async ({
     page,

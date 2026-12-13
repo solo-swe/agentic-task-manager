@@ -296,6 +296,54 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
+// A review's Submit popup (ATM-1022): drawn at the document's top level (ATM-863), its Comment, Request changes and
+// Approve buttons had lost the page's button styles there. One comment open, so its button is Submit review
+for (const mode of ['dark', 'light'] as const) {
+  test(`visual: review submit popup (${mode})`, async ({ page, tasksServer }) => {
+    await page.emulateMedia({ colorScheme: mode });
+    const review = {
+      id: 'r2',
+      reference: 'CR-2',
+      number: 2,
+      title: 'Trim the names',
+      status: 'waiting',
+      tasks: ['T-001'],
+      author: 'claude:a',
+      reviewers: [],
+      created: '2026-11-17T10:00:00Z',
+      updated: '2026-11-17T10:00:00Z',
+    };
+    tasksServer
+      .setReviews({ reviews: [{ review, branch: 'dev/1', chains: 1, open: 1, needs_you: true }], you: 'Ana' })
+      .setReview('CR-2', {
+        review,
+        summary: 'Trims the names.',
+        branch: 'dev/1',
+        rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+        chains: [
+          {
+            id: 't1',
+            anchor: { round: 1, path: null, side: 'new', lines: null, quote: null },
+            comments: [
+              { id: 'c1', author: 'Ana', at: '2026-11-17T10:00:00Z', body: 'Why?', resolved: false, replies: [] },
+            ],
+            placed: null,
+            drifted: null,
+          },
+        ],
+        view: { round: 1, against: null, files: [] },
+        needs_you: true,
+        you: 'Ana',
+      });
+    await openDashboard(page, tasksServer, 'standard', { tab: 'reviews' });
+    await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+    await page.getByRole('button', { name: 'Submit review' }).click();
+    const popup = page.locator('.review-submit.floating[aria-label="Submit"]');
+    await expect(popup.locator('[data-decision="approve"]')).toBeVisible();
+    await expect(popup).toHaveScreenshot(`review-submit-popup-${mode}.png`);
+  });
+}
+
 // The Progress panel with skipped tasks: the thin outer arc on the overall ring, Phase 2's and Docs'
 for (const mode of ['dark', 'light'] as const) {
   test(`visual: progress panel with skipped tasks (${mode})`, async ({ page, tasksServer }) => {
