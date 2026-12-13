@@ -2,12 +2,12 @@
 id = "01a26dba-46bd-71a3-96ca-d1dbe976bd5c"
 number = 356
 title = "The switched-off app tests run again on every platform"
-status = "open"
+status = "approved"
 tasks = ["ATM-997"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T04:47:34Z
-updated = 2026-12-13T04:47:34Z
+updated = 2026-12-13T04:53:36Z
 +++
 
 CR-348, cause G: app tests switched off on one platform. None is now: 24 ran nowhere on Windows, 2 nowhere on macOS.

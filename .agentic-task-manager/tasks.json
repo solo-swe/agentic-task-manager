@@ -17795,13 +17795,13 @@
       "description": "CR-348 mechanism G. Hakan: no test is switched off without his clear approval.\n\n## Change\n- **macOS menus:** `each_platforms_menus_build` and `a_change_makes_the_menus_again…` are ignored on macOS because a native menu is made only on the main thread. Run them on the main thread (a test harness that does) and remove the `ignore`.\n- **Windows IPC:** `only_the_apps_page_reaches_a_command` and the two `tests::ipc` tests are ignored on Windows (T-482): the IPC guard refuses the mock app's calls (\"Plugin not found\"). Find the cause (the page's origin on Windows, `http://tauri.localhost`, is the guess) and whether the real app on Windows is affected, fix it, and remove the `ignore`.\n- Any other test ignored on one platform: list it to Hakan before leaving it.\n\n## Check\nThe tests run and pass on Linux, macOS and Windows CI.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "app/src-tauri/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:47:34Z",
+      "updated_at": "2026-12-13T04:53:50Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17822,15 +17822,35 @@
         }
       ],
       "review_requested_at": "2026-12-13T04:47:34Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T04:47:34Z",
           "kind": "review",
           "text": "CR-356: The switched-off app tests run again on every platform",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T04:53:36Z",
+          "kind": "note",
+          "text": "Approved: in CR-356 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T04:53:50Z",
+          "kind": "outcome",
+          "text": "CR-356 approved: the IPC tests call from the platform page and run on Windows, and the native menu code is in adapters, its two tests removed on Hakan’s word.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T04:47:34Z",
+          "to": "2026-12-13T04:53:36Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T04:53:50Z",
+      "completed_by": "claude:04883633"
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b579f117c20b",
