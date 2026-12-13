@@ -18977,7 +18977,7 @@
       "description": "Windows gets only the CLI's `.zip` today; the app is macOS-only (ATM-460). Since ATM-997 the app builds and its tests pass on Windows.\n\n## Change\n- `release.yml`: an `app-windows` job on `windows-2025` that bundles the app with Tauri's NSIS installer (x86_64), the `atm` CLI bundled in it and put on the user's PATH by the installer (as the macOS cask links it), in parallel with the other jobs.\n- The updater: a `windows-x86_64` entry in `latest.json`, signed with the updater key the app already uses, so Check for Updates works on Windows.\n- Unsigned for now (new-14 signs it): `packaging/README.md` and the README's Windows install section say SmartScreen warns about an unsigned installer and how to go past it (More info, Run anyway).\n\n## Checks\nThe bundle built locally or on a branch run installs, puts `atm` on PATH and opens the app; Hakan tries it on Windows 11 with ATM-519.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         ".github/workflows/release.yml",
@@ -18986,7 +18986,7 @@
         "README.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T08:25:00Z",
+      "updated_at": "2026-12-13T19:52:32Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19006,7 +19006,13 @@
       "components": [
         "ci",
         "docs"
-      ]
+      ],
+      "started_at": "2026-12-13T19:52:32Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08d07033002f",
@@ -19594,7 +19600,7 @@
       "description": "The `atm.exe` the release builds for Windows (`x86_64-pc-windows-msvc`) links the Visual C++ runtime as a DLL, so on a Windows 11 without the VC++ redistributable it exits at once with `0xC0000135` (a DLL not found), printing nothing. Found in the Windows VM while testing ATM-1016. The app doesn't have the problem: tauri-build links the runtime statically.\n\n## Change\n- Link the C runtime statically for the MSVC target, for every build of it (release, CI, local): `.cargo/config.toml`, `[target.x86_64-pc-windows-msvc] rustflags = [\"-C\", \"target-feature=+crt-static\"]`.\n- A repository check that keeps it (`dashboard/tests/checks/`).\n- The packaging README and the changelog.\n\n## Check\nA build cross-compiled with the setting starts on the clean Windows 11 VM (`atm version`), where the current one fails.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/tests/checks/ci-workflow.test.ts",
@@ -19605,7 +19611,7 @@
         "crates/atm-cli/build.rs"
       ],
       "created_at": "2026-12-13T18:37:34Z",
-      "updated_at": "2026-12-13T18:49:50Z",
+      "updated_at": "2026-12-13T19:52:40Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19630,15 +19636,39 @@
         }
       ],
       "review_requested_at": "2026-12-13T18:49:50Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T18:49:50Z",
           "kind": "review",
           "text": "CR-369: atm.exe starts on a clean Windows: the VC runtime linked in",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T19:52:32Z",
+          "kind": "note",
+          "text": "Approved: in CR-369 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T19:52:40Z",
+          "kind": "outcome",
+          "text": "atm.exe links the VC runtime in (static_vcruntime, as the app does) and runs on a clean Windows 11. Approved in CR-369.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T18:49:50Z",
+          "to": "2026-12-13T19:52:32Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T19:52:40Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

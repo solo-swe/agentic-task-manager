@@ -2,12 +2,12 @@
 id = "01a270bd-6780-749a-92b6-5f93479db72f"
 number = 369
 title = "atm.exe starts on a clean Windows: the VC runtime linked in"
-status = "open"
+status = "approved"
 tasks = ["ATM-1023"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T18:49:50Z
-updated = 2026-12-13T18:49:50Z
+updated = 2026-12-13T19:52:32Z
 +++
 
 The Windows `atm.exe` the release builds exited at once with `0xC0000135` (a DLL not found) on a Windows 11
