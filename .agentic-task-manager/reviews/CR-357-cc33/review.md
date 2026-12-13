@@ -2,12 +2,12 @@
 id = "01a26df9-dbcc-7736-928e-d16103b2cc33"
 number = 357
 title = "Release 0.49.0"
-status = "open"
+status = "approved"
 tasks = ["ATM-970"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T05:57:01Z
-updated = 2026-12-13T05:57:01Z
+updated = 2026-12-13T06:00:42Z
 +++
 
 Release 0.49.0, the sprint *Simple Multi-user & UI Simplifications*. The range is 46d8d375..HEAD.
