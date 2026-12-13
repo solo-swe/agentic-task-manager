@@ -2485,7 +2485,7 @@
         "app/src-tauri/tauri.conf.json"
       ],
       "created_at": "2026-11-09T23:14:59Z",
-      "updated_at": "2026-12-13T06:16:17Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "components": [
@@ -2499,7 +2499,12 @@
         },
         {
           "sprint": "Fast Releases",
-          "from": "2026-12-13T06:16:17Z"
+          "from": "2026-12-13T06:16:17Z",
+          "to": "2026-12-13T08:32:23Z"
+        },
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
         }
       ],
       "notes": [
@@ -2510,7 +2515,7 @@
           "by": "claude:0f56a916"
         }
       ],
-      "sprint": "Fast Releases",
+      "sprint": "Remote Projects",
       "with": "user"
     },
     {
@@ -2567,14 +2572,21 @@
         "dashboard/package.json"
       ],
       "created_at": "2026-11-17T06:54:52Z",
-      "updated_at": "2026-11-17T06:54:52Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "components": [
         "dashboard",
         "ci"
       ],
-      "number": 578
+      "number": 578,
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
+        }
+      ],
+      "sprint": "Remote Projects"
     },
     {
       "id": "01a1ed23-6191-76ce-bb12-1632b6d23986",
@@ -16768,13 +16780,20 @@
         "crates/atm-cli/src/commands/db/tests.rs"
       ],
       "created_at": "2026-12-12T09:39:15Z",
-      "updated_at": "2026-12-12T09:39:15Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 971,
       "from": [
         "IN-52"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
+        }
+      ],
+      "sprint": "Remote Projects"
     },
     {
       "id": "01a269a1-4a6f-7334-a8a8-f7c358bd4dc7",
@@ -16793,13 +16812,20 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-12T09:41:47Z",
-      "updated_at": "2026-12-12T09:41:47Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 972,
       "from": [
         "IN-51"
-      ]
+      ],
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
+        }
+      ],
+      "sprint": "Remote Projects"
     },
     {
       "id": "01a269a4-e092-7189-a052-a3cbca95edd2",
@@ -17251,16 +17277,21 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-12T10:27:14Z",
-      "updated_at": "2026-12-12T10:27:14Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
-          "from": "2026-12-12T10:27:14Z"
+          "from": "2026-12-12T10:27:14Z",
+          "to": "2026-12-13T08:32:23Z"
+        },
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
         }
       ],
-      "sprint": "Code Reviews That Work",
+      "sprint": "Remote Projects",
       "number": 985,
       "from": [
         "IN-38"
@@ -18247,16 +18278,21 @@
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:02Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Fast Releases",
-          "from": "2026-12-13T06:15:54Z"
+          "from": "2026-12-13T06:15:54Z",
+          "to": "2026-12-13T08:32:23Z"
+        },
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
         }
       ],
-      "sprint": "Fast Releases",
+      "sprint": "Remote Projects",
       "review": "blocker",
       "number": 1000,
       "components": [
@@ -18311,7 +18347,7 @@
         "ci",
         "security"
       ],
-      "description": "Three decisions Hakan makes, recorded as `docs/adr/ADR-016-fast-ci-and-releases.md`, replacing the parts of [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md) it changes. Bring each with its options, their cost in minutes (from new-1) and their risk.\n\n1. **The branch build cache.** Branches never save their build cache (I19, against cache poisoning), so each branch run rebuilds nearly everything. Options: sccache with a backend only CI writes, a cache per branch that only that branch reads, or keeping I19 as it is.\n2. **One run per commit.** The release PR runs the whole of CI again on a commit the branch already tested. Options: a merge queue, or the PR's required checks satisfied by the branch run of the same commit.\n3. **The runners.** GitHub's standard hosted runners, larger hosted runners (paid), or a self-hosted runner. The repository is public: a self-hosted runner runs only this repository's own pushes, in a throwaway VM, with no release secrets.\n\nAlso record the agent sandbox's place if Hakan decides it here: in CI with a GitHub secret when skills or `docs/agent/` change, on a schedule or by hand, or retired.",
+      "description": "Three decisions Hakan makes, recorded as `docs/adr/ADR-016-fast-ci-and-releases.md`, replacing the parts of [ADR-015](docs/adr/ADR-015-ci-on-every-branch.md) it changes. Bring each with its options, their cost in minutes (from ATM-999) and their risk.\n\n1. **The branch build cache.** Branches never save their build cache (I19, against cache poisoning), so each branch run rebuilds nearly everything. Options: sccache with a backend only CI writes, a cache per branch that only that branch reads, or keeping I19 as it is.\n2. **One run per commit.** The release PR runs the whole of CI again on a commit the branch already tested. Options: a merge queue, or the PR's required checks satisfied by the branch run of the same commit.\n3. **The runners.** GitHub's standard hosted runners, larger hosted runners (paid), or a self-hosted runner. The repository is public: a self-hosted runner runs only this repository's own pushes, in a throwaway VM, with no release secrets.\n\nThe agent sandbox is decided already (the retrospective, P8): Hakan runs it by hand about every week, and it doesn't gate releases. It is not part of this ADR.\n",
       "requirements": [],
       "use_cases": [],
       "status": "todo",
@@ -18324,7 +18360,7 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:02Z",
+      "updated_at": "2026-12-13T08:32:31Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18630,16 +18666,21 @@
         "dashboard/pnpm-lock.yaml"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T06:16:09Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Fast Releases",
-          "from": "2026-12-13T06:15:54Z"
+          "from": "2026-12-13T06:15:54Z",
+          "to": "2026-12-13T08:32:23Z"
+        },
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
         }
       ],
-      "sprint": "Fast Releases",
+      "sprint": "Remote Projects",
       "number": 1010,
       "components": [
         "dashboard"
@@ -18936,16 +18977,21 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T08:17:08Z",
-      "updated_at": "2026-12-13T08:17:14Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Fast Releases",
-          "from": "2026-12-13T08:17:08Z"
+          "from": "2026-12-13T08:17:08Z",
+          "to": "2026-12-13T08:32:23Z"
+        },
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
         }
       ],
-      "sprint": "Fast Releases",
+      "sprint": "Remote Projects",
       "review": "blocker",
       "number": 1018,
       "components": [
@@ -18974,16 +19020,21 @@
         "docs/agent/commands.md"
       ],
       "created_at": "2026-12-13T08:18:36Z",
-      "updated_at": "2026-12-13T08:18:39Z",
+      "updated_at": "2026-12-13T08:32:23Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
         {
           "sprint": "Fast Releases",
-          "from": "2026-12-13T08:18:36Z"
+          "from": "2026-12-13T08:18:36Z",
+          "to": "2026-12-13T08:32:23Z"
+        },
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T08:32:23Z"
         }
       ],
-      "sprint": "Fast Releases",
+      "sprint": "Remote Projects",
       "number": 1019,
       "components": [
         "docs"
