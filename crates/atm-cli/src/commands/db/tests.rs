@@ -394,6 +394,36 @@ fn inits_dry_run_says_what_it_would_do_in_git() {
     );
 }
 
+/// The meta keys it would write (none named: `-`), and a merge driver already in git config, in place
+#[test]
+fn inits_dry_run_names_the_meta_keys_and_a_driver_already_registered() {
+    let plan = |meta: (bool, Vec<String>)| {
+        plan_lines(&ProjectSetupPlan {
+            meta: Some(meta),
+            gives_id: false,
+            project_id: None,
+            repository: None,
+            store: atm_lib::maintenance::StoreSetup {
+                git: true,
+                driver_registered: false,
+                gitattributes_added: false,
+                readme: None,
+            },
+        })
+    };
+    assert_eq!(
+        plan((true, Vec::new())),
+        [
+            "[dry-run] would create tasks.json with the meta keys -",
+            "[dry-run] already in place: the merge driver in git config, .gitattributes",
+        ]
+    );
+    assert_eq!(
+        plan((false, vec!["key".to_owned(), "review".to_owned()]))[0],
+        "[dry-run] would update the tasks.json meta keys key, review"
+    );
+}
+
 /// `db migrate` in a folder whose task file an older atm left in `docs/`: moved into the task folder, said, as text
 /// or JSON
 #[test]

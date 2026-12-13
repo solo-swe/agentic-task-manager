@@ -65,6 +65,7 @@ fn every_question_goes_to_git_and_says_so_when_git_cant_answer() {
     assert!(handle.empty_tree().is_err());
     assert!(handle.tree_of(&rev).is_err());
     assert!(handle.tree_after(None, "", &[]).is_err());
+    assert!(handle.tree_with(&rev, &rev, &names).is_err());
     assert_eq!(handle.file_in(&rev, "a.md"), None);
     assert!(!git.asked_args().is_empty(), "each went to git");
 }

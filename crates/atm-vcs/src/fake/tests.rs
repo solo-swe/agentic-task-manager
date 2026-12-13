@@ -128,6 +128,27 @@ fn a_tree_from_a_patch_is_refused_where_it_doesnt_apply_and_diffs_as_its_files()
 }
 
 #[test]
+fn a_tree_with_files_as_a_commit_has_them_takes_them_or_removes_them() {
+    let vcs = history().handle();
+    // b's tree, with a.md as c has it and b.md removed as c has none
+    let tree = vcs
+        .tree_with(&rev("b"), &rev("c"), &["a.md".into(), "b.md".into()])
+        .unwrap();
+    assert_eq!(
+        vcs.file_in(&Rev::of(&tree), "a.md").as_deref(),
+        Some("1\nTWO\n")
+    );
+    assert_eq!(vcs.file_in(&Rev::of(&tree), "b.md"), None);
+    assert_eq!(
+        vcs.diff_between(&Rev::of(&tree), &rev("c"), &[], &[])
+            .unwrap(),
+        crate::Diff::default()
+    );
+    assert!(vcs.tree_with(&rev("nope"), &rev("c"), &[]).is_err());
+    assert!(vcs.tree_with(&rev("b"), &rev("nope"), &[]).is_err());
+}
+
+#[test]
 fn the_working_copy_is_diffed_against_a_commit_new_files_in_ignored_ones_not() {
     let mut repo = history();
     repo.working = FakeRepository::with_files(&[("a.md", "1\nTWO\n"), ("new.md", "n\n")]).working;

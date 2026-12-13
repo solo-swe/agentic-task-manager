@@ -535,6 +535,21 @@ impl VersionControl for FakeGit {
         repo.log().trees.insert(tree.clone(), after);
         Ok(tree)
     }
+    /// `tree` with `paths` as `commit` has them (removed where it hasn't).
+    fn tree_with(&self, tree: &Rev, commit: &Rev, paths: &[String]) -> Result<ObjectId> {
+        let repo = self.repo();
+        let mut files = repo.files_or_refuse(tree)?;
+        let from = repo.files_or_refuse(commit)?;
+        for path in paths {
+            match from.get(path) {
+                Some(data) => files.insert(path.clone(), data.clone()),
+                None => files.remove(path),
+            };
+        }
+        let id = id(&format!("tree {files:?}"));
+        repo.log().trees.insert(id.clone(), files);
+        Ok(id)
+    }
     fn file_in(&self, tree: &Rev, path: &str) -> Option<String> {
         let files = self.repo().files_of(tree.as_str())?;
         String::from_utf8(files.get(path)?.clone()).ok()

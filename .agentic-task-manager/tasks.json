@@ -2456,7 +2456,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 1027,
+    "next_number": 1028,
     "review": "async"
   },
   "tasks": [
@@ -2474,7 +2474,7 @@
       "description": "The spike of [the desktop app design](docs/app-desktop-ui-design.md) [§2](docs/app-desktop-ui-design.md#2-the-title-bar) and §6 on Windows 11, with Hakan on his Windows machine, using the installer from ATM-1011. With the page's own title bar (`decorations: false`), check\n- Windows 11's snap layouts from the page's maximize button;\n- resizing the window from its edges;\n- the system window menu (Alt+Space);\n- the menu's accelerators firing while the native menu is hidden (`hide_menu`).\n\nAlso a smoke test of the installed app: the installer runs (past SmartScreen while unsigned), `atm` is on PATH in a new terminal, a project opens, printing works, and Check for Updates answers.\n\nRecord the results in the design doc. Where one can't be had without a hack, Windows switches to the system's title bar with the same two rows under it (the decided fallback); if the accelerators don't fire, the page handles those keys from the menu's definition.\n\nThe Linux half is ATM-1014.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [
         "533cb942-ef69-88be-99b9-a1a613dafc31",
         "9153a747-c75d-8428-b697-bb04fcd9768c"
@@ -2484,9 +2484,9 @@
         "app/src-tauri/tauri.conf.json"
       ],
       "created_at": "2026-11-09T23:14:59Z",
-      "updated_at": "2026-12-13T21:18:30Z",
+      "updated_at": "2026-12-13T22:45:11Z",
       "created_by": "Hakan Serce",
-      "updated_by": "Hakan Serce",
+      "updated_by": "claude:04883633",
       "components": [
         "docs"
       ],
@@ -2524,6 +2524,18 @@
           "kind": "rejection",
           "text": "CR-372 round 3: 1 open comment",
           "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T22:44:57Z",
+          "kind": "note",
+          "text": "Approved: in CR-372 (round 3)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T22:45:11Z",
+          "kind": "outcome",
+          "text": "Spike approved (CR-372): Windows keeps the system title bar (ATM-1026, which carries the screenshots), shortcuts in ATM-1024.",
+          "by": "claude:04883633"
         }
       ],
       "sprint": "Remote Projects",
@@ -2542,8 +2554,19 @@
         }
       ],
       "review_requested_at": "2026-12-13T20:59:27Z",
-      "review_state": "changes_requested",
-      "reviewed_at": "2026-12-13T21:18:30Z"
+      "reviews": [
+        {
+          "from": "2026-12-13T20:59:27Z",
+          "to": "2026-12-13T22:44:57Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T22:45:11Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a1e83f-8c1c-74d3-83f6-0e29c7ba9fca",
@@ -17485,9 +17508,9 @@
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-12T10:27:14Z",
-      "updated_at": "2026-12-13T21:02:39Z",
+      "updated_at": "2026-12-13T22:50:44Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Code Reviews That Work",
@@ -17518,15 +17541,28 @@
         }
       ],
       "review_requested_at": "2026-12-13T09:18:46Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-13T09:18:46Z",
           "kind": "review",
           "text": "CR-365: Split view of a one-sided file: one column, labeled",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T21:30:00Z",
+          "kind": "rejection",
+          "text": "CR-365 round 2: 2 open comments",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T22:50:44Z",
+          "kind": "note",
+          "text": "Approved: in CR-365 (round 2)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-13T22:50:44Z"
     },
     {
       "id": "01a26bab-fac8-7054-a804-15d1aed046a9",
@@ -19262,9 +19298,9 @@
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-13T07:32:11Z",
-      "updated_at": "2026-12-13T21:00:27Z",
+      "updated_at": "2026-12-13T21:23:33Z",
       "created_by": "claude:04883633",
-      "updated_by": "claude:04883633",
+      "updated_by": "Hakan Serce",
       "sprint_history": [
         {
           "sprint": "Remote Projects",
@@ -19291,15 +19327,22 @@
         }
       ],
       "review_requested_at": "2026-12-13T09:48:30Z",
-      "review_state": "waiting",
+      "review_state": "approved",
       "notes": [
         {
           "at": "2026-12-13T09:48:30Z",
           "kind": "review",
           "text": "CR-368: Mermaid on Windows and freezePrototype: the analysis",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T21:23:33Z",
+          "kind": "note",
+          "text": "Approved: in CR-368 (round 3)",
+          "by": "Hakan Serce"
         }
-      ]
+      ],
+      "reviewed_at": "2026-12-13T21:23:33Z"
     },
     {
       "id": "01a26e5c-9e1c-71ba-8ff6-ecd90ab1b8c3",
@@ -19610,14 +19653,14 @@
       "description": "Hakan saw the Submit review popup's styling broken on 2026-12-13 (CR-359, on macOS), with atm 0.49.0. It was fine before, so this is a regression.\n\n## What the screenshot shows\nThe popup itself (its box, the **Finish your review** heading, the text box, the note under the buttons) is styled. Its three buttons are not: **Comment**, **Request changes** and **Approve** render as the browser's default buttons, gray with square corners and no padding of their own, and Approve's check icon sits above its label instead of beside it. So the buttons' own styles stopped reaching them: a class renamed or moved, a stylesheet scoped to another component, or a shared button style dropped.\n\n## 1. Root cause first\n- Reproduce it: open a code review, start Submit review, and compare with 0.48.0 (its release archive).\n- Find the commit that broke it (`git bisect` between v0.48.0 and v0.49.0 on the built dashboard is one way). Candidates from that sprint: Settings as a page (ATM-964, which moved shared parts around), the one layout (ATM-961), the tokens and theme changes, a Bits UI or CompMD upgrade (ATM-965).\n- Say why no test caught it: which screenshot or spec covers the popup's buttons, and whether a baseline was regenerated over the break at the release (72 screenshots were regenerated then).\n- Look for other buttons that lost the same style.\n- Write the cause and the gap in a note on this task, and show Hakan before fixing.\n\n## 2. Then the fix\nThe fix, with a screenshot test of the popup with its buttons (`visual.spec.ts`) and, if the cause was a shared style, a check that keeps it from breaking again.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/",
         "dashboard/tests/e2e/visual.spec.ts"
       ],
       "created_at": "2026-12-13T08:36:11Z",
-      "updated_at": "2026-12-13T21:02:40Z",
+      "updated_at": "2026-12-13T21:24:14Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19649,6 +19692,18 @@
           "kind": "review",
           "text": "CR-366: Submit and Poke popups get the shared button styles",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T21:24:00Z",
+          "kind": "note",
+          "text": "Approved: in CR-366 (round 2)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T21:24:14Z",
+          "kind": "outcome",
+          "text": "Approved in CR-366: the Submit and Poke popups use the shared button styles again.",
+          "by": "claude:04883633"
         }
       ],
       "blocks": [
@@ -19679,7 +19734,19 @@
         }
       ],
       "review_requested_at": "2026-12-13T09:32:51Z",
-      "review_state": "waiting"
+      "reviews": [
+        {
+          "from": "2026-12-13T09:32:51Z",
+          "to": "2026-12-13T21:24:00Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T21:24:14Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a270b2-2d36-7541-bbef-52c2111179cf",
@@ -19810,14 +19877,14 @@
       "description": "Since CompMD 0.20.0 (ATM-965) every run of a diff draws CompMD's code-block header (the language, the line count, a Copy button), in split and unified layouts. Keep the headers (Hakan, 2026-12-13), but make them look good: today the Copy button is the browser's plain gray button and the header sits unstyled over each run ([ATM-985's report](docs/test-reports/ATM-985/report.md) shows it).\n\n## Change\n- Style the code-block header after the code blocks of the blog posts on compmd.dev (look at one there): its label, line count and Copy button in the page's tokens (`var(--space-N)`, `var(--radius-…)`, `var(--text-…)`, the themes' colors), in light and dark and the themes.\n- The same header wherever CompMD draws code: the diff, task text, documents (and the document viewer's source files: check how one header over a whole file looks).\n\n## Tests\nAn e2e check of the header's look (the Copy button has the page's button style, not the browser's); a test report with before and after screenshots in `docs/test-reports/`, light and dark.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "dashboard/src/lib/reviews/DiffCode.svelte",
         "dashboard/src/app.css"
       ],
       "created_at": "2026-12-13T21:09:42Z",
-      "updated_at": "2026-12-13T21:22:04Z",
+      "updated_at": "2026-12-13T21:26:49Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19842,15 +19909,39 @@
         }
       ],
       "review_requested_at": "2026-12-13T21:22:04Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T21:22:04Z",
           "kind": "review",
           "text": "CR-373: Code-block bars in the page style, after compmd.dev",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T21:26:31Z",
+          "kind": "note",
+          "text": "Approved: in CR-373 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T21:26:49Z",
+          "kind": "outcome",
+          "text": "Approved in CR-373: CompMD code-block bars styled after compmd.dev in the page tokens, in the diff, task text and documents.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T21:22:04Z",
+          "to": "2026-12-13T21:26:31Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T21:26:49Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a27144-ddcd-7400-9538-57c4ebc0c8ba",
@@ -19865,7 +19956,7 @@
       "description": "Decided (Hakan, 2026-12-13), after ATM-519: on Windows the app's window keeps the system's title bar, the fallback of [the design's §2](docs/app-desktop-ui-design.md#2-the-title-bar), so it has snap layouts on hovering maximize, which the page's own button can't have. The page's two rows (its menus and the tabs) stay under it, as they are. macOS and Linux don't change.\n\n## Change\n- `app/src-tauri/src/windows.rs`: `Shell` says what the window has of the system's in one more case: a system title bar above the page (Windows), besides the buttons over the page (macOS's overlay). Name the field after what it is. `dress` keeps the decorations on Windows (no `set_decorations(false)`, no `set_shadow`); Linux as it is.\n- The page (`dashboard/src/lib/shell/AppTitleBar.svelte`, `Sidebar.svelte`, `dashboard/src/lib/api/shell.ts`): with a system title bar, no minimize, maximize and close of its own, no dragging the window by its bars and no double click maximizing (the system's title bar does those); the menus and tabs keep their row.\n- The bindings (`.generated/app/bindings.ts`) follow from the app's tests.\n- `docs/app-desktop-ui-design.md` §2 says it is built.\n\nThe menu's shortcuts are ATM-1024's: the native menu stays hidden.\n\n## Tests\n- Rust unit tests of `shell_of` per platform's fields; the page's component tests of the title bar with each shell (no buttons with a system title bar; the menus still there).\n- In the Windows VM, the installed app: the system's title bar with the page's rows under it, snap layouts on hovering maximize, dragging, double click, resizing, Alt+Space. A test report with screenshots in `docs/test-reports/`, added to the task's review.",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         "app/src-tauri/src/windows.rs",
@@ -19875,7 +19966,7 @@
         "docs/app-desktop-ui-design.md"
       ],
       "created_at": "2026-12-13T21:17:48Z",
-      "updated_at": "2026-12-13T21:18:49Z",
+      "updated_at": "2026-12-13T21:22:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -19885,7 +19976,50 @@
         }
       ],
       "sprint": "Remote Projects",
-      "number": 1026
+      "number": 1026,
+      "started_at": "2026-12-13T21:22:17Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
+    },
+    {
+      "id": "01a27190-86ea-7497-99f4-92871f463ef9",
+      "name": "A round of a review's own commits carries their binary files",
+      "type": "bugfix",
+      "priority": "P1",
+      "labels": [
+        "reviews"
+      ],
+      "description": "A later round made of the review's own commits (`RoundKind::Commits`, ATM-786) is rebuilt from the round before and the commits' text diffs. Binary files never travel in a text diff, so the round's tree leaves them out and its file list doesn't name them: a test report's screenshots, added in such a round, show as broken images (CR-365, CR-366, CR-368, CR-370).\n\n## Change\n- `crates/atm-vcs`: a tree with some files as they are in a commit (`tree_with`), so binary files are taken from the commits that changed them.\n- `crates/atm-review/src/rounds.rs`: when the round is recorded (`own_commits_applied`) and when its tree is rebuilt (`round_tree`), each own commit's binary files come from that commit. The rebuild reads them from the commits, not the stored file list, so rounds recorded before the fix show their images too.\n\n## Tests\nUnit tests of the rebuild on the mocked version control, an integration test in a throwaway repository (a round of own commits adding a PNG lists it and serves it), and a check that CR-365's report shows its screenshots in the dashboard.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_progress",
+      "dependencies": [],
+      "files": [
+        "crates/atm-vcs/src/diff.rs",
+        "crates/atm-vcs/src/handle.rs",
+        "crates/atm-review/src/rounds.rs"
+      ],
+      "created_at": "2026-12-13T22:40:26Z",
+      "updated_at": "2026-12-13T22:40:28Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Remote Projects",
+          "from": "2026-12-13T22:40:26Z"
+        }
+      ],
+      "sprint": "Remote Projects",
+      "number": 1027,
+      "started_at": "2026-12-13T22:40:28Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     }
   ]
 }

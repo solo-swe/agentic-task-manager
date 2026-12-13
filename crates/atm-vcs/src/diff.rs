@@ -307,6 +307,41 @@ impl GitVcs {
         })
     }
 
+    /// `tree` with `paths` as they are in `commit`: each taken from it, or removed where it has none (ATM-1027: a
+    /// round's binary files, which [`Self::tree_after`] leaves as they were, from the commit that changed them).
+    /// Written to git's object store only.
+    ///
+    /// # Errors
+    /// Either isn't a tree or a commit, a path outside a submodule's folder, or git fails.
+    pub fn tree_with(&self, tree: &Rev, commit: &Rev, paths: &[String]) -> Result<ObjectId> {
+        let inside: Vec<&str> = paths
+            .iter()
+            .map(|p| self.inside(p))
+            .collect::<Result<_>>()?;
+        self.with_temporary_index(|env| {
+            self.git_with(&["read-tree", END_OF_OPTIONS, tree.as_str()], env, None)?;
+            if !inside.is_empty() {
+                let mut remove = vec!["update-index", "--force-remove", "--"];
+                remove.extend(inside.iter().copied());
+                self.git_with(&remove, env, None)?;
+                // `ls-tree` lists what the commit has of them in the form `--index-info` reads
+                let mut list = vec!["--literal-pathspecs", "ls-tree", "-z", END_OF_OPTIONS];
+                list.push(commit.as_str());
+                list.push("--");
+                list.extend(inside.iter().copied());
+                let entries = self.git_with(&list, &[], None)?;
+                if !entries.is_empty() {
+                    self.git_with(
+                        &["update-index", "-z", "--index-info"],
+                        env,
+                        Some(entries.as_bytes()),
+                    )?;
+                }
+            }
+            ObjectId::parse(self.git_with(&["write-tree"], env, None)?.trim())
+        })
+    }
+
     /// The diff between two trees (or commits), only `paths` when any are named.
     ///
     /// # Errors
