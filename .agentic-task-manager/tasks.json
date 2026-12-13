@@ -1802,9 +1802,10 @@
       },
       {
         "id": "Remote Projects",
-        "state": "planned",
+        "state": "active",
         "goal": "atm on corridor and the remote projects UX: projects from another machine in a workspace (docs/remote-bridge-design.md)",
-        "due": "2026-12-10"
+        "due": "2026-12-10",
+        "start": "2026-12-13T08:24:28Z"
       },
       {
         "id": "Simple Multi-user & UI Simplifications",
