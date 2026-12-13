@@ -18919,7 +18919,7 @@
         "docs/tests/compmd-components.comp.md"
       ],
       "created_at": "2026-12-13T07:44:53Z",
-      "updated_at": "2026-12-13T07:54:09Z",
+      "updated_at": "2026-12-13T08:33:17Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18952,6 +18952,12 @@
           "at": "2026-12-13T07:45:05Z",
           "kind": "review",
           "text": "CR-359: Test: chart, data table, Spotify and YouTube in a CompMD document",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T08:33:17Z",
+          "kind": "note",
+          "text": "Hakan, 2026-12-13: blocked on the next CompMD release (the embeds should render with it). To be blocked once CR-359 is decided.",
           "by": "claude:04883633"
         }
       ]
