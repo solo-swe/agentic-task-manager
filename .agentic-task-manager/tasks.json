@@ -17517,7 +17517,7 @@
       "description": "Decided with Hakan in CR-348 (`docs/windows-macos-failures.md` §7.1, question 1).\n\n## Change\n- The Rust jobs run the tests with cargo-nextest and `--no-fail-fast` instead of `cargo test --locked`, so one run lists every failing test on every platform. Install nextest pinned, as the other tools are; keep `--locked`.\n- Pushes to every branch run CI (`on.push.branches: [\"**\"]`), so a sprint branch is tested on Windows and macOS as it goes. A newer push still cancels the branch's running run.\n- Update `ci-workflow.test.ts`, `docs/ci-review.md` and AGENTS.md's *CI* section to match.\n\n## Check\nPush and read the run: every platform's failures listed, not only the first crate's.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         ".github/workflows/ci.yml",
@@ -17526,7 +17526,7 @@
         "AGENTS.md"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:12:28Z",
+      "updated_at": "2026-12-13T04:17:13Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17538,7 +17538,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 993,
       "started_at": "2026-12-13T04:12:28Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "cd2ccb88c2b0502e89707080b6acb0358bb7e560",
+      "code_reviews": [
+        {
+          "id": "01a26d9e-7da6-7517-b010-a48286a5215b",
+          "ref": "CR-351"
+        }
+      ],
+      "review_requested_at": "2026-12-13T04:17:13Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T04:17:13Z",
+          "kind": "review",
+          "text": "CR-351: CI on every branch except task-only pushes, nextest with no-fail-fast",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b575ef3ff22c",
@@ -17553,14 +17570,12 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [
-        "01a26d99-e739-72e7-b37e-b574b02296d4"
-      ],
+      "dependencies": [],
       "files": [
         "crates/atm-common/src/test_support/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:12:12Z",
+      "updated_at": "2026-12-13T04:17:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17585,12 +17600,10 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [
-        "01a26d99-e739-72e7-b37e-b574b02296d4"
-      ],
+      "dependencies": [],
       "files": [],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:12:12Z",
+      "updated_at": "2026-12-13T04:17:19Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17615,14 +17628,12 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [
-        "01a26d99-e739-72e7-b37e-b574b02296d4"
-      ],
+      "dependencies": [],
       "files": [
         "crates/atm-fs/src/processes/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:12:12Z",
+      "updated_at": "2026-12-13T04:17:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17648,14 +17659,12 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [
-        "01a26d99-e739-72e7-b37e-b574b02296d4"
-      ],
+      "dependencies": [],
       "files": [
         "app/src-tauri/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:12:12Z",
+      "updated_at": "2026-12-13T04:17:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17679,14 +17688,12 @@
       "requirements": [],
       "use_cases": [],
       "status": "todo",
-      "dependencies": [
-        "01a26d99-e739-72e7-b37e-b574b02296d4"
-      ],
+      "dependencies": [],
       "files": [
         "crates/atm-vcs/src/"
       ],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:12:12Z",
+      "updated_at": "2026-12-13T04:17:20Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
