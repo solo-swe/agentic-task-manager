@@ -2,12 +2,12 @@
 id = "01a26ec4-0a92-7324-9717-4f4c8d943fef"
 number = 367
 title = "Linux builds in a pinned Debian 11 image: glibc 2.31"
-status = "open"
+status = "approved"
 tasks = ["ATM-578"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T09:37:51Z
-updated = 2026-12-13T09:37:51Z
+updated = 2026-12-13T19:51:49Z
 +++
 
 You chose option (a): atm's Linux builds support glibc **2.31** (Ubuntu 20.04, Debian 11 and newer). Before this, the floor was 2.35, from Ubuntu 22.04's runners, which GitHub retires around April 2027.
