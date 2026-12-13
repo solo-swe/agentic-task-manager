@@ -2564,7 +2564,7 @@
       "description": "From [the CI review §2.6](docs/ci-review.md#:~:text=2.6%20The%20Linux%20build) (Hakan: a backlog task). The release's Linux builds (`release.yml`, `ubuntu-22.04` and `ubuntu-22.04-arm`) and CI's `atm for the e2e suite` run on Ubuntu 22.04 for its glibc (2.35), so atm runs on older systems. GitHub retires runner images around the end of their release's standard support (22.04: April 2027; watch GitHub's announcement).\n\n## To decide with Hakan\nThe glibc floor atm supports, then where the Linux builds run:\n- a pinned container on a newer runner, as `pnpm run build:atm-linux` builds the screenshots' atm (the `rust` image, Debian 12, glibc 2.36: drops Ubuntu 22.04 users), or an older Debian image (`bullseye`, glibc 2.31);\n- the e2e binary and the release built the same way, so the screenshots' local and CI binaries match.\n\nEditing the workflows is Hakan's call: block on him with the options before changing them.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [
         ".github/workflows/release.yml",
@@ -2572,7 +2572,7 @@
         "dashboard/package.json"
       ],
       "created_at": "2026-11-17T06:54:52Z",
-      "updated_at": "2026-12-13T09:33:26Z",
+      "updated_at": "2026-12-13T09:37:51Z",
       "created_by": "Hakan Serce",
       "updated_by": "claude:04883633",
       "components": [
@@ -2607,6 +2607,12 @@
           "kind": "answer",
           "text": "Which glibc floor should atm’s Linux builds support? (a) 2.31: build in a pinned rust:bullseye container on a newer runner, which keeps Ubuntu 20.04+ and Debian 11+. (b) 2.36: the rust:bookworm image that build:atm-linux already uses, which drops Ubuntu 22.04. (c) Stay on ubuntu-22.04 runners (2.35) until GitHub retires them (about April 2027). I’d suggest (a), with the e2e binary built the same way so the screenshots’ local and CI binaries match. → Hakan: (a) glibc 2.31, built in a pinned rust:bullseye container, the e2e binary built the same way.",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T09:37:51Z",
+          "kind": "review",
+          "text": "CR-367: Linux builds in a pinned Debian 11 image: glibc 2.31",
+          "by": "claude:04883633"
         }
       ],
       "started_at": "2026-12-13T09:33:26Z",
@@ -2614,7 +2620,16 @@
       "started_by_person": {
         "name": "Hakan Serce",
         "email": "hakanserce@gmail.com"
-      }
+      },
+      "commit": "12aade3146bcb3252bff961f765ce8c389282265",
+      "code_reviews": [
+        {
+          "id": "01a26ec4-0a92-7324-9717-4f4c8d943fef",
+          "ref": "CR-367"
+        }
+      ],
+      "review_requested_at": "2026-12-13T09:37:51Z",
+      "review_state": "waiting"
     },
     {
       "id": "01a1ed23-6191-76ce-bb12-1632b6d23986",
