@@ -17619,11 +17619,11 @@
       "description": "CR-348 mechanism S (`docs/windows-macos-failures.md` §4, §7.3). T-480: atm writes paths with `/` on every platform (`pathtext::shown`), but some output formats a path with `display()`, so Windows users see `C:/…/atm-test\\.claude\\settings.json`.\n\nHakan's direction: find them through the **missing test cases**, not by scanning code.\n\n## Change\n1. **Tests first:** for each command or library function whose output (printed, JSON, or stored) names a path, a unit test with a path joined from several parts that expects the `shown()` form. They are the tests that should have caught this; on Windows CI they fail where the code is wrong.\n2. **Then the fixes:** each output the tests catch goes through `shown()`.\n\n## Check\nThe new tests pass on Linux, macOS and Windows CI.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_progress",
+      "status": "in_review",
       "dependencies": [],
       "files": [],
       "created_at": "2026-12-13T04:12:12Z",
-      "updated_at": "2026-12-13T04:22:57Z",
+      "updated_at": "2026-12-13T04:29:16Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17635,7 +17635,24 @@
       "sprint": "Simple Multi-user & UI Simplifications",
       "number": 995,
       "started_at": "2026-12-13T04:22:57Z",
-      "started_by": "claude:04883633"
+      "started_by": "claude:04883633",
+      "commit": "bc6d4127b8742be254d38e54904e4444ed321f54",
+      "code_reviews": [
+        {
+          "id": "01a26da9-854a-76d0-bb7b-8efc9ebf6f4b",
+          "ref": "CR-354"
+        }
+      ],
+      "review_requested_at": "2026-12-13T04:29:16Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T04:29:16Z",
+          "kind": "review",
+          "text": "CR-354: Every path atm prints is tested in the form atm shows, and printed so",
+          "by": "claude:04883633"
+        }
+      ]
     },
     {
       "id": "01a26d99-e739-72e7-b37e-b577c105c1c9",
