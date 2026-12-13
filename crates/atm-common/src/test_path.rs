@@ -48,14 +48,8 @@ mod tests {
             assert!(path.is_absolute(), "{rest:?}: {path:?}");
             assert_eq!(path.shown(), absolute_text(rest));
         }
-        assert_eq!(
-            absolute_text("work/main"),
-            if cfg!(windows) {
-                "C:/work/main"
-            } else {
-                "/work/main"
-            }
-        );
+        let root = if cfg!(windows) { "C:/" } else { "/" };
+        assert_eq!(absolute_text("work/main"), format!("{root}work/main"));
         // A part joined onto it is in it
         assert!(absolute("repo").join("a.txt").starts_with(absolute("repo")));
     }
