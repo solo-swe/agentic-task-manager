@@ -2,12 +2,12 @@
 id = "01a26e97-0dcc-7122-a0af-11d85c8cb6fe"
 number = 361
 title = "atm db init --dry-run says what the real run would do"
-status = "open"
+status = "approved"
 tasks = ["ATM-971"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T08:48:42Z
-updated = 2026-12-13T08:48:42Z
+updated = 2026-12-13T09:00:35Z
 +++
 
 The dry run of `atm db init` now makes each decision the same way the real run does. It used to print a fixed line.

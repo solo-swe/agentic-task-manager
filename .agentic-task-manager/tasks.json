@@ -16773,14 +16773,14 @@
       "description": "Reported by FIG's agent with atm 0.48.0, on a fresh clone whose `tasks.json` already had a `meta.id`. `atm db init --dry-run` said it would give `tasks.json` a `meta.id` and register the merge driver. The real run only registered the merge driver, and said `.gitattributes` was already set.\n\n## Change\n- The dry run decides each step the same way the real run does.\n- It lists only the steps that would change something.\n- It names what is already in place: the `meta.id` and `.gitattributes`.\n\n## Tests\nOne table-driven test in `crates/atm-cli/src/commands/db/tests.rs`. For each starting state (fresh; a `meta.id`; `.gitattributes` set; both), it runs the dry run and then the real run on the same folder. It checks that the steps the dry run announced are the ones the real run took.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "crates/atm-cli/src/commands/db.rs",
         "crates/atm-cli/src/commands/db/tests.rs"
       ],
       "created_at": "2026-12-12T09:39:15Z",
-      "updated_at": "2026-12-13T08:48:42Z",
+      "updated_at": "2026-12-13T09:02:26Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 971,
@@ -16808,15 +16808,39 @@
         }
       ],
       "review_requested_at": "2026-12-13T08:48:42Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T08:48:42Z",
           "kind": "review",
           "text": "CR-361: atm db init --dry-run says what the real run would do",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T09:00:35Z",
+          "kind": "note",
+          "text": "Approved: in CR-361 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T09:02:26Z",
+          "kind": "outcome",
+          "text": "db init dry run decides as the real run does, CR-361 approved",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T08:48:42Z",
+          "to": "2026-12-13T09:00:35Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T09:02:26Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269a1-4a6f-7334-a8a8-f7c358bd4dc7",
@@ -16829,13 +16853,13 @@
       "description": "Agents sometimes read or edit the files in `.agentic-task-manager/` themselves instead of using atm. The folder should tell them not to.\n\n## Change\n- `atm db init` and `atm db migrate` write `.agentic-task-manager/README.md`, rewritten whenever its text is out of date.\n- The file says the folder's files are atm's, never read or edited directly.\n- It lists atm's skills and what each is for, then `atm docs` for reference.\n- The text comes from atm's embedded skill list, so it can't go stale.\n- `atm doctor` warns when the file is missing or out of date.\n\n## Security\nThis is a new task-folder file, so `docs/security-architecture.md` gets an entry. The file holds only atm's own text: atm never reads it back.\n\n## Tests\nUnit tests: the README's text is written on init and on migrate, it is rewritten when out of date and left alone when current, and doctor warns about each case.",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "done",
       "dependencies": [],
       "files": [
         "docs/security-architecture.md"
       ],
       "created_at": "2026-12-12T09:41:47Z",
-      "updated_at": "2026-12-13T08:59:32Z",
+      "updated_at": "2026-12-13T09:02:33Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "number": 972,
@@ -16863,15 +16887,39 @@
         }
       ],
       "review_requested_at": "2026-12-13T08:59:32Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-13T08:59:32Z",
           "kind": "review",
           "text": "CR-362: The task folder tells agents to use atm through its skills",
           "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T09:01:26Z",
+          "kind": "note",
+          "text": "Approved: in CR-362 (round 1)",
+          "by": "Hakan Serce"
+        },
+        {
+          "at": "2026-12-13T09:02:33Z",
+          "kind": "outcome",
+          "text": "task folder README written by init and migrate, doctor warns, CR-362 approved",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-13T08:59:32Z",
+          "to": "2026-12-13T09:01:26Z",
+          "outcome": "approved"
+        }
+      ],
+      "completed_at": "2026-12-13T09:02:33Z",
+      "completed_by": "claude:04883633",
+      "completed_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a269a4-e092-7189-a052-a3cbca95edd2",
@@ -18317,14 +18365,14 @@
       "description": "CI compiles cargo-nextest from source in every Rust job (`cargo install`, 6.7 min on Windows). Install the published binary of the same pinned version instead, its checksum checked, through an action pinned by commit SHA (as the CI rules in AGENTS.md ask), on Linux, macOS and Windows.\n\n## Change\n- `.github/workflows/ci.yml`: the nextest install step.\n- `dashboard/tests/checks/ci-workflow.test.ts`: checks the pinned version and that nextest is not compiled.\n\n## Done when\nThe install step takes under 30 s on every platform (measured with new-1's script).",
       "requirements": [],
       "use_cases": [],
-      "status": "todo",
+      "status": "in_progress",
       "dependencies": [],
       "files": [
         ".github/workflows/ci.yml",
         "dashboard/tests/checks/ci-workflow.test.ts"
       ],
       "created_at": "2026-12-13T06:15:54Z",
-      "updated_at": "2026-12-13T08:32:23Z",
+      "updated_at": "2026-12-13T08:59:42Z",
       "created_by": "claude:04883633",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -18344,7 +18392,13 @@
       "components": [
         "dashboard",
         "ci"
-      ]
+      ],
+      "started_at": "2026-12-13T08:59:42Z",
+      "started_by": "claude:04883633",
+      "started_by_person": {
+        "name": "Hakan Serce",
+        "email": "hakanserce@gmail.com"
+      }
     },
     {
       "id": "01a26e0b-26ca-73fe-9313-08c5437d0b54",

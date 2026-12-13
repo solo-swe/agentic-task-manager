@@ -2,12 +2,12 @@
 id = "01a26ea0-f7c7-72ce-a25e-8435bbc8afcc"
 number = 362
 title = "The task folder tells agents to use atm through its skills"
-status = "open"
+status = "approved"
 tasks = ["ATM-972"]
 author = "claude:04883633"
 reviewers = []
 created = 2026-12-13T08:59:32Z
-updated = 2026-12-13T08:59:32Z
+updated = 2026-12-13T09:01:26Z
 +++
 
 `.agentic-task-manager/README.md` tells agents that the folder's files are atm's and never to be read or edited directly. It lists atm's skills with what each is for, then `atm docs`.
