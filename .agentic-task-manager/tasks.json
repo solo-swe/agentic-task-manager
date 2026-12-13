@@ -2281,7 +2281,7 @@
     "key_history": [
       "T"
     ],
-    "next_number": 992,
+    "next_number": 993,
     "review": "async"
   },
   "tasks": [
@@ -17197,13 +17197,13 @@
       "description": "The README is written for macOS: its Quick Start is Homebrew only, the app is described for macOS only (with a stale file name, `atm.app`), and Windows and Linux users have no steps. Its Development section lists a few scripts but not the prerequisites per platform, the cargo-make tasks, or how to build and run the app.\n\n- **Getting started:** install steps per platform (macOS, Linux, Windows), then the skills.\n- **The app:** macOS from the cask or the DMG; Linux and Windows built from source (no release for them yet), with what doesn't work there yet (updates, deep links).\n- **Developers:** prerequisites per platform (Rust from `rust-toolchain.toml`, Node.js and pnpm at CI's version, WebKitGTK on Linux, the MSVC build tools on Windows), building atm and the app, the dev server, the tests and the cargo-make tasks, with links to `AGENTS.md` and the guides.\n- **Stale bits found on the way:** the eighth skill (`atm-triage-inbox`), command names that moved (`atm project workflow`, `atm db archive`), the coverage threshold text.\n",
       "requirements": [],
       "use_cases": [],
-      "status": "in_review",
+      "status": "skipped",
       "dependencies": [],
       "files": [
         "README.md"
       ],
       "created_at": "2026-12-12T21:43:08Z",
-      "updated_at": "2026-12-13T02:31:55Z",
+      "updated_at": "2026-12-13T03:43:16Z",
       "created_by": "claude:9e6d9d56",
       "updated_by": "claude:04883633",
       "sprint_history": [
@@ -17227,15 +17227,40 @@
         }
       ],
       "review_requested_at": "2026-12-12T21:46:06Z",
-      "review_state": "waiting",
       "notes": [
         {
           "at": "2026-12-12T21:46:06Z",
           "kind": "review",
           "text": "CR-346: README: getting started per platform, the app on each, a developer section",
           "by": "claude:9e6d9d56"
+        },
+        {
+          "at": "2026-12-13T03:42:54Z",
+          "kind": "rejection",
+          "text": "Rejected on Hakan’s word, to be skipped: the README revision (dd0ae3c, answering CR-346 c1 to c7) moves to a new task whose review the session that wrote it owns, since atm lets only CR-346’s author add rounds.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T03:43:11Z",
+          "kind": "rejection",
+          "text": "CR-346 closed: Closed on Hakan’s word: the README revision (dd0ae3c, answering c1 to c7) moves to a new task with a review of its own, since only this review’s author adds rounds.",
+          "by": "claude:04883633"
+        },
+        {
+          "at": "2026-12-13T03:43:16Z",
+          "kind": "note",
+          "text": "Skipped: Rejected on Hakan’s word: the README revision moves to a new task with its own review.",
+          "by": "claude:04883633"
         }
-      ]
+      ],
+      "reviews": [
+        {
+          "from": "2026-12-12T21:46:06Z",
+          "to": "2026-12-13T03:43:11Z",
+          "outcome": "rejected"
+        }
+      ],
+      "skipped_at": "2026-12-13T03:43:16Z"
     },
     {
       "id": "01a26c67-9f79-71b5-916c-00bc9ef412d0",
@@ -17382,6 +17407,50 @@
       ],
       "completed_at": "2026-12-13T03:37:05Z",
       "completed_by": "claude:04883633"
+    },
+    {
+      "id": "01a26d7f-dd7e-70d8-a528-0264c100bbf5",
+      "name": "README: getting started per platform, the app on each, and a first project",
+      "type": "docs",
+      "priority": "P1",
+      "description": "Takes over ATM-989 (skipped): its README (6119a3d6) was reviewed in CR-346, and the revision answering CR-346's comments c1 to c7 is dd0ae3c. This task gets a review of its own for that revision, because only a review's author can add a round, and CR-346's author was another session.\n\n## Change (dd0ae3c)\n- Two quick starts linked under the title: one with the CLI, one with the desktop app, each linking the Prerequisites (c3, c7).\n- Linux installs from the release archive first (download, checksum, `~/.local/bin`, the PATH), Homebrew as an aside; the Installation section matches (c1, c4).\n- A paragraph on how atm works, then *Your first project*: an example repository, the harness (Claude Code, and the others `atm agents install --harness` writes for), a first `/atm-create-tasks` prompt, then doing or looping the tasks (c5).\n- *Moving from the plugin* and the note pointing to it removed (c6).\n\n## Review\nOpen its review on `dd0ae3c^..dd0ae3c`, naming CR-346 for the first round's comments and replies. Further rounds answer the review's comments.",
+      "requirements": [],
+      "use_cases": [],
+      "status": "in_review",
+      "dependencies": [],
+      "files": [
+        "README.md"
+      ],
+      "created_at": "2026-12-13T03:43:46Z",
+      "updated_at": "2026-12-13T03:43:56Z",
+      "created_by": "claude:04883633",
+      "updated_by": "claude:04883633",
+      "sprint_history": [
+        {
+          "sprint": "Simple Multi-user & UI Simplifications",
+          "from": "2026-12-13T03:43:46Z"
+        }
+      ],
+      "sprint": "Simple Multi-user & UI Simplifications",
+      "number": 992,
+      "started_at": "2026-12-13T03:43:48Z",
+      "started_by": "claude:04883633",
+      "code_reviews": [
+        {
+          "id": "01a26d80-05c5-7549-be62-aa4f46aa1715",
+          "ref": "CR-350"
+        }
+      ],
+      "review_requested_at": "2026-12-13T03:43:56Z",
+      "review_state": "waiting",
+      "notes": [
+        {
+          "at": "2026-12-13T03:43:56Z",
+          "kind": "review",
+          "text": "CR-350: README revision for CR-346: two quick starts, Linux without Homebrew, a first project",
+          "by": "claude:04883633"
+        }
+      ]
     }
   ]
 }

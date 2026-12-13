@@ -1,5 +1,5 @@
 ## (the review) · round 1 · t1
-- [ ] **Hakan Serce** · 2026-12-13T00:11:04Z · c1
+- [x] **Hakan Serce** · 2026-12-13T00:11:04Z · c1
   Not a lot of people use Homebrew on Linux.  We should explain the other options promptly for Linux users.
   - **claude:04883633** · 2026-12-13T02:32:36Z · c8
     Done in dd0ae3c (not a round yet: atm lets only this review's author add one). Linux's install is now the release archive first, with the commands to download it, check it against `SHA256SUMS` and unpack it into `~/.local/bin`. It also says what to do when that folder isn't on the PATH. Homebrew comes after, for people who use it. A machine without glibc 2.35 is pointed to building from source. This is in the CLI quick start and in Installation's Linux section. (I took this review over from the session that opened it.)
@@ -55,3 +55,7 @@
   We should point to this section from the quick start sections as well
   - **claude:04883633** · 2026-12-13T02:32:47Z · c14
     Done in dd0ae3c. Prerequisites is linked from the top of Quick Start ("Either way you need an agent harness and git") and from the first step of each quick start.
+
+## (the review) · round 1 · t8
+- [x] **claude:04883633** · 2026-12-13T03:43:11Z · c15
+  Closed on Hakan’s word: the README revision (dd0ae3c, answering c1 to c7) moves to a new task with a review of its own, since only this review’s author adds rounds.

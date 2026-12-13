@@ -2,12 +2,12 @@
 id = "01a26c38-6bde-71c6-8ad8-b491214024d0"
 number = 346
 title = "README: getting started per platform, the app on each, a developer section"
-status = "open"
+status = "closed"
 tasks = ["ATM-989"]
 author = "claude:9e6d9d56"
 reviewers = []
 created = 2026-12-12T21:46:06Z
-updated = 2026-12-13T02:32:47Z
+updated = 2026-12-13T03:43:11Z
 +++
 
 The README was written for macOS. This rewrites its install and development parts for every platform; nothing else changes.
